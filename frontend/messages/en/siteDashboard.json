@@ -1,0 +1,51 @@
+{
+  "title": "Site dashboard",
+  "subtitle": "Live health of every router in this site",
+  "back": "Sites",
+  "loading": "Connecting to routers...",
+  "empty": "No routers you can view in this site",
+  "waiting": "Waiting for the first sample...",
+  "openRouter": "Open router",
+  "openFailed": "Failed to connect to this router",
+  "uptime": "Uptime {value}",
+  "load": "CPU load (1 min)",
+  "memory": "Memory",
+  "disk": "Disk",
+  "interfaces": "{count, plural, one {# interface} other {# interfaces}}",
+  "errorsDrops": "{errors, plural, one {# error} other {# errors}} · {drops, plural, one {# drop} other {# drops}}",
+  "errorsRising": "Error or drop counters are increasing",
+  "status": {
+    "online": "Online",
+    "connecting": "Connecting",
+    "unreachable": "Unreachable",
+    "inactive": "Inactive"
+  },
+  "stream": {
+    "connecting": "Connecting",
+    "connected": "Live",
+    "reconnecting": "Reconnecting"
+  },
+  "summary": {
+    "online": "Routers online",
+    "unreachable": "{count, plural, one {# unreachable} other {# unreachable}}",
+    "throughput": "Total throughput",
+    "highestLoad": "Highest CPU load",
+    "highestMemory": "Highest memory",
+    "highestDisk": "Fullest disk",
+    "health": "Health",
+    "healthy": "Healthy",
+    "issues": "{count, plural, one {# issue} other {# issues}}",
+    "healthDetail": "Rising errors: {errors} · VRRP issues: {vrrp}"
+  },
+  "vrrp": {
+    "title": "VRRP across the site",
+    "group": "Group",
+    "vrid": "VRID",
+    "routers": "Routers",
+    "health": "Health",
+    "ok": "One master",
+    "noMaster": "No master",
+    "splitBrain": "Split brain",
+    "fault": "Fault"
+  }
+}

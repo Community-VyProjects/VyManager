@@ -1,0 +1,51 @@
+{
+  "title": "站点仪表板",
+  "subtitle": "此站点中每台路由器的实时健康状况",
+  "back": "站点",
+  "loading": "正在连接路由器...",
+  "empty": "此站点中没有您可以查看的路由器",
+  "waiting": "正在等待首个采样...",
+  "openRouter": "打开路由器",
+  "openFailed": "无法连接到此路由器",
+  "uptime": "运行时间 {value}",
+  "load": "CPU 负载（1 分钟）",
+  "memory": "内存",
+  "disk": "磁盘",
+  "interfaces": "{count, plural, other {# 个接口}}",
+  "errorsDrops": "{errors, plural, other {# 个错误}} · {drops, plural, other {# 个丢包}}",
+  "errorsRising": "错误或丢包计数正在增加",
+  "status": {
+    "online": "在线",
+    "connecting": "连接中",
+    "unreachable": "无法访问",
+    "inactive": "未启用"
+  },
+  "stream": {
+    "connecting": "连接中",
+    "connected": "实时",
+    "reconnecting": "正在重新连接"
+  },
+  "summary": {
+    "online": "在线路由器",
+    "unreachable": "{count, plural, other {# 台无法访问}}",
+    "throughput": "总吞吐量",
+    "highestLoad": "最高 CPU 负载",
+    "highestMemory": "最高内存",
+    "highestDisk": "最满磁盘",
+    "health": "健康状况",
+    "healthy": "健康",
+    "issues": "{count, plural, other {# 个问题}}",
+    "healthDetail": "错误增加：{errors} · VRRP 问题：{vrrp}"
+  },
+  "vrrp": {
+    "title": "整个站点的 VRRP",
+    "group": "组",
+    "vrid": "VRID",
+    "routers": "路由器",
+    "health": "健康状况",
+    "ok": "一个主节点",
+    "noMaster": "无主节点",
+    "splitBrain": "脑裂",
+    "fault": "故障"
+  }
+}

@@ -181,5 +181,6 @@
     "updateAvailable": "Update available",
     "updatesBadge": "{count, plural, one {# update} other {# updates}}",
     "viewAll": "View all"
-  }
+  },
+  "siteDashboard": "Site dashboard"
 }
