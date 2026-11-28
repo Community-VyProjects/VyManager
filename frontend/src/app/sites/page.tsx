@@ -32,6 +32,7 @@ import {
   LogOut,
   User,
   Download,
+  LayoutDashboard,
   LayoutGrid,
   Table,
   KeyRound,
@@ -687,6 +688,16 @@ export default function SitesPage() {
                     )}
                   </div>
                   <div className="flex items-center gap-2">
+                    {instances.length > 0 && (
+                      <Button
+                        variant="outline"
+                        className="gap-2"
+                        onClick={() => router.push(`/sites/${selectedSite.id}/dashboard`)}
+                      >
+                        <LayoutDashboard className="h-4 w-4" />
+                        {t("siteDashboard")}
+                      </Button>
+                    )}
                     {selectedSite.role === "ADMIN" && (
                       <Button
                         className="gap-2"
