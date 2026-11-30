@@ -51,11 +51,14 @@ def test_ordered_writes_do_nothing_when_not_attached_and_say_so(caplog):
             ran.append(pool)
 
         with caplog.at_level(logging.WARNING):
-            writes.schedule(write)
+            reason = writes.schedule(write)
+            assert caplog.text == ""  # the caller may hold a lock: nothing is logged here
+            writes.warn(reason)
         await writes.flush_and_detach()
         await asyncio.sleep(0.01)
         assert ran == []
-        assert "Test state not persisted: not attached to the database" in caplog.text
+        assert reason == "Test state not persisted: not attached to the database"
+        assert reason in caplog.text
 
     asyncio.run(main())
 
@@ -115,10 +118,15 @@ def test_a_write_whose_pool_was_read_before_a_detach_does_not_run(caplog):
         async def write(pool):
             ran.append(pool)
 
-        # As a worker caught between its two reads: the old pool, the count after the detach.
+        # As a worker that read the attachment just before a detach and a
+        # new attach of the same pool on the same loop.
+        loop = asyncio.get_running_loop()
+        stale = writes._attachment
         writes.detach()
+        writes.attach("pool", loop)
+        assert writes._attachment == stale and writes._attachment is not stale
         with caplog.at_level(logging.WARNING):
-            writes._start("pool", write, writes._attached)
+            writes._start(stale, write)
             await asyncio.sleep(0.01)
 
         assert ran == []
@@ -137,9 +145,30 @@ def test_ordered_writes_name_their_state_when_the_loop_is_closed(caplog):
         raise AssertionError("must not run")
 
     with caplog.at_level(logging.WARNING):
-        writes.schedule(write)
+        reason = writes.schedule(write)
+        assert caplog.text == ""
+        writes.warn(reason)
 
-    assert "Test state not persisted: the event loop is closed" in caplog.text
+    assert reason == "Test state not persisted: the event loop is closed"
+    assert reason in caplog.text
+
+
+def test_a_queued_write_gives_no_reason_and_warn_says_nothing(caplog):
+    async def main():
+        writes = OrderedWrites("test state")
+        writes.attach("pool", asyncio.get_running_loop())
+
+        async def write(pool):
+            return None
+
+        with caplog.at_level(logging.WARNING):
+            reason = writes.schedule(write)
+            writes.warn(reason)
+        await writes.flush_and_detach()
+        assert reason is None
+        assert caplog.text == ""
+
+    asyncio.run(main())
 
 
 # ---------------------------------------------------------------------------
@@ -226,6 +255,28 @@ def test_a_commit_confirm_write_is_queued_while_the_memory_lock_is_still_held(mo
         assert commit_confirm_state.get_active(verified_row) is None
 
     assert held == [True]
+
+
+@pytest.mark.parametrize("act", ["set_active", "clear", "expire"])
+def test_a_commit_confirm_change_made_while_not_attached_says_so_after_the_lock_is_released(
+    monkeypatch, caplog, verified_row, act,
+):
+    session = commit_confirm_state.set_active(verified_row, 2)
+    held = []
+    monkeypatch.setattr(
+        commit_confirm_state._store, "warn",
+        lambda reason: held.append((commit_confirm_state._lock.locked(), reason)),
+    )
+
+    if act == "set_active":
+        commit_confirm_state.set_active(verified_row, 2)
+    elif act == "clear":
+        commit_confirm_state.clear(verified_row)
+    else:
+        session.expires_at = session.started_at
+        assert commit_confirm_state.get_active(verified_row) is None
+
+    assert held == [(False, "Commit-confirm state not persisted: not attached to the database")]
 
 
 def test_a_failed_commit_confirm_write_is_logged_by_name(caplog, verified_row):

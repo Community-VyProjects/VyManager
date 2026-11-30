@@ -8,12 +8,14 @@ the authority while the process lives, and a failed write is logged. Writes
 run one after another in the order they were scheduled (each waits for the
 previous one), so a delete never overtakes the insert it follows. Whoever
 schedules must do so in the order the memory was changed, that is, while still
-holding the lock that guards it.
+holding the lock that guards it. So ``schedule`` does nothing slow there: it
+does not log, it returns why a write was not queued and the caller logs that
+once the lock is released.
 """
 
 import asyncio
 import logging
-from typing import Any, Awaitable, Callable, Optional, Set
+from typing import Any, Awaitable, Callable, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
@@ -24,15 +26,14 @@ class OrderedWrites:
     def __init__(self, what: str) -> None:
         self._what = what  # names the state in log lines
         self._label = what[:1].upper() + what[1:]  # the same, to start a sentence
-        self._pool: Any = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._attached = 0  # counts attach and detach, so a write knows which attachment it was made under
+        # (pool, loop), a new tuple for each attach: a write is tied to the
+        # attachment it was scheduled under by this one object, read once.
+        self._attachment: Optional[Tuple[Any, asyncio.AbstractEventLoop]] = None
         self._last: Optional[asyncio.Task] = None
         self._tasks: Set[asyncio.Task] = set()
 
     def attach(self, pool: Any, loop: asyncio.AbstractEventLoop) -> None:
-        self._pool, self._loop = pool, loop
-        self._attached += 1
+        self._attachment = (pool, loop)
 
     async def flush_and_detach(self) -> None:
         """Wait for the writes already made (shutdown, before the pool closes)."""
@@ -44,19 +45,18 @@ class OrderedWrites:
 
     def detach(self) -> None:
         # The chain belongs to this loop; a later attach starts a new one.
-        self._pool, self._loop, self._last = None, None, None
+        self._attachment, self._last = None, None
         self._tasks = set()
-        self._attached += 1
 
-    def _start(self, pool: Any, write: Write, attached: int) -> None:
+    def _start(self, attachment: Tuple[Any, asyncio.AbstractEventLoop], write: Write) -> None:
         """Runs on the loop: chain the write after the previous one."""
-        if self._pool is not pool or self._attached != attached:
-            # Detached since it was handed over (and maybe attached again): its
-            # pool may be closing, and what it writes may have been reloaded.
-            # Both are compared: a worker can read the pool just before a
-            # detach and the count just after it.
+        if self._attachment is not attachment:
+            # Detached since it was handed over (and maybe attached again, even
+            # to the same pool): its pool may be closing, and what it writes
+            # may have been reloaded.
             logger.warning("%s not persisted: no longer attached to the database", self._label)
             return
+        pool = attachment[0]
         previous = self._last
 
         async def ordered():
@@ -74,16 +74,26 @@ class OrderedWrites:
         if not task.cancelled() and task.exception() is not None:
             logger.error("Could not persist %s: %s", self._what, task.exception())
 
-    def schedule(self, write: Write) -> None:
-        """Queue ``write(pool)`` after every write queued before it. Never raises."""
-        pool, loop, attached = self._pool, self._loop, self._attached
-        if pool is None or loop is None:
-            logger.warning("%s not persisted: not attached to the database", self._label)
-            return
+    def schedule(self, write: Write) -> Optional[str]:
+        """Queue ``write(pool)`` after every write queued before it.
+
+        Never raises, blocks or logs. Returns None when queued, otherwise why
+        not, for the caller to pass to ``warn`` outside its lock.
+        """
+        attachment = self._attachment
+        if attachment is None:
+            return f"{self._label} not persisted: not attached to the database"
         try:
             # Also when called on the loop itself: a write started at once
             # there would overtake one a worker handed over a moment earlier.
-            loop.call_soon_threadsafe(self._start, pool, write, attached)
+            attachment[1].call_soon_threadsafe(self._start, attachment, write)
         except RuntimeError:
             # The loop is closing (shutdown); the in-memory state still holds.
-            logger.warning("%s not persisted: the event loop is closed", self._label)
+            return f"{self._label} not persisted: the event loop is closed"
+        return None
+
+    @staticmethod
+    def warn(not_queued: Optional[str]) -> None:
+        """Log what ``schedule`` returned, if it returned a reason."""
+        if not_queued:
+            logger.warning(not_queued)

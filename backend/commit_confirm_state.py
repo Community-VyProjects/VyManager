@@ -180,7 +180,8 @@ def set_active(
         _sessions[session.device_key] = session
         # Queued under the lock, so the writes are queued in the order the
         # memory changed: a clear's delete cannot get ahead of this save.
-        _store.save(session)
+        not_queued = _store.save(session)
+    _store.warn(not_queued)
     logger.info(
         "Commit-confirm started on %s via instance %s (%d min, action=%s)",
         session.device_key, instance_id, confirm_time_minutes, action,
@@ -196,7 +197,8 @@ def _active_on(key: str) -> Optional[CommitConfirmSession]:
         if not session.is_expired():
             return session
         del _sessions[key]
-        _store.delete(session)
+        not_queued = _store.delete(session)
+    _store.warn(not_queued)
     logger.info("Commit-confirm expired on %s — VyOS should have reverted", key)
     return None
 
@@ -220,8 +222,8 @@ def clear(instance_id: str) -> None:
     key = device_keys.key_for(instance_id)
     with _lock:
         found = _sessions.pop(key, None)
-        if found is not None:
-            _store.delete(found)
+        not_queued = _store.delete(found) if found is not None else None
+    _store.warn(not_queued)
     if found is not None:
         logger.info("Commit-confirm cleared on %s", key)
 
@@ -263,7 +265,7 @@ class _Store(OrderedWrites):
     def __init__(self) -> None:
         super().__init__("commit-confirm state")
 
-    def save(self, session: CommitConfirmSession) -> None:
+    def save(self, session: CommitConfirmSession) -> Optional[str]:
         async def write(pool):
             async with pool.acquire() as conn:
                 await conn.execute(
@@ -289,9 +291,9 @@ class _Store(OrderedWrites):
                     session.started_by_id, session.started_by_name, session.started_by_org,
                     session.unsaved_before,
                 )
-        self.schedule(write)
+        return self.schedule(write)
 
-    def delete(self, session: CommitConfirmSession) -> None:
+    def delete(self, session: CommitConfirmSession) -> Optional[str]:
         """Delete this session's row only, never a newer one on the same router."""
         async def remove(pool):
             async with pool.acquire() as conn:
@@ -299,7 +301,7 @@ class _Store(OrderedWrites):
                     'DELETE FROM commit_confirm_sessions WHERE "deviceKey" = $1 AND "startedAt" = $2',
                     session.device_key, _naive_utc(session.started_at),
                 )
-        self.schedule(remove)
+        return self.schedule(remove)
 
 
 def _naive_utc(moment: datetime) -> datetime:
