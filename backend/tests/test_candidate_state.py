@@ -143,7 +143,7 @@ def test_clear_empties_one_router_and_a_later_change_goes_above_the_old_ones():
     assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 3
 
 
-@pytest.mark.parametrize("key", [None, "abc"])
+@pytest.mark.parametrize("key", [None, "abc", "zz" * 32])
 def test_nothing_is_staged_without_a_usable_master_key(monkeypatch, key):
     row = verified_row("inst-1")
     if key is None:
@@ -151,8 +151,10 @@ def test_nothing_is_staged_without_a_usable_master_key(monkeypatch, key):
     else:
         monkeypatch.setenv("SSH_ENCRYPTION_KEY", key)
 
-    with pytest.raises(candidate_state.CannotStage, match="SSH_ENCRYPTION_KEY"):
+    with pytest.raises(candidate_state.CannotStage) as refused:
         candidate_state.stage(row, OPS, "rolling", "interfaces")
+    # The same text whatever is wrong with the key, and nothing of its value.
+    assert str(refused.value) == "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
 
     monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_A)
     assert candidate_state.pending(row) == ()
@@ -163,7 +165,7 @@ def test_nothing_is_staged_without_a_usable_master_key(monkeypatch, key):
 def test_a_save_with_no_operations_is_not_staged():
     row = verified_row("inst-1")
 
-    with pytest.raises(candidate_state.CannotStage):
+    with pytest.raises(candidate_state.CannotStage, match="nothing to stage"):
         candidate_state.stage(row, (), "rolling", "interfaces")
     assert candidate_state.pending(row) == ()
 
@@ -192,6 +194,30 @@ def test_reset_forgets_everything():
 
     assert candidate_state.pending(row) == ()
     assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
+
+
+def test_reset_lifts_a_failed_load():
+    async def main():
+        row = verified_row("inst-1")
+        await candidate_state.load_and_attach(RecordingPool(fetch_error=OSError("down")))
+        assert candidate_state.load_error() is not None
+
+        candidate_state.reset()
+
+        assert candidate_state.load_error() is None
+        assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
+
+    asyncio.run(main())
+
+
+def test_the_store_is_attached_while_the_memory_lock_is_held(monkeypatch):
+    # Attached after the lock is released, a change made in between would miss its write.
+    held = []
+    monkeypatch.setattr(candidate_state._writes, "attach", lambda *_args: held.append(candidate_state._lock.locked()))
+
+    asyncio.run(candidate_state.load_and_attach(RecordingPool()))
+
+    assert held == [True]
 
 
 def test_reset_stops_writing_through():
@@ -505,6 +531,31 @@ def test_a_write_handed_over_before_a_detach_does_not_run_after_it(caplog):
 
         assert ran == []
         assert writes._last is None
+        assert "Test state not persisted: no longer attached to the database" in caplog.text
+
+    asyncio.run(main())
+
+
+def test_a_write_handed_over_before_a_detach_does_not_run_after_the_same_pool_is_attached_again(caplog):
+    async def main():
+        writes = OrderedWrites("test state")
+        loop = asyncio.get_running_loop()
+        writes.attach("pool", loop)
+        ran = []
+
+        def make(name):
+            async def write(pool):
+                ran.append(name)
+            return write
+
+        writes.schedule(make("stale"))  # waits for the loop
+        writes.detach()
+        writes.attach("pool", loop)
+        writes.schedule(make("fresh"))
+        with caplog.at_level(logging.WARNING):
+            await writes.flush_and_detach()
+
+        assert ran == ["fresh"]
         assert "Test state not persisted: no longer attached to the database" in caplog.text
 
     asyncio.run(main())

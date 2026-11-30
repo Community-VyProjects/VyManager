@@ -271,6 +271,37 @@ def test_a_change_needs_an_operation():
         _seal(operations=())
 
 
+def test_an_insert_refused_for_its_instance_row_is_repeated_without_it():
+    import asyncpg
+
+    class Conn:
+        def __init__(self, refusals):
+            self.refusals = refusals
+            self.instance_ids = []
+
+        async def execute(self, _sql, *args):
+            self.instance_ids.append(args[3])
+            if self.refusals:
+                self.refusals -= 1
+                raise asyncpg.ForeignKeyViolationError("staged_changes_instanceId_fkey")
+
+    sealed = _seal(instance_id="inst-1")
+
+    kept = Conn(refusals=0)
+    asyncio.run(store.insert(kept, sealed))
+    assert kept.instance_ids == ["inst-1"]
+
+    gone = Conn(refusals=1)
+    asyncio.run(store.insert(gone, sealed))
+    assert gone.instance_ids == ["inst-1", None]
+
+    # Only once: a second refusal is not this foreign key's doing.
+    broken = Conn(refusals=2)
+    with pytest.raises(asyncpg.ForeignKeyViolationError):
+        asyncio.run(store.insert(broken, sealed))
+    assert broken.instance_ids == ["inst-1", None]
+
+
 def test_removing_no_ids_runs_no_sql():
     assert asyncio.run(store.remove(NoSql(), ROUTER, [])) == []
 
@@ -526,7 +557,7 @@ def test_a_change_outlives_the_instance_row_it_was_staged_from():
             instance, site, f"r-{suffix}.lab",
         )
         added = await _add(conn, device_key=router, instance_id=instance)
-        assert added.instance_id == instance
+        assert [change.instance_id for change in await rows_of(conn, router)] == [instance]
 
         await conn.execute("DELETE FROM instances WHERE id = $1", instance)
 

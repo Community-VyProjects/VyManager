@@ -75,8 +75,9 @@ def stage(
     """Add one save to the candidate of this row's router.
 
     The author is the request's actor (``commit_confirm_state.current_actor``).
-    Raises CannotStage when the row is not verified on its router, the stored
-    candidates could not be loaded, or the change cannot be encrypted.
+    Raises CannotStage when there are no operations, the row is not verified
+    on its router, the stored candidates could not be loaded, or the change
+    cannot be encrypted.
     """
     key = _router(instance_id)
     if key is None:
@@ -87,6 +88,8 @@ def stage(
         name=actor.name if actor else None,
         org_id=actor.org_id if actor else None,
     )
+    if not operations:
+        raise CannotStage("There is nothing to stage.")
     with _lock:
         if _load_error is not None:
             raise CannotStage(_load_error)
@@ -97,8 +100,10 @@ def stage(
                 author=author, feature=feature, instance_id=instance_id,
             )
         except ValueError as exc:
-            # No operations, or no usable SSH_ENCRYPTION_KEY (the text names the variable only).
-            raise CannotStage(str(exc)) from exc
+            # No usable master key. A fixed text: the error's own can quote the value's first characters.
+            raise CannotStage(
+                "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
+            ) from exc
         _last_seq[key] = seq
         _candidates.setdefault(key, []).append(sealed.change)
 

@@ -26,11 +26,13 @@ class OrderedWrites:
         self._label = what[:1].upper() + what[1:]  # the same, to start a sentence
         self._pool: Any = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
+        self._attached = 0  # counts attach and detach, so a write knows which attachment it was made under
         self._last: Optional[asyncio.Task] = None
         self._tasks: Set[asyncio.Task] = set()
 
     def attach(self, pool: Any, loop: asyncio.AbstractEventLoop) -> None:
         self._pool, self._loop = pool, loop
+        self._attached += 1
 
     async def flush_and_detach(self) -> None:
         """Wait for the writes already made (shutdown, before the pool closes)."""
@@ -44,11 +46,13 @@ class OrderedWrites:
         # The chain belongs to this loop; a later attach starts a new one.
         self._pool, self._loop, self._last = None, None, None
         self._tasks = set()
+        self._attached += 1
 
-    def _start(self, pool: Any, write: Write) -> None:
+    def _start(self, pool: Any, write: Write, attached: int) -> None:
         """Runs on the loop: chain the write after the previous one."""
-        if self._pool is not pool:
-            # Detached since it was handed over: its pool may be closing.
+        if self._attached != attached:
+            # Detached since it was handed over (and maybe attached again): its
+            # pool may be closing, and what it writes may have been reloaded.
             logger.warning("%s not persisted: no longer attached to the database", self._label)
             return
         previous = self._last
@@ -70,14 +74,14 @@ class OrderedWrites:
 
     def schedule(self, write: Write) -> None:
         """Queue ``write(pool)`` after every write queued before it. Never raises."""
-        pool, loop = self._pool, self._loop
+        pool, loop, attached = self._pool, self._loop, self._attached
         if pool is None or loop is None:
             logger.warning("%s not persisted: not attached to the database", self._label)
             return
         try:
             # Also when called on the loop itself: a write started at once
             # there would overtake one a worker handed over a moment earlier.
-            loop.call_soon_threadsafe(self._start, pool, write)
+            loop.call_soon_threadsafe(self._start, pool, write, attached)
         except RuntimeError:
             # The loop is closing (shutdown); the in-memory state still holds.
             logger.warning("%s not persisted: the event loop is closed", self._label)

@@ -38,6 +38,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import asyncpg
 from cryptography.exceptions import InvalidTag
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -207,22 +208,29 @@ async def insert(conn: Any, sealed: SealedChange) -> None:
     """Store a sealed change. A second row with the router's seq is refused.
 
     The insert can run some time after the change was sealed. If the instance
-    row it was staged from has been deleted since, the change is stored
-    without it, as deleting the row later would have left it.
+    row it was staged from has been deleted since (the only foreign key), the
+    change is stored without it, as deleting the row later would have left it.
+    conn must not be inside a transaction: the refused insert would abort it.
     """
     change = sealed.change
-    await conn.execute(
-        """
-        INSERT INTO staged_changes
-            ("id", "seq", "deviceKey", "instanceId", "authorId", "authorName", "authorOrgId",
-             "feature", "train", "payload", "nonce", "createdAt")
-        VALUES ($1, $2, $3, (SELECT "id" FROM instances WHERE "id" = $4),
-                $5, $6, $7, $8, $9, $10, $11, $12)
-        """,
-        change.id, change.seq, change.device_key, change.instance_id,
-        change.author.user_id, change.author.name, change.author.org_id,
-        change.feature, change.train, sealed.payload, sealed.nonce, change.created_at.replace(tzinfo=None),
-    )
+
+    async def run(instance_id: Optional[str]) -> None:
+        await conn.execute(
+            """
+            INSERT INTO staged_changes
+                ("id", "seq", "deviceKey", "instanceId", "authorId", "authorName", "authorOrgId",
+                 "feature", "train", "payload", "nonce", "createdAt")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+            """,
+            change.id, change.seq, change.device_key, instance_id,
+            change.author.user_id, change.author.name, change.author.org_id,
+            change.feature, change.train, sealed.payload, sealed.nonce, change.created_at.replace(tzinfo=None),
+        )
+
+    try:
+        await run(change.instance_id)
+    except asyncpg.ForeignKeyViolationError:
+        await run(None)
 
 
 async def list_all(conn: Any) -> List[StagedChange]:
