@@ -12,7 +12,7 @@ import device_keys
 import saved_config
 from routers import events
 from routers.config import config as config_router
-from routers.config.config import _build_discard_operations, deep_diff
+from routers.config.config import _diff_by_path, _discard_operations, deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-saved"
@@ -197,8 +197,7 @@ def test_a_node_deleted_and_not_saved_is_still_in_the_saved_config():
     assert saved["interfaces"]["ethernet"]["eth0"] == {"address": ["192.0.2.1/24"], "description": "uplink"}
     # Nothing in the running JSON says this leaf is multi, so it keeps the text's shape.
     assert saved["system"] == {"host-name": "lab", "name-server": "192.0.2.53"}
-    added, removed, modified = deep_diff(now, saved)
-    assert _build_discard_operations(added, removed, modified) == [
+    assert _discard_operations(*_diff_by_path(now, saved)) == [
         {"op": "set", "path": ["interfaces", "ethernet", "eth0", "description", "uplink"]},
         {"op": "set", "path": ["system", "name-server", "192.0.2.53"]},
     ]
