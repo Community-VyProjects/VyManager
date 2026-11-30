@@ -113,7 +113,18 @@ def test_a_ciphertext_does_not_open_on_another_router():
 
 
 def test_the_bound_fields_cannot_run_into_each_other():
-    assert bound(author=Author("a", "b,c", None)) != bound(author=Author("a,b", "c", None))
+    import json
+
+    # Each field is its own JSON value, so no choice of characters moves a boundary.
+    assert json.loads(bound()) == [
+        "c1", ROUTER, "rolling", "u-alice", "Alice", "org-1", "vpn_ipsec", "2026-11-30T12:00:00.123000+00:00",
+    ]
+    for separator in (",", "|", " ", ":", "\n", '"'):
+        left = Author("a", f"b{separator}c", None)
+        right = Author(f"a{separator}b", "c", None)
+        assert bound(author=left) != bound(author=right)
+    assert bound(author=Author(None, None, None)) != bound(author=Author("None", "None", "None"))
+    assert bound(author=Author(None, None, None)) != bound(author=Author("null", "null", "null"))
     assert bound(change_id="c1", device_key="x") != bound(change_id="c1x", device_key="")
 
 
@@ -163,6 +174,18 @@ def test_a_tampered_ciphertext_does_not_open():
     raw[0] ^= 1
 
     assert store._open(ROUTER, bound(), base64.b64encode(bytes(raw)).decode(), nonce) is None
+
+
+@pytest.mark.parametrize("plain", [b"not json", b'{"x": 1}', b'[{"op": "set"}]', b"[1]"])
+def test_an_authentic_row_that_is_not_a_list_of_operations_is_an_error(plain):
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+    nonce = os.urandom(12)
+    payload = base64.b64encode(AESGCM(store._key(ROUTER)).encrypt(nonce, plain, bound())).decode()
+
+    # It opened under the real key, so only a bug in sealing can have written it.
+    with pytest.raises((ValueError, KeyError, TypeError)):
+        store._open(ROUTER, bound(), payload, base64.b64encode(nonce).decode())
 
 
 def test_config_values_stay_out_of_repr():
@@ -284,6 +307,10 @@ def test_the_candidate_is_per_router_and_in_the_order_it_was_staged():
 
         listed = await store.list_for(conn, router)
         assert [change.id for change in listed] == [first.id, second.id, third.id]
+        # The order is seq, not the time shown: a row whose time says "last" stays first.
+        await conn.execute(
+            'UPDATE staged_changes SET "createdAt" = "createdAt" + interval \'1 day\' WHERE "id" = $1', first.id)
+        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
         assert [change.seq for change in listed] == sorted(change.seq for change in listed)
         assert len({first.id, second.id, third.id, elsewhere.id}) == 4
         assert listed[1].author == bob
