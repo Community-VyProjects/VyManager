@@ -52,8 +52,8 @@ def _master_key(monkeypatch):
 WHEN = datetime(2026, 11, 30, 12, 0, 0, 123000, tzinfo=timezone.utc)
 
 
-def bound(change_id="c1", device_key=ROUTER, train="rolling", author=ALICE, feature="vpn_ipsec", created_at=WHEN):
-    return store._bound(change_id, device_key, train, author, feature, created_at)
+def bound(change_id="c1", seq=7, device_key=ROUTER, train="rolling", author=ALICE, feature="vpn_ipsec", created_at=WHEN):
+    return store._bound(change_id, seq, device_key, train, author, feature, created_at)
 
 
 def sealed():
@@ -88,6 +88,7 @@ def test_every_seal_uses_a_new_nonce():
     "relabelled",
     [
         dict(change_id="c2"),
+        dict(seq=8),
         dict(train="sagitta"),
         dict(author=Author("u-bob", "Alice", "org-1")),
         dict(author=Author("u-alice", "Bob", "org-1")),
@@ -117,7 +118,7 @@ def test_the_bound_fields_cannot_run_into_each_other():
 
     # Each field is its own JSON value, so no choice of characters moves a boundary.
     assert json.loads(bound()) == [
-        "c1", ROUTER, "rolling", "u-alice", "Alice", "org-1", "vpn_ipsec", "2026-11-30T12:00:00.123000+00:00",
+        "c1", 7, ROUTER, "rolling", "u-alice", "Alice", "org-1", "vpn_ipsec", "2026-11-30T12:00:00.123000+00:00",
     ]
     for separator in (",", "|", " ", ":", "\n", '"'):
         left = Author("a", f"b{separator}c", None)
@@ -307,10 +308,6 @@ def test_the_candidate_is_per_router_and_in_the_order_it_was_staged():
 
         listed = await store.list_for(conn, router)
         assert [change.id for change in listed] == [first.id, second.id, third.id]
-        # The order is seq, not the time shown: a row whose time says "last" stays first.
-        await conn.execute(
-            'UPDATE staged_changes SET "createdAt" = "createdAt" + interval \'1 day\' WHERE "id" = $1', first.id)
-        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
         assert [change.seq for change in listed] == sorted(change.seq for change in listed)
         assert len({first.id, second.id, third.id, elsewhere.id}) == 4
         assert listed[1].author == bob
@@ -318,6 +315,54 @@ def test_the_candidate_is_per_router_and_in_the_order_it_was_staged():
         assert listed[2].train == "sagitta"
         assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
         assert await store.list_for(conn, f"none-{suffix}.lab:443") == []
+        # The order is seq, not the time shown: a row whose time says "last" stays first.
+        await conn.execute(
+            'UPDATE staged_changes SET "createdAt" = "createdAt" + interval \'1 day\' WHERE "id" = $1', first.id)
+        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
+
+    run_db(body)
+
+
+@requires_db
+def test_rows_moved_in_the_order_are_listed_without_operations():
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        first = await _add(conn, device_key=router)
+        second = await _add(conn, device_key=router)
+        third = await _add(conn, device_key=router)
+        assert first.seq < second.seq < third.seq
+
+        # Swap the first two: each row still holds its own ciphertext.
+        await conn.execute('UPDATE staged_changes SET "seq" = -1 WHERE "id" = $1', first.id)
+        await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', first.seq, second.id)
+        await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', second.seq, first.id)
+
+        listed = await store.list_for(conn, router)
+        assert [(change.id, change.operations) for change in listed] == [
+            (second.id, None), (first.id, None), (third.id, OPERATIONS),
+        ]
+
+    run_db(body)
+
+
+@requires_db
+def test_a_new_change_goes_after_every_change_the_router_has_whatever_the_sequence_says():
+    async def body(conn, suffix):
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        first = await _add(conn, device_key=router)
+        # As if the sequence had been set back below this row.
+        far = first.seq + 1_000_000
+        await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', far, first.id)
+
+        second = await _add(conn, device_key=router)
+        third = await _add(conn, device_key=router)
+        elsewhere = await _add(conn, device_key=other)
+
+        assert (second.seq, third.seq) == (far + 1, far + 2)
+        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
+        assert (second.operations, third.operations) == (OPERATIONS, OPERATIONS)
+        # Another router's order is its own.
+        assert elsewhere.seq < far
 
     run_db(body)
 
