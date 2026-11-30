@@ -1,0 +1,231 @@
+"""Whether a staged operation still means what its author saw."""
+
+import json
+
+import pytest
+
+from config_candidate.conflicts import CHANGED, CREATED, REMOVED, find_conflict, observe
+from config_candidate.tree import PathError
+
+KINDS = {
+    "_": "N",
+    "interfaces": {
+        "_": "N",
+        "dummy": {
+            "_": "T",
+            "address": {"_": "Lm"},
+            "description": {"_": "L"},
+            "disable": {"_": "Lv"},
+            "ip": {"_": "N", "source-validation": {"_": "L"}},
+            "vif": {"_": "T", "mtu": {"_": "L"}},
+        },
+    },
+}
+DUM = ["interfaces", "dummy", "dum0"]
+
+
+def SET(*path):
+    return {"op": "set", "path": list(path)}
+
+
+def DELETE(*path):
+    return {"op": "delete", "path": list(path)}
+
+
+def dummy(tree):
+    return {"interfaces": {"dummy": {"dum0": tree}}}
+
+
+def conflict(base, live, operation):
+    return find_conflict(live, KINDS, operation, observe(base, KINDS, operation))
+
+
+def test_an_observation_is_plain_json():
+    observed = observe(dummy({"description": "a"}), KINDS, SET(*DUM, "description", "b"))
+
+    assert observed == {
+        "node": [*DUM, "description"],
+        "objects": [{"path": DUM, "present": True}],
+        "value": "a",
+    }
+    assert json.loads(json.dumps(observed)) == observed
+
+
+def test_nothing_changed_is_no_conflict():
+    base = dummy({"description": "a", "address": ["192.0.2.1/32"]})
+
+    for operation in (
+        SET(*DUM, "description", "b"),
+        DELETE(*DUM, "description"),
+        SET(*DUM, "address", "192.0.2.2/32"),
+        DELETE(*DUM, "address"),
+        SET(*DUM, "disable"),
+        SET(*DUM),
+        DELETE(*DUM),
+        SET(*DUM, "vif", "10", "mtu", "1400"),
+    ):
+        assert conflict(base, base, operation) is None
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [SET(*DUM, "description", "mine"), DELETE(*DUM, "description"), DELETE(*DUM, "description", "a")],
+)
+def test_the_same_leaf_changed_underneath(operation):
+    found = conflict(dummy({"description": "a"}), dummy({"description": "theirs"}), operation)
+
+    assert found == {"path": [*DUM, "description"], "reason": CHANGED, "base": "a", "current": "theirs"}
+
+
+def test_a_leaf_set_by_someone_else_since_is_a_conflict():
+    found = conflict(dummy({}), dummy({"description": "theirs"}), SET(*DUM, "description", "mine"))
+
+    assert found == {"path": [*DUM, "description"], "reason": CHANGED, "base": None, "current": "theirs"}
+
+
+def test_a_leaf_deleted_by_someone_else_since_is_a_conflict_for_a_set():
+    found = conflict(dummy({"description": "a"}), dummy({}), SET(*DUM, "description", "mine"))
+
+    assert found == {"path": [*DUM, "description"], "reason": CHANGED, "base": "a", "current": None}
+
+
+@pytest.mark.parametrize(
+    "live,operation",
+    [
+        (dummy({"description": "mine"}), SET(*DUM, "description", "mine")),
+        (dummy({}), DELETE(*DUM, "description")),
+        (dummy({"description": "a", "disable": {}}), SET(*DUM, "disable")),
+        (dummy({"description": "a"}), DELETE(*DUM, "disable")),
+        ({"interfaces": {}}, DELETE(*DUM)),
+    ],
+)
+def test_the_same_change_made_by_someone_else_is_no_conflict(live, operation):
+    assert conflict(dummy({"description": "a"}), live, operation) is None
+
+
+def test_a_different_leaf_of_the_same_object_is_no_conflict():
+    base = dummy({"description": "a", "ip": {"source-validation": "strict"}})
+    live = dummy({"description": "theirs", "ip": {"source-validation": "strict"}, "disable": {}})
+
+    assert conflict(base, live, SET(*DUM, "ip", "source-validation", "loose")) is None
+    assert conflict(base, live, SET(*DUM, "address", "192.0.2.1/32")) is None
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [SET(*DUM, "address", "192.0.2.3/32"), DELETE(*DUM, "address", "192.0.2.1/32")],
+)
+def test_one_value_of_a_multi_leaf_never_conflicts(operation):
+    base = dummy({"address": ["192.0.2.1/32"]})
+
+    assert conflict(base, dummy({"address": ["192.0.2.1/32", "192.0.2.2/32"]}), operation) is None
+    assert conflict(base, dummy({"address": ["192.0.2.2/32"]}), operation) is None
+    assert conflict(base, dummy({}), operation) is None
+
+
+def test_deleting_a_whole_multi_leaf_conflicts_with_a_value_added_since():
+    found = conflict(
+        dummy({"address": ["192.0.2.1/32"]}),
+        dummy({"address": ["192.0.2.1/32", "192.0.2.2/32"]}),
+        DELETE(*DUM, "address"),
+    )
+
+    assert found == {
+        "path": [*DUM, "address"],
+        "reason": CHANGED,
+        "base": ["192.0.2.1/32"],
+        "current": ["192.0.2.1/32", "192.0.2.2/32"],
+    }
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [SET(*DUM, "description", "mine"), SET(*DUM, "address", "192.0.2.1/32"), SET(*DUM, "vif", "10", "mtu", "1400"), SET(*DUM)],
+)
+def test_the_object_being_edited_was_deleted(operation):
+    found = conflict(dummy({"description": "a"}), {"interfaces": {}}, operation)
+
+    assert found == {"path": DUM, "reason": REMOVED, "base": None, "current": None}
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [DELETE(*DUM, "description"), DELETE(*DUM, "address", "192.0.2.1/32"), DELETE(*DUM, "vif", "10"), DELETE(*DUM)],
+)
+def test_deleting_inside_an_object_that_is_already_gone_is_no_conflict(operation):
+    base = dummy({"description": "a", "address": ["192.0.2.1/32"], "vif": {"10": {}}})
+
+    assert conflict(base, {"interfaces": {}}, operation) is None
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [SET(*DUM), SET(*DUM, "description", "mine"), SET(*DUM, "address", "192.0.2.1/32"), DELETE(*DUM)],
+)
+def test_the_object_was_created_by_someone_else_since(operation):
+    found = conflict({}, dummy({"description": "theirs"}), operation)
+
+    assert found == {"path": DUM, "reason": CREATED, "base": None, "current": None}
+
+
+def test_the_outermost_object_that_changed_is_named():
+    vif = [*DUM, "vif", "10"]
+
+    assert conflict(dummy({"vif": {"10": {}}}), {"interfaces": {}}, SET(*vif, "mtu", "1400")) == {
+        "path": DUM,
+        "reason": REMOVED,
+        "base": None,
+        "current": None,
+    }
+    assert conflict(dummy({"vif": {"10": {}}}), dummy({}), SET(*vif, "mtu", "1400")) == {
+        "path": vif,
+        "reason": REMOVED,
+        "base": None,
+        "current": None,
+    }
+    assert conflict(dummy({}), dummy({"vif": {"10": {}}}), SET(*vif, "mtu", "1400")) == {
+        "path": vif,
+        "reason": CREATED,
+        "base": None,
+        "current": None,
+    }
+
+
+def test_deleting_an_object_conflicts_with_an_edit_inside_it():
+    found = conflict(dummy({"description": "a"}), dummy({"description": "a", "disable": {}}), DELETE(*DUM))
+
+    assert found == {
+        "path": DUM,
+        "reason": CHANGED,
+        "base": {"description": "a"},
+        "current": {"description": "a", "disable": {}},
+    }
+
+
+def test_creating_a_plain_node_does_not_depend_on_what_it_holds():
+    base = dummy({"ip": {"source-validation": "strict"}})
+
+    assert conflict(base, dummy({"ip": {"source-validation": "loose"}}), SET(*DUM, "ip")) is None
+    assert conflict(base, dummy({}), SET(*DUM, "ip")) is None
+
+
+def test_deleting_every_value_of_a_tag_node_conflicts_with_a_value_added_since():
+    found = conflict(dummy({"vif": {"10": {}}}), dummy({"vif": {"10": {}, "20": {}}}), DELETE(*DUM, "vif"))
+
+    assert found == {
+        "path": [*DUM, "vif"],
+        "reason": CHANGED,
+        "base": {"10": {}},
+        "current": {"10": {}, "20": {}},
+    }
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [SET(*DUM, "no-such-leaf", "1"), SET("no-such-node"), {"op": "comment", "path": DUM}, SET()],
+)
+def test_an_invalid_operation_cannot_be_observed(operation):
+    with pytest.raises(PathError):
+        observe({}, KINDS, operation)
+    with pytest.raises(PathError):
+        find_conflict({}, KINDS, operation, {"node": [], "objects": []})
