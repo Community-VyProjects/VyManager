@@ -8,9 +8,10 @@ every verified instance row on it shares them.
 Operations and observations carry config values, which can be secrets, so
 they are stored as one AES-256-GCM ciphertext per row. The key is
 HKDF-SHA256(SSH_ENCRYPTION_KEY, info = a fixed label + the router key). The
-row's id, router, train, author, feature and time are authenticated with it,
-so a ciphertext moved to another row or router, or a row relabelled to another
-author or feature, does not open. A row that does not open (the master key
+row's id, place in the order (seq), router, train, author, feature and time are
+authenticated with it, so a ciphertext moved to another row or router, a row
+relabelled to another author or feature, or a row moved in the order does not
+open. A row that does not open (the master key
 changed, or the row was altered) is still listed, with ``operations`` None, so
 it can be shown and discarded. Without a usable SSH_ENCRYPTION_KEY nothing is
 read or written: every function that needs it raises ValueError.
@@ -86,11 +87,11 @@ def _key(device_key: str) -> bytes:
 
 
 def _bound(
-    change_id: str, device_key: str, train: str, author: Author, feature: str, created_at: datetime
+    change_id: str, seq: int, device_key: str, train: str, author: Author, feature: str, created_at: datetime
 ) -> bytes:
     """The columns a ciphertext is tied to (instanceId is not: deleting the row clears it)."""
     return json.dumps(
-        [change_id, device_key, train, author.user_id, author.name, author.org_id, feature, created_at.isoformat()]
+        [change_id, seq, device_key, train, author.user_id, author.name, author.org_id, feature, created_at.isoformat()]
     ).encode("utf-8")
 
 
@@ -140,7 +141,7 @@ def _from_row(row: Any) -> StagedChange:
         created_at=created_at,
         operations=_open(
             row["deviceKey"],
-            _bound(row["id"], row["deviceKey"], row["train"], author, row["feature"], created_at),
+            _bound(row["id"], row["seq"], row["deviceKey"], row["train"], author, row["feature"], created_at),
             row["payload"],
             row["nonce"],
         ),
@@ -166,18 +167,21 @@ async def add(
         raise ValueError("a staged change needs at least one operation")
     change_id = uuid.uuid4().hex
     created_at = _now()
+    _key(device_key)  # no usable master key: stop before a seq is taken
+    # The place in the order is taken first, so it can be sealed with the row.
+    seq = await conn.fetchval("SELECT nextval(pg_get_serial_sequence('staged_changes', 'seq'))")
     payload, nonce = _seal(
-        device_key, _bound(change_id, device_key, train, author, feature, created_at), operations
+        device_key, _bound(change_id, seq, device_key, train, author, feature, created_at), operations
     )
     row = await conn.fetchrow(
         f"""
         INSERT INTO staged_changes
-            ("id", "deviceKey", "instanceId", "authorId", "authorName", "authorOrgId",
+            ("id", "seq", "deviceKey", "instanceId", "authorId", "authorName", "authorOrgId",
              "feature", "train", "payload", "nonce", "createdAt")
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
         RETURNING {_COLUMNS}
         """,
-        change_id, device_key, instance_id, author.user_id, author.name, author.org_id,
+        change_id, seq, device_key, instance_id, author.user_id, author.name, author.org_id,
         feature, train, payload, nonce, created_at.replace(tzinfo=None),
     )
     return _from_row(row)
