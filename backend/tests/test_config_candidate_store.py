@@ -49,15 +49,25 @@ def _master_key(monkeypatch):
 # Encryption
 # ---------------------------------------------------------------------------
 
+WHEN = datetime(2026, 11, 30, 12, 0, 0, 123000, tzinfo=timezone.utc)
+
+
+def bound(change_id="c1", device_key=ROUTER, train="rolling", author=ALICE, feature="vpn_ipsec", created_at=WHEN):
+    return store._bound(change_id, device_key, train, author, feature, created_at)
+
+
+def sealed():
+    return store._seal(ROUTER, bound(), OPERATIONS)
+
 
 def test_sealed_operations_open_to_the_same_operations():
-    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    payload, nonce = sealed()
 
-    assert store._open("c1", ROUTER, "rolling", payload, nonce) == OPERATIONS
+    assert store._open(ROUTER, bound(), payload, nonce) == OPERATIONS
 
 
 def test_the_ciphertext_does_not_show_config_values():
-    payload, _nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    payload, _nonce = sealed()
     raw = base64.b64decode(payload)
 
     for text in (SECRET, "old-secret", "ipsec", "dum0"):
@@ -66,8 +76,8 @@ def test_the_ciphertext_does_not_show_config_values():
 
 
 def test_every_seal_uses_a_new_nonce():
-    first = store._seal("c1", ROUTER, "rolling", OPERATIONS)
-    second = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    first = sealed()
+    second = sealed()
 
     assert first[1] != second[1]
     assert first[0] != second[0]
@@ -75,13 +85,36 @@ def test_every_seal_uses_a_new_nonce():
 
 
 @pytest.mark.parametrize(
-    "change_id,device_key,train",
-    [("c2", ROUTER, "rolling"), ("c1", "r2.lab:443", "rolling"), ("c1", ROUTER, "sagitta")],
+    "relabelled",
+    [
+        dict(change_id="c2"),
+        dict(train="sagitta"),
+        dict(author=Author("u-bob", "Alice", "org-1")),
+        dict(author=Author("u-alice", "Bob", "org-1")),
+        dict(author=Author("u-alice", "Alice", "org-2")),
+        dict(author=Author(None, None, None)),
+        dict(feature="dashboard"),
+        dict(created_at=WHEN + timedelta(milliseconds=1)),
+    ],
 )
-def test_a_ciphertext_does_not_open_as_another_row_router_or_train(change_id, device_key, train):
-    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+def test_a_relabelled_row_does_not_open(relabelled):
+    payload, nonce = sealed()
 
-    assert store._open(change_id, device_key, train, payload, nonce) is None
+    assert store._open(ROUTER, bound(**relabelled), payload, nonce) is None
+
+
+def test_a_ciphertext_does_not_open_on_another_router():
+    payload, nonce = sealed()
+
+    # Neither with the other router's key, nor when only the label says so.
+    assert store._open("r2.lab:443", bound(device_key="r2.lab:443"), payload, nonce) is None
+    assert store._open("r2.lab:443", bound(), payload, nonce) is None
+    assert store._open(ROUTER, bound(device_key="r2.lab:443"), payload, nonce) is None
+
+
+def test_the_bound_fields_cannot_run_into_each_other():
+    assert bound(author=Author("a", "b,c", None)) != bound(author=Author("a,b", "c", None))
+    assert bound(change_id="c1", device_key="x") != bound(change_id="c1x", device_key="")
 
 
 def test_each_router_has_its_own_key():
@@ -89,33 +122,59 @@ def test_each_router_has_its_own_key():
     assert len(store._key(ROUTER)) == 32
 
 
+def test_the_key_is_not_the_ssh_key_of_an_instance_with_the_same_name():
+    import ssh_key_manager
+
+    # An unverified row is keyed by its instance id, which also names an SSH key.
+    assert store._key("inst-1") != ssh_key_manager._derive_instance_key("inst-1")
+
+
 def test_a_ciphertext_does_not_open_under_another_master_key(monkeypatch):
-    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    payload, nonce = sealed()
 
     monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_B)
 
-    assert store._open("c1", ROUTER, "rolling", payload, nonce) is None
+    assert store._open(ROUTER, bound(), payload, nonce) is None
 
 
-def test_a_ciphertext_does_not_open_without_a_master_key(monkeypatch):
-    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+@pytest.mark.parametrize("key", [None, "", "abc", "zz" * 32])
+def test_reading_without_a_usable_master_key_is_an_error_not_an_unreadable_row(monkeypatch, key):
+    payload, nonce = sealed()
+    if key is None:
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    else:
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", key)
 
-    monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    with pytest.raises(ValueError):
+        store._open(ROUTER, bound(), payload, nonce)
 
-    assert store._open("c1", ROUTER, "rolling", payload, nonce) is None
 
-
-@pytest.mark.parametrize("payload,nonce", [("not base64!", "AAAAAAAAAAAAAAAA"), ("", ""), ("AAAA", "AAAA")])
+@pytest.mark.parametrize(
+    "payload,nonce",
+    [("not base64!", "AAAAAAAAAAAAAAAA"), ("", ""), ("AAAA", "AAAA"), ("AAAA", "AAAAAAAAAAAAAAAA"), ("AAAA", "not base64!")],
+)
 def test_a_damaged_row_does_not_open(payload, nonce):
-    assert store._open("c1", ROUTER, "rolling", payload, nonce) is None
+    assert store._open(ROUTER, bound(), payload, nonce) is None
 
 
 def test_a_tampered_ciphertext_does_not_open():
-    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    payload, nonce = sealed()
     raw = bytearray(base64.b64decode(payload))
     raw[0] ^= 1
 
-    assert store._open("c1", ROUTER, "rolling", base64.b64encode(bytes(raw)).decode(), nonce) is None
+    assert store._open(ROUTER, bound(), base64.b64encode(bytes(raw)).decode(), nonce) is None
+
+
+def test_config_values_stay_out_of_repr():
+    change = store.StagedChange(
+        id="c1", seq=1, device_key=ROUTER, instance_id=None, author=ALICE, feature="vpn_ipsec",
+        train="rolling", created_at=WHEN, operations=OPERATIONS,
+    )
+
+    for text in (repr(change), repr(OPERATIONS[0]), str(OPERATIONS), f"{change}"):
+        assert SECRET not in text
+        assert "old-secret" not in text
+    assert "c1" in repr(change) and "Alice" in repr(change)
 
 
 def test_as_operation_is_what_the_tree_functions_take():
@@ -133,7 +192,9 @@ class NoSql:
 
 
 def _add(conn, **overrides):
-    arguments: Dict[str, Any] = dict(device_key=ROUTER, train="rolling", operations=OPERATIONS, author=ALICE)
+    arguments: Dict[str, Any] = dict(
+        device_key=ROUTER, train="rolling", operations=OPERATIONS, author=ALICE, feature="vpn_ipsec"
+    )
     arguments.update(overrides)
     return store.add(conn, **arguments)
 
@@ -188,7 +249,7 @@ def test_a_change_is_stored_encrypted_and_read_back():
         router = f"r-{suffix}.lab:443"
         before = datetime.now(timezone.utc) - timedelta(seconds=1)
 
-        added = await _add(conn, device_key=router, feature="vpn_ipsec")
+        added = await _add(conn, device_key=router)
 
         row = await conn.fetchrow('SELECT * FROM staged_changes WHERE "id" = $1', added.id)
         assert SECRET not in row["payload"]
@@ -218,6 +279,8 @@ def test_the_candidate_is_per_router_and_in_the_order_it_was_staged():
         elsewhere = await _add(conn, device_key=other)
         second = await _add(conn, device_key=router, author=bob, operations=OPERATIONS[1:])
         third = await _add(conn, device_key=router, train="sagitta")
+        # Rewrite the first row, so it is no longer first on disk: only ORDER BY keeps it first.
+        await conn.execute('UPDATE staged_changes SET "nonce" = "nonce" WHERE "id" = $1', first.id)
 
         listed = await store.list_for(conn, router)
         assert [change.id for change in listed] == [first.id, second.id, third.id]
@@ -281,6 +344,56 @@ def test_a_row_sealed_under_another_master_key_is_listed_without_operations(monk
 
 
 @requires_db
+@pytest.mark.parametrize(
+    "column,value",
+    [("authorId", "u-bob"), ("authorName", "Bob"), ("authorOrgId", "org-2"), ("feature", "dashboard"), ("train", "sagitta")],
+)
+def test_a_row_relabelled_in_the_database_is_listed_without_operations(column, value):
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        added = await _add(conn, device_key=router)
+        assert (await store.list_for(conn, router))[0].operations == OPERATIONS
+
+        await conn.execute(f'UPDATE staged_changes SET "{column}" = $1 WHERE "id" = $2', value, added.id)
+
+        assert [change.operations for change in await store.list_for(conn, router)] == [None]
+
+    run_db(body)
+
+
+@requires_db
+def test_a_row_moved_in_time_or_to_another_router_is_listed_without_operations():
+    async def body(conn, suffix):
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        first = await _add(conn, device_key=router)
+        second = await _add(conn, device_key=router)
+
+        await conn.execute(
+            'UPDATE staged_changes SET "createdAt" = "createdAt" - interval \'1 day\' WHERE "id" = $1', first.id)
+        await conn.execute('UPDATE staged_changes SET "deviceKey" = $1 WHERE "id" = $2', other, second.id)
+
+        assert [change.operations for change in await store.list_for(conn, router)] == [None]
+        assert [change.operations for change in await store.list_for(conn, other)] == [None]
+
+    run_db(body)
+
+
+@requires_db
+def test_listing_without_a_usable_master_key_is_an_error(monkeypatch):
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        await _add(conn, device_key=router)
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+
+        with pytest.raises(ValueError):
+            await store.list_for(conn, router)
+        # An empty candidate needs no key.
+        assert await store.list_for(conn, f"none-{suffix}.lab:443") == []
+
+    run_db(body)
+
+
+@requires_db
 def test_a_change_outlives_the_instance_row_it_was_staged_from():
     async def body(conn, suffix):
         org, site, instance = f"org-{suffix}", f"site-{suffix}", f"inst-{suffix}"
@@ -310,6 +423,18 @@ def test_a_change_cannot_name_an_instance_row_that_does_not_exist():
     async def body(conn, suffix):
         with pytest.raises(asyncpg.ForeignKeyViolationError):
             await _add(conn, device_key=f"r-{suffix}.lab:443", instance_id=f"missing-{suffix}")
+
+    run_db(body)
+
+
+@requires_db
+def test_the_stored_time_is_the_time_the_ciphertext_is_tied_to():
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        for _ in range(5):
+            added = await _add(conn, device_key=router)
+            assert added.created_at.microsecond % 1000 == 0
+            assert added.operations == OPERATIONS
 
     run_db(body)
 

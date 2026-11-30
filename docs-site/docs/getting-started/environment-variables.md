@@ -22,7 +22,7 @@ In the Docker Compose deployment, both the backend and frontend containers read 
 |---|---|---|---|
 | `FRONTEND_URL` | yes | `http://localhost:3000` | CORS allowed origin. Exactly one URL. |
 | `FRONTEND_INTERNAL_URL` | no | `http://frontend:3000` | URL the backend uses to call the frontend's internal API (user creation via Better Auth). Only change it when backend and frontend run outside Docker on separate hosts. |
-| `SSH_ENCRYPTION_KEY` | yes | none | AES-256-GCM key that encrypts stored SSH private keys, configuration backups and staged config changes at rest. Must be exactly 64 hex characters (32 bytes). Operations that touch SSH keys, encrypted backups or staged changes fail if it is missing or the wrong length. Staged changes sealed under another key cannot be read and can only be discarded. |
+| `SSH_ENCRYPTION_KEY` | yes | none | AES-256-GCM key that encrypts stored SSH private keys and staged config changes at rest. Must be exactly 64 hex characters (32 bytes). Operations that touch SSH keys or staged changes fail if it is missing or the wrong length. Staged changes sealed under another key cannot be read and can only be discarded. |
 | `SESSION_INACTIVITY_TIMEOUT` | no | `30` | Minutes of inactivity before a session is removed. Applies to both VyOS instance sessions and authentication sessions; hitting it logs the user out. |
 | `SESSION_CLEANUP_INTERVAL` | no | `5` | Minutes between runs of the background session cleanup task. |
 | `VYMANAGER_VERSION` | no | `dev` | Version string reported by the API and used by the update checker. Baked into the official images at build time; do not set it yourself. |

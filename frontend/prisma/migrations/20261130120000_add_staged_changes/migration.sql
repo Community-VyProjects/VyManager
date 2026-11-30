@@ -2,7 +2,8 @@
 -- one save. The rows belong to the router (deviceKey), not to the instance row
 -- they were staged from, so every row on that router shares one candidate and
 -- deleting an instance keeps it. The operations carry config values, so they
--- are stored encrypted (payload, nonce).
+-- are stored encrypted (payload, nonce), together with what each operation was
+-- staged against.
 CREATE TABLE "staged_changes" (
     "id" TEXT NOT NULL,
     "seq" BIGSERIAL NOT NULL,
@@ -11,7 +12,7 @@ CREATE TABLE "staged_changes" (
     "authorId" TEXT,
     "authorName" TEXT,
     "authorOrgId" TEXT,
-    "feature" TEXT,
+    "feature" TEXT NOT NULL,
     "train" TEXT NOT NULL,
     "payload" TEXT NOT NULL,
     "nonce" TEXT NOT NULL,
@@ -23,7 +24,6 @@ CREATE TABLE "staged_changes" (
         ON DELETE SET NULL ON UPDATE CASCADE
 );
 
-CREATE UNIQUE INDEX "staged_changes_seq_key" ON "staged_changes"("seq");
 CREATE INDEX "staged_changes_deviceKey_seq_idx" ON "staged_changes"("deviceKey", "seq");
 
 -- The RLS foundation granted the runtime role the tables that existed then.

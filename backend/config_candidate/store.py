@@ -7,19 +7,26 @@ every verified instance row on it shares them.
 
 Operations and observations carry config values, which can be secrets, so
 they are stored as one AES-256-GCM ciphertext per row. The key is
-HKDF-SHA256(SSH_ENCRYPTION_KEY, info = router key), and the row's id, router
-and train are authenticated with it, so a ciphertext moved to another row or
-router does not open. A row that does not open (the master key changed) is
-still listed, with ``operations`` None, so it can be shown and discarded.
+HKDF-SHA256(SSH_ENCRYPTION_KEY, info = a fixed label + the router key). The
+row's id, router, train, author, feature and time are authenticated with it,
+so a ciphertext moved to another row or router, or a row relabelled to another
+author or feature, does not open. A row that does not open (the master key
+changed, or the row was altered) is still listed, with ``operations`` None, so
+it can be shown and discarded. Without a usable SSH_ENCRYPTION_KEY nothing is
+read or written: every function that needs it raises ValueError.
+
+``seq`` is the order rows were inserted in. It is the order of staging only
+while callers add to one router one at a time (the router's write lock).
 
 Every function takes the connection to use; this module opens none.
 """
 
 import base64
+import binascii
 import json
 import os
 import uuid
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -50,8 +57,9 @@ class Author:
 @dataclass(frozen=True)
 class StagedOperation:
     op: str
-    path: Tuple[str, ...]
-    observed: Dict[str, Any]
+    # Config values: kept out of repr, so a log line or an error cannot show them.
+    path: Tuple[str, ...] = field(repr=False)
+    observed: Dict[str, Any] = field(repr=False)
 
     def as_operation(self) -> Dict[str, Any]:
         """The ``{"op", "path"}`` the router and ``config_candidate.tree`` take."""
@@ -65,11 +73,11 @@ class StagedChange:
     device_key: str
     instance_id: Optional[str]
     author: Author
-    feature: Optional[str]
+    feature: str
     train: str
     created_at: datetime
-    # None when the row could not be decrypted on this host.
-    operations: Optional[Tuple[StagedOperation, ...]]
+    # None when the row does not open under this host's key.
+    operations: Optional[Tuple[StagedOperation, ...]] = field(repr=False)
 
 
 def _key(device_key: str) -> bytes:
@@ -77,53 +85,65 @@ def _key(device_key: str) -> bytes:
     return hkdf.derive(ssh_key_manager.master_key())
 
 
-def _bound(change_id: str, device_key: str, train: str) -> bytes:
-    return json.dumps([change_id, device_key, train]).encode("utf-8")
+def _bound(
+    change_id: str, device_key: str, train: str, author: Author, feature: str, created_at: datetime
+) -> bytes:
+    """The columns a ciphertext is tied to (instanceId is not: deleting the row clears it)."""
+    return json.dumps(
+        [change_id, device_key, train, author.user_id, author.name, author.org_id, feature, created_at.isoformat()]
+    ).encode("utf-8")
 
 
-def _seal(change_id: str, device_key: str, train: str, operations: Sequence[StagedOperation]) -> Tuple[str, str]:
+def _seal(device_key: str, bound: bytes, operations: Sequence[StagedOperation]) -> Tuple[str, str]:
     plain = json.dumps(
         [{"op": item.op, "path": list(item.path), "observed": item.observed} for item in operations],
         separators=(",", ":"),
     ).encode("utf-8")
     nonce = os.urandom(12)
-    sealed = AESGCM(_key(device_key)).encrypt(nonce, plain, _bound(change_id, device_key, train))
+    sealed = AESGCM(_key(device_key)).encrypt(nonce, plain, bound)
     return base64.b64encode(sealed).decode("ascii"), base64.b64encode(nonce).decode("ascii")
 
 
-def _open(
-    change_id: str, device_key: str, train: str, payload: str, nonce: str
-) -> Optional[Tuple[StagedOperation, ...]]:
+def _open(device_key: str, bound: bytes, payload: str, nonce: str) -> Optional[Tuple[StagedOperation, ...]]:
+    """The operations, or None for a row sealed under another key or altered since."""
+    cipher = AESGCM(_key(device_key))  # raises without a usable master key
     try:
-        plain = AESGCM(_key(device_key)).decrypt(
-            base64.b64decode(nonce), base64.b64decode(payload), _bound(change_id, device_key, train)
-        )
-        return tuple(
-            StagedOperation(op=item["op"], path=tuple(item["path"]), observed=item["observed"])
-            for item in json.loads(plain)
-        )
-    except (InvalidTag, ValueError, KeyError, TypeError):
-        # Another master key, no master key, or a damaged row.
+        plain = cipher.decrypt(base64.b64decode(nonce, validate=True), base64.b64decode(payload, validate=True), bound)
+    except (InvalidTag, binascii.Error, ValueError):
+        # binascii.Error: not base64. ValueError: a nonce of an impossible length.
         return None
+    return tuple(
+        StagedOperation(op=item["op"], path=tuple(item["path"]), observed=item["observed"])
+        for item in json.loads(plain)
+    )
 
 
-def _naive_utc(moment: datetime) -> datetime:
-    # Prisma DateTime columns are TIMESTAMP(3) without time zone, in UTC.
-    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+def _now() -> datetime:
+    # Cut to milliseconds: the column is TIMESTAMP(3), and the stored value
+    # has to equal the one the ciphertext is tied to.
+    moment = datetime.now(timezone.utc)
     return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
 def _from_row(row: Any) -> StagedChange:
+    author = Author(row["authorId"], row["authorName"], row["authorOrgId"])
+    # Prisma DateTime columns are TIMESTAMP(3) without time zone, in UTC.
+    created_at = row["createdAt"].replace(tzinfo=timezone.utc)
     return StagedChange(
         id=row["id"],
         seq=row["seq"],
         device_key=row["deviceKey"],
         instance_id=row["instanceId"],
-        author=Author(row["authorId"], row["authorName"], row["authorOrgId"]),
+        author=author,
         feature=row["feature"],
         train=row["train"],
-        created_at=row["createdAt"].replace(tzinfo=timezone.utc),
-        operations=_open(row["id"], row["deviceKey"], row["train"], row["payload"], row["nonce"]),
+        created_at=created_at,
+        operations=_open(
+            row["deviceKey"],
+            _bound(row["id"], row["deviceKey"], row["train"], author, row["feature"], created_at),
+            row["payload"],
+            row["nonce"],
+        ),
     )
 
 
@@ -134,8 +154,8 @@ async def add(
     train: str,
     operations: Sequence[StagedOperation],
     author: Author,
+    feature: str,
     instance_id: Optional[str] = None,
-    feature: Optional[str] = None,
 ) -> StagedChange:
     """Append one save to the router's candidate and return it as stored.
 
@@ -145,7 +165,10 @@ async def add(
     if not operations:
         raise ValueError("a staged change needs at least one operation")
     change_id = uuid.uuid4().hex
-    payload, nonce = _seal(change_id, device_key, train, operations)
+    created_at = _now()
+    payload, nonce = _seal(
+        device_key, _bound(change_id, device_key, train, author, feature, created_at), operations
+    )
     row = await conn.fetchrow(
         f"""
         INSERT INTO staged_changes
@@ -155,13 +178,13 @@ async def add(
         RETURNING {_COLUMNS}
         """,
         change_id, device_key, instance_id, author.user_id, author.name, author.org_id,
-        feature, train, payload, nonce, _naive_utc(datetime.now(timezone.utc)),
+        feature, train, payload, nonce, created_at.replace(tzinfo=None),
     )
     return _from_row(row)
 
 
 async def list_for(conn: Any, device_key: str) -> List[StagedChange]:
-    """The router's candidate: its staged changes, oldest first."""
+    """The router's candidate: its staged changes in seq order."""
     rows = await conn.fetch(
         f'SELECT {_COLUMNS} FROM staged_changes WHERE "deviceKey" = $1 ORDER BY "seq"', device_key
     )
