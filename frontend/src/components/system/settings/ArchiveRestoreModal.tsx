@@ -74,10 +74,11 @@ function formatCLIValue(value: unknown): string {
 
 function generateCommands(
   section: Record<string, unknown>,
+  paths: string[][],
   type: "added" | "removed" | "modified"
 ): string[] {
-  return Object.entries(section).flatMap(([dotPath, value]) => {
-    const pathParts = dotPath.split(".");
+  return Object.entries(section).flatMap(([dotPath, value], i) => {
+    const pathParts = paths[i] && paths[i].length > 0 ? paths[i] : dotPath.split(".");
     if (type === "modified")
       return expandSetCommands(pathParts, (value as { old: unknown; new: unknown }).new);
     if (type === "added") return expandSetCommands(pathParts, value);
@@ -119,7 +120,7 @@ function renderValue(value: unknown, depth = 0): React.ReactNode {
 
 function DiffPanel({ diff }: { diff: ConfigDiff }) {
   const t = useTranslations("systemFlowArchive");
-  const { added, removed, modified, summary } = diff;
+  const { added, removed, modified, added_paths, removed_paths, modified_paths, summary } = diff;
   const hasAdded = summary.added > 0;
   const hasRemoved = summary.removed > 0;
   const hasModified = summary.modified > 0;
@@ -238,9 +239,9 @@ function DiffPanel({ diff }: { diff: ConfigDiff }) {
           <ScrollArea className="h-full">
             {(() => {
               const cmds = [
-                ...generateCommands(added, "added"),
-                ...generateCommands(modified, "modified"),
-                ...generateCommands(removed, "removed"),
+                ...generateCommands(added, added_paths, "added"),
+                ...generateCommands(modified, modified_paths, "modified"),
+                ...generateCommands(removed, removed_paths, "removed"),
               ];
               return cmds.length === 0 ? (
                 <div className="text-center py-6 text-muted-foreground text-sm">{t("archive.noCommands")}</div>

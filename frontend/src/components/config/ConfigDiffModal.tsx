@@ -41,9 +41,15 @@ function formatCLIValue(value: unknown): string {
   return str;
 }
 
-function generateCommands(section: Record<string, unknown>, type: "added" | "removed" | "modified"): string[] {
-  return Object.entries(section).flatMap(([dotPath, value]) => {
-    const pathParts = dotPath.split(".");
+function generateCommands(
+  section: Record<string, unknown>,
+  paths: string[][],
+  type: "added" | "removed" | "modified",
+): string[] {
+  return Object.entries(section).flatMap(([dotPath, value], i) => {
+    // Prefer structured path segments (unambiguous for dotted tag names) over
+    // splitting the dotted key on ".".
+    const pathParts = paths[i] && paths[i].length > 0 ? paths[i] : dotPath.split(".");
     if (type === "modified") return expandSetCommands(pathParts, (value as { old: unknown; new: unknown }).new);
     if (type === "added") return expandSetCommands(pathParts, value);
     return expandDeleteCommands(pathParts, value);
@@ -60,7 +66,7 @@ export function ConfigDiffModal({ open, onOpenChange, diff }: ConfigDiffModalPro
   const t = useTranslations("configChanges");
   if (!diff) return null;
 
-  const { added, removed, modified, summary } = diff;
+  const { added, removed, modified, added_paths, removed_paths, modified_paths, summary } = diff;
   const hasAdded = summary.added > 0;
   const hasRemoved = summary.removed > 0;
   const hasModified = summary.modified > 0;
@@ -262,9 +268,9 @@ export function ConfigDiffModal({ open, onOpenChange, diff }: ConfigDiffModalPro
             <ScrollArea className="h-[calc(80vh-280px)]">
               {(() => {
                 const cmds = [
-                  ...generateCommands(added, "added"),
-                  ...generateCommands(modified, "modified"),
-                  ...generateCommands(removed, "removed"),
+                  ...generateCommands(added, added_paths, "added"),
+                  ...generateCommands(modified, modified_paths, "modified"),
+                  ...generateCommands(removed, removed_paths, "removed"),
                 ];
                 return cmds.length === 0 ? (
                   <div className="text-center py-8 text-muted-foreground">{t("diff.noCommands")}</div>

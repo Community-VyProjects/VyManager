@@ -174,7 +174,7 @@ def test_a_changed_value_is_saved_as_the_boot_file_has_it():
     saved = tree_of(BOOT, running, now)
 
     assert saved == LIVE
-    assert deep_diff(now, saved) == ({}, {}, {"system.host-name": {"old": "lab", "new": "edited"}})
+    assert deep_diff(now, saved) == ({}, {}, {("system", "host-name"): {"old": "lab", "new": "edited"}})
 
 
 def test_a_node_added_and_not_saved_is_not_in_the_saved_config():
@@ -348,7 +348,7 @@ def test_a_value_with_a_comment_marker_in_it_is_read_whole():
     same_start = running.replace("new // text", "uplink // to ISP /* east */")
     now["interfaces"]["ethernet"]["eth0"]["description"] = "uplink // to ISP /* east */"
     assert deep_diff(now, tree_of(boot, same_start, now))[2] == {
-        "interfaces.ethernet.eth0.description": {
+        ("interfaces", "ethernet", "eth0", "description"): {
             "old": "uplink // to ISP /* west */", "new": "uplink // to ISP /* east */",
         },
     }

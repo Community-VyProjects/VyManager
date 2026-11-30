@@ -8,7 +8,7 @@ Tracks changes between running config and last saved state.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, List
 from session_vyos_service import get_session_vyos_service, require_session_instance
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -39,6 +39,11 @@ class ConfigDiffResponse(BaseModel):
     added: Dict[str, Any] = {}
     removed: Dict[str, Any] = {}
     modified: Dict[str, Any] = {}
+    # Structured paths (segments) for consumers that need unambiguous component
+    # lists, e.g. CLI command generation. Parallel to added/removed/modified.
+    added_paths: List[List[str]] = []
+    removed_paths: List[List[str]] = []
+    modified_paths: List[List[str]] = []
     summary: Dict[str, int] = {}
 
 
@@ -62,7 +67,7 @@ def _normalize(value: Any) -> Any:
     return value
 
 
-def deep_diff(current: Dict, saved: Dict, path: str = "") -> tuple:
+def deep_diff(current: Dict, saved: Dict, path: tuple = ()) -> tuple:
     """
     Recursively compare two configuration dictionaries (the unsaved-changes
     banner and the archive diff share it).
@@ -77,18 +82,18 @@ def deep_diff(current: Dict, saved: Dict, path: str = "") -> tuple:
     # Find keys only in current (added)
     for key in current:
         if key not in saved:
-            added[f"{path}.{key}" if path else key] = current[key]
+            added[path + (key,)] = current[key]
         elif isinstance(current[key], dict) and isinstance(saved[key], dict):
             # Recursively compare nested dicts
             sub_added, sub_removed, sub_modified = deep_diff(
-                current[key], saved[key], f"{path}.{key}" if path else key
+                current[key], saved[key], path + (key,)
             )
             added.update(sub_added)
             removed.update(sub_removed)
             modified.update(sub_modified)
         elif _normalize(current[key]) != _normalize(saved[key]):
             # Value changed
-            modified[f"{path}.{key}" if path else key] = {
+            modified[path + (key,)] = {
                 "old": saved[key],
                 "new": current[key]
             }
@@ -96,7 +101,7 @@ def deep_diff(current: Dict, saved: Dict, path: str = "") -> tuple:
     # Find keys only in saved (removed)
     for key in saved:
         if key not in current:
-            removed[f"{path}.{key}" if path else key] = saved[key]
+            removed[path + (key,)] = saved[key]
 
     return added, removed, modified
 
@@ -126,14 +131,20 @@ def _expand_delete_ops(path_parts: list, value) -> list:
 
 
 def _build_discard_operations(added: dict, removed: dict, modified: dict) -> list:
-    """Build the reverse operations needed to undo a config diff."""
+    """Build the reverse operations needed to undo a config diff.
+
+    ``added``/``removed``/``modified`` are keyed by the path as a tuple of
+    components (see ``deep_diff``), so keys that themselves contain dots
+    (IP addresses, host names, domain names used as VyOS tag names) are
+    preserved instead of being split on ``.``.
+    """
     operations = []
-    for dot_path, value in added.items():
-        operations.extend(_expand_delete_ops(dot_path.split("."), value))
-    for dot_path, value in removed.items():
-        operations.extend(_expand_set_ops(dot_path.split("."), value))
-    for dot_path, change in modified.items():
-        path_parts = dot_path.split(".")
+    for path_tuple, value in added.items():
+        operations.extend(_expand_delete_ops(list(path_tuple), value))
+    for path_tuple, value in removed.items():
+        operations.extend(_expand_set_ops(list(path_tuple), value))
+    for path_tuple, change in modified.items():
+        path_parts = list(path_tuple)
         old, new = change["old"], change["new"]
         if isinstance(old, list) or isinstance(new, list):
             # Multi-value node: use set-difference to only touch changed items
@@ -249,11 +260,21 @@ async def get_config_diff(request: Request):
 
         has_changes = bool(added or removed or modified)
 
+        # Convert tuple keys to dotted strings for the API response (backward
+        # compat with existing frontend consumers). Path components that contain
+        # dots (IPs, host names, domains) are preserved in the structured
+        # *_paths fields below.
+        def _to_dotted(d):
+            return {".".join(k): v for k, v in d.items()}
+
         return ConfigDiffResponse(
             has_changes=has_changes,
-            added=added,
-            removed=removed,
-            modified=modified,
+            added=_to_dotted(added),
+            removed=_to_dotted(removed),
+            modified=_to_dotted(modified),
+            added_paths=[list(k) for k in added],
+            removed_paths=[list(k) for k in removed],
+            modified_paths=[list(k) for k in modified],
             summary={
                 "added": len(added),
                 "removed": len(removed),

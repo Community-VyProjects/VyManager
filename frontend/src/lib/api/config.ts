@@ -9,6 +9,11 @@ export interface ConfigDiff {
   added: Record<string, unknown>;
   removed: Record<string, unknown>;
   modified: Record<string, unknown>;
+  // Structured path segments for unambiguous CLI command generation.
+  // Parallel to added/removed/modified; avoids splitting dotted keys on ".".
+  added_paths: string[][];
+  removed_paths: string[][];
+  modified_paths: string[][];
   summary: {
     added: number;
     removed: number;

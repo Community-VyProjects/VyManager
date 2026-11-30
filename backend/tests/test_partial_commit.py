@@ -118,7 +118,7 @@ def test_landed_part_stays_in_the_banner_and_the_error_says_so(monkeypatch):
     assert response.error.startswith(PARTIAL_COMMIT_NOTICE)
     assert "dhcp-server" in response.error
     added, _, _ = _banner(live)
-    assert "interfaces.dummy.dum1" in added
+    assert ("interfaces", "dummy", "dum1") in added
     assert emitted == [(IID, "config_diff")]
 
 
@@ -139,8 +139,8 @@ def test_an_external_edit_elsewhere_is_still_external(monkeypatch):
     _service(live).execute_batch(BATCH)
 
     added, removed, modified = _banner(live)
-    assert "interfaces.dummy.dum1" in added
-    assert "system.host-name" not in modified
+    assert ("interfaces", "dummy", "dum1") in added
+    assert ("system", "host-name") not in modified
 
 
 def test_unreadable_router_after_a_rejection_warns_and_keeps_the_baseline(monkeypatch):
@@ -466,7 +466,7 @@ def test_commit_confirm_failure_records_the_landed_part(monkeypatch):
 
     assert response.error.startswith(PARTIAL_COMMIT_NOTICE)
     added, _, _ = _banner(live)
-    assert "interfaces.dummy.dum1" in added
+    assert ("interfaces", "dummy", "dum1") in added
 
 
 def test_record_failed_commit_with_no_baseline_reports_nothing():

@@ -805,11 +805,17 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
 
         added, removed, modified = deep_diff(backup_config, full_config)
 
+        def _to_dotted(d):
+            return {".".join(k): v for k, v in d.items()}
+
         return {
             "has_changes": bool(added or removed or modified),
-            "added": added,
-            "removed": removed,
-            "modified": modified,
+            "added": _to_dotted(added),
+            "removed": _to_dotted(removed),
+            "modified": _to_dotted(modified),
+            "added_paths": [list(k) for k in added],
+            "removed_paths": [list(k) for k in removed],
+            "modified_paths": [list(k) for k in modified],
             "summary": {
                 "added": len(added),
                 "removed": len(removed),

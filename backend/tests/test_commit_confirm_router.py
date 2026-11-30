@@ -343,7 +343,7 @@ def test_the_shared_diff_treats_a_single_value_list_as_that_value():
 
     assert deep_diff({"ntp": {"server": ["a"]}}, {"ntp": {"server": "a"}}) == ({}, {}, {})
     assert deep_diff({"ntp": {"server": ["a", "b"]}}, {"ntp": {"server": "a"}})[2] == {
-        "ntp.server": {"old": "a", "new": ["a", "b"]},
+        ("ntp", "server"): {"old": "a", "new": ["a", "b"]},
     }
 
 

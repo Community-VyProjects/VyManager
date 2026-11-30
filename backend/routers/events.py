@@ -224,6 +224,9 @@ def _no_config_changes() -> Dict[str, Any]:
         "added": {},
         "removed": {},
         "modified": {},
+        "added_paths": [],
+        "removed_paths": [],
+        "modified_paths": [],
         "summary": {"added": 0, "removed": 0, "modified": 0},
     }
 
@@ -244,11 +247,18 @@ async def _config_diff_for(instance_id: str, service: Any) -> Dict[str, Any]:
         )
 
     added, removed, modified = deep_diff(current_config, baseline)
+
+    def _to_dotted(d):
+        return {".".join(k): v for k, v in d.items()}
+
     return {
         "has_changes": bool(added or removed or modified),
-        "added": added,
-        "removed": removed,
-        "modified": modified,
+        "added": _to_dotted(added),
+        "removed": _to_dotted(removed),
+        "modified": _to_dotted(modified),
+        "added_paths": [list(k) for k in added],
+        "removed_paths": [list(k) for k in removed],
+        "modified_paths": [list(k) for k in modified],
         "summary": {
             "added": len(added),
             "removed": len(removed),

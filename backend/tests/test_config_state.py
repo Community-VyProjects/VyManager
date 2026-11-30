@@ -106,7 +106,7 @@ def test_vymanager_edit_survives_a_sibling_external_edit(instance):
 
     assert baseline == {"managed": 1, "external": 3}
     assert (added, removed) == ({}, {})
-    assert modified == {"managed": {"old": 1, "new": 2}}
+    assert modified == {("managed",): {"old": 1, "new": 2}}
     assert ops == [{"op": "set", "path": ["managed", "1"]}]
 
 
@@ -124,7 +124,7 @@ def test_vymanager_added_leaf_still_live_is_reported_as_added(instance):
     )
 
     assert baseline == {"service": {"ssh": {}}, "system": {"host-name": "cli"}}
-    assert added == {"service.ssh.port": "2222"}
+    assert added == {("service", "ssh", "port"): "2222"}
     assert (removed, modified) == ({}, {})
     assert ops == [{"op": "delete", "path": ["service", "ssh", "port"]}]
 
@@ -138,7 +138,7 @@ def test_vymanager_added_subtree_still_live_is_reported_as_added(instance):
     )
 
     assert baseline == {"x": 9}
-    assert added == {"firewall": {"group": {"g1": {"address": "10.0.0.1"}}}}
+    assert added == {("firewall",): {"group": {"g1": {"address": "10.0.0.1"}}}}
     assert (removed, modified) == ({}, {})
     assert ops == [{"op": "delete", "path": ["firewall"]}]
 
@@ -152,7 +152,7 @@ def test_vymanager_delete_is_reported_as_removed(instance):
     )
 
     assert baseline == {"x": 9, "service": {"ssh": {"port": "22"}}}
-    assert removed == {"service": {"ssh": {"port": "22"}}}
+    assert removed == {("service",): {"ssh": {"port": "22"}}}
     assert (added, modified) == ({}, {})
     assert ops == [{"op": "set", "path": ["service", "ssh", "port", "22"]}]
 
@@ -168,7 +168,7 @@ def test_vymanager_edit_to_a_list_valued_node_is_preserved(instance):
     assert baseline == {"group": {"address": ["10.0.0.1", "10.0.0.2"]}, "x": 9}
     assert (added, removed) == ({}, {})
     assert modified == {
-        "group.address": {
+        ("group", "address"): {
             "old": ["10.0.0.1", "10.0.0.2"],
             "new": ["10.0.0.1", "10.0.0.2", "10.0.0.3"],
         }
@@ -208,7 +208,7 @@ def test_same_leaf_conflict_keeps_the_saved_value_so_the_change_stays_visible(in
 
     assert baseline == {"system": {"host-name": "disk"}}
     assert (added, removed) == ({}, {})
-    assert modified == {"system.host-name": {"old": "disk", "new": "cli"}}
+    assert modified == {("system", "host-name"): {"old": "disk", "new": "cli"}}
     assert ops == [{"op": "set", "path": ["system", "host-name", "disk"]}]
 
 
@@ -276,7 +276,7 @@ def test_a_dropped_managed_snapshot_does_not_accept_a_vymanager_edit_as_external
     assert baseline is not None
     added, removed, modified = deep_diff(current, baseline)
     assert (added, removed) == ({}, {})
-    assert modified == {"system.host-name": {"old": "disk", "new": "vym"}}
+    assert modified == {("system", "host-name"): {"old": "disk", "new": "vym"}}
     assert get_managed_config(instance) is None
 
 
@@ -303,7 +303,7 @@ def test_discard_reverts_only_the_vymanager_edit_not_the_external_one(instance):
     )
 
     assert (added, removed) == ({}, {})
-    assert modified == {"system.host-name": {"old": "disk", "new": "vym"}}
+    assert modified == {("system", "host-name"): {"old": "disk", "new": "vym"}}
     assert ops == [{"op": "set", "path": ["system", "host-name", "disk"]}]
     assert not any(op["path"][:2] == ["service", "ssh"] for op in ops)
 
@@ -342,7 +342,7 @@ def test_failed_read_back_after_a_write_drops_the_managed_snapshot(instance):
     assert baseline is not None
     added, removed, modified = deep_diff(current, baseline)
     assert (added, removed) == ({}, {})
-    assert modified == {"system.host-name": {"old": "disk", "new": "vym"}}
+    assert modified == {("system", "host-name"): {"old": "disk", "new": "vym"}}
 
 
 def test_successful_read_back_after_a_write_records_the_managed_snapshot(instance):
@@ -379,3 +379,70 @@ def test_saved_and_managed_snapshots_are_independent_copies(instance):
     saved["system"]["host-name"] = "mutated"
 
     assert get_managed_config(instance) == {"system": {"host-name": "a"}}
+
+
+# ---------------------------------------------------------------------------
+# Dotted tag names (#1746): paths with dots must survive deep_diff and discard
+# ---------------------------------------------------------------------------
+
+
+def test_deep_diff_preserves_dotted_keys():
+    """A VyOS tag name containing dots must not be split into components."""
+    current = {"protocols": {"static": {"route": {"172.16.0.0/12": {"next-hop": {"10.0.0.1": {}}}}}}}
+    saved = {"protocols": {"static": {"route": {}}}}
+
+    added, removed, modified = deep_diff(current, saved)
+
+    assert added == {("protocols", "static", "route", "172.16.0.0/12"): {"next-hop": {"10.0.0.1": {}}}}
+    assert removed == {}
+    assert modified == {}
+
+
+def test_deep_diff_preserves_dotted_keys_in_modified():
+    """Modified values under a dotted tag name must keep the full path."""
+    current = {"protocols": {"static": {"route": {"172.16.0.0/12": {"next-hop": {"10.0.0.1": {"distance": "5"}}}}}}}
+    saved = {"protocols": {"static": {"route": {"172.16.0.0/12": {"next-hop": {"10.0.0.1": {"distance": "1"}}}}}}}
+
+    added, removed, modified = deep_diff(current, saved)
+
+    assert added == {}
+    assert removed == {}
+    assert modified == {
+        ("protocols", "static", "route", "172.16.0.0/12", "next-hop", "10.0.0.1", "distance"): {
+            "old": "1", "new": "5",
+        }
+    }
+
+
+def test_build_discard_operations_preserves_dotted_keys():
+    """Discard must produce a single path component for a dotted tag name."""
+    current = {"protocols": {"static": {"route": {"172.16.0.0/12": {"next-hop": {"10.0.0.1": {}}}}}}}
+    saved = {"protocols": {"static": {"route": {}}}}
+
+    added, removed, modified = deep_diff(current, saved)
+    ops = _build_discard_operations(added, removed, modified)
+
+    assert ops == [{"op": "delete", "path": ["protocols", "static", "route", "172.16.0.0/12"]}]
+
+
+def test_deep_diff_preserves_hostname_keys():
+    """A hostname used as a tag name must survive as a single component."""
+    current = {"system": {"name-server": "example.com"}}
+    saved = {"system": {}}
+
+    added, removed, modified = deep_diff(current, saved)
+
+    assert added == {("system", "name-server"): "example.com"}
+
+
+def test_deep_diff_preserves_multi_dot_keys():
+    """A key with multiple dots must not be split."""
+    current = {"hosts": {"host.example.com": {"address": "10.0.0.1"}}}
+    saved = {"hosts": {}}
+
+    added, removed, modified = deep_diff(current, saved)
+
+    assert added == {("hosts", "host.example.com"): {"address": "10.0.0.1"}}
+    assert _build_discard_operations(added, removed, modified) == [
+        {"op": "delete", "path": ["hosts", "host.example.com"]}
+    ]
