@@ -115,8 +115,6 @@ def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]
     """What is saved at one node; ``running`` (text) and ``live`` (JSON) agree here."""
     if boot == running:
         return live  # nothing unsaved here, whatever the parser made of it
-    if boot is _MISSING:
-        return _MISSING  # added and not saved
     if running is _MISSING:
         boot_only.append(path)  # deleted and not saved
         return deepcopy(boot)

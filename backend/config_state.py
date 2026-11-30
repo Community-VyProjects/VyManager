@@ -13,7 +13,9 @@ edits as VyManager's, not as external). Callers pass an instance id.
 ``managed``
     Live config as VyManager itself last produced it. Anything in live config
     that differs from ``managed`` was made by some other session (SSH, the
-    CLI, another tool).
+    CLI, another tool). For a router seeded from its boot file it starts as
+    the running config read then: what was unsaved at that moment, whoever
+    made it, counts as VyManager's and stays in the banner.
 
 Reconciliation is the read-modify-write of both snapshots. It runs from the
 SSE poller task as well as from request handlers, so it must not be split
