@@ -47,6 +47,7 @@
     "save": "Save Configuration",
     "discardTitle": "Discard All Changes?",
     "discardDescription": "This will permanently discard all unsaved changes to the running configuration, reverting it to the last saved state. This action cannot be undone.",
+    "discardKeepsHttps": "Changes under \"service https\" are kept and stay unsaved: VyManager reaches this router through that service, and reverting it could cut the router off. Save to keep them, or change them on the HTTPS page.",
     "discarding": "Discarding...",
     "startedBy": "started by {name}",
     "startedByOther": "started by another VyManager user",

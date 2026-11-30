@@ -8,7 +8,7 @@ Tracks changes between running config and last saved state.
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
-from typing import Optional, Dict, Any
+from typing import Optional, Dict, Any, Tuple
 from session_vyos_service import get_session_vyos_service, require_session_instance
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -22,8 +22,11 @@ from config_state import (
     get_managed_config,
     reconcile_baseline,
     set_saved_config,
+    set_saved_config_except,
     shown_baseline,
+    with_node_as_in,
 )
+from vyos_mappers.https.https import BASE as HTTPS_SERVICE
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/config", tags=["config"])
@@ -148,8 +151,21 @@ def _build_discard_operations(added: dict, removed: dict, modified: dict) -> lis
     return operations
 
 
-def _reseed_baseline(service, instance_id: str, fallback: Optional[Dict[str, Any]]) -> None:
+# VyManager reaches the router through this node (the API, its keys, the
+# listen address, port and allowed clients). Discard leaves it as it is: an
+# unsaved change there may be what lets VyManager in, and reverting it would
+# cut the router off. It stays in the banner, to be saved, or changed on the
+# HTTPS page. The discard dialog says so (frontend discard-kept.ts).
+DISCARD_KEEPS: Tuple[str, ...] = tuple(HTTPS_SERVICE)
+
+
+def _reseed_baseline(
+    service, instance_id: str, fallback: Optional[Dict[str, Any]], kept_differs: bool = False,
+) -> None:
     """Make live config the saved baseline after a save or a discard.
+
+    After a discard that left unsaved changes in the node it keeps
+    (``kept_differs``), that node of the baseline stays as it was.
 
     The save or discard already happened on the router, so a failed re-read
     must not fail the request. Fall back to the config this operation is
@@ -170,10 +186,12 @@ def _reseed_baseline(service, instance_id: str, fallback: Optional[Dict[str, Any
         )
         if fallback is None:
             clear_saved_config(instance_id)
-        else:
-            set_saved_config(instance_id, fallback)
-        return
-    set_saved_config(instance_id, current_config)
+            return
+        current_config = fallback
+    if kept_differs:
+        set_saved_config_except(instance_id, current_config, DISCARD_KEEPS)
+    else:
+        set_saved_config(instance_id, current_config)
 
 
 def _save_boot_config(service, instance_id: str):
@@ -191,6 +209,8 @@ def _save_boot_config(service, instance_id: str):
 def _discard_unsaved(service, instance_id: str):
     """Revert the unsaved changes and reseed the baseline, as one step on the router.
 
+    Changes under ``DISCARD_KEEPS`` are not reverted and stay unsaved.
+
     Returns the commit response, or None when there is nothing to discard.
     """
     with device_keys.write_lock(instance_id):
@@ -205,14 +225,15 @@ def _discard_unsaved(service, instance_id: str):
             # what is unsaved is told from its saved config.
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
-        added, removed, modified = deep_diff(current_config, baseline)
+        target, kept_differs = with_node_as_in(baseline, current_config, DISCARD_KEEPS)
+        added, removed, modified = deep_diff(current_config, target)
         if not added and not removed and not modified:
             return None
 
         response = service.commit_operations(_build_discard_operations(added, removed, modified))
         if response.status == 200:
-            # The discard restored the reconciled baseline.
-            _reseed_baseline(service, instance_id, baseline)
+            # The discard restored the reconciled baseline, but for the kept node.
+            _reseed_baseline(service, instance_id, target, kept_differs)
         return response
 
 
@@ -307,7 +328,8 @@ async def save_config(request: Request):
 @router.post("/discard", response_model=SaveConfigResponse)
 async def discard_config(request: Request):
     """
-    Discard all unsaved configuration changes for the active instance.
+    Discard the unsaved configuration changes for the active instance, but
+    for those under ``DISCARD_KEEPS``.
 
     Computes the reverse of the current diff (delete added, restore removed,
     revert modified) and executes those operations directly — no config file

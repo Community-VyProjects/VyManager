@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { configService, type ConfigDiff, type CommitConfirmStatus } from "@/lib/api/config";
 import { ConfigDiffModal } from "./ConfigDiffModal";
+import { discardKeepsHttpsChanges } from "./discard-kept";
 import {
   commitConfirmActionKey,
   commitConfirmRebootWarns,
@@ -338,6 +339,11 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
             <AlertDialogDescription>
               {t("banner.discardDescription")}
             </AlertDialogDescription>
+            {discardKeepsHttpsChanges(diff) && (
+              <AlertDialogDescription>
+                {t("banner.discardKeepsHttps")}
+              </AlertDialogDescription>
+            )}
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel disabled={discarding}>{tc("cancel")}</AlertDialogCancel>
