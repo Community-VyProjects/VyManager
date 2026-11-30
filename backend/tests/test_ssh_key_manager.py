@@ -45,7 +45,7 @@ def test_decrypt_wrong_instance_fails_without_master_match():
 
 def test_fallback_reads_master_encrypted_ciphertext():
     # Simulate a pre-migration ciphertext: encrypted under the raw master.
-    master = skm._get_master_key()
+    master = skm.master_key()
     nonce = os.urandom(12)
     enc = AESGCM(master).encrypt(nonce, PEM, None)
     enc_b64 = base64.b64encode(enc).decode()

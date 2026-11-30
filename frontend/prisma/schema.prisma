@@ -308,6 +308,7 @@ model Instance {
   userInstanceRoles UserInstanceRole[]
   sshHostKeys       SshHostKey[]
   commitConfirms    CommitConfirmSession[]
+  stagedChanges     StagedChange[]
 
   @@unique([siteId, name])
   @@index([siteId])
@@ -348,6 +349,32 @@ model CommitConfirmSession {
   instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
 
   @@map("commit_confirm_sessions")
+}
+
+// StagedChange - One save staged for a router and not committed yet. Keyed by
+// the normalized "host:port" like CommitConfirmSession, so every instance row
+// on that router shares one candidate, in the order of seq. payload is the
+// AES-256-GCM ciphertext of the operations and of what each was staged
+// against (both carry config values).
+// Written by the backend only.
+model StagedChange {
+  id          String   @id
+  seq         BigInt   @default(autoincrement())
+  deviceKey   String
+  instanceId  String? // the instance row it was staged from
+  authorId    String?
+  authorName  String?
+  authorOrgId String?
+  feature     String // the feature group the save was permitted under
+  train       String // release train of the node kinds the operations were read with
+  payload     String
+  nonce       String
+  createdAt   DateTime
+
+  instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
+
+  @@index([deviceKey, seq])
+  @@map("staged_changes")
 }
 
 // ActiveSession - Tracks which instance a user is currently connected to
