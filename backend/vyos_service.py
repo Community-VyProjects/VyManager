@@ -628,9 +628,8 @@ class VyOSService:
             return commit_confirm_state.DEFAULT_ACTION, True, None
         baseline = reconcile_baseline(instance_id, before)
         saved = saved_config.read_saved_config(self, before)
-        if saved is None:
-            saved = baseline
-        return commit_confirm_state.router_action(before), saved is None or saved != before, None
+        on_disk = saved.tree if saved is not None else baseline
+        return commit_confirm_state.router_action(before), on_disk is None or on_disk != before, None
 
     def confirm_commit(self, instance_id: str) -> ApiResponse:
         """

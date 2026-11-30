@@ -24,7 +24,7 @@ hands back the baseline to diff against.
 
 import threading
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict, FrozenSet, Iterable, List, Tuple
 
 from device_keys import candidate_key, key_for
 
@@ -33,7 +33,12 @@ from device_keys import candidate_key, key_for
 _lock = threading.RLock()
 _saved_config_snapshots: Dict[str, Dict[str, Any]] = {}
 _managed_config_snapshots: Dict[str, Dict[str, Any]] = {}
+# Nodes of the saved snapshot whose value only the router's boot file gave
+# (see saved_config): kept for Discard, masked in what clients are shown.
+_boot_only_paths: Dict[str, FrozenSet[Tuple[str, ...]]] = {}
 _MISSING = object()
+# What a client sees in place of a value only the boot file gave.
+BOOT_ONLY_MASK = "****************"
 
 
 def set_saved_config(instance_id: str, config: Dict[str, Any]) -> None:
@@ -46,19 +51,56 @@ def set_saved_config(instance_id: str, config: Dict[str, Any]) -> None:
         snapshot = deepcopy(config)
         _saved_config_snapshots[key] = snapshot
         _managed_config_snapshots[key] = deepcopy(snapshot)
+        _boot_only_paths.pop(key, None)
 
 
-def set_baseline(instance_id: str, saved: Dict[str, Any], live: Dict[str, Any]) -> None:
+def set_baseline(
+    instance_id: str, saved: Dict[str, Any], live: Dict[str, Any],
+    boot_only: Iterable[Tuple[str, ...]] = (),
+) -> None:
     """Seed a router whose saved config was read from its boot file.
 
     ``saved`` is what is on disk and ``live`` the running config read with it.
     What differs between them is not saved yet: it shows in the banner and
     Discard reverts it, whoever made it (after a restart that is not known).
+    ``boot_only`` names the nodes of ``saved`` whose value the running config
+    never gave; see :func:`shown_baseline`.
     """
     key = key_for(instance_id)
     with _lock:
         _saved_config_snapshots[key] = deepcopy(saved)
         _managed_config_snapshots[key] = deepcopy(live)
+        _boot_only_paths[key] = frozenset(tuple(path) for path in boot_only)
+
+
+def _mask(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {name: _mask(child) for name, child in value.items()}
+    if isinstance(value, list):
+        return [BOOT_ONLY_MASK for _item in value]
+    return BOOT_ONLY_MASK
+
+
+def shown_baseline(instance_id: str, baseline: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
+    """``baseline`` as a client may see it: the diff sent to clients is taken against this.
+
+    A value only the boot file gave (a secret that was changed and not saved,
+    a node that was deleted and not saved) is masked: a client reads the
+    running config, never the boot file. The change still shows, without the
+    saved value. Discard uses the real baseline. A node that is back to what
+    the running config has is not masked, since that would show as a change.
+    """
+    with _lock:
+        paths = _boot_only_paths.get(key_for(instance_id))
+    if not paths:
+        return baseline
+    shown = deepcopy(baseline)
+    for path in sorted(paths):
+        value = _node_at(shown, list(path))
+        if value is _MISSING or value == _node_at(current, list(path)):
+            continue
+        _replace_node(shown, list(path), _mask(value))
+    return shown
 
 
 def clear_saved_config(instance_id: str) -> None:
@@ -71,6 +113,7 @@ def clear_saved_config(instance_id: str) -> None:
     with _lock:
         _saved_config_snapshots.pop(key, None)
         _managed_config_snapshots.pop(key, None)
+        _boot_only_paths.pop(key, None)
 
 
 def set_managed_config(instance_id: str, config: Dict[str, Any]) -> None:

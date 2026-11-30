@@ -22,6 +22,7 @@ from config_state import (
     get_managed_config,
     reconcile_baseline,
     set_saved_config,
+    shown_baseline,
 )
 logger = logging.getLogger(__name__)
 
@@ -200,7 +201,9 @@ def _discard_unsaved(service, instance_id: str):
         # by SSH or the CLI since the last poll (#855).
         baseline = reconcile_baseline(instance_id, current_config)
         if baseline is None:
-            return None
+            # Nothing has looked at this router since the backend started:
+            # what is unsaved is told from its saved config.
+            current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
         added, removed, modified = deep_diff(current_config, baseline)
         if not added and not removed and not modified:
@@ -240,7 +243,7 @@ async def get_config_diff(request: Request):
             current_config, baseline = await run_in_threadpool(saved_config.seed_baseline, service, instance_id)
 
         # Compare configurations
-        added, removed, modified = deep_diff(current_config, baseline)
+        added, removed, modified = deep_diff(current_config, shown_baseline(instance_id, baseline, current_config))
 
         has_changes = bool(added or removed or modified)
 

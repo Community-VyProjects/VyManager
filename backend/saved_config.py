@@ -5,21 +5,30 @@ text: op-mode ``show file /config/config.boot``. This module turns it into a
 tree in the shape of the running JSON, to diff the running config against.
 
 The text parser is not trusted on its own: a construct it reads wrongly would
-show as an unsaved change that is not there. So the running config is read as
-text too (op-mode ``show configuration``, the same format) and both texts go
-through the same parser. Where the two parse the same, nothing is unsaved and
-the running JSON is taken as it is; only where they differ is the boot file's
-value used. ``show configuration`` masks secrets, so a masked value is
-compared in the running JSON instead.
+show as an unsaved change that is not there, and Discard would then "revert"
+it on the router. So the running config is read as text too (op-mode
+``show configuration``, the same format) and goes through the same parser:
 
-Every function answers None when the saved config cannot be told (the reply
-is not the whole file, the router refused, the text does not parse). The
-caller then does what it did before there was a saved config to read.
+- The parsed running text must agree with the running JSON at every node
+  (a secret is masked in the text and counts as agreeing). If it does not,
+  the parser misread something or the router changed between the reads, and
+  the saved config is unknown.
+- Where the two texts parse the same, nothing is unsaved and the running JSON
+  node is taken as it is. Only where they differ is the boot file's value used.
+
+A value that only the boot file gave (a secret that was changed, anything
+under a node that was deleted) is kept for Discard but listed in
+``SavedConfig.boot_only``, so it is not shown to clients: the running JSON
+never gave it to them.
+
+Every function answers None when the saved config cannot be told. The caller
+then does what it did before there was a saved config to read.
 """
 
 import logging
 from copy import deepcopy
-from typing import Any, Dict, Optional, Tuple
+from dataclasses import dataclass
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 import config_state
 import device_keys
@@ -37,7 +46,14 @@ FILE_DATA_MARKER = "FILE DATA"
 # 200 as well.
 CONFIG_FOOTER = "// vyos-config-version"
 
+Path = Tuple[str, ...]
 _MISSING = object()
+
+
+@dataclass(frozen=True)
+class SavedConfig:
+    tree: Dict[str, Any]  # the saved config, in the shape of the running JSON
+    boot_only: FrozenSet[Path]  # nodes whose value only the boot file gave
 
 
 def _show_text(service: Any, path: list) -> Optional[str]:
@@ -54,8 +70,8 @@ def boot_config_text(service: Any) -> Optional[str]:
         if text is None or FILE_DATA_MARKER not in text:
             continue
         _marker_line, _newline, body = text.split(FILE_DATA_MARKER, 1)[1].partition("\n")
-        after_last_node = body.rpartition("}")[2]
-        if any(line.startswith(CONFIG_FOOTER) for line in after_last_node.splitlines()):
+        _nodes, last_brace, after_last_node = body.rpartition("}")
+        if last_brace and any(line.startswith(CONFIG_FOOTER) for line in after_last_node.splitlines()):
             return body
     return None
 
@@ -63,19 +79,30 @@ def boot_config_text(service: Any) -> Optional[str]:
 def _masked(value: Any) -> bool:
     """A secret as ``show configuration`` prints it: asterisks in place of the value."""
     if isinstance(value, list):
-        return bool(value) and all(_masked(item) for item in value)
+        return all(_masked(item) for item in value)
     return isinstance(value, str) and value != "" and set(value) == {"*"}
 
 
-def _as_list(value: Any) -> Any:
-    return value if isinstance(value, list) else [value]
+def _values(leaf: Any) -> List[str]:
+    """A leaf's values: the text has one value of a multi leaf as a string, the JSON as a list of one."""
+    return [str(item) for item in (leaf if isinstance(leaf, list) else [leaf])]
 
 
-def _same_value(boot: Any, live: Any) -> bool:
-    """The text has one value of a multi leaf as a string, the JSON as a list of one."""
-    if isinstance(boot, dict) or isinstance(live, dict):
-        return boot == live
-    return _as_list(boot) == _as_list(live)
+def _disagreement(running: Any, live: Any, path: Path = ()) -> Optional[Path]:
+    """The first node where the parsed running text is not the running JSON, or None."""
+    if isinstance(running, dict) or isinstance(live, dict):
+        if not (isinstance(running, dict) and isinstance(live, dict)):
+            return path
+        for name in [*running, *(n for n in live if n not in running)]:
+            if name not in running or name not in live:
+                return path + (name,)
+            found = _disagreement(running[name], live[name], path + (name,))
+            if found is not None:
+                return found
+        return None
+    if _masked(running) or _values(running) == _values(live):
+        return None
+    return path
 
 
 def _in_shape_of(boot: Any, live: Any) -> Any:
@@ -84,35 +111,59 @@ def _in_shape_of(boot: Any, live: Any) -> Any:
     return deepcopy(boot)
 
 
-def _saved(boot: Any, running: Any, live: Any) -> Any:
-    """What is saved at one node: ``live`` where nothing is unsaved, else the boot file's value."""
+def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]) -> Any:
+    """What is saved at one node; ``running`` (text) and ``live`` (JSON) agree here."""
     if boot == running:
-        return live
+        return live  # nothing unsaved here, whatever the parser made of it
     if boot is _MISSING:
-        return _MISSING
-    if _masked(running) and not isinstance(boot, dict):
-        return live if live is not _MISSING and _same_value(boot, live) else _in_shape_of(boot, live)
-    if isinstance(boot, dict) and isinstance(running, dict) and (live is _MISSING or isinstance(live, dict)):
-        live_children = {} if live is _MISSING else live
+        return _MISSING  # added and not saved
+    if running is _MISSING:
+        boot_only.append(path)  # deleted and not saved
+        return deepcopy(boot)
+    if isinstance(boot, dict) and isinstance(running, dict):
         merged: Dict[str, Any] = {}
-        for name in [*boot, *(n for n in running if n not in boot), *(n for n in live_children if n not in boot and n not in running)]:
+        for name in [*boot, *(n for n in running if n not in boot)]:
             value = _saved(
-                boot.get(name, _MISSING), running.get(name, _MISSING), live_children.get(name, _MISSING),
+                boot.get(name, _MISSING), running.get(name, _MISSING), live.get(name, _MISSING),
+                path + (name,), boot_only,
             )
             if value is not _MISSING:
                 merged[name] = value
         return merged
+    if isinstance(boot, dict) or isinstance(running, dict):
+        if isinstance(boot, dict):
+            boot_only.append(path)  # a leaf now, a node with values of its own in the boot file
+        return deepcopy(boot)
+    if _values(boot) == _values(live):
+        return live  # a secret that was not changed: masked in the text, the same in the JSON
+    if _masked(running):
+        boot_only.append(path)  # a secret that was changed
     return _in_shape_of(boot, live)
 
 
-def saved_tree(boot_text: str, running_text: str, live: Dict[str, Any]) -> Dict[str, Any]:
-    """The saved config as a tree in the shape of ``live`` (the running config as JSON)."""
-    saved = _saved(parse_vyos_config(boot_text), parse_vyos_config(running_text), live)
-    return deepcopy(saved) if isinstance(saved, dict) else {}
+def saved_from_texts(boot_text: str, running_text: str, live: Dict[str, Any]) -> Optional[SavedConfig]:
+    """The saved config in the shape of ``live`` (the running config as JSON); None when in doubt."""
+    boot, running = parse_vyos_config(boot_text), parse_vyos_config(running_text)
+    if not boot:
+        # A saved config always has nodes. As a baseline, an empty one would
+        # show the whole router as unsaved and Discard would delete it all.
+        logger.warning("The boot file of a router parsed to nothing; its saved config is unknown")
+        return None
+    where = _disagreement(running, live)
+    if where is not None:
+        # Names only: a value could be a secret.
+        logger.warning(
+            "The running config text and JSON of a router differ at '%s'; its saved config is unknown",
+            " ".join(where),
+        )
+        return None
+    boot_only: List[Path] = []
+    tree = _saved(boot, running, live, (), boot_only)
+    return SavedConfig(tree=deepcopy(tree), boot_only=frozenset(boot_only))
 
 
-def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """The router's saved config in the shape of ``live``, read now; None when it cannot be told.
+def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfig]:
+    """The router's saved config, read now; None when it cannot be told.
 
     ``live`` must be the running config read just before, with no VyManager
     commit in between (the caller holds the router's write lock).
@@ -124,9 +175,10 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[Dict[str, 
         running_text = _show_text(service, ["configuration"])
         if running_text is None:
             return None
-        return saved_tree(boot_text, running_text, live)
-    except Exception:
-        logger.warning("Could not read the saved config of a router; treating it as unknown", exc_info=True)
+        return saved_from_texts(boot_text, running_text, live)
+    except Exception as exc:
+        # The type only: a parser error could quote a line of the file.
+        logger.warning("Could not read the saved config of a router (%s); it is unknown", type(exc).__name__)
         return None
 
 
@@ -139,7 +191,8 @@ def seed_baseline(service: Any, instance_id: str) -> Tuple[Dict[str, Any], Dict[
     config cannot be read is the running config the baseline, as before.
 
     Runs on a worker, under the router's write lock: the running config, the
-    boot file and the seeding are one step for VyManager's own commits.
+    boot file and the seeding are one step for VyManager's own commits. The
+    caller must diff the running config returned here, not an earlier read.
     """
     with device_keys.write_lock(instance_id):
         running = service.get_full_config(refresh=True)
@@ -149,6 +202,6 @@ def seed_baseline(service: Any, instance_id: str) -> Tuple[Dict[str, Any], Dict[
         saved = read_saved_config(service, running)
         if saved is None:
             config_state.set_saved_config(instance_id, running)
-        else:
-            config_state.set_baseline(instance_id, saved, running)
-        return running, config_state.reconcile_baseline(instance_id, running) or running
+            return running, running
+        config_state.set_baseline(instance_id, saved.tree, running, saved.boot_only)
+        return running, saved.tree

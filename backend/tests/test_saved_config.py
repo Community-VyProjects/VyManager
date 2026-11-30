@@ -111,6 +111,18 @@ def live():
     return json.loads(json.dumps(LIVE))
 
 
+def tree_of(boot_text, running_text, live_config):
+    saved = saved_config.saved_from_texts(boot_text, running_text, live_config)
+    assert saved is not None
+    return saved.tree
+
+
+def boot_only_of(boot_text, running_text, live_config):
+    saved = saved_config.saved_from_texts(boot_text, running_text, live_config)
+    assert saved is not None
+    return saved.boot_only
+
+
 def reply(text, status=200, error=""):
     return SimpleNamespace(status=status, error=error, result=text)
 
@@ -151,7 +163,7 @@ def _verified_row():
 
 
 def test_with_nothing_unsaved_the_saved_config_is_the_running_json_itself():
-    assert saved_config.saved_tree(BOOT, RUNNING, LIVE) == LIVE
+    assert tree_of(BOOT, RUNNING, LIVE) == LIVE
 
 
 def test_a_changed_value_is_saved_as_the_boot_file_has_it():
@@ -159,7 +171,7 @@ def test_a_changed_value_is_saved_as_the_boot_file_has_it():
     now = live()
     now["system"]["host-name"] = "edited"
 
-    saved = saved_config.saved_tree(BOOT, running, now)
+    saved = tree_of(BOOT, running, now)
 
     assert saved == LIVE
     assert deep_diff(now, saved) == ({}, {}, {"system.host-name": {"old": "lab", "new": "edited"}})
@@ -171,7 +183,7 @@ def test_a_node_added_and_not_saved_is_not_in_the_saved_config():
     now["service"]["ssh"] = {"port": ["2222"]}
     now["service"]["lldp"] = {}
 
-    assert saved_config.saved_tree(BOOT, running, now) == LIVE
+    assert tree_of(BOOT, running, now) == LIVE
 
 
 def test_a_node_deleted_and_not_saved_is_still_in_the_saved_config():
@@ -180,7 +192,7 @@ def test_a_node_deleted_and_not_saved_is_still_in_the_saved_config():
     del now["interfaces"]["ethernet"]["eth0"]["description"]
     del now["system"]["name-server"]
 
-    saved = saved_config.saved_tree(BOOT, running, now)
+    saved = tree_of(BOOT, running, now)
 
     assert saved["interfaces"]["ethernet"]["eth0"] == {"address": ["192.0.2.1/24"], "description": "uplink"}
     # Nothing in the running JSON says this leaf is multi, so it keeps the text's shape.
@@ -197,7 +209,7 @@ def test_one_more_value_on_a_multi_leaf_is_saved_as_a_list_like_the_running_json
     now = live()
     now["interfaces"]["ethernet"]["eth0"]["address"] = ["192.0.2.1/24", "198.51.100.1/24"]
 
-    saved = saved_config.saved_tree(BOOT, running, now)
+    saved = tree_of(BOOT, running, now)
 
     assert saved == LIVE
     assert saved["interfaces"]["ethernet"]["eth0"]["address"] == ["192.0.2.1/24"]
@@ -205,14 +217,14 @@ def test_one_more_value_on_a_multi_leaf_is_saved_as_a_list_like_the_running_json
 
 def test_a_secret_that_was_not_changed_is_not_an_unsaved_change():
     # The running text masks it, so it never matches the boot file's text.
-    assert saved_config.saved_tree(BOOT, RUNNING, LIVE)["service"]["https"]["api"] == LIVE["service"]["https"]["api"]
+    assert tree_of(BOOT, RUNNING, LIVE)["service"]["https"]["api"] == LIVE["service"]["https"]["api"]
 
 
 def test_a_changed_secret_is_saved_as_the_boot_file_has_it():
     now = live()
     now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "rotated"
 
-    saved = saved_config.saved_tree(BOOT, RUNNING, now)
+    saved = tree_of(BOOT, RUNNING, now)
 
     assert saved["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] == "s3cret"
     assert saved == LIVE
@@ -226,24 +238,143 @@ def test_a_masked_multi_value_secret_is_compared_in_the_running_json():
     changed = live()
     changed["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = ["one", "three"]
 
-    assert saved_config.saved_tree(boot, running, same) == same
-    assert saved_config.saved_tree(boot, running, changed) == same
+    assert tree_of(boot, running, same) == same
+    assert tree_of(boot, running, changed) == same
 
 
-def test_a_construct_the_parser_reads_wrongly_is_not_an_unsaved_change():
-    # Both texts go through the same parser, so what it makes of this cancels out,
-    # and the running JSON is taken for the node.
+def test_a_construct_the_parser_reads_wrongly_leaves_the_saved_config_unknown(caplog):
+    # The parser makes {"weird": "node"} of this line and the router's JSON says
+    # otherwise: nothing the parser says about this router is taken.
     odd = "\nweird node with many words on one line\n"
     now = live()
     now["weird"] = {"node": {"with": "many words on one line"}}
 
-    assert saved_config.saved_tree(BOOT + odd, RUNNING + odd, now) == now
+    assert saved_config.saved_from_texts(BOOT + odd, RUNNING + odd, now) is None
+    assert "differ at 'weird'" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda now: now["system"].update({"host-name": "committed-meanwhile"}),  # a leaf differs
+        lambda now: now["system"].pop("name-server"),  # the JSON lacks a node
+        lambda now: now["service"].update({"lldp": {}}),  # the JSON has one more
+        lambda now: now["interfaces"]["ethernet"]["eth0"].update({"address": ["192.0.2.1/24", "198.51.100.1/24"]}),
+        lambda now: now["system"].update({"host-name": {"lab": {}}}),  # a node where the text has a leaf
+        lambda now: now["service"].update({"ssh": "x"}),  # a leaf where the text has a node
+    ],
+    ids=["leaf", "missing", "extra", "multi", "node-for-leaf", "leaf-for-node"],
+)
+def test_running_text_that_is_not_the_running_json_leaves_the_saved_config_unknown(change, caplog):
+    # A CLI commit between the two reads, or a cut-off reply: either way the
+    # texts cannot be laid over this JSON.
+    now = live()
+    change(now)
+
+    assert saved_config.saved_from_texts(BOOT, RUNNING, now) is None
+    assert "s3cret" not in caplog.text and "192.0.2" not in caplog.text  # names only
+
+
+@pytest.mark.parametrize("running_text", ["", "interfaces {\n}\n"], ids=["empty", "cut-off"])
+def test_a_running_text_that_is_not_whole_leaves_the_saved_config_unknown(running_text):
+    assert saved_config.saved_from_texts(BOOT, running_text, LIVE) is None
+
+
+@pytest.mark.parametrize("boot_text", ["", "// vyos-config-version: \"x\"\n", "/* nothing */\n"])
+def test_a_boot_file_with_no_nodes_leaves_the_saved_config_unknown(boot_text, caplog):
+    # As a baseline it would show the whole router as unsaved, and Discard would delete it.
+    assert saved_config.saved_from_texts(boot_text, RUNNING, LIVE) is None
+    assert "parsed to nothing" in caplog.text
+
+
+def test_a_secret_masked_in_the_text_agrees_with_any_value_in_the_json():
+    now = live()
+    now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "rotated"
+
+    assert saved_config.saved_from_texts(BOOT, RUNNING, now) is not None
+
+
+def test_a_value_with_a_comment_marker_in_it_is_read_whole():
+    boot = BOOT.replace('"uplink"', '"uplink // to ISP /* west */"')
+    running = RUNNING.replace("description uplink", 'description "new // text"')
+    now = live()
+    now["interfaces"]["ethernet"]["eth0"]["description"] = "new // text"
+
+    saved = tree_of(boot, running, now)
+
+    assert saved["interfaces"]["ethernet"]["eth0"]["description"] == "uplink // to ISP /* west */"
+    # ...and two values that differ only after the marker are a change.
+    same_start = running.replace("new // text", "uplink // to ISP /* east */")
+    now["interfaces"]["ethernet"]["eth0"]["description"] = "uplink // to ISP /* east */"
+    assert deep_diff(now, tree_of(boot, same_start, now))[2] == {
+        "interfaces.ethernet.eth0.description": {
+            "old": "uplink // to ISP /* west */", "new": "uplink // to ISP /* east */",
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# What only the boot file gave
+# ---------------------------------------------------------------------------
+
+
+def test_nothing_is_boot_only_when_nothing_is_unsaved():
+    assert boot_only_of(BOOT, RUNNING, LIVE) == frozenset()
+
+
+def test_a_changed_value_that_is_not_a_secret_is_not_boot_only():
+    running = RUNNING.replace("host-name lab", "host-name edited")
+    now = live()
+    now["system"]["host-name"] = "edited"
+
+    assert boot_only_of(BOOT, running, now) == frozenset()
+
+
+def test_a_changed_secret_is_boot_only():
+    now = live()
+    now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "rotated"
+
+    assert boot_only_of(BOOT, RUNNING, now) == {("service", "https", "api", "keys", "id", "vym", "key")}
+
+
+def test_a_deleted_node_is_boot_only_as_a_whole():
+    running = RUNNING[:RUNNING.index("service {")] + RUNNING[RUNNING.index("system {"):]
+    now = live()
+    del now["service"]
+
+    saved = saved_config.saved_from_texts(BOOT, running, now)
+
+    assert saved.boot_only == {("service",)}
+    assert saved.tree["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] == "s3cret"  # kept for Discard
+
+
+def test_a_node_that_is_a_leaf_now_is_boot_only():
+    running = RUNNING.replace("    ssh {\n    }\n", "    ssh disabled\n")
+    boot = BOOT.replace("    ssh {\n    }\n", "    ssh {\n        port \"2222\"\n    }\n")
+    now = live()
+    now["service"]["ssh"] = "disabled"
+
+    saved = saved_config.saved_from_texts(boot, running, now)
+
+    assert saved.boot_only == {("service", "ssh")}
+    assert saved.tree["service"]["ssh"] == {"port": "2222"}
+
+
+def test_a_leaf_that_is_a_node_now_is_saved_as_the_leaf():
+    running = RUNNING.replace("    host-name lab\n", "    host-name {\n        x y\n    }\n")
+    now = live()
+    now["system"]["host-name"] = {"x": "y"}
+
+    saved = saved_config.saved_from_texts(BOOT, running, now)
+
+    assert saved.tree["system"]["host-name"] == "lab"
+    assert saved.boot_only == frozenset()
 
 
 def test_the_saved_tree_shares_nothing_with_the_running_config():
     now = live()
 
-    saved = saved_config.saved_tree(BOOT, RUNNING, now)
+    saved = tree_of(BOOT, RUNNING, now)
     saved["system"]["host-name"] = "changed"
     saved["interfaces"]["ethernet"]["eth0"]["address"].append("x")
 
@@ -293,6 +424,34 @@ def test_a_reply_that_is_not_the_whole_file_leaves_the_saved_config_unknown(answ
     assert ("configuration",) not in router.shown
 
 
+@pytest.mark.parametrize(
+    "tail",
+    [
+        # the footer's text, but not at the start of a line
+        "\n// Warning: Do not remove the following line.\n   // vyos-config-version: \"x\"\n",
+        "\n/* see // vyos-config-version */\n",
+    ],
+)
+def test_the_footer_must_start_a_line_after_the_last_node(tail):
+    router = Router(LIVE, files={name: HEADER_ROLLING + BOOT + tail for name in saved_config.BOOT_FILE_NAMES})
+
+    assert saved_config.boot_config_text(router) is None
+
+
+def test_the_footer_before_the_last_node_does_not_make_the_file_whole():
+    cut_short = FOOTER.lstrip("\n") + BOOT  # the footer line is there, but nodes follow it
+    router = Router(LIVE, files={name: HEADER_ROLLING + cut_short for name in saved_config.BOOT_FILE_NAMES})
+
+    assert saved_config.boot_config_text(router) is None
+
+
+def test_a_reply_with_the_marker_and_the_footer_but_no_nodes_is_not_a_boot_file():
+    router = Router(LIVE, files={name: HEADER_ROLLING + FOOTER for name in saved_config.BOOT_FILE_NAMES})
+
+    assert saved_config.boot_config_text(router) is None
+    assert saved_config.read_saved_config(router, LIVE) is None
+
+
 @pytest.mark.parametrize("running", [reply("", status=500), reply("x", error="refused"), reply(None)])
 def test_without_the_running_text_the_saved_config_is_unknown(running):
     assert saved_config.read_saved_config(Router(LIVE, running=running), LIVE) is None
@@ -307,12 +466,17 @@ def test_a_router_that_cannot_be_reached_leaves_the_saved_config_unknown(caplog)
     router.device.show = unreachable
 
     assert saved_config.read_saved_config(router, LIVE) is None
-    assert "Could not read the saved config" in caplog.text
+    assert "Could not read the saved config of a router (ConnectionError)" in caplog.text
+    assert "no route" not in caplog.text  # an error's text could quote the file
 
 
 # ---------------------------------------------------------------------------
 # #1714: the first baseline of a router is its saved config
 # ---------------------------------------------------------------------------
+
+
+async def _allowed(*_args, **_kwargs):
+    return None
 
 
 def unsaved_router():
@@ -369,6 +533,45 @@ def test_seeding_holds_the_routers_write_lock_for_every_read():
     assert held == [True, True, True]
 
 
+def test_seeding_stores_copies_so_a_later_change_to_the_read_config_does_not_reach_the_snapshots():
+    router, now = unsaved_router()
+
+    running, baseline = saved_config.seed_baseline(router, ROW)
+    running["system"]["host-name"] = "changed after"  # the service's cached config object
+    baseline["system"]["host-name"] = "changed after"
+
+    assert config_state.get_managed_config(ROW)["system"]["host-name"] == "edited"
+    assert config_state.get_saved_config(ROW)["system"]["host-name"] == "lab"
+
+
+def stale_then_fresh(router):
+    """The caller's own read is from before a commit; seeding reads again under the lock."""
+    fresh = router.live_config
+    stale = live()
+    stale["system"]["host-name"] = "stale"
+    reads = iter([stale])
+    router.get_full_config = lambda refresh=False: next(reads, fresh)
+    return router
+
+
+def test_the_banner_stream_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
+    router, _now = unsaved_router()
+
+    diff = asyncio.run(events._config_diff_for(ROW, stale_then_fresh(router)))
+
+    assert diff["modified"] == {"system.host-name": {"old": "lab", "new": "edited"}}
+
+
+def test_the_diff_endpoint_diffs_the_config_that_seeding_read_not_its_own_earlier_read(monkeypatch):
+    router, _now = unsaved_router()
+    monkeypatch.setattr(config_router, "require_read_permission", _allowed)
+    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: stale_then_fresh(router))
+
+    response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
+
+    assert response.modified == {"system.host-name": {"old": "lab", "new": "edited"}}
+
+
 def test_the_banner_stream_shows_the_unsaved_change_after_a_restart():
     router, _now = unsaved_router()
 
@@ -387,11 +590,7 @@ def test_the_banner_stream_shows_nothing_after_a_restart_when_everything_is_save
 
 def test_the_diff_endpoint_shows_the_unsaved_change_after_a_restart(monkeypatch):
     router, _now = unsaved_router()
-
-    async def allowed(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr(config_router, "require_read_permission", allowed)
+    monkeypatch.setattr(config_router, "require_read_permission", _allowed)
     monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: router)
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
 
@@ -402,9 +601,11 @@ def test_the_diff_endpoint_shows_the_unsaved_change_after_a_restart(monkeypatch)
     assert response.summary == {"added": 0, "removed": 0, "modified": 1}
 
 
-def test_discard_after_a_restart_reverts_the_unsaved_change(monkeypatch):
+@pytest.mark.parametrize("banner_first", [True, False])
+def test_discard_after_a_restart_reverts_the_unsaved_change(banner_first):
     router, _now = unsaved_router()
-    asyncio.run(events._config_diff_for(ROW, router))  # the banner seeds the baseline
+    if banner_first:
+        asyncio.run(events._config_diff_for(ROW, router))  # the banner seeds the baseline
     committed = []
 
     def commit(operations):
@@ -418,6 +619,118 @@ def test_discard_after_a_restart_reverts_the_unsaved_change(monkeypatch):
 
     assert response.status == 200
     assert committed == [{"op": "set", "path": ["system", "host-name", "lab"]}]
+
+
+def test_discard_with_nothing_looked_at_yet_and_nothing_unsaved_discards_nothing():
+    router = Router(live())
+    router.commit_operations = lambda operations: pytest.fail("nothing to discard")
+
+    assert config_router._discard_unsaved(router, ROW) is None
+
+
+# ---------------------------------------------------------------------------
+# What only the boot file gave is not shown to clients
+# ---------------------------------------------------------------------------
+
+KEY = "service.https.api.keys.id.vym.key"
+
+
+def rotated_key_router():
+    """The API key was changed from the CLI and never saved; the backend has just started."""
+    now = live()
+    now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "rotated"
+    return Router(now), now
+
+
+def test_a_changed_secret_shows_as_changed_without_the_saved_value():
+    router, _now = rotated_key_router()
+
+    diff = asyncio.run(events._config_diff_for(ROW, router))
+
+    assert diff["modified"] == {KEY: {"old": config_state.BOOT_ONLY_MASK, "new": "rotated"}}
+    assert "s3cret" not in json.dumps(diff)
+
+
+def test_the_diff_endpoint_does_not_send_the_saved_secret_either(monkeypatch):
+    router, _now = rotated_key_router()
+    monkeypatch.setattr(config_router, "require_read_permission", _allowed)
+    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: router)
+
+    response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
+
+    assert response.modified == {KEY: {"old": config_state.BOOT_ONLY_MASK, "new": "rotated"}}
+    assert "s3cret" not in response.model_dump_json()
+
+
+def test_a_deleted_node_shows_as_removed_with_every_value_masked():
+    now = live()
+    del now["service"]
+    router = Router(now, running=RUNNING[:RUNNING.index("service {")] + RUNNING[RUNNING.index("system {"):])
+
+    diff = asyncio.run(events._config_diff_for(ROW, router))
+    again = asyncio.run(events._config_diff_for(ROW, router))  # the next poll, from the stored baseline
+
+    mask = config_state.BOOT_ONLY_MASK
+    assert diff["removed"] == {"service": {"https": {"api": {"keys": {"id": {"vym": {"key": mask}}}}}, "ssh": {}}}
+    assert again == diff
+    assert "s3cret" not in json.dumps(diff)
+
+
+def test_discard_still_restores_the_saved_secret():
+    router, _now = rotated_key_router()
+    asyncio.run(events._config_diff_for(ROW, router))
+    committed = []
+    router.commit_operations = lambda operations: committed.extend(operations) or SimpleNamespace(status=200, error="")
+
+    config_router._discard_unsaved(router, ROW)
+
+    assert committed == [{"op": "set", "path": ["service", "https", "api", "keys", "id", "vym", "key", "s3cret"]}]
+
+
+def test_a_secret_set_back_to_the_saved_value_is_not_shown_as_a_change():
+    router, now = rotated_key_router()
+    asyncio.run(events._config_diff_for(ROW, router))
+    now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "s3cret"
+    config_state.set_managed_config(ROW, now)  # VyManager's own commit
+
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+
+
+def test_a_masked_multi_value_keeps_its_length_and_nothing_else():
+    config_state.set_baseline(ROW, {"a": {"k": ["one", "two"]}}, {"a": {"k": ["three"]}}, [("a", "k")])
+
+    shown = config_state.shown_baseline(ROW, {"a": {"k": ["one", "two"]}}, {"a": {"k": ["three"]}})
+
+    assert shown == {"a": {"k": [config_state.BOOT_ONLY_MASK] * 2}}
+
+
+def test_the_shown_baseline_is_the_baseline_itself_when_nothing_is_boot_only():
+    baseline = {"a": 1}
+    config_state.set_baseline(ROW, baseline, {"a": 2})
+
+    assert config_state.shown_baseline(ROW, baseline, {"a": 2}) is baseline
+
+
+def test_masking_does_not_change_the_baseline_discard_uses():
+    router, now = rotated_key_router()
+    asyncio.run(events._config_diff_for(ROW, router))
+
+    config_state.shown_baseline(ROW, config_state.get_saved_config(ROW), now)
+
+    assert config_state.get_saved_config(ROW) == LIVE
+
+
+@pytest.mark.parametrize("forget", ["save", "clear"])
+def test_a_new_baseline_forgets_what_was_boot_only(forget):
+    router, now = rotated_key_router()
+    asyncio.run(events._config_diff_for(ROW, router))
+
+    if forget == "save":
+        config_state.set_saved_config(ROW, now)
+    else:
+        config_state.clear_saved_config(ROW)
+
+    assert config_state._boot_only_paths == {}
 
 
 # ---------------------------------------------------------------------------
