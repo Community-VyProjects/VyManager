@@ -20,9 +20,10 @@ import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, Optional
 
 import device_keys
+from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
 
@@ -177,7 +178,10 @@ def set_active(
     )
     with _lock:
         _sessions[session.device_key] = session
-    _store.save(session)
+        # Queued under the lock, so the writes are queued in the order the
+        # memory changed: a clear's delete cannot get ahead of this save.
+        not_queued = _store.save(session)
+    _store.warn(not_queued)
     logger.info(
         "Commit-confirm started on %s via instance %s (%d min, action=%s)",
         session.device_key, instance_id, confirm_time_minutes, action,
@@ -193,8 +197,9 @@ def _active_on(key: str) -> Optional[CommitConfirmSession]:
         if not session.is_expired():
             return session
         del _sessions[key]
+        not_queued = _store.delete(session)
+    _store.warn(not_queued)
     logger.info("Commit-confirm expired on %s — VyOS should have reverted", key)
-    _store.delete(session)
     return None
 
 
@@ -217,8 +222,9 @@ def clear(instance_id: str) -> None:
     key = device_keys.key_for(instance_id)
     with _lock:
         found = _sessions.pop(key, None)
+        not_queued = _store.delete(found) if found is not None else None
+    _store.warn(not_queued)
     if found is not None:
-        _store.delete(found)
         logger.info("Commit-confirm cleared on %s", key)
 
 
@@ -253,75 +259,13 @@ def status(instance_id: str, service: Any = None, enabled: Optional[bool] = None
 # Persistence
 # ============================================================================
 
-class _Store:
-    """Write-through to ``commit_confirm_sessions``.
-
-    set_active and clear run on threadpool workers, so a write is handed to
-    the app's event loop and not waited for: the in-memory state stays the
-    authority while the process lives, and a failed write is logged. Writes
-    run one after another in the order they were made (each waits for the
-    previous one), so a delete never overtakes the save of a newer session.
-    """
+class _Store(OrderedWrites):
+    """Write-through to ``commit_confirm_sessions`` (see ``ordered_writes``)."""
 
     def __init__(self) -> None:
-        self._pool: Any = None
-        self._loop: Optional[asyncio.AbstractEventLoop] = None
-        self._last: Optional[asyncio.Task] = None
-        self._tasks: Set[asyncio.Task] = set()
+        super().__init__("commit-confirm state")
 
-    def attach(self, pool: Any, loop: asyncio.AbstractEventLoop) -> None:
-        self._pool, self._loop = pool, loop
-
-    async def flush_and_detach(self) -> None:
-        """Wait for the writes already made (shutdown, before the pool closes)."""
-        await asyncio.sleep(0)  # let writes handed over from workers start
-        last = self._last
-        self.detach()
-        if last is not None:
-            await asyncio.wait({last}, timeout=5)
-
-    def detach(self) -> None:
-        # The chain belongs to this loop; a later attach starts a new one.
-        self._pool, self._loop, self._last = None, None, None
-        self._tasks = set()
-
-    def _start(self, pool: Any, write) -> None:
-        """Runs on the loop: chain the write after the previous one."""
-        previous = self._last
-
-        async def ordered():
-            if previous is not None:
-                await asyncio.wait({previous})
-            await write(pool)
-
-        task = asyncio.get_running_loop().create_task(ordered())
-        self._last = task
-        self._tasks.add(task)
-        task.add_done_callback(self._done)
-
-    def _done(self, task: asyncio.Task) -> None:
-        self._tasks.discard(task)
-        if not task.cancelled() and task.exception() is not None:
-            logger.error("Could not persist commit-confirm state: %s", task.exception())
-
-    def _schedule(self, write) -> None:
-        pool, loop = self._pool, self._loop
-        if pool is None or loop is None:
-            return
-        try:
-            try:
-                running = asyncio.get_running_loop()
-            except RuntimeError:
-                running = None
-            if running is loop:
-                self._start(pool, write)
-            else:
-                loop.call_soon_threadsafe(self._start, pool, write)
-        except RuntimeError:
-            # The loop is closing (shutdown); the in-memory state still holds.
-            logger.warning("Commit-confirm state not persisted: the event loop is closed")
-
-    def save(self, session: CommitConfirmSession) -> None:
+    def save(self, session: CommitConfirmSession) -> Optional[str]:
         async def write(pool):
             async with pool.acquire() as conn:
                 await conn.execute(
@@ -347,9 +291,9 @@ class _Store:
                     session.started_by_id, session.started_by_name, session.started_by_org,
                     session.unsaved_before,
                 )
-        self._schedule(write)
+        return self.schedule(write)
 
-    def delete(self, session: CommitConfirmSession) -> None:
+    def delete(self, session: CommitConfirmSession) -> Optional[str]:
         """Delete this session's row only, never a newer one on the same router."""
         async def remove(pool):
             async with pool.acquire() as conn:
@@ -357,7 +301,7 @@ class _Store:
                     'DELETE FROM commit_confirm_sessions WHERE "deviceKey" = $1 AND "startedAt" = $2',
                     session.device_key, _naive_utc(session.started_at),
                 )
-        self._schedule(remove)
+        return self.schedule(remove)
 
 
 def _naive_utc(moment: datetime) -> datetime:
