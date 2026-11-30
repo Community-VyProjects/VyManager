@@ -75,6 +75,62 @@ def set_baseline(
         _boot_only_paths[key] = frozenset(tuple(path) for path in boot_only)
 
 
+def with_node_as_in(
+    baseline: Dict[str, Any], current: Dict[str, Any], kept: Tuple[str, ...],
+) -> Tuple[Dict[str, Any], bool]:
+    """``baseline`` with the node at ``kept`` as ``current`` has it, and whether that changed it.
+
+    What a discard that leaves that node alone goes back to. The baseline
+    itself is returned, not a copy, when the node is the same in both.
+    """
+    now = _node_at(current, list(kept))
+    if _node_at(baseline, list(kept)) == now:
+        return baseline, False
+    target = deepcopy(baseline)
+    _replace_node(target, list(kept), now)
+    _drop_emptied_parents(target, kept, current)
+    return target, True
+
+
+def _drop_emptied_parents(tree: Dict[str, Any], path: Tuple[str, ...], like: Dict[str, Any]) -> None:
+    """Remove the parents of ``path`` that taking the node out left empty, where ``like`` has none.
+
+    An empty parent the other tree does not have would show as a change of its own.
+    """
+    for depth in range(len(path) - 1, 0, -1):
+        parent = list(path[:depth])
+        if _node_at(tree, parent) != {} or _node_at(like, parent) is not _MISSING:
+            return
+        _replace_node(tree, parent, _MISSING)
+
+
+def set_saved_config_except(instance_id: str, config: Dict[str, Any], kept: Tuple[str, ...]) -> None:
+    """Set the baseline after a discard that left the node at ``kept`` alone.
+
+    Like :func:`set_saved_config`, but that one node of the baseline stays as
+    it was: it was not reverted, so what differs there is still not saved and
+    stays in the banner. What only the boot file gave there stays masked.
+    """
+    key = key_for(instance_id)
+    with _lock:
+        snapshot = deepcopy(config)
+        before = _saved_config_snapshots.get(key)
+        if before is not None:
+            _replace_node(snapshot, list(kept), _node_at(before, list(kept)))
+            _drop_emptied_parents(snapshot, kept, before)
+        _saved_config_snapshots[key] = snapshot
+        _managed_config_snapshots[key] = deepcopy(config)
+        # A path above the node covers it too.
+        still = frozenset(
+            path for path in _boot_only_paths.get(key, ())
+            if path[:len(kept)] == kept[:len(path)]
+        )
+        if before is not None and still:
+            _boot_only_paths[key] = still
+        else:
+            _boot_only_paths.pop(key, None)
+
+
 def _leaf_values(leaf: Any) -> List[Any]:
     return leaf if isinstance(leaf, list) else [leaf]
 
