@@ -105,7 +105,8 @@ def deep_diff(current: Dict, saved: Dict) -> tuple:
 
     Each change is keyed by its path joined with dots, for a client to show.
     The key cannot be split back into the path (a name may hold dots), so
-    nothing builds commands from it; Discard uses the paths themselves.
+    the backend builds no command from it; Discard uses the paths themselves.
+    The diff dialogs still split it for the commands they print (#1754).
 
     Returns:
         tuple: (added, removed, modified)

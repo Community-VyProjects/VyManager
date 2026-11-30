@@ -362,6 +362,15 @@ def test_a_changed_multi_leaf_under_a_dotted_name_touches_only_the_values_that_d
     ]
 
 
+def test_a_value_removed_from_a_multi_leaf_under_a_dotted_name_is_set_back_under_that_name():
+    saved = copy.deepcopy(HOSTS)
+    saved["system"]["static-host-mapping"]["host-name"]["a.example.com"]["inet"] = ["192.0.2.1", "192.0.2.9"]
+
+    assert discard_ops(HOSTS, saved) == [
+        {"op": "set", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "inet", "192.0.2.9"]},
+    ]
+
+
 def test_a_dotted_name_and_the_same_words_as_nested_nodes_are_two_paths():
     now = {"a.b": {"x": "1"}, "a": {"b": {"x": "2"}}}
 
