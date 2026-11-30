@@ -118,6 +118,7 @@ from routers import events as events_router
 from routers.events import start_poller, stop_poller
 import revocation_bus
 import commit_confirm_state
+import candidate_state
 from schema_gate import wait_for_schema
 import appliance_mode
 
@@ -254,6 +255,9 @@ async def lifespan(app: FastAPI):
     if db_pool:
         loaded = await commit_confirm_state.load_and_attach(db_pool)
         print(f"  ✓ Commit-confirm state loaded ({loaded} pending)")
+        # So do the changes staged for each router and not committed yet.
+        staged = await candidate_state.load_and_attach(db_pool)
+        print(f"  ✓ Staged changes loaded ({staged})")
 
     # Start SSE banner poller
     poller_task = start_poller(app.state)
@@ -284,6 +288,7 @@ async def lifespan(app: FastAPI):
 
     # Finish commit-confirm writes already made before the pool closes.
     await commit_confirm_state.flush_and_detach_store()
+    await candidate_state.flush_and_detach_store()
 
     # Stop the revocation bus listener
     try:

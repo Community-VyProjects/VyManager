@@ -15,16 +15,18 @@ changed, or the row was altered) is still listed, with ``operations`` None, so
 it can be shown and discarded. Without a usable SSH_ENCRYPTION_KEY nothing is
 read or written: every function that needs it raises ValueError.
 
-``seq`` is taken when a change is added, always above every seq the router
-already has. It is the order of staging only while callers add to one router
-one at a time (the router's write lock).
+``seq`` is given by the caller (``candidate_state``, which holds each router's
+candidate in memory and adds to it one change at a time), always above every
+seq the router has; the table refuses a second row with the same one.
 
 What this does not do: someone who can write to the database can still delete
 rows, or put back a row they copied before it was removed. The binding stops
 them from changing what a stored change says, whose it is, or where it stands
 among the rows that are there.
 
-Every function takes the connection to use; this module opens none.
+Every function that reads or writes takes the connection to use; this module
+opens none. Sealing a change needs no database, so it can be done where the
+change is made and the insert left to a later write.
 """
 
 import base64
@@ -84,6 +86,15 @@ class StagedChange:
     created_at: datetime
     # None when the row does not open under this host's key.
     operations: Optional[Tuple[StagedOperation, ...]] = field(repr=False)
+
+
+@dataclass(frozen=True)
+class SealedChange:
+    """A change with the ciphertext of its operations, ready to insert."""
+
+    change: StagedChange
+    payload: str = field(repr=False)
+    nonce: str = field(repr=False)
 
 
 def _key(device_key: str) -> bytes:
@@ -153,53 +164,65 @@ def _from_row(row: Any) -> StagedChange:
     )
 
 
-async def add(
-    conn: Any,
+def seal_change(
     *,
     device_key: str,
+    seq: int,
     train: str,
     operations: Sequence[StagedOperation],
     author: Author,
     feature: str,
     instance_id: Optional[str] = None,
-) -> StagedChange:
-    """Append one save to the router's candidate and return it as stored.
+) -> SealedChange:
+    """Build one save for the router's candidate, encrypted and ready to insert.
+
+    seq is its place in the router's order; the caller gives one above every
+    seq the router has. No database is touched here.
 
     Raises ValueError when there is nothing to stage or SSH_ENCRYPTION_KEY is
     not usable: a change is never stored unencrypted.
     """
     if not operations:
         raise ValueError("a staged change needs at least one operation")
-    change_id = uuid.uuid4().hex
-    created_at = _now()
-    _key(device_key)  # no usable master key: stop before a seq is taken
-    # The place in the order is taken first, so it can be sealed with the row.
-    # Never at or below a seq the router already has, whatever the sequence
-    # says: a sequence set back would put this change in front of older ones.
-    seq = await conn.fetchval(
-        """
-        SELECT GREATEST(
-            nextval(pg_get_serial_sequence('staged_changes', 'seq')),
-            (SELECT COALESCE(max("seq"), 0) + 1 FROM staged_changes WHERE "deviceKey" = $1)
-        )
-        """,
-        device_key,
+    change = StagedChange(
+        id=uuid.uuid4().hex,
+        seq=seq,
+        device_key=device_key,
+        instance_id=instance_id,
+        author=author,
+        feature=feature,
+        train=train,
+        created_at=_now(),
+        operations=tuple(operations),
     )
     payload, nonce = _seal(
-        device_key, _bound(change_id, seq, device_key, train, author, feature, created_at), operations
+        device_key,
+        _bound(change.id, seq, device_key, train, author, feature, change.created_at),
+        change.operations or (),
     )
-    row = await conn.fetchrow(
-        f"""
+    return SealedChange(change=change, payload=payload, nonce=nonce)
+
+
+async def insert(conn: Any, sealed: SealedChange) -> None:
+    """Store a sealed change. A second row with the router's seq is refused."""
+    change = sealed.change
+    await conn.execute(
+        """
         INSERT INTO staged_changes
             ("id", "seq", "deviceKey", "instanceId", "authorId", "authorName", "authorOrgId",
              "feature", "train", "payload", "nonce", "createdAt")
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
-        RETURNING {_COLUMNS}
         """,
-        change_id, seq, device_key, instance_id, author.user_id, author.name, author.org_id,
-        feature, train, payload, nonce, created_at.replace(tzinfo=None),
+        change.id, change.seq, change.device_key, change.instance_id,
+        change.author.user_id, change.author.name, change.author.org_id,
+        change.feature, change.train, sealed.payload, sealed.nonce, change.created_at.replace(tzinfo=None),
     )
-    return _from_row(row)
+
+
+async def list_all(conn: Any) -> List[StagedChange]:
+    """Every router's candidate, each in seq order (startup)."""
+    rows = await conn.fetch(f'SELECT {_COLUMNS} FROM staged_changes ORDER BY "deviceKey", "seq"')
+    return [_from_row(row) for row in rows]
 
 
 async def list_for(conn: Any, device_key: str) -> List[StagedChange]:

@@ -215,28 +215,60 @@ class NoSql:
         raise AssertionError(f"conn.{name} was used")
 
 
-def _add(conn, **overrides):
+def _seal(**overrides):
     arguments: Dict[str, Any] = dict(
-        device_key=ROUTER, train="rolling", operations=OPERATIONS, author=ALICE, feature="vpn_ipsec"
+        device_key=ROUTER, seq=1, train="rolling", operations=OPERATIONS, author=ALICE, feature="vpn_ipsec"
     )
     arguments.update(overrides)
-    return store.add(conn, **arguments)
+    return store.seal_change(**arguments)
+
+
+async def _add(conn, **overrides):
+    """Seal a change at the end of its router's order and insert it."""
+    device_key = overrides.get("device_key", ROUTER)
+    if "seq" not in overrides:
+        last = await conn.fetchval('SELECT max("seq") FROM staged_changes WHERE "deviceKey" = $1', device_key)
+        overrides["seq"] = (last or 0) + 1
+    sealed = _seal(**overrides)
+    await store.insert(conn, sealed)
+    return sealed.change
+
+
+def test_a_sealed_change_holds_what_it_was_given_and_opens():
+    sealed = _seal(seq=4, instance_id="inst-1")
+    change = sealed.change
+
+    assert (change.seq, change.device_key, change.train, change.feature) == (4, ROUTER, "rolling", "vpn_ipsec")
+    assert (change.author, change.instance_id, change.operations) == (ALICE, "inst-1", OPERATIONS)
+    assert len(change.id) == 32
+    assert change.created_at.microsecond % 1000 == 0 and change.created_at.tzinfo is timezone.utc
+    bound = store._bound(change.id, 4, ROUTER, "rolling", ALICE, "vpn_ipsec", change.created_at)
+    assert store._open(ROUTER, bound, sealed.payload, sealed.nonce) == OPERATIONS
+    assert _seal().change.id != _seal().change.id
+
+
+def test_a_sealed_change_keeps_its_ciphertext_out_of_repr():
+    sealed = _seal()
+
+    assert sealed.payload not in repr(sealed)
+    assert sealed.nonce not in repr(sealed)
+    assert SECRET not in repr(sealed)
 
 
 @pytest.mark.parametrize("key", [None, "", "abc", "zz" * 32])
-def test_nothing_is_stored_without_a_usable_master_key(monkeypatch, key):
+def test_nothing_is_sealed_without_a_usable_master_key(monkeypatch, key):
     if key is None:
         monkeypatch.delenv("SSH_ENCRYPTION_KEY")
     else:
         monkeypatch.setenv("SSH_ENCRYPTION_KEY", key)
 
     with pytest.raises(ValueError):
-        asyncio.run(_add(NoSql()))
+        _seal()
 
 
 def test_a_change_needs_an_operation():
     with pytest.raises(ValueError):
-        asyncio.run(_add(NoSql(), operations=()))
+        _seal(operations=())
 
 
 def test_removing_no_ids_runs_no_sql():
@@ -346,23 +378,41 @@ def test_rows_moved_in_the_order_are_listed_without_operations():
 
 
 @requires_db
-def test_a_new_change_goes_after_every_change_the_router_has_whatever_the_sequence_says():
+def test_a_router_cannot_hold_two_changes_at_one_place_in_the_order():
+    import asyncpg
+
     async def body(conn, suffix):
         router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
-        first = await _add(conn, device_key=router)
-        # As if the sequence had been set back below this row.
-        far = first.seq + 1_000_000
-        await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', far, first.id)
+        first = await _add(conn, device_key=router, seq=5)
 
-        second = await _add(conn, device_key=router)
-        third = await _add(conn, device_key=router)
-        elsewhere = await _add(conn, device_key=other)
+        with pytest.raises(asyncpg.UniqueViolationError):
+            await _add(conn, device_key=router, seq=5)
+        # The order is per router.
+        elsewhere = await _add(conn, device_key=other, seq=5)
 
-        assert (second.seq, third.seq) == (far + 1, far + 2)
-        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
-        assert (second.operations, third.operations) == (OPERATIONS, OPERATIONS)
-        # Another router's order is its own.
-        assert elsewhere.seq < far
+        assert [change.id for change in await store.list_for(conn, router)] == [first.id]
+        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
+
+    run_db(body)
+
+
+@requires_db
+def test_list_all_gives_every_router_its_changes_in_order():
+    async def body(conn, suffix):
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        late = await _add(conn, device_key=router, seq=9)
+        early = await _add(conn, device_key=router, seq=2)
+        elsewhere = await _add(conn, device_key=other, seq=1)
+
+        mine = [change for change in await store.list_all(conn) if change.device_key in (router, other)]
+
+        by_router = {}
+        for change in mine:
+            by_router.setdefault(change.device_key, []).append(change)
+        assert by_router == {router: [early, late], other: [elsewhere]}
+        # Each router's changes come together, so a loader can append in one pass.
+        keys = [change.device_key for change in mine]
+        assert keys == sorted(keys)
 
     run_db(body)
 

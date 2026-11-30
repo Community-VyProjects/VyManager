@@ -47,6 +47,14 @@ PERMANENT_GLOBAL = {
         "only; loaded rows become the router's pending session, which every "
         "verified row on that router sees without user or instance ids, and "
         "the starter's name only when all those rows share the starter's org.",
+    "candidate_state.py":
+        "Write-through of the changes staged per router, keyed by the "
+        "router's host:port like commit_confirm_state.py and for the same "
+        "reason: instance rows of several orgs can share a router, and the "
+        "writes come from threadpool workers with no request context. It "
+        "reads and writes staged_changes only, through config_candidate.store; "
+        "a row sees a router's candidate only after its own credentials "
+        "worked against that router.",
     "rbac_permissions.py":
         "_acquire accepts a Pool on the short-lived /vyos permission "
         "path (the sanctioned request_scoped_conn design); flagged by "

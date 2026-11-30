@@ -6,7 +6,7 @@
 -- staged against.
 CREATE TABLE "staged_changes" (
     "id" TEXT NOT NULL,
-    "seq" BIGSERIAL NOT NULL,
+    "seq" BIGINT NOT NULL,
     "deviceKey" TEXT NOT NULL,
     "instanceId" TEXT,
     "authorId" TEXT,
@@ -24,14 +24,13 @@ CREATE TABLE "staged_changes" (
         ON DELETE SET NULL ON UPDATE CASCADE
 );
 
-CREATE INDEX "staged_changes_deviceKey_seq_idx" ON "staged_changes"("deviceKey", "seq");
+CREATE UNIQUE INDEX "staged_changes_deviceKey_seq_key" ON "staged_changes"("deviceKey", "seq");
 
 -- The RLS foundation granted the runtime role the tables that existed then.
 DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'vym_runtime') THEN
         EXECUTE 'GRANT SELECT, INSERT, UPDATE, DELETE ON "staged_changes" TO vym_runtime';
-        EXECUTE 'GRANT USAGE, SELECT ON SEQUENCE "staged_changes_seq_seq" TO vym_runtime';
     END IF;
 END
 $$;
