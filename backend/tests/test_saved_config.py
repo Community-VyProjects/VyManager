@@ -860,19 +860,40 @@ def test_the_baseline_and_what_is_boot_only_in_it_are_read_in_one_step(monkeypat
     # A save landing between the two reads would leave the old baseline unmasked.
     router, now = rotated_key_router()
     asyncio.run(events._config_diff_for(ROW, router))
-    reconcile = config_state.reconcile_baseline
+    reconcile = config_state._reconcile
     held = []
 
-    def watched(instance_id, current):
+    def watched(key, current):
         held.append(config_state._lock._is_owned())
-        return reconcile(instance_id, current)
+        return reconcile(key, current)
 
-    monkeypatch.setattr(config_state, "reconcile_baseline", watched)
+    monkeypatch.setattr(config_state, "_reconcile", watched)
 
     shown = config_state.shown_baseline(ROW, now)
 
     assert held == [True]
     assert shown["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] == config_state.BOOT_ONLY_MASK
+
+
+def test_the_baseline_and_its_mask_are_those_of_one_router_even_if_the_row_changes_router_meanwhile(monkeypatch):
+    # Another thread verifies the row on a second router between two lookups:
+    # with two lookups, that router's baseline would be paired with no mask.
+    config_state.set_baseline(ROW, {"k": "s3cret"}, {"k": "rotated"}, [("k",)])
+    other = "inst-other"
+    device_keys.note(other, "r-other.lab", 443, "org-1")
+    answers = iter([other])
+    looked_up = []
+
+    def key_for(instance_id):
+        looked_up.append(config_state._lock._is_owned())
+        return device_keys.key_for(next(answers, instance_id))
+
+    monkeypatch.setattr(config_state, "key_for", key_for)
+
+    shown = config_state.shown_baseline(ROW, {"k": "rotated"})
+
+    assert looked_up == [True]  # once, under the lock
+    assert shown is None  # the other router has no baseline; never ROW's, unmasked
 
 
 def deleted_then(readd):

@@ -122,13 +122,11 @@ def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]
         return deepcopy(boot)
     if isinstance(boot, dict) and isinstance(running, dict):
         merged: Dict[str, Any] = {}
-        for name in [*boot, *(n for n in running if n not in boot)]:
-            value = _saved(
-                boot.get(name, _MISSING), running.get(name, _MISSING), live.get(name, _MISSING),
-                path + (name,), boot_only,
+        # A name only the running config has was added and not saved: left out.
+        for name in boot:
+            merged[name] = _saved(
+                boot[name], running.get(name, _MISSING), live.get(name, _MISSING), path + (name,), boot_only,
             )
-            if value is not _MISSING:
-                merged[name] = value
         return merged
     if isinstance(boot, dict) or isinstance(running, dict):
         # A node in one and a leaf in the other: no running text beside the

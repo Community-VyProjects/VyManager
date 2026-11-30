@@ -102,12 +102,14 @@ def shown_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, Any] 
     that is back to what the running config has is not masked, since that
     would show as a change.
 
-    One step under the lock: the baseline and what is boot-only in it are
-    read together, so a save in between cannot leave an old baseline unmasked.
+    One step under the lock, for one router: the row's router is looked up
+    once, and its baseline and what is boot-only in it are read together. A
+    save in between, or the row being verified on another router's key, cannot
+    pair a baseline with the wrong mask or with none.
     """
-    key = key_for(instance_id)
     with _lock:
-        baseline = reconcile_baseline(instance_id, current)
+        key = key_for(instance_id)
+        baseline = _reconcile(key, current)
         paths = _boot_only_paths.get(key)
         if baseline is None or not paths:
             return baseline
@@ -278,7 +280,10 @@ def reconcile_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, A
     Returns ``None`` when the instance has no baseline yet; the caller decides
     whether to seed one (``saved_config.seed_baseline``).
     """
-    key = key_for(instance_id)
+    return _reconcile(key_for(instance_id), current)
+
+
+def _reconcile(key: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
     with _lock:
         saved = _saved_config_snapshots.get(key)
         if saved is None:
