@@ -561,6 +561,27 @@ def test_a_write_handed_over_before_a_detach_does_not_run_after_the_same_pool_is
     asyncio.run(main())
 
 
+def test_a_write_whose_pool_was_read_before_a_detach_does_not_run(caplog):
+    async def main():
+        writes = OrderedWrites("test state")
+        writes.attach("pool", asyncio.get_running_loop())
+        ran = []
+
+        async def write(pool):
+            ran.append(pool)
+
+        # As a worker caught between its two reads: the old pool, the count after the detach.
+        writes.detach()
+        with caplog.at_level(logging.WARNING):
+            writes._start("pool", write, writes._attached)
+            await asyncio.sleep(0.01)
+
+        assert ran == []
+        assert "Test state not persisted: no longer attached to the database" in caplog.text
+
+    asyncio.run(main())
+
+
 def test_ordered_writes_name_their_state_when_the_loop_is_closed(caplog):
     loop = asyncio.new_event_loop()
     loop.close()

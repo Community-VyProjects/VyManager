@@ -100,7 +100,7 @@ def stage(
                 author=author, feature=feature, instance_id=instance_id,
             )
         except ValueError as exc:
-            # No usable master key. A fixed text: the error's own can quote the value's first characters.
+            # No usable master key. A fixed text in place of Python's own (a hex parsing error).
             raise CannotStage(
                 "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
             ) from exc

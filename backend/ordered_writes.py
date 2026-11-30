@@ -50,9 +50,11 @@ class OrderedWrites:
 
     def _start(self, pool: Any, write: Write, attached: int) -> None:
         """Runs on the loop: chain the write after the previous one."""
-        if self._attached != attached:
+        if self._pool is not pool or self._attached != attached:
             # Detached since it was handed over (and maybe attached again): its
             # pool may be closing, and what it writes may have been reloaded.
+            # Both are compared: a worker can read the pool just before a
+            # detach and the count just after it.
             logger.warning("%s not persisted: no longer attached to the database", self._label)
             return
         previous = self._last

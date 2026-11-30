@@ -279,7 +279,10 @@ def test_an_insert_refused_for_its_instance_row_is_repeated_without_it():
             self.refusals = refusals
             self.instance_ids = []
 
-        async def execute(self, _sql, *args):
+        async def execute(self, sql, *args):
+            # No lookup in instances: under row-level security this connection
+            # sees none of them, and every change would lose its instance.
+            assert "instances" not in sql
             self.instance_ids.append(args[3])
             if self.refusals:
                 self.refusals -= 1
