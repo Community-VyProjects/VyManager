@@ -6,6 +6,8 @@ import candidate_state
 import commit_confirm_state
 import config_state
 import device_keys
+from pyvyos.core.device import VyDevice
+from pyvyos.core.rest_client import ApiResponse
 
 
 def _reset_router_state() -> None:
@@ -22,6 +24,7 @@ def _reset_router_state() -> None:
     with config_state._lock:
         config_state._saved_config_snapshots.clear()
         config_state._managed_config_snapshots.clear()
+        config_state._boot_only_paths.clear()
 
 
 @pytest.fixture(autouse=True)
@@ -35,3 +38,17 @@ def _fresh_router_state():
     _reset_router_state()
     yield
     _reset_router_state()
+
+
+@pytest.fixture(autouse=True)
+def _no_router_to_show(monkeypatch):
+    """No test reaches a router through ``show`` unless it gives its service one.
+
+    Reads behind a commit (the boot file, for one) go through
+    ``service.device.show``. A test that builds a real service and stubs only
+    what it is about would otherwise send its fake key to its fake host.
+    """
+    def show(self, path=None):
+        return ApiResponse(status=503, request={}, result=None, error="no router in this test")
+
+    monkeypatch.setattr(VyDevice, "show", show)

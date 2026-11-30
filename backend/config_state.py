@@ -7,12 +7,15 @@ edits as VyManager's, not as external). Callers pass an instance id.
 ``saved``
     The baseline the unsaved-changes banner diffs live config against. It
     tracks the last state written to disk, advanced to absorb changes made
-    outside VyManager.
+    outside VyManager. A router seen for the first time (after a backend
+    restart) gets it from its boot file, see ``saved_config``.
 
 ``managed``
     Live config as VyManager itself last produced it. Anything in live config
     that differs from ``managed`` was made by some other session (SSH, the
-    CLI, another tool).
+    CLI, another tool). For a router seeded from its boot file it starts as
+    the running config read then: what was unsaved at that moment, whoever
+    made it, counts as VyManager's and stays in the banner.
 
 Reconciliation is the read-modify-write of both snapshots. It runs from the
 SSE poller task as well as from request handlers, so it must not be split
@@ -23,7 +26,7 @@ hands back the baseline to diff against.
 
 import threading
 from copy import deepcopy
-from typing import Any, Dict, List
+from typing import Any, Dict, FrozenSet, Iterable, List, Tuple
 
 from device_keys import candidate_key, key_for
 
@@ -32,7 +35,12 @@ from device_keys import candidate_key, key_for
 _lock = threading.RLock()
 _saved_config_snapshots: Dict[str, Dict[str, Any]] = {}
 _managed_config_snapshots: Dict[str, Dict[str, Any]] = {}
+# Nodes of the saved snapshot whose value only the router's boot file gave
+# (see saved_config): kept for Discard, masked in what clients are shown.
+_boot_only_paths: Dict[str, FrozenSet[Tuple[str, ...]]] = {}
 _MISSING = object()
+# What a client sees in place of a value only the boot file gave.
+BOOT_ONLY_MASK = "****************"
 
 
 def set_saved_config(instance_id: str, config: Dict[str, Any]) -> None:
@@ -45,18 +53,87 @@ def set_saved_config(instance_id: str, config: Dict[str, Any]) -> None:
         snapshot = deepcopy(config)
         _saved_config_snapshots[key] = snapshot
         _managed_config_snapshots[key] = deepcopy(snapshot)
+        _boot_only_paths.pop(key, None)
+
+
+def set_baseline(
+    instance_id: str, saved: Dict[str, Any], live: Dict[str, Any],
+    boot_only: Iterable[Tuple[str, ...]] = (),
+) -> None:
+    """Seed a router whose saved config was read from its boot file.
+
+    ``saved`` is what is on disk and ``live`` the running config read with it.
+    What differs between them is not saved yet: it shows in the banner and
+    Discard reverts it, whoever made it (after a restart that is not known).
+    ``boot_only`` names the nodes of ``saved`` whose value the running config
+    never gave; see :func:`shown_baseline`.
+    """
+    key = key_for(instance_id)
+    with _lock:
+        _saved_config_snapshots[key] = deepcopy(saved)
+        _managed_config_snapshots[key] = deepcopy(live)
+        _boot_only_paths[key] = frozenset(tuple(path) for path in boot_only)
+
+
+def _leaf_values(leaf: Any) -> List[Any]:
+    return leaf if isinstance(leaf, list) else [leaf]
+
+
+def _masked_where_it_differs(value: Any, current: Any) -> Any:
+    """``value`` with each leaf that is not what ``current`` has replaced by the mask."""
+    if isinstance(value, dict):
+        children = current if isinstance(current, dict) else {}
+        return {name: _masked_where_it_differs(child, children.get(name, _MISSING)) for name, child in value.items()}
+    if not isinstance(current, dict) and current is not _MISSING and _leaf_values(value) == _leaf_values(current):
+        # One value of a multi leaf is a string in one tree and a list of one
+        # in the other; the diff takes them as equal, and so does this.
+        return deepcopy(value)
+    if isinstance(value, list):
+        return [BOOT_ONLY_MASK for _item in value]
+    return BOOT_ONLY_MASK
+
+
+def shown_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
+    """Reconcile, and return the baseline as a client may see it; None with no baseline yet.
+
+    The diff sent to clients is taken against this. A value only the boot
+    file gave (a secret that was changed and not saved, anything under a node
+    that was deleted and not saved) is masked: a client reads the running
+    config, never the boot file. The change still shows, without the saved
+    value. Discard uses the real baseline (:func:`reconcile_baseline`). A leaf
+    that is back to what the running config has is not masked, since that
+    would show as a change.
+
+    One step under the lock, for one router: the row's router is looked up
+    once, and its baseline and what is boot-only in it are read together. A
+    save in between, or the row being verified on another router's key, cannot
+    pair a baseline with the wrong mask or with none.
+    """
+    with _lock:
+        key = key_for(instance_id)
+        baseline = _reconcile(key, current)
+        paths = _boot_only_paths.get(key)
+        if baseline is None or not paths:
+            return baseline
+        shown = deepcopy(baseline)
+        for path in sorted(paths):
+            value = _node_at(shown, list(path))
+            if value is not _MISSING:
+                _replace_node(shown, list(path), _masked_where_it_differs(value, _node_at(current, list(path))))
+        return shown
 
 
 def clear_saved_config(instance_id: str) -> None:
     """Drop both snapshots when live config could not be read after a save or discard.
 
-    The next diff then seeds a new baseline from live config instead of
-    diffing against one that no longer matches the router.
+    The next diff then seeds a new baseline (see ``saved_config.seed_baseline``)
+    instead of diffing against one that no longer matches the router.
     """
     key = key_for(instance_id)
     with _lock:
         _saved_config_snapshots.pop(key, None)
         _managed_config_snapshots.pop(key, None)
+        _boot_only_paths.pop(key, None)
 
 
 def set_managed_config(instance_id: str, config: Dict[str, Any]) -> None:
@@ -203,9 +280,12 @@ def reconcile_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, A
     the dict.
 
     Returns ``None`` when the instance has no baseline yet; the caller decides
-    whether to seed one with :func:`set_saved_config`.
+    whether to seed one (``saved_config.seed_baseline``).
     """
-    key = key_for(instance_id)
+    return _reconcile(key_for(instance_id), current)
+
+
+def _reconcile(key: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
     with _lock:
         saved = _saved_config_snapshots.get(key)
         if saved is None:
