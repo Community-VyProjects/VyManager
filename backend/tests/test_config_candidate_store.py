@@ -330,7 +330,7 @@ def test_rows_moved_in_the_order_are_listed_without_operations():
         first = await _add(conn, device_key=router)
         second = await _add(conn, device_key=router)
         third = await _add(conn, device_key=router)
-        assert second.seq == first.seq + 1
+        assert first.seq < second.seq < third.seq
 
         # Swap the first two: each row still holds its own ciphertext.
         await conn.execute('UPDATE staged_changes SET "seq" = -1 WHERE "id" = $1', first.id)
@@ -346,18 +346,23 @@ def test_rows_moved_in_the_order_are_listed_without_operations():
 
 
 @requires_db
-def test_no_place_in_the_order_is_taken_without_a_usable_master_key(monkeypatch):
+def test_a_new_change_goes_after_every_change_the_router_has_whatever_the_sequence_says():
     async def body(conn, suffix):
-        router = f"r-{suffix}.lab:443"
-        before = await _add(conn, device_key=router)
-        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
-        with pytest.raises(ValueError):
-            await _add(conn, device_key=router)
-        monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_A)
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        first = await _add(conn, device_key=router)
+        # As if the sequence had been set back below this row.
+        far = first.seq + 1_000_000
+        await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', far, first.id)
 
-        after = await _add(conn, device_key=router)
+        second = await _add(conn, device_key=router)
+        third = await _add(conn, device_key=router)
+        elsewhere = await _add(conn, device_key=other)
 
-        assert after.seq == before.seq + 1
+        assert (second.seq, third.seq) == (far + 1, far + 2)
+        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
+        assert (second.operations, third.operations) == (OPERATIONS, OPERATIONS)
+        # Another router's order is its own.
+        assert elsewhere.seq < far
 
     run_db(body)
 

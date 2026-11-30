@@ -8,16 +8,21 @@ every verified instance row on it shares them.
 Operations and observations carry config values, which can be secrets, so
 they are stored as one AES-256-GCM ciphertext per row. The key is
 HKDF-SHA256(SSH_ENCRYPTION_KEY, info = a fixed label + the router key). The
-row's id, place in the order (seq), router, train, author, feature and time are
-authenticated with it, so a ciphertext moved to another row or router, a row
-relabelled to another author or feature, or a row moved in the order does not
-open. A row that does not open (the master key
+row's id, seq, router, train, author, feature and time are authenticated with
+it, so a ciphertext moved to another row or router, a row relabelled to another
+author or feature, or a row given another seq does not open. A row that does not open (the master key
 changed, or the row was altered) is still listed, with ``operations`` None, so
 it can be shown and discarded. Without a usable SSH_ENCRYPTION_KEY nothing is
 read or written: every function that needs it raises ValueError.
 
-``seq`` is the order rows were inserted in. It is the order of staging only
-while callers add to one router one at a time (the router's write lock).
+``seq`` is taken when a change is added, always above every seq the router
+already has. It is the order of staging only while callers add to one router
+one at a time (the router's write lock).
+
+What this does not do: someone who can write to the database can still delete
+rows, or put back a row they copied before it was removed. The binding stops
+them from changing what a stored change says, whose it is, or where it stands
+among the rows that are there.
 
 Every function takes the connection to use; this module opens none.
 """
@@ -169,7 +174,17 @@ async def add(
     created_at = _now()
     _key(device_key)  # no usable master key: stop before a seq is taken
     # The place in the order is taken first, so it can be sealed with the row.
-    seq = await conn.fetchval("SELECT nextval(pg_get_serial_sequence('staged_changes', 'seq'))")
+    # Never at or below a seq the router already has, whatever the sequence
+    # says: a sequence set back would put this change in front of older ones.
+    seq = await conn.fetchval(
+        """
+        SELECT GREATEST(
+            nextval(pg_get_serial_sequence('staged_changes', 'seq')),
+            (SELECT COALESCE(max("seq"), 0) + 1 FROM staged_changes WHERE "deviceKey" = $1)
+        )
+        """,
+        device_key,
+    )
     payload, nonce = _seal(
         device_key, _bound(change_id, seq, device_key, train, author, feature, created_at), operations
     )
