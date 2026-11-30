@@ -16,6 +16,7 @@ import urllib3 as _urllib3
 from pyvyos import VyDevice
 from pyvyos.core.rest_client import ApiResponse
 import commit_confirm_state
+import saved_config
 import device_keys
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
@@ -610,7 +611,11 @@ class VyOSService:
         Read fresh, under the write lock: the action can change on the router
         (CLI, another row) after any cached read. An unreadable router counts
         as the VyOS default action with unsaved changes, so the banner warns.
-        No saved baseline yet counts as unsaved for the same reason.
+        Unsaved is judged against the router's saved config, so a change
+        committed outside VyManager and not saved counts too. Only when the
+        saved config cannot be read is it judged against the banner's
+        baseline, which has absorbed such changes; no baseline yet then
+        counts as unsaved, so the banner warns.
         The third value is the router's reply when it refused this read's key
         (401/403), else None: this read's own outcome, not a shared flag.
         """
@@ -622,8 +627,10 @@ class VyOSService:
             logger.warning("Could not read the router before arming a commit-confirm for instance %s", instance_id)
             return commit_confirm_state.DEFAULT_ACTION, True, None
         baseline = reconcile_baseline(instance_id, before)
-        # No saved baseline yet: unknown, counted as unsaved so the banner warns.
-        return commit_confirm_state.router_action(before), baseline is None or baseline != before, None
+        saved = saved_config.read_saved_config(self, before)
+        if saved is None:
+            saved = baseline
+        return commit_confirm_state.router_action(before), saved is None or saved != before, None
 
     def confirm_commit(self, instance_id: str) -> ApiResponse:
         """

@@ -78,6 +78,8 @@ def _service(instance_id, host="router.lab", *, confirm=False, config=None, veri
         return router["config"]
 
     service.get_full_config = read
+    # No boot file to read: unsaved changes are judged against the baseline.
+    cast(Any, service.device).show = lambda path=None: ApiResponse(status=404, request={}, result=None, error="no such op")
     cast(Any, service).router = router
     if verified:
         device_keys.verified(instance_id)

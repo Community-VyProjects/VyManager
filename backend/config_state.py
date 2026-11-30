@@ -7,7 +7,8 @@ edits as VyManager's, not as external). Callers pass an instance id.
 ``saved``
     The baseline the unsaved-changes banner diffs live config against. It
     tracks the last state written to disk, advanced to absorb changes made
-    outside VyManager.
+    outside VyManager. A router seen for the first time (after a backend
+    restart) gets it from its boot file, see ``saved_config``.
 
 ``managed``
     Live config as VyManager itself last produced it. Anything in live config
@@ -47,11 +48,24 @@ def set_saved_config(instance_id: str, config: Dict[str, Any]) -> None:
         _managed_config_snapshots[key] = deepcopy(snapshot)
 
 
+def set_baseline(instance_id: str, saved: Dict[str, Any], live: Dict[str, Any]) -> None:
+    """Seed a router whose saved config was read from its boot file.
+
+    ``saved`` is what is on disk and ``live`` the running config read with it.
+    What differs between them is not saved yet: it shows in the banner and
+    Discard reverts it, whoever made it (after a restart that is not known).
+    """
+    key = key_for(instance_id)
+    with _lock:
+        _saved_config_snapshots[key] = deepcopy(saved)
+        _managed_config_snapshots[key] = deepcopy(live)
+
+
 def clear_saved_config(instance_id: str) -> None:
     """Drop both snapshots when live config could not be read after a save or discard.
 
-    The next diff then seeds a new baseline from live config instead of
-    diffing against one that no longer matches the router.
+    The next diff then seeds a new baseline (see ``saved_config.seed_baseline``)
+    instead of diffing against one that no longer matches the router.
     """
     key = key_for(instance_id)
     with _lock:
@@ -203,7 +217,7 @@ def reconcile_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, A
     the dict.
 
     Returns ``None`` when the instance has no baseline yet; the caller decides
-    whether to seed one with :func:`set_saved_config`.
+    whether to seed one (``saved_config.seed_baseline``).
     """
     key = key_for(instance_id)
     with _lock:

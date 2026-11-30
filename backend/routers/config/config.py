@@ -14,6 +14,7 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from rbac_permissions import FeatureGroup
 import commit_confirm_state
 import device_keys
+import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
 from config_state import (
@@ -232,14 +233,11 @@ async def get_config_diff(request: Request):
 
         # Absorb changes made outside VyManager into the baseline so the banner
         # only reports VyManager's own pending edits. Returns None when this
-        # instance has no baseline yet.
+        # router has no baseline yet.
         baseline = reconcile_baseline(instance_id, current_config)
         if baseline is None:
-            set_saved_config(instance_id, current_config)
-            return ConfigDiffResponse(
-                has_changes=False,
-                summary={"added": 0, "removed": 0, "modified": 0}
-            )
+            # First look at this router: the baseline is its saved config.
+            current_config, baseline = await run_in_threadpool(saved_config.seed_baseline, service, instance_id)
 
         # Compare configurations
         added, removed, modified = deep_diff(current_config, baseline)
