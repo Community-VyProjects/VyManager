@@ -130,6 +130,8 @@ def test_main_writes_a_tree_the_loader_reads(tmp_path, monkeypatch, capsys):
         assert build_config_kinds.main(["build_config_kinds", str(source), SAGITTA]) == 0
 
         assert (tmp_path / "kinds" / "sagitta.json.gz").read_bytes() == first
+        # No timestamp, no file name, and the OS byte GzipFile always writes.
+        assert first[3:10] == bytes([0, 0, 0, 0, 0, 2, 255])
         assert json.loads(gzip.decompress(first)) == kinds_for("1.4")
         assert kinds_for("1.4")["interfaces"]["dummy"]["address"] == {"_": "Lm"}
     finally:
@@ -141,3 +143,10 @@ def test_main_writes_a_tree_the_loader_reads(tmp_path, monkeypatch, capsys):
 def test_main_prints_usage_for_bad_arguments(argv, capsys):
     assert build_config_kinds.main(argv) == 2
     assert "build_config_kinds" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("train", [SAGITTA, ROLLING])
+def test_the_vendored_files_have_the_fixed_header(train):
+    data = (kinds_module._KINDS_DIR / f"{train}.json.gz").read_bytes()
+
+    assert data[3:10] == bytes([0, 0, 0, 0, 0, 2, 255])

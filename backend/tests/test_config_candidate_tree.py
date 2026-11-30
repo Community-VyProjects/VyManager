@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from config_candidate.kinds import kinds_for
-from config_candidate.tree import PathError, apply_operations, node_path, split_path
+from config_candidate.tree import PathError, apply_operations, node_path, parse_operation, split_path
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "config_candidate"
 LAB_VERSIONS = {"sagitta": "1.4.3", "rolling": "2026.09.23-0027-rolling"}
@@ -103,6 +103,26 @@ def test_split_path_rejects_a_path_outside_the_reference_tree(path):
         ({}, SET(*DUM, "ip"), dummy({"ip": {}})),
         ({}, SET(*DUM, "ip", "source-validation", "strict"), dummy({"ip": {"source-validation": "strict"}})),
         ({}, SET(*DUM, "vif", "10", "mtu", "1400"), dummy({"vif": {"10": {"mtu": "1400"}}})),
+        # set: a tag value is read by position, whatever it is called
+        ({}, SET("interfaces", "dummy", "_", "description", "a"), {"interfaces": {"dummy": {"_": {"description": "a"}}}}),
+        (
+            {},
+            SET("interfaces", "dummy", "address", "address", "192.0.2.1/32"),
+            {"interfaces": {"dummy": {"address": {"address": ["192.0.2.1/32"]}}}},
+        ),
+        ({}, SET("interfaces", "dummy", "description"), {"interfaces": {"dummy": {"description": {}}}}),
+        # set: a tree that does not have the shape the kinds say
+        (dummy({"address": "192.0.2.1/32"}), SET(*DUM, "address", "192.0.2.2/32"), dummy({"address": ["192.0.2.1/32", "192.0.2.2/32"]})),
+        (dummy({"ip": "oops"}), SET(*DUM, "ip", "source-validation", "strict"), dummy({"ip": {"source-validation": "strict"}})),
+        (dummy({"ip": "oops"}), SET(*DUM, "ip"), dummy({"ip": {}})),
+        # delete: a multi leaf stored as one string
+        (dummy({"address": "192.0.2.1/32"}), DELETE(*DUM, "address", "192.0.2.1/32"), dummy({})),
+        (dummy({"address": "192.0.2.1/32"}), DELETE(*DUM, "address", "192.0.2.9/32"), dummy({"address": "192.0.2.1/32"})),
+        (
+            {"interfaces": {"dummy": {"_": {"description": "a"}, "dum1": {}}}},
+            DELETE("interfaces", "dummy", "_"),
+            {"interfaces": {"dummy": {"dum1": {}}}},
+        ),
         # delete: a leaf leaves its tag value or plain node behind as {}
         (dummy({"description": "a"}), DELETE(*DUM, "description"), dummy({})),
         (dummy({"description": "a"}), DELETE(*DUM, "description", "a"), dummy({})),
@@ -163,6 +183,8 @@ def test_path_parts_may_be_numbers():
         SET(*DUM, "description"),
         SET(*DUM, "address"),
         SET(*DUM, "vif"),
+        SET("_"),
+        SET(*DUM, "_", "1"),
         SET(*DUM, "no-such-leaf", "1"),
         {"op": "comment", "path": DUM},
     ],
@@ -170,6 +192,26 @@ def test_path_parts_may_be_numbers():
 def test_an_operation_the_router_rejects_is_rejected(operation):
     with pytest.raises(PathError):
         apply_operations({}, KINDS, [operation])
+
+
+def test_the_operation_is_checked_before_its_path():
+    with pytest.raises(PathError, match="not a valid operation"):
+        parse_operation(KINDS, {"op": "comment", "path": []})
+
+
+def test_parse_operation_returns_the_op_the_keys_and_the_value():
+    op, steps, value = parse_operation(KINDS, DELETE(*DUM, "address", "192.0.2.1/32"))
+
+    assert (op, [step.name for step in steps], value) == ("delete", [*DUM, "address"], "192.0.2.1/32")
+
+
+def test_applying_operations_leaves_the_shared_kinds_tree_alone():
+    kinds = kinds_for(LAB_VERSIONS["rolling"])
+    before = json.dumps(kinds, sort_keys=True)
+
+    apply_operations({}, kinds, [SET(*DUM, "address", "192.0.2.1/32"), DELETE(*DUM), SET(*DUM, "disable")])
+
+    assert json.dumps(kinds, sort_keys=True) == before
 
 
 def lab_cases():

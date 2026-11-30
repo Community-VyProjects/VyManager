@@ -2,8 +2,8 @@
 
 The router keeps no candidate config between REST calls, so the config a
 batch would produce is worked out here. The rules are the ones both lab
-routers follow (1.4 sagitta and rolling), recorded in
-``tests/fixtures/config_candidate/``:
+routers follow (1.4 sagitta and rolling). Batches recorded on both are replayed
+in ``tests/test_config_candidate_tree.py``:
 
 - a multi leaf is always a list, and deleting its last value removes the key;
 - a valueless leaf is ``{}``;
@@ -23,6 +23,9 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from .kinds import KINDS_KEY, Kinds
+
+SET = "set"
+DELETE = "delete"
 
 Config = Dict[str, Any]
 Operation = Mapping[str, Any]
@@ -70,7 +73,8 @@ def split_path(kinds: Kinds, path: Sequence[str]) -> Tuple[List[Step], Optional[
     index = 0
     while index < len(path):
         name = path[index]
-        child = node.get(name) if name != KINDS_KEY else None
+        # The kinds key itself maps to a code string, so it is not a child either.
+        child = node.get(name)
         if not isinstance(child, dict):
             raise _invalid(path[: index + 1])
         code = child.get(KINDS_KEY, "N")
@@ -96,10 +100,21 @@ def node_path(kinds: Kinds, path: Sequence[str]) -> List[str]:
     return [step.name for step in steps]
 
 
-def _set(config: Config, steps: List[Step], value: Optional[str], path: Sequence[str]) -> None:
+def parse_operation(kinds: Kinds, operation: Operation) -> Tuple[str, List[Step], Optional[str]]:
+    """Check one ``{"op", "path"}`` and return its op, tree keys and leaf value."""
+    op = operation["op"]
+    if op not in (SET, DELETE):
+        raise PathError(f"'{op}' is not a valid operation")
+    path = [str(part) for part in operation["path"]]
+    steps, value = split_path(kinds, path)
     last = steps[-1]
-    if last.is_tag_node or (last.role == LEAF and not last.is_valueless and value is None):
+    if op == SET and (last.is_tag_node or (last.role == LEAF and not last.is_valueless and value is None)):
         raise PathError(f"Configuration path: [{' '.join(path)}] requires a value")
+    return op, steps, value
+
+
+def _set(config: Config, steps: List[Step], value: Optional[str]) -> None:
+    last = steps[-1]
     current = config
     for step in steps[:-1]:
         child = current.get(step.name)
@@ -153,14 +168,11 @@ def _delete(config: Config, steps: List[Step], value: Optional[str]) -> None:
 
 def apply_operation(config: Config, kinds: Kinds, operation: Operation) -> None:
     """Apply one ``{"op": "set"|"delete", "path": [...]}`` to config in place."""
-    path = [str(part) for part in operation["path"]]
-    steps, value = split_path(kinds, path)
-    if operation["op"] == "set":
-        _set(config, steps, value, path)
-    elif operation["op"] == "delete":
-        _delete(config, steps, value)
+    op, steps, value = parse_operation(kinds, operation)
+    if op == SET:
+        _set(config, steps, value)
     else:
-        raise PathError(f"'{operation['op']}' is not a valid operation")
+        _delete(config, steps, value)
 
 
 def apply_operations(config: Config, kinds: Kinds, operations: Sequence[Operation]) -> Config:

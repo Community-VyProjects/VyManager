@@ -4,7 +4,7 @@ A config path such as ``interfaces dummy dum0 address 192.0.2.1/32`` cannot
 be split into nodes and a value without knowing that ``dummy`` is a tag node
 and ``address`` a multi leaf. VyOS ships that in ``vyos/xml_ref/cache.py``;
 ``scripts/build_config_kinds.py`` reduces it to one code per node and writes
-``kinds/<train>.json.gz``.
+``kinds_data/<train>.json.gz``.
 
 A kinds node is ``{"_": code, child: {...}, ...}``. The code is ``T`` (tag
 node), ``N`` (plain node) or ``L`` (leaf), and a leaf adds ``m`` (multi) or
@@ -24,7 +24,7 @@ KINDS_KEY = "_"
 SAGITTA = "sagitta"
 ROLLING = "rolling"
 
-_KINDS_DIR = Path(__file__).resolve().parent / "kinds"
+_KINDS_DIR = Path(__file__).resolve().parent / "kinds_data"
 
 
 def train_for(version: str) -> str:

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from config_candidate.conflicts import CHANGED, CREATED, REMOVED, find_conflict, observe
+from config_candidate.conflicts import CHANGED, CREATED, REMOVED, ObservationMismatch, find_conflict, observe
 from config_candidate.tree import PathError
 
 KINDS = {
@@ -37,7 +37,9 @@ def dummy(tree):
 
 
 def conflict(base, live, operation):
-    return find_conflict(live, KINDS, operation, observe(base, KINDS, operation))
+    # Through JSON, the way a stored observation comes back.
+    observed = json.loads(json.dumps(observe(base, KINDS, operation)))
+    return find_conflict(live, KINDS, operation, observed)
 
 
 def test_an_observation_is_plain_json():
@@ -90,17 +92,68 @@ def test_a_leaf_deleted_by_someone_else_since_is_a_conflict_for_a_set():
 
 
 @pytest.mark.parametrize(
-    "live,operation",
+    "base,live,operation",
     [
-        (dummy({"description": "mine"}), SET(*DUM, "description", "mine")),
-        (dummy({}), DELETE(*DUM, "description")),
-        (dummy({"description": "a", "disable": {}}), SET(*DUM, "disable")),
-        (dummy({"description": "a"}), DELETE(*DUM, "disable")),
-        ({"interfaces": {}}, DELETE(*DUM)),
+        (dummy({"description": "a"}), dummy({"description": "mine"}), SET(*DUM, "description", "mine")),
+        (dummy({"description": "a"}), dummy({}), DELETE(*DUM, "description")),
+        (dummy({}), dummy({"disable": {}}), SET(*DUM, "disable")),
+        (dummy({"disable": {}}), dummy({}), DELETE(*DUM, "disable")),
+        (dummy({"description": "a"}), {"interfaces": {}}, DELETE(*DUM)),
     ],
 )
-def test_the_same_change_made_by_someone_else_is_no_conflict(live, operation):
-    assert conflict(dummy({"description": "a"}), live, operation) is None
+def test_the_same_change_made_by_someone_else_is_no_conflict(base, live, operation):
+    assert base != live
+    assert conflict(base, live, operation) is None
+
+
+def test_setting_a_valueless_leaf_that_someone_deleted_since_is_a_conflict():
+    found = conflict(dummy({"disable": {}}), dummy({}), SET(*DUM, "disable"))
+
+    assert found == {"path": [*DUM, "disable"], "reason": CHANGED, "base": {}, "current": None}
+
+
+def test_deleting_a_plain_node_conflicts_with_a_leaf_changed_inside_it():
+    found = conflict(
+        dummy({"ip": {"source-validation": "strict"}}),
+        dummy({"ip": {"source-validation": "loose"}}),
+        DELETE(*DUM, "ip"),
+    )
+
+    assert found == {
+        "path": [*DUM, "ip"],
+        "reason": CHANGED,
+        "base": {"source-validation": "strict"},
+        "current": {"source-validation": "loose"},
+    }
+
+
+@pytest.mark.parametrize(
+    "base,live,operation",
+    [
+        (
+            dummy({"address": ["192.0.2.1/32", "192.0.2.2/32"]}),
+            dummy({"address": ["192.0.2.1/32"]}),
+            DELETE(*DUM, "address"),
+        ),
+        (dummy({"ip": {"source-validation": "strict"}}), dummy({"ip": {}}), DELETE(*DUM, "ip")),
+        (dummy({"vif": {"10": {}, "20": {}}}), dummy({"vif": {"10": {}}}), DELETE(*DUM, "vif")),
+        (dummy({"description": "a", "disable": {}}), dummy({"description": "a"}), DELETE(*DUM)),
+        (
+            dummy({"vif": {"10": {"mtu": "1400"}}, "address": ["192.0.2.1/32", "192.0.2.2/32"]}),
+            dummy({"vif": {"10": {}}, "address": ["192.0.2.2/32"]}),
+            DELETE(*DUM),
+        ),
+    ],
+)
+def test_a_delete_does_not_conflict_with_content_others_only_removed(base, live, operation):
+    assert conflict(base, live, operation) is None
+
+
+def test_a_delete_conflicts_when_a_nested_leaf_changed_although_others_were_removed():
+    base = dummy({"description": "a", "vif": {"10": {"mtu": "1400"}}})
+    live = dummy({"vif": {"10": {"mtu": "1500"}}})
+
+    assert conflict(base, live, DELETE(*DUM))["reason"] == CHANGED
 
 
 def test_a_different_leaf_of_the_same_object_is_no_conflict():
@@ -222,10 +275,54 @@ def test_deleting_every_value_of_a_tag_node_conflicts_with_a_value_added_since()
 
 @pytest.mark.parametrize(
     "operation",
-    [SET(*DUM, "no-such-leaf", "1"), SET("no-such-node"), {"op": "comment", "path": DUM}, SET()],
+    [
+        SET(*DUM, "no-such-leaf", "1"),
+        SET("no-such-node"),
+        {"op": "comment", "path": DUM},
+        SET(),
+        SET("interfaces", "dummy"),
+        SET(*DUM, "description"),
+        SET(*DUM, "address"),
+    ],
 )
 def test_an_invalid_operation_cannot_be_observed(operation):
     with pytest.raises(PathError):
         observe({}, KINDS, operation)
     with pytest.raises(PathError):
         find_conflict({}, KINDS, operation, {"node": [], "objects": []})
+
+
+def test_an_observation_taken_for_another_operation_is_refused():
+    base = dummy({"description": "a"})
+    live = dummy({"description": "theirs"})
+    observed = observe(base, KINDS, SET(*DUM, "address", "192.0.2.1/32"))
+
+    with pytest.raises(ObservationMismatch):
+        find_conflict(live, KINDS, SET(*DUM, "description", "mine"), observed)
+
+
+def test_an_observation_for_another_object_is_refused():
+    observed = observe(dummy({}), KINDS, SET("interfaces", "dummy", "dum1", "description", "x"))
+
+    with pytest.raises(ObservationMismatch):
+        find_conflict(dummy({}), KINDS, SET(*DUM, "description", "x"), observed)
+
+
+def test_an_observation_with_more_objects_than_the_operation_is_refused():
+    operation = SET(*DUM, "description", "x")
+    observed = observe(dummy({}), KINDS, operation)
+    observed["objects"].append({"path": [*DUM, "vif", "10"], "present": True})
+
+    with pytest.raises(ObservationMismatch):
+        find_conflict(dummy({}), KINDS, operation, observed)
+
+
+def test_an_observation_taken_under_another_kinds_tree_is_refused():
+    # A leaf that is single on one train and multi on the other.
+    multi_address = {"_": "N", "interfaces": {"_": "N", "dummy": {"_": "T", "address": {"_": "Lm"}}}}
+    single_address = {"_": "N", "interfaces": {"_": "N", "dummy": {"_": "T", "address": {"_": "L"}}}}
+    operation = SET(*DUM, "address", "192.0.2.1/32")
+    observed = observe(dummy({}), multi_address, operation)
+
+    with pytest.raises(ObservationMismatch):
+        find_conflict(dummy({}), single_address, operation, observed)

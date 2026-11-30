@@ -1,4 +1,4 @@
-"""Build ``config_candidate/kinds/<train>.json.gz`` from a VyOS reference tree.
+"""Build ``config_candidate/kinds_data/<train>.json.gz`` from a VyOS reference tree.
 
 VyOS ships its reference tree as ``reference = {...}`` in
 ``/usr/lib/python3/dist-packages/vyos/xml_ref/cache.py``. Copy that file off a
@@ -7,12 +7,14 @@ router of the release train and run, from ``backend/``:
     python -m scripts.build_config_kinds <cache.py> <sagitta|rolling>
 
 The file is read as a literal, never imported. The output keeps one code per
-node (see ``config_candidate/kinds.py``) and is written without a gzip timestamp, so a rebuild
-from the same input does not change the file for no reason.
+node (see ``config_candidate/kinds.py``) and is written with a fixed gzip
+header (no timestamp, no file name), so a rebuild from the same input gives
+the same file.
 """
 
 import ast
 import gzip
+import io
 import json
 import sys
 from pathlib import Path
@@ -23,7 +25,7 @@ from config_candidate.kinds import KINDS_KEY, ROLLING, SAGITTA
 NODE_DATA = "node_data"
 # Top-level bookkeeping in the cache module: migration versions, not config nodes.
 COMPONENT_VERSION = "component_version"
-OUTPUT_DIR = Path(__file__).resolve().parent.parent / "config_candidate" / "kinds"
+OUTPUT_DIR = Path(__file__).resolve().parent.parent / "config_candidate" / "kinds_data"
 
 
 def read_reference(source: str) -> Dict[str, Any]:
@@ -65,7 +67,11 @@ def reduce_reference(reference: Dict[str, Any]) -> Dict[str, Any]:
 
 def dump(kinds: Dict[str, Any]) -> bytes:
     text = json.dumps(kinds, sort_keys=True, separators=(",", ":"))
-    return gzip.compress(text.encode("utf-8"), compresslevel=9, mtime=0)
+    buffer = io.BytesIO()
+    # GzipFile writes the same header on every Python version; gzip.compress does not.
+    with gzip.GzipFile(filename="", mode="wb", compresslevel=9, fileobj=buffer, mtime=0) as handle:
+        handle.write(text.encode("utf-8"))
+    return buffer.getvalue()
 
 
 def main(argv: list) -> int:
