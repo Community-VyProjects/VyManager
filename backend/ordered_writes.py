@@ -30,6 +30,8 @@ class OrderedWrites:
         # attachment it was scheduled under by this one object, read once.
         self._attachment: Optional[Tuple[Any, asyncio.AbstractEventLoop]] = None
         self._last: Optional[asyncio.Task] = None
+        # Keeps a running write alive until it is done, also after a detach:
+        # the loop itself holds tasks only weakly.
         self._tasks: Set[asyncio.Task] = set()
 
     def attach(self, pool: Any, loop: asyncio.AbstractEventLoop) -> None:
@@ -37,7 +39,7 @@ class OrderedWrites:
 
     async def flush_and_detach(self) -> None:
         """Wait for the writes already made (shutdown, before the pool closes)."""
-        await asyncio.sleep(0)  # let writes handed over from workers start
+        await asyncio.sleep(0)  # let every write queued so far start
         last = self._last
         self.detach()
         if last is not None:
@@ -45,8 +47,8 @@ class OrderedWrites:
 
     def detach(self) -> None:
         # The chain belongs to this loop; a later attach starts a new one.
+        # A write already running is left to finish (see _tasks).
         self._attachment, self._last = None, None
-        self._tasks = set()
 
     def _start(self, attachment: Tuple[Any, asyncio.AbstractEventLoop], write: Write) -> None:
         """Runs on the loop: chain the write after the previous one."""
