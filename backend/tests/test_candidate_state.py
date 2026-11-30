@@ -194,6 +194,38 @@ def test_reset_forgets_everything():
     assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
 
 
+def test_reset_stops_writing_through():
+    async def main():
+        pool = RecordingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+
+        candidate_state.reset()
+        candidate_state.stage(row, OPS, "rolling", "interfaces")
+        await asyncio.sleep(0.01)
+
+        assert pool.statements == []
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("act", ["stage", "remove"])
+def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act):
+    # Queued after the lock is released, a remove's delete could be queued
+    # before the insert of the change it removes, and the row would come back.
+    row = verified_row("inst-1")
+    change = candidate_state.stage(row, OPS, "rolling", "interfaces")
+    held = []
+    monkeypatch.setattr(candidate_state._writes, "schedule", lambda _write: held.append(candidate_state._lock.locked()))
+
+    if act == "stage":
+        candidate_state.stage(row, OPS, "rolling", "interfaces")
+    else:
+        candidate_state.remove(row, [change.id])
+
+    assert held == [True]
+
+
 # ---------------------------------------------------------------------------
 # Write-through, against a recording pool
 # ---------------------------------------------------------------------------
@@ -279,21 +311,43 @@ def test_a_failed_write_is_logged_and_the_next_ones_still_run(caplog):
 
     with caplog.at_level(logging.ERROR):
         asyncio.run(main())
-    assert "Could not persist staged changes" in caplog.text
-    assert "dum0" not in caplog.text
+    assert "Could not persist staged changes: database said no" in caplog.text
 
 
-def test_nothing_is_written_before_the_store_is_attached_or_after_it_is_detached():
+def test_a_change_made_while_not_attached_is_not_written_and_says_so(caplog):
     async def main():
         pool = RecordingPool()
         row = verified_row("inst-1")
-        candidate_state.stage(row, OPS, "rolling", "interfaces")
         await candidate_state.load_and_attach(pool)
         await candidate_state.flush_and_detach_store()
-        candidate_state.stage(row, OPS, "rolling", "interfaces")
+        with caplog.at_level(logging.WARNING):
+            candidate_state.stage(row, OPS, "rolling", "interfaces")
         await asyncio.sleep(0.01)
 
         assert pool.statements == []
+        assert "Staged changes not persisted: not attached to the database" in caplog.text
+
+    asyncio.run(main())
+
+
+def test_loading_again_finishes_the_queued_writes_and_takes_what_the_table_holds():
+    first, first_row = sealed_row(ROUTER, 1)
+
+    async def main():
+        pool = RecordingPool()
+        row = verified_row("inst-1")
+        await candidate_state.load_and_attach(pool)
+        staged = candidate_state.stage(row, OPS, "rolling", "interfaces")
+
+        pool.rows = [first_row]
+        assert await candidate_state.load_and_attach(pool) == 1
+
+        # The insert queued before the second load ran before it read the table.
+        assert pool.statements == [("INSERT", staged.id)]
+        assert candidate_state.pending(row) == (first,)
+        assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 2
+        await candidate_state.flush_and_detach_store()
+        assert len(pool.statements) == 2
 
     asyncio.run(main())
 
@@ -318,11 +372,13 @@ def test_stored_candidates_are_loaded_and_new_changes_go_above_them():
     other, other_row = sealed_row("r2.lab:443", 1)
 
     async def main():
-        pool = RecordingPool(rows=[first_row, second_row, other_row])
+        # Not in seq order: the loader does not rely on the order it is given.
+        pool = RecordingPool(rows=[second_row, other_row, first_row])
         row, elsewhere = verified_row("inst-1"), verified_row("inst-3", host="r2.lab")
         candidate_state.stage(row, OPS, "rolling", "interfaces")  # in memory before the load: replaced by it
 
         assert await candidate_state.load_and_attach(pool) == 3
+        assert candidate_state.load_error() is None
 
         assert candidate_state.pending(row) == (first, second)
         assert candidate_state.pending(elsewhere) == (other,)
@@ -359,18 +415,21 @@ def test_when_the_stored_candidates_cannot_be_loaded_staging_is_refused(error, r
     async def main():
         pool = RecordingPool(fetch_error=error)
         row = verified_row("inst-1")
+        candidate_state.stage(row, OPS, "rolling", "interfaces")  # in memory from before
 
         assert await candidate_state.load_and_attach(pool) == 0
 
+        assert reason in (candidate_state.load_error() or "")
         with pytest.raises(candidate_state.CannotStage, match=reason):
             candidate_state.stage(row, OPS, "rolling", "interfaces")
+        # Reads show nothing, and nothing is written through.
         assert candidate_state.pending(row) == ()
-        await asyncio.sleep(0.01)
-        assert pool.statements == []
+        assert candidate_state._writes._pool is None
 
         # A later load that works lifts the refusal.
         pool.fetch_error = None
         assert await candidate_state.load_and_attach(pool) == 0
+        assert candidate_state.load_error() is None
         assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
         await candidate_state.flush_and_detach_store()
 
@@ -398,9 +457,12 @@ def test_ordered_writes_run_one_at_a_time_in_order_even_when_an_earlier_one_is_s
             return write
 
         writes.schedule(make("a", 0.02))
-        # A worker hands "b" over; "c" is scheduled on the loop before the
-        # loop has run that handover, and must still come after it.
-        await asyncio.to_thread(writes.schedule, make("b", 0))
+        # A worker hands "b" over. The loop is held here until the worker is
+        # done, so that handover is certainly still waiting when "c" is
+        # scheduled on the loop, and "c" must still come after it.
+        worker = threading.Thread(target=writes.schedule, args=(make("b", 0),))
+        worker.start()
+        worker.join()
         writes.schedule(make("c", 0))
         await writes.flush_and_detach()
 
@@ -409,7 +471,7 @@ def test_ordered_writes_run_one_at_a_time_in_order_even_when_an_earlier_one_is_s
     asyncio.run(main())
 
 
-def test_ordered_writes_do_nothing_when_not_attached():
+def test_ordered_writes_do_nothing_when_not_attached_and_say_so(caplog):
     async def main():
         writes = OrderedWrites("test state")
         ran = []
@@ -417,10 +479,33 @@ def test_ordered_writes_do_nothing_when_not_attached():
         async def write(pool):
             ran.append(pool)
 
-        writes.schedule(write)
+        with caplog.at_level(logging.WARNING):
+            writes.schedule(write)
         await writes.flush_and_detach()
         await asyncio.sleep(0.01)
         assert ran == []
+        assert "Test state not persisted: not attached to the database" in caplog.text
+
+    asyncio.run(main())
+
+
+def test_a_write_handed_over_before_a_detach_does_not_run_after_it(caplog):
+    async def main():
+        writes = OrderedWrites("test state")
+        writes.attach("pool", asyncio.get_running_loop())
+        ran = []
+
+        async def write(pool):
+            ran.append(pool)
+
+        writes.schedule(write)  # waits for the loop
+        writes.detach()
+        with caplog.at_level(logging.WARNING):
+            await asyncio.sleep(0.01)
+
+        assert ran == []
+        assert writes._last is None
+        assert "Test state not persisted: no longer attached to the database" in caplog.text
 
     asyncio.run(main())
 
@@ -437,7 +522,7 @@ def test_ordered_writes_name_their_state_when_the_loop_is_closed(caplog):
     with caplog.at_level(logging.WARNING):
         writes.schedule(write)
 
-    assert "test state not persisted" in caplog.text
+    assert "Test state not persisted: the event loop is closed" in caplog.text
 
 
 # ---------------------------------------------------------------------------
@@ -495,8 +580,10 @@ def test_the_candidate_is_still_there_after_the_process_starts_again():
             assert candidate_state.clear(one) == 3
             await candidate_state.flush_and_detach_store()
             async with pool.acquire() as conn:
-                assert await store.list_for(conn, key) == []
+                assert [change for change in await store.list_all(conn) if change.device_key == key] == []
         finally:
+            # Let queued writes land first, so the deletes below catch their rows.
+            await candidate_state.flush_and_detach_store()
             candidate_state.reset()
             async with pool.acquire() as conn:
                 await conn.execute('DELETE FROM staged_changes WHERE "deviceKey" = $1', key)

@@ -280,6 +280,11 @@ def test_removing_no_ids_runs_no_sql():
 # ---------------------------------------------------------------------------
 
 
+async def rows_of(conn, device_key):
+    """One router's staged changes as the table holds them, in seq order."""
+    return [change for change in await store.list_all(conn) if change.device_key == device_key]
+
+
 def run_db(body):
     """Run body(conn, suffix) on a real connection and delete this run's rows."""
     import asyncpg
@@ -313,7 +318,7 @@ def test_a_change_is_stored_encrypted_and_read_back():
         assert (row["authorId"], row["authorName"], row["authorOrgId"]) == ("u-alice", "Alice", "org-1")
         assert (row["deviceKey"], row["train"], row["feature"], row["instanceId"]) == (router, "rolling", "vpn_ipsec", None)
 
-        listed = await store.list_for(conn, router)
+        listed = await rows_of(conn, router)
         assert listed == [added]
         change = listed[0]
         assert change.operations == OPERATIONS
@@ -338,19 +343,19 @@ def test_the_candidate_is_per_router_and_in_the_order_it_was_staged():
         # Rewrite the first row, so it is no longer first on disk: only ORDER BY keeps it first.
         await conn.execute('UPDATE staged_changes SET "nonce" = "nonce" WHERE "id" = $1', first.id)
 
-        listed = await store.list_for(conn, router)
+        listed = await rows_of(conn, router)
         assert [change.id for change in listed] == [first.id, second.id, third.id]
         assert [change.seq for change in listed] == sorted(change.seq for change in listed)
         assert len({first.id, second.id, third.id, elsewhere.id}) == 4
         assert listed[1].author == bob
         assert listed[1].operations == OPERATIONS[1:]
         assert listed[2].train == "sagitta"
-        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
-        assert await store.list_for(conn, f"none-{suffix}.lab:443") == []
+        assert [change.id for change in await rows_of(conn, other)] == [elsewhere.id]
+        assert await rows_of(conn, f"none-{suffix}.lab:443") == []
         # The order is seq, not the time shown: a row whose time says "last" stays first.
         await conn.execute(
             'UPDATE staged_changes SET "createdAt" = "createdAt" + interval \'1 day\' WHERE "id" = $1', first.id)
-        assert [change.id for change in await store.list_for(conn, router)] == [first.id, second.id, third.id]
+        assert [change.id for change in await rows_of(conn, router)] == [first.id, second.id, third.id]
 
     run_db(body)
 
@@ -369,7 +374,7 @@ def test_rows_moved_in_the_order_are_listed_without_operations():
         await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', first.seq, second.id)
         await conn.execute('UPDATE staged_changes SET "seq" = $1 WHERE "id" = $2', second.seq, first.id)
 
-        listed = await store.list_for(conn, router)
+        listed = await rows_of(conn, router)
         assert [(change.id, change.operations) for change in listed] == [
             (second.id, None), (first.id, None), (third.id, OPERATIONS),
         ]
@@ -390,29 +395,40 @@ def test_a_router_cannot_hold_two_changes_at_one_place_in_the_order():
         # The order is per router.
         elsewhere = await _add(conn, device_key=other, seq=5)
 
-        assert [change.id for change in await store.list_for(conn, router)] == [first.id]
-        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
+        assert [change.id for change in await rows_of(conn, router)] == [first.id]
+        assert [change.id for change in await rows_of(conn, other)] == [elsewhere.id]
 
     run_db(body)
 
 
 @requires_db
-def test_list_all_gives_every_router_its_changes_in_order():
+def test_list_all_gives_each_router_its_changes_in_seq_order():
     async def body(conn, suffix):
         router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
         late = await _add(conn, device_key=router, seq=9)
         early = await _add(conn, device_key=router, seq=2)
         elsewhere = await _add(conn, device_key=other, seq=1)
+        # Rewrite the early row, so it is last on disk.
+        await conn.execute('UPDATE staged_changes SET "nonce" = "nonce" WHERE "id" = $1', early.id)
 
-        mine = [change for change in await store.list_all(conn) if change.device_key in (router, other)]
+        assert await rows_of(conn, router) == [early, late]
+        assert await rows_of(conn, other) == [elsewhere]
 
-        by_router = {}
-        for change in mine:
-            by_router.setdefault(change.device_key, []).append(change)
-        assert by_router == {router: [early, late], other: [elsewhere]}
-        # Each router's changes come together, so a loader can append in one pass.
-        keys = [change.device_key for change in mine]
-        assert keys == sorted(keys)
+    run_db(body)
+
+
+@requires_db
+def test_a_change_whose_instance_row_is_gone_before_the_insert_is_stored_without_it():
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+
+        added = await _add(conn, device_key=router, instance_id=f"deleted-{suffix}")
+
+        assert added.instance_id == f"deleted-{suffix}"
+        stored = await rows_of(conn, router)
+        assert [(change.id, change.instance_id, change.operations) for change in stored] == [
+            (added.id, None, OPERATIONS)
+        ]
 
     run_db(body)
 
@@ -428,24 +444,8 @@ def test_remove_deletes_only_the_named_changes_of_that_router():
         removed = await store.remove(conn, router, [first.id, elsewhere.id, "no-such-id"])
 
         assert removed == [first.id]
-        assert [change.id for change in await store.list_for(conn, router)] == [second.id]
-        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
-
-    run_db(body)
-
-
-@requires_db
-def test_clear_deletes_the_whole_candidate_of_one_router():
-    async def body(conn, suffix):
-        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
-        await _add(conn, device_key=router)
-        await _add(conn, device_key=router)
-        elsewhere = await _add(conn, device_key=other)
-
-        assert await store.clear(conn, router) == 2
-        assert await store.clear(conn, router) == 0
-        assert await store.list_for(conn, router) == []
-        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
+        assert [change.id for change in await rows_of(conn, router)] == [second.id]
+        assert [change.id for change in await rows_of(conn, other)] == [elsewhere.id]
 
     run_db(body)
 
@@ -457,7 +457,7 @@ def test_a_row_sealed_under_another_master_key_is_listed_without_operations(monk
         added = await _add(conn, device_key=router)
         monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_B)
 
-        listed = await store.list_for(conn, router)
+        listed = await rows_of(conn, router)
 
         assert [(change.id, change.author, change.operations) for change in listed] == [(added.id, ALICE, None)]
         assert await store.remove(conn, router, [added.id]) == [added.id]
@@ -474,11 +474,11 @@ def test_a_row_relabelled_in_the_database_is_listed_without_operations(column, v
     async def body(conn, suffix):
         router = f"r-{suffix}.lab:443"
         added = await _add(conn, device_key=router)
-        assert (await store.list_for(conn, router))[0].operations == OPERATIONS
+        assert (await rows_of(conn, router))[0].operations == OPERATIONS
 
         await conn.execute(f'UPDATE staged_changes SET "{column}" = $1 WHERE "id" = $2', value, added.id)
 
-        assert [change.operations for change in await store.list_for(conn, router)] == [None]
+        assert [change.operations for change in await rows_of(conn, router)] == [None]
 
     run_db(body)
 
@@ -494,8 +494,8 @@ def test_a_row_moved_in_time_or_to_another_router_is_listed_without_operations()
             'UPDATE staged_changes SET "createdAt" = "createdAt" - interval \'1 day\' WHERE "id" = $1', first.id)
         await conn.execute('UPDATE staged_changes SET "deviceKey" = $1 WHERE "id" = $2', other, second.id)
 
-        assert [change.operations for change in await store.list_for(conn, router)] == [None]
-        assert [change.operations for change in await store.list_for(conn, other)] == [None]
+        assert [change.operations for change in await rows_of(conn, router)] == [None]
+        assert [change.operations for change in await rows_of(conn, other)] == [None]
 
     run_db(body)
 
@@ -508,9 +508,7 @@ def test_listing_without_a_usable_master_key_is_an_error(monkeypatch):
         monkeypatch.delenv("SSH_ENCRYPTION_KEY")
 
         with pytest.raises(ValueError):
-            await store.list_for(conn, router)
-        # An empty candidate needs no key.
-        assert await store.list_for(conn, f"none-{suffix}.lab:443") == []
+            await store.list_all(conn)
 
     run_db(body)
 
@@ -532,19 +530,8 @@ def test_a_change_outlives_the_instance_row_it_was_staged_from():
 
         await conn.execute("DELETE FROM instances WHERE id = $1", instance)
 
-        listed = await store.list_for(conn, router)
+        listed = await rows_of(conn, router)
         assert [(change.id, change.instance_id, change.operations) for change in listed] == [(added.id, None, OPERATIONS)]
-
-    run_db(body)
-
-
-@requires_db
-def test_a_change_cannot_name_an_instance_row_that_does_not_exist():
-    import asyncpg
-
-    async def body(conn, suffix):
-        with pytest.raises(asyncpg.ForeignKeyViolationError):
-            await _add(conn, device_key=f"r-{suffix}.lab:443", instance_id=f"missing-{suffix}")
 
     run_db(body)
 

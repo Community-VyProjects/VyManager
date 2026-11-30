@@ -257,7 +257,10 @@ async def lifespan(app: FastAPI):
         print(f"  ✓ Commit-confirm state loaded ({loaded} pending)")
         # So do the changes staged for each router and not committed yet.
         staged = await candidate_state.load_and_attach(db_pool)
-        print(f"  ✓ Staged changes loaded ({staged})")
+        if candidate_state.load_error():
+            print(f"  ⚠ {candidate_state.load_error()}")
+        else:
+            print(f"  ✓ Staged changes loaded ({staged})")
 
     # Start SSE banner poller
     poller_task = start_poller(app.state)
@@ -286,7 +289,7 @@ async def lifespan(app: FastAPI):
     # Shutdown
     print("\n🛑 Shutting down VyManager API...")
 
-    # Finish commit-confirm writes already made before the pool closes.
+    # Finish the commit-confirm and staged-change writes already made before the pool closes.
     await commit_confirm_state.flush_and_detach_store()
     await candidate_state.flush_and_detach_store()
 

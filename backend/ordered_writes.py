@@ -23,6 +23,7 @@ Write = Callable[[Any], Awaitable[None]]
 class OrderedWrites:
     def __init__(self, what: str) -> None:
         self._what = what  # names the state in log lines
+        self._label = what[:1].upper() + what[1:]  # the same, to start a sentence
         self._pool: Any = None
         self._loop: Optional[asyncio.AbstractEventLoop] = None
         self._last: Optional[asyncio.Task] = None
@@ -46,6 +47,10 @@ class OrderedWrites:
 
     def _start(self, pool: Any, write: Write) -> None:
         """Runs on the loop: chain the write after the previous one."""
+        if self._pool is not pool:
+            # Detached since it was handed over: its pool may be closing.
+            logger.warning("%s not persisted: no longer attached to the database", self._label)
+            return
         previous = self._last
 
         async def ordered():
@@ -67,6 +72,7 @@ class OrderedWrites:
         """Queue ``write(pool)`` after every write queued before it. Never raises."""
         pool, loop = self._pool, self._loop
         if pool is None or loop is None:
+            logger.warning("%s not persisted: not attached to the database", self._label)
             return
         try:
             # Also when called on the loop itself: a write started at once
@@ -74,4 +80,4 @@ class OrderedWrites:
             loop.call_soon_threadsafe(self._start, pool, write)
         except RuntimeError:
             # The loop is closing (shutdown); the in-memory state still holds.
-            logger.warning("%s not persisted: the event loop is closed", self._what)
+            logger.warning("%s not persisted: the event loop is closed", self._label)

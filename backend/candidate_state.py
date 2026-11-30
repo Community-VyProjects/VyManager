@@ -14,6 +14,9 @@ by typing that router's address.
 
 Callers pass an instance id; it is mapped to the router here. Whoever adds to
 a router's candidate holds that router's write lock (``device_keys.write_lock``).
+
+A change keeps the instance id it was staged from in memory; the table drops
+it when that instance row is deleted.
 """
 
 import asyncio
@@ -146,15 +149,25 @@ def clear(instance_id: str) -> int:
 # Persistence
 # ============================================================================
 
+def load_error() -> Optional[str]:
+    """Why the stored candidates could not be loaded, or None when they were."""
+    with _lock:
+        return _load_error
+
+
 async def load_and_attach(pool: Any) -> int:
     """Load every router's candidate at startup and start writing through.
 
     Returns the number of changes loaded. If they cannot be loaded (the
-    database, or no usable SSH_ENCRYPTION_KEY), nothing is written through and
-    staging is refused until the next start loads them: this process cannot
-    see what is already staged.
+    database, or no usable SSH_ENCRYPTION_KEY), memory is left empty, nothing
+    is written through and staging is refused until a load succeeds
+    (``load_error`` says why): this process cannot see what is already staged.
+
+    Writes still queued from before are finished first, and what is in memory
+    is replaced by what the table holds.
     """
     global _load_error
+    await _writes.flush_and_detach()
     try:
         async with pool.acquire() as conn:
             changes = await store.list_all(conn)
@@ -165,6 +178,8 @@ async def load_and_attach(pool: Any) -> int:
         else:
             reason = "the database could not be read"
         with _lock:
+            _candidates.clear()
+            _last_seq.clear()
             _load_error = (
                 f"Staged changes could not be loaded ({reason}), "
                 "so nothing can be staged until the backend is started again."
@@ -174,11 +189,14 @@ async def load_and_attach(pool: Any) -> int:
         _load_error = None
         _candidates.clear()
         _last_seq.clear()
-        for change in changes:  # ordered by router, then seq
+        for change in changes:
             _candidates.setdefault(change.device_key, []).append(change)
-            _last_seq[change.device_key] = change.seq
+        for key, loaded in _candidates.items():
+            loaded.sort(key=lambda change: change.seq)
+            _last_seq[key] = loaded[-1].seq
         routers = len(_candidates)
-    _writes.attach(pool, asyncio.get_running_loop())
+        # Attached under the lock: no change can be made in between and miss its write.
+        _writes.attach(pool, asyncio.get_running_loop())
     if changes:
         logger.info("Loaded %d staged change(s) on %d router(s)", len(changes), routers)
     return len(changes)

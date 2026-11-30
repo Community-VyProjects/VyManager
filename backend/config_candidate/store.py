@@ -204,14 +204,20 @@ def seal_change(
 
 
 async def insert(conn: Any, sealed: SealedChange) -> None:
-    """Store a sealed change. A second row with the router's seq is refused."""
+    """Store a sealed change. A second row with the router's seq is refused.
+
+    The insert can run some time after the change was sealed. If the instance
+    row it was staged from has been deleted since, the change is stored
+    without it, as deleting the row later would have left it.
+    """
     change = sealed.change
     await conn.execute(
         """
         INSERT INTO staged_changes
             ("id", "seq", "deviceKey", "instanceId", "authorId", "authorName", "authorOrgId",
              "feature", "train", "payload", "nonce", "createdAt")
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        VALUES ($1, $2, $3, (SELECT "id" FROM instances WHERE "id" = $4),
+                $5, $6, $7, $8, $9, $10, $11, $12)
         """,
         change.id, change.seq, change.device_key, change.instance_id,
         change.author.user_id, change.author.name, change.author.org_id,
@@ -220,16 +226,8 @@ async def insert(conn: Any, sealed: SealedChange) -> None:
 
 
 async def list_all(conn: Any) -> List[StagedChange]:
-    """Every router's candidate, each in seq order (startup)."""
+    """Every staged change of every router, grouped by router and in seq order."""
     rows = await conn.fetch(f'SELECT {_COLUMNS} FROM staged_changes ORDER BY "deviceKey", "seq"')
-    return [_from_row(row) for row in rows]
-
-
-async def list_for(conn: Any, device_key: str) -> List[StagedChange]:
-    """The router's candidate: its staged changes in seq order."""
-    rows = await conn.fetch(
-        f'SELECT {_COLUMNS} FROM staged_changes WHERE "deviceKey" = $1 ORDER BY "seq"', device_key
-    )
     return [_from_row(row) for row in rows]
 
 
@@ -242,9 +240,3 @@ async def remove(conn: Any, device_key: str, change_ids: Sequence[str]) -> List[
         device_key, list(change_ids),
     )
     return [row["id"] for row in rows]
-
-
-async def clear(conn: Any, device_key: str) -> int:
-    """Delete the router's whole candidate; returns how many changes it held."""
-    rows = await conn.fetch('DELETE FROM staged_changes WHERE "deviceKey" = $1 RETURNING "id"', device_key)
-    return len(rows)
