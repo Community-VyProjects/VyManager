@@ -14,6 +14,7 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from rbac_permissions import FeatureGroup
 import commit_confirm_state
 import device_keys
+import saved_config
 import logging
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF
 from config_state import (
@@ -21,6 +22,7 @@ from config_state import (
     get_managed_config,
     reconcile_baseline,
     set_saved_config,
+    shown_baseline,
 )
 logger = logging.getLogger(__name__)
 
@@ -199,7 +201,9 @@ def _discard_unsaved(service, instance_id: str):
         # by SSH or the CLI since the last poll (#855).
         baseline = reconcile_baseline(instance_id, current_config)
         if baseline is None:
-            return None
+            # Nothing has looked at this router since the backend started:
+            # what is unsaved is told from its saved config.
+            current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
         added, removed, modified = deep_diff(current_config, baseline)
         if not added and not removed and not modified:
@@ -232,13 +236,12 @@ async def get_config_diff(request: Request):
 
         # Absorb changes made outside VyManager into the baseline so the banner
         # only reports VyManager's own pending edits. Returns None when this
-        # instance has no baseline yet.
-        baseline = reconcile_baseline(instance_id, current_config)
+        # router has no baseline yet.
+        baseline = shown_baseline(instance_id, current_config)
         if baseline is None:
-            set_saved_config(instance_id, current_config)
-            return ConfigDiffResponse(
-                has_changes=False,
-                summary={"added": 0, "removed": 0, "modified": 0}
+            # First look at this router: the baseline is its saved config.
+            current_config, baseline = await run_in_threadpool(
+                saved_config.seed_shown_baseline, service, instance_id, current_config,
             )
 
         # Compare configurations

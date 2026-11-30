@@ -11,7 +11,8 @@ Format rules:
   - key value             → leaf node       → {key: "value"}
   - key (alone on line)   → presence flag   → {key: {}}
   - Repeated leaf key     → list            → {key: ["v1", "v2"]}
-  - Quoted strings strip surrounding quotes.
+  - Quoted strings strip surrounding quotes; a quoted value may span lines
+    and may hold comment markers.
 
 The tokenizer emits a "\n" sentinel at the end of each source line so
 the parser can distinguish a presence-flag key (nothing else on its line)
@@ -24,8 +25,19 @@ import re
 from typing import Any, Dict, List, Tuple
 
 
-def parse_vyos_config(text: str) -> Dict[str, Any]:
-    tokens = _tokenize(text)
+def parse_vyos_config(text: str, strict: bool = False) -> Dict[str, Any]:
+    """Parse config text. Text that is not well formed is read as far as it goes;
+    with ``strict`` it raises ValueError (the message names the fault only,
+    never a line of the text)."""
+    tokens = _tokenize(text, strict)
+    if strict:
+        depth = 0
+        for token in tokens:
+            depth += (token == "{") - (token == "}")
+            if depth < 0:
+                raise ValueError("a closing brace with no block open")
+        if depth:
+            raise ValueError("a block is not closed")
     result, _ = _parse_block(tokens, 0)
     return result
 
@@ -34,57 +46,76 @@ def parse_vyos_config(text: str) -> Dict[str, Any]:
 # Tokenizer
 # ---------------------------------------------------------------------------
 
-_QUOTED_RE = re.compile(r'"(?:[^"\\]|\\.)*"')
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+_QUOTED_RE = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
 
 
-def _tokenize(text: str) -> List[str]:
-    # Strip /* ... */ block comments first (may span multiple lines)
-    text = _BLOCK_COMMENT_RE.sub(" ", text)
+def _tokenize(text: str, strict: bool = False) -> List[str]:
+    """Tokens of the config text, with a newline sentinel after each line that has any.
 
+    A comment is dropped only where a token could start, never inside a
+    quoted value: ``/* ... */`` (may span lines), ``//`` to the end of the
+    line (so ``https://`` inside a bare word stays), and a line that starts
+    with ``#``. A quoted value may hold any of these, and newlines.
+    """
     tokens: List[str] = []
-    for line in text.splitlines():
-        # Strip // line comments only when not preceded by a non-whitespace
-        # character, so https:// and similar URLs are preserved.
-        line = re.split(r"(?<!\S)//", line, maxsplit=1)[0]
-        # Strip # only if it starts the line (not inside values like US-FREE#112).
-        stripped = line.lstrip()
-        if stripped.startswith("#"):
-            continue
-        line = line.strip()
-        if not line:
-            continue
-
-        line_had_tokens = False
-        i = 0
-        while i < len(line):
-            c = line[i]
-            if c in " \t":
-                i += 1
-            elif c in "{}":
-                tokens.append(c)
+    line_had_tokens = False
+    at_line_start = True  # only whitespace on this line so far
+    quotes_can_close = True  # False after one quote found no closing quote: no later one can
+    i, end = 0, len(text)
+    while i < end:
+        c = text[i]
+        if c == "\n":
+            if line_had_tokens:
+                tokens.append("\n")  # sentinel: end of source line
+            line_had_tokens, at_line_start = False, True
+            i += 1
+        elif c in " \t\r":
+            i += 1
+        elif (c == "#" and at_line_start) or text.startswith("//", i):
+            i = _line_end(text, i)
+        elif text.startswith("/*", i):
+            close = text.find("*/", i + 2)
+            if close < 0 and strict:
+                raise ValueError("a block comment is not closed")
+            after = end if close < 0 else close + 2
+            if "\n" in text[i:after]:
+                # The comment ran over a line end: that line is over.
+                if line_had_tokens:
+                    tokens.append("\n")
+                line_had_tokens, at_line_start = False, True
+            i = after
+        elif c in "{}":
+            tokens.append(c)
+            line_had_tokens, at_line_start = True, False
+            i += 1
+        elif c == '"':
+            quoted = _QUOTED_RE.match(text, i) if quotes_can_close else None
+            if quoted:
+                tokens.append(quoted.group())
                 line_had_tokens = True
-                i += 1
-            elif c == '"':
-                m = _QUOTED_RE.match(line, i)
-                if m:
-                    tokens.append(m.group())
-                    line_had_tokens = True
-                    i = m.end()
-                else:
-                    i += 1
+                i = quoted.end()
+            elif strict:
+                raise ValueError("a quoted value is not closed")
             else:
-                j = i
-                while j < len(line) and line[j] not in " \t{}\"":
-                    j += 1
-                tokens.append(line[i:j])
-                line_had_tokens = True
-                i = j
+                quotes_can_close = False
+                i += 1  # no closing quote: skip the stray character
+            at_line_start = False
+        else:
+            j = i
+            while j < end and text[j] not in ' \t\r\n{}"':
+                j += 1
+            tokens.append(text[i:j])
+            line_had_tokens, at_line_start = True, False
+            i = j
 
-        if line_had_tokens:
-            tokens.append("\n")  # sentinel: end of source line
-
+    if line_had_tokens:
+        tokens.append("\n")
     return tokens
+
+
+def _line_end(text: str, start: int) -> int:
+    end = text.find("\n", start)
+    return len(text) if end < 0 else end
 
 
 # ---------------------------------------------------------------------------
