@@ -337,11 +337,9 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
           <AlertDialogHeader>
             <AlertDialogTitle>{t("banner.discardTitle")}</AlertDialogTitle>
             {/* One description: a second one would share its id and not be read out. */}
-            <AlertDialogDescription asChild>
-              <div className="space-y-2">
-                <p>{t("banner.discardDescription")}</p>
-                {discardKeepsHttpsChanges(diff) && <p>{t("banner.discardKeepsHttps")}</p>}
-              </div>
+            <AlertDialogDescription className="space-y-2">
+              <span className="block">{t("banner.discardDescription")}</span>
+              {discardKeepsHttpsChanges(diff) && <span className="block">{t("banner.discardKeepsHttps")}</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
