@@ -131,8 +131,9 @@ def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]
                 merged[name] = value
         return merged
     if isinstance(boot, dict) or isinstance(running, dict):
-        if isinstance(boot, dict):
-            boot_only.append(path)  # a leaf now, a node with values of its own in the boot file
+        # A node in one and a leaf in the other: no running text beside the
+        # boot file's values to say which of them is a secret.
+        boot_only.append(path)
         return deepcopy(boot)
     if _values(boot) == _values(live):
         return live  # a secret that was not changed: masked in the text, the same in the JSON
@@ -143,7 +144,13 @@ def _saved(boot: Any, running: Any, live: Any, path: Path, boot_only: List[Path]
 
 def saved_from_texts(boot_text: str, running_text: str, live: Dict[str, Any]) -> Optional[SavedConfig]:
     """The saved config in the shape of ``live`` (the running config as JSON); None when in doubt."""
-    boot, running = parse_vyos_config(boot_text), parse_vyos_config(running_text)
+    try:
+        boot = parse_vyos_config(boot_text, strict=True)
+        running = parse_vyos_config(running_text, strict=True)
+    except ValueError as exc:
+        # Read on, and the rest of the boot file would look added and not saved.
+        logger.warning("A config text of a router is not well formed (%s); its saved config is unknown", exc)
+        return None
     if not boot:
         # A saved config always has nodes. As a baseline, an empty one would
         # show the whole router as unsaved and Discard would delete it all.
@@ -182,7 +189,9 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfi
         return None
 
 
-def seed_baseline(service: Any, instance_id: str) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+def seed_baseline(
+    service: Any, instance_id: str, earlier_read: Optional[Dict[str, Any]] = None,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Give a router with no baseline yet one, from its saved config; returns (running, baseline).
 
     After a backend restart the snapshots are gone. Seeded from the running
@@ -193,15 +202,34 @@ def seed_baseline(service: Any, instance_id: str) -> Tuple[Dict[str, Any], Dict[
     Runs on a worker, under the router's write lock: the running config, the
     boot file and the seeding are one step for VyManager's own commits. The
     caller must diff the running config returned here, not an earlier read.
+
+    After a restart every open page asks at once. Whoever comes second finds
+    the baseline there and goes on with its own ``earlier_read``, without
+    another read of the router under the lock.
     """
     with device_keys.write_lock(instance_id):
+        if earlier_read is not None:
+            baseline = config_state.reconcile_baseline(instance_id, earlier_read)
+            if baseline is not None:
+                return earlier_read, baseline  # another request seeded it meanwhile
         running = service.get_full_config(refresh=True)
         baseline = config_state.reconcile_baseline(instance_id, running)
         if baseline is not None:
-            return running, baseline  # another request seeded it meanwhile
+            return running, baseline
         saved = read_saved_config(service, running)
         if saved is None:
             config_state.set_saved_config(instance_id, running)
             return running, running
         config_state.set_baseline(instance_id, saved.tree, running, saved.boot_only)
         return running, saved.tree
+
+
+def seed_shown_baseline(
+    service: Any, instance_id: str, earlier_read: Dict[str, Any],
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Seed as :func:`seed_baseline`; returns (running, the baseline as a client may see it)."""
+    with device_keys.write_lock(instance_id):
+        running, baseline = seed_baseline(service, instance_id, earlier_read)
+        # Under the write lock no save or discard replaces the baseline in between.
+        shown = config_state.shown_baseline(instance_id, running)
+        return running, shown if shown is not None else baseline

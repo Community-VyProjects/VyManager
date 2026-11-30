@@ -25,8 +25,19 @@ import re
 from typing import Any, Dict, List, Tuple
 
 
-def parse_vyos_config(text: str) -> Dict[str, Any]:
-    tokens = _tokenize(text)
+def parse_vyos_config(text: str, strict: bool = False) -> Dict[str, Any]:
+    """Parse config text. Text that is not well formed is read as far as it goes;
+    with ``strict`` it raises ValueError (the message names the fault only,
+    never a line of the text)."""
+    tokens = _tokenize(text, strict)
+    if strict:
+        depth = 0
+        for token in tokens:
+            depth += (token == "{") - (token == "}")
+            if depth < 0:
+                raise ValueError("a closing brace with no block open")
+        if depth:
+            raise ValueError("a block is not closed")
     result, _ = _parse_block(tokens, 0)
     return result
 
@@ -38,7 +49,7 @@ def parse_vyos_config(text: str) -> Dict[str, Any]:
 _QUOTED_RE = re.compile(r'"(?:[^"\\]|\\.)*"', re.DOTALL)
 
 
-def _tokenize(text: str) -> List[str]:
+def _tokenize(text: str, strict: bool = False) -> List[str]:
     """Tokens of the config text, with a newline sentinel after each line that has any.
 
     A comment is dropped only where a token could start, never inside a
@@ -63,6 +74,8 @@ def _tokenize(text: str) -> List[str]:
             i = _line_end(text, i)
         elif text.startswith("/*", i):
             close = text.find("*/", i + 2)
+            if close < 0 and strict:
+                raise ValueError("a block comment is not closed")
             i = end if close < 0 else close + 2
         elif c in "{}":
             tokens.append(c)
@@ -74,6 +87,8 @@ def _tokenize(text: str) -> List[str]:
             line_had_tokens, at_line_start = True, False
             i = quoted.end()
         elif c == '"':
+            if strict:
+                raise ValueError("a quoted value is not closed")
             i += 1  # no closing quote: skip the stray character
             at_line_start = False
         else:

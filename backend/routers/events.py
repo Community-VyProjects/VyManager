@@ -232,16 +232,18 @@ async def _config_diff_for(instance_id: str, service: Any) -> Dict[str, Any]:
     """Diff the device config against the saved baseline (SSE push and poller)."""
     from routers.config.config import deep_diff
     import saved_config
-    from config_state import reconcile_baseline, shown_baseline
+    from config_state import shown_baseline
 
     current_config = await run_in_threadpool(service.get_full_config, refresh=True)
 
-    baseline = reconcile_baseline(instance_id, current_config)
+    baseline = shown_baseline(instance_id, current_config)
     if baseline is None:
         # First look at this router: the baseline is its saved config.
-        current_config, baseline = await run_in_threadpool(saved_config.seed_baseline, service, instance_id)
+        current_config, baseline = await run_in_threadpool(
+            saved_config.seed_shown_baseline, service, instance_id, current_config,
+        )
 
-    added, removed, modified = deep_diff(current_config, shown_baseline(instance_id, baseline, current_config))
+    added, removed, modified = deep_diff(current_config, baseline)
     return {
         "has_changes": bool(added or removed or modified),
         "added": added,

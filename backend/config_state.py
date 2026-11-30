@@ -73,34 +73,50 @@ def set_baseline(
         _boot_only_paths[key] = frozenset(tuple(path) for path in boot_only)
 
 
-def _mask(value: Any) -> Any:
+def _leaf_values(leaf: Any) -> List[Any]:
+    return leaf if isinstance(leaf, list) else [leaf]
+
+
+def _masked_where_it_differs(value: Any, current: Any) -> Any:
+    """``value`` with each leaf that is not what ``current`` has replaced by the mask."""
     if isinstance(value, dict):
-        return {name: _mask(child) for name, child in value.items()}
+        children = current if isinstance(current, dict) else {}
+        return {name: _masked_where_it_differs(child, children.get(name, _MISSING)) for name, child in value.items()}
+    if not isinstance(current, dict) and current is not _MISSING and _leaf_values(value) == _leaf_values(current):
+        # One value of a multi leaf is a string in one tree and a list of one
+        # in the other; the diff takes them as equal, and so does this.
+        return deepcopy(value)
     if isinstance(value, list):
         return [BOOT_ONLY_MASK for _item in value]
     return BOOT_ONLY_MASK
 
 
-def shown_baseline(instance_id: str, baseline: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
-    """``baseline`` as a client may see it: the diff sent to clients is taken against this.
+def shown_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
+    """Reconcile, and return the baseline as a client may see it; None with no baseline yet.
 
-    A value only the boot file gave (a secret that was changed and not saved,
-    a node that was deleted and not saved) is masked: a client reads the
-    running config, never the boot file. The change still shows, without the
-    saved value. Discard uses the real baseline. A node that is back to what
-    the running config has is not masked, since that would show as a change.
+    The diff sent to clients is taken against this. A value only the boot
+    file gave (a secret that was changed and not saved, anything under a node
+    that was deleted and not saved) is masked: a client reads the running
+    config, never the boot file. The change still shows, without the saved
+    value. Discard uses the real baseline (:func:`reconcile_baseline`). A leaf
+    that is back to what the running config has is not masked, since that
+    would show as a change.
+
+    One step under the lock: the baseline and what is boot-only in it are
+    read together, so a save in between cannot leave an old baseline unmasked.
     """
+    key = key_for(instance_id)
     with _lock:
-        paths = _boot_only_paths.get(key_for(instance_id))
-    if not paths:
-        return baseline
-    shown = deepcopy(baseline)
-    for path in sorted(paths):
-        value = _node_at(shown, list(path))
-        if value is _MISSING or value == _node_at(current, list(path)):
-            continue
-        _replace_node(shown, list(path), _mask(value))
-    return shown
+        baseline = reconcile_baseline(instance_id, current)
+        paths = _boot_only_paths.get(key)
+        if baseline is None or not paths:
+            return baseline
+        shown = deepcopy(baseline)
+        for path in sorted(paths):
+            value = _node_at(shown, list(path))
+            if value is not _MISSING:
+                _replace_node(shown, list(path), _masked_where_it_differs(value, _node_at(current, list(path))))
+        return shown
 
 
 def clear_saved_config(instance_id: str) -> None:

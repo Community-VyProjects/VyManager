@@ -2,6 +2,7 @@
 
 import pytest
 
+from utils.vyos_config_parser import _tokenize as _tokens
 from utils.vyos_config_parser import parse_vyos_config
 
 
@@ -79,6 +80,45 @@ system {
     assert parse_vyos_config(text) == {
         "system": {"host-name": "lab", "url": "https://example.net/path", "tag": "US-FREE#112", "channel": "#5"},
     }
+
+
+def test_a_hash_is_a_comment_only_when_nothing_but_space_is_before_it_on_the_line():
+    assert _tokens('a { #x\n}\n') == ["a", "{", "#x", "\n", "}", "\n"]
+    assert _tokens('} #x\n') == ["}", "#x", "\n"]
+    assert _tokens('"v" #y\n') == ['"v"', "#y", "\n"]
+    assert _tokens('" #y\n') == ["#y", "\n"]  # after a stray quote too
+    assert _tokens("   # gone\nc d\n") == ["c", "d", "\n"]
+
+
+def test_windows_line_ends_are_not_part_of_a_value():
+    assert parse_vyos_config('system {\r\n    host-name lab\r\n    disable\r\n}\r\n') == {
+        "system": {"host-name": "lab", "disable": {}},
+    }
+
+
+def test_a_backslash_before_a_line_end_inside_quotes_keeps_the_value_open():
+    assert parse_vyos_config('a "one\\\ntwo"\nb c\n') == {"a": "one\\\ntwo", "b": "c"}
+
+
+@pytest.mark.parametrize(
+    "text,fault",
+    [
+        ("a {\n", "a block is not closed"),
+        ("a {\n}\n}\nb c\n", "a closing brace with no block open"),
+        ("a b\n/* open\nc d\n", "a block comment is not closed"),
+        ('a "b\n', "a quoted value is not closed"),
+    ],
+)
+def test_strict_parsing_refuses_text_that_is_not_well_formed(text, fault):
+    with pytest.raises(ValueError, match=fault):
+        parse_vyos_config(text, strict=True)
+    parse_vyos_config(text)  # read as far as it goes otherwise
+
+
+def test_strict_parsing_reads_well_formed_text_the_same():
+    text = 'a {\n    b "c // d"\n    /* note */\n    e\n}\n// footer\n'
+
+    assert parse_vyos_config(text, strict=True) == parse_vyos_config(text) == {"a": {"b": "c // d", "e": {}}}
 
 
 def test_an_unclosed_block_comment_drops_the_rest():

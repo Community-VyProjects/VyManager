@@ -203,7 +203,7 @@ def _discard_unsaved(service, instance_id: str):
         if baseline is None:
             # Nothing has looked at this router since the backend started:
             # what is unsaved is told from its saved config.
-            current_config, baseline = saved_config.seed_baseline(service, instance_id)
+            current_config, baseline = saved_config.seed_baseline(service, instance_id, current_config)
 
         added, removed, modified = deep_diff(current_config, baseline)
         if not added and not removed and not modified:
@@ -237,13 +237,15 @@ async def get_config_diff(request: Request):
         # Absorb changes made outside VyManager into the baseline so the banner
         # only reports VyManager's own pending edits. Returns None when this
         # router has no baseline yet.
-        baseline = reconcile_baseline(instance_id, current_config)
+        baseline = shown_baseline(instance_id, current_config)
         if baseline is None:
             # First look at this router: the baseline is its saved config.
-            current_config, baseline = await run_in_threadpool(saved_config.seed_baseline, service, instance_id)
+            current_config, baseline = await run_in_threadpool(
+                saved_config.seed_shown_baseline, service, instance_id, current_config,
+            )
 
         # Compare configurations
-        added, removed, modified = deep_diff(current_config, shown_baseline(instance_id, baseline, current_config))
+        added, removed, modified = deep_diff(current_config, baseline)
 
         has_changes = bool(added or removed or modified)
 
