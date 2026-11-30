@@ -359,7 +359,7 @@ model CommitConfirmSession {
 // Written by the backend only.
 model StagedChange {
   id          String   @id
-  seq         BigInt   @default(autoincrement())
+  seq         BigInt // place in the router's order, given by the backend
   deviceKey   String
   instanceId  String? // the instance row it was staged from
   authorId    String?
@@ -373,7 +373,7 @@ model StagedChange {
 
   instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
 
-  @@index([deviceKey, seq])
+  @@unique([deviceKey, seq])
   @@map("staged_changes")
 }
 
