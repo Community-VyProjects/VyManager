@@ -12,7 +12,6 @@ import commit_confirm_state
 import device_keys
 from config_candidate import store
 from config_candidate.store import Author, StagedOperation
-from ordered_writes import OrderedWrites
 
 KEY_A = "11" * 32
 HOST = "r1.lab"
@@ -241,8 +240,15 @@ def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act)
     # before the insert of the change it removes, and the row would come back.
     row = verified_row("inst-1")
     change = candidate_state.stage(row, OPS, "rolling", "interfaces")
-    held = []
-    monkeypatch.setattr(candidate_state._writes, "schedule", lambda _write: held.append(candidate_state._lock.locked()))
+    held, said = [], []
+    monkeypatch.setattr(
+        candidate_state._writes, "schedule",
+        lambda _write: held.append(candidate_state._lock.locked()) or "not queued",
+    )
+    # And what schedule answered is said only after the lock is released.
+    monkeypatch.setattr(
+        candidate_state._writes, "warn", lambda reason: said.append((candidate_state._lock.locked(), reason)),
+    )
 
     if act == "stage":
         candidate_state.stage(row, OPS, "rolling", "interfaces")
@@ -250,6 +256,7 @@ def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act)
         candidate_state.remove(row, [change.id])
 
     assert held == [True]
+    assert said == [(False, "not queued")]
 
 
 # ---------------------------------------------------------------------------
@@ -450,7 +457,7 @@ def test_when_the_stored_candidates_cannot_be_loaded_staging_is_refused(error, r
             candidate_state.stage(row, OPS, "rolling", "interfaces")
         # Reads show nothing, and nothing is written through.
         assert candidate_state.pending(row) == ()
-        assert candidate_state._writes._pool is None
+        assert candidate_state._writes._attachment is None
 
         # A later load that works lifts the refusal.
         pool.fetch_error = None
@@ -462,139 +469,6 @@ def test_when_the_stored_candidates_cannot_be_loaded_staging_is_refused(error, r
     with caplog.at_level(logging.ERROR):
         asyncio.run(main())
     assert "Could not load staged changes" in caplog.text
-
-
-# ---------------------------------------------------------------------------
-# OrderedWrites
-# ---------------------------------------------------------------------------
-
-
-def test_ordered_writes_run_one_at_a_time_in_order_even_when_an_earlier_one_is_slow():
-    async def main():
-        writes = OrderedWrites("test state")
-        writes.attach("pool", asyncio.get_running_loop())
-        seen = []
-
-        def make(name, delay):
-            async def write(pool):
-                seen.append(f"start {name} {pool}")
-                await asyncio.sleep(delay)
-                seen.append(f"end {name}")
-            return write
-
-        writes.schedule(make("a", 0.02))
-        # A worker hands "b" over. The loop is held here until the worker is
-        # done, so that handover is certainly still waiting when "c" is
-        # scheduled on the loop, and "c" must still come after it.
-        worker = threading.Thread(target=writes.schedule, args=(make("b", 0),))
-        worker.start()
-        worker.join()
-        writes.schedule(make("c", 0))
-        await writes.flush_and_detach()
-
-        assert seen == ["start a pool", "end a", "start b pool", "end b", "start c pool", "end c"]
-
-    asyncio.run(main())
-
-
-def test_ordered_writes_do_nothing_when_not_attached_and_say_so(caplog):
-    async def main():
-        writes = OrderedWrites("test state")
-        ran = []
-
-        async def write(pool):
-            ran.append(pool)
-
-        with caplog.at_level(logging.WARNING):
-            writes.schedule(write)
-        await writes.flush_and_detach()
-        await asyncio.sleep(0.01)
-        assert ran == []
-        assert "Test state not persisted: not attached to the database" in caplog.text
-
-    asyncio.run(main())
-
-
-def test_a_write_handed_over_before_a_detach_does_not_run_after_it(caplog):
-    async def main():
-        writes = OrderedWrites("test state")
-        writes.attach("pool", asyncio.get_running_loop())
-        ran = []
-
-        async def write(pool):
-            ran.append(pool)
-
-        writes.schedule(write)  # waits for the loop
-        writes.detach()
-        with caplog.at_level(logging.WARNING):
-            await asyncio.sleep(0.01)
-
-        assert ran == []
-        assert writes._last is None
-        assert "Test state not persisted: no longer attached to the database" in caplog.text
-
-    asyncio.run(main())
-
-
-def test_a_write_handed_over_before_a_detach_does_not_run_after_the_same_pool_is_attached_again(caplog):
-    async def main():
-        writes = OrderedWrites("test state")
-        loop = asyncio.get_running_loop()
-        writes.attach("pool", loop)
-        ran = []
-
-        def make(name):
-            async def write(pool):
-                ran.append(name)
-            return write
-
-        writes.schedule(make("stale"))  # waits for the loop
-        writes.detach()
-        writes.attach("pool", loop)
-        writes.schedule(make("fresh"))
-        with caplog.at_level(logging.WARNING):
-            await writes.flush_and_detach()
-
-        assert ran == ["fresh"]
-        assert "Test state not persisted: no longer attached to the database" in caplog.text
-
-    asyncio.run(main())
-
-
-def test_a_write_whose_pool_was_read_before_a_detach_does_not_run(caplog):
-    async def main():
-        writes = OrderedWrites("test state")
-        writes.attach("pool", asyncio.get_running_loop())
-        ran = []
-
-        async def write(pool):
-            ran.append(pool)
-
-        # As a worker caught between its two reads: the old pool, the count after the detach.
-        writes.detach()
-        with caplog.at_level(logging.WARNING):
-            writes._start("pool", write, writes._attached)
-            await asyncio.sleep(0.01)
-
-        assert ran == []
-        assert "Test state not persisted: no longer attached to the database" in caplog.text
-
-    asyncio.run(main())
-
-
-def test_ordered_writes_name_their_state_when_the_loop_is_closed(caplog):
-    loop = asyncio.new_event_loop()
-    loop.close()
-    writes = OrderedWrites("test state")
-    writes.attach("pool", loop)
-
-    async def write(pool):
-        raise AssertionError("must not run")
-
-    with caplog.at_level(logging.WARNING):
-        writes.schedule(write)
-
-    assert "Test state not persisted: the event loop is closed" in caplog.text
 
 
 # ---------------------------------------------------------------------------

@@ -111,8 +111,10 @@ def stage(
             async with pool.acquire() as conn:
                 await store.insert(conn, sealed)
 
-        # Under the lock, so writes are queued in the order memory changed.
-        _writes.schedule(write)
+        # Under the lock, so writes are queued in the order memory changed;
+        # a write that could not be queued is said once the lock is released.
+        not_queued = _writes.schedule(write)
+    _writes.warn(not_queued)
     return sealed.change
 
 
@@ -137,7 +139,8 @@ def remove(instance_id: str, change_ids: Sequence[str]) -> List[str]:
             async with pool.acquire() as conn:
                 await store.remove(conn, key, removed)
 
-        _writes.schedule(write)
+        not_queued = _writes.schedule(write)
+    _writes.warn(not_queued)
     return removed
 
 
