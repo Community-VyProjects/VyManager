@@ -229,7 +229,11 @@ def seed_shown_baseline(
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Seed as :func:`seed_baseline`; returns (running, the baseline as a client may see it)."""
     with device_keys.write_lock(instance_id):
-        running, baseline = seed_baseline(service, instance_id, earlier_read)
+        running, _baseline = seed_baseline(service, instance_id, earlier_read)
         # Under the write lock no save or discard replaces the baseline in between.
         shown = config_state.shown_baseline(instance_id, running)
-        return running, shown if shown is not None else baseline
+        # None when the row stopped naming this router meanwhile (its key was
+        # refused, the instance was edited). Never the real baseline then: it
+        # may hold what only the boot file gave. No changes are shown instead,
+        # and the next request seeds again.
+        return running, shown if shown is not None else running

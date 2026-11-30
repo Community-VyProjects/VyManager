@@ -1,5 +1,7 @@
 """The config.boot text parser."""
 
+import time
+
 import pytest
 
 from utils.vyos_config_parser import _tokenize as _tokens
@@ -88,6 +90,43 @@ def test_a_hash_is_a_comment_only_when_nothing_but_space_is_before_it_on_the_lin
     assert _tokens('"v" #y\n') == ['"v"', "#y", "\n"]
     assert _tokens('" #y\n') == ["#y", "\n"]  # after a stray quote too
     assert _tokens("   # gone\nc d\n") == ["c", "d", "\n"]
+
+
+def test_a_hash_line_after_the_first_line_is_a_comment():
+    assert parse_vyos_config("a b\n# c d\n  # e f\ng h\n") == {"a": "b", "g": "h"}
+
+
+def test_a_line_comment_ends_at_the_line_end_and_the_line_still_ends():
+    assert parse_vyos_config("s {\n    disable // note\n    next x\n}\n") == {"s": {"disable": {}, "next": "x"}}
+
+
+def test_a_block_comment_over_a_line_end_ends_that_line():
+    assert parse_vyos_config("a {\n    disable /* x\n    */ other y\n}\n") == {"a": {"disable": {}, "other": "y"}}
+    assert parse_vyos_config("a b /* c\n */ # d\ne f\n") == {"a": "b", "e": "f"}
+    assert parse_vyos_config("a /* same line */ b\n") == {"a": "b"}
+
+
+@pytest.mark.parametrize(
+    "text,tokens",
+    [
+        ('key"v"\n', ["key", '"v"', "\n"]),
+        ("node{\n", ["node", "{", "\n"]),
+        ("flag}\n", ["flag", "}", "\n"]),
+    ],
+)
+def test_a_bare_word_ends_at_a_quote_or_a_brace(text, tokens):
+    assert _tokens(text) == tokens
+
+
+def test_after_one_quote_that_never_closes_no_later_quote_is_tried():
+    # None of them can close either; trying each one made a long broken text very slow.
+    text = 'a \\"\n' * 20000
+
+    started = time.perf_counter()
+    parsed = parse_vyos_config(text)
+
+    assert time.perf_counter() - started < 2
+    assert parsed == {"a": ["\\"] * 20000}
 
 
 def test_windows_line_ends_are_not_part_of_a_value():

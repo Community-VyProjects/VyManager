@@ -697,6 +697,56 @@ def test_a_second_request_after_a_restart_does_not_read_the_router_again():
     assert router.shown == []
 
 
+def test_the_shown_baseline_is_made_while_the_routers_write_lock_is_still_held(monkeypatch):
+    # Released in between, a save or discard could replace the baseline before it is masked.
+    router, now = rotated_key_router()
+    lock = device_keys.write_lock(ROW)
+    made = config_state.shown_baseline
+    held = []
+
+    def watched(instance_id, current):
+        held.append(lock._is_owned())
+        return made(instance_id, current)
+
+    monkeypatch.setattr(config_state, "shown_baseline", watched)
+
+    _running, shown = saved_config.seed_shown_baseline(router, ROW, now)
+
+    assert held == [True]
+    assert shown["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] == config_state.BOOT_ONLY_MASK
+
+
+def test_a_row_that_stops_naming_the_router_while_seeding_is_shown_no_changes_and_no_saved_secret(monkeypatch):
+    # Its key was refused right after the seeding: the row has no baseline any more.
+    router, now = rotated_key_router()
+    seed = config_state.set_baseline
+
+    def seed_then_refused(instance_id, *args):
+        seed(instance_id, *args)
+        device_keys.rejected(instance_id)
+
+    monkeypatch.setattr(config_state, "set_baseline", seed_then_refused)
+
+    diff = asyncio.run(events._config_diff_for(ROW, router))
+
+    assert diff == events._no_config_changes()
+    assert "s3cret" not in json.dumps(diff)
+
+
+def test_a_boot_only_value_that_is_gone_from_the_baseline_is_not_put_back_as_a_mask():
+    router, now = rotated_key_router()
+    asyncio.run(events._config_diff_for(ROW, router))
+    # VyManager commits the saved value back...
+    now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "s3cret"
+    config_state.set_managed_config(ROW, now)
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+    # ...then the key is deleted from the CLI, which the baseline absorbs.
+    del now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"]
+
+    assert asyncio.run(events._config_diff_for(ROW, router)) == events._no_config_changes()
+    assert "key" not in config_state.get_saved_config(ROW)["service"]["https"]["api"]["keys"]["id"]["vym"]
+
+
 def test_discard_with_nothing_looked_at_yet_and_nothing_unsaved_discards_nothing():
     router = Router(live())
     router.commit_operations = lambda operations: pytest.fail("nothing to discard")

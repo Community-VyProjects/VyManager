@@ -60,6 +60,7 @@ def _tokenize(text: str, strict: bool = False) -> List[str]:
     tokens: List[str] = []
     line_had_tokens = False
     at_line_start = True  # only whitespace on this line so far
+    quotes_can_close = True  # False after one quote found no closing quote: no later one can
     i, end = 0, len(text)
     while i < end:
         c = text[i]
@@ -76,20 +77,28 @@ def _tokenize(text: str, strict: bool = False) -> List[str]:
             close = text.find("*/", i + 2)
             if close < 0 and strict:
                 raise ValueError("a block comment is not closed")
-            i = end if close < 0 else close + 2
+            after = end if close < 0 else close + 2
+            if "\n" in text[i:after]:
+                # The comment ran over a line end: that line is over.
+                if line_had_tokens:
+                    tokens.append("\n")
+                line_had_tokens, at_line_start = False, True
+            i = after
         elif c in "{}":
             tokens.append(c)
             line_had_tokens, at_line_start = True, False
             i += 1
-        elif c == '"' and _QUOTED_RE.match(text, i):
-            quoted = _QUOTED_RE.match(text, i)
-            tokens.append(quoted.group())
-            line_had_tokens, at_line_start = True, False
-            i = quoted.end()
         elif c == '"':
-            if strict:
+            quoted = _QUOTED_RE.match(text, i) if quotes_can_close else None
+            if quoted:
+                tokens.append(quoted.group())
+                line_had_tokens = True
+                i = quoted.end()
+            elif strict:
                 raise ValueError("a quoted value is not closed")
-            i += 1  # no closing quote: skip the stray character
+            else:
+                quotes_can_close = False
+                i += 1  # no closing quote: skip the stray character
             at_line_start = False
         else:
             j = i
