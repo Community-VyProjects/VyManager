@@ -1,0 +1,321 @@
+"""The staged changes of each router: encryption, and the SQL against Postgres."""
+
+import asyncio
+import base64
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Any, Dict
+
+import pytest
+
+from config_candidate import store
+from config_candidate.store import Author, StagedOperation
+
+KEY_A = "11" * 32
+KEY_B = "22" * 32
+ROUTER = "r1.lab:443"
+SECRET = "s3cr3t-psk-value"
+ALICE = Author(user_id="u-alice", name="Alice", org_id="org-1")
+
+OPERATIONS = (
+    StagedOperation(
+        op="set",
+        path=("vpn", "ipsec", "authentication", "psk", "P1", "secret", SECRET),
+        observed={
+            "node": ["vpn", "ipsec", "authentication", "psk", "P1", "secret"],
+            "objects": [{"path": ["vpn", "ipsec", "authentication", "psk", "P1"], "present": True}],
+            "value": "old-secret",
+        },
+    ),
+    StagedOperation(
+        op="delete",
+        path=("interfaces", "dummy", "dum0", "address", "192.0.2.1/32"),
+        observed={
+            "node": ["interfaces", "dummy", "dum0", "address"],
+            "objects": [{"path": ["interfaces", "dummy", "dum0"], "present": True}],
+        },
+    ),
+)
+
+requires_db = pytest.mark.skipif(not os.environ.get("DATABASE_URL"), reason="staged_changes SQL needs DATABASE_URL")
+
+
+@pytest.fixture(autouse=True)
+def _master_key(monkeypatch):
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_A)
+
+
+# ---------------------------------------------------------------------------
+# Encryption
+# ---------------------------------------------------------------------------
+
+
+def test_sealed_operations_open_to_the_same_operations():
+    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+
+    assert store._open("c1", ROUTER, "rolling", payload, nonce) == OPERATIONS
+
+
+def test_the_ciphertext_does_not_show_config_values():
+    payload, _nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    raw = base64.b64decode(payload)
+
+    for text in (SECRET, "old-secret", "ipsec", "dum0"):
+        assert text.encode() not in raw
+        assert text not in payload
+
+
+def test_every_seal_uses_a_new_nonce():
+    first = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    second = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+
+    assert first[1] != second[1]
+    assert first[0] != second[0]
+    assert len(base64.b64decode(first[1])) == 12
+
+
+@pytest.mark.parametrize(
+    "change_id,device_key,train",
+    [("c2", ROUTER, "rolling"), ("c1", "r2.lab:443", "rolling"), ("c1", ROUTER, "sagitta")],
+)
+def test_a_ciphertext_does_not_open_as_another_row_router_or_train(change_id, device_key, train):
+    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+
+    assert store._open(change_id, device_key, train, payload, nonce) is None
+
+
+def test_each_router_has_its_own_key():
+    assert store._key(ROUTER) != store._key("r2.lab:443")
+    assert len(store._key(ROUTER)) == 32
+
+
+def test_a_ciphertext_does_not_open_under_another_master_key(monkeypatch):
+    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+
+    monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_B)
+
+    assert store._open("c1", ROUTER, "rolling", payload, nonce) is None
+
+
+def test_a_ciphertext_does_not_open_without_a_master_key(monkeypatch):
+    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+
+    monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+
+    assert store._open("c1", ROUTER, "rolling", payload, nonce) is None
+
+
+@pytest.mark.parametrize("payload,nonce", [("not base64!", "AAAAAAAAAAAAAAAA"), ("", ""), ("AAAA", "AAAA")])
+def test_a_damaged_row_does_not_open(payload, nonce):
+    assert store._open("c1", ROUTER, "rolling", payload, nonce) is None
+
+
+def test_a_tampered_ciphertext_does_not_open():
+    payload, nonce = store._seal("c1", ROUTER, "rolling", OPERATIONS)
+    raw = bytearray(base64.b64decode(payload))
+    raw[0] ^= 1
+
+    assert store._open("c1", ROUTER, "rolling", base64.b64encode(bytes(raw)).decode(), nonce) is None
+
+
+def test_as_operation_is_what_the_tree_functions_take():
+    assert OPERATIONS[1].as_operation() == {
+        "op": "delete",
+        "path": ["interfaces", "dummy", "dum0", "address", "192.0.2.1/32"],
+    }
+
+
+class NoSql:
+    """A connection that must not be used."""
+
+    def __getattr__(self, name):
+        raise AssertionError(f"conn.{name} was used")
+
+
+def _add(conn, **overrides):
+    arguments: Dict[str, Any] = dict(device_key=ROUTER, train="rolling", operations=OPERATIONS, author=ALICE)
+    arguments.update(overrides)
+    return store.add(conn, **arguments)
+
+
+@pytest.mark.parametrize("key", [None, "", "abc", "zz" * 32])
+def test_nothing_is_stored_without_a_usable_master_key(monkeypatch, key):
+    if key is None:
+        monkeypatch.delenv("SSH_ENCRYPTION_KEY")
+    else:
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", key)
+
+    with pytest.raises(ValueError):
+        asyncio.run(_add(NoSql()))
+
+
+def test_a_change_needs_an_operation():
+    with pytest.raises(ValueError):
+        asyncio.run(_add(NoSql(), operations=()))
+
+
+def test_removing_no_ids_runs_no_sql():
+    assert asyncio.run(store.remove(NoSql(), ROUTER, [])) == []
+
+
+# ---------------------------------------------------------------------------
+# Postgres
+# ---------------------------------------------------------------------------
+
+
+def run_db(body):
+    """Run body(conn, suffix) on a real connection and delete this run's rows."""
+    import asyncpg
+
+    async def main():
+        conn = await asyncpg.connect(os.environ["DATABASE_URL"])
+        suffix = os.urandom(4).hex()
+        try:
+            return await body(conn, suffix)
+        finally:
+            await conn.execute('DELETE FROM staged_changes WHERE "deviceKey" LIKE $1', f"%-{suffix}.lab:443")
+            await conn.execute("DELETE FROM instances WHERE id LIKE $1", f"%-{suffix}")
+            await conn.execute("DELETE FROM sites WHERE id LIKE $1", f"%-{suffix}")
+            await conn.execute("DELETE FROM organizations WHERE id LIKE $1", f"%-{suffix}")
+            await conn.close()
+
+    return asyncio.run(main())
+
+
+@requires_db
+def test_a_change_is_stored_encrypted_and_read_back():
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        before = datetime.now(timezone.utc) - timedelta(seconds=1)
+
+        added = await _add(conn, device_key=router, feature="vpn_ipsec")
+
+        row = await conn.fetchrow('SELECT * FROM staged_changes WHERE "id" = $1', added.id)
+        assert SECRET not in row["payload"]
+        assert SECRET.encode() not in base64.b64decode(row["payload"])
+        assert (row["authorId"], row["authorName"], row["authorOrgId"]) == ("u-alice", "Alice", "org-1")
+        assert (row["deviceKey"], row["train"], row["feature"], row["instanceId"]) == (router, "rolling", "vpn_ipsec", None)
+
+        listed = await store.list_for(conn, router)
+        assert listed == [added]
+        change = listed[0]
+        assert change.operations == OPERATIONS
+        assert change.author == ALICE
+        assert (change.device_key, change.train, change.feature, change.instance_id) == (router, "rolling", "vpn_ipsec", None)
+        assert before <= change.created_at <= datetime.now(timezone.utc) + timedelta(seconds=1)
+        assert change.created_at.tzinfo is timezone.utc
+
+    run_db(body)
+
+
+@requires_db
+def test_the_candidate_is_per_router_and_in_the_order_it_was_staged():
+    async def body(conn, suffix):
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        bob = Author(user_id="u-bob", name="Bob", org_id="org-2")
+
+        first = await _add(conn, device_key=router)
+        elsewhere = await _add(conn, device_key=other)
+        second = await _add(conn, device_key=router, author=bob, operations=OPERATIONS[1:])
+        third = await _add(conn, device_key=router, train="sagitta")
+
+        listed = await store.list_for(conn, router)
+        assert [change.id for change in listed] == [first.id, second.id, third.id]
+        assert [change.seq for change in listed] == sorted(change.seq for change in listed)
+        assert len({first.id, second.id, third.id, elsewhere.id}) == 4
+        assert listed[1].author == bob
+        assert listed[1].operations == OPERATIONS[1:]
+        assert listed[2].train == "sagitta"
+        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
+        assert await store.list_for(conn, f"none-{suffix}.lab:443") == []
+
+    run_db(body)
+
+
+@requires_db
+def test_remove_deletes_only_the_named_changes_of_that_router():
+    async def body(conn, suffix):
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        first = await _add(conn, device_key=router)
+        second = await _add(conn, device_key=router)
+        elsewhere = await _add(conn, device_key=other)
+
+        removed = await store.remove(conn, router, [first.id, elsewhere.id, "no-such-id"])
+
+        assert removed == [first.id]
+        assert [change.id for change in await store.list_for(conn, router)] == [second.id]
+        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
+
+    run_db(body)
+
+
+@requires_db
+def test_clear_deletes_the_whole_candidate_of_one_router():
+    async def body(conn, suffix):
+        router, other = f"r-{suffix}.lab:443", f"other-{suffix}.lab:443"
+        await _add(conn, device_key=router)
+        await _add(conn, device_key=router)
+        elsewhere = await _add(conn, device_key=other)
+
+        assert await store.clear(conn, router) == 2
+        assert await store.clear(conn, router) == 0
+        assert await store.list_for(conn, router) == []
+        assert [change.id for change in await store.list_for(conn, other)] == [elsewhere.id]
+
+    run_db(body)
+
+
+@requires_db
+def test_a_row_sealed_under_another_master_key_is_listed_without_operations(monkeypatch):
+    async def body(conn, suffix):
+        router = f"r-{suffix}.lab:443"
+        added = await _add(conn, device_key=router)
+        monkeypatch.setenv("SSH_ENCRYPTION_KEY", KEY_B)
+
+        listed = await store.list_for(conn, router)
+
+        assert [(change.id, change.author, change.operations) for change in listed] == [(added.id, ALICE, None)]
+        assert await store.remove(conn, router, [added.id]) == [added.id]
+
+    run_db(body)
+
+
+@requires_db
+def test_a_change_outlives_the_instance_row_it_was_staged_from():
+    async def body(conn, suffix):
+        org, site, instance = f"org-{suffix}", f"site-{suffix}", f"inst-{suffix}"
+        router = f"r-{suffix}.lab:443"
+        await conn.execute('INSERT INTO organizations (id, name, "updatedAt") VALUES ($1, $1, now())', org)
+        await conn.execute('INSERT INTO sites (id, name, "orgId", "updatedAt") VALUES ($1, $1, $2, now())', site, org)
+        await conn.execute(
+            'INSERT INTO instances (id, "siteId", name, host, username, password, "updatedAt") '
+            "VALUES ($1, $2, $1, $3, '', '', now())",
+            instance, site, f"r-{suffix}.lab",
+        )
+        added = await _add(conn, device_key=router, instance_id=instance)
+        assert added.instance_id == instance
+
+        await conn.execute("DELETE FROM instances WHERE id = $1", instance)
+
+        listed = await store.list_for(conn, router)
+        assert [(change.id, change.instance_id, change.operations) for change in listed] == [(added.id, None, OPERATIONS)]
+
+    run_db(body)
+
+
+@requires_db
+def test_a_change_cannot_name_an_instance_row_that_does_not_exist():
+    import asyncpg
+
+    async def body(conn, suffix):
+        with pytest.raises(asyncpg.ForeignKeyViolationError):
+            await _add(conn, device_key=f"r-{suffix}.lab:443", instance_id=f"missing-{suffix}")
+
+    run_db(body)
+
+
+def test_staged_changes_are_left_out_of_a_backup():
+    from routers.session.session import BACKUP_EXCLUDED_TABLES, BACKUP_TABLES
+
+    assert "staged_changes" in BACKUP_EXCLUDED_TABLES
+    assert "staged_changes" not in BACKUP_TABLES
