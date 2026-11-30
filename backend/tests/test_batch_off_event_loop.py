@@ -464,7 +464,7 @@ ROUTER_CALLS = {
     "load_config_file", "get_full_config", "config_file_save", "config_file_load",
     "configure_multiple_op", "configure_set", "configure_delete",
     "retrieve_show_config", "retrieve_return_values", "image_add", "image_delete",
-    "reboot", "poweroff", "_post_api",
+    "reboot", "poweroff", "_post_api", "_config_file_call", "_api_request", "_execute_request",
 }
 # Method names other objects have too: counted only on a VyOS receiver.
 GENERIC_ROUTER_CALLS = {"show", "generate", "reset"}
@@ -532,6 +532,10 @@ def blocking_calls_on_the_event_loop(tree: ast.AST, helpers: set[str], label: st
     the function body runs on the loop, including the arguments of an awaited
     call and a lambda used as a callback. A function defined inside is judged
     where it is called: by its name, like any other helper.
+
+    Not followed: a sync function handed around as a value and called on the
+    loop elsewhere, a helper imported under another name, a class whose
+    ``__init__`` reads the router, and a property that does.
     """
     found = []
     for function in ast.walk(tree):
@@ -542,7 +546,7 @@ def blocking_calls_on_the_event_loop(tree: ast.AST, helpers: set[str], label: st
             id(inner)
             for node in nodes
             if _call_name(node) in OFFLOADERS
-            for argument in node.args
+            for argument in [*node.args, *(keyword.value for keyword in node.keywords)]
             if isinstance(argument, ast.Lambda)
             for inner in ast.walk(argument)
         }
@@ -592,12 +596,38 @@ def test_every_vyos_service_method_that_calls_the_device_is_known_to_the_scan():
         if not isinstance(method, ast.FunctionDef):
             continue
         touches_device = any(
-            isinstance(node, ast.Attribute) and node.attr in ("device", "_post_api") for node in ast.walk(method)
+            (isinstance(node, ast.Attribute) and node.attr in ("device", "_post_api"))
+            or (isinstance(node, ast.Name) and node.id == "_requests")
+            for node in ast.walk(method)
         )
         if touches_device and method.name not in helpers | ROUTER_CALLS | GENERIC_ROUTER_CALLS | {"__init__"}:
             unknown.append(method.name)
 
     assert unknown == []
+
+
+def test_every_pyvyos_method_that_sends_a_request_is_known_to_the_scan():
+    # pyvyos is not scanned for event-loop code (it has none), but its methods
+    # are what the scan looks for: a new one must be added to the lists.
+    sends = {"_api_request", "_execute_request"}
+    unknown = []
+    for name in ("pyvyos/core/device.py", "pyvyos/core/rest_client.py"):
+        for owner in ast.walk(ast.parse((BACKEND / name).read_text())):
+            if not isinstance(owner, ast.ClassDef):
+                continue
+            for method in owner.body:
+                if not isinstance(method, ast.FunctionDef):
+                    continue
+                reaches = method.name in sends or any(_call_name(node) in sends for node in ast.walk(method))
+                uses_requests = any(
+                    isinstance(node, ast.Call) and ast.unparse(node.func).startswith("requests.")
+                    for node in ast.walk(method)
+                )
+                if (reaches or uses_requests) and method.name not in ROUTER_CALLS | GENERIC_ROUTER_CALLS:
+                    unknown.append(f"{owner.name}.{method.name}")
+
+    assert unknown == []
+    assert sends <= ROUTER_CALLS
 
 
 PRELUDE = (
@@ -630,6 +660,7 @@ def _scan(source: str) -> list[str]:
         "return vyos.show(['version'])",
         "return get_session_vyos_service(request).show(['version'])",
         "return self.service.device.generate(path=['x'])",
+        "return service.device._api_request(command='show', op='show', path=['x'])",
         # through a helper: by name, as an attribute, two levels down
         "return run_interface_batch(service, builder, request)",
         "return interface_batch.run_interface_batch(service, builder, request)",
@@ -658,6 +689,7 @@ def test_the_scan_flags_a_router_call_on_the_event_loop(body):
         "return await run_in_threadpool(service.execute_batch, builder)",
         "return await run_in_threadpool(lambda: service.get_full_config(refresh=True))",
         "return await asyncio.to_thread(service.config_file_save)",
+        "return await run_in_threadpool(func=lambda: service.execute_batch(builder))",
         "return await loop.run_in_executor(None, lambda: service.device.show(['x']))",
         "return await run_in_threadpool(run_interface_batch, service, builder, request)",
         "return await run_in_threadpool(_commit, service, builder)",
