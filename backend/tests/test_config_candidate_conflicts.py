@@ -326,3 +326,41 @@ def test_an_observation_taken_under_another_kinds_tree_is_refused():
 
     with pytest.raises(ObservationMismatch):
         find_conflict(dummy({}), single_address, operation, observed)
+
+
+def test_an_observation_for_another_leaf_of_the_same_object_is_refused():
+    observed = observe(dummy({}), KINDS, SET(*DUM, "description", "x"))
+
+    with pytest.raises(ObservationMismatch):
+        find_conflict(dummy({}), KINDS, SET(*DUM, "ip", "source-validation", "strict"), observed)
+
+
+@pytest.mark.parametrize(
+    "observed",
+    [
+        {},
+        {"node": [*DUM, "description"], "value": None},
+        {"node": [*DUM, "description"], "objects": [{"path": DUM}], "value": None},
+        {"node": [*DUM, "description"], "objects": [{"path": DUM, "present": "yes"}], "value": None},
+        {"node": [*DUM, "description"], "objects": None, "value": None},
+        None,
+    ],
+)
+def test_a_malformed_observation_is_refused(observed):
+    with pytest.raises(ObservationMismatch):
+        find_conflict(dummy({}), KINDS, SET(*DUM, "description", "x"), observed)
+
+
+@pytest.mark.parametrize(
+    "live,operation,node,current",
+    [
+        (dummy({"description": "theirs"}), DELETE(*DUM, "description"), "description", "theirs"),
+        (dummy({"disable": {}}), DELETE(*DUM, "disable"), "disable", {}),
+        (dummy({"ip": {}}), DELETE(*DUM, "ip"), "ip", {}),
+        (dummy({"address": ["192.0.2.1/32"]}), DELETE(*DUM, "address"), "address", ["192.0.2.1/32"]),
+    ],
+)
+def test_deleting_something_that_was_absent_and_has_been_set_since_is_a_conflict(live, operation, node, current):
+    found = conflict(dummy({}), live, operation)
+
+    assert found == {"path": [*DUM, node], "reason": CHANGED, "base": None, "current": current}

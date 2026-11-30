@@ -151,6 +151,8 @@ def test_split_path_rejects_a_path_outside_the_reference_tree(path):
         (dummy({}), DELETE("interfaces", "dummy"), {"interfaces": {}}),
         # delete of something that is not there
         ({}, DELETE(*DUM, "description"), {}),
+        (dummy({"ip": "oops"}), DELETE(*DUM, "ip", "source-validation"), dummy({"ip": "oops"})),
+        (dummy({"ip": ["source-validation"]}), DELETE(*DUM, "ip", "source-validation"), dummy({"ip": ["source-validation"]})),
         (dummy({}), DELETE(*DUM, "ip", "source-validation"), dummy({})),
         ({"system": {"host-name": "r1"}}, DELETE(*DUM), {"system": {"host-name": "r1"}}),
     ],

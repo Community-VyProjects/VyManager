@@ -18,8 +18,9 @@ of one object do not collide. An operation collides when
   object that is already gone is no collision;
 - an object that did not exist when it was staged exists now (CREATED).
 
-Adding or removing one value of a multi leaf never collides: the list is a
-set, and both changes land.
+Adding or removing one value of a multi leaf never collides on the leaf
+itself: the list is a set, and both changes land. Its object being deleted or
+created still does.
 
 An observation holds config values, which can be secrets. It is plain JSON,
 so it can be stored next to the operation and needs the same protection. It
@@ -110,6 +111,19 @@ def _still_means_the_same(op: str, last: Step, value: Optional[str], base: Any, 
     return current == ({} if last.is_valueless else value)
 
 
+def _belongs(observed: Any, now: Observation) -> bool:
+    """Whether observed has the shape a reading of this operation has."""
+    try:
+        return (
+            observed["node"] == now["node"]
+            and [item["path"] for item in observed["objects"]] == [item["path"] for item in now["objects"]]
+            and all(isinstance(item["present"], bool) for item in observed["objects"])
+            and ("value" in observed) == ("value" in now)
+        )
+    except (KeyError, TypeError):
+        return False
+
+
 def find_conflict(
     live: Config, kinds: Kinds, operation: Operation, observed: Observation
 ) -> Optional[Dict[str, Any]]:
@@ -124,11 +138,7 @@ def find_conflict(
     """
     op, steps, value = parse_operation(kinds, operation)
     now = _observe(live, op, steps, value)
-    if (
-        observed.get("node") != now["node"]
-        or [item.get("path") for item in observed.get("objects", [])] != [item["path"] for item in now["objects"]]
-        or ("value" in observed) != ("value" in now)
-    ):
+    if not _belongs(observed, now):
         raise ObservationMismatch(f"observation does not belong to [{' '.join(now['node'])}]")
     for was, is_now in zip(observed["objects"], now["objects"]):
         if was["present"] == is_now["present"]:
