@@ -4,8 +4,11 @@ Kept in memory per router (see ``device_keys``), so every verified instance
 row that points at the router sees the same candidate, and written through to
 the ``staged_changes`` table (``config_candidate.store``), so the candidate is
 still there when the backend starts again. The memory is the authority while
-the process lives: saving a page and reading a page are synchronous and cannot
-wait for the database.
+the process lives, and it never holds a change the table was not given:
+staging waits for its row to be written and refuses the save when that fails.
+Reading a page and removing a change do not wait. Loading the stored
+candidates (startup) and the shutdown flush wait for the saves in flight, and
+no save starts while either runs.
 
 A row takes part only once its own credentials have worked against the router
 (``device_keys.key_for``): until then it sees an empty candidate and cannot
@@ -22,6 +25,7 @@ it when that instance row is deleted.
 import asyncio
 import logging
 import threading
+from concurrent.futures import Future
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import commit_confirm_state
@@ -48,7 +52,20 @@ _last_seq: Dict[str, int] = {}
 # because a change added now would sit beside rows this process cannot see.
 _load_error: Optional[str] = None
 
+# Saves waiting for their row right now, and whether a load or the shutdown
+# flush is under way. The two never overlap: a load waits for the saves in
+# flight and new saves are refused until it is done, so a save's row and the
+# delete behind a refused one are always written under the attachment the
+# save started with, and a load never reads the table around a row in flight.
+_saves_waiting = 0
+_reloading = False
+
 _writes = OrderedWrites("staged changes")
+
+# How long a save waits for its row to be written before it is refused.
+STORE_TIMEOUT_SECONDS = 10.0
+NOT_STORED = "The change could not be stored, so it was not staged. Try again."
+RELOADING = "Staged changes are being loaded or the backend is stopping, so nothing can be staged right now."
 
 
 def _router(instance_id: str) -> Optional[str]:
@@ -72,13 +89,25 @@ def stage(
     train: str,
     feature: str,
 ) -> StagedChange:
-    """Add one save to the candidate of this row's router.
+    """Add one save to the candidate of this row's router, once its row is written.
 
     The author is the request's actor (``commit_confirm_state.current_actor``).
     Raises CannotStage when there are no operations, the row is not verified
-    on its router, the stored candidates could not be loaded, or the change
-    cannot be encrypted.
+    on its router, the stored candidates could not be loaded or are being
+    loaded, the backend is stopping, or the change cannot be encrypted or
+    stored. A change that was not stored is in nobody's
+    candidate, but it keeps its place in the order: its insert may still land,
+    and the delete queued behind it then removes it.
+
+    Waits for the database, so it runs on a worker thread, never on the event
+    loop (which is where the write runs).
     """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("candidate_state.stage waits for the database and cannot run on the event loop")
     key = _router(instance_id)
     if key is None:
         raise CannotStage("This instance has not reached its router yet, so nothing can be staged for it.")
@@ -90,9 +119,12 @@ def stage(
     )
     if not operations:
         raise CannotStage("There is nothing to stage.")
+    global _saves_waiting
     with _lock:
         if _load_error is not None:
             raise CannotStage(_load_error)
+        if _reloading:
+            raise CannotStage(RELOADING)
         seq = _last_seq.get(key, 0) + 1
         try:
             sealed = store.seal_change(
@@ -105,17 +137,52 @@ def stage(
                 "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
             ) from exc
         _last_seq[key] = seq
-        _candidates.setdefault(key, []).append(sealed.change)
+        change = sealed.change
+        stored: "Future[None]" = Future()
 
         async def write(pool: Any) -> None:
-            async with pool.acquire() as conn:
-                await store.insert(conn, sealed)
+            try:
+                async with pool.acquire() as conn:
+                    await store.insert(conn, sealed)
+            except BaseException as exc:
+                stored.set_exception(exc)
+                raise
+            stored.set_result(None)
 
-        # Under the lock, so writes are queued in the order memory changed;
-        # a write that could not be queued is said once the lock is released.
+        # Under the lock, so writes are queued in the order the places were
+        # given; a write that could not be queued is said once the lock is released.
+        not_queued = _writes.schedule(write)
+        if not_queued is None:
+            _saves_waiting += 1  # a load waits for this one from here on
+    _writes.warn(not_queued)
+    if not_queued is not None:
+        raise CannotStage(NOT_STORED)
+    try:
+        try:
+            stored.result(timeout=STORE_TIMEOUT_SECONDS)
+        except BaseException as exc:
+            # Failed, or still waiting (it may yet land): its delete goes behind it.
+            _queue_delete(key, [change.id])
+            raise CannotStage(NOT_STORED) from exc
+        with _lock:
+            changes = _candidates.setdefault(key, [])
+            changes.append(change)
+            # Saves on one router come one at a time (its write lock); without it, by place.
+            changes.sort(key=lambda known: known.seq)
+    finally:
+        with _lock:
+            _saves_waiting -= 1
+    return change
+
+
+def _queue_delete(key: str, change_ids: List[str]) -> None:
+    async def write(pool: Any) -> None:
+        async with pool.acquire() as conn:
+            await store.remove(conn, key, change_ids)
+
+    with _lock:
         not_queued = _writes.schedule(write)
     _writes.warn(not_queued)
-    return sealed.change
 
 
 def remove(instance_id: str, change_ids: Sequence[str]) -> List[str]:
@@ -171,9 +238,35 @@ async def load_and_attach(pool: Any) -> int:
     is written through and staging is refused until a load succeeds
     (``load_error`` says why): this process cannot see what is already staged.
 
-    Writes still queued from before are finished first, and what is in memory
-    is replaced by what the table holds.
+    Saves waiting for their row are waited for and new ones are refused until
+    the load is done. Writes still queued from before are finished first, and
+    what is in memory is replaced by what the table holds.
     """
+    global _reloading
+    try:
+        await _no_saves_in_flight()
+        return await _load_and_attach(pool)
+    finally:
+        with _lock:
+            _reloading = False
+
+
+async def _no_saves_in_flight() -> None:
+    """Refuse new saves and wait for those already waiting for their row.
+
+    They need this loop to finish (their writes run on it), and each gives up
+    after STORE_TIMEOUT_SECONDS, so this ends.
+    """
+    global _reloading
+    while True:
+        with _lock:
+            _reloading = True
+            if not _saves_waiting:
+                return
+        await asyncio.sleep(0.01)
+
+
+async def _load_and_attach(pool: Any) -> int:
     global _load_error
     await _writes.flush_and_detach()
     try:
@@ -211,15 +304,22 @@ async def load_and_attach(pool: Any) -> int:
 
 
 async def flush_and_detach_store() -> None:
-    """Finish the writes already made, then stop writing (before the pool closes)."""
-    await _writes.flush_and_detach()
+    """Finish the saves and writes already made, then stop writing (before the pool closes)."""
+    global _reloading
+    try:
+        await _no_saves_in_flight()
+        await _writes.flush_and_detach()
+    finally:
+        with _lock:
+            _reloading = False
 
 
 def reset() -> None:
     """Forget everything in memory and stop writing through (tests, between cases)."""
-    global _load_error
+    global _load_error, _reloading
     _writes.detach()
     with _lock:
         _candidates.clear()
         _last_seq.clear()
         _load_error = None
+        _reloading = False
