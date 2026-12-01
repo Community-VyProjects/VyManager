@@ -739,6 +739,39 @@ def test_a_leaf_of_an_object_is_taken_back_without_the_objects_inside_it(stored)
     assert (eth0["description"], "mtu" in eth0, outcome.reverted) == ("a", False, True)
 
 
+def test_nodes_that_appeared_or_went_beside_the_commits_leaf_are_left_alone(stored):
+    live = {**LIVE, "interfaces": {"ethernet": {"eth0": {"description": "a", "vrrp": {}, "vif-s": {"7": {}}}}}}
+    svc = service(live=live)
+    change = stage(svc, ("set", "interfaces", "ethernet", "eth0", "description", "b"), HOST_NAME)
+    # Meanwhile someone made the first vif and an ip node, and removed a node and the only vif-s.
+    theirs = {"vif": {"20": {}}, "ip": {"arp-cache-timeout": "30"}}
+    landed = {**LIVE, "interfaces": {"ethernet": {"eth0": {"description": "b", **theirs}}}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent[1] == ops(("delete", "interfaces", "ethernet", "eth0", "description", "b"),
+                              ("set", "interfaces", "ethernet", "eth0", "description", "a"))
+    assert svc.live["interfaces"]["ethernet"]["eth0"] == {"description": "a", **theirs} and outcome.reverted is True
+
+
+def test_a_leaf_beside_the_commits_that_the_take_back_did_not_restore_is_named(stored):
+    user = ("system", "login", "user", "ops", "authentication")
+    live = {**LIVE, "system": {**LIVE["system"], "login": {"user": {"ops": {
+        "authentication": {"encrypted-password": "$6$old", "plaintext-password": ""}}}}}}
+    svc = service(live=live)
+    change = stage(svc, ("set", *user, "plaintext-password", "new"), DUMMY)
+    landed = {**live, "system": {**LIVE["system"], "login": {"user": {"ops": {
+        "authentication": {"encrypted-password": "$6$new", "plaintext-password": ""}}}}}}
+    router(svc, (landed, reply(REJECTED)), (landed, reply("HTTP Error 400: no\n")))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.reverted is False
+    assert outcome.left == ops(("delete", *user, "encrypted-password", "$6$new"), ("set", *user, "encrypted-password", "$6$old"))
+    assert outcome.response.error.startswith(vyos_service.NOT_REVERTED_COMMIT_NOTICE)
+
+
 def test_a_changed_leaf_a_removed_value_and_a_deleted_object_are_put_back(stored):
     live = {"system": {"host-name": "lab", "name-server": ["192.0.2.1", "192.0.2.2"]},
             "interfaces": {"dummy": {"dum0": {"description": "keep", "disable": {}}}}}
