@@ -20,8 +20,10 @@ function resolveBackendUrl(): string {
 import { ApiError } from "../types/api";
 import { recordApiError } from "../error-capture";
 import { websocketBaseUrl } from "../ws-base";
-import { BASE_HEADER, ConfigRevisions, REVISION_HEADER, changesRouter, rewritesConfig } from "./config-revisions";
-import { mayStage, notifyPendingChanged } from "../pending-signal";
+import {
+  BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
+} from "./config-revisions";
+import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
@@ -63,6 +65,9 @@ export class ApiClient {
       }
       if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();
+      }
+      if (response.headers.get(STAGED_HEADER) === "1") {
+        noteStaged();
       }
       if (response.ok && typeof window !== "undefined" && mayStage(endpoint, method)) {
         // A save is staged, not committed: the pending-changes banner fetches its list again.

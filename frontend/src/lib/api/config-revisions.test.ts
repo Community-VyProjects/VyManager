@@ -12,6 +12,8 @@ import {
   directoryOf,
   revisionHeader,
   rewritesConfig,
+  STAGED_HEADER,
+  stagedHeader,
 } from "./config-revisions";
 
 const A = "a".repeat(32);
@@ -174,14 +176,21 @@ describe("what the proxy passes on", () => {
     assert.deepEqual(baseRevisionHeader(new Headers({ Cookie: "x" })), {});
     assert.deepEqual(revisionHeader(new Headers({ [REVISION_HEADER]: B })), { [REVISION_HEADER]: B });
     assert.deepEqual(revisionHeader(new Headers()), {});
+    assert.deepEqual(stagedHeader(new Headers({ [STAGED_HEADER]: "1", [REVISION_HEADER]: B })), { [STAGED_HEADER]: "1" });
+    assert.deepEqual(stagedHeader(new Headers({ [STAGED_HEADER]: "0" })), {});
+    assert.deepEqual(stagedHeader(new Headers()), {});
   });
 
-  async function through(body: string, contentType: string, response: "json" | "json-or-text" | "passthrough") {
+  async function through(
+    body: string, contentType: string, response: "json" | "json-or-text" | "passthrough", staged = false,
+  ) {
     process.env.BACKEND_URL = "http://backend.test";
     const sent: Array<Headers> = [];
     globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
       sent.push(new Headers(init?.headers));
-      return new Response(body, { status: 200, headers: { "Content-Type": contentType, [REVISION_HEADER]: B } });
+      return new Response(body, { status: 200, headers: {
+        "Content-Type": contentType, [REVISION_HEADER]: B, ...(staged ? { [STAGED_HEADER]: "1" } : {}),
+      } });
     }) as typeof fetch;
     const request = new NextRequest("http://ui.test/api/vyos/ntp/batch", {
       method: "POST",
@@ -203,7 +212,12 @@ describe("what the proxy passes on", () => {
       assert.equal(sent.get(BASE_HEADER), A, mode);
       assert.equal(sent.get("X-Other"), null, mode); // the proxy still forwards nothing else
       assert.equal(answer.headers.get(REVISION_HEADER), B, `${mode} ${contentType}`);
+      assert.equal(answer.headers.get(STAGED_HEADER), null, mode);
       assert.equal(await answer.text(), body);
+      // The backend's word that the request staged a change reaches the browser too.
+      const staged = await through(body, contentType, mode, true);
+      assert.equal(staged.answer.headers.get(STAGED_HEADER), "1", `${mode} ${contentType}`);
+      assert.equal(staged.answer.headers.get(REVISION_HEADER), B, mode);
     }
   });
 });

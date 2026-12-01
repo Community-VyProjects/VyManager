@@ -108,6 +108,14 @@ export function baseRevisionHeader(request: HeaderSource): Record<string, string
   return base ? { [BASE_HEADER]: base } : {};
 }
 
+/** On the answer to a request that staged a change (a save that is pending, not on the router). */
+export const STAGED_HEADER = "X-VyManager-Staged";
+
+/** For the proxy: the backend's word that the request staged a change, as a header for the browser. */
+export function stagedHeader(upstream: HeaderSource): Record<string, string> {
+  return upstream.get(STAGED_HEADER) === "1" ? { [STAGED_HEADER]: "1" } : {};
+}
+
 /** For the proxy: the revision the backend named, as a header for the browser. */
 export function revisionHeader(upstream: HeaderSource): Record<string, string> {
   const revision = upstream.get(REVISION_HEADER);

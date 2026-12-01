@@ -46,6 +46,7 @@ import {
 } from "@/lib/api/system-settings";
 import { showService } from "@/lib/api/show";
 import { useToast } from "@/hooks/useToast";
+import { beginSave } from "@/lib/pending-signal";
 
 interface Props {
   config: SystemConfig;
@@ -82,24 +83,26 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const [deletingIface, setDeletingIface] = useState(false);
 
   const handleAddIface = async () => {
+    const staged = beginSave();
     if (!ifaceValue || ifaceValue === "_none") { setIfaceError(t("flow.selectInterfaceRequired")); return; }
     setIfaceSaving(true); setIfaceError(null);
     try {
       const result = await systemSettingsService.addFlowAccountingInterface(ifaceValue);
       if (!result.success) { setIfaceError(result.error ?? t("flow.addInterfaceFailed")); return; }
-      toast.staged(t("flow.interfaceAdded"));
+      if (staged()) toast.staged(t("flow.interfaceAdded"));
       setAddingIface(false); setIfaceValue("_none"); onRefresh();
     } catch { setIfaceError(t("unexpectedError")); }
     finally { setIfaceSaving(false); }
   };
 
   const handleDeleteIface = async () => {
+    const staged = beginSave();
     if (!deleteIface) return;
     setDeletingIface(true);
     try {
       const result = await systemSettingsService.deleteFlowAccountingInterface(deleteIface);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("flow.removeInterfaceFailed"));
-      else { toast.staged(t("flow.interfaceRemoved")); onRefresh(); }
+      else { if (staged()) toast.staged(t("flow.interfaceRemoved")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingIface(false); setDeleteIface(null); }
   };
@@ -127,6 +130,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleSaveNf = async () => {
+    const staged = beginSave();
     setNfSaving(true); setNfError(null);
     try {
       const result = await systemSettingsService.saveNetflowConfig({
@@ -142,7 +146,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         clearSourceAddress: !nfSourceAddr && !!nf?.source_address,
       });
       if (!result.success) { setNfError(result.error ?? t("flow.saveNetflowFailed")); return; }
-      toast.staged(t("flow.netflowSaved"));
+      if (staged()) toast.staged(t("flow.netflowSaved"));
       setEditingNf(false); onRefresh();
     } catch { setNfError(t("unexpectedError")); }
     finally { setNfSaving(false); }
@@ -160,6 +164,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const [deletingNfSrv, setDeletingNfSrv] = useState(false);
 
   const handleAddNfServer = async () => {
+    const staged = beginSave();
     if (!nfSrvIp.trim()) { setNfSrvError(t("flow.serverIpRequired")); return; }
     setNfSrvSaving(true); setNfSrvError(null);
     try {
@@ -168,19 +173,20 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         nfSrvPort ? parseInt(nfSrvPort, 10) : null,
       );
       if (!result.success) { setNfSrvError(result.error ?? t("flow.addServerFailed")); return; }
-      toast.staged(t("flow.netflowServerAdded"));
+      if (staged()) toast.staged(t("flow.netflowServerAdded"));
       setAddingNfServer(false); setNfSrvIp(""); setNfSrvPort(""); onRefresh();
     } catch { setNfSrvError(t("unexpectedError")); }
     finally { setNfSrvSaving(false); }
   };
 
   const handleDeleteNfServer = async () => {
+    const staged = beginSave();
     if (!deleteNfSrv) return;
     setDeletingNfSrv(true);
     try {
       const result = await systemSettingsService.deleteNetflowServer(deleteNfSrv);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("flow.removeServerFailed"));
-      else { toast.staged(t("flow.netflowServerRemoved")); onRefresh(); }
+      else { if (staged()) toast.staged(t("flow.netflowServerRemoved")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingNfSrv(false); setDeleteNfSrv(null); }
   };
@@ -202,6 +208,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleSaveSf = async () => {
+    const staged = beginSave();
     setSfSaving(true); setSfError(null);
     try {
       const result = await systemSettingsService.saveSflowConfig({
@@ -211,7 +218,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         clearSamplingRate: !sfSamplingRate && sfConfig?.sampling_rate != null,
       });
       if (!result.success) { setSfError(result.error ?? t("flow.saveSflowFailed")); return; }
-      toast.staged(t("flow.sflowSaved"));
+      if (staged()) toast.staged(t("flow.sflowSaved"));
       setEditingSf(false); onRefresh();
     } catch { setSfError(t("unexpectedError")); }
     finally { setSfSaving(false); }
@@ -229,6 +236,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const [deletingSfSrv, setDeletingSfSrv] = useState(false);
 
   const handleAddSfServer = async () => {
+    const staged = beginSave();
     if (!sfSrvIp.trim()) { setSfSrvError(t("flow.serverIpRequired")); return; }
     setSfSrvSaving(true); setSfSrvError(null);
     try {
@@ -237,19 +245,20 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         sfSrvPort ? parseInt(sfSrvPort, 10) : null,
       );
       if (!result.success) { setSfSrvError(result.error ?? t("flow.addServerFailed")); return; }
-      toast.staged(t("flow.sflowServerAdded"));
+      if (staged()) toast.staged(t("flow.sflowServerAdded"));
       setAddingSfServer(false); setSfSrvIp(""); setSfSrvPort(""); onRefresh();
     } catch { setSfSrvError(t("unexpectedError")); }
     finally { setSfSrvSaving(false); }
   };
 
   const handleDeleteSfServer = async () => {
+    const staged = beginSave();
     if (!deleteSfSrv) return;
     setDeletingSfSrv(true);
     try {
       const result = await systemSettingsService.deleteSflowServer(deleteSfSrv);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("flow.removeServerFailed"));
-      else { toast.staged(t("flow.sflowServerRemoved")); onRefresh(); }
+      else { if (staged()) toast.staged(t("flow.sflowServerRemoved")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingSfSrv(false); setDeleteSfSrv(null); }
   };

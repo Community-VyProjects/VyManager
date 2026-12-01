@@ -20,6 +20,7 @@ import {
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
 import { useToast } from "@/hooks/useToast";
+import { beginSave } from "@/lib/pending-signal";
 
 interface Props {
   config: SystemConfig;
@@ -67,6 +68,7 @@ export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleSaveIp = async () => {
+    const staged = beginSave();
     setIpSaving(true);
     setIpError(null);
     try {
@@ -79,7 +81,7 @@ export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
         nhtNoResolveViaDefault: ipNht,
       });
       if (!result.success) { setIpError(result.error ?? t("ip.saveIpFailed")); return; }
-      toast.staged(t("ip.ipSaved"));
+      if (staged()) toast.staged(t("ip.ipSaved"));
       setEditingIp(false);
       onRefresh();
     } catch { setIpError(t("unexpectedError")); }
@@ -97,6 +99,7 @@ export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleSaveIpv6 = async () => {
+    const staged = beginSave();
     setIpv6Saving(true);
     setIpv6Error(null);
     try {
@@ -109,7 +112,7 @@ export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
         strictDad: ipv6StrictDad,
       });
       if (!result.success) { setIpv6Error(result.error ?? t("ip.saveIpv6Failed")); return; }
-      toast.staged(t("ip.ipv6Saved"));
+      if (staged()) toast.staged(t("ip.ipv6Saved"));
       setEditingIpv6(false);
       onRefresh();
     } catch { setIpv6Error(t("unexpectedError")); }

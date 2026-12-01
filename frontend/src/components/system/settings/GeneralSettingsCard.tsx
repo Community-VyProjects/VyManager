@@ -27,6 +27,7 @@ import {
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
 import { useToast } from "@/hooks/useToast";
+import { beginSave } from "@/lib/pending-signal";
 
 // Common timezones for the select
 const COMMON_TIMEZONES = [
@@ -151,6 +152,7 @@ export function GeneralSettingsCard({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleSave = async () => {
+    const staged = beginSave();
     setSaving(true);
     setError(null);
     try {
@@ -188,7 +190,7 @@ export function GeneralSettingsCard({ config, capabilities, isReadOnly, onRefres
         return;
       }
 
-      toast.staged(t("general.saved"));
+      if (staged()) toast.staged(t("general.saved"));
       setEditing(false);
       onRefresh();
     } catch {

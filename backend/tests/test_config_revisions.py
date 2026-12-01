@@ -150,7 +150,7 @@ def test_a_staging_request_names_the_routers_config_not_the_view(stored, staging
 
     assert svc.get_full_config()["system"]["host-name"] == "edge"
 
-    assert in_request == {"revision": config_revisions.name_of(LIVE)}
+    assert in_request == {"revision": config_revisions.name_of(LIVE), "staged": True}
     assert config_revisions.snapshot(ROUTER, in_request["revision"]) == LIVE
 
 
@@ -223,6 +223,51 @@ def test_a_save_is_recorded_against_the_config_the_page_showed_not_the_router_no
     (change,) = candidate_state.pending("inst-stage")
     assert change.operations[0].observed["value"] == "lab"
     assert len(svc.reads) == reads  # the kept config is used; the router is not read again
+
+
+def test_a_request_that_staged_a_change_says_so_and_one_that_staged_nothing_does_not(stored, staging):
+    svc = service([reply(CHECKED), reply("HTTP Error 400: Configuration path: [system host-nam] is not valid\n\nSet failed\n")])
+    request = SimpleNamespace(state=SimpleNamespace(), headers={})
+    config_revisions.begin_request(request)
+    svc.get_full_config(refresh=True)
+    assert "staged" not in request.state.config_read
+
+    refused = SimpleNamespace(state=SimpleNamespace(), headers={})
+    config_revisions.begin_request(refused)
+    svc.execute_batch(batch(("set", "system", "host-name", "edge")))
+    config_revisions.begin_request(request)
+    assert svc.execute_batch(batch(("set", "system", "host-name", "edge"))).status == 400
+    assert refused.state.config_read.get("staged") is True and "staged" not in request.state.config_read
+
+    config_revisions.outside_request()
+    config_revisions.note_staged()  # no request: nothing to mark, no error
+
+
+@pytest.mark.parametrize("read, expected", [
+    ({"staged": True}, "1"),
+    ({"staged": True, "revision": "a" * 32}, "1"),
+    ({"revision": "a" * 32}, None),
+    ({}, None),
+    (None, None),
+])
+def test_the_response_of_a_request_that_staged_says_so_in_a_header(read, expected):
+    import asyncio
+
+    async def handler(scope, receive, send):
+        if read is not None:
+            scope.setdefault("state", {})["config_read"] = read
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+
+    sent = []
+
+    async def send(message):
+        sent.append(message)
+
+    asyncio.run(config_revisions.ConfigRevisionMiddleware(handler)({"type": "http"}, None, send))
+
+    headers = {name.decode().lower(): value.decode() for name, value in sent[0]["headers"]}
+    assert headers.get("x-vymanager-staged") == expected
+    assert headers.get("x-vymanager-config-revision") == (read or {}).get("revision")
 
 
 def test_a_save_that_names_no_page_is_recorded_against_the_router_now(stored, staging):

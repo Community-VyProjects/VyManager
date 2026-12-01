@@ -27,6 +27,8 @@ from starlette.datastructures import MutableHeaders
 
 REVISION_HEADER = "X-VyManager-Config-Revision"
 BASE_HEADER = "X-VyManager-Base-Revision"
+# On the response of a request that staged a change: the save is pending, not on the router.
+STAGED_HEADER = "X-VyManager-Staged"
 KEPT_PER_ROUTER = 32
 STALE_PAGE = (
     "This page was loaded too long ago to check your change against what it showed. "
@@ -95,6 +97,13 @@ def note_read(router: str, revision: str, config: Config) -> None:
     read["revision"] = revision
 
 
+def note_staged() -> None:
+    """This request staged a change: say so in the response."""
+    read = _read.get()
+    if read is not None:
+        read["staged"] = True
+
+
 def snapshot(router: str, revision: Optional[str]) -> Optional[Config]:
     """The config of that revision as read from this router, or None when it is not kept."""
     if not isinstance(revision, str) or not _NAME.match(revision):
@@ -110,7 +119,7 @@ def reset() -> None:
 
 
 class ConfigRevisionMiddleware:
-    """Puts the revision a handler read into its response's headers."""
+    """Puts the revision a handler read, and whether it staged a change, into its response's headers."""
 
     def __init__(self, app: Any) -> None:
         self.app = app
@@ -126,6 +135,8 @@ class ConfigRevisionMiddleware:
                 revision = read.get("revision") if read else None
                 if revision:
                     MutableHeaders(scope=message)[REVISION_HEADER] = revision
+                if read and read.get("staged"):
+                    MutableHeaders(scope=message)[STAGED_HEADER] = "1"
             await send(message)
 
         await self.app(scope, receive, send_with_revision)

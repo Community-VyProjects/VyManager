@@ -48,6 +48,7 @@ import {
 import { useToast } from "@/hooks/useToast";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
+import { beginSave } from "@/lib/pending-signal";
 
 const FRR_PROFILES = ["datacenter", "traditional"];
 
@@ -194,6 +195,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Config Management handlers
   const handleSaveCm = async () => {
+    const staged = beginSave();
     setCmSaving(true);
     setCmError(null);
     try {
@@ -201,7 +203,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = await systemSettingsService.setCommitRevisions(parseInt(cmRevisions, 10));
         if (!r.success) { setCmError(r.error ?? t("failed")); return; }
       }
-      toast.staged(t("cm.saved"));
+      if (staged()) toast.staged(t("cm.saved"));
       setEditingCm(false);
       onRefresh();
     } catch {
@@ -212,6 +214,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
   };
 
   const handleAddArchive = async () => {
+    const staged = beginSave();
     const url = archiveInput.trim();
     if (!url) return;
     setCmSaving(true);
@@ -220,7 +223,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("cm.addArchiveFailed"));
       } else {
-        toast.staged(t("cm.archiveAdded"));
+        if (staged()) toast.staged(t("cm.archiveAdded"));
         setArchiveInput("");
         onRefresh();
       }
@@ -232,6 +235,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
   };
 
   const handleDeleteArchive = async () => {
+    const staged = beginSave();
     if (!deleteArchiveTarget) return;
     setDeletingArchive(true);
     try {
@@ -239,7 +243,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("cm.removeArchiveFailed"));
       } else {
-        toast.staged(t("cm.archiveRemoved"));
+        if (staged()) toast.staged(t("cm.archiveRemoved"));
         onRefresh();
       }
     } catch {
@@ -265,6 +269,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Sysctl handlers
   const handleAddSysctl = async () => {
+    const staged = beginSave();
     setSysctlSaving(true);
     setSysctlError(null);
     try {
@@ -276,7 +281,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         setSysctlError(r.error ?? t("failed"));
       } else {
-        toast.staged(t("sysctl.set"));
+        if (staged()) toast.staged(t("sysctl.set"));
         setSysctlParam("");
         setSysctlValue("");
         setAddingSysctl(false);
@@ -290,6 +295,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
   };
 
   const handleDeleteSysctl = async () => {
+    const staged = beginSave();
     if (!deleteSysctlTarget) return;
     setDeletingSysctl(true);
     try {
@@ -297,7 +303,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("sysctl.deleteFailed"));
       } else {
-        toast.staged(t("sysctl.removed"));
+        if (staged()) toast.staged(t("sysctl.removed"));
         onRefresh();
       }
     } catch {
@@ -310,6 +316,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Console device handlers
   const handleSaveConsoleDevice = async () => {
+    const staged = beginSave();
     if (!editingConsole) return;
     setConsoleSaving(true);
     setConsoleError(null);
@@ -333,7 +340,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         }
       }
 
-      toast.staged(t("console.updated"));
+      if (staged()) toast.staged(t("console.updated"));
       setEditingConsole(null);
       onRefresh();
     } catch {
@@ -345,6 +352,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Watchdog handlers
   const handleSaveWatchdog = async () => {
+    const staged = beginSave();
     setWdSaving(true);
     setWdError(null);
     try {
@@ -370,7 +378,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         return;
       }
 
-      toast.staged(t("watchdog.saved"));
+      if (staged()) toast.staged(t("watchdog.saved"));
       setEditingWd(false);
       onRefresh();
     } catch {
@@ -382,6 +390,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Wireless handler
   const handleSaveWireless = async () => {
+    const staged = beginSave();
     setWirelessSaving(true);
     try {
       const r = wirelessCode
@@ -390,7 +399,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("wireless.updateFailed"));
       } else {
-        toast.staged(t("wireless.updated"));
+        if (staged()) toast.staged(t("wireless.updated"));
         onRefresh();
       }
     } catch {
@@ -402,6 +411,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // System Options handler
   const handleSaveOptions = async () => {
+    const staged = beginSave();
     setOptsSaving(true);
     setOptsError(null);
     try {
@@ -462,7 +472,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = await op();
         if (!r.success) { setOptsError(r.error ?? t("failed")); return; }
       }
-      toast.staged(t("opts.saved"));
+      if (staged()) toast.staged(t("opts.saved"));
       setEditingOpts(false);
       onRefresh();
     } catch {
@@ -474,6 +484,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Proxy handler
   const handleSaveProxy = async () => {
+    const staged = beginSave();
     setProxySaving(true);
     setProxyError(null);
     try {
@@ -493,7 +504,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = user ? await systemSettingsService.setProxyUsername(user) : await systemSettingsService.deleteProxyUsername();
         if (!r.success) { setProxyError(r.error ?? t("failed")); return; }
       }
-      toast.staged(t("proxy.saved"));
+      if (staged()) toast.staged(t("proxy.saved"));
       setEditingProxy(false);
       onRefresh();
     } catch {
@@ -518,6 +529,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Logs handler
   const handleSaveLogs = async () => {
+    const staged = beginSave();
     setLogsSaving(true);
     setLogsError(null);
     try {
@@ -551,7 +563,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         });
         if (!r.success) { setLogsError(r.error ?? t("failed")); return; }
       }
-      toast.staged(t("logs.saved"));
+      if (staged()) toast.staged(t("logs.saved"));
       setEditingLogs(false);
       onRefresh();
     } catch {
@@ -563,6 +575,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // Update check handler
   const handleSaveUc = async () => {
+    const staged = beginSave();
     setUcSaving(true);
     setUcError(null);
     try {
@@ -575,7 +588,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = await systemSettingsService.setUpdateCheckAutoInstall(ucAuto);
         if (!r.success) { setUcError(r.error ?? t("failed")); return; }
       }
-      toast.staged(t("uc.saved"));
+      if (staged()) toast.staged(t("uc.saved"));
       setEditingUc(false);
       onRefresh();
     } catch {
@@ -604,6 +617,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
   };
 
   const handleSaveKernel = async () => {
+    const staged = beginSave();
     setKernelSaving(true);
     setKernelError(null);
     try {
@@ -618,7 +632,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         maxMapCount: kMaxMapCount, shmmax: kShmmax,
       });
       if (!r2.success) { setKernelError(r2.error ?? t("kernel.saveLimitsFailed")); return; }
-      toast.staged(t("kernel.saved"));
+      if (staged()) toast.staged(t("kernel.saved"));
       setEditingKernel(false);
       onRefresh();
     } catch {
@@ -630,6 +644,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   // FRR BMP handlers
   const handleAddBmpTarget = async () => {
+    const staged = beginSave();
     if (!bmpName.trim()) { setBmpError(t("frr.nameRequired")); return; }
     setBmpSaving(true); setBmpError(null);
     try {
@@ -639,7 +654,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         bmpPort.trim() ? parseInt(bmpPort.trim(), 10) : null,
       );
       if (!r.success) { setBmpError(r.error ?? t("frr.addTargetFailed")); return; }
-      toast.staged(t("frr.targetAdded"));
+      if (staged()) toast.staged(t("frr.targetAdded"));
       setAddingBmpTarget(false);
       setBmpName(""); setBmpAddress(""); setBmpPort("");
       onRefresh();
@@ -648,18 +663,20 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
   };
 
   const handleDeleteBmpTarget = async () => {
+    const staged = beginSave();
     if (!deleteBmpTarget) return;
     setDeletingBmp(true);
     try {
       const r = await systemSettingsService.deleteFrrBmpTarget(deleteBmpTarget.name);
       if (!r.success) toast.error(t("deleteFailed"), r.error ?? t("frr.removeTargetFailed"));
-      else { toast.staged(t("frr.targetRemoved")); onRefresh(); }
+      else { if (staged()) toast.staged(t("frr.targetRemoved")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingBmp(false); setDeleteBmpTarget(null); }
   };
 
   // FRR handler
   const handleSaveFrr = async () => {
+    const staged = beginSave();
     setFrrSaving(true);
     try {
       const r = frrProfile
@@ -668,7 +685,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("frr.updateProfileFailed"));
       } else {
-        toast.staged(t("frr.profileUpdated"));
+        if (staged()) toast.staged(t("frr.profileUpdated"));
         onRefresh();
       }
     } catch {
