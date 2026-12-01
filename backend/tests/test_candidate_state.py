@@ -552,79 +552,185 @@ def test_a_change_is_in_the_candidate_only_once_its_row_is_written():
     asyncio.run(main())
 
 
-def test_a_reload_while_a_save_waits_does_not_list_the_change_twice(monkeypatch):
+class StallingPool(RecordingPool):
+    """A recording pool whose next connection waits until the test lets it through."""
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self.gate = None  # an asyncio.Event while stalling
+
+    def acquire(self):
+        connection, gate = super().acquire(), self.gate
+
+        class Gated:
+            async def __aenter__(self):
+                if gate is not None:
+                    await gate.wait()
+                return await connection.__aenter__()
+
+            async def __aexit__(self, *exc):
+                return await connection.__aexit__(*exc)
+
+        return Gated()
+
+
+async def until(condition):
+    for _ in range(500):
+        if condition():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("never happened")
+
+
+def test_a_load_waits_for_a_save_in_flight_and_then_holds_its_row_once(monkeypatch):
     sealed = []
     seal = store.seal_change
     monkeypatch.setattr(candidate_state.store, "seal_change", lambda **kw: sealed.append(seal(**kw)) or sealed[-1])
 
-    class ReloadedMeanwhile(candidate_state.Future):
-        def result(self, timeout=None):
-            super().result(timeout)
-            with candidate_state._lock:  # as a load does, from a table that holds the new row
-                candidate_state._candidates[ROUTER] = [sealed[-1].change]
-
-    monkeypatch.setattr(candidate_state, "Future", ReloadedMeanwhile)
-
     async def main():
-        await candidate_state.load_and_attach(RecordingPool())
-        row = verified_row("inst-1")
-
-        change = await stage(row, OPS, "rolling", "interfaces")
-
-        assert candidate_state.pending(row) == (change,)
-        await candidate_state.flush_and_detach_store()
-
-    asyncio.run(main())
-
-
-def test_a_save_that_waited_through_a_failed_reload_is_stored_and_out_of_sight_like_the_rest(monkeypatch):
-    class FailedReloadMeanwhile(candidate_state.Future):
-        def result(self, timeout=None):
-            super().result(timeout)
-            with candidate_state._lock:  # as a failed load leaves it
-                candidate_state._candidates.clear()
-                candidate_state._last_seq.clear()
-                candidate_state._load_error = "Staged changes could not be loaded (the database could not be read)"
-
-    monkeypatch.setattr(candidate_state, "Future", FailedReloadMeanwhile)
-
-    async def main():
-        pool = RecordingPool()
+        pool = StallingPool()
         await candidate_state.load_and_attach(pool)
         row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
+        await until(lambda: candidate_state._saves_waiting == 1)
 
-        change = await stage(row, OPS, "rolling", "interfaces")
+        load = asyncio.create_task(candidate_state.load_and_attach(pool))
+        await asyncio.sleep(0.1)
+        assert not load.done() and pool.statements == []
 
-        # The row is written and nothing deletes it; memory shows nothing, as for every stored row.
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        change = await save
+        # What the table holds now is the row that save wrote.
+        pool.rows = [row_of(sealed[0])]
+        assert await load == 1
+
         assert pool.statements == [("INSERT", change.id)]
-        assert candidate_state.pending(row) == ()
-        assert candidate_state._last_seq == {}
+        assert candidate_state.pending(row) == (change,)
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == change.seq + 1
         await candidate_state.flush_and_detach_store()
-        assert pool.statements == [("INSERT", change.id)]
 
     asyncio.run(main())
 
 
-def test_a_reload_that_read_the_table_before_the_row_landed_does_not_give_its_place_away(monkeypatch):
-    class ReloadMissedTheRow(candidate_state.Future):
-        def result(self, timeout=None):
-            super().result(timeout)
-            with candidate_state._lock:  # a good load of a table that did not hold the row yet
-                candidate_state._candidates.clear()
-                candidate_state._last_seq.clear()
-
-    monkeypatch.setattr(candidate_state, "Future", ReloadMissedTheRow)
+def test_a_refused_save_gets_its_delete_queued_before_a_waiting_load_detaches(monkeypatch):
+    monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 0.2)
 
     async def main():
-        await candidate_state.load_and_attach(RecordingPool())
+        pool = StallingPool()
+        await candidate_state.load_and_attach(pool)
         row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
+        await until(lambda: candidate_state._saves_waiting == 1)
+        load = asyncio.create_task(candidate_state.load_and_attach(pool))
 
-        first = await stage(row, OPS, "rolling", "interfaces")
-        monkeypatch.setattr(candidate_state, "Future", ReloadMissedTheRow.__mro__[1])
-        second = await stage(row, OPS, "rolling", "interfaces")
+        with pytest.raises(candidate_state.CannotStage, match="could not be stored"):
+            await save
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        assert await load == 0
 
-        assert (first.seq, second.seq) == (1, 2)
-        assert candidate_state.pending(row) == (first, second)
+        # The late insert landed and the delete behind it ran, both before the load read the table.
+        (inserted, late_id), (deleted, deleted_ids) = pool.statements
+        assert (inserted, deleted, deleted_ids, pool.deleted_on) == ("INSERT", "DELETE", (late_id,), [ROUTER])
+        assert candidate_state.pending(row) == ()
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 1  # the table is empty again
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
+def test_a_save_that_starts_during_a_load_is_refused_and_works_after_it():
+    async def main():
+        pool = StallingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        load = asyncio.create_task(candidate_state.load_and_attach(pool))
+        await until(lambda: candidate_state._reloading)
+
+        with pytest.raises(candidate_state.CannotStage) as refused:
+            await stage(row, OPS, "rolling", "interfaces")
+        assert str(refused.value) == candidate_state.RELOADING
+        assert candidate_state._saves_waiting == 0
+
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        await load
+        assert candidate_state._reloading is False
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 1
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
+def test_the_shutdown_flush_waits_for_a_save_in_flight():
+    async def main():
+        pool = StallingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
+        await until(lambda: candidate_state._saves_waiting == 1)
+
+        flush = asyncio.create_task(candidate_state.flush_and_detach_store())
+        await asyncio.sleep(0.1)
+        assert not flush.done()
+
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        change = await save
+        await flush
+
+        assert pool.statements == [("INSERT", change.id)]
+        assert (candidate_state._reloading, candidate_state._saves_waiting) == (False, 0)
+        assert candidate_state._writes._attachment is None
+
+    asyncio.run(main())
+
+
+def test_a_save_refused_during_the_shutdown_flush_still_gets_its_delete_queued(monkeypatch):
+    monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 0.2)
+
+    async def main():
+        pool = StallingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
+        await until(lambda: candidate_state._saves_waiting == 1)
+        flush = asyncio.create_task(candidate_state.flush_and_detach_store())
+
+        with pytest.raises(candidate_state.CannotStage, match="could not be stored"):
+            await save
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        await flush
+
+        (inserted, late_id), (deleted, deleted_ids) = pool.statements
+        assert (inserted, deleted, deleted_ids) == ("INSERT", "DELETE", (late_id,))
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("outcome", ["stored", "refused", "not queued"])
+def test_no_save_is_counted_as_waiting_once_it_has_its_answer(outcome):
+    async def main():
+        pool = RecordingPool(fail_on="INSERT" if outcome == "refused" else None)
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        if outcome == "not queued":
+            await candidate_state.flush_and_detach_store()
+
+        if outcome == "stored":
+            await stage(row, OPS, "rolling", "interfaces")
+        else:
+            with pytest.raises(candidate_state.CannotStage):
+                await stage(row, OPS, "rolling", "interfaces")
+
+        assert candidate_state._saves_waiting == 0
         await candidate_state.flush_and_detach_store()
 
     asyncio.run(main())
@@ -650,6 +756,17 @@ def test_loading_again_finishes_the_queued_writes_and_takes_what_the_table_holds
         assert len(pool.statements) == 2
 
     asyncio.run(main())
+
+
+def row_of(sealed):
+    """The staged_changes row a sealed change is written as."""
+    change = sealed.change
+    return {
+        "id": change.id, "seq": change.seq, "deviceKey": change.device_key, "instanceId": change.instance_id,
+        "authorId": change.author.user_id, "authorName": change.author.name, "authorOrgId": change.author.org_id,
+        "feature": change.feature, "train": change.train, "payload": sealed.payload, "nonce": sealed.nonce,
+        "createdAt": change.created_at.replace(tzinfo=None),
+    }
 
 
 def sealed_row(router, seq, value="a", author=Author("u-alice", "Alice", "org-1")):
