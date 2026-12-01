@@ -8,6 +8,7 @@ import pytest
 import requests
 
 import candidate_state
+import config_revisions
 import config_state
 import device_keys
 import session_vyos_service
@@ -669,6 +670,7 @@ def app(monkeypatch, stored):
     monkeypatch.setattr(session_vyos_service._session_device_registry, "get", lambda instance_id: watched)
 
     application = FastAPI()
+    application.add_middleware(config_revisions.ConfigRevisionMiddleware)
 
     @application.middleware("http")
     async def session(request: Request, call_next):
@@ -687,6 +689,11 @@ def app(monkeypatch, stored):
     def probe_sync(request: Request):
         session_vyos_service.get_session_vyos_service(request)
         return {"worker": candidate_state.staging_feature.get()}
+
+    @application.get("/probe-sync-read")
+    def probe_sync_read(request: Request):
+        # A sync handler runs on a worker thread, and so does everything it sets in its context.
+        return {"host-name": session_vyos_service.get_live_vyos_service(request).get_full_config()["system"]["host-name"]}
 
     for module in (config_router, ntp, power, show, system):
         application.include_router(module.router)

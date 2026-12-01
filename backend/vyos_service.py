@@ -20,6 +20,7 @@ from pyvyos import VyDevice
 from pyvyos.core.rest_client import ApiResponse
 import candidate_state
 import commit_confirm_state
+import config_revisions
 import saved_config
 import device_keys
 from config_candidate import conflicts, kinds, tree
@@ -255,6 +256,8 @@ class VyOSService:
         )
         # Cache for full configuration (for read operations)
         self._cached_config: Optional[Dict[str, Any]] = None
+        # (live config object, its revision)
+        self._revision: Optional[tuple] = None
         # (live config object, ids of the staged changes, live with them applied)
         self._candidate_view: Optional[tuple] = None
         if device_config.instance_id:
@@ -597,8 +600,11 @@ class VyOSService:
 
         The router checks the operations without committing them (see
         VALIDATION_SENTINEL), each is recorded with what it depends on in the
-        router's config now (``config_candidate.conflicts.observe``, compared
-        again at commit), and the save joins the router's candidate. Status
+        config the page was built from (``config_candidate.conflicts.observe``,
+        compared again at commit; the page names that config with
+        ``config_revisions.BASE_HEADER``, and a request that names none is
+        recorded against the router as it is now), and the save joins the
+        router's candidate. Status
         200 means staged; a save the router or VyManager cannot take comes
         back as a rejected commit does, status 400 with the reason, so the
         page shows it the same way. Nothing on the router changes, and
@@ -613,13 +619,25 @@ class VyOSService:
             {"op": operation["op"], "path": [str(part) for part in operation["path"]]}
             for operation in batch.get_operations()
         ]
+        base = config_revisions.base.get()
         with self._write_lock():
+            built_from = None
+            if base is not None:
+                # The page said which config it was built from. One this
+                # process no longer has cannot stand in for it.
+                built_from = config_revisions.snapshot(device_keys.key_for(instance_id), base)
+                if built_from is None:
+                    return self._not_staged(config_revisions.STALE_PAGE)
             refused = self._validate_on_router(operations)
             if refused is not None:
                 return refused
             try:
-                with candidate_state.live_reads():
-                    live = self.get_full_config(refresh=True)
+                if built_from is not None:
+                    live = built_from
+                else:
+                    # No page to go by (an API client): the router as it is now.
+                    with candidate_state.live_reads():
+                        live = self.get_full_config(refresh=True)
                 known = kinds.kinds_for(self.config.version)
                 staged = [
                     StagedOperation(
@@ -878,9 +896,32 @@ class VyOSService:
         ``candidate_state.live_reads()``, the router's own config.
         """
         live = self._read_router_config(refresh)
-        if candidate_state.staging_feature.get() is None or not self.config.instance_id:
+        staging = candidate_state.staging_feature.get() is not None
+        if not staging and not config_revisions.in_request():
+            return live  # no request behind this read (the poller, a background task)
+        if not self.config.instance_id:
+            return live
+        self._note_revision(live, self.config.instance_id)
+        if not staging:
             return live
         return self._with_candidate(live, self.config.instance_id)
+
+    def _note_revision(self, live: Dict[str, Any], instance_id: str) -> None:
+        """Name the config a request just read, so its page can say what it was built from.
+
+        Only for a row verified on its router (the configs are kept per
+        router), and only inside a request: the poller's reads name nothing.
+        The name of a config object is worked out once.
+        """
+        if not config_revisions.in_request():
+            return
+        router = device_keys.key_for(instance_id)
+        if router == instance_id:
+            return
+        named = self._revision
+        if named is None or named[0] is not live:
+            named = self._revision = (live, config_revisions.name_of(live))
+        config_revisions.note_read(router, named[1], live)
 
     def _with_candidate(self, live: Dict[str, Any], instance_id: str) -> Dict[str, Any]:
         """``live`` with the staged changes of this row's router applied in order.

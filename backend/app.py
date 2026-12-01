@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from typing import Optional
 
+import config_revisions
 from middleware.auth import AuthenticationMiddleware
 from middleware.session import SessionMiddleware
 from middleware.audit import AuditMiddleware
@@ -352,6 +353,10 @@ app.add_middleware(
 # Added before Session/Auth so it nests inside them and sees the resolved user,
 # active instance, and API-token provenance when it records.
 app.add_middleware(AuditMiddleware)
+
+# Names the config a handler read in its response (config_revisions). It only
+# reads what the handler left on the request's state, so its place is free.
+app.add_middleware(config_revisions.ConfigRevisionMiddleware)
 
 # Session Middleware - Resolves active VyOS instance for authenticated users
 # Added FIRST but runs SECOND (middleware executes in reverse order)

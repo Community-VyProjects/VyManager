@@ -20,9 +20,13 @@ function resolveBackendUrl(): string {
 import { ApiError } from "../types/api";
 import { recordApiError } from "../error-capture";
 import { websocketBaseUrl } from "../ws-base";
+import { BASE_HEADER, ConfigRevisions, REVISION_HEADER, changesRouter } from "./config-revisions";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
+  // Which config each page's data was read from (see config-revisions.ts).
+  // Only in the browser: on the server one client serves every user.
+  private readonly revisions = typeof window !== "undefined" ? new ConfigRevisions() : null;
 
   constructor(baseUrl?: string) {
     this._baseUrl = baseUrl;
@@ -37,6 +41,8 @@ export class ApiClient {
     options?: RequestInit
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
+    const method = (options?.method ?? "GET").toUpperCase();
+    const base = method === "GET" ? undefined : this.revisions?.baseFor(endpoint);
 
     try {
       const response = await fetch(url, {
@@ -44,9 +50,17 @@ export class ApiClient {
         credentials: "include", // Send cookies (including session token) with every request
         headers: {
           "Content-Type": "application/json",
+          ...(base ? { [BASE_HEADER]: base } : {}),
           ...options?.headers,
         },
       });
+
+      if (response.ok && method === "GET") {
+        this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER));
+      }
+      if (response.ok && changesRouter(endpoint)) {
+        this.revisions?.clear();
+      }
 
       if (!response.ok) {
         let errorMessage = `HTTP error! status: ${response.status}`;

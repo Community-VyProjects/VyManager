@@ -12,6 +12,7 @@ from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry
 import appliance_mode
 import candidate_state
 import commit_confirm_state
+import config_revisions
 import device_keys
 import logging
 
@@ -35,7 +36,9 @@ def require_session_instance(request: Request) -> dict:
     credentials have worked there) and who is asking (``commit_confirm_state.current_actor``, read when a
     commit-confirm is started from the threadpool), and whether its page saves
     are staged (``candidate_state.staging_feature``): a browser session's
-    are, an API token's only when it sends ``X-VyManager-Stage: 1``.
+    are, an API token's only when it sends ``X-VyManager-Stage: 1``. It also
+    starts noting which config the request reads and takes the revision its
+    page was built from (``config_revisions``).
     """
     instance = getattr(request.state, "instance", None)
     if not instance:
@@ -57,6 +60,7 @@ def require_session_instance(request: Request) -> dict:
             user_id=user.get("id"), name=user.get("name") or user.get("email"), org_id=org_id,
         ))
     candidate_state.staging_feature.set(_staged_feature(request))
+    config_revisions.begin_request(request)
     return instance
 
 
