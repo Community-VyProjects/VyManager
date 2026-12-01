@@ -10,6 +10,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { configService, type ConfigDiff, type CommitConfirmStatus } from "@/lib/api/config";
 import { ConfigDiffModal } from "./ConfigDiffModal";
+import { discardKeepsHttpsChanges } from "./discard-kept";
 import {
   commitConfirmActionKey,
   commitConfirmRebootWarns,
@@ -335,8 +336,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("banner.discardTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("banner.discardDescription")}
+            {/* One description: a second one would share its id and not be read out. */}
+            <AlertDialogDescription className="space-y-2">
+              <span className="block">{t("banner.discardDescription")}</span>
+              {discardKeepsHttpsChanges(diff) && <span className="block">{t("banner.discardKeepsHttps")}</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

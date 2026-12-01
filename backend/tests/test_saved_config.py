@@ -12,7 +12,7 @@ import device_keys
 import saved_config
 from routers import events
 from routers.config import config as config_router
-from routers.config.config import _build_discard_operations, deep_diff
+from routers.config.config import _diff_by_path, _discard_operations, deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 ROW = "inst-saved"
@@ -197,8 +197,7 @@ def test_a_node_deleted_and_not_saved_is_still_in_the_saved_config():
     assert saved["interfaces"]["ethernet"]["eth0"] == {"address": ["192.0.2.1/24"], "description": "uplink"}
     # Nothing in the running JSON says this leaf is multi, so it keeps the text's shape.
     assert saved["system"] == {"host-name": "lab", "name-server": "192.0.2.53"}
-    added, removed, modified = deep_diff(now, saved)
-    assert _build_discard_operations(added, removed, modified) == [
+    assert _discard_operations(*_diff_by_path(now, saved)) == [
         {"op": "set", "path": ["interfaces", "ethernet", "eth0", "description", "uplink"]},
         {"op": "set", "path": ["system", "name-server", "192.0.2.53"]},
     ]
@@ -806,15 +805,54 @@ def test_a_deleted_node_shows_as_removed_with_every_value_masked():
     assert "s3cret" not in json.dumps(diff)
 
 
+PASSWORD = ["system", "login", "user", "vyos", "authentication", "encrypted-password"]
+
+
+def changed_password_router():
+    """A user's password was changed and never saved (and the API key too, with ``rotated_key``)."""
+    login = "    login {\n        user vyos {\n            authentication {\n                encrypted-password %s\n            }\n        }\n    }\n}"
+    now = live()
+    now["system"]["login"] = {"user": {"vyos": {"authentication": {"encrypted-password": "$6$new"}}}}
+    boot = BOOT[:-1] + login % '"$6$saved"'
+    return Router(now, boot=boot, running=RUNNING[:-1] + login % "****************"), now
+
+
 def test_discard_still_restores_the_saved_secret():
-    router, _now = rotated_key_router()
-    asyncio.run(events._config_diff_for(ROW, router))
+    router, _now = changed_password_router()
+    diff = asyncio.run(events._config_diff_for(ROW, router))
     committed = []
     router.commit_operations = lambda operations: committed.extend(operations) or SimpleNamespace(status=200, error="")
 
     config_router._discard_unsaved(router, ROW)
 
-    assert committed == [{"op": "set", "path": ["service", "https", "api", "keys", "id", "vym", "key", "s3cret"]}]
+    assert diff["modified"] == {".".join(PASSWORD): {"old": config_state.BOOT_ONLY_MASK, "new": "$6$new"}}
+    assert committed == [{"op": "set", "path": PASSWORD + ["$6$saved"]}]
+
+
+def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_banner_masked():
+    # Reverting the key VyManager got in with would lock it out (#1739).
+    router, now = changed_password_router()
+    now["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] = "rotated"
+    before = asyncio.run(events._config_diff_for(ROW, router))
+    committed = []
+
+    def commit(operations):
+        committed.extend(operations)
+        now["system"]["login"]["user"]["vyos"]["authentication"]["encrypted-password"] = "$6$saved"
+        return SimpleNamespace(status=200, error="")
+
+    router.commit_operations = commit
+
+    config_router._discard_unsaved(router, ROW)
+    after = asyncio.run(events._config_diff_for(ROW, router))
+
+    mask = config_state.BOOT_ONLY_MASK
+    assert set(before["modified"]) == {KEY, ".".join(PASSWORD)}
+    assert committed == [{"op": "set", "path": PASSWORD + ["$6$saved"]}]
+    assert after["modified"] == {KEY: {"old": mask, "new": "rotated"}}
+    assert after["added"] == {} and after["removed"] == {}
+    assert "s3cret" not in json.dumps(after) and "$6$saved" not in json.dumps(after)
+    assert config_router._discard_unsaved(router, ROW) is None  # nothing left that Discard reverts
 
 
 def test_a_secret_set_back_to_the_saved_value_is_not_shown_as_a_change():

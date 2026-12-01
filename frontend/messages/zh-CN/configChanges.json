@@ -47,6 +47,7 @@
     "save": "保存配置",
     "discardTitle": "放弃所有更改？",
     "discardDescription": "这将永久放弃对运行配置的所有未保存更改，并恢复到上次保存的状态。此操作无法撤销。",
+    "discardKeepsHttps": "“service https”下的更改将保留且仍为未保存状态：VyManager 通过该服务访问此路由器，恢复这些更改可能导致无法连接路由器。请保存以保留这些更改，或在 HTTPS 页面中修改。",
     "discarding": "正在放弃...",
     "startedBy": "由 {name} 发起",
     "startedByOther": "由另一位 VyManager 用户发起",
