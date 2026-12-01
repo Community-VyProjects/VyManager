@@ -53,12 +53,49 @@ def _no_actor():
     commit_confirm_state.current_actor.reset(token)
 
 
+class StoreThread:
+    """An event loop on its own thread with a recording pool attached, as the app has while it runs."""
+
+    def __init__(self):
+        self.pool = RecordingPool()
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, daemon=True)
+        self.thread.start()
+        self.attach()
+
+    def run(self, coroutine):
+        return asyncio.run_coroutine_threadsafe(coroutine, self.loop).result(5)
+
+    def attach(self, pool=None):
+        self.pool = pool or self.pool
+        return self.run(candidate_state.load_and_attach(self.pool))
+
+    def close(self):
+        self.run(candidate_state.flush_and_detach_store())
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(5)
+        self.loop.close()
+
+
+@pytest.fixture
+def stored():
+    """Staging waits for its row, so a test that stages needs a store to write to."""
+    thread = StoreThread()
+    yield thread
+    thread.close()
+
+
+async def stage(*args):
+    """Stage from a worker thread, as a page save does, while this loop runs the write."""
+    return await asyncio.to_thread(candidate_state.stage, *args)
+
+
 # ---------------------------------------------------------------------------
 # In memory
 # ---------------------------------------------------------------------------
 
 
-def test_a_staged_change_is_pending_for_every_verified_row_on_the_router():
+def test_a_staged_change_is_pending_for_every_verified_row_on_the_router(stored):
     row, sibling = verified_row("inst-1"), verified_row("inst-2", org="org-2")
     elsewhere = verified_row("inst-3", host="r2.lab")
     as_actor()
@@ -73,13 +110,13 @@ def test_a_staged_change_is_pending_for_every_verified_row_on_the_router():
     assert change.author == Author("u-alice", "Alice", "org-1")
 
 
-def test_a_change_staged_with_no_actor_has_no_author():
+def test_a_change_staged_with_no_actor_has_no_author(stored):
     row = verified_row("inst-1")
 
     assert candidate_state.stage(row, OPS, "rolling", "interfaces").author == Author(None, None, None)
 
 
-def test_changes_keep_the_order_they_were_staged_in_per_router():
+def test_changes_keep_the_order_they_were_staged_in_per_router(stored):
     row, sibling, elsewhere = verified_row("inst-1"), verified_row("inst-2"), verified_row("inst-3", host="r2.lab")
 
     first = candidate_state.stage(row, OPS, "rolling", "interfaces")
@@ -91,7 +128,7 @@ def test_changes_keep_the_order_they_were_staged_in_per_router():
     assert candidate_state.pending(elsewhere) == (other,)
 
 
-def test_an_unverified_row_sees_nothing_and_cannot_stage():
+def test_an_unverified_row_sees_nothing_and_cannot_stage(stored):
     row = verified_row("inst-1")
     candidate_state.stage(row, OPS, "rolling", "interfaces")
     device_keys.note("inst-9", HOST, 443, "org-9")  # names the router, never reached it
@@ -106,7 +143,7 @@ def test_an_unverified_row_sees_nothing_and_cannot_stage():
     assert len(candidate_state.pending(row)) == 1
 
 
-def test_a_row_the_router_refused_stops_seeing_the_candidate():
+def test_a_row_the_router_refused_stops_seeing_the_candidate(stored):
     row, sibling = verified_row("inst-1"), verified_row("inst-2")
     change = candidate_state.stage(row, OPS, "rolling", "interfaces")
 
@@ -116,7 +153,7 @@ def test_a_row_the_router_refused_stops_seeing_the_candidate():
     assert candidate_state.pending(row) == (change,)
 
 
-def test_remove_takes_out_only_the_named_changes_of_that_router():
+def test_remove_takes_out_only_the_named_changes_of_that_router(stored):
     row, elsewhere = verified_row("inst-1"), verified_row("inst-3", host="r2.lab")
     first = candidate_state.stage(row, OPS, "rolling", "interfaces")
     second = candidate_state.stage(row, OPS, "rolling", "interfaces")
@@ -129,7 +166,7 @@ def test_remove_takes_out_only_the_named_changes_of_that_router():
     assert candidate_state.remove(row, []) == []
 
 
-def test_clear_empties_one_router_and_a_later_change_goes_above_the_old_ones():
+def test_clear_empties_one_router_and_a_later_change_goes_above_the_old_ones(stored):
     row, elsewhere = verified_row("inst-1"), verified_row("inst-3", host="r2.lab")
     candidate_state.stage(row, OPS, "rolling", "interfaces")
     candidate_state.stage(row, OPS, "rolling", "interfaces")
@@ -143,7 +180,7 @@ def test_clear_empties_one_router_and_a_later_change_goes_above_the_old_ones():
 
 
 @pytest.mark.parametrize("key", [None, "abc", "zz" * 32])
-def test_nothing_is_staged_without_a_usable_master_key(monkeypatch, key):
+def test_nothing_is_staged_without_a_usable_master_key(monkeypatch, key, stored):
     row = verified_row("inst-1")
     if key is None:
         monkeypatch.delenv("SSH_ENCRYPTION_KEY")
@@ -169,7 +206,7 @@ def test_a_save_with_no_operations_is_not_staged():
     assert candidate_state.pending(row) == ()
 
 
-def test_staging_from_many_threads_gives_each_change_its_own_place():
+def test_staging_from_many_threads_gives_each_change_its_own_place(stored):
     row = verified_row("inst-1")
     threads = [
         threading.Thread(target=candidate_state.stage, args=(row, (operation(str(n)),), "rolling", "interfaces"))
@@ -185,13 +222,14 @@ def test_staging_from_many_threads_gives_each_change_its_own_place():
     assert len({change.id for change in changes}) == 40
 
 
-def test_reset_forgets_everything():
+def test_reset_forgets_everything(stored):
     row = verified_row("inst-1")
     candidate_state.stage(row, OPS, "rolling", "interfaces")
 
     candidate_state.reset()
 
     assert candidate_state.pending(row) == ()
+    stored.attach()
     assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
 
 
@@ -204,7 +242,9 @@ def test_reset_lifts_a_failed_load():
         candidate_state.reset()
 
         assert candidate_state.load_error() is None
-        assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
+        await candidate_state.load_and_attach(RecordingPool())
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 1
+        await candidate_state.flush_and_detach_store()
 
     asyncio.run(main())
 
@@ -226,16 +266,18 @@ def test_reset_stops_writing_through():
         row = verified_row("inst-1")
 
         candidate_state.reset()
-        candidate_state.stage(row, OPS, "rolling", "interfaces")
+        with pytest.raises(candidate_state.CannotStage):
+            await stage(row, OPS, "rolling", "interfaces")
         await asyncio.sleep(0.01)
 
         assert pool.statements == []
+        assert candidate_state.pending(row) == ()
 
     asyncio.run(main())
 
 
 @pytest.mark.parametrize("act", ["stage", "remove"])
-def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act):
+def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act, stored):
     # Queued after the lock is released, a remove's delete could be queued
     # before the insert of the change it removes, and the row would come back.
     row = verified_row("inst-1")
@@ -251,7 +293,9 @@ def test_a_write_is_queued_while_the_memory_lock_is_still_held(monkeypatch, act)
     )
 
     if act == "stage":
-        candidate_state.stage(row, OPS, "rolling", "interfaces")
+        with pytest.raises(candidate_state.CannotStage):
+            candidate_state.stage(row, OPS, "rolling", "interfaces")
+        assert candidate_state.pending(row) == (change,)  # a change that was not queued is nobody's
     else:
         candidate_state.remove(row, [change.id])
 
@@ -309,11 +353,11 @@ def test_changes_are_written_through_in_the_order_they_were_made():
         row = verified_row("inst-1")
 
         # From worker threads, as a page save runs.
-        first = await asyncio.to_thread(candidate_state.stage, row, OPS, "rolling", "interfaces")
-        second = await asyncio.to_thread(candidate_state.stage, row, OPS, "rolling", "interfaces")
+        first = await stage(row, OPS, "rolling", "interfaces")
+        second = await stage(row, OPS, "rolling", "interfaces")
         await asyncio.to_thread(candidate_state.remove, row, [first.id])
-        # And on the loop itself, as the handlers that do not offload do.
-        third = candidate_state.stage(row, OPS, "rolling", "interfaces")
+        third = await stage(row, OPS, "rolling", "interfaces")
+        # A remove does not wait, so it may run on the loop itself.
         assert candidate_state.clear(row) == 2
         await candidate_state.flush_and_detach_store()
 
@@ -328,37 +372,162 @@ def test_changes_are_written_through_in_the_order_they_were_made():
     asyncio.run(main())
 
 
-def test_a_failed_write_is_logged_and_the_next_ones_still_run(caplog):
+def test_a_change_whose_write_fails_is_refused_and_is_in_nobodys_candidate(caplog):
     async def main():
         pool = RecordingPool(fail_on="INSERT")
         await candidate_state.load_and_attach(pool)
         row = verified_row("inst-1")
 
-        lost = candidate_state.stage(row, OPS, "rolling", "interfaces")
-        kept = candidate_state.stage(row, OPS, "rolling", "interfaces")
+        with pytest.raises(candidate_state.CannotStage) as refused:
+            await stage(row, OPS, "rolling", "interfaces")
+        kept = await stage(row, OPS, "rolling", "interfaces")
         await candidate_state.flush_and_detach_store()
 
-        assert pool.statements == [("INSERT", kept.id)]
-        # Memory is the authority: both are still pending.
-        assert candidate_state.pending(row) == (lost, kept)
+        assert str(refused.value) == candidate_state.NOT_STORED
+        assert "database said no" not in str(refused.value)
+        assert candidate_state.pending(row) == (kept,)
+        # The refused change kept its place, and its delete went behind its insert.
+        assert kept.seq == 2
+        (deleted, lost_ids), inserted = pool.statements
+        assert (deleted, len(lost_ids), inserted) == ("DELETE", 1, ("INSERT", kept.id))
+        assert lost_ids[0] != kept.id
 
     with caplog.at_level(logging.ERROR):
         asyncio.run(main())
     assert "Could not persist staged changes: database said no" in caplog.text
 
 
-def test_a_change_made_while_not_attached_is_not_written_and_says_so(caplog):
+def test_a_change_whose_write_does_not_finish_in_time_is_refused_and_deleted_when_it_lands(monkeypatch):
+    monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 0.05)
+
+    async def main():
+        pool = RecordingPool()
+        release = asyncio.Event()
+        execute = pool.acquire
+
+        class Stalled:
+            async def __aenter__(self):
+                await release.wait()
+                return await execute().__aenter__()
+
+            async def __aexit__(self, *_exc):
+                return False
+
+        await candidate_state.load_and_attach(pool)
+        pool.acquire = Stalled
+        row = verified_row("inst-1")
+
+        with pytest.raises(candidate_state.CannotStage, match="could not be stored"):
+            await stage(row, OPS, "rolling", "interfaces")
+        assert candidate_state.pending(row) == ()
+
+        pool.acquire = execute
+        release.set()
+        await candidate_state.flush_and_detach_store()
+        (inserted, late_id), (deleted, deleted_ids) = pool.statements
+        assert (inserted, deleted, deleted_ids) == ("INSERT", "DELETE", (late_id,))
+
+    asyncio.run(main())
+
+
+def test_a_change_made_while_not_attached_is_refused_and_says_so(caplog):
     async def main():
         pool = RecordingPool()
         row = verified_row("inst-1")
         await candidate_state.load_and_attach(pool)
         await candidate_state.flush_and_detach_store()
         with caplog.at_level(logging.WARNING):
-            candidate_state.stage(row, OPS, "rolling", "interfaces")
+            with pytest.raises(candidate_state.CannotStage, match="could not be stored"):
+                await stage(row, OPS, "rolling", "interfaces")
         await asyncio.sleep(0.01)
 
         assert pool.statements == []
+        assert candidate_state.pending(row) == ()
         assert "Staged changes not persisted: not attached to the database" in caplog.text
+
+    asyncio.run(main())
+
+
+def test_staging_on_the_event_loop_is_an_error_not_a_deadlock():
+    async def main():
+        await candidate_state.load_and_attach(RecordingPool())
+        row = verified_row("inst-1")
+
+        with pytest.raises(RuntimeError, match="cannot run on the event loop"):
+            candidate_state.stage(row, OPS, "rolling", "interfaces")
+        assert candidate_state.pending(row) == ()
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 1
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
+def test_a_change_is_in_the_candidate_only_once_its_row_is_written():
+    async def main():
+        pool = RecordingPool()
+        seen = []
+        execute = pool.acquire
+
+        def acquire():
+            seen.append(candidate_state.pending("inst-1"))
+            return execute()
+
+        await candidate_state.load_and_attach(pool)
+        pool.acquire = acquire
+        row = verified_row("inst-1")
+
+        change = await stage(row, OPS, "rolling", "interfaces")
+
+        assert seen == [()]
+        assert candidate_state.pending(row) == (change,)
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
+def test_a_reload_while_a_save_waits_does_not_list_the_change_twice(monkeypatch):
+    sealed = []
+    seal = store.seal_change
+    monkeypatch.setattr(candidate_state.store, "seal_change", lambda **kw: sealed.append(seal(**kw)) or sealed[-1])
+
+    class ReloadedMeanwhile(candidate_state.Future):
+        def result(self, timeout=None):
+            super().result(timeout)
+            with candidate_state._lock:  # as a load does, from a table that holds the new row
+                candidate_state._candidates[ROUTER] = [sealed[-1].change]
+
+    monkeypatch.setattr(candidate_state, "Future", ReloadedMeanwhile)
+
+    async def main():
+        await candidate_state.load_and_attach(RecordingPool())
+        row = verified_row("inst-1")
+
+        change = await stage(row, OPS, "rolling", "interfaces")
+
+        assert candidate_state.pending(row) == (change,)
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
+def test_a_save_that_waited_through_a_failed_reload_is_refused(monkeypatch):
+    class FailedReloadMeanwhile(candidate_state.Future):
+        def result(self, timeout=None):
+            super().result(timeout)
+            with candidate_state._lock:
+                candidate_state._load_error = "Staged changes could not be loaded (the database could not be read)"
+
+    monkeypatch.setattr(candidate_state, "Future", FailedReloadMeanwhile)
+
+    async def main():
+        await candidate_state.load_and_attach(RecordingPool())
+        row = verified_row("inst-1")
+
+        with pytest.raises(candidate_state.CannotStage, match="could not be loaded"):
+            await stage(row, OPS, "rolling", "interfaces")
+
+        assert candidate_state.pending(row) == ()
+        await candidate_state.flush_and_detach_store()
 
     asyncio.run(main())
 
@@ -370,7 +539,7 @@ def test_loading_again_finishes_the_queued_writes_and_takes_what_the_table_holds
         pool = RecordingPool()
         row = verified_row("inst-1")
         await candidate_state.load_and_attach(pool)
-        staged = candidate_state.stage(row, OPS, "rolling", "interfaces")
+        staged = await stage(row, OPS, "rolling", "interfaces")
 
         pool.rows = [first_row]
         assert await candidate_state.load_and_attach(pool) == 1
@@ -378,7 +547,7 @@ def test_loading_again_finishes_the_queued_writes_and_takes_what_the_table_holds
         # The insert queued before the second load ran before it read the table.
         assert pool.statements == [("INSERT", staged.id)]
         assert candidate_state.pending(row) == (first,)
-        assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 2
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 2
         await candidate_state.flush_and_detach_store()
         assert len(pool.statements) == 2
 
@@ -408,15 +577,16 @@ def test_stored_candidates_are_loaded_and_new_changes_go_above_them():
         # Not in seq order: the loader does not rely on the order it is given.
         pool = RecordingPool(rows=[second_row, other_row, first_row])
         row, elsewhere = verified_row("inst-1"), verified_row("inst-3", host="r2.lab")
-        candidate_state.stage(row, OPS, "rolling", "interfaces")  # in memory before the load: replaced by it
+        await candidate_state.load_and_attach(RecordingPool())
+        await stage(row, OPS, "rolling", "interfaces")  # in memory before the load: replaced by it
 
         assert await candidate_state.load_and_attach(pool) == 3
         assert candidate_state.load_error() is None
 
         assert candidate_state.pending(row) == (first, second)
         assert candidate_state.pending(elsewhere) == (other,)
-        assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 8
-        assert candidate_state.stage(elsewhere, OPS, "rolling", "interfaces").seq == 2
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 8
+        assert (await stage(elsewhere, OPS, "rolling", "interfaces")).seq == 2
         await candidate_state.flush_and_detach_store()
 
     asyncio.run(main())
@@ -448,13 +618,14 @@ def test_when_the_stored_candidates_cannot_be_loaded_staging_is_refused(error, r
     async def main():
         pool = RecordingPool(fetch_error=error)
         row = verified_row("inst-1")
-        candidate_state.stage(row, OPS, "rolling", "interfaces")  # in memory from before
+        await candidate_state.load_and_attach(RecordingPool())
+        await stage(row, OPS, "rolling", "interfaces")  # in memory from before
 
         assert await candidate_state.load_and_attach(pool) == 0
 
         assert reason in (candidate_state.load_error() or "")
         with pytest.raises(candidate_state.CannotStage, match=reason):
-            candidate_state.stage(row, OPS, "rolling", "interfaces")
+            await stage(row, OPS, "rolling", "interfaces")
         # Reads show nothing, and nothing is written through.
         assert candidate_state.pending(row) == ()
         assert candidate_state._writes._attachment is None
@@ -463,7 +634,7 @@ def test_when_the_stored_candidates_cannot_be_loaded_staging_is_refused(error, r
         pool.fetch_error = None
         assert await candidate_state.load_and_attach(pool) == 0
         assert candidate_state.load_error() is None
-        assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 1
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == 1
         await candidate_state.flush_and_detach_store()
 
     with caplog.at_level(logging.ERROR):
@@ -504,10 +675,10 @@ def test_the_candidate_is_still_there_after_the_process_starts_again():
             await candidate_state.load_and_attach(pool)
             rows_on_this_router()
             as_actor()
-            first = await asyncio.to_thread(candidate_state.stage, one, OPS, "rolling", "interfaces")
-            dropped = await asyncio.to_thread(candidate_state.stage, one, OPS, "rolling", "interfaces")
+            first = await stage(one, OPS, "rolling", "interfaces")
+            dropped = await stage(one, OPS, "rolling", "interfaces")
             as_actor("u-bob", "Bob", "org-2")
-            second = await asyncio.to_thread(candidate_state.stage, two, (operation("b"),), "sagitta", "firewall")
+            second = await stage(two, (operation("b"),), "sagitta", "firewall")
             await asyncio.to_thread(candidate_state.remove, two, [dropped.id])
             await candidate_state.flush_and_detach_store()
 
@@ -522,7 +693,7 @@ def test_the_candidate_is_still_there_after_the_process_starts_again():
             assert candidate_state.pending(one) == (first, second)
             assert (first.seq, second.seq) == (1, 3)
             assert (second.author, second.instance_id) == (Author("u-bob", "Bob", "org-2"), two)
-            assert candidate_state.stage(one, OPS, "rolling", "interfaces").seq == 4
+            assert (await stage(one, OPS, "rolling", "interfaces")).seq == 4
             assert candidate_state.clear(one) == 3
             await candidate_state.flush_and_detach_store()
             async with pool.acquire() as conn:

@@ -4,8 +4,9 @@ Kept in memory per router (see ``device_keys``), so every verified instance
 row that points at the router sees the same candidate, and written through to
 the ``staged_changes`` table (``config_candidate.store``), so the candidate is
 still there when the backend starts again. The memory is the authority while
-the process lives: saving a page and reading a page are synchronous and cannot
-wait for the database.
+the process lives, and it never holds a change the table was not given:
+staging waits for its row to be written and refuses the save when that fails.
+Reading a page and removing a change do not wait.
 
 A row takes part only once its own credentials have worked against the router
 (``device_keys.key_for``): until then it sees an empty candidate and cannot
@@ -22,6 +23,7 @@ it when that instance row is deleted.
 import asyncio
 import logging
 import threading
+from concurrent.futures import Future
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import commit_confirm_state
@@ -50,6 +52,10 @@ _load_error: Optional[str] = None
 
 _writes = OrderedWrites("staged changes")
 
+# How long a save waits for its row to be written before it is refused.
+STORE_TIMEOUT_SECONDS = 10.0
+NOT_STORED = "The change could not be stored, so it was not staged. Try again."
+
 
 def _router(instance_id: str) -> Optional[str]:
     """The router key this row shares, or None while it is not verified."""
@@ -72,13 +78,24 @@ def stage(
     train: str,
     feature: str,
 ) -> StagedChange:
-    """Add one save to the candidate of this row's router.
+    """Add one save to the candidate of this row's router, once its row is written.
 
     The author is the request's actor (``commit_confirm_state.current_actor``).
     Raises CannotStage when there are no operations, the row is not verified
     on its router, the stored candidates could not be loaded, or the change
-    cannot be encrypted.
+    cannot be encrypted or stored. A change that was not stored is in nobody's
+    candidate, but it keeps its place in the order: its insert may still land,
+    and the delete queued behind it then removes it.
+
+    Waits for the database, so it runs on a worker thread, never on the event
+    loop (which is where the write runs).
     """
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("candidate_state.stage waits for the database and cannot run on the event loop")
     key = _router(instance_id)
     if key is None:
         raise CannotStage("This instance has not reached its router yet, so nothing can be staged for it.")
@@ -105,17 +122,50 @@ def stage(
                 "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
             ) from exc
         _last_seq[key] = seq
-        _candidates.setdefault(key, []).append(sealed.change)
+        change = sealed.change
+        stored: "Future[None]" = Future()
 
         async def write(pool: Any) -> None:
-            async with pool.acquire() as conn:
-                await store.insert(conn, sealed)
+            try:
+                async with pool.acquire() as conn:
+                    await store.insert(conn, sealed)
+            except BaseException as exc:
+                stored.set_exception(exc)
+                raise
+            stored.set_result(None)
 
-        # Under the lock, so writes are queued in the order memory changed;
-        # a write that could not be queued is said once the lock is released.
+        # Under the lock, so writes are queued in the order the places were
+        # given; a write that could not be queued is said once the lock is released.
         not_queued = _writes.schedule(write)
     _writes.warn(not_queued)
-    return sealed.change
+    if not_queued is not None:
+        raise CannotStage(NOT_STORED)
+    try:
+        stored.result(timeout=STORE_TIMEOUT_SECONDS)
+    except BaseException as exc:
+        # Failed, or still waiting (it may yet land): its delete goes behind it.
+        _queue_delete(key, [change.id])
+        raise CannotStage(NOT_STORED) from exc
+    with _lock:
+        if _load_error is not None:
+            # A reload failed meanwhile: this process no longer sees the table.
+            raise CannotStage(_load_error)
+        changes = _candidates.setdefault(key, [])
+        # A reload in between already took the row from the table.
+        if all(known.id != change.id for known in changes):
+            changes.append(change)
+            changes.sort(key=lambda known: known.seq)
+    return change
+
+
+def _queue_delete(key: str, change_ids: List[str]) -> None:
+    async def write(pool: Any) -> None:
+        async with pool.acquire() as conn:
+            await store.remove(conn, key, change_ids)
+
+    with _lock:
+        not_queued = _writes.schedule(write)
+    _writes.warn(not_queued)
 
 
 def remove(instance_id: str, change_ids: Sequence[str]) -> List[str]:
