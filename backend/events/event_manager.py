@@ -37,6 +37,8 @@ logger = logging.getLogger(__name__)
 EVENT_CONFIG_DIFF = "config_diff"
 EVENT_COMMIT_CONFIRM = "commit_confirm"
 EVENT_POWER_STATUS = "power_status"
+# A router's pending (staged) changes changed: always a refetch signal, never the changes themselves.
+EVENT_PENDING_CHANGES = "pending_changes"
 
 
 # ============================================================================

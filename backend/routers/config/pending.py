@@ -13,7 +13,7 @@ under; committing everyone's needs write on the configuration.
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import candidate_state
@@ -22,6 +22,7 @@ import device_keys
 from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
 from fastapi_permissions import (
+    is_read_only_token,
     reject_read_only_token,
     require_any_write_permission,
     require_read_permission,
@@ -72,6 +73,8 @@ class PendingChange(BaseModel):
     author: PendingAuthor
     # None when the change cannot be opened with this host's key.
     operations: Optional[List[PendingOperation]] = None
+    # Whether the caller may take it out: their own, or any for an administrator who may write the configuration.
+    can_remove: bool = False
     # False when it was staged while the router ran another release train.
     for_this_version: bool = True
 
@@ -93,6 +96,9 @@ class CommitPendingRequest(BaseModel):
     scope: Literal["mine", "all"] = "all"
     # Commit although the router changed under a change since it was staged.
     force: bool = False
+    # With force: the conflicts_token of the collisions the caller was shown. The commit then goes
+    # over those collisions only; if the router or the chosen changes differ by now, they are reported afresh.
+    acknowledged: Optional[str] = Field(default=None, max_length=64)
 
 
 class PendingConflict(BaseModel):
@@ -116,6 +122,8 @@ class CommitPendingResponse(BaseModel):
     reverted: bool = False
     left_on_router: List[PendingOperation] = []
     conflicts: List[PendingConflict] = []
+    # With conflicts: what to send back as ``acknowledged`` to commit over exactly these.
+    conflicts_token: Optional[str] = None
 
 
 def _masked(path: List[str], train: str) -> List[str]:
@@ -151,7 +159,10 @@ def _is_mine(change: StagedChange, actor: Optional[commit_confirm_state.Actor]) 
     return bool(actor and actor.user_id and change.author.user_id == actor.user_id)
 
 
-def _shown(change: StagedChange, actor: Optional[commit_confirm_state.Actor], train: str) -> PendingChange:
+def _shown(
+    change: StagedChange, actor: Optional[commit_confirm_state.Actor], train: str,
+    removes_own: bool = False, removes_others: bool = False,
+) -> PendingChange:
     mine = _is_mine(change, actor)
     # Neither side's organization unknown counts as the same one.
     same_org = mine or bool(actor and actor.org_id and change.author.org_id == actor.org_id)
@@ -170,6 +181,7 @@ def _shown(change: StagedChange, actor: Optional[commit_confirm_state.Actor], tr
             for operation in change.operations
         ],
         for_this_version=change.train == train,
+        can_remove=removes_own if mine else removes_others,
     )
 
 
@@ -203,13 +215,42 @@ def _remove_between_commits(instance_id: str, change_ids: List[str]) -> List[str
 
 @router.get("", response_model=PendingChangesResponse)
 async def list_pending(request: Request):
-    """Every change staged for the active instance's router, oldest first."""
-    await require_read_permission(request, FeatureGroup.CONFIGURATION)
+    """The changes staged for the active instance's router, oldest first.
+
+    Every change for who may read the configuration; for anyone else their
+    own, which they staged from a page they may write and must be able to
+    see, commit and withdraw.
+    """
+    try:
+        await require_read_permission(request, FeatureGroup.CONFIGURATION)
+        sees_all = True
+    except HTTPException as refused:
+        if refused.status_code != 403:
+            raise
+        sees_all = False
     instance = require_session_instance(request)
     actor = commit_confirm_state.current_actor.get()
     train = kinds.train_for(instance.get("vyos_version") or "1.5")
-    changes = candidate_state.pending(instance["id"])
-    return PendingChangesResponse(changes=[_shown(change, actor, train) for change in changes])
+    changes = [
+        change for change in candidate_state.pending(instance["id"]) if sees_all or _is_mine(change, actor)
+    ]
+    removes_others = False
+    if any(not _is_mine(change, actor) for change in changes):
+        removes_others = await _may_write_configuration(request) and await _may_remove_others(request)
+    removes_own = not is_read_only_token(request)  # what remove_pending asks for one's own
+    return PendingChangesResponse(
+        changes=[_shown(change, actor, train, removes_own, removes_others) for change in changes],
+    )
+
+
+async def _may_write_configuration(request: Request) -> bool:
+    try:
+        await require_write_permission(request, FeatureGroup.CONFIGURATION)
+    except HTTPException as refused:
+        if refused.status_code != 403:
+            raise
+        return False
+    return True
 
 
 @router.delete("/{change_id}", response_model=RemovedPendingResponse)
@@ -316,7 +357,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if body.scope == "mine":
         await _still_allowed(request, list(chosen.values()))
 
-    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force)
+    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged)
 
     if outcome.conflicts:
         train = kinds.train_for(service.get_version())
@@ -333,6 +374,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
                 )
                 for found in outcome.conflicts
             ],
+            conflicts_token=outcome.report,
         )
     if outcome.refused is not None:
         return CommitPendingResponse(success=False, error=outcome.refused, change_id=outcome.change)

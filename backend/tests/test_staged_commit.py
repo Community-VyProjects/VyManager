@@ -366,6 +366,53 @@ def test_force_commits_over_a_collision(stored):
     assert pending_ids() == []
 
 
+def renamed(name):
+    return {**LIVE, "system": {**LIVE["system"], "host-name": name}}
+
+
+def test_force_with_the_report_that_was_shown_commits_over_those_collisions(stored):
+    svc = service([reply()])
+    hit = stage(svc, HOST_NAME)
+    svc.live = renamed("renamed-on-the-cli")
+    shown = svc.commit_staged([hit.id])
+    assert shown.conflicts and len(shown.report) == 32 and svc.sent == []
+
+    again = svc.commit_staged([hit.id])
+    assert again.report == shown.report  # the same router and changes: the same report
+
+    outcome = svc.commit_staged([hit.id], force=True, seen=shown.report)
+
+    assert svc.sent == [ops(HOST_NAME)] and outcome.committed == (hit.id,)
+
+
+def test_force_with_a_report_the_router_has_moved_on_from_reports_afresh_and_commits_nothing(stored):
+    svc = service([reply()])
+    hit = stage(svc, HOST_NAME)
+    svc.live = renamed("renamed-on-the-cli")
+    shown = svc.commit_staged([hit.id])
+    svc.live = {**renamed("renamed-on-the-cli"), "interfaces": {"dummy": {"dum0": {}, "dum7": {}}}}  # anything, anywhere
+
+    outcome = svc.commit_staged([hit.id], force=True, seen=shown.report)
+
+    assert svc.sent == [] and pending_ids() == [hit.id]
+    assert outcome.conflicts == shown.conflicts and outcome.report != shown.report
+    assert svc.commit_staged([hit.id], force=True, seen=outcome.report).committed == (hit.id,)
+
+
+def test_force_with_a_report_made_for_other_changes_reports_afresh(stored):
+    svc = service([reply()])
+    hit = stage(svc, HOST_NAME)
+    svc.live = renamed("renamed-on-the-cli")
+    shown = svc.commit_staged([hit.id])
+    later = stage(svc, DOMAIN)
+
+    outcome = svc.commit_staged([hit.id, later.id], force=True, seen=shown.report)
+
+    assert svc.sent == [] and outcome.conflicts and outcome.report != shown.report
+    assert svc.commit_staged([hit.id], force=True, seen="0" * 32).report == shown.report
+    assert svc.commit_staged([hit.id], force=True, seen="").conflicts  # an empty report is a report, not none
+
+
 def test_a_change_to_a_value_the_router_got_meanwhile_is_no_collision(stored):
     svc = service([reply()])
     change = stage(svc, HOST_NAME, DOMAIN)
@@ -996,7 +1043,7 @@ def test_commit_with_no_body_commits_everyones_changes(api):
 
     answer = commit(api)
 
-    assert (answer.status_code, answer.json()) == (200, {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": []})
+    assert (answer.status_code, answer.json()) == (200, {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": [], "conflicts_token": None})
     assert api.svc.sent == [ops(HOST_NAME, DOMAIN)] and pending_ids() == []
 
 
@@ -1205,7 +1252,7 @@ def test_commit_mine_with_nothing_of_ones_own_says_so(api):
 
     answer = commit(api, {"scope": "mine"})
 
-    assert answer.json() == {"success": False, "committed": 0, "error": "There is nothing to commit.", "change_id": None, "reverted": False, "left_on_router": [], "conflicts": []}
+    assert answer.json() == {"success": False, "committed": 0, "error": "There is nothing to commit.", "change_id": None, "reverted": False, "left_on_router": [], "conflicts": [], "conflicts_token": None}
     assert api.svc.sent == []
 
 
@@ -1229,9 +1276,22 @@ def test_collisions_come_back_with_whose_change_it_is_and_nothing_is_committed(a
          "path": ["system", "host-name"], "reason": "changed"},
     ]
     assert api.svc.sent == [] and len(pending_ids()) == 2
+    token = answer["conflicts_token"]
+    assert len(token) == 32
 
-    forced = commit(api, {"force": True}).json()
-    assert forced == {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": []}
+    # "Commit anyway" names the report it is about: for another report the collisions come back, nothing is sent.
+    stale = commit(api, {"force": True, "acknowledged": "0" * 32}).json()
+    assert (stale["success"], stale["conflicts"], stale["conflicts_token"]) == (False, answer["conflicts"], token)
+    assert api.svc.sent == []
+
+    # Whatever is sent as the report is only ever compared.
+    odd = commit(api, {"force": True, "acknowledged": "é" * 32})
+    assert (odd.status_code, odd.json()["conflicts_token"]) == (200, token)
+    assert commit(api, {"force": True, "acknowledged": "0" * 65}).status_code == 422
+    assert api.svc.sent == []
+
+    forced = commit(api, {"force": True, "acknowledged": token}).json()
+    assert forced == {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": [], "conflicts_token": None}
 
 
 def test_the_routers_rejection_comes_back_as_the_error(api):
@@ -1247,7 +1307,7 @@ def test_the_routers_rejection_comes_back_as_the_error(api):
 def test_the_count_is_what_left_the_candidate_not_what_was_asked_for(api, monkeypatch):
     first = stage(api.svc, HOST_NAME)
     stage(api.svc, DOMAIN)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force: vyos_service.StagedCommit(committed=(first.id,)))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(committed=(first.id,)))
 
     assert commit(api).json()["committed"] == 1
 
@@ -1256,7 +1316,7 @@ def test_the_answer_says_what_was_taken_back_and_what_is_left_with_secrets_hidde
     stage(api.svc, HOST_NAME)
     left = ops(("delete", "service", "snmp", "community", "s3cret"), ("set", "system", "host-name", "lab"))
     rejected = reply(REJECTED)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force: vyos_service.StagedCommit(response=rejected, left=left))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(response=rejected, left=left))
 
     answer = commit(api).json()
 
@@ -1266,7 +1326,7 @@ def test_the_answer_says_what_was_taken_back_and_what_is_left_with_secrets_hidde
         {"op": "set", "path": ["system", "host-name", "lab"]},
     ]
 
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force: vyos_service.StagedCommit(response=rejected, reverted=True))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(response=rejected, reverted=True))
     answer = commit(api).json()
     assert (answer["success"], answer["reverted"], answer["left_on_router"]) == (False, True, [])
 

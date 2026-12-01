@@ -34,6 +34,7 @@ import commit_confirm_state
 import device_keys
 from config_candidate import store
 from config_candidate.store import Author, StagedChange, StagedOperation
+from events.event_manager import EVENT_PENDING_CHANGES, event_manager
 from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
@@ -207,7 +208,14 @@ def stage(
     finally:
         with _lock:
             _saves_waiting -= 1
+    _tell(key)
     return change
+
+
+def _tell(key: str) -> None:
+    """Tell every row on this router that its pending changes changed (they fetch what they may see)."""
+    for instance_id in device_keys.instances_on(key):
+        event_manager.emit_to_instance(instance_id, EVENT_PENDING_CHANGES, None)
 
 
 def _queue_delete(key: str, change_ids: List[str]) -> None:
@@ -263,6 +271,7 @@ def remove_on(key: str, change_ids: Sequence[str]) -> List[str]:
 
         not_queued = _writes.schedule(write)
     _writes.warn(not_queued)
+    _tell(key)
     return removed
 
 
