@@ -65,21 +65,29 @@ describe("pending changes", () => {
     const [a, b, c] = [change("a"), change("b"), change("c")];
     const collided = result({ conflicts: [conflict("a"), conflict("b"), conflict("b")] });
 
+    const here = (...ids: string[]) => new Set(ids);
+
     // The same list: as it was.
-    assert.deepEqual(failureAfter(collided, [a, b, c], [a, b, c]), collided);
-    // One colliding change removed: the other's collisions stay, with "commit anyway".
-    assert.deepEqual(failureAfter(collided, [a, b, c], [b, c])?.conflicts.map((found) => found.change_id), ["b", "b"]);
-    // Every colliding change removed: nothing left to report.
-    assert.equal(failureAfter(collided, [a, b, c], [c]), null);
+    assert.deepEqual(failureAfter(collided, [a, b, c], [a, b, c], here()), collided);
+    // One colliding change removed here: the other's collisions stay, with "commit anyway".
+    assert.deepEqual(
+      failureAfter(collided, [a, b, c], [b, c], here("a"))?.conflicts.map((found) => found.change_id), ["b", "b"],
+    );
+    // Every colliding change removed here: nothing left to report.
+    assert.equal(failureAfter(collided, [a, b, c], [c], here("a", "b")), null);
     // A change nobody saw collide: the report is about another list.
-    assert.equal(failureAfter(collided, [a, b], [a, b, c]), null);
-    assert.equal(failureAfter(collided, [a, b, c], [a, b, change("d")]), null);
+    assert.equal(failureAfter(collided, [a, b], [a, b, c], here()), null);
+    assert.equal(failureAfter(collided, [a, b, c], [a, b, change("d")], here("c")), null);
+    // A change that left by someone else's doing (removed, or committed: the router changed): no report.
+    assert.equal(failureAfter(collided, [a, b, c], [a, b], here()), null);
+    assert.equal(failureAfter(collided, [a, b, c], [b], here("a")), null);
+    assert.equal(failureAfter(result(), [a, b], [b], here("b")), null);
     // A rejected commit names a change: kept while it is listed, not pointed at once it is gone.
-    assert.equal(failureAfter(result({ change_id: "a" }), [a, b], [a, b])?.change_id, "a");
-    assert.deepEqual(failureAfter(result({ change_id: "a" }), [a, b], [b]), result({ change_id: null }));
-    assert.deepEqual(failureAfter(result(), [a, b], [b]), result());
+    assert.equal(failureAfter(result({ change_id: "a" }), [a, b], [a, b], here())?.change_id, "a");
+    assert.deepEqual(failureAfter(result({ change_id: "a" }), [a, b], [b], here("a")), result({ change_id: null }));
+    assert.deepEqual(failureAfter(result(), [a, b], [b], here("a")), result());
     // Nothing pending any more: nothing to report on.
-    assert.equal(failureAfter(result(), [a], []), null);
+    assert.equal(failureAfter(result(), [a], [], here("a")), null);
   });
 
   it("counts one's own changes and the others'", () => {

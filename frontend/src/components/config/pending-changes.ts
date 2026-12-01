@@ -23,16 +23,23 @@ export function operationText(operation: PendingOperation): string {
  * What is left to show of a commit that did not go through, once the list
  * was fetched again. Nothing when a change is listed that was not there
  * when it failed: its collisions were never reported, and "commit anyway"
- * would send it too. When changes only left, the report stays for the
- * rest: without the collisions of the ones that left (nothing, when those
- * were all of them) and without pointing at a change that is gone.
+ * would send it too. Nothing either when a change left the list that this
+ * user did not take out here (`removedHere`): someone else removed it or,
+ * worse, committed it, and then the router is no longer what the report was
+ * made against. When only changes this user took out are gone, the report
+ * stays for the rest: without the collisions of the ones that left
+ * (nothing, when those were all of them) and without pointing at a change
+ * that is gone.
  */
 export function failureAfter(
-  result: CommitPendingResponse, before: PendingChange[], now: PendingChange[],
+  result: CommitPendingResponse, before: PendingChange[], now: PendingChange[], removedHere: ReadonlySet<string>,
 ): CommitPendingResponse | null {
   const known = new Set(before.map((change) => change.id));
   const listed = new Set(now.map((change) => change.id));
   if (now.length === 0 || now.some((change) => !known.has(change.id))) {
+    return null;
+  }
+  if (before.some((change) => !listed.has(change.id) && !removedHere.has(change.id))) {
     return null;
   }
   const conflicts = result.conflicts.filter((conflict) => listed.has(conflict.change_id));
