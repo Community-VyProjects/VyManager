@@ -95,7 +95,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       if (!result.success) {
         toast.error(t("deleteFailed"), result.error ?? t("users.deleteUserFailed"));
       } else {
-        toast.success(t("users.userDeleted"), t("users.userDeletedDetail", { name: deleteUserTarget }));
+        toast.staged(t("users.userDeleted"), t("users.userDeletedDetail", { name: deleteUserTarget }));
         onRefresh();
       }
     } catch {
@@ -117,7 +117,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       if (!result.success) {
         toast.error(t("deleteFailed"), result.error ?? t("users.deleteKeyFailed"));
       } else {
-        toast.success(t("users.keyRemoved"));
+        toast.staged(t("users.keyRemoved"));
         onRefresh();
       }
     } catch {
@@ -156,7 +156,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         return;
       }
 
-      toast.success(t("users.loginSaved"));
+      toast.staged(t("users.loginSaved"));
       setEditingLogin(false);
       onRefresh();
     } catch {

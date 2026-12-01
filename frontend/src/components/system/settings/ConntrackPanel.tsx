@@ -332,7 +332,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         },
       );
       if (!result.success) { setIgnError(result.error ?? t("createRuleFailed")); return; }
-      toast.success(t("ignore.created"));
+      toast.staged(t("ignore.created"));
       setIgnoreModalOpen(false);
       onRefresh();
     } catch { setIgnError(t("unexpectedError")); }
@@ -349,7 +349,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         config.conntrack_ignore ?? [],
       );
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("deleteRuleFailed"));
-      else { toast.success(t("ignore.deleted")); onRefresh(); }
+      else { toast.staged(t("ignore.deleted")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingIgnore(false); setDeleteIgnoreTarget(null); }
   };
@@ -392,7 +392,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         },
       );
       if (!result.success) { setCtError(result.error ?? t("createRuleFailed")); return; }
-      toast.success(t("custom.created"));
+      toast.staged(t("custom.created"));
       setCtModalOpen(false);
       onRefresh();
     } catch { setCtError(t("unexpectedError")); }
@@ -409,7 +409,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         config.conntrack_timeout_custom ?? [],
       );
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("deleteRuleFailed"));
-      else { toast.success(t("custom.deleted")); onRefresh(); }
+      else { toast.staged(t("custom.deleted")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingCt(false); setDeleteCtTarget(null); }
   };
@@ -420,7 +420,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     try {
       const result = await systemSettingsService.addConntrackLogEvent(logEvent, logProtocol);
       if (!result.success) { setLogEventError(result.error ?? t("log.addFailed")); return; }
-      toast.success(t("log.added"));
+      toast.staged(t("log.added"));
       setAddingLogEvent(false);
       onRefresh();
     } catch { setLogEventError(t("unexpectedError")); }
@@ -433,7 +433,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     try {
       const result = await systemSettingsService.deleteConntrackLogEvent(deleteLogEntry.event, deleteLogEntry.protocol);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("log.removeFailed"));
-      else { toast.success(t("log.removed")); onRefresh(); }
+      else { toast.staged(t("log.removed")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingLogEntry(false); setDeleteLogEntry(null); }
   };
@@ -471,7 +471,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (gtUdpOther) ops.push(systemSettingsService.setConntrackGlobalUdpTimeout("other", parseInt(gtUdpOther, 10)));
       if (gtUdpStream) ops.push(systemSettingsService.setConntrackGlobalUdpTimeout("stream", parseInt(gtUdpStream, 10)));
       await Promise.all(ops);
-      toast.success(t("global.saved"));
+      toast.staged(t("global.saved"));
       setEditingGlobalTimeouts(false);
       onRefresh();
     } catch { setGtError(t("unexpectedError")); }
@@ -488,7 +488,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (!result.success) {
         toast.error(t("modules.failed"), result.error ?? t("modules.updateFailed"));
       } else {
-        toast.success(enabled ? t("modules.enabledToast", { module }) : t("modules.disabledToast", { module }));
+        toast.staged(enabled ? t("modules.enabledToast", { module }) : t("modules.disabledToast", { module }));
         onRefresh();
       }
     } catch {
@@ -510,7 +510,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (!result.success) {
         setSizesError(result.error ?? t("sizes.saveFailed"));
       } else {
-        toast.success(t("sizes.saved"));
+        toast.staged(t("sizes.saved"));
         setEditingSizes(false);
         onRefresh();
       }
@@ -533,7 +533,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (!result.success) {
         setTcpError(result.error ?? t("tcp.saveFailed"));
       } else {
-        toast.success(t("tcp.saved"));
+        toast.staged(t("tcp.saved"));
         setEditingTcp(false);
         onRefresh();
       }
@@ -579,7 +579,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
           systemSettingsService.reorderIgnoreRules(ver, rules),
         ),
       );
-      toast.success(t("orderSaved"));
+      toast.staged(t("orderSaved"));
       setHasIgnoreReorderChanges(false);
       onRefresh();
     } catch {
@@ -602,7 +602,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
           systemSettingsService.reorderTimeoutCustomRules(ver, rules),
         ),
       );
-      toast.success(t("orderSaved"));
+      toast.staged(t("orderSaved"));
       setHasCtReorderChanges(false);
       onRefresh();
     } catch {

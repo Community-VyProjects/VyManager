@@ -59,7 +59,7 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
       if (!result.success) {
         toast.error(t("hostMap.deleteFailed"), result.error ?? t("hostMap.deleteFailedDetail"));
       } else {
-        toast.success(t("hostMap.removed"));
+        toast.staged(t("hostMap.removed"));
         onRefresh();
       }
     } catch {

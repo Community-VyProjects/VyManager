@@ -101,7 +101,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         toast.error(t("saveFailed"), result.error ?? t("syslog.updateFormatFailed"));
       } else {
-        toast.success(t("syslog.formatUpdated"));
+        toast.staged(t("syslog.formatUpdated"));
         setFormatEditHost(null);
         onRefresh();
       }
@@ -129,7 +129,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         setLocalError(result.error ?? t("syslog.setFacilityFailed"));
       } else {
-        toast.success(t("syslog.localFacilitySet"));
+        toast.staged(t("syslog.localFacilitySet"));
         setAddingLocal(false);
         onRefresh();
       }
@@ -148,7 +148,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         setConsoleError(result.error ?? t("syslog.setFacilityFailed"));
       } else {
-        toast.success(t("syslog.consoleFacilitySet"));
+        toast.staged(t("syslog.consoleFacilitySet"));
         setAddingConsole(false);
         onRefresh();
       }
@@ -173,7 +173,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         ops.push(systemSettingsService.setSyslogMarkerDisable(markerDisabled));
       }
       await Promise.all(ops);
-      toast.success(t("syslog.markerSaved"));
+      toast.staged(t("syslog.markerSaved"));
       setEditingMarker(false);
       onRefresh();
     } catch { setMarkerError(t("unexpectedError")); }
@@ -188,7 +188,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         toast.error(t("deleteFailed"), result.error ?? t("syslog.removeHostFailed"));
       } else {
-        toast.success(t("syslog.hostRemoved"));
+        toast.staged(t("syslog.hostRemoved"));
         onRefresh();
       }
     } catch {

@@ -114,7 +114,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
           clearExecArgs: !formExecArgs,
         });
         if (!result.success) { setFormError(result.error ?? t("scheduler.updateFailed")); return; }
-        toast.success(t("scheduler.updated"));
+        toast.staged(t("scheduler.updated"));
       } else {
         const result = await systemSettingsService.createTask(
           formName.trim(),
@@ -124,7 +124,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
           formExecArgs || null,
         );
         if (!result.success) { setFormError(result.error ?? t("scheduler.createFailed")); return; }
-        toast.success(t("scheduler.created"));
+        toast.staged(t("scheduler.created"));
       }
       setTaskModalOpen(false);
       onRefresh();
@@ -138,7 +138,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
     try {
       const result = await systemSettingsService.deleteTask(deleteTarget);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("scheduler.deleteFailed"));
-      else { toast.success(t("scheduler.deleted")); onRefresh(); }
+      else { toast.staged(t("scheduler.deleted")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeleting(false); setDeleteTarget(null); }
   };

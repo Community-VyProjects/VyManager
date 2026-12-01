@@ -201,7 +201,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = await systemSettingsService.setCommitRevisions(parseInt(cmRevisions, 10));
         if (!r.success) { setCmError(r.error ?? t("failed")); return; }
       }
-      toast.success(t("cm.saved"));
+      toast.staged(t("cm.saved"));
       setEditingCm(false);
       onRefresh();
     } catch {
@@ -220,7 +220,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("cm.addArchiveFailed"));
       } else {
-        toast.success(t("cm.archiveAdded"));
+        toast.staged(t("cm.archiveAdded"));
         setArchiveInput("");
         onRefresh();
       }
@@ -239,7 +239,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("cm.removeArchiveFailed"));
       } else {
-        toast.success(t("cm.archiveRemoved"));
+        toast.staged(t("cm.archiveRemoved"));
         onRefresh();
       }
     } catch {
@@ -276,7 +276,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         setSysctlError(r.error ?? t("failed"));
       } else {
-        toast.success(t("sysctl.set"));
+        toast.staged(t("sysctl.set"));
         setSysctlParam("");
         setSysctlValue("");
         setAddingSysctl(false);
@@ -297,7 +297,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("sysctl.deleteFailed"));
       } else {
-        toast.success(t("sysctl.removed"));
+        toast.staged(t("sysctl.removed"));
         onRefresh();
       }
     } catch {
@@ -333,7 +333,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         }
       }
 
-      toast.success(t("console.updated"));
+      toast.staged(t("console.updated"));
       setEditingConsole(null);
       onRefresh();
     } catch {
@@ -370,7 +370,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         return;
       }
 
-      toast.success(t("watchdog.saved"));
+      toast.staged(t("watchdog.saved"));
       setEditingWd(false);
       onRefresh();
     } catch {
@@ -390,7 +390,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("wireless.updateFailed"));
       } else {
-        toast.success(t("wireless.updated"));
+        toast.staged(t("wireless.updated"));
         onRefresh();
       }
     } catch {
@@ -462,7 +462,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = await op();
         if (!r.success) { setOptsError(r.error ?? t("failed")); return; }
       }
-      toast.success(t("opts.saved"));
+      toast.staged(t("opts.saved"));
       setEditingOpts(false);
       onRefresh();
     } catch {
@@ -493,7 +493,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = user ? await systemSettingsService.setProxyUsername(user) : await systemSettingsService.deleteProxyUsername();
         if (!r.success) { setProxyError(r.error ?? t("failed")); return; }
       }
-      toast.success(t("proxy.saved"));
+      toast.staged(t("proxy.saved"));
       setEditingProxy(false);
       onRefresh();
     } catch {
@@ -551,7 +551,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         });
         if (!r.success) { setLogsError(r.error ?? t("failed")); return; }
       }
-      toast.success(t("logs.saved"));
+      toast.staged(t("logs.saved"));
       setEditingLogs(false);
       onRefresh();
     } catch {
@@ -575,7 +575,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         const r = await systemSettingsService.setUpdateCheckAutoInstall(ucAuto);
         if (!r.success) { setUcError(r.error ?? t("failed")); return; }
       }
-      toast.success(t("uc.saved"));
+      toast.staged(t("uc.saved"));
       setEditingUc(false);
       onRefresh();
     } catch {
@@ -618,7 +618,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         maxMapCount: kMaxMapCount, shmmax: kShmmax,
       });
       if (!r2.success) { setKernelError(r2.error ?? t("kernel.saveLimitsFailed")); return; }
-      toast.success(t("kernel.saved"));
+      toast.staged(t("kernel.saved"));
       setEditingKernel(false);
       onRefresh();
     } catch {
@@ -639,7 +639,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         bmpPort.trim() ? parseInt(bmpPort.trim(), 10) : null,
       );
       if (!r.success) { setBmpError(r.error ?? t("frr.addTargetFailed")); return; }
-      toast.success(t("frr.targetAdded"));
+      toast.staged(t("frr.targetAdded"));
       setAddingBmpTarget(false);
       setBmpName(""); setBmpAddress(""); setBmpPort("");
       onRefresh();
@@ -653,7 +653,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
     try {
       const r = await systemSettingsService.deleteFrrBmpTarget(deleteBmpTarget.name);
       if (!r.success) toast.error(t("deleteFailed"), r.error ?? t("frr.removeTargetFailed"));
-      else { toast.success(t("frr.targetRemoved")); onRefresh(); }
+      else { toast.staged(t("frr.targetRemoved")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingBmp(false); setDeleteBmpTarget(null); }
   };
@@ -668,7 +668,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
       if (!r.success) {
         toast.error(t("failed"), r.error ?? t("frr.updateProfileFailed"));
       } else {
-        toast.success(t("frr.profileUpdated"));
+        toast.staged(t("frr.profileUpdated"));
         onRefresh();
       }
     } catch {

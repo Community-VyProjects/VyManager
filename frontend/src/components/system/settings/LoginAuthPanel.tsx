@@ -101,7 +101,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         radiusKey || null,
       );
       if (!result.success) { setRadiusError(result.error ?? t("auth.addServerFailed")); return; }
-      toast.success(t("auth.radiusAdded"));
+      toast.staged(t("auth.radiusAdded"));
       setAddingRadius(false);
       setRadiusServer(""); setRadiusPort(""); setRadiusTimeout(""); setRadiusKey("");
       onRefresh();
@@ -115,7 +115,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
     try {
       const result = await systemSettingsService.deleteRadiusServer(deleteRadiusTarget);
       if (!result.success) { toast.error(t("deleteFailed"), result.error ?? t("auth.deleteServerFailed")); }
-      else { toast.success(t("auth.radiusRemoved")); onRefresh(); }
+      else { toast.staged(t("auth.radiusRemoved")); onRefresh(); }
     } catch { toast.error(t("auth.error"), t("unexpectedError")); }
     finally { setDeletingRadius(false); setDeleteRadiusTarget(null); }
   };
@@ -128,7 +128,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         ? await systemSettingsService.setRadiusSourceAddress(radiusSrcAddr.trim())
         : await systemSettingsService.deleteRadiusSourceAddress();
       if (!result.success) { setRadiusSrcError(result.error ?? t("auth.saveFailed")); return; }
-      toast.success(t("auth.radiusSrcSaved"));
+      toast.staged(t("auth.radiusSrcSaved"));
       setEditingRadiusSrc(false);
       onRefresh();
     } catch { setRadiusSrcError(t("unexpectedError")); }
@@ -147,7 +147,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         tacacsKey || null,
       );
       if (!result.success) { setTacacsError(result.error ?? t("auth.addServerFailed")); return; }
-      toast.success(t("auth.tacacsAdded"));
+      toast.staged(t("auth.tacacsAdded"));
       setAddingTacacs(false);
       setTacacsServer(""); setTacacsPort(""); setTacacsTimeout(""); setTacacsKey("");
       onRefresh();
@@ -161,7 +161,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
     try {
       const result = await systemSettingsService.deleteTacacsServer(deleteTacacsTarget);
       if (!result.success) { toast.error(t("deleteFailed"), result.error ?? t("auth.deleteServerFailed")); }
-      else { toast.success(t("auth.tacacsRemoved")); onRefresh(); }
+      else { toast.staged(t("auth.tacacsRemoved")); onRefresh(); }
     } catch { toast.error(t("auth.error"), t("unexpectedError")); }
     finally { setDeletingTacacs(false); setDeleteTacacsTarget(null); }
   };
@@ -182,7 +182,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         ops.push(systemSettingsService.deleteTacacsTimeout());
       }
       await Promise.all(ops);
-      toast.success(t("auth.tacacsSaved"));
+      toast.staged(t("auth.tacacsSaved"));
       setEditingTacacsGlobal(false);
       onRefresh();
     } catch { setTacacsGlobalError(t("unexpectedError")); }

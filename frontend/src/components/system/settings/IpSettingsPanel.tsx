@@ -79,7 +79,7 @@ export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
         nhtNoResolveViaDefault: ipNht,
       });
       if (!result.success) { setIpError(result.error ?? t("ip.saveIpFailed")); return; }
-      toast.success(t("ip.ipSaved"));
+      toast.staged(t("ip.ipSaved"));
       setEditingIp(false);
       onRefresh();
     } catch { setIpError(t("unexpectedError")); }
@@ -109,7 +109,7 @@ export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
         strictDad: ipv6StrictDad,
       });
       if (!result.success) { setIpv6Error(result.error ?? t("ip.saveIpv6Failed")); return; }
-      toast.success(t("ip.ipv6Saved"));
+      toast.staged(t("ip.ipv6Saved"));
       setEditingIpv6(false);
       onRefresh();
     } catch { setIpv6Error(t("unexpectedError")); }

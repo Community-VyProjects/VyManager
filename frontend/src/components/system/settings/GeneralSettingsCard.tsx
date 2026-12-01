@@ -188,7 +188,7 @@ export function GeneralSettingsCard({ config, capabilities, isReadOnly, onRefres
         return;
       }
 
-      toast.success(t("general.saved"));
+      toast.staged(t("general.saved"));
       setEditing(false);
       onRefresh();
     } catch {
