@@ -96,6 +96,9 @@ class CommitPendingRequest(BaseModel):
     scope: Literal["mine", "all"] = "all"
     # Commit although the router changed under a change since it was staged.
     force: bool = False
+    # With force: the conflicts_token of the collisions the caller was shown. The commit then goes
+    # over those collisions only; if the router or the chosen changes differ by now, they are reported afresh.
+    acknowledged: Optional[str] = None
 
 
 class PendingConflict(BaseModel):
@@ -119,6 +122,8 @@ class CommitPendingResponse(BaseModel):
     reverted: bool = False
     left_on_router: List[PendingOperation] = []
     conflicts: List[PendingConflict] = []
+    # With conflicts: what to send back as ``acknowledged`` to commit over exactly these.
+    conflicts_token: Optional[str] = None
 
 
 def _masked(path: List[str], train: str) -> List[str]:
@@ -352,7 +357,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if body.scope == "mine":
         await _still_allowed(request, list(chosen.values()))
 
-    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force)
+    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged)
 
     if outcome.conflicts:
         train = kinds.train_for(service.get_version())
@@ -369,6 +374,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
                 )
                 for found in outcome.conflicts
             ],
+            conflicts_token=outcome.report,
         )
     if outcome.refused is not None:
         return CommitPendingResponse(success=False, error=outcome.refused, change_id=outcome.change)

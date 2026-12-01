@@ -52,6 +52,8 @@ export interface CommitPendingResponse {
   /** What of a rejected commit is still on the router. */
   left_on_router: PendingOperation[];
   conflicts: PendingConflict[];
+  /** With conflicts: what "commit anyway" sends back, so it goes over these collisions and no others. */
+  conflicts_token?: string | null;
 }
 
 class PendingService {
@@ -69,8 +71,16 @@ class PendingService {
     return response.removed;
   }
 
-  async commit(scope: PendingScope, force = false): Promise<CommitPendingResponse> {
-    return apiClient.post<CommitPendingResponse>("/vyos/config/pending/commit", { scope, force });
+  /**
+   * Commit the pending changes. `acknowledged` (the `conflicts_token` of the collisions the user
+   * was shown) commits over exactly those: if the router or the changes differ by now, the
+   * backend commits nothing and reports the collisions afresh.
+   */
+  async commit(scope: PendingScope, acknowledged?: string): Promise<CommitPendingResponse> {
+    return apiClient.post<CommitPendingResponse>(
+      "/vyos/config/pending/commit",
+      acknowledged === undefined ? { scope, force: false } : { scope, force: true, acknowledged },
+    );
   }
 }
 

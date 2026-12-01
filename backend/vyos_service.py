@@ -9,6 +9,8 @@ from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Tupl
 import contextlib
 from dataclasses import dataclass, field
 import copy
+import hashlib
+import hmac
 import json
 import logging
 import threading
@@ -277,6 +279,8 @@ class StagedCommit:
     # ... and when not all of it could be: the operations that would take the rest back.
     left: List[Dict[str, Any]] = field(default_factory=list)
     conflicts: List[Dict[str, Any]] = field(default_factory=list)
+    # With conflicts: names the router's config and the changes this report was made for (see commit_staged).
+    report: Optional[str] = None
     refused: Optional[str] = None
     # The change a refusal is about, when it is about one.
     change: Optional[str] = None
@@ -901,7 +905,9 @@ class VyOSService:
                 return self._not_staged(str(exc))
         return ApiResponse(status=200, request={}, result={"staged": change.id}, error=False)
 
-    def commit_staged(self, change_ids: Sequence[str], force: bool = False) -> StagedCommit:
+    def commit_staged(
+        self, change_ids: Sequence[str], force: bool = False, seen: Optional[str] = None,
+    ) -> StagedCommit:
         """Commit these staged changes of this row's router, oldest first, as one commit.
 
         Under the router's write lock, so nothing is staged, removed or
@@ -922,6 +928,13 @@ class VyOSService:
         attempt created does, and is committed with ``force``. Telling the
         attempt's own leftovers from someone else's work by their content
         cannot be done reliably; the revert of a failed commit removes them.
+
+        ``force`` with ``seen`` (the ``report`` of the collisions the caller
+        was shown) only overrides those collisions: when the router's config
+        or the chosen changes are no longer what that report was made for,
+        nothing is committed and the collisions are reported afresh. So
+        "commit anyway" never goes over a collision nobody saw. ``force``
+        alone overrides whatever collides.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
@@ -990,8 +1003,13 @@ class VyOSService:
                 return StagedCommit(change=change.id, refused=(
                     "A pending change is damaged and cannot be committed. Remove it, then commit."
                 ))
-            if colliding and not force:
-                return StagedCommit(conflicts=colliding)
+            if colliding:
+                # The same router config and the same changes give the same collisions.
+                report = hashlib.sha256(
+                    "\n".join([config_revisions.name_of(live), *(change.id for change in changes)]).encode()
+                ).hexdigest()[:32]
+                if not force or (seen is not None and not hmac.compare_digest(seen, report)):
+                    return StagedCommit(conflicts=colliding, report=report)
 
             ids = [change.id for change in changes]
             if result == live:

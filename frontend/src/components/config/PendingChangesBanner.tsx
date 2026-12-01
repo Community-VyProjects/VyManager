@@ -69,14 +69,20 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   // The changes this user took out in this dialog since a commit failed (see failureAfter).
   const removedHere = useRef(new Set<string>());
   const shown = useRef<PendingChange[]>([]);
+  // Fetches can answer out of order (signals, focus, this dialog's own): only the last one asked counts.
+  const fetches = useRef(0);
   // A change was taken out while the review was open: the page under it still shows it.
   const pageIsStale = useRef(false);
   const { toast } = useToast();
   const { canWrite, isLoading: permissionsLoading } = usePermissions();
 
   const load = useCallback(async () => {
+    const fetch = ++fetches.current;
     try {
       const fetched = await pendingService.list();
+      if (fetch !== fetches.current) {
+        return; // a later fetch is on its way, or already here
+      }
       if (!sameChanges(shown.current, fetched)) {
         // What a failed commit reported was about the list as it was (see failureAfter).
         const before = shown.current;
@@ -119,8 +125,13 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     setAsking(what);
   };
 
+  // The question names how many changes go as the list stands (it can grow while the question is
+  // open); what it said is kept from the moment it is answered, for the text while it closes.
+  const answered = () => setAsked((was) => ({ ...was, count: pendingCounts(shown.current).mine }));
+
   const takeOut = async (what: "discard" | PendingChange) => {
     setBusy(what === "discard" ? "discard" : what.id);
+    answered();
     let failure: string | null = null;
     const taken = what === "discard"
       ? shown.current.filter((change) => change.author.mine).map((change) => change.id)
@@ -143,13 +154,13 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     }
   };
 
-  const commit = async (scope: PendingScope, force = false) => {
+  const commit = async (scope: PendingScope, acknowledged?: string) => {
     setBusy(scope);
     setError(null);
     const sent = shown.current;
     removedHere.current = new Set();
     try {
-      const result = await pendingService.commit(scope, force);
+      const result = await pendingService.commit(scope, acknowledged);
       if (result.success) {
         toast.success(t("committedTitle"), t("committedMessage", { count: result.committed }));
         // Every page now shows the router's own config again.
@@ -185,6 +196,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const waits = commitWaitsForConfirm(commitConfirm);
   const armsTimer = commitArmsTimer(commitConfirm);
   const conflicts = failed?.result.conflicts ?? [];
+  const askedCount = asking !== null && busy === null ? counts.mine : asked.count;
   const blamed = failed?.result.change_id ?? null;
 
   const commitButton = (scope: PendingScope, onBanner: boolean) => (
@@ -277,7 +289,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
               <Button
                 size="sm"
                 variant="destructive"
-                onClick={() => commit(failed.scope, true)}
+                onClick={() => commit(failed.scope, failed.result.conflicts_token ?? "")}
                 disabled={busy !== null || waits}
               >
                 {busy === failed.scope && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
@@ -362,7 +374,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={asking !== null} onOpenChange={(open) => { if (!open && !busy) setAsking(null); }}>
+      <AlertDialog
+        open={asking !== null}
+        onOpenChange={(open) => { if (!open && !busy) { answered(); setAsking(null); } }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
@@ -370,7 +385,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
             </AlertDialogTitle>
             <AlertDialogDescription>
               {asked.what === "discard"
-                ? t("discardMineDescription", { count: asked.count })
+                ? t("discardMineDescription", { count: askedCount })
                 : t("removeOthersDescription")}
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -383,7 +398,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
             >
               {busy !== null ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("removing")}</>
-              ) : asked.what === "discard" ? t("discardMine", { count: asked.count }) : t("remove")}
+              ) : asked.what === "discard" ? t("discardMine", { count: askedCount }) : t("remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
