@@ -173,7 +173,15 @@ def _error_text(response: ApiResponse) -> str:
 
 
 def _rejected(response: ApiResponse) -> bool:
-    """VyOS itself said no to a configure request (a 400, or the older 200 with an error)."""
+    """The answer may be the router saying no to a configure request.
+
+    A 400, or the older 200 with an error, unless pyvyos says the body was not
+    VyOS's. A 400 cannot always be told from a proxy's (pyvyos's HTTPError
+    path), and _post_api reports any VyOS body without success as 400, its
+    internal errors too: those open the window as well, which costs the next
+    request a short wait and nothing else. Only the exact bare text is ever
+    sent again (see _configure).
+    """
     if not response.error or str(response.error).startswith(_NOT_A_VYOS_REPLY):
         return False
     return response.status in (200, 400)

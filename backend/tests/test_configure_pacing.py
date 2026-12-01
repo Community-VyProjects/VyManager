@@ -68,6 +68,22 @@ def test_a_commit_right_after_a_rejected_one_waits_out_the_rest_of_the_window(cl
     assert len(svc.sent) == 2
 
 
+def test_the_window_starts_when_the_rejection_comes_back_not_when_the_request_went_out(clock):
+    svc = service([reply(REJECTED), reply()])
+    send = svc.device.configure_multiple_op
+
+    def slow(op_path=None):
+        clock.now += 3  # a long batch: the router answers three seconds later
+        return send(op_path)
+
+    svc.device.configure_multiple_op = slow
+    svc.commit_operations(OPS)
+    svc.device.configure_multiple_op = send
+    svc.commit_operations(OPS)
+
+    assert clock.slept == [1.5]
+
+
 def test_a_commit_after_the_window_does_not_wait(clock):
     svc = service([reply(REJECTED), reply()])
 
@@ -92,9 +108,11 @@ def test_the_window_is_the_routers_whichever_row_was_rejected(clock):
     first = service([reply(REJECTED)], instance_id="inst-a", sent=sent)
     second = service([reply()], host="R-PACE.lab.", instance_id="inst-b", sent=sent)
     elsewhere = service([reply()], host="r-other.lab", instance_id="inst-c")
+    other_port = service([reply()], instance_id="inst-d", port=8443)
 
     first.commit_operations(OPS)
     elsewhere.commit_operations(OPS)
+    other_port.commit_operations(OPS)
     assert clock.slept == []
     second.commit_operations(OPS)
 
@@ -152,11 +170,12 @@ def test_the_bare_text_is_known_in_each_shape_pyvyos_gives_it(clock, error):
     "answer",
     [
         ApiResponse(status=200, request={}, result={}, error="Invalid response format: Expecting value"),
+        ApiResponse(status=200, request={}, result={}, error="Validation Error: Invalid response structure"),
         ApiResponse(status=500, request={}, result={}, error="Unexpected error: boom"),
         ApiResponse(status=401, request={}, result={}, error="Set failed\n"),
         ApiResponse(status=502, request={}, result={}, error="Set failed\n"),
     ],
-    ids=["proxy-page", "not-an-object", "refused-key", "bad-gateway"],
+    ids=["proxy-page", "proxy-json", "not-an-object", "refused-key", "bad-gateway"],
 )
 def test_a_reply_that_is_not_the_routers_rejection_opens_no_window_and_is_not_sent_again(clock, answer):
     svc = service([answer, reply()])
@@ -165,6 +184,23 @@ def test_a_reply_that_is_not_the_routers_rejection_opens_no_window_and_is_not_se
     svc.commit_operations(OPS)
 
     assert clock.slept == []
+    assert len(svc.sent) == 2
+
+
+@pytest.mark.parametrize(
+    "error",
+    ["HTTP Error 400: <html><body>Bad Request</body></html>", "HTTP Error 400: Unknown error", "An internal error occured"],
+    ids=["a-proxys-400-page", "a-400-with-no-body", "vyos-internal-error-as-post-api-gives-it"],
+)
+def test_a_400_that_may_not_be_a_rejection_costs_the_next_request_the_wait_and_is_never_sent_again(clock, error):
+    # It cannot be told from the router's own 400, and waiting is harmless; sending again would not be.
+    svc = service([reply(error), reply()])
+
+    assert svc.commit_operations(OPS).error == error
+    assert len(svc.sent) == 1
+    svc.commit_operations(OPS)
+
+    assert clock.slept == [1.5]
     assert len(svc.sent) == 2
 
 
@@ -211,7 +247,7 @@ def test_a_commit_confirm_batch_is_paced_and_sent_again_the_same_way(clock, monk
     assert commit_confirm_state.blocking("inst-pace") is not None
 
 
-def test_without_the_fixture_the_suite_does_not_wait(monkeypatch):
+def test_the_suite_runs_with_no_window():
     # tests/conftest.py sets the window to nothing for every other test.
     assert vyos_service.SETTLE_AFTER_REJECTED_SECONDS == 0
     assert vyos_service._rejected_at == {}
