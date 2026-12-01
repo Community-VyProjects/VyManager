@@ -87,6 +87,10 @@ def stage(
     candidate, but it keeps its place in the order: its insert may still land,
     and the delete queued behind it then removes it.
 
+    If the stored candidates were reloaded while the save waited and that load
+    failed, the change is returned without being in memory: its row is in the
+    table, with the others this process cannot see until a load succeeds.
+
     Waits for the database, so it runs on a worker thread, never on the event
     loop (which is where the write runs).
     """
@@ -148,10 +152,15 @@ def stage(
         raise CannotStage(NOT_STORED) from exc
     with _lock:
         if _load_error is not None:
-            # A reload failed meanwhile: this process no longer sees the table.
-            raise CannotStage(_load_error)
+            # A reload failed while this save waited. Its row is written, and
+            # like every other row it is out of sight until a load succeeds;
+            # nothing could delete it now (the store is detached).
+            return change
+        # A reload may have read the table before this row landed, and
+        # counted the places without it.
+        _last_seq[key] = max(_last_seq.get(key, 0), change.seq)
         changes = _candidates.setdefault(key, [])
-        # A reload in between already took the row from the table.
+        # Or after, and then it already took the row from the table.
         if all(known.id != change.id for known in changes):
             changes.append(change)
             changes.sort(key=lambda known: known.seq)

@@ -4,6 +4,7 @@ import asyncio
 import logging
 import os
 import threading
+import time
 
 import pytest
 
@@ -313,6 +314,7 @@ class RecordingPool:
 
     def __init__(self, rows=(), fail_on=None, fetch_error=None):
         self.statements = []
+        self.deleted_on = []  # the router key each DELETE named
         self.rows = list(rows)
         self.fail_on = fail_on
         self.fetch_error = fetch_error
@@ -340,6 +342,7 @@ class RecordingPool:
                     raise pool.fetch_error
                 if sql.startswith("DELETE"):
                     pool.statements.append(("DELETE", tuple(args[1])))
+                    pool.deleted_on.append(args[0])
                     return [{"id": change_id} for change_id in args[1]]
                 return pool.rows
 
@@ -372,14 +375,19 @@ def test_changes_are_written_through_in_the_order_they_were_made():
     asyncio.run(main())
 
 
-def test_a_change_whose_write_fails_is_refused_and_is_in_nobodys_candidate(caplog):
+def test_a_change_whose_write_fails_is_refused_and_is_in_nobodys_candidate(caplog, monkeypatch):
+    # Refused as soon as the write fails, not when the wait runs out.
+    monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 30)
+
     async def main():
         pool = RecordingPool(fail_on="INSERT")
         await candidate_state.load_and_attach(pool)
         row = verified_row("inst-1")
 
+        started = time.monotonic()
         with pytest.raises(candidate_state.CannotStage) as refused:
             await stage(row, OPS, "rolling", "interfaces")
+        assert time.monotonic() - started < 5
         kept = await stage(row, OPS, "rolling", "interfaces")
         await candidate_state.flush_and_detach_store()
 
@@ -391,6 +399,7 @@ def test_a_change_whose_write_fails_is_refused_and_is_in_nobodys_candidate(caplo
         (deleted, lost_ids), inserted = pool.statements
         assert (deleted, len(lost_ids), inserted) == ("DELETE", 1, ("INSERT", kept.id))
         assert lost_ids[0] != kept.id
+        assert pool.deleted_on == [ROUTER]
 
     with caplog.at_level(logging.ERROR):
         asyncio.run(main())
@@ -426,6 +435,64 @@ def test_a_change_whose_write_does_not_finish_in_time_is_refused_and_deleted_whe
         await candidate_state.flush_and_detach_store()
         (inserted, late_id), (deleted, deleted_ids) = pool.statements
         assert (inserted, deleted, deleted_ids) == ("INSERT", "DELETE", (late_id,))
+        assert pool.deleted_on == [ROUTER]
+
+    asyncio.run(main())
+
+
+def test_a_change_whose_write_is_cancelled_is_refused_at_once_and_its_delete_is_queued(monkeypatch):
+    monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 30)
+
+    async def main():
+        pool = RecordingPool()
+        await candidate_state.load_and_attach(pool)
+        execute = pool.acquire
+
+        def cancelled():
+            pool.acquire = execute
+            raise asyncio.CancelledError()
+
+        pool.acquire = cancelled
+        row = verified_row("inst-1")
+
+        started = time.monotonic()
+        with pytest.raises(candidate_state.CannotStage, match="could not be stored"):
+            await stage(row, OPS, "rolling", "interfaces")
+
+        assert time.monotonic() - started < 5
+        assert candidate_state.pending(row) == ()
+        await candidate_state.flush_and_detach_store()
+        assert [kind for kind, _ids in pool.statements] == ["DELETE"]
+        assert pool.deleted_on == [ROUTER]
+
+    asyncio.run(main())
+
+
+def test_the_delete_behind_a_refused_change_is_queued_under_the_lock_and_said_outside_it(monkeypatch):
+    monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 30)
+
+    async def main():
+        await candidate_state.load_and_attach(RecordingPool(fail_on="INSERT"))
+        row = verified_row("inst-1")
+        schedule = candidate_state._writes.schedule
+        held, said = [], []
+
+        def watched(write):
+            held.append(candidate_state._lock.locked())
+            # The insert is queued for real; the delete behind it is refused, to hear what is said.
+            return schedule(write) if len(held) == 1 else "delete not queued"
+
+        monkeypatch.setattr(candidate_state._writes, "schedule", watched)
+        monkeypatch.setattr(
+            candidate_state._writes, "warn", lambda reason: said.append((candidate_state._lock.locked(), reason)),
+        )
+
+        with pytest.raises(candidate_state.CannotStage):
+            await stage(row, OPS, "rolling", "interfaces")
+
+        assert held == [True, True]
+        assert said == [(False, None), (False, "delete not queued")]
+        await candidate_state.flush_and_detach_store()
 
     asyncio.run(main())
 
@@ -510,23 +577,54 @@ def test_a_reload_while_a_save_waits_does_not_list_the_change_twice(monkeypatch)
     asyncio.run(main())
 
 
-def test_a_save_that_waited_through_a_failed_reload_is_refused(monkeypatch):
+def test_a_save_that_waited_through_a_failed_reload_is_stored_and_out_of_sight_like_the_rest(monkeypatch):
     class FailedReloadMeanwhile(candidate_state.Future):
         def result(self, timeout=None):
             super().result(timeout)
-            with candidate_state._lock:
+            with candidate_state._lock:  # as a failed load leaves it
+                candidate_state._candidates.clear()
+                candidate_state._last_seq.clear()
                 candidate_state._load_error = "Staged changes could not be loaded (the database could not be read)"
 
     monkeypatch.setattr(candidate_state, "Future", FailedReloadMeanwhile)
 
     async def main():
+        pool = RecordingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+
+        change = await stage(row, OPS, "rolling", "interfaces")
+
+        # The row is written and nothing deletes it; memory shows nothing, as for every stored row.
+        assert pool.statements == [("INSERT", change.id)]
+        assert candidate_state.pending(row) == ()
+        assert candidate_state._last_seq == {}
+        await candidate_state.flush_and_detach_store()
+        assert pool.statements == [("INSERT", change.id)]
+
+    asyncio.run(main())
+
+
+def test_a_reload_that_read_the_table_before_the_row_landed_does_not_give_its_place_away(monkeypatch):
+    class ReloadMissedTheRow(candidate_state.Future):
+        def result(self, timeout=None):
+            super().result(timeout)
+            with candidate_state._lock:  # a good load of a table that did not hold the row yet
+                candidate_state._candidates.clear()
+                candidate_state._last_seq.clear()
+
+    monkeypatch.setattr(candidate_state, "Future", ReloadMissedTheRow)
+
+    async def main():
         await candidate_state.load_and_attach(RecordingPool())
         row = verified_row("inst-1")
 
-        with pytest.raises(candidate_state.CannotStage, match="could not be loaded"):
-            await stage(row, OPS, "rolling", "interfaces")
+        first = await stage(row, OPS, "rolling", "interfaces")
+        monkeypatch.setattr(candidate_state, "Future", ReloadMissedTheRow.__mro__[1])
+        second = await stage(row, OPS, "rolling", "interfaces")
 
-        assert candidate_state.pending(row) == ()
+        assert (first.seq, second.seq) == (1, 2)
+        assert candidate_state.pending(row) == (first, second)
         await candidate_state.flush_and_detach_store()
 
     asyncio.run(main())
