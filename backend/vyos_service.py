@@ -7,6 +7,7 @@ Much cleaner and easier to maintain!
 
 from typing import Optional, Dict, Any, List, Protocol, Callable
 import contextlib
+import copy
 import json
 import logging
 import threading
@@ -522,7 +523,9 @@ class VyOSService:
         return response
 
     def commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
-        """The only call to device.configure_multiple_op.
+        """Commit operations on the router: the only call to device.configure_multiple_op that can change it.
+
+        (The other call, _validate_on_router, sends a batch the router drops.)
 
         VyOS rejects a commit with HTTP 400 (pyvyos: "HTTP Error 400: ...");
         an older reply shape keeps HTTP 200 with the error ("API Error ..."),
@@ -548,7 +551,12 @@ class VyOSService:
         self,
         batch: BatchOperations,
     ) -> ApiResponse:
-        """Execute a batch of operations using configure_multiple_op.
+        """Carry out a page's save.
+
+        For a request whose saves are staged (``candidate_state.staging_feature``,
+        a browser's) the batch is checked by the router and added to the
+        router's candidate, whatever the instance's commit-confirm setting:
+        see _stage_batch. Otherwise it is committed now:
 
         If commit-confirm is enabled for this instance and the VyOS version
         supports it, the batch is executed with a rollback timer automatically.
@@ -628,6 +636,8 @@ class VyOSService:
                 )
             except RouterRefusedRead as exc:
                 return exc.response
+            except _requests.exceptions.RequestException as exc:
+                return _transport_failure(exc, "show")
             except ValueError:
                 logger.exception("Could not read config for instance %s to stage a save", instance_id)
                 return self._not_staged("The router's configuration could not be read, so the change was not staged.")
@@ -889,14 +899,20 @@ class VyOSService:
             return cached[2]
         known = kinds.kinds_for(self.config.version)
         train = kinds.train_for(self.config.version)
-        view = live
+        view = copy.deepcopy(live)
         for change in changes:
             if change.operations is None or change.train != train:
                 continue
+            operations = [operation.as_operation() for operation in change.operations]
             try:
-                view = tree.apply_operations(view, known, [operation.as_operation() for operation in change.operations])
+                # All of a change or none of it: a path is refused while it is
+                # parsed, before anything is applied.
+                for operation in operations:
+                    tree.parse_operation(known, operation)
             except tree.PathError:
                 continue
+            for operation in operations:
+                tree.apply_operation(view, known, operation)
         self._candidate_view = (live, ids, view)
         return view
 

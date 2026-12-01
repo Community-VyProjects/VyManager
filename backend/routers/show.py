@@ -18,7 +18,7 @@ import json
 import httpx
 
 from starlette.concurrency import run_in_threadpool
-from session_vyos_service import get_live_vyos_service
+from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.system.updates import SystemUpdatesMapper
@@ -332,7 +332,7 @@ async def get_all_interfaces(request: Request):
     """
     await require_any_read_permission(request)
     try:
-        service = get_live_vyos_service(request)
+        service = get_session_vyos_service(request)
         catalog = cast(
             InterfaceCatalogMapper,
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
@@ -397,7 +397,7 @@ async def get_available_ethernet_interfaces(request: Request):
     """
     await require_read_permission(request, FeatureGroup.ETHERNET)
     try:
-        service = get_live_vyos_service(request)
+        service = get_session_vyos_service(request)
         catalog = cast(
             InterfaceCatalogMapper,
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),

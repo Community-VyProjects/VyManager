@@ -225,7 +225,7 @@ def seed_shown_baseline(
     service: Any, instance_id: str, earlier_read: Dict[str, Any],
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Seed as :func:`seed_baseline`; returns (running, the baseline as a client may see it)."""
-    with device_keys.write_lock(instance_id), candidate_state.live_reads():
+    with device_keys.write_lock(instance_id):
         running, _baseline = seed_baseline(service, instance_id, earlier_read)
         # Under the write lock no save or discard replaces the baseline in between.
         shown = config_state.shown_baseline(instance_id, running)
