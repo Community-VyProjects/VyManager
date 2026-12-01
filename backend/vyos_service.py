@@ -703,27 +703,34 @@ class VyOSService:
         def not_before() -> float:
             return gone_after if gone_after is not None else _time.monotonic()
 
-        while _time.monotonic() < end:
-            _time.sleep(BACKGROUND_COMMIT_POLL_SECONDS)
-            state, config = self._probe_router()
-            if state == "refused":
-                return None, not_before()  # this key no longer works on the router (the commit may have removed it)
-            if state == "down":
+        try:
+            while _time.monotonic() < end:
+                _time.sleep(BACKGROUND_COMMIT_POLL_SECONDS)
+                state, config = self._probe_router()
+                if state == "refused":
+                    # This key no longer works on the router: the commit may have removed it, so it
+                    # may have ended any time since the API last answered with it (which is also
+                    # when it went away, if it did).
+                    return None, answered
+                if state == "down":
+                    if gone_after is None:
+                        gone_after = answered
+                    last, same = None, 0
+                    continue
+                if config is None:
+                    last, same = None, 0
+                    continue
                 if gone_after is None:
-                    gone_after = answered
-                last, same = None, 0
-                continue
-            if config is None:
-                last, same = None, 0
-                continue
-            if gone_after is None:
-                answered = _time.monotonic()
-            same = same + 1 if config == last else 1
-            last = config
-            if gone_after is not None and same >= BACKGROUND_COMMIT_STEADY_READS:
-                return config, gone_after
-            if gone_after is None and same >= BACKGROUND_COMMIT_HELD_READS and https_part_missing(config):
-                return config, not_before()
+                    answered = _time.monotonic()
+                same = same + 1 if config == last else 1
+                last = config
+                if gone_after is not None and same >= BACKGROUND_COMMIT_STEADY_READS:
+                    return config, gone_after
+                if gone_after is None and same >= BACKGROUND_COMMIT_HELD_READS and https_part_missing(config):
+                    return config, not_before()
+        except Exception:
+            # Not seen to end; what was seen of the API going away still stands.
+            logger.exception("Could not follow a background commit on %s", self.config.hostname)
         return None, not_before()
 
     def _finish_background_commit(
@@ -757,20 +764,19 @@ class VyOSService:
         def https_part_missing(config: Dict[str, Any]) -> bool:
             return any(self._in_https(change["path"]) for change in not_applied(config) or [])
 
-        not_before = _time.monotonic()
-        try:
-            after, not_before = self._settled_after_background_commit(https_part_missing)
-            if after is not None:
-                self._cached_config = after
-            if after is None:
-                missing = None
-            elif operations is None:
-                missing = []
-            else:
-                missing = not_applied(after)
-        except Exception:
-            logger.exception("Could not follow a background commit on %s", self.config.hostname)
+        after, not_before = self._settled_after_background_commit(https_part_missing)
+        if after is not None:
+            self._cached_config = after
+        if after is None:
             missing = None
+        elif operations is None:
+            missing = []
+        else:
+            try:
+                missing = not_applied(after)
+            except Exception:
+                logger.exception("Could not judge a background commit on %s", self.config.hostname)
+                missing = None
         if missing is None:
             response.status, response.error = 504, BACKGROUND_COMMIT_UNFINISHED
         elif missing:

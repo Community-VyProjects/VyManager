@@ -415,8 +415,15 @@ def test_a_commit_with_an_operation_the_reference_tree_does_not_know_is_waited_f
 
 
 def test_a_fault_while_waiting_is_an_unknown_outcome_not_an_error(clock, monkeypatch):
-    svc = router([BEFORE, BOTH])
-    monkeypatch.setattr(svc, "_settled_after_background_commit", lambda https_part_missing: 1 / 0)
+    svc = router([BEFORE, BOTH, BOTH, RuntimeError("odd")])
+
+    assert svc.commit_operations(ops(KEY)).status == 504
+    assert len(svc.reads) == 4  # the wait ends there
+
+
+def test_a_fault_while_judging_is_an_unknown_outcome_not_an_error(clock, monkeypatch):
+    svc = router([BEFORE, BOTH, DOWN, BOTH])
+    monkeypatch.setattr(vyos_service.landed, "not_applied", lambda *args: 1 / 0)
 
     assert svc.commit_operations(ops(KEY)).status == 504
 
@@ -533,6 +540,49 @@ def test_a_commit_confirm_whose_router_could_not_be_read_at_all_counts_from_now(
 
     left = (commit_confirm_state.blocking("inst-stage").expires_at - datetime.now(timezone.utc)).total_seconds()
     assert 3 * 60 - 2 < left <= 3 * 60
+
+
+def left_after(svc, monkeypatch, minutes=5, status=504):
+    confirming(svc, monkeypatch, background())
+    svc.config.commit_confirm_minutes = minutes
+    assert svc.execute_batch(batch(KEY, DUMMY)).status == status
+    return (commit_confirm_state.blocking("inst-stage").expires_at - datetime.now(timezone.utc)).total_seconds()
+
+
+def about(seconds):
+    """A countdown read a moment after it was recorded."""
+    return pytest.approx(seconds - 0.5, abs=0.5)
+
+
+def test_a_fault_in_the_wait_before_the_api_went_away_counts_from_now(clock, monkeypatch):
+    svc = router([BEFORE] + [BOTH] * 70 + [RuntimeError("odd")])
+
+    assert left_after(svc, monkeypatch, minutes=1) == about(60)
+
+
+def test_a_fault_in_the_wait_after_the_api_went_away_counts_from_when_it_did(clock, monkeypatch):
+    svc = router([BEFORE, BOTH, BOTH, DOWN, DOWN, RuntimeError("odd")])
+
+    assert left_after(svc, monkeypatch) == about(300 - 3)
+
+
+def test_a_key_refused_during_the_wait_counts_from_the_last_answer_with_it(clock, monkeypatch):
+    svc = router([BEFORE, BOTH, BOTH, 500, 500, 401])
+
+    assert left_after(svc, monkeypatch) == about(300 - 3)
+
+
+def test_a_key_refused_after_the_api_went_away_counts_from_when_it_did(clock, monkeypatch):
+    svc = router([BEFORE, BOTH, DOWN, DOWN, 401])
+
+    assert left_after(svc, monkeypatch) == about(300 - 3)
+
+
+def test_only_a_config_read_counts_as_the_api_answering(clock, monkeypatch):
+    # The API may have gone away at any time after the last config it gave.
+    svc = router([BEFORE, BOTH, 500, 500, DOWN, BOTH])
+
+    assert left_after(svc, monkeypatch, status=200) == about(300 - 6)
 
 
 def test_a_commit_confirm_whose_api_did_not_come_back_counts_from_when_it_went_away(clock, monkeypatch):
