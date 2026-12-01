@@ -180,14 +180,58 @@ def test_a_commit_again_after_one_whose_lost_answer_hid_a_success_just_clears_th
     assert len(svc.sent) == 1 and pending_ids() == []
 
 
-def test_an_object_someone_else_created_differently_is_still_a_collision(stored):
+@pytest.mark.parametrize(
+    "theirs",
+    [{"description": "theirs"}, {"description": "x", "address": ["192.0.2.5/32"]}, {"description": "x", "disable": {}}],
+    ids=["another-value", "an-extra-leaf", "an-extra-flag"],
+)
+def test_an_object_someone_else_created_is_a_collision_unless_it_is_only_what_the_change_makes(stored, theirs):
     svc = service([reply()])
     change = stage(svc, DUMMY)
-    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "theirs"}}}}
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": theirs}}}
 
     outcome = svc.commit_staged([change.id])
 
-    assert [found["reason"] for found in outcome.conflicts] == ["created"] and svc.sent == []
+    assert outcome.conflicts == [{"change": change.id, "operation": 0, "path": ["interfaces", "dummy", "dum5"], "reason": "created"}]
+    assert svc.sent == [] and pending_ids() == [change.id]
+
+
+def test_an_object_an_earlier_attempt_left_in_part_is_finished(stored):
+    svc = service([reply()])
+    address = ("set", "interfaces", "dummy", "dum5", "address", "192.0.2.5/32")
+    first, second = stage(svc, DUMMY), stage(svc, address)
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+
+    outcome = svc.commit_staged([first.id, second.id])
+
+    # The object holds only what the two changes make together: no collision, the rest is sent.
+    assert outcome.conflicts == [] and svc.sent == [ops(address)]
+
+    svc.live = LIVE
+    both = stage(svc, DUMMY, address)
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x", "address": ["192.0.2.5/32"]}}}}
+    outcome = svc.commit_staged([both.id])
+    assert (outcome.conflicts, outcome.committed, len(svc.sent)) == ([], (both.id,), 1)
+
+    svc.live = LIVE
+    third = stage(svc, HOST_NAME)
+    alone = stage(svc, DUMMY)
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x", "address": ["192.0.2.5/32"]}}}}
+    # Judged by the changes chosen for this commit: the address is not theirs to explain.
+    assert [found["reason"] for found in svc.commit_staged([alone.id, third.id]).conflicts] == ["created"]
+
+
+def test_a_change_far_down_a_large_config_is_judged_by_its_own_node(stored, monkeypatch):
+    svc = service([reply()])
+    change = stage(svc, HOST_NAME, DOMAIN)
+    copied = []
+    deepcopy = vyos_service.copy.deepcopy
+    monkeypatch.setattr(vyos_service.copy, "deepcopy", lambda value: (copied.append(value), deepcopy(value))[1])
+
+    svc.commit_staged([change.id])
+
+    # The whole config once; after that only each operation's own node (here: a leaf or nothing).
+    assert sum(isinstance(value, dict) for value in copied) == 1
 
 
 def test_a_row_the_router_refuses_right_after_the_commit_still_loses_the_committed_changes(stored):
@@ -284,6 +328,17 @@ def test_a_change_the_router_changed_under_is_not_committed_and_is_reported(stor
     assert pending_ids() == [clean.id, hit.id]
 
 
+def test_a_change_inside_an_object_that_was_deleted_is_a_collision(stored):
+    svc = service([reply()])
+    change = stage(svc, ("set", "interfaces", "dummy", "dum0", "description", "x"))
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum9": {}}}}
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.conflicts == [{"change": change.id, "operation": 0, "path": ["interfaces", "dummy", "dum0"], "reason": "removed"}]
+    assert svc.sent == []
+
+
 def test_force_commits_over_a_collision(stored):
     svc = service([reply()])
     hit = stage(svc, HOST_NAME)
@@ -348,8 +403,11 @@ def test_a_change_of_another_router_cannot_be_committed_from_here(stored):
         (lambda change: dataclasses.replace(change, train="sagitta"), "another VyOS release"),
         (lambda change: dataclasses.replace(change, operations=(dataclasses.replace(change.operations[0], path=("no-such-node", "x")),)), "damaged"),
         (lambda change: dataclasses.replace(change, operations=(dataclasses.replace(change.operations[0], observed={"node": ["other"]}),)), "damaged"),
+        (lambda change: dataclasses.replace(change, operations=(dataclasses.replace(
+            change.operations[0], path=("system", "host-name", "lab"), observed={"node": ["other"]}),)), "damaged"),
     ],
-    ids=["does-not-open", "other-release", "unknown-path", "observation-of-another-operation"],
+    ids=["does-not-open", "other-release", "unknown-path", "observation-of-another-operation",
+         "observation-of-another-operation-on-a-value-already-there"],
 )
 def test_a_change_that_cannot_be_committed_stops_the_whole_commit_and_says_which_and_why(stored, damage, said, caplog):
     svc = service([reply()])
@@ -593,7 +651,7 @@ def test_commit_mine_with_nothing_of_ones_own_says_so(api):
 def test_collisions_come_back_with_whose_change_it_is_and_nothing_is_committed(api):
     stage(api.svc, ("set", "service", "snmp", "community", "s3cret", "authorization", "ro"), user="u-carol", name="Carol")
     theirs = stage(api.svc, HOST_NAME, user="u-bob", name="Bob")
-    api.svc.live = {**LIVE, "system": {**LIVE["system"], "host-name": "renamed"}, "service": {"snmp": {"community": {"s3cret": {}}}}}
+    api.svc.live = {**LIVE, "system": {**LIVE["system"], "host-name": "renamed"}, "service": {"snmp": {"community": {"s3cret": {"authorization": "rw"}}}}}
     candidate_state._candidates[ROUTER][0] = dataclasses.replace(
         candidate_state._candidates[ROUTER][0],
         author=dataclasses.replace(candidate_state._candidates[ROUTER][0].author, org_id="org-2"),

@@ -707,11 +707,13 @@ class VyOSService:
         compared with what its author saw (``conflicts.find_conflict``), and
         unless something collides (or ``force``) the operations are committed
         the way a save was before staging: with a rollback timer when the
-        instance has commit-confirm on. An operation whose result the router
-        already holds (a commit that failed half way, or whose answer was
-        lost, left it there) is neither a collision nor sent again. Changes
-        the router took are removed from the candidate; after a failed commit
-        they all stay.
+        instance has commit-confirm on. What a commit that failed half way,
+        or whose answer was lost, left on the router is no collision and is
+        not sent again: an operation whose result is already there is left
+        out, and an object that appeared since is only a collision when it
+        holds something these operations do not produce. Changes the router
+        took are removed from the candidate; after a failed commit they all
+        stay.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
@@ -752,32 +754,41 @@ class VyOSService:
             operations: List[Dict[str, Any]] = []
             colliding: List[Dict[str, Any]] = []
             result = copy.deepcopy(live)  # what the router holds once the operations so far are in
-            for change in changes:
-                for index, staged in enumerate(change.operations or ()):
+            produced: Dict[str, Any] = {}  # what the chosen operations make on their own
+            staged_operations = [
+                (change, index, staged) for change in changes for index, staged in enumerate(change.operations or ())
+            ]
+            try:
+                for change, index, staged in staged_operations:
+                    tree.apply_operation(produced, known, staged.as_operation())
+                for change, index, staged in staged_operations:
                     operation = staged.as_operation()
-                    try:
-                        top = operation["path"][0] if operation["path"] else None
-                        before = copy.deepcopy(result.get(top))
-                        tree.apply_operation(result, known, operation)
-                        if result.get(top) == before:
-                            continue  # already there
-                        found = conflicts.find_conflict(live, known, operation, staged.observed)
-                    except (tree.PathError, conflicts.ObservationMismatch):
-                        # Staged under this release's tree, so this is a damaged row, not a user's
-                        # mistake. The exception's text holds the path with its values: not logged.
-                        logger.error(
-                            "Operation %d of staged change %s of instance %s does not fit the reference tree",
-                            index, change.id, instance_id,
-                        )
-                        return StagedCommit(change=change.id, refused=(
-                            "A pending change is damaged and cannot be committed. Remove it, then commit."
-                        ))
-                    operations.append(operation)
+                    found = conflicts.find_conflict(live, known, operation, staged.observed)
+                    if found is not None and found["reason"] == conflicts.CREATED and conflicts.holds_nothing_beyond(
+                        conflicts.lookup(produced, found["path"]), conflicts.lookup(live, found["path"])
+                    ):
+                        found = None  # these operations' own object, left by an earlier attempt
                     if found is not None:
                         colliding.append({
                             "change": change.id, "operation": index,
                             "path": list(found["path"]), "reason": found["reason"],
                         })
+                    # Only the operation's own node is compared: the whole config would be too slow.
+                    node = tree.node_path(known, operation["path"])
+                    before = copy.deepcopy(conflicts.lookup(result, node))
+                    tree.apply_operation(result, known, operation)
+                    if conflicts.lookup(result, node) != before:
+                        operations.append(operation)  # else already there
+            except (tree.PathError, conflicts.ObservationMismatch):
+                # Staged under this release's tree, so this is a damaged row, not a user's
+                # mistake. The exception's text holds the path with its values: not logged.
+                logger.error(
+                    "Operation %d of staged change %s of instance %s does not fit the reference tree",
+                    index, change.id, instance_id,
+                )
+                return StagedCommit(change=change.id, refused=(
+                    "A pending change is damaged and cannot be committed. Remove it, then commit."
+                ))
             if colliding and not force:
                 return StagedCommit(conflicts=colliding)
 
