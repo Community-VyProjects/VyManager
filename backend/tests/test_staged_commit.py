@@ -581,16 +581,20 @@ def test_a_first_value_the_commit_removed_is_put_back_first(stored):
     assert (outcome.reverted, outcome.left) == (True, [])
 
 
-def test_a_take_back_whose_answer_is_lost_claims_nothing(stored):
+@pytest.mark.parametrize("lost", [requests.exceptions.ReadTimeout("slow"), requests.exceptions.ConnectionError("gone")], ids=["504", "502"])
+def test_a_take_back_whose_answer_is_lost_claims_nothing(stored, monkeypatch, lost):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
-    router(svc, (LANDED, reply(REJECTED)), (LANDED, requests.exceptions.ReadTimeout("slow")))
+    router(svc, (LANDED, reply(REJECTED)), (LANDED, lost))
     config_state.set_saved_config("inst-stage", LIVE)
-    reads = []
+    reads, emitted = [], []
     show = svc.device.show
     svc.device.show = lambda path=None: (reads.append(len(svc.sent)), show(path))[1]
+    monkeypatch.setattr(vyos_service.event_manager, "emit", lambda *args: emitted.append((args[1], len(svc.sent))))
 
     outcome = svc.commit_staged([change.id])
+
+    assert emitted[-1] == (vyos_service.EVENT_CONFIG_DIFF, 2)
 
     assert (outcome.reverted, outcome.left) == (False, [])
     assert outcome.response.error == vyos_service.TAKE_BACK_UNANSWERED_NOTICE + "\n" + REJECTED
@@ -609,6 +613,37 @@ def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
     assert len(svc.sent) == 1
     assert (outcome.reverted, outcome.left) == (False, [])
     assert outcome.response.error == REJECTED
+
+
+def test_a_rejection_with_no_text_of_its_own_says_only_what_became_of_it(stored):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    no_text = ApiResponse(status=400, request={}, result={}, error="")
+    router(svc, (LANDED, no_text), (None, reply()))
+    config_state.set_saved_config("inst-stage", LIVE)
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.response.status == 400
+    assert outcome.response.error == vyos_service.REVERTED_COMMIT_NOTICE
+
+
+def test_a_leaf_the_router_turned_into_the_one_next_to_it_is_put_back_too(stored):
+    user = ("system", "login", "user", "ops", "authentication")
+    live = {**LIVE, "system": {**LIVE["system"], "login": {"user": {"ops": {
+        "authentication": {"encrypted-password": "$6$old", "plaintext-password": ""}, "full-name": "Ops"}}}}}
+    svc = service(live=live)
+    change = stage(svc, ("set", *user, "plaintext-password", "new"), DUMMY)
+    # The router hashed the new password into the leaf beside it, and someone renamed the user meanwhile.
+    landed = {**live, "system": {**live["system"], "login": {"user": {"ops": {
+        "authentication": {"encrypted-password": "$6$new", "plaintext-password": ""}, "full-name": "Renamed"}}}}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent[1] == ops(("delete", *user, "encrypted-password", "$6$new"), ("set", *user, "encrypted-password", "$6$old"))
+    assert (outcome.reverted, outcome.left) == (True, [])
+    assert svc.live["system"]["login"]["user"]["ops"]["full-name"] == "Renamed"  # not the commit's: left alone
 
 
 def test_a_commit_wrongly_noted_as_partly_applied_loses_that_notice(stored):
@@ -646,14 +681,29 @@ def test_a_router_unread_right_after_the_rejection_but_read_for_the_take_back_sa
 def test_only_what_the_commit_named_is_taken_back(stored):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
-    # Someone on the router's own CLI changed the time zone while the commit ran.
-    meanwhile = {**LANDED, "system": {**LIVE["system"], "time-zone": "UTC"}}
+    # Someone on the router's own CLI changed the time zone and made a dummy while the commit ran.
+    meanwhile = {"interfaces": {"dummy": {**LANDED["interfaces"]["dummy"], "dum8": {}}}, "system": {**LIVE["system"], "time-zone": "UTC"}}
     router(svc, (meanwhile, reply(REJECTED)), (None, reply()))
 
     outcome = svc.commit_staged([change.id])
 
     assert svc.sent[1] == ops(("delete", "interfaces", "dummy", "dum5"))
-    assert svc.live["system"]["time-zone"] == "UTC" and outcome.reverted is True
+    assert svc.live["system"]["time-zone"] == "UTC" and "dum8" in svc.live["interfaces"]["dummy"]
+    assert outcome.reverted is True
+
+
+def test_an_object_inside_an_object_is_taken_back_without_its_neighbours(stored):
+    live = {**LIVE, "interfaces": {"ethernet": {"eth0": {"vif": {"5": {}}}}}}
+    svc = service(live=live)
+    change = stage(svc, ("set", "interfaces", "ethernet", "eth0", "vif", "10"), HOST_NAME)
+    # The commit's vif landed; someone made another one meanwhile.
+    landed = {**LIVE, "interfaces": {"ethernet": {"eth0": {"vif": {"5": {}, "10": {}, "20": {}}}}}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent[1] == ops(("delete", "interfaces", "ethernet", "eth0", "vif", "10"))
+    assert sorted(svc.live["interfaces"]["ethernet"]["eth0"]["vif"]) == ["20", "5"] and outcome.reverted is True
 
 
 def test_a_changed_leaf_a_removed_value_and_a_deleted_object_are_put_back(stored):

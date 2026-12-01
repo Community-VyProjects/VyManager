@@ -830,10 +830,14 @@ class VyOSService:
 
         VyOS commits feature by feature, so a rejected commit can be partly
         live. Under the write lock the commit ran under, the router is read
-        again and the nodes the commit's operations name are put back as
-        ``before`` (the read the commit was built on) has them, with one plain
-        commit: a rejected commit armed no rollback timer. Nothing else is
-        touched, so a change made on the router meanwhile stays.
+        again and what the commit's operations name is put back as ``before``
+        (the read the commit was built on) has it, with one plain commit: a
+        rejected commit armed no rollback timer. For a leaf of an object (a
+        user, a rule) that is the node the leaf is in, since the router can
+        turn one leaf into another next to it when it commits (a user's
+        ``plaintext-password`` becomes its ``encrypted-password``). Nothing
+        else is touched, so a change made elsewhere on the router meanwhile
+        stays.
 
         Not after a lost answer (502/504: the commit may still be landing),
         nor when the router was not reached or refused the key.
@@ -845,7 +849,12 @@ class VyOSService:
         if response.status in (401, 403, 502, 503, 504):
             return False, []
         try:
-            nodes = [tree.node_path(known, operation["path"]) for operation in operations]
+            nodes = []
+            for operation in operations:
+                steps, _value = tree.split_path(known, operation["path"])
+                names = [step.name for step in steps]
+                in_an_object = any(step.role == tree.TAG_VALUE for step in steps[:-1])
+                nodes.append(names[:-1] if steps[-1].role == tree.LEAF and in_an_object else names)
             with candidate_state.live_reads():
                 undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
                 if not undo:
