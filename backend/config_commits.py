@@ -20,6 +20,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+import asyncpg
+
 from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
@@ -45,10 +47,10 @@ class Entry:
     actor_org_id: Optional[str]
     scope: str
     status: str
-    # Each: {"id", "feature", "author_id", "author_name", "author_org_id", "operations"}; operations
+    # Each: {"id", "feature", "train", "author_id", "author_name", "author_org_id", "operations"}; operations
     # is a list of {"op", "path"} with secrets masked, or None for a change that could not be read.
     changes: List[Dict[str, Any]]
-    created_at: datetime
+    created_at: datetime  # in UTC; the column is a TIMESTAMP(3) without a zone, like every Prisma DateTime
 
 
 def attach(pool: Any, loop: asyncio.AbstractEventLoop) -> None:
@@ -64,15 +66,8 @@ async def flush_and_detach() -> None:
     _pool = None
 
 
-def detach() -> None:
-    global _pool
-    _writes.detach()
-    _pool = None
-
-
 def _now() -> datetime:
-    # TIMESTAMP(3) without a zone, in UTC, like every Prisma DateTime.
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+    return datetime.now(timezone.utc)
 
 
 def record(
@@ -102,20 +97,27 @@ def record(
 
 
 async def insert(conn: Any, entry: Entry) -> None:
-    await conn.execute(
-        '''
-        INSERT INTO config_commits
-            (id, "deviceKey", "instanceId", "actorId", "actorName", "actorOrgId", scope, status, changes, "createdAt")
-        VALUES (
-            $1, $2,
-            -- the instance row may have been deleted since the commit began
-            (SELECT id FROM instances WHERE id = $3),
-            $4, $5, $6, $7, $8, $9::jsonb, $10
+    """Store an entry. If the instance row it was committed from has been deleted
+    since (the only foreign key), it is stored without it, as deleting the row
+    later would have left it. conn must not be inside a transaction: the
+    refused insert would abort it.
+    """
+    async def run(instance_id: Optional[str]) -> None:
+        await conn.execute(
+            '''
+            INSERT INTO config_commits
+                (id, "deviceKey", "instanceId", "actorId", "actorName", "actorOrgId",
+                 scope, status, changes, "createdAt")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+            ''',
+            entry.id, entry.device_key, instance_id, entry.actor_id, entry.actor_name, entry.actor_org_id,
+            entry.scope, entry.status, json.dumps(entry.changes), entry.created_at.replace(tzinfo=None),
         )
-        ''',
-        entry.id, entry.device_key, entry.instance_id, entry.actor_id, entry.actor_name,
-        entry.actor_org_id, entry.scope, entry.status, json.dumps(entry.changes), entry.created_at,
-    )
+
+    try:
+        await run(entry.instance_id)
+    except asyncpg.ForeignKeyViolationError:
+        await run(None)
 
 
 def _from_row(row: Any) -> Entry:
@@ -125,7 +127,7 @@ def _from_row(row: Any) -> Entry:
         actor_id=row["actorId"], actor_name=row["actorName"], actor_org_id=row["actorOrgId"],
         scope=row["scope"], status=row["status"],
         changes=json.loads(changes) if isinstance(changes, str) else changes,
-        created_at=row["createdAt"],
+        created_at=row["createdAt"].replace(tzinfo=timezone.utc),
     )
 
 

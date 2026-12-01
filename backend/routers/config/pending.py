@@ -10,7 +10,7 @@ commits their own changes while they may still write what each was staged
 under; committing everyone's needs write on the configuration.
 """
 
-from typing import Any, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -338,29 +338,29 @@ async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
 
 def _note_commit(
     instance_id: str, actor: Optional[commit_confirm_state.Actor], scope: str,
-    chosen: List[StagedChange], outcome: Any,
+    chosen: Dict[str, StagedChange], outcome: Any,
 ) -> None:
     """Write the commit into the router's history, unless nothing was sent to the router.
 
-    A commit that was refused or stopped by collisions never reached the
-    router and is not history. One that the router already held in full is:
-    its changes left the candidate as committed.
+    A commit that was refused, stopped by collisions, or whose request never
+    left (the router could not be read or reached) is not history. One that
+    the router already held in full is: its changes left the candidate as
+    committed. The entry lists the changes that went, which can be fewer than
+    were chosen (one withdrawn before the commit took the router's lock).
     """
     if outcome.response is None or outcome.response.status == 200:
-        # Nothing sent and nothing committed (a refusal, collisions) leaves no change to note.
-        status = config_commits.APPLIED
-        committed = set(outcome.committed)
-        chosen = [change for change in chosen if change.id in committed]
+        status, ids = config_commits.APPLIED, outcome.committed
     elif outcome.reverted:
-        status = config_commits.REVERTED
+        status, ids = config_commits.REVERTED, outcome.sent
     elif outcome.left:
-        status = config_commits.PARTIAL
+        status, ids = config_commits.PARTIAL, outcome.sent
     else:
-        status = config_commits.FAILED
-    if not chosen:
+        status, ids = config_commits.FAILED, outcome.sent
+    went = [chosen[change_id] for change_id in ids if change_id in chosen]
+    if not went or outcome.router is None:
         return
     config_commits.record(
-        device_key=device_keys.key_for(instance_id),
+        device_key=outcome.router,
         instance_id=instance_id,
         actor_id=actor.user_id if actor else None,
         actor_name=actor.name if actor else None,
@@ -371,6 +371,7 @@ def _note_commit(
             {
                 "id": change.id,
                 "feature": change.feature,
+                "train": change.train,
                 "author_id": change.author.user_id,
                 "author_name": change.author.name,
                 "author_org_id": change.author.org_id,
@@ -379,7 +380,7 @@ def _note_commit(
                     for operation in change.operations
                 ],
             }
-            for change in chosen
+            for change in went
         ],
     )
 
@@ -422,12 +423,15 @@ async def commit_history(request: Request, limit: int = 50):
     """The latest commits of staged changes on this instance's router, newest first.
 
     Needs read on the configuration: an entry shows every committed change,
-    whoever made it. Secrets were masked when the entry was written.
+    whoever made it. Secrets were masked when the entry was written, and
+    are masked again here by the names known now. A row that has not
+    reached its router yet has no history to show.
     """
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     instance_id = require_session_instance(request)["id"]
     actor = commit_confirm_state.current_actor.get()
-    entries = await config_commits.recent(device_keys.key_for(instance_id), limit)
+    router = candidate_state.router_of(instance_id)
+    entries = await config_commits.recent(router, limit) if router else []
     return HistoryResponse(commits=[
         HistoryEntry(
             id=entry.id,
@@ -441,7 +445,7 @@ async def commit_history(request: Request, limit: int = 50):
                     feature=change["feature"],
                     author=_person(change.get("author_id"), change.get("author_name"), change.get("author_org_id"), actor),
                     operations=None if change.get("operations") is None else [
-                        PendingOperation(op=operation["op"], path=list(operation["path"]))
+                        PendingOperation(op=operation["op"], path=_masked(list(operation["path"]), change.get("train") or "rolling"))
                         for operation in change["operations"]
                     ],
                 )
@@ -475,7 +479,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
         await _still_allowed(request, list(chosen.values()))
 
     outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged)
-    _note_commit(instance_id, actor, body.scope, list(chosen.values()), outcome)
+    _note_commit(instance_id, actor, body.scope, chosen, outcome)
 
     if outcome.conflicts:
         train = kinds.train_for(service.get_version())

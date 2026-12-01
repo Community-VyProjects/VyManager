@@ -5,7 +5,7 @@ import contextlib
 import dataclasses
 import logging
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -1378,9 +1378,9 @@ def test_a_commit_that_went_through_is_noted_with_who_committed_and_what(api):
         "actor_id": "u-alice", "actor_name": "Alice", "actor_org_id": "org-1",
         "scope": "all", "status": "applied",
         "changes": [
-            {"id": bobs, "feature": "system", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
+            {"id": bobs, "feature": "system", "train": "rolling", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
              "operations": [{"op": "set", "path": ["service", "snmp", "community", pending.MASK, pending.MASK, pending.MASK]}]},
-            {"id": mine.id, "feature": "system", "author_id": "u-alice", "author_name": "Alice", "author_org_id": "org-1",
+            {"id": mine.id, "feature": "system", "train": "rolling", "author_id": "u-alice", "author_name": "Alice", "author_org_id": "org-1",
              "operations": [{"op": "set", "path": list(HOST_NAME[1:])}]},
         ],
     }]
@@ -1415,19 +1415,74 @@ def test_a_commit_the_router_rejected_is_noted_with_how_it_ended(api, monkeypatc
     first = stage(api.svc, HOST_NAME)
     second = stage(api.svc, DOMAIN, user="u-bob", name="Bob")
     rejected = ApiResponse(status=400, request={}, result={}, error="no")
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(response=rejected, **outcome))
+    third = stage(api.svc, ("set", "system", "name-server", "192.0.2.1"))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(
+        response=rejected, router=ROUTER, sent=(first.id, second.id), **outcome,  # the third was withdrawn meanwhile
+    ))
 
     assert commit(api).json()["success"] is False
 
     (entry,) = api.noted
-    assert entry["status"] == status
-    assert [change["id"] for change in entry["changes"]] == [first.id, second.id]  # everything that was sent
+    assert (entry["status"], entry["device_key"]) == (status, ROUTER)
+    assert [change["id"] for change in entry["changes"]] == [first.id, second.id]  # what was sent, no more
+    assert third.id in pending_ids()
+
+
+def test_a_commit_the_router_answered_401_is_noted_for_the_router_it_was_sent_to(api):
+    change = stage(api.svc, HOST_NAME)
+    api.svc.device.configure_multiple_op = lambda op_path=None: ApiResponse(
+        status=401, request={}, result={}, error="HTTP Error 401: no",
+    )
+
+    assert commit(api).json()["success"] is False
+
+    # The 401 un-verified the row: asked afterwards, it no longer names its router.
+    assert pending.device_keys.key_for("inst-stage") != ROUTER
+    (entry,) = api.noted
+    assert (entry["device_key"], entry["status"], [c["id"] for c in entry["changes"]]) == (ROUTER, "failed", [change.id])
+
+
+def test_a_commit_whose_request_never_left_is_not_history(api):
+    stage(api.svc, HOST_NAME)
+
+    api.svc.device.show = lambda path=None: ApiResponse(status=401, request={}, result={}, error="HTTP Error 401: no")
+    assert commit(api).json()["success"] is False  # the router could not be read
+
+    def unreachable(path=None):
+        raise requests.exceptions.ConnectionError("down")
+
+    api.svc.device.show = unreachable
+    assert commit(api).json()["success"] is False
+
+    assert api.noted == [] and api.svc.sent == []
+
+
+def test_the_service_says_which_router_and_which_changes_a_commit_was_sent_for(stored):
+    svc = service([reply(), reply("HTTP Error 400: no"), reply(), reply()])
+    first = stage(svc, HOST_NAME)
+    done = svc.commit_staged([first.id])
+    assert (done.router, done.sent, done.committed) == (ROUTER, (first.id,), (first.id,))
+
+    second = stage(svc, DOMAIN)
+    rejected = svc.commit_staged([second.id, "withdrawn-meanwhile"])
+    assert (rejected.response.status, rejected.router, rejected.sent) == (400, ROUTER, (second.id,))
+
+    def never_sent(op_path=None):
+        raise requests.exceptions.ConnectTimeout("no route")
+
+    svc.device.configure_multiple_op = never_sent
+    unsent = svc.commit_staged([second.id])
+    assert (unsent.response.status, unsent.sent) == (503, ())
+
+    svc.live = {**LIVE, "system": {**LIVE["system"], "domain-name": DOMAIN[-1]}}
+    held = svc.commit_staged([second.id])  # the router already holds it: nothing sent, the change is committed
+    assert (held.response, held.router, held.sent, held.committed) == (None, ROUTER, (), (second.id,))
 
 
 def test_changes_the_router_already_held_are_noted_as_applied(api, monkeypatch):
     first = stage(api.svc, HOST_NAME)
     stage(api.svc, DOMAIN)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(committed=(first.id,)))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(committed=(first.id,), router=ROUTER))
 
     assert commit(api).json() == {**commit_answer(), "success": True, "committed": 1}
 
@@ -1444,8 +1499,14 @@ def history(api, user="alice", query=""):
 
 
 def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organization(api, monkeypatch):
-    when = datetime(2026, 12, 1, 12, 0, 0)
+    when = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
     asked = []
+
+    async def none_yet(device_key, limit):
+        raise AssertionError("a row that has not reached its router has no router to ask about")
+
+    monkeypatch.setattr(pending.config_commits, "recent", none_yet)
+    assert history(api).json() == {"commits": []}
     stage(api.svc, HOST_NAME)  # the row has reached its router: the history is the router's
 
     async def recent(device_key, limit):
@@ -1454,9 +1515,13 @@ def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organ
             id="e1", device_key=ROUTER, instance_id="inst-stage", actor_id="u-alice", actor_name="Alice",
             actor_org_id="org-1", scope="all", status="applied", created_at=when,
             changes=[
-                {"id": "c1", "feature": "system", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
-                 "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}]},
-                {"id": "c2", "feature": "nat", "author_id": "u-carol", "author_name": "Carol", "author_org_id": "org-2",
+                {"id": "c1", "feature": "system", "train": "rolling", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
+                 "operations": [
+                     {"op": "set", "path": ["system", "host-name", "edge"]},
+                     # stored before this node's name was known as a secret: masked when shown
+                     {"op": "set", "path": ["service", "snmp", "community", "s3cret", "authorization", "ro"]},
+                 ]},
+                {"id": "c2", "feature": "nat", "train": "rolling", "author_id": "u-carol", "author_name": "Carol", "author_org_id": "org-2",
                  "operations": None},
             ],
         )]
@@ -1467,11 +1532,14 @@ def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organ
 
     assert (answer.status_code, asked) == (200, [(ROUTER, 50)])
     assert answer.json() == {"commits": [{
-        "id": "e1", "created_at": "2026-12-01T12:00:00", "scope": "all", "status": "applied",
+        "id": "e1", "created_at": "2026-12-01T12:00:00+00:00", "scope": "all", "status": "applied",
         "actor": {"name": "Alice", "mine": True, "other_organization": False},
         "changes": [
             {"id": "c1", "feature": "system", "author": {"name": "Bob", "mine": False, "other_organization": False},
-             "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}]},
+             "operations": [
+                 {"op": "set", "path": ["system", "host-name", "edge"]},
+                 {"op": "set", "path": ["service", "snmp", "community", pending.MASK, pending.MASK, pending.MASK]},
+             ]},
             {"id": "c2", "feature": "nat", "author": {"name": None, "mine": False, "other_organization": True},
              "operations": None},
         ],

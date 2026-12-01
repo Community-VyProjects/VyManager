@@ -13,7 +13,7 @@ import config_commits
 
 ROUTER = "r-history.lab:443"
 CHANGES = [{
-    "id": "c1", "feature": "system", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
+    "id": "c1", "feature": "system", "train": "rolling", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
     "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}],
 }]
 
@@ -70,7 +70,7 @@ def attached():
 
 
 def test_a_commit_is_written_as_one_row_with_its_changes(attached):
-    before = datetime.now(timezone.utc).replace(tzinfo=None)
+    before = datetime.now(timezone.utc)
 
     entry = note()
     attached.run(asyncio.sleep(0.05))
@@ -79,7 +79,8 @@ def test_a_commit_is_written_as_one_row_with_its_changes(attached):
     assert "INSERT INTO config_commits" in sql
     assert args[:8] == (entry.id, ROUTER, "inst-1", "u-alice", "Alice", "org-1", "all", "applied")
     assert json.loads(args[8]) == CHANGES
-    assert args[9] == entry.created_at and entry.created_at.tzinfo is None
+    # Written without a zone, in UTC, as the column is.
+    assert args[9] == entry.created_at.replace(tzinfo=None) and entry.created_at.tzinfo is timezone.utc
     assert before <= entry.created_at <= before + timedelta(seconds=5)
     assert len(entry.id) == 32 and note().id != entry.id
 
@@ -116,8 +117,33 @@ def test_a_row_is_read_whether_the_driver_gives_json_as_text_or_parsed():
         entry = config_commits._from_row({**row, "changes": stored})
         assert entry == config_commits.Entry(
             id="e1", device_key=ROUTER, instance_id=None, actor_id="u-alice", actor_name="Alice",
-            actor_org_id="org-1", scope="mine", status="reverted", changes=CHANGES, created_at=when,
+            actor_org_id="org-1", scope="mine", status="reverted", changes=CHANGES,
+            created_at=when.replace(tzinfo=timezone.utc),  # read back as the UTC time it is
         )
+
+
+def test_an_entry_of_a_deleted_instance_row_is_stored_without_it():
+    import asyncpg
+
+    class Conn:
+        def __init__(self):
+            self.rows = []
+
+        async def execute(self, sql, *args):
+            if args[2] is not None:
+                raise asyncpg.ForeignKeyViolationError("no such instance")
+            self.rows.append(args)
+
+    conn = Conn()
+    entry = config_commits.Entry(
+        id="e1", device_key=ROUTER, instance_id="gone", actor_id=None, actor_name=None, actor_org_id=None,
+        scope="all", status="applied", changes=CHANGES, created_at=datetime(2026, 12, 1, 12, tzinfo=timezone.utc),
+    )
+
+    asyncio.run(config_commits.insert(conn, entry))
+
+    ((row),) = conn.rows
+    assert (row[0], row[1], row[2], row[9]) == ("e1", ROUTER, None, datetime(2026, 12, 1, 12))
 
 
 @requires_db
@@ -128,10 +154,8 @@ def test_entries_are_stored_and_read_back_newest_first_for_their_router_only():
         conn = await asyncpg.connect(os.environ["DATABASE_URL"])
         suffix = uuid.uuid4().hex[:8]
         router, other = f"r-{suffix}.lab:443", f"o-{suffix}.lab:443"
-        transaction = conn.transaction()
-        await transaction.start()
         try:
-            when = datetime(2026, 12, 1, 12, 0, 0)
+            when = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
             entries = [
                 config_commits.Entry(
                     id=f"{suffix}-{index}", device_key=key, instance_id=f"gone-{suffix}", actor_id="u-alice",
@@ -151,7 +175,7 @@ def test_entries_are_stored_and_read_back_newest_first_for_their_router_only():
             assert listed[0].created_at == entries[2].created_at
             assert [e.id for e in await config_commits.latest(conn, router, 1)] == [entries[2].id]
         finally:
-            await transaction.rollback()
+            await conn.execute('DELETE FROM config_commits WHERE "deviceKey" LIKE $1', f"%-{suffix}.lab:443")
             await conn.close()
 
     asyncio.run(body())
