@@ -543,15 +543,25 @@ def test_a_commit_confirm_whose_router_could_not_be_read_at_all_counts_from_now(
 
 
 def left_after(svc, monkeypatch, minutes=5, status=504):
+    """The seconds the countdown is recorded with (exact: the clock only moves in the wait's sleeps)."""
     confirming(svc, monkeypatch, background())
     svc.config.commit_confirm_minutes = minutes
+    record, recorded = commit_confirm_state.set_active, []
+
+    def set_active(*args, armed_seconds_ago=0.0, **kwargs):
+        recorded.append(armed_seconds_ago)
+        return record(*args, armed_seconds_ago=armed_seconds_ago, **kwargs)
+
+    monkeypatch.setattr(commit_confirm_state, "set_active", set_active)
     assert svc.execute_batch(batch(KEY, DUMMY)).status == status
-    return (commit_confirm_state.blocking("inst-stage").expires_at - datetime.now(timezone.utc)).total_seconds()
+    session = commit_confirm_state.blocking("inst-stage")
+    assert (session.expires_at - session.started_at).total_seconds() == minutes * 60
+    (ago,) = recorded
+    return minutes * 60 - ago
 
 
 def about(seconds):
-    """A countdown read a moment after it was recorded."""
-    return pytest.approx(seconds - 0.5, abs=0.5)
+    return pytest.approx(seconds, abs=1e-6)
 
 
 def test_a_fault_in_the_wait_before_the_api_went_away_counts_from_now(clock, monkeypatch):
@@ -564,6 +574,13 @@ def test_a_fault_in_the_wait_after_the_api_went_away_counts_from_when_it_did(clo
     svc = router([BEFORE, BOTH, BOTH, DOWN, DOWN, RuntimeError("odd")])
 
     assert left_after(svc, monkeypatch) == about(300 - 3)
+
+
+def test_a_fault_in_the_judging_keeps_the_time_the_wait_saw_the_api_go_away(clock, monkeypatch):
+    svc = router([BEFORE, BOTH, BOTH, DOWN, BOTH])
+    monkeypatch.setattr(vyos_service.landed, "not_applied", lambda *args: 1 / 0)
+
+    assert left_after(svc, monkeypatch) == about(300 - 4)
 
 
 def test_a_key_refused_during_the_wait_counts_from_the_last_answer_with_it(clock, monkeypatch):

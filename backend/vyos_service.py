@@ -675,11 +675,14 @@ class VyOSService:
     ) -> Tuple[Optional[Dict[str, Any]], float]:
         """Wait for a commit the router runs after its reply.
 
-        Returns (the config it ends with, or None when that was not seen in
-        time; the time.monotonic() the commit cannot have ended before). The
-        commit ends after its HTTPS part took the API away, so that is the
-        last moment the API answered before it was gone; now, when it never
-        went away. A commit-confirm timer is armed when the commit ends.
+        Returns (the config it ends with; the time.monotonic() the commit
+        cannot have ended before). The config is None when the end was not
+        seen: not in time, the router stopped taking this key, or a fault.
+        The commit ends after its HTTPS part took the API away, so the time
+        is the last moment the API answered with a config before it was
+        gone; when it never went away, now, or that same last answer if the
+        key was refused since (the commit may have removed the key). A
+        commit-confirm timer is armed when the commit ends.
 
         Measured on 1.4.3 and rolling (findings E26): the reply comes at
         once. While the commit runs, reads show the config with the request's
