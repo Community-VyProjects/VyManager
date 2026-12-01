@@ -6,7 +6,9 @@ the ``staged_changes`` table (``config_candidate.store``), so the candidate is
 still there when the backend starts again. The memory is the authority while
 the process lives, and it never holds a change the table was not given:
 staging waits for its row to be written and refuses the save when that fails.
-Reading a page and removing a change do not wait.
+Reading a page and removing a change do not wait. Loading the stored
+candidates (startup) and the shutdown flush wait for the saves in flight, and
+no save starts while either runs.
 
 A row takes part only once its own credentials have worked against the router
 (``device_keys.key_for``): until then it sees an empty candidate and cannot
@@ -91,8 +93,9 @@ def stage(
 
     The author is the request's actor (``commit_confirm_state.current_actor``).
     Raises CannotStage when there are no operations, the row is not verified
-    on its router, the stored candidates could not be loaded, or the change
-    cannot be encrypted or stored. A change that was not stored is in nobody's
+    on its router, the stored candidates could not be loaded or are being
+    loaded, the backend is stopping, or the change cannot be encrypted or
+    stored. A change that was not stored is in nobody's
     candidate, but it keeps its place in the order: its insert may still land,
     and the delete queued behind it then removes it.
 
@@ -235,12 +238,13 @@ async def load_and_attach(pool: Any) -> int:
     is written through and staging is refused until a load succeeds
     (``load_error`` says why): this process cannot see what is already staged.
 
-    Writes still queued from before are finished first, and what is in memory
-    is replaced by what the table holds.
+    Saves waiting for their row are waited for and new ones are refused until
+    the load is done. Writes still queued from before are finished first, and
+    what is in memory is replaced by what the table holds.
     """
-    global _load_error, _reloading
-    await _no_saves_in_flight()
+    global _reloading
     try:
+        await _no_saves_in_flight()
         return await _load_and_attach(pool)
     finally:
         with _lock:
@@ -302,8 +306,8 @@ async def _load_and_attach(pool: Any) -> int:
 async def flush_and_detach_store() -> None:
     """Finish the saves and writes already made, then stop writing (before the pool closes)."""
     global _reloading
-    await _no_saves_in_flight()
     try:
+        await _no_saves_in_flight()
         await _writes.flush_and_detach()
     finally:
         with _lock:

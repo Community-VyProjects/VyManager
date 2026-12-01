@@ -598,6 +598,10 @@ def test_a_load_waits_for_a_save_in_flight_and_then_holds_its_row_once(monkeypat
         load = asyncio.create_task(candidate_state.load_and_attach(pool))
         await asyncio.sleep(0.1)
         assert not load.done() and pool.statements == []
+        # While it waits no other save starts, or a steady stream of saves would keep it waiting for ever.
+        with pytest.raises(candidate_state.CannotStage) as refused:
+            await stage(verified_row("inst-3", host="r2.lab"), OPS, "rolling", "interfaces")
+        assert str(refused.value) == candidate_state.RELOADING
 
         gate, pool.gate = pool.gate, None
         gate.set()
@@ -614,6 +618,79 @@ def test_a_load_waits_for_a_save_in_flight_and_then_holds_its_row_once(monkeypat
     asyncio.run(main())
 
 
+class SlowForWorkers:
+    """The memory lock, taken slowly by any thread but the loop's: widens every gap in a save's last steps."""
+
+    def __init__(self, lock):
+        self.lock, self.loop_thread = lock, threading.current_thread()
+
+    def __enter__(self):
+        if threading.current_thread() is not self.loop_thread:
+            time.sleep(0.15)
+        return self.lock.__enter__()
+
+    def __exit__(self, *exc):
+        return self.lock.__exit__(*exc)
+
+
+def test_a_saved_change_is_in_memory_before_a_waiting_load_goes_on(monkeypatch):
+    # Added after the load read its row from the table, it would be listed twice.
+    sealed = []
+    seal = store.seal_change
+    monkeypatch.setattr(candidate_state.store, "seal_change", lambda **kw: sealed.append(seal(**kw)) or sealed[-1])
+
+    async def main():
+        pool = StallingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
+        await until(lambda: candidate_state._saves_waiting == 1)
+        load = asyncio.create_task(candidate_state.load_and_attach(pool))
+        await until(lambda: candidate_state._reloading)
+
+        pool.rows = [row_of(sealed[0])]
+        monkeypatch.setattr(candidate_state, "_lock", SlowForWorkers(candidate_state._lock))
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        change = await save
+        assert await load == 1
+        await asyncio.sleep(0.4)  # anything the save still does after its answer
+
+        assert candidate_state.pending(row) == (change,)
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("what", ["load", "flush"])
+def test_a_cancelled_load_or_flush_does_not_leave_saves_refused(what):
+    async def main():
+        pool = StallingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        pool.gate = asyncio.Event()
+        save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
+        await until(lambda: candidate_state._saves_waiting == 1)
+        waiting = asyncio.create_task(
+            candidate_state.load_and_attach(pool) if what == "load" else candidate_state.flush_and_detach_store()
+        )
+        await until(lambda: candidate_state._reloading)
+
+        waiting.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await waiting
+
+        assert candidate_state._reloading is False
+        gate, pool.gate = pool.gate, None
+        gate.set()
+        first = await save
+        assert (await stage(row, OPS, "rolling", "interfaces")).seq == first.seq + 1
+        await candidate_state.flush_and_detach_store()
+
+    asyncio.run(main())
+
+
 def test_a_refused_save_gets_its_delete_queued_before_a_waiting_load_detaches(monkeypatch):
     monkeypatch.setattr(candidate_state, "STORE_TIMEOUT_SECONDS", 0.2)
 
@@ -622,6 +699,11 @@ def test_a_refused_save_gets_its_delete_queued_before_a_waiting_load_detaches(mo
         await candidate_state.load_and_attach(pool)
         row = verified_row("inst-1")
         pool.gate = asyncio.Event()
+        # The delete is queued slowly: the load must still be waiting when it is.
+        queue_delete = candidate_state._queue_delete
+        monkeypatch.setattr(
+            candidate_state, "_queue_delete", lambda *args: time.sleep(0.2) or queue_delete(*args),
+        )
         save = asyncio.create_task(stage(row, OPS, "rolling", "interfaces"))
         await until(lambda: candidate_state._saves_waiting == 1)
         load = asyncio.create_task(candidate_state.load_and_attach(pool))
