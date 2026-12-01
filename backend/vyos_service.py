@@ -284,6 +284,13 @@ class StagedCommit:
     refused: Optional[str] = None
     # The change a refusal is about, when it is about one.
     change: Optional[str] = None
+    # The router the commit was for, as looked up once under its write lock (a 401 during the
+    # commit un-verifies the row), and the changes whose commit was sent to it: none when the
+    # request never left (the router could not be read or reached), when the router refused it
+    # before running anything (401, 403, also from the read before a commit-confirm is armed),
+    # or when nothing needed sending.
+    router: Optional[str] = None
+    sent: Tuple[str, ...] = ()
 
 
 class VyOSDeviceConfig:
@@ -1015,12 +1022,18 @@ class VyOSService:
             ids = [change.id for change in changes]
             if result == live:
                 # The router already holds every value: nothing to send, nothing left pending.
-                return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)))
+                return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
             response = self.execute_batch(_Operations(operations))
+            # Not sent: 503 is a request that never left (see _transport_failure) or that the router's
+            # API never took; 401 and 403 are refused before VyOS runs anything, by the commit or by
+            # the read a commit-confirm makes before it arms its timer.
+            sent = () if response.status in (401, 403, 503) else tuple(ids)
             if response.status != 200:
                 reverted, left = self._take_back(instance_id, live, known, operations, response)
-                return StagedCommit(response=response, reverted=reverted, left=left)
-            return StagedCommit(response=response, committed=tuple(candidate_state.remove_on(router, ids)))
+                return StagedCommit(response=response, reverted=reverted, left=left, router=router, sent=sent)
+            return StagedCommit(
+                response=response, committed=tuple(candidate_state.remove_on(router, ids)), router=router, sent=sent,
+            )
 
     def _take_back(
         self,

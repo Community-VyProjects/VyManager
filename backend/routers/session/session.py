@@ -1507,6 +1507,7 @@ BACKUP_EXCLUDED_TABLES: List[str] = [
     "scheduled_power_actions",
     "commit_confirm_sessions",  # a pending timer belongs to the running router
     "staged_changes",  # uncommitted edits against the live config of a running router
+    "config_commits",  # history of the commits sent to a running router
 ]
 
 # Natural unique key per table for merge mode. When a row collides on this key

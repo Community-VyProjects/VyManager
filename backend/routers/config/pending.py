@@ -10,7 +10,7 @@ commits their own changes while they may still write what each was staged
 under; committing everyone's needs write on the configuration.
 """
 
-from typing import List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -18,6 +18,7 @@ from starlette.concurrency import run_in_threadpool
 
 import candidate_state
 import commit_confirm_state
+import config_commits
 import device_keys
 from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
@@ -335,6 +336,127 @@ async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
         raise HTTPException(status_code=403, detail=" ".join(blocked) + f" Remove {which}, then commit.")
 
 
+def _note_commit(
+    instance_id: str, actor: Optional[commit_confirm_state.Actor], scope: str,
+    chosen: Dict[str, StagedChange], outcome: Any,
+) -> None:
+    """Write the commit into the router's history, unless nothing was sent to the router.
+
+    A commit that was refused, stopped by collisions, whose request never
+    left (the router could not be read or reached) or that the router turned
+    away before running anything (401, 403) is not history. One that
+    the router already held in full is: its changes left the candidate as
+    committed. The entry lists the changes that went, which can be fewer than
+    were chosen (one withdrawn before the commit took the router's lock).
+    """
+    if outcome.response is None or outcome.response.status == 200:
+        status, ids = config_commits.APPLIED, outcome.committed
+    elif outcome.reverted:
+        status, ids = config_commits.REVERTED, outcome.sent
+    elif outcome.left:
+        status, ids = config_commits.PARTIAL, outcome.sent
+    else:
+        status, ids = config_commits.FAILED, outcome.sent
+    went = [chosen[change_id] for change_id in ids if change_id in chosen]
+    if not went or outcome.router is None:
+        return
+    config_commits.record(
+        device_key=outcome.router,
+        instance_id=instance_id,
+        actor_id=actor.user_id if actor else None,
+        actor_name=actor.name if actor else None,
+        actor_org_id=actor.org_id if actor else None,
+        scope=scope,
+        status=status,
+        changes=[
+            {
+                "id": change.id,
+                "feature": change.feature,
+                "train": change.train,
+                "author_id": change.author.user_id,
+                "author_name": change.author.name,
+                "author_org_id": change.author.org_id,
+                "operations": None if change.operations is None else [
+                    {"op": operation.op, "path": _masked(list(operation.path), change.train)}
+                    for operation in change.operations
+                ],
+            }
+            for change in went
+        ],
+    )
+
+
+class CommittedChange(BaseModel):
+    id: str
+    feature: str
+    author: PendingAuthor
+    # None: the change could not be read when it was committed.
+    operations: Optional[List[PendingOperation]] = None
+
+
+class HistoryEntry(BaseModel):
+    id: str
+    created_at: str
+    # Who committed; the name is hidden like an author's in the pending list.
+    actor: PendingAuthor
+    scope: str
+    # "applied", "reverted" (rejected and taken back), "partial" (rejected, part of it stayed) or "failed".
+    status: str
+    changes: List[CommittedChange]
+
+
+class HistoryResponse(BaseModel):
+    commits: List[HistoryEntry]
+
+
+def _person(
+    user_id: Optional[str], name: Optional[str], org_id: Optional[str],
+    actor: Optional[commit_confirm_state.Actor],
+) -> PendingAuthor:
+    mine = bool(actor and actor.user_id and user_id == actor.user_id)
+    # Neither side's organization unknown counts as the same one.
+    same_org = mine or bool(actor and actor.org_id and org_id == actor.org_id)
+    return PendingAuthor(name=name if same_org else None, mine=mine, other_organization=not same_org)
+
+
+@router.get("/history", response_model=HistoryResponse)
+async def commit_history(request: Request, limit: int = 50):
+    """The latest commits of staged changes on this instance's router, newest first.
+
+    Needs read on the configuration: an entry shows every committed change,
+    whoever made it. Secrets were masked when the entry was written, and
+    are masked again here by the names known now. A row that has not
+    reached its router yet has no history to show.
+    """
+    await require_read_permission(request, FeatureGroup.CONFIGURATION)
+    instance_id = require_session_instance(request)["id"]
+    actor = commit_confirm_state.current_actor.get()
+    router = candidate_state.router_of(instance_id)
+    entries = await config_commits.recent(router, limit) if router else []
+    return HistoryResponse(commits=[
+        HistoryEntry(
+            id=entry.id,
+            created_at=entry.created_at.isoformat(),
+            actor=_person(entry.actor_id, entry.actor_name, entry.actor_org_id, actor),
+            scope=entry.scope,
+            status=entry.status,
+            changes=[
+                CommittedChange(
+                    id=change["id"],
+                    feature=change["feature"],
+                    author=_person(change.get("author_id"), change.get("author_name"), change.get("author_org_id"), actor),
+                    operations=None if change.get("operations") is None else [
+                        PendingOperation(op=operation["op"], path=_masked(list(operation["path"]), change.get("train") or "rolling"))
+                        for operation in change["operations"]
+                    ],
+                )
+                for change in entry.changes
+            ],
+        )
+        for entry in entries
+    ])
+
+
 @router.post("/commit", response_model=CommitPendingResponse)
 async def commit_pending(request: Request, body: Optional[CommitPendingRequest] = None):
     """Commit the staged changes to the router as one commit: everyone's (the default), or the caller's own.
@@ -358,6 +480,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
         await _still_allowed(request, list(chosen.values()))
 
     outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged)
+    _note_commit(instance_id, actor, body.scope, chosen, outcome)
 
     if outcome.conflicts:
         train = kinds.train_for(service.get_version())

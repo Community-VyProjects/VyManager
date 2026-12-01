@@ -5,6 +5,7 @@ import contextlib
 import dataclasses
 import logging
 import threading
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -266,6 +267,8 @@ def test_a_row_the_router_refuses_right_after_the_commit_still_loses_the_committ
 
     assert outcome.response.status == 200 and outcome.committed == (change.id,)
     assert candidate_state.router_of("inst-stage") is None  # the row no longer shares the router
+    # The outcome still names the router the commit went to: it was looked up once, before the commit.
+    assert (outcome.router, outcome.sent) == (ROUTER, (change.id,))
     assert candidate_state.pending_on(ROUTER) == ()
 
 
@@ -1013,6 +1016,13 @@ def api(monkeypatch, stored):
         if "any" in refused:
             raise HTTPException(status_code=403, detail="no write at all")
 
+    async def read(request, feature):
+        if "read" in refused:
+            raise HTTPException(status_code=403, detail="no read")
+
+    noted = []
+    monkeypatch.setattr(pending.config_commits, "record", lambda **entry: noted.append(entry))
+    monkeypatch.setattr(pending, "require_read_permission", read)
     monkeypatch.setattr(pending, "require_write_permission", write)
     monkeypatch.setattr(pending, "require_any_write_permission", any_write)
     monkeypatch.setattr(pending, "get_live_vyos_service", lambda request: (pending.require_session_instance(request), svc)[1])
@@ -1029,7 +1039,7 @@ def api(monkeypatch, stored):
         return await call_next(request)
 
     app.include_router(pending.router)
-    return SimpleNamespace(http=TestClient(app), svc=svc, refused=refused, checked=checked)
+    return SimpleNamespace(http=TestClient(app), svc=svc, refused=refused, checked=checked, noted=noted)
 
 
 def commit(api, body=None, user="alice"):
@@ -1351,3 +1361,247 @@ def test_the_commit_route_is_part_of_the_application():
     from app import app
 
     assert "post" in app.openapi()["paths"]["/vyos/config/pending/commit"]
+
+
+# ---------------------------------------------------------------------------
+# History
+# ---------------------------------------------------------------------------
+
+
+def test_a_commit_that_went_through_is_noted_with_who_committed_and_what(api):
+    stage(api.svc, ("set", "service", "snmp", "community", "s3cret", "authorization", "ro"), user="u-bob", name="Bob")
+    mine = stage(api.svc, HOST_NAME)
+    bobs = pending_ids()[0]
+
+    assert commit(api).json()["success"] is True
+
+    assert api.noted == [{
+        "device_key": ROUTER, "instance_id": "inst-stage",
+        "actor_id": "u-alice", "actor_name": "Alice", "actor_org_id": "org-1",
+        "scope": "all", "status": "applied",
+        "changes": [
+            {"id": bobs, "feature": "system", "train": "rolling", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
+             "operations": [{"op": "set", "path": ["service", "snmp", "community", pending.MASK, pending.MASK, pending.MASK]}]},
+            {"id": mine.id, "feature": "system", "train": "rolling", "author_id": "u-alice", "author_name": "Alice", "author_org_id": "org-1",
+             "operations": [{"op": "set", "path": list(HOST_NAME[1:])}]},
+        ],
+    }]
+    assert "s3cret" not in str(api.noted)
+
+
+def test_commit_mine_notes_only_the_changes_that_went(api):
+    stage(api.svc, HOST_NAME, user="u-bob", name="Bob")
+    mine = stage(api.svc, DOMAIN)
+
+    assert commit(api, {"scope": "mine"}).json()["success"] is True
+
+    (entry,) = api.noted
+    assert (entry["scope"], [change["id"] for change in entry["changes"]]) == ("mine", [mine.id])
+
+
+def test_a_commit_that_never_reached_the_router_is_not_history(api):
+    assert commit(api).json()["success"] is False  # nothing to commit
+    stage(api.svc, HOST_NAME)
+    api.svc.live = {**LIVE, "system": {**LIVE["system"], "host-name": "renamed"}}
+    assert commit(api).json()["conflicts"]  # stopped by a collision
+
+    assert api.noted == [] and api.svc.sent == []
+
+
+@pytest.mark.parametrize("outcome, status", [
+    (dict(reverted=True), "reverted"),
+    (dict(left=[{"op": "delete", "path": ["system", "host-name"]}]), "partial"),
+    (dict(), "failed"),
+])
+def test_a_commit_the_router_rejected_is_noted_with_how_it_ended(api, monkeypatch, outcome, status):
+    first = stage(api.svc, HOST_NAME)
+    second = stage(api.svc, DOMAIN, user="u-bob", name="Bob")
+    rejected = ApiResponse(status=400, request={}, result={}, error="no")
+    third = stage(api.svc, ("set", "system", "name-server", "192.0.2.1"))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(
+        response=rejected, router=ROUTER, sent=(first.id, second.id), **outcome,  # the third was withdrawn meanwhile
+    ))
+
+    assert commit(api).json()["success"] is False
+
+    (entry,) = api.noted
+    assert (entry["status"], entry["device_key"]) == (status, ROUTER)
+    assert [change["id"] for change in entry["changes"]] == [first.id, second.id]  # what was sent, no more
+    assert third.id in pending_ids()
+
+
+def test_a_commit_is_noted_for_the_router_it_was_sent_to_whatever_the_row_names_afterwards(api, monkeypatch):
+    change = stage(api.svc, HOST_NAME)
+    rejected = ApiResponse(status=400, request={}, result={}, error="no")
+
+    def commit_staged(ids, force, seen):
+        pending.device_keys.note("inst-stage", "elsewhere.lab", 443, "org-1")  # the row was pointed elsewhere meanwhile
+        return vyos_service.StagedCommit(response=rejected, router=ROUTER, sent=tuple(ids))
+
+    monkeypatch.setattr(api.svc, "commit_staged", commit_staged)
+
+    assert commit(api).json()["success"] is False
+
+    assert pending.device_keys.key_for("inst-stage") != ROUTER
+    (entry,) = api.noted
+    assert (entry["device_key"], entry["status"], [c["id"] for c in entry["changes"]]) == (ROUTER, "failed", [change.id])
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_commit_the_router_refused_before_running_anything_is_not_history(api, status):
+    stage(api.svc, HOST_NAME)
+    api.svc.device.configure_multiple_op = lambda op_path=None: ApiResponse(
+        status=status, request={}, result={}, error=f"HTTP Error {status}: no",
+    )
+
+    assert commit(api).json()["success"] is False
+
+    assert api.noted == []
+
+
+def test_a_commit_confirm_refused_before_its_timer_is_armed_is_not_history(api, monkeypatch):
+    posted = []
+    monkeypatch.setattr(vyos_service._requests, "post", lambda *args, **kwargs: posted.append(args) or 1 / 0)
+    stage(api.svc, HOST_NAME)
+    api.svc.config.commit_confirm_enabled = True
+    answers = iter([None, ApiResponse(status=401, request={}, result={}, error="HTTP Error 401: no")])
+    read = api.svc.device.show
+
+    def show(path=None):
+        refused = next(answers, None)  # the commit's own read goes through; the read before arming is refused
+        return refused or read(path=path)
+
+    api.svc.device.show = show
+
+    assert commit(api).json()["success"] is False
+
+    assert api.noted == [] and api.svc.sent == [] and posted == []
+
+
+def test_a_commit_whose_request_never_left_is_not_history(api):
+    stage(api.svc, HOST_NAME)
+
+    api.svc.device.show = lambda path=None: ApiResponse(status=401, request={}, result={}, error="HTTP Error 401: no")
+    assert commit(api).json()["success"] is False  # the router could not be read
+
+    def unreachable(path=None):
+        raise requests.exceptions.ConnectionError("down")
+
+    api.svc.device.show = unreachable
+    assert commit(api).json()["success"] is False
+
+    assert api.noted == [] and api.svc.sent == []
+
+
+def test_the_service_says_which_router_and_which_changes_a_commit_was_sent_for(stored):
+    svc = service([reply(), reply("HTTP Error 400: no"), reply(), reply()])
+    first = stage(svc, HOST_NAME)
+    done = svc.commit_staged([first.id])
+    assert (done.router, done.sent, done.committed) == (ROUTER, (first.id,), (first.id,))
+
+    second = stage(svc, DOMAIN)
+    rejected = svc.commit_staged([second.id, "withdrawn-meanwhile"])
+    assert (rejected.response.status, rejected.router, rejected.sent) == (400, ROUTER, (second.id,))
+
+    def never_sent(op_path=None):
+        raise requests.exceptions.ConnectTimeout("no route")
+
+    svc.device.configure_multiple_op = never_sent
+    unsent = svc.commit_staged([second.id])
+    assert (unsent.response.status, unsent.sent) == (503, ())
+    for refused in (401, 403):
+        svc.device.configure_multiple_op = lambda op_path=None, status=refused: ApiResponse(
+            status=status, request={}, result={}, error=f"HTTP Error {status}: no",
+        )
+        device_keys.verified("inst-stage")  # a 401 un-verifies the row
+        assert svc.commit_staged([second.id]).sent == ()
+    device_keys.verified("inst-stage")
+
+    svc.live = {**LIVE, "system": {**LIVE["system"], "domain-name": DOMAIN[-1]}}
+    held = svc.commit_staged([second.id])  # the router already holds it: nothing sent, the change is committed
+    assert (held.response, held.router, held.sent, held.committed) == (None, ROUTER, (), (second.id,))
+
+
+def test_changes_the_router_already_held_are_noted_as_applied(api, monkeypatch):
+    first = stage(api.svc, HOST_NAME)
+    stage(api.svc, DOMAIN)
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(committed=(first.id,), router=ROUTER))
+
+    assert commit(api).json() == {**commit_answer(), "success": True, "committed": 1}
+
+    (entry,) = api.noted
+    assert (entry["status"], [change["id"] for change in entry["changes"]]) == ("applied", [first.id])
+
+
+def commit_answer():
+    return {"success": False, "committed": 0, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": [], "conflicts_token": None}
+
+
+def history(api, user="alice", query=""):
+    return api.http.get(f"/vyos/config/pending/history{query}", headers={"x-test-user": user})
+
+
+def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organization(api, monkeypatch):
+    when = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+    asked = []
+
+    async def none_yet(device_key, limit):
+        raise AssertionError("a row that has not reached its router has no router to ask about")
+
+    monkeypatch.setattr(pending.config_commits, "recent", none_yet)
+    assert history(api).json() == {"commits": []}
+    stage(api.svc, HOST_NAME)  # the row has reached its router: the history is the router's
+
+    async def recent(device_key, limit):
+        asked.append((device_key, limit))
+        return [pending.config_commits.Entry(
+            id="e1", device_key=ROUTER, instance_id="inst-stage", actor_id="u-alice", actor_name="Alice",
+            actor_org_id="org-1", scope="all", status="applied", created_at=when,
+            changes=[
+                {"id": "c1", "feature": "system", "train": "rolling", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
+                 "operations": [
+                     {"op": "set", "path": ["system", "host-name", "edge"]},
+                     # stored before this node's name was known as a secret: masked when shown
+                     {"op": "set", "path": ["service", "snmp", "community", "s3cret", "authorization", "ro"]},
+                 ]},
+                {"id": "c2", "feature": "nat", "train": "rolling", "author_id": "u-carol", "author_name": "Carol", "author_org_id": "org-2",
+                 "operations": None},
+            ],
+        )]
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+
+    answer = history(api)
+
+    assert (answer.status_code, asked) == (200, [(ROUTER, 50)])
+    assert answer.json() == {"commits": [{
+        "id": "e1", "created_at": "2026-12-01T12:00:00+00:00", "scope": "all", "status": "applied",
+        "actor": {"name": "Alice", "mine": True, "other_organization": False},
+        "changes": [
+            {"id": "c1", "feature": "system", "author": {"name": "Bob", "mine": False, "other_organization": False},
+             "operations": [
+                 {"op": "set", "path": ["system", "host-name", "edge"]},
+                 {"op": "set", "path": ["service", "snmp", "community", pending.MASK, pending.MASK, pending.MASK]},
+             ]},
+            {"id": "c2", "feature": "nat", "author": {"name": None, "mine": False, "other_organization": True},
+             "operations": None},
+        ],
+    }]}
+
+    theirs = history(api, user="carol", query="?limit=5").json()["commits"][0]
+    assert asked[-1] == (ROUTER, 5)
+    assert theirs["actor"] == {"name": None, "mine": False, "other_organization": True}
+    assert [change["author"] for change in theirs["changes"]] == [
+        {"name": None, "mine": False, "other_organization": True},
+        {"name": "Carol", "mine": True, "other_organization": False},
+    ]
+
+
+def test_the_history_needs_read_on_the_configuration(api, monkeypatch):
+    async def recent(device_key, limit):
+        raise AssertionError("not asked")
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+    api.refused.add("read")
+
+    assert history(api).status_code == 403
