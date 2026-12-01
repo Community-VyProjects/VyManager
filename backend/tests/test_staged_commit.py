@@ -1284,6 +1284,12 @@ def test_collisions_come_back_with_whose_change_it_is_and_nothing_is_committed(a
     assert (stale["success"], stale["conflicts"], stale["conflicts_token"]) == (False, answer["conflicts"], token)
     assert api.svc.sent == []
 
+    # Whatever is sent as the report is only ever compared.
+    odd = commit(api, {"force": True, "acknowledged": "é" * 32})
+    assert (odd.status_code, odd.json()["conflicts_token"]) == (200, token)
+    assert commit(api, {"force": True, "acknowledged": "0" * 65}).status_code == 422
+    assert api.svc.sent == []
+
     forced = commit(api, {"force": True, "acknowledged": token}).json()
     assert forced == {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": [], "conflicts_token": None}
 

@@ -69,8 +69,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   // The changes this user took out in this dialog since a commit failed (see failureAfter).
   const removedHere = useRef(new Set<string>());
   const shown = useRef<PendingChange[]>([]);
-  // Fetches can answer out of order (signals, focus, this dialog's own): only the last one asked counts.
+  // Fetches can answer out of order (signals, focus, this dialog's own): an answer older than
+  // the one on screen is dropped.
   const fetches = useRef(0);
+  const applied = useRef(0);
   // A change was taken out while the review was open: the page under it still shows it.
   const pageIsStale = useRef(false);
   const { toast } = useToast();
@@ -80,9 +82,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     const fetch = ++fetches.current;
     try {
       const fetched = await pendingService.list();
-      if (fetch !== fetches.current) {
-        return; // a later fetch is on its way, or already here
+      if (fetch < applied.current) {
+        return; // a later fetch already answered
       }
+      applied.current = fetch;
       if (!sameChanges(shown.current, fetched)) {
         // What a failed commit reported was about the list as it was (see failureAfter).
         const before = shown.current;
@@ -393,7 +396,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
             <AlertDialogCancel disabled={busy !== null}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
               onClick={async (e) => { e.preventDefault(); if (asking) await takeOut(asking); }}
-              disabled={busy !== null}
+              disabled={busy !== null || (asking === "discard" && counts.mine === 0)}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {busy !== null ? (

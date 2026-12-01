@@ -1008,7 +1008,7 @@ class VyOSService:
                 report = hashlib.sha256(
                     "\n".join([config_revisions.name_of(live), *(change.id for change in changes)]).encode()
                 ).hexdigest()[:32]
-                if not force or (seen is not None and not hmac.compare_digest(seen, report)):
+                if not force or (seen is not None and not hmac.compare_digest(seen.encode(), report.encode())):
                     return StagedCommit(conflicts=colliding, report=report)
 
             ids = [change.id for change in changes]

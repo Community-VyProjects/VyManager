@@ -13,7 +13,7 @@ under; committing everyone's needs write on the configuration.
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 import candidate_state
@@ -98,7 +98,7 @@ class CommitPendingRequest(BaseModel):
     force: bool = False
     # With force: the conflicts_token of the collisions the caller was shown. The commit then goes
     # over those collisions only; if the router or the chosen changes differ by now, they are reported afresh.
-    acknowledged: Optional[str] = None
+    acknowledged: Optional[str] = Field(default=None, max_length=64)
 
 
 class PendingConflict(BaseModel):
