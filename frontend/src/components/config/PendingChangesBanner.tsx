@@ -1,0 +1,329 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useTranslations } from "next-intl";
+import { GitCommitHorizontal, ListChecks, Loader2, Trash2 } from "lucide-react";
+import {
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import type { CommitConfirmStatus } from "@/lib/api/config";
+import {
+  pendingService,
+  type CommitPendingResponse,
+  type PendingChange,
+  type PendingScope,
+} from "@/lib/api/pending";
+import { onPendingChanged } from "@/lib/pending-signal";
+import { cn } from "@/lib/utils";
+import { useToast } from "@/hooks/useToast";
+import { usePermissions } from "@/hooks/usePermissions";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { thrownMessage } from "@/lib/api-error";
+import {
+  authorLabel,
+  commitArmsTimer,
+  commitChoices,
+  commitWaitsForConfirm,
+  conflictReasonKey,
+  operationText,
+  pendingCounts,
+} from "./pending-changes";
+
+interface PendingChangesBannerProps {
+  commitConfirm: CommitConfirmStatus | null;
+}
+
+/** A commit that did not go through: what the review shows until the next attempt. */
+interface FailedCommit {
+  scope: PendingScope;
+  result: CommitPendingResponse;
+}
+
+/**
+ * The changes saved on pages and not on the router yet (staged): how many,
+ * a review of each with who made it, and the commit that sends them.
+ */
+export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProps) {
+  const t = useTranslations("configChanges.pending");
+  const tc = useTranslations("common");
+  const [changes, setChanges] = useState<PendingChange[]>([]);
+  const [reviewing, setReviewing] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null); // a change id, "discard", or a commit scope
+  const [failed, setFailed] = useState<FailedCommit | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  // A change was taken out while the review was open: the page under it still shows it.
+  const pageIsStale = useRef(false);
+  const { toast } = useToast();
+  const { canWrite } = usePermissions();
+
+  const load = useCallback(async () => {
+    try {
+      setChanges(await pendingService.list());
+    } catch {
+      // No instance yet, or the list could not be fetched: the next signal tries again.
+    }
+  }, []);
+
+  useEffect(() => {
+    load();
+    return onPendingChanged(load);
+  }, [load]);
+
+  const closeReview = () => {
+    if (busy) return;
+    setReviewing(false);
+    setFailed(null);
+    setError(null);
+    if (pageIsStale.current) {
+      window.location.reload();
+    }
+  };
+
+  const remove = async (change: PendingChange) => {
+    setBusy(change.id);
+    setError(null);
+    try {
+      await pendingService.remove(change.id);
+      pageIsStale.current = true;
+      setFailed(null);
+    } catch (err) {
+      setError(thrownMessage(err, t("removeFailed")));
+    } finally {
+      setBusy(null);
+      await load();
+    }
+  };
+
+  const discardMine = async () => {
+    setBusy("discard");
+    setError(null);
+    try {
+      await pendingService.discard("mine");
+      pageIsStale.current = true;
+      setFailed(null);
+    } catch (err) {
+      setError(thrownMessage(err, t("removeFailed")));
+    } finally {
+      setBusy(null);
+      await load();
+    }
+  };
+
+  const commit = async (scope: PendingScope, force = false) => {
+    setBusy(scope);
+    setError(null);
+    try {
+      const result = await pendingService.commit(scope, force);
+      if (result.success) {
+        toast.success(t("committedTitle"), t("committedMessage", { count: result.committed }));
+        // Every page now shows the router's own config again.
+        window.location.reload();
+        return;
+      }
+      setFailed({ scope, result });
+      setReviewing(true);
+    } catch (err) {
+      setFailed(null);
+      setError(thrownMessage(err, t("commitFailed")));
+      setReviewing(true);
+    } finally {
+      setBusy(null);
+      await load();
+    }
+  };
+
+  if (changes.length === 0 && !reviewing) {
+    return null;
+  }
+
+  const counts = pendingCounts(changes);
+  const choices = commitChoices(counts, canWrite(FeatureGroup.CONFIGURATION));
+  const waits = commitWaitsForConfirm(commitConfirm);
+  const timerMinutes = commitArmsTimer(commitConfirm);
+  const conflicts = failed?.result.conflicts ?? [];
+  const blamed = failed?.result.change_id ?? null;
+
+  const commitButton = (scope: PendingScope, onBanner: boolean) => (
+    <Button
+      key={scope}
+      size="sm"
+      variant={onBanner || scope === choices[0] ? "default" : "outline"}
+      onClick={() => commit(scope)}
+      disabled={busy !== null || waits}
+      className={cn(onBanner && "bg-white text-violet-700 hover:bg-violet-50 font-semibold")}
+    >
+      {busy === scope ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <GitCommitHorizontal className="h-4 w-4 mr-2" />}
+      {scope === "all" ? t("commitAll", { count: counts.total }) : t("commitMine", { count: counts.mine })}
+    </Button>
+  );
+
+  return (
+    <>
+      {changes.length > 0 && (
+        <div className="shrink-0 z-10 bg-gradient-to-r from-violet-600 to-indigo-500 shadow-lg border-b border-violet-700/20">
+          <div className="container mx-auto px-4 py-3">
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <ListChecks className="h-5 w-5 text-white flex-shrink-0" />
+                <div className="flex flex-col">
+                  <p className="text-sm font-semibold text-white">{t("title")}</p>
+                  <p className="text-xs text-violet-100">
+                    {t("summary", { count: counts.total })}
+                    {counts.others > 0 && counts.mine > 0 && <> · {t("summaryMine", { count: counts.mine })}</>}
+                    {counts.mine === 0 && <> · {t("summaryNoneMine")}</>}
+                  </p>
+                  {waits && <p className="text-xs font-medium text-white">{t("waitsForConfirm")}</p>}
+                  {timerMinutes !== null && (
+                    <p className="text-xs font-medium text-white">{t("armsTimer", { minutes: timerMinutes })}</p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setReviewing(true)}
+                  className="bg-white/20 text-white border-white/40 hover:bg-white/30 hover:text-white font-medium shadow-sm"
+                >
+                  <ListChecks className="h-4 w-4 mr-2" />
+                  {t("review")}
+                </Button>
+                {choices.slice(0, 1).map((scope) => commitButton(scope, true))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <Dialog open={reviewing} onOpenChange={(open) => { if (!open) closeReview(); }}>
+        <DialogContent className="max-w-3xl">
+          <DialogHeader>
+            <DialogTitle>{t("reviewTitle")}</DialogTitle>
+            <DialogDescription>{t("reviewDescription")}</DialogDescription>
+          </DialogHeader>
+
+          {error && (
+            <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+          )}
+          {failed && conflicts.length === 0 && (
+            <div role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2">
+              <p className="text-sm font-medium text-destructive">{t("commitFailed")}</p>
+              <p className="text-sm whitespace-pre-wrap">{failed.result.error}</p>
+              {failed.result.left_on_router.length > 0 && (
+                <div>
+                  <p className="text-sm font-medium">{t("leftOnRouter")}</p>
+                  <pre className="text-xs font-mono whitespace-pre-wrap">
+                    {failed.result.left_on_router.map(operationText).join("\n")}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
+          {failed && conflicts.length > 0 && (
+            <div role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+              <p className="text-sm font-medium">{t("conflictsTitle")}</p>
+              <ul className="text-sm space-y-1">
+                {conflicts.map((conflict, index) => (
+                  <li key={`${conflict.change_id}-${index}`}>
+                    <span className="font-mono text-xs">{conflict.path.join(" ")}</span>
+                    {" — "}
+                    {t(conflictReasonKey(conflict.reason))}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-sm">{t("conflictsHelp")}</p>
+              <Button
+                size="sm"
+                variant="destructive"
+                onClick={() => commit(failed.scope, true)}
+                disabled={busy !== null || waits}
+              >
+                {busy === failed.scope && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                {t("commitAnyway")}
+              </Button>
+            </div>
+          )}
+
+          <ScrollArea className="max-h-[50vh] pr-3">
+            {changes.length === 0 ? (
+              <p className="text-sm text-muted-foreground">{t("none")}</p>
+            ) : (
+              <ul className="space-y-3">
+                {changes.map((change) => {
+                  const who = authorLabel(change.author);
+                  const collides = conflicts.some((conflict) => conflict.change_id === change.id);
+                  return (
+                    <li
+                      key={change.id}
+                      className={cn(
+                        "rounded border p-3",
+                        (collides || blamed === change.id) && "border-destructive/60 bg-destructive/5",
+                      )}
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="flex flex-wrap items-center gap-2 text-sm">
+                          <span className="font-medium">
+                            {who.key === "authorNamed" ? who.name : t(who.key)}
+                          </span>
+                          <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
+                          <span className="text-xs text-muted-foreground">
+                            {new Date(change.created_at).toLocaleString()}
+                          </span>
+                          {!change.for_this_version && <Badge variant="destructive">{t("otherVersion")}</Badge>}
+                        </div>
+                        {change.can_remove && (
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            onClick={() => remove(change)}
+                            disabled={busy !== null}
+                            aria-label={t("remove")}
+                            title={t("remove")}
+                          >
+                            {busy === change.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                          </Button>
+                        )}
+                      </div>
+                      {change.operations === null ? (
+                        <p className="mt-2 text-sm text-destructive">{t("unreadable")}</p>
+                      ) : (
+                        <pre className="mt-2 text-xs font-mono whitespace-pre-wrap break-all">
+                          {change.operations.map(operationText).join("\n")}
+                        </pre>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </ScrollArea>
+
+          {waits && <p className="text-sm text-muted-foreground">{t("waitsForConfirm")}</p>}
+          {timerMinutes !== null && (
+            <p className="text-sm text-muted-foreground">{t("armsTimer", { minutes: timerMinutes })}</p>
+          )}
+
+          <DialogFooter className="gap-2 sm:justify-between">
+            <div>
+              {counts.mine > 0 && (
+                <Button variant="outline" size="sm" onClick={discardMine} disabled={busy !== null}>
+                  {busy === "discard" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
+                  {t("discardMine", { count: counts.mine })}
+                </Button>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <Button variant="ghost" size="sm" onClick={closeReview} disabled={busy !== null}>
+                {tc("close")}
+              </Button>
+              {choices.map((scope) => commitButton(scope, false))}
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

@@ -111,6 +111,7 @@ def test_the_list_is_every_change_on_the_router_oldest_first_with_who_staged_it(
         "author": {"name": "Alice", "mine": True, "other_organization": False},
         "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}],
         "for_this_version": True,
+        "can_remove": True,
     }
     assert changes[1]["author"] == {"name": "Bob", "mine": False, "other_organization": False}
     assert changes[1]["operations"] == [{"op": "delete", "path": ["service", "ntp", "server", "192.0.2.1"]}]
@@ -301,13 +302,70 @@ def test_a_change_that_does_not_open_or_is_for_another_release_is_listed_as_such
     assert listed(client, **{"x-test-version": "1.4.3"})[0]["for_this_version"] is True
 
 
-def test_the_list_needs_read_on_the_configuration_and_an_instance(client):
-    staged(ALICE)
+def test_without_read_on_the_configuration_the_list_holds_ones_own_changes_only(client):
+    mine, _bobs = staged(ALICE), staged(BOB)
     client.refused.add("read")
-    assert client.http.get("/vyos/config/pending").status_code == 403
+
+    assert [change["id"] for change in listed(client)] == [mine.id]
+    assert [change["id"] for change in listed(client, "carol")] == []
 
     client.refused.clear()
+    assert len(listed(client)) == 2
+
+
+def test_the_list_needs_an_instance_and_passes_any_other_refusal_on(client, monkeypatch):
     assert client.http.get("/vyos/config/pending", headers={"x-test-user": "nobody"}).status_code == 400
+
+    async def unauthenticated(request, feature):
+        raise pending.HTTPException(status_code=401, detail="Not authenticated")
+
+    monkeypatch.setattr(pending, "require_read_permission", unauthenticated)
+    assert client.http.get("/vyos/config/pending").status_code == 401
+
+
+def test_the_list_says_which_changes_the_caller_may_remove(client):
+    staged(ALICE), staged(BOB)
+
+    assert [change["can_remove"] for change in listed(client)] == [True, False]
+
+    client.admins.add(ALICE["id"])
+    assert [change["can_remove"] for change in listed(client)] == [True, True]
+
+    client.refused.add("write")  # an administrator who may not write the configuration here
+    assert [change["can_remove"] for change in listed(client)] == [True, False]
+
+
+# ---------------------------------------------------------------------------
+# Telling the rows on the router
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def told(monkeypatch):
+    events = []
+    monkeypatch.setattr(
+        candidate_state.event_manager, "emit_to_instance", lambda instance_id, kind, data: events.append((instance_id, kind, data)),
+    )
+    return events
+
+
+def test_every_row_on_the_router_is_told_when_a_change_is_staged_or_taken_out(client, told):
+    change = staged(ALICE)
+    everyone = [("inst-1", "pending_changes", None), ("inst-2", "pending_changes", None)]
+    assert sorted(told) == everyone  # a signal to fetch, never the changes themselves
+
+    del told[:]
+    assert client.http.delete(f"/vyos/config/pending/{change.id}").status_code == 200
+    assert sorted(told) == everyone
+
+
+def test_nobody_is_told_when_nothing_was_taken_out(client, told):
+    staged(ALICE)
+    del told[:]
+
+    assert candidate_state.remove("inst-1", ["no-such-id"]) == []
+    assert client.http.post("/vyos/config/pending/discard", headers={"x-test-user": "bob"}).json()["removed"] == 0
+    assert told == []
 
 
 # ---------------------------------------------------------------------------

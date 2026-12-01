@@ -5,6 +5,7 @@ import type { ConfigDiff, CommitConfirmStatus } from "@/lib/api/config";
 import type { PowerStatusResponse } from "@/lib/api/power";
 import { configService } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
+import { notifyPendingChanged } from "@/lib/pending-signal";
 
 // ============================================================================
 // Types
@@ -134,6 +135,11 @@ export function useBannerEvents(): BannerSSEState {
                   setData((prev) => ({ ...prev, commitConfirm: d.commit_confirm ?? null }));
                 }
               }
+              break;
+            }
+            case "pending_changes": {
+              // Someone staged, removed or committed changes on this router: only ever a signal.
+              notifyPendingChanged();
               break;
             }
             case "power_status": {
