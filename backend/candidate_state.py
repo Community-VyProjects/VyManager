@@ -209,11 +209,31 @@ def _queue_delete(key: str, change_ids: List[str]) -> None:
     _writes.warn(not_queued)
 
 
+def router_of(instance_id: str) -> Optional[str]:
+    """The router whose candidate this row shares, or None while the row is not verified."""
+    return _router(instance_id)
+
+
+def pending_on(key: str) -> Tuple[StagedChange, ...]:
+    """The candidate of this router, oldest first."""
+    with _lock:
+        return tuple(_candidates.get(key, ()))
+
+
 def remove(instance_id: str, change_ids: Sequence[str]) -> List[str]:
     """Take these changes out of the candidate of this row's router; returns the ids removed."""
     key = _router(instance_id)
     if key is None:
         return []
+    return remove_on(key, change_ids)
+
+
+def remove_on(key: str, change_ids: Sequence[str]) -> List[str]:
+    """Take these changes out of this router's candidate; returns the ids removed.
+
+    For a caller that looked the router up once and must not lose it in
+    between (a commit: the row can stop being verified while it runs).
+    """
     wanted = set(change_ids)
     with _lock:
         changes = _candidates.get(key, [])
