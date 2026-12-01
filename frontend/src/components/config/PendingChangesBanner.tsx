@@ -32,6 +32,7 @@ import {
   commitChoices,
   commitWaitsForConfirm,
   conflictReasonKey,
+  failureAfter,
   operationText,
   pendingCounts,
   removalNeedsConfirm,
@@ -62,6 +63,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const [error, setError] = useState<string | null>(null);
   // What is asked about before it is taken out: one's own changes ("discard"), or another user's change.
   const [asking, setAsking] = useState<"discard" | PendingChange | null>(null);
+  // What the question was about, kept while its dialog closes (it still shows its text then).
+  const [asked, setAsked] = useState<"discard" | PendingChange>("discard");
   const shown = useRef<PendingChange[]>([]);
   // A change was taken out while the review was open: the page under it still shows it.
   const pageIsStale = useRef(false);
@@ -72,9 +75,12 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     try {
       const fetched = await pendingService.list();
       if (!sameChanges(shown.current, fetched)) {
-        // What a failed commit reported was about the list as it was: with another
-        // list on screen its collisions, and "commit anyway", would be about changes nobody saw.
-        setFailed(null);
+        // What a failed commit reported was about the list as it was (see failureAfter).
+        const before = shown.current;
+        setFailed((was) => {
+          const result = was && failureAfter(was.result, before, fetched);
+          return was && result ? { ...was, result } : null;
+        });
         setError(null);
       }
       shown.current = fetched;
@@ -103,6 +109,11 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     if (pageIsStale.current) {
       window.location.reload();
     }
+  };
+
+  const ask = (what: "discard" | PendingChange) => {
+    setAsked(what);
+    setAsking(what);
   };
 
   const takeOut = async (what: "discard" | PendingChange) => {
@@ -292,7 +303,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => (removalNeedsConfirm(change) ? setAsking(change) : takeOut(change))}
+                            onClick={() => (removalNeedsConfirm(change) ? ask(change) : takeOut(change))}
                             disabled={busy !== null}
                             aria-label={t("remove")}
                             title={t("remove")}
@@ -321,7 +332,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           <DialogFooter className="gap-2 sm:justify-between">
             <div>
               {counts.mine > 0 && (
-                <Button variant="outline" size="sm" onClick={() => setAsking("discard")} disabled={busy !== null}>
+                <Button variant="outline" size="sm" onClick={() => ask("discard")} disabled={busy !== null}>
                   {busy === "discard" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
                   {t("discardMine", { count: counts.mine })}
                 </Button>
@@ -341,10 +352,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              {asking === "discard" ? t("discardMineTitle") : t("removeOthersTitle")}
+              {asked === "discard" ? t("discardMineTitle") : t("removeOthersTitle")}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {asking === "discard"
+              {asked === "discard"
                 ? t("discardMineDescription", { count: counts.mine })
                 : t("removeOthersDescription")}
             </AlertDialogDescription>
@@ -358,7 +369,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
             >
               {busy !== null ? (
                 <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("removing")}</>
-              ) : asking === "discard" ? t("discardMine", { count: counts.mine }) : t("remove")}
+              ) : asked === "discard" ? t("discardMine", { count: counts.mine }) : t("remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

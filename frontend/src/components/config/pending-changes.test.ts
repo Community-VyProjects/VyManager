@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { PendingAuthor, PendingChange } from "@/lib/api/pending";
+import type { CommitPendingResponse, PendingAuthor, PendingChange } from "@/lib/api/pending";
 import {
   authorLabel,
   commitArmsTimer,
   commitChoices,
   commitWaitsForConfirm,
   conflictReasonKey,
+  failureAfter,
   operationText,
   pendingCounts,
   removalNeedsConfirm,
@@ -44,6 +45,41 @@ describe("pending changes", () => {
     );
     assert.equal(operationText({ op: "set", path: ["system", "login", "user", "a", "authentication", "********"] }),
       "set system login user a authentication ********");
+  });
+
+  it("leaves only the mask of a hidden value bare, never a real value with a star in it", () => {
+    assert.equal(operationText({ op: "set", path: ["system", "x", "*"] }), "set system x '*'");
+    assert.equal(
+      operationText({ op: "set", path: ["policy", "as-path-list", "X", "rule", "10", "regex", "_65000_.*"] }),
+      "set policy as-path-list X rule 10 regex '_65000_.*'",
+    );
+    assert.equal(operationText({ op: "set", path: ["system", "x", "*********"] }), "set system x '*********'");
+    assert.equal(operationText({ op: "set", path: ["system", "x", "********"] }), "set system x ********");
+  });
+
+  it("keeps a failed commit's report for the changes still listed, and drops it when a new one appears", () => {
+    const result = (over: Partial<CommitPendingResponse> = {}): CommitPendingResponse => ({
+      success: false, committed: 0, error: "no", change_id: null, reverted: false, left_on_router: [], conflicts: [], ...over,
+    });
+    const conflict = (id: string) => ({ change_id: id, author: author(), feature: "system", path: ["system"], reason: "changed" });
+    const [a, b, c] = [change("a"), change("b"), change("c")];
+    const collided = result({ conflicts: [conflict("a"), conflict("b"), conflict("b")] });
+
+    // The same list: as it was.
+    assert.deepEqual(failureAfter(collided, [a, b, c], [a, b, c]), collided);
+    // One colliding change removed: the other's collisions stay, with "commit anyway".
+    assert.deepEqual(failureAfter(collided, [a, b, c], [b, c])?.conflicts.map((found) => found.change_id), ["b", "b"]);
+    // Every colliding change removed: nothing left to report.
+    assert.equal(failureAfter(collided, [a, b, c], [c]), null);
+    // A change nobody saw collide: the report is about another list.
+    assert.equal(failureAfter(collided, [a, b], [a, b, c]), null);
+    assert.equal(failureAfter(collided, [a, b, c], [a, b, change("d")]), null);
+    // A rejected commit names a change: kept while it is listed, not pointed at once it is gone.
+    assert.equal(failureAfter(result({ change_id: "a" }), [a, b], [a, b])?.change_id, "a");
+    assert.deepEqual(failureAfter(result({ change_id: "a" }), [a, b], [b]), result({ change_id: null }));
+    assert.deepEqual(failureAfter(result(), [a, b], [b]), result());
+    // Nothing pending any more: nothing to report on.
+    assert.equal(failureAfter(result(), [a], []), null);
   });
 
   it("counts one's own changes and the others'", () => {

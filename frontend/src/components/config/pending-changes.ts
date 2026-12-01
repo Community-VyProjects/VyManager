@@ -1,16 +1,46 @@
 import type { CommitConfirmStatus } from "@/lib/api/config";
-import type { PendingAuthor, PendingChange, PendingOperation, PendingScope } from "@/lib/api/pending";
+import type {
+  CommitPendingResponse, PendingAuthor, PendingChange, PendingOperation, PendingScope,
+} from "@/lib/api/pending";
+
+/** What the backend puts in place of everything after a node that holds a secret. */
+export const MASK = "********";
 
 /**
  * The operation as the CLI command it stands for. A part made of anything but
  * plain characters is put in single quotes as it is (a backslash stays one
  * backslash); a single quote inside is written the shell's way (`'\''`).
+ * The mask of a hidden value is no value and stays bare.
  */
 export function operationText(operation: PendingOperation): string {
   const parts = operation.path.map((part) =>
-    /^[A-Za-z0-9_.\/:@%+,=*-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`,
+    part === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`,
   );
   return [operation.op, ...parts].join(" ");
+}
+
+/**
+ * What is left to show of a commit that did not go through, once the list
+ * was fetched again. Nothing when a change is listed that was not there
+ * when it failed: its collisions were never reported, and "commit anyway"
+ * would send it too. When changes only left, the report stays for the
+ * rest: without the collisions of the ones that left (nothing, when those
+ * were all of them) and without pointing at a change that is gone.
+ */
+export function failureAfter(
+  result: CommitPendingResponse, before: PendingChange[], now: PendingChange[],
+): CommitPendingResponse | null {
+  const known = new Set(before.map((change) => change.id));
+  const listed = new Set(now.map((change) => change.id));
+  if (now.length === 0 || now.some((change) => !known.has(change.id))) {
+    return null;
+  }
+  const conflicts = result.conflicts.filter((conflict) => listed.has(conflict.change_id));
+  if (result.conflicts.length > 0 && conflicts.length === 0) {
+    return null;
+  }
+  const blamed = result.change_id && listed.has(result.change_id) ? result.change_id : null;
+  return { ...result, conflicts, change_id: blamed };
 }
 
 /** Whether two fetched lists hold the same changes (by id, in order). */
