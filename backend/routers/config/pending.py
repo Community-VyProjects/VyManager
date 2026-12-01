@@ -105,6 +105,10 @@ class CommitPendingResponse(BaseModel):
     error: Optional[str] = None
     # The pending change the error is about, when it is about one (to remove it).
     change_id: Optional[str] = None
+    # The router rejected the commit after applying part of it: whether that part was taken back,
+    # and when it could not be in full, the operations that would take back what is still there.
+    reverted: bool = False
+    left_on_router: List[PendingOperation] = []
     conflicts: List[PendingConflict] = []
 
 
@@ -273,5 +277,14 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if outcome.refused is not None:
         return CommitPendingResponse(success=False, error=outcome.refused, change_id=outcome.change)
     if outcome.response is not None and outcome.response.status != 200:
-        return CommitPendingResponse(success=False, error=str(outcome.response.error or "The commit failed."))
+        train = kinds.train_for(service.get_version())
+        return CommitPendingResponse(
+            success=False,
+            error=str(outcome.response.error or "The commit failed."),
+            reverted=outcome.reverted,
+            left_on_router=[
+                PendingOperation(op=operation["op"], path=_masked(list(operation["path"]), train))
+                for operation in outcome.left
+            ],
+        )
     return CommitPendingResponse(success=True, committed=len(outcome.committed))

@@ -24,7 +24,7 @@ import commit_confirm_state
 import config_revisions
 import saved_config
 import device_keys
-from config_candidate import conflicts, kinds, tree
+from config_candidate import conflicts, kinds, restore, tree
 from config_candidate.store import StagedOperation
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
@@ -49,6 +49,15 @@ logger = logging.getLogger(__name__)
 PARTIAL_COMMIT_NOTICE = (
     "Part of this change reached the router before the commit failed. "
     "It is listed under unsaved changes."
+)
+# In place of PARTIAL_COMMIT_NOTICE when a commit of staged changes took its part back.
+REVERTED_COMMIT_NOTICE = (
+    "Part of this change reached the router before the commit failed. "
+    "It was taken back: the router's configuration is as it was before."
+)
+NOT_REVERTED_COMMIT_NOTICE = (
+    "Part of this change reached the router before the commit failed and could not be "
+    "taken back. It is listed under unsaved changes."
 )
 UNREAD_COMMIT_NOTICE = (
     "The router could not be read after the commit failed, so part of this "
@@ -238,6 +247,10 @@ class StagedCommit:
 
     response: Optional[ApiResponse] = None
     committed: Tuple[str, ...] = ()
+    # After a commit the router rejected: True when what it had applied was taken back.
+    reverted: bool = False
+    # ... and when not all of it could be: the operations that would take the rest back.
+    left: List[Dict[str, Any]] = field(default_factory=list)
     conflicts: List[Dict[str, Any]] = field(default_factory=list)
     refused: Optional[str] = None
     # The change a refusal is about, when it is about one.
@@ -710,7 +723,8 @@ class VyOSService:
         instance has commit-confirm on. An operation that changes nothing on
         the router (after the ones before it) is not sent. Changes the router
         took are removed from the candidate; after a failed commit they all
-        stay.
+        stay, and what a commit the router rejected had already applied is
+        taken back (see _take_back), so the commit is all or nothing.
 
         A collision is whatever ``find_conflict`` says, with no exception for
         what an earlier attempt of the same changes left behind: after a
@@ -796,8 +810,59 @@ class VyOSService:
                 return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)))
             response = self.execute_batch(_Operations(operations))
             if response.status != 200:
-                return StagedCommit(response=response)
+                reverted, left = self._take_back(instance_id, live, known, operations, response)
+                return StagedCommit(response=response, reverted=reverted, left=left)
             return StagedCommit(response=response, committed=tuple(candidate_state.remove_on(router, ids)))
+
+    def _take_back(
+        self,
+        instance_id: str,
+        before: Dict[str, Any],
+        known: Any,
+        operations: List[Dict[str, Any]],
+        response: ApiResponse,
+    ) -> Tuple[bool, List[Dict[str, Any]]]:
+        """Undo what a rejected commit of staged changes left on the router.
+
+        VyOS commits feature by feature, so a rejected commit can be partly
+        live. Under the write lock the commit ran under, the router is read
+        again and the nodes the commit's operations name are put back as
+        ``before`` (the read the commit was built on) has them, with one plain
+        commit: a rejected commit armed no rollback timer. Nothing else is
+        touched, so a change made on the router meanwhile stays.
+
+        Not after a lost answer (502/504: the commit may still be landing),
+        nor when the router was not reached or refused the key.
+
+        Returns (whether something was taken back in full, the operations
+        that would take back what is still there). The response's error says
+        which it was, in place of the partial-commit notice.
+        """
+        if response.status in (401, 403, 502, 503, 504):
+            return False, []
+        try:
+            nodes = [tree.node_path(known, operation["path"]) for operation in operations]
+            with candidate_state.live_reads():
+                undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
+                if not undo:
+                    return False, []  # nothing landed
+                self.commit_operations(undo)
+                # Whatever the router answered: what is there now decides.
+                undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
+        except Exception:
+            # The commit's own failure is what the caller reports; _note_failed_commit
+            # already left what landed in the unsaved-changes banner.
+            logger.error("Could not take back a rejected commit of staged changes for instance %s", instance_id)
+            return False, []
+        partial = PARTIAL_COMMIT_NOTICE + "\n"
+        rest = str(response.error or "")
+        rest = rest[len(partial):] if rest.startswith(partial) else rest
+        notice = NOT_REVERTED_COMMIT_NOTICE if undo else REVERTED_COMMIT_NOTICE
+        response.error = f"{notice}\n{rest}" if rest else notice
+        # What is live now is VyManager's doing: the banner shows what is left of it, if anything.
+        self._record_managed_config(instance_id)
+        event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
+        return not undo, undo
 
     @staticmethod
     def _not_staged(reason: str) -> ApiResponse:

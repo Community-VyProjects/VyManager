@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 import candidate_state
 import commit_confirm_state
+from config_candidate import kinds, restore, tree
 import config_state
 import device_keys
 import fastapi_permissions
@@ -514,6 +515,222 @@ def test_a_commit_whose_answer_is_lost_leaves_every_change_staged(stored):
 
 
 # ---------------------------------------------------------------------------
+# All or nothing: what a rejected commit applied is taken back
+# ---------------------------------------------------------------------------
+
+LANDED = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+
+
+def router(svc, *answers):
+    """A router that holds a config: each answer is (what it holds after the request, its reply).
+
+    ``None`` for the config applies the request's operations, as a commit that works does.
+    """
+    queue = list(answers)
+
+    def configure(op_path=None):
+        svc.sent.append(op_path)
+        holds, answer = queue.pop(0)
+        svc.live = tree.apply_operations(svc.live, kinds.kinds_for("1.5"), op_path) if holds is None else holds
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    svc.device.configure_multiple_op = configure
+    return svc
+
+
+def test_what_a_rejected_commit_applied_is_taken_back(stored, monkeypatch):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), (None, reply()))
+    config_state.set_saved_config("inst-stage", LIVE)  # with a baseline the failed commit is noted as partly applied
+    emitted = []
+    monkeypatch.setattr(vyos_service.event_manager, "emit", lambda *args: emitted.append((args[1], len(svc.sent))))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent[1] == ops(("delete", "interfaces", "dummy", "dum5"))
+    assert svc.live == LIVE
+    assert (outcome.reverted, outcome.left, outcome.committed) == (True, [], ())
+    assert outcome.response.status == 400
+    assert outcome.response.error == vyos_service.REVERTED_COMMIT_NOTICE + "\n" + REJECTED
+    assert pending_ids() == [change.id]
+    # The banner's record is the router as it is again; and it is told to look.
+    assert config_state._managed_config_snapshots[ROUTER] == LIVE
+    assert emitted[-1] == (vyos_service.EVENT_CONFIG_DIFF, 2)  # once more after the undo
+
+    # Nothing of it is left, so the same commit can be tried again without a collision.
+    router(svc, (None, reply()))
+    assert svc.commit_staged([change.id]).committed == (change.id,)
+
+
+def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LIVE, reply(REJECTED)))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert len(svc.sent) == 1
+    assert (outcome.reverted, outcome.left) == (False, [])
+    assert outcome.response.error == REJECTED
+
+
+def test_only_what_the_commit_named_is_taken_back(stored):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    # Someone on the router's own CLI changed the time zone while the commit ran.
+    meanwhile = {**LANDED, "system": {**LIVE["system"], "time-zone": "UTC"}}
+    router(svc, (meanwhile, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent[1] == ops(("delete", "interfaces", "dummy", "dum5"))
+    assert svc.live["system"]["time-zone"] == "UTC" and outcome.reverted is True
+
+
+def test_a_changed_leaf_a_removed_value_and_a_deleted_object_are_put_back(stored):
+    live = {"system": {"host-name": "lab", "name-server": ["192.0.2.1", "192.0.2.2"]},
+            "interfaces": {"dummy": {"dum0": {"description": "keep", "disable": {}}}}}
+    svc = service(live=live)
+    change = stage(svc, HOST_NAME, ("delete", "system", "name-server", "192.0.2.2"),
+                   ("delete", "interfaces", "dummy", "dum0"), DOMAIN)
+    landed = {"system": {"host-name": "edge", "name-server": "192.0.2.1"}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert sorted(map(str, svc.sent[1])) == sorted(map(str, ops(
+        ("set", "system", "host-name", "lab"), ("set", "system", "name-server", "192.0.2.2"),
+        ("set", "interfaces", "dummy", "dum0", "description", "keep"), ("set", "interfaces", "dummy", "dum0", "disable"),
+    )))
+    assert outcome.reverted is True
+    assert svc.live["interfaces"] == live["interfaces"] and svc.live["system"]["host-name"] == "lab"
+
+
+@pytest.mark.parametrize(
+    "undo",
+    [(LANDED, reply("HTTP Error 400: no\n\nCommit failed\n")), (LANDED, reply()),
+     ({**LANDED, "interfaces": {"dummy": {"dum0": {}, "dum5": {}}}}, reply("HTTP Error 400: half\n"))],
+    ids=["rejected", "accepted-without-effect", "half-done"],
+)
+def test_what_could_not_be_taken_back_is_named_and_stays_in_the_banner(stored, undo):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), undo)
+    config_state.set_saved_config("inst-stage", LIVE)
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.reverted is False
+    assert outcome.left == ops(("delete", "interfaces", "dummy", "dum5"))
+    assert outcome.response.error == vyos_service.NOT_REVERTED_COMMIT_NOTICE + "\n" + REJECTED
+    assert config_state._managed_config_snapshots[ROUTER] == svc.live
+    assert pending_ids() == [change.id]
+
+
+@pytest.mark.parametrize("status, answer", [(504, requests.exceptions.ReadTimeout("slow")), (502, requests.exceptions.ConnectionError("gone"))])
+def test_nothing_is_taken_back_after_a_lost_answer(stored, status, answer):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, answer))  # it landed, or may still be landing
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.response.status == status and len(svc.sent) == 1
+    assert (outcome.reverted, outcome.left) == (False, []) and svc.live == LANDED
+
+
+def test_a_router_that_cannot_be_read_after_the_rejection_is_left_alone(stored, caplog):
+    svc = service()
+    change = stage(svc, ("set", "service", "snmp", "community", "s3cret", "authorization", "ro"), HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)))
+    show = svc.device.show
+
+    def unreadable_after_the_commit(path=None):
+        if svc.sent:
+            raise requests.exceptions.ConnectionError("down s3cret")
+        return show(path)
+
+    svc.device.show = unreadable_after_the_commit
+
+    outcome = svc.commit_staged([change.id])
+
+    assert len(svc.sent) == 1 and (outcome.reverted, outcome.left) == (False, [])
+    assert outcome.response.error.startswith(vyos_service.UNREAD_COMMIT_NOTICE)
+    assert "take back" in caplog.text and "s3cret" not in caplog.text.split("take back")[1]
+
+
+def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_plain_commit(stored, monkeypatch):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    svc.config.commit_confirm_enabled = True
+    router(svc, (None, reply()))
+
+    def with_confirm(sent, instance_id):
+        svc.live = LANDED
+        rejected = reply(REJECTED)
+        svc._note_failed_commit(instance_id, sent.get_operations(), rejected, commit_confirm=True)
+        return rejected
+
+    monkeypatch.setattr(svc, "execute_batch_with_confirm", with_confirm)
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent == [ops(("delete", "interfaces", "dummy", "dum5"))]
+    assert outcome.reverted is True and svc.live == LIVE
+    assert commit_confirm_state.blocking("inst-stage") is None
+
+
+# ---------------------------------------------------------------------------
+# The operations between two configs
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "current, wanted, expected",
+    [
+        ({"a": "1"}, {"a": "1"}, []),
+        ({"a": "1"}, {"a": "2"}, [("set", "a", "2")]),
+        ({"a": "1", "b": {"c": "2"}}, {"a": "1"}, [("delete", "b")]),
+        ({}, {"b": {"c": "2", "d": {}, "e": ["x", "y"], "f": {"t": {}}}},
+         [("set", "b", "c", "2"), ("set", "b", "d"), ("set", "b", "e", "x"), ("set", "b", "e", "y"), ("set", "b", "f", "t")]),
+        ({"m": ["a", "b"]}, {"m": ["b", "c"]}, [("delete", "m", "a"), ("set", "m", "c")]),
+        ({"m": "a"}, {"m": ["a", "b"]}, [("set", "m", "b")]),
+        ({"m": ["a", "b"]}, {"m": "a"}, [("delete", "m", "b")]),
+        ({"m": ["a"]}, {"m": "a"}, []),
+        ({"n": {"x": {"k": "1"}}}, {"n": {"x": {"k": "2"}, "y": {}}}, [("set", "n", "x", "k", "2"), ("set", "n", "y")]),
+        ({"n": "leaf"}, {"n": {"k": "1"}}, [("delete", "n"), ("set", "n", "k", "1")]),
+        ({"n": {"k": "1"}}, {"n": "leaf"}, [("delete", "n"), ("set", "n", "leaf")]),
+        ({"gone": {}, "kept": {"gone": "1", "new": "0"}}, {"kept": {"new": "1"}},
+         [("delete", "gone"), ("delete", "kept", "gone"), ("set", "kept", "new", "1")]),
+        ({"a": 1}, {"a": "1"}, []),
+    ],
+)
+def test_the_operations_between_two_configs(current, wanted, expected):
+    assert restore.operations_between(current, wanted) == ops(*expected)
+
+
+def test_the_operations_between_two_configs_make_one_the_other():
+    known = kinds.kinds_for("1.5")
+    wanted = {"system": {"host-name": "lab", "name-server": ["192.0.2.1", "192.0.2.2"]},
+              "interfaces": {"dummy": {"dum0": {"description": "keep", "disable": {}}, "dum1": {}}}}
+    current = {"system": {"host-name": "edge", "name-server": "192.0.2.9", "domain-name": "x.example"},
+               "interfaces": {"dummy": {"dum0": {"mtu": "1400"}, "dum7": {"address": ["192.0.2.7/32"]}}}}
+
+    assert tree.apply_operations(current, known, restore.operations_between(current, wanted)) == wanted
+
+
+def test_touching_keeps_the_operations_at_above_or_below_a_node():
+    operations = ops(("delete", "a", "b"), ("set", "a", "b", "c", "d"), ("set", "a", "x"), ("delete", "a"), ("set", "z", "1"))
+
+    assert restore.touching(operations, [["a", "b", "c"]]) == ops(("delete", "a", "b"), ("set", "a", "b", "c", "d"), ("delete", "a"))
+    assert restore.touching(operations, []) == []
+    assert restore.touching(operations, [["z"], ["a", "x"]]) == ops(("set", "a", "x"), ("delete", "a"), ("set", "z", "1"))
+
+
+# ---------------------------------------------------------------------------
 # The endpoint
 # ---------------------------------------------------------------------------
 
@@ -562,7 +779,7 @@ def test_commit_with_no_body_commits_everyones_changes(api):
 
     answer = commit(api)
 
-    assert (answer.status_code, answer.json()) == (200, {"success": True, "committed": 2, "error": None, "change_id": None, "conflicts": []})
+    assert (answer.status_code, answer.json()) == (200, {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": []})
     assert api.svc.sent == [ops(HOST_NAME, DOMAIN)] and pending_ids() == []
 
 
@@ -656,7 +873,7 @@ def test_commit_mine_with_nothing_of_ones_own_says_so(api):
 
     answer = commit(api, {"scope": "mine"})
 
-    assert answer.json() == {"success": False, "committed": 0, "error": "There is nothing to commit.", "change_id": None, "conflicts": []}
+    assert answer.json() == {"success": False, "committed": 0, "error": "There is nothing to commit.", "change_id": None, "reverted": False, "left_on_router": [], "conflicts": []}
     assert api.svc.sent == []
 
 
@@ -682,7 +899,7 @@ def test_collisions_come_back_with_whose_change_it_is_and_nothing_is_committed(a
     assert api.svc.sent == [] and len(pending_ids()) == 2
 
     forced = commit(api, {"force": True}).json()
-    assert forced == {"success": True, "committed": 2, "error": None, "change_id": None, "conflicts": []}
+    assert forced == {"success": True, "committed": 2, "error": None, "change_id": None, "reverted": False, "left_on_router": [], "conflicts": []}
 
 
 def test_the_routers_rejection_comes_back_as_the_error(api):
@@ -701,6 +918,25 @@ def test_the_count_is_what_left_the_candidate_not_what_was_asked_for(api, monkey
     monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force: vyos_service.StagedCommit(committed=(first.id,)))
 
     assert commit(api).json()["committed"] == 1
+
+
+def test_the_answer_says_what_was_taken_back_and_what_is_left_with_secrets_hidden(api, monkeypatch):
+    stage(api.svc, HOST_NAME)
+    left = ops(("delete", "service", "snmp", "community", "s3cret"), ("set", "system", "host-name", "lab"))
+    rejected = reply(REJECTED)
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force: vyos_service.StagedCommit(response=rejected, left=left))
+
+    answer = commit(api).json()
+
+    assert (answer["success"], answer["reverted"], answer["committed"]) == (False, False, 0)
+    assert answer["left_on_router"] == [
+        {"op": "delete", "path": ["service", "snmp", "community", pending.MASK]},
+        {"op": "set", "path": ["system", "host-name", "lab"]},
+    ]
+
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force: vyos_service.StagedCommit(response=rejected, reverted=True))
+    answer = commit(api).json()
+    assert (answer["success"], answer["reverted"], answer["left_on_router"]) == (False, True, [])
 
 
 def test_a_pending_commit_confirm_is_a_409(api):
