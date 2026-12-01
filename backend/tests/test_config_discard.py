@@ -314,3 +314,96 @@ def test_set_saved_config_except_drops_the_mask_on_what_the_discard_restored(row
     config_state.set_managed_config(ROW, changed_again)
 
     assert config_state.shown_baseline(ROW, changed_again)["system"]["login"] == "saved"
+
+
+# ---------------------------------------------------------------------------
+# A name with dots in it is one name (#1746)
+# ---------------------------------------------------------------------------
+
+ROUTE = {"protocols": {"static": {"route": {"172.16.0.0/12": {"blackhole": {}}}}}}
+HOSTS = {"system": {"static-host-mapping": {"host-name": {"a.example.com": {"inet": ["192.0.2.1"]}}}}}
+
+
+def discard_ops(current, baseline):
+    return config_router._discard_operations(*config_router._diff_by_path(current, baseline))
+
+
+def test_an_added_route_is_deleted_by_its_whole_prefix():
+    saved = {"protocols": {"static": {"route": {"10.0.0.0/8": {"blackhole": {}}}}}}
+    now = copy.deepcopy(saved)
+    now["protocols"]["static"]["route"]["172.16.0.0/12"] = {"blackhole": {}}
+
+    assert discard_ops(now, saved) == [{"op": "delete", "path": ["protocols", "static", "route", "172.16.0.0/12"]}]
+
+
+def test_a_removed_node_under_a_dotted_name_is_set_back_under_that_name():
+    assert discard_ops({"system": {"static-host-mapping": {"host-name": {}}}}, HOSTS) == [
+        {"op": "set", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "inet", "192.0.2.1"]},
+    ]
+
+
+def test_a_changed_leaf_under_a_dotted_name_is_set_back_under_that_name():
+    now = copy.deepcopy(HOSTS)
+    now["system"]["static-host-mapping"]["host-name"]["a.example.com"]["alias"] = "www.example.com"
+    saved = copy.deepcopy(HOSTS)
+    saved["system"]["static-host-mapping"]["host-name"]["a.example.com"]["alias"] = "old.example.com"
+
+    assert discard_ops(now, saved) == [
+        {"op": "set", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "alias", "old.example.com"]},
+    ]
+
+
+def test_a_changed_multi_leaf_under_a_dotted_name_touches_only_the_values_that_differ():
+    now = copy.deepcopy(HOSTS)
+    now["system"]["static-host-mapping"]["host-name"]["a.example.com"]["inet"] = ["192.0.2.1", "192.0.2.9"]
+
+    assert discard_ops(now, HOSTS) == [
+        {"op": "delete", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "inet", "192.0.2.9"]},
+    ]
+
+
+def test_a_value_removed_from_a_multi_leaf_under_a_dotted_name_is_set_back_under_that_name():
+    saved = copy.deepcopy(HOSTS)
+    saved["system"]["static-host-mapping"]["host-name"]["a.example.com"]["inet"] = ["192.0.2.1", "192.0.2.9"]
+
+    assert discard_ops(HOSTS, saved) == [
+        {"op": "set", "path": ["system", "static-host-mapping", "host-name", "a.example.com", "inet", "192.0.2.9"]},
+    ]
+
+
+def test_a_dotted_name_and_the_same_words_as_nested_nodes_are_two_paths():
+    now = {"a.b": {"x": "1"}, "a": {"b": {"x": "2"}}}
+
+    assert sorted(config_router._diff_by_path(now, {})[0]) == [("a",), ("a.b",)]
+    assert discard_ops(now, {"a": {}}) == [{"op": "delete", "path": ["a.b"]}, {"op": "delete", "path": ["a", "b"]}]
+
+
+def test_a_value_with_dots_is_still_one_word():
+    assert discard_ops({"system": {"domain-name": "new.example.com"}}, {"system": {"domain-name": "old.example.com"}}) == [
+        {"op": "set", "path": ["system", "domain-name", "old.example.com"]},
+    ]
+
+
+def test_the_diff_a_client_is_shown_still_joins_the_path_with_dots():
+    now = copy.deepcopy(ROUTE)
+    now["system"] = {"host-name": "edited"}
+    saved = {"system": {"host-name": "lab"}, "protocols": {"static": {"route": {}}}, "ntp": {}}
+
+    assert config_router.deep_diff(now, saved) == (
+        {"protocols.static.route.172.16.0.0/12": {"blackhole": {}}},
+        {"ntp": {}},
+        {"system.host-name": {"old": "lab", "new": "edited"}},
+    )
+
+
+def test_discard_takes_the_router_back_to_the_saved_config_through_dotted_names(row):
+    saved = {**copy.deepcopy(HOSTS), "protocols": {"static": {"route": {"10.0.0.0/8": {"next-hop": {"192.0.2.254": {}}}}}}}
+    running = copy.deepcopy(saved)
+    running["protocols"]["static"]["route"]["172.16.0.0/12"] = {"next-hop": {"192.0.2.253": {"distance": "5"}}}
+    running["protocols"]["static"]["route"]["10.0.0.0/8"]["next-hop"]["192.0.2.254"] = {"distance": "9"}
+    running["system"]["static-host-mapping"]["host-name"]["a.example.com"]["alias"] = "www.example.com"
+    router = unsaved(saved, running)
+
+    assert config_router._discard_unsaved(router, ROW).status == 200
+    assert router.running == saved
+    assert banner(router) == events._no_config_changes()

@@ -65,43 +65,56 @@ def _normalize(value: Any) -> Any:
     return value
 
 
-def deep_diff(current: Dict, saved: Dict, path: str = "") -> tuple:
-    """
-    Recursively compare two configuration dictionaries (the unsaved-changes
-    banner and the archive diff share it).
+ConfigPath = Tuple[str, ...]
 
-    Returns:
-        tuple: (added, removed, modified)
-    """
-    added = {}
-    removed = {}
-    modified = {}
 
-    # Find keys only in current (added)
+def _diff_by_path(current: Dict, saved: Dict, path: ConfigPath = ()) -> tuple:
+    """Compare two configuration dictionaries, node by node.
+
+    Returns (added, removed, modified), each keyed by the path of the node as
+    a tuple of its names. A name is kept whole: a tag such as ``10.0.0.0/8``
+    or ``example.com`` is one name.
+    """
+    added: Dict[ConfigPath, Any] = {}
+    removed: Dict[ConfigPath, Any] = {}
+    modified: Dict[ConfigPath, Any] = {}
+
     for key in current:
+        here = path + (key,)
         if key not in saved:
-            added[f"{path}.{key}" if path else key] = current[key]
+            added[here] = current[key]
         elif isinstance(current[key], dict) and isinstance(saved[key], dict):
-            # Recursively compare nested dicts
-            sub_added, sub_removed, sub_modified = deep_diff(
-                current[key], saved[key], f"{path}.{key}" if path else key
-            )
+            sub_added, sub_removed, sub_modified = _diff_by_path(current[key], saved[key], here)
             added.update(sub_added)
             removed.update(sub_removed)
             modified.update(sub_modified)
         elif _normalize(current[key]) != _normalize(saved[key]):
-            # Value changed
-            modified[f"{path}.{key}" if path else key] = {
-                "old": saved[key],
-                "new": current[key]
-            }
+            modified[here] = {"old": saved[key], "new": current[key]}
 
-    # Find keys only in saved (removed)
     for key in saved:
         if key not in current:
-            removed[f"{path}.{key}" if path else key] = saved[key]
+            removed[path + (key,)] = saved[key]
 
     return added, removed, modified
+
+
+def deep_diff(current: Dict, saved: Dict) -> tuple:
+    """
+    Recursively compare two configuration dictionaries (the unsaved-changes
+    banner and the archive diff share it).
+
+    Each change is keyed by its path joined with dots, for a client to show.
+    The key cannot be split back into the path (a name may hold dots), so
+    the backend builds no command from it; Discard uses the paths themselves.
+    The diff dialogs still split it for the commands they print (#1754).
+
+    Returns:
+        tuple: (added, removed, modified)
+    """
+    return tuple(
+        {".".join(path): value for path, value in changes.items()}
+        for changes in _diff_by_path(current, saved)
+    )
 
 
 def _expand_set_ops(path_parts: list, value) -> list:
@@ -128,15 +141,15 @@ def _expand_delete_ops(path_parts: list, value) -> list:
         return [{"op": "delete", "path": path_parts}]
 
 
-def _build_discard_operations(added: dict, removed: dict, modified: dict) -> list:
-    """Build the reverse operations needed to undo a config diff."""
+def _discard_operations(added: dict, removed: dict, modified: dict) -> list:
+    """Build the reverse operations needed to undo a config diff from ``_diff_by_path``."""
     operations = []
-    for dot_path, value in added.items():
-        operations.extend(_expand_delete_ops(dot_path.split("."), value))
-    for dot_path, value in removed.items():
-        operations.extend(_expand_set_ops(dot_path.split("."), value))
-    for dot_path, change in modified.items():
-        path_parts = dot_path.split(".")
+    for path, value in added.items():
+        operations.extend(_expand_delete_ops(list(path), value))
+    for path, value in removed.items():
+        operations.extend(_expand_set_ops(list(path), value))
+    for path, change in modified.items():
+        path_parts = list(path)
         old, new = change["old"], change["new"]
         if isinstance(old, list) or isinstance(new, list):
             # Multi-value node: use set-difference to only touch changed items
@@ -226,11 +239,11 @@ def _discard_unsaved(service, instance_id: str):
             current_config, baseline = saved_config.seed_baseline(service, instance_id)
 
         target, kept_differs = with_node_as_in(baseline, current_config, DISCARD_KEEPS)
-        added, removed, modified = deep_diff(current_config, target)
+        added, removed, modified = _diff_by_path(current_config, target)
         if not added and not removed and not modified:
             return None
 
-        response = service.commit_operations(_build_discard_operations(added, removed, modified))
+        response = service.commit_operations(_discard_operations(added, removed, modified))
         if response.status == 200:
             # The discard restored the reconciled baseline, but for the kept node.
             _reseed_baseline(service, instance_id, target, kept_differs)
