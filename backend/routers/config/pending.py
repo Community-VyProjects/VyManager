@@ -7,7 +7,6 @@ change with its author. A change is taken out by its author, or by a site
 administrator; nobody else can throw another user's work away.
 """
 
-import re
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -16,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 import candidate_state
 import commit_confirm_state
-from config_candidate import kinds
+from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
 from fastapi_permissions import require_read_permission, require_write_permission
 from org_scope import request_scoped_conn
@@ -26,10 +25,21 @@ from session_vyos_service import require_session_instance
 router = APIRouter(prefix="/vyos/config/pending", tags=["config"])
 
 MASK = "********"
-# A staged path ends in the value as it was typed: a password before the
-# router hashes it, a key, a shared secret. The list shows that a secret is
-# set, not the secret.
-_SECRET_NODE = re.compile(r"(password|passphrase|secret|psk|private-key|md5-key|^key$|^api-key$|community$)")
+# A staged path holds values as they were typed: a password before the router
+# hashes it, a key, a shared secret. The list shows that one is set, not what
+# it is. These are the config nodes, by name, under which everything is
+# hidden. Each name is in a VyOS reference tree; tests/test_pending_changes.py
+# walks both trees and fails on a node that looks like a secret's and is
+# neither here nor in its list of names known to be harmless.
+SECRET_NODES = frozenset({
+    "area-password", "auth-key", "cak", "cisco-authentication", "client-secret", "community", "crypt-key",
+    "domain-password", "encrypted-password", "key", "local-key", "master-key", "maxmind-license-key", "md5-key",
+    "otp", "passphrase", "password", "plaintext-password", "pre-shared-secret", "preshared-key", "private",
+    "private-key", "psk", "remote-key", "secret", "shared-secret", "shared-secret-key", "token", "totp", "tsig-key",
+})
+# Secret only as a leaf (NHRP's ``authentication <secret>``); as a node it
+# holds a feature's whole authentication settings, most of them not secret.
+SECRET_LEAVES = frozenset({"authentication"})
 
 
 class PendingAuthor(BaseModel):
@@ -69,18 +79,33 @@ class RemovedPendingResponse(BaseModel):
     removed: int
 
 
-def _masked(path: List[str]) -> List[str]:
-    """The path with whatever follows a node that holds a secret hidden.
+def _masked(path: List[str], train: str) -> List[str]:
+    """The path with everything after a node that holds a secret hidden.
 
-    By the node's name, wherever it is in the path: the value of a leaf
-    (``... plaintext-password <typed>``) and a secret used as an object's
-    name (``snmp community <name> ...``). A name that only looks like one
-    is hidden too; the list is for reviewing, not for reading values back.
+    Everything, not only the next part: the secret can be an object's name
+    (``snmp community <name> ...``) or sit a level further down
+    (``isis area-password md5 <secret>``). An object's own name is never
+    taken for a node (a user called ``password``). A path the release
+    train's tree does not know is hidden after anything that could be one.
     """
-    return [
-        MASK if index and _SECRET_NODE.search(path[index - 1]) else part
-        for index, part in enumerate(path)
-    ]
+    try:
+        steps, value = tree.split_path(kinds.kinds_of(train), path)
+    except (tree.PathError, ValueError):
+        shown, hidden = [], False
+        for part in path:
+            shown.append(MASK if hidden else part)
+            hidden = hidden or part in SECRET_NODES or part in SECRET_LEAVES
+        return shown
+    shown, hidden = [], False
+    for step in steps:
+        shown.append(MASK if hidden else step.name)
+        if step.role != tree.TAG_VALUE and (
+            step.name in SECRET_NODES or (step.role == tree.LEAF and step.name in SECRET_LEAVES)
+        ):
+            hidden = True
+    if value is not None:
+        shown.append(MASK if hidden else value)
+    return shown
 
 
 def _is_mine(change: StagedChange, actor: Optional[commit_confirm_state.Actor]) -> bool:
@@ -88,7 +113,9 @@ def _is_mine(change: StagedChange, actor: Optional[commit_confirm_state.Actor]) 
 
 
 def _shown(change: StagedChange, actor: Optional[commit_confirm_state.Actor], train: str) -> PendingChange:
-    same_org = bool(actor) and change.author.org_id == actor.org_id
+    mine = _is_mine(change, actor)
+    # Neither side's organization unknown counts as the same one.
+    same_org = mine or bool(actor and actor.org_id and change.author.org_id == actor.org_id)
     return PendingChange(
         id=change.id,
         seq=change.seq,
@@ -96,11 +123,12 @@ def _shown(change: StagedChange, actor: Optional[commit_confirm_state.Actor], tr
         created_at=change.created_at.isoformat(),
         author=PendingAuthor(
             name=change.author.name if same_org else None,
-            mine=_is_mine(change, actor),
+            mine=mine,
             other_organization=not same_org,
         ),
         operations=None if change.operations is None else [
-            PendingOperation(op=operation.op, path=_masked(list(operation.path))) for operation in change.operations
+            PendingOperation(op=operation.op, path=_masked(list(operation.path), change.train))
+            for operation in change.operations
         ],
         for_this_version=change.train == train,
     )
@@ -143,17 +171,23 @@ async def remove_pending(request: Request, change_id: str):
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     instance = require_session_instance(request)
     wanted = [change for change in candidate_state.pending(instance["id"]) if change.id == change_id]
-    if not wanted:
+    removed = await _remove(request, instance["id"], wanted)
+    if not removed:
+        # Not on this router, or taken out by someone else while the caller was being checked.
         raise HTTPException(status_code=404, detail="This change is no longer pending.")
-    return RemovedPendingResponse(removed=await _remove(request, instance["id"], wanted))
+    return RemovedPendingResponse(removed=removed)
 
 
 @router.post("/discard", response_model=RemovedPendingResponse)
-async def discard_pending(request: Request, body: DiscardPendingRequest):
-    """Take the caller's own changes out of the candidate, or (scope ``all``) every change."""
+async def discard_pending(request: Request, body: Optional[DiscardPendingRequest] = None):
+    """Take the caller's own changes out of the candidate, or (scope ``all``) every change.
+
+    With no body, the caller's own.
+    """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     instance = require_session_instance(request)
     actor = commit_confirm_state.current_actor.get()
     changes = candidate_state.pending(instance["id"])
-    wanted = [change for change in changes if body.scope == "all" or _is_mine(change, actor)]
+    scope = body.scope if body else "mine"
+    wanted = [change for change in changes if scope == "all" or _is_mine(change, actor)]
     return RemovedPendingResponse(removed=await _remove(request, instance["id"], wanted))
