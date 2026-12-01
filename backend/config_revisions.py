@@ -52,14 +52,20 @@ base: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("config_bas
 
 def name_of(config: Config) -> str:
     """The revision of a config: equal configs have equal names."""
-    text = json.dumps(config, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hmac.new(_key, text.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    # ASCII with escapes: any string json.loads gave back can be written, a lone surrogate too.
+    text = json.dumps(config, sort_keys=True, separators=(",", ":"))
+    return hmac.new(_key, text.encode("ascii"), hashlib.sha256).hexdigest()[:32]
 
 
 def begin_request(request: Any) -> None:
-    """Start noting what this request reads, and take the base revision it names."""
-    read: Dict[str, str] = {}
-    request.state.config_read = read
+    """Start noting what this request reads, and take the base revision it names.
+
+    A handler may come through here more than once (a helper that asks for
+    the session's service again): what it read so far stays noted.
+    """
+    read = getattr(request.state, "config_read", None)
+    if not isinstance(read, dict):
+        read = request.state.config_read = {}
     _read.set(read)
     headers = getattr(request, "headers", None)
     base.set(headers.get(BASE_HEADER) if headers is not None else None)
@@ -67,6 +73,12 @@ def begin_request(request: Any) -> None:
 
 def in_request() -> bool:
     return _read.get() is not None
+
+
+def outside_request() -> None:
+    """For a task that outlives the request that started it: its reads are no request's."""
+    _read.set(None)
+    base.set(None)
 
 
 def note_read(router: str, revision: str, config: Config) -> None:

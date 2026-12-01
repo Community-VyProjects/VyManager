@@ -513,20 +513,26 @@ def test_the_dashboard_task_reads_the_router_itself_whichever_request_started_it
 
     async def refresh(self):
         seen.append(candidate_state.staging_feature.get())
+        seen.append(config_revisions.in_request())
+        seen.append(config_revisions.base.get())
         self._subscribers.clear()
         raise asyncio.CancelledError
 
     monkeypatch.setattr(dashboard_broadcaster.DeviceDataBroadcaster, "_refresh_config_state", refresh)
 
     async def subscribe():
+        # The subscribing request: a browser's, naming the page it was built from.
+        config_revisions.begin_request(SimpleNamespace(state=SimpleNamespace(), headers={"X-VyManager-Base-Revision": "b" * 32}))
         broadcaster = dashboard_broadcaster.DeviceDataBroadcaster("inst-stage", service=service())
         broadcaster.subscribe()
         await asyncio.wait([broadcaster._task])
+        return config_revisions.in_request(), config_revisions.base.get()
 
-    asyncio.run(subscribe())
+    request_after = asyncio.run(subscribe())
 
-    assert seen == [None]
-    assert candidate_state.staging_feature.get() == "system"  # the request's own mark is untouched
+    assert seen == [None, False, None]
+    assert candidate_state.staging_feature.get() == "system"  # the request's own marks are untouched
+    assert request_after == (True, "b" * 32)
 
 
 # ---------------------------------------------------------------------------

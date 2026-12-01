@@ -897,11 +897,11 @@ class VyOSService:
         """
         live = self._read_router_config(refresh)
         staging = candidate_state.staging_feature.get() is not None
-        if not staging and not config_revisions.in_request():
+        in_request = config_revisions.in_request()
+        if not (staging or in_request) or not self.config.instance_id:
             return live  # no request behind this read (the poller, a background task)
-        if not self.config.instance_id:
-            return live
-        self._note_revision(live, self.config.instance_id)
+        if in_request:
+            self._note_revision(live, self.config.instance_id)
         if not staging:
             return live
         return self._with_candidate(live, self.config.instance_id)
@@ -910,11 +910,8 @@ class VyOSService:
         """Name the config a request just read, so its page can say what it was built from.
 
         Only for a row verified on its router (the configs are kept per
-        router), and only inside a request: the poller's reads name nothing.
-        The name of a config object is worked out once.
+        router). The name of a config object is worked out once.
         """
-        if not config_revisions.in_request():
-            return
         router = device_keys.key_for(instance_id)
         if router == instance_id:
             return

@@ -20,7 +20,7 @@ function resolveBackendUrl(): string {
 import { ApiError } from "../types/api";
 import { recordApiError } from "../error-capture";
 import { websocketBaseUrl } from "../ws-base";
-import { BASE_HEADER, ConfigRevisions, REVISION_HEADER, changesRouter } from "./config-revisions";
+import { BASE_HEADER, ConfigRevisions, REVISION_HEADER, changesRouter, rewritesConfig } from "./config-revisions";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
@@ -42,6 +42,8 @@ export class ApiClient {
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
     const method = (options?.method ?? "GET").toUpperCase();
+    // What this request's answer is recorded with: the page it was sent from.
+    const begun = this.revisions?.begin(window.location?.pathname ?? "") ?? 0;
     const base = method === "GET" ? undefined : this.revisions?.baseFor(endpoint);
 
     try {
@@ -56,9 +58,9 @@ export class ApiClient {
       });
 
       if (response.ok && method === "GET") {
-        this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER));
+        this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER), begun);
       }
-      if (response.ok && changesRouter(endpoint)) {
+      if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();
       }
 

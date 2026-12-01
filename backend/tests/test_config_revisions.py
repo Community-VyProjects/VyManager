@@ -53,6 +53,15 @@ def test_equal_configs_have_one_name_and_it_tells_nothing_about_them():
     assert name != hashlib.sha256(plain.encode()).hexdigest()[:32]  # keyed: not a hash anyone can redo
 
 
+def test_a_config_with_text_no_encoding_takes_still_has_a_name():
+    import json
+
+    odd = json.loads('{"system": {"login": {"banner": "caf\\u00e9 \\udcff"}}}')
+
+    assert re.fullmatch(r"[0-9a-f]{32}", config_revisions.name_of(odd))
+    assert config_revisions.name_of(odd) != config_revisions.name_of({"system": {"login": {"banner": "caf\u00e9 "}}})
+
+
 def test_a_read_outside_a_request_is_not_kept():
     config_revisions.note_read(ROUTER, "a" * 32, LIVE)
 
@@ -98,6 +107,27 @@ def test_the_request_takes_the_base_revision_its_page_names():
 
     config_revisions.begin_request(SimpleNamespace(state=SimpleNamespace()))  # not an HTTP request
     assert config_revisions.base.get() is None
+
+
+def test_a_handler_that_comes_through_twice_keeps_what_it_read_so_far(in_request):
+    config_revisions.note_read(ROUTER, "a" * 32, LIVE)
+    request = SimpleNamespace(state=SimpleNamespace(config_read=in_request), headers={})
+
+    config_revisions.begin_request(request)
+
+    assert request.state.config_read is in_request == {"revision": "a" * 32}
+    config_revisions.note_read(ROUTER, "b" * 32, LIVE)
+    assert in_request == {"revision": "b" * 32}
+
+
+def test_a_task_that_outlives_its_request_reads_for_no_request(in_request):
+    config_revisions.base.set("b" * 32)
+
+    config_revisions.outside_request()
+    config_revisions.note_read(ROUTER, "a" * 32, LIVE)
+
+    assert not config_revisions.in_request() and config_revisions.base.get() is None
+    assert in_request == {} and config_revisions._snapshots == {}
 
 
 # ---------------------------------------------------------------------------
@@ -233,6 +263,21 @@ def test_a_revision_read_from_another_router_is_not_this_routers(stored, staging
     config_revisions.reset()
     page_built_from(elsewhere)
     assert save_from_a_page_built_from(svc, revision, ("set", "system", "host-name", "core")).error == config_revisions.STALE_PAGE
+
+
+def test_a_row_that_is_not_verified_cannot_use_what_is_kept_for_the_router_it_names(stored, staging):
+    owner = service()
+    revision = page_built_from(owner)
+    # Another row that only names the same address; its key never worked there.
+    stranger = service([reply(CHECKED)], instance_id="inst-stranger")
+    assert device_keys.candidate_key("inst-stranger") == ROUTER
+    assert device_keys.key_for("inst-stranger") == "inst-stranger"
+
+    response = save_from_a_page_built_from(stranger, revision, ("set", "system", "host-name", "edge"))
+
+    assert (response.status, response.error) == (400, config_revisions.STALE_PAGE)
+    assert stranger.sent == [] and stranger.reads == []
+    assert candidate_state._candidates == {}
 
 
 def test_a_save_that_commits_at_once_ignores_the_base_revision(stored):
