@@ -2,9 +2,11 @@
 
 import copy
 import json
+from datetime import datetime, timezone
 
 import pytest
 import requests
+import urllib3
 from pyvyos.core.rest_client import ApiResponse
 
 import candidate_state
@@ -24,6 +26,26 @@ KEY = ("set", "service", "https", "api", "keys", "id", "T-1", "key", "s3cret")
 DUMMY = ("set", "interfaces", "dummy", "dum5", "description", "x")
 BEFORE = {**LIVE, "service": {"https": {"api": {"keys": {"id": {"main": {"key": "k"}}}}}}}
 DOWN = "down"
+HELD = vyos_service.BACKGROUND_COMMIT_HELD_READS
+
+
+def through_pyvyos(original):
+    """The exception pyvyos raises for a failed request: a ConnectionError, or a Timeout for a timeout."""
+    try:
+        try:
+            raise original
+        except requests.exceptions.Timeout:
+            raise requests.exceptions.Timeout("Request timed out after 10 seconds")
+        except requests.exceptions.RequestException as exc:
+            raise requests.exceptions.ConnectionError(f"Network error: {exc}")
+    except requests.exceptions.RequestException as wrapped:
+        return wrapped
+
+
+def refused_connection():
+    reason = urllib3.exceptions.NewConnectionError(None, "Failed to establish a new connection: [Errno 111] Connection refused")
+    reason.__cause__ = ConnectionRefusedError(111, "Connection refused")
+    return through_pyvyos(requests.exceptions.ConnectionError(urllib3.exceptions.MaxRetryError(None, "/show", reason=reason)))
 
 
 def ops(*operations):
@@ -74,6 +96,8 @@ def router(reads, answers=(), **kwargs):
             return ApiResponse(status=502, request={}, result={}, error="HTTP Error 502: Bad Gateway")
         if isinstance(item, int):
             return ApiResponse(status=item, request={}, result={}, error=f"HTTP Error {item}")
+        if isinstance(item, ApiResponse):
+            return item
         return ApiResponse(status=200, request={}, result=json.dumps(item), error=False)
 
     svc.device.show = show
@@ -174,6 +198,30 @@ def test_a_commit_outside_the_https_service_reads_nothing_and_waits_for_nothing(
     assert svc.reads == [] and clock["slept"] == []
 
 
+@pytest.mark.parametrize("operation", [
+    ("set", "service", "ssh", "port", "2222"),
+    ("set", "system", "host-name", "https"),
+    ("delete", "pki"),
+])
+def test_only_the_https_service_is_read_before(clock, operation):
+    svc = router([BEFORE], answers=[reply()])
+
+    svc.commit_operations(ops(operation))
+
+    assert svc.reads == []
+
+
+@pytest.mark.parametrize("operation", [
+    ("delete", "service"), ("delete", "service", "https"), ("set", "service", "https", "api", "graphql"),
+])
+def test_whatever_reaches_the_https_service_is_read_before(clock, operation):
+    svc = router([BEFORE], answers=[reply()])
+
+    svc.commit_operations(ops(operation))
+
+    assert svc.reads == [BEFORE]
+
+
 def test_an_https_commit_the_router_ran_before_answering_is_read_once_before_and_not_waited_for(clock):
     svc = router([BEFORE], answers=[reply()])
 
@@ -202,23 +250,51 @@ def test_what_is_read_while_the_commit_runs_is_not_taken_for_its_outcome(clock):
     assert svc.reads[-3:] == [ONLY_DUMMY] * 3
 
 
-def test_a_commit_that_fails_without_restarting_the_api_ends_when_the_reads_move_and_hold(clock):
+def test_a_commit_whose_https_part_failed_restarts_nothing_and_ends_when_the_reads_hold_without_it(clock):
     # As measured on rolling: the reads flip back once before they settle.
     half = after(DUMMY, ("set", "system", "domain-name", "half"))
-    svc = router([BEFORE, BOTH, BOTH, half, BOTH, ONLY_DUMMY, ONLY_DUMMY, ONLY_DUMMY, BOTH])
+    svc = router([BEFORE, BOTH, BOTH, half, BOTH] + [ONLY_DUMMY] * HELD + [BOTH])
 
     response = svc.commit_operations(ops(KEY, DUMMY))
 
     assert (response.status, response.error) == (400, vyos_service.BACKGROUND_COMMIT_FAILED)
-    assert len(svc.reads) == 8 and svc._cached_config == ONLY_DUMMY
+    assert len(svc.reads) == 5 + HELD and svc._cached_config == ONLY_DUMMY
 
 
-def test_two_reads_that_agree_are_not_yet_steady(clock):
-    half = after(DUMMY, ("set", "system", "domain-name", "half"))
-    svc = router([BEFORE, BOTH, half, half, BOTH, BOTH, BOTH])
+def test_without_a_restart_reads_that_hold_for_a_shorter_time_are_not_the_outcome(clock):
+    # On rolling the reads flipped for about four seconds while a failed commit was dropped.
+    assert HELD * vyos_service.BACKGROUND_COMMIT_POLL_SECONDS >= 6
+    svc = router([BEFORE, BOTH] + [ONLY_DUMMY] * (HELD - 1) + [BOTH, DOWN, BOTH])
 
     assert svc.commit_operations(ops(KEY, DUMMY)).status == 200
-    assert len(svc.reads) == 7
+
+
+def test_without_a_restart_a_config_that_shows_the_whole_https_change_is_never_the_outcome(clock):
+    # The reads flip back to what they showed first and hold: the commit is still running.
+    svc = router([BEFORE, BOTH, BOTH, ONLY_DUMMY] + [BOTH] * (HELD + 2) + [DOWN, ONLY_DUMMY])
+
+    response = svc.commit_operations(ops(KEY, DUMMY))
+
+    assert response.status == 400 and svc.reads[-3:] == [ONLY_DUMMY] * 3
+
+
+def test_without_a_restart_another_part_that_is_missing_does_not_end_the_wait(clock):
+    svc = router([BEFORE, BOTH] + [ONLY_KEY] * (HELD + 1) + [DOWN, BOTH])
+
+    assert svc.commit_operations(ops(KEY, DUMMY)).status == 200
+
+
+def test_a_leaf_the_router_rewrites_before_the_https_part_runs_does_not_end_the_wait(clock):
+    base = {**BEFORE, "system": {**LIVE["system"], "login": {"user": {"ann": {"authentication": {"encrypted-password": "$6$old"}}}}}}
+    password = ("set", "system", "login", "user", "ann", "authentication", "plaintext-password", "new")
+    plain = after(KEY, password, base=base)
+    hashed = after(KEY, ("set", "system", "login", "user", "ann", "authentication", "encrypted-password", "$6$new"), base=base)
+    without_key = after(("set", "system", "login", "user", "ann", "authentication", "encrypted-password", "$6$new"), base=base)
+    svc = router([base, plain, plain] + [hashed] * (HELD + 1) + [DOWN, DOWN, without_key])
+
+    response = svc.commit_operations(ops(KEY, password))
+
+    assert response.status == 400 and svc.reads[-3:] == [without_key] * 3
 
 
 def test_a_commit_that_applied_nothing_is_a_rejected_commit(clock):
@@ -227,12 +303,42 @@ def test_a_commit_that_applied_nothing_is_a_rejected_commit(clock):
     response = svc.commit_operations(ops(KEY, DUMMY))
 
     assert (response.status, response.error) == (400, vyos_service.BACKGROUND_COMMIT_FAILED)
+    assert len(svc.reads) == 2 + HELD
 
 
-def test_a_read_that_fails_while_the_router_is_busy_is_not_the_api_restarting(clock):
-    busy = requests.exceptions.ReadTimeout("busy")
-    slow = requests.exceptions.ConnectTimeout("slow")
-    svc = router([BEFORE, BOTH, busy, BOTH, slow, 500, BOTH, BOTH, BOTH, BOTH, DOWN, ONLY_DUMMY])
+def test_without_a_config_before_it_only_a_restart_ends_the_wait(clock):
+    svc = router([requests.exceptions.ReadTimeout("slow"), BOTH] + [BEFORE] * (HELD + 3) + [DOWN, BOTH])
+
+    assert svc.commit_operations(ops(KEY, DUMMY)).status == 504
+    assert svc.reads[-3:] == [BOTH] * 3  # waited to the restart, though it cannot be judged then
+
+
+def test_two_reads_that_agree_after_the_restart_are_not_yet_steady(clock):
+    svc = router([BEFORE, BOTH, DOWN, ONLY_DUMMY, ONLY_DUMMY, BOTH])
+
+    assert svc.commit_operations(ops(KEY, DUMMY)).status == 200
+    assert len(svc.reads) == 8
+
+
+NOT_A_RESTART = [
+    through_pyvyos(requests.exceptions.ReadTimeout("busy")),
+    through_pyvyos(requests.exceptions.ConnectTimeout("slow")),
+    through_pyvyos(requests.exceptions.ChunkedEncodingError("cut off")),
+    through_pyvyos(requests.exceptions.SSLError("EOF occurred in violation of protocol")),
+    through_pyvyos(requests.exceptions.ConnectionError(
+        urllib3.exceptions.ProtocolError("Connection aborted.", ConnectionResetError(104, "reset")))),
+    500,
+    504,
+    ApiResponse(status=200, request={}, result=json.dumps(ONLY_DUMMY), error="Invalid response format"),
+    ApiResponse(status=200, request={}, result="[]", error=False),
+    ApiResponse(status=200, request={}, result="<html>", error=False),
+    ApiResponse(status=200, request={}, result=None, error=False),
+]
+
+
+@pytest.mark.parametrize("read", NOT_A_RESTART, ids=[f"read{n}" for n in range(len(NOT_A_RESTART))])
+def test_a_read_that_fails_while_the_router_is_busy_is_not_the_api_restarting(clock, read):
+    svc = router([BEFORE, BOTH, read, BOTH, BOTH, BOTH, BOTH, DOWN, ONLY_DUMMY])
 
     response = svc.commit_operations(ops(KEY, DUMMY))
 
@@ -240,12 +346,20 @@ def test_a_read_that_fails_while_the_router_is_busy_is_not_the_api_restarting(cl
     assert svc.reads[-3:] == [ONLY_DUMMY] * 3
 
 
-def test_a_refused_connection_is_the_api_restarting(clock):
-    refused = requests.exceptions.ConnectionError("refused")
-    svc = router([BEFORE, BOTH, refused, 503, BOTH])
+@pytest.mark.parametrize("read", [read for read in NOT_A_RESTART if isinstance(read, ApiResponse)], ids=["error", "list", "html", "none"])
+def test_a_read_that_is_not_the_routers_config_is_not_taken_for_one(clock, read):
+    svc = router([BEFORE, BOTH, DOWN, read, read, read, BOTH])
 
     assert svc.commit_operations(ops(KEY, DUMMY)).status == 200
-    assert len(svc.reads) == 7
+    assert svc._cached_config == BOTH
+
+
+@pytest.mark.parametrize("gone", [DOWN, 503, refused_connection()], ids=["502", "503", "refused"])
+def test_a_502_a_503_and_a_refused_connection_are_the_api_restarting(clock, gone):
+    svc = router([BEFORE, BOTH, gone, ONLY_DUMMY])
+
+    assert svc.commit_operations(ops(KEY, DUMMY)).status == 400
+    assert len(svc.reads) == 6
 
 
 def test_a_read_that_fails_after_the_restart_starts_the_count_of_steady_reads_again(clock):
@@ -302,7 +416,7 @@ def test_a_commit_with_an_operation_the_reference_tree_does_not_know_is_waited_f
 
 def test_a_fault_while_waiting_is_an_unknown_outcome_not_an_error(clock, monkeypatch):
     svc = router([BEFORE, BOTH])
-    monkeypatch.setattr(svc, "_settled_after_background_commit", lambda: 1 / 0)
+    monkeypatch.setattr(svc, "_settled_after_background_commit", lambda https_part_missing: 1 / 0)
 
     assert svc.commit_operations(ops(KEY)).status == 504
 
@@ -364,8 +478,13 @@ def test_a_commit_confirm_the_router_runs_in_the_background_is_armed_once_it_is_
 
     assert svc.execute_batch(batch(KEY, DUMMY)).status == 200
     assert posted == [{"commands": ops(KEY, DUMMY), "confirm_time": 5}]
-    assert commit_confirm_state.blocking("inst-stage") is not None
-    assert len(svc.reads) > 4  # armed after the wait, not on the reply
+    session = commit_confirm_state.blocking("inst-stage")
+    assert len(svc.reads) > 4  # recorded after the wait, not on the reply ...
+    waited = sum(clock["slept"])
+    assert waited == 5.0
+    # ... with the countdown running from the reply: the router armed its timer when the commit ended.
+    left = (session.expires_at - datetime.now(timezone.utc)).total_seconds()
+    assert 5 * 60 - waited - 2 < left <= 5 * 60 - waited
 
 
 def test_a_commit_confirm_whose_background_commit_failed_arms_nothing(clock, monkeypatch):
@@ -375,6 +494,28 @@ def test_a_commit_confirm_whose_background_commit_failed_arms_nothing(clock, mon
     response = svc.execute_batch(batch(KEY, DUMMY))
 
     assert response.status == 400 and commit_confirm_state.blocking("inst-stage") is None
+
+
+def test_a_commit_confirm_not_seen_to_finish_shows_no_more_time_than_the_router_can_have_left(clock, monkeypatch):
+    svc = router([BEFORE, BOTH])
+    confirming(svc, monkeypatch, background())
+
+    response = svc.execute_batch(batch(KEY, DUMMY))
+
+    session = commit_confirm_state.blocking("inst-stage")
+    left = (session.expires_at - datetime.now(timezone.utc)).total_seconds()
+    assert response.status == 504 and response.error.startswith(vyos_service.UNANSWERED_COMMIT_CONFIRM_NOTICE)
+    assert 5 * 60 - 180 - 2 < left <= 5 * 60 - 180
+
+
+def test_a_commit_confirm_the_router_ran_before_answering_counts_from_now(clock, monkeypatch):
+    svc = router([BEFORE])
+    confirming(svc, monkeypatch, reply())
+
+    svc.execute_batch(batch(KEY))
+
+    left = (commit_confirm_state.blocking("inst-stage").expires_at - datetime.now(timezone.utc)).total_seconds()
+    assert 5 * 60 - 2 < left <= 5 * 60
 
 
 def test_staged_changes_whose_background_commit_applied_are_committed(stored, clock):

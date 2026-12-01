@@ -82,8 +82,11 @@ BACKGROUND_COMMIT_REPLY = "commit will be called in the background"
 # How long such a commit is waited for, and how often the router is read meanwhile.
 BACKGROUND_COMMIT_SECONDS = 180.0
 BACKGROUND_COMMIT_POLL_SECONDS = 1.0
-# Reads in a row that must agree before the router counts as settled (its reads flip while a commit ends).
+# Reads in a row that must agree before the router counts as settled: after the API came
+# back, and (more, since its reads flip for some seconds while a failed commit is dropped)
+# when it never went away.
 BACKGROUND_COMMIT_STEADY_READS = 3
+BACKGROUND_COMMIT_HELD_READS = 6
 # The error of the unknown outcome (504); _note_failed_commit puts its notice in front.
 BACKGROUND_COMMIT_UNFINISHED = (
     "The change includes the router's own HTTPS service, which the router applies after "
@@ -510,6 +513,7 @@ class VyOSService:
         commit_confirm: bool = False,
         action: str = commit_confirm_state.DEFAULT_ACTION,
         unsaved_before: bool = True,
+        armed_seconds_ago: float = 0.0,
     ) -> None:
         """After a failed commit, keep whatever still reached the router visible.
 
@@ -531,7 +535,8 @@ class VyOSService:
                 # The timer may be armed on the router. Show the countdown so
                 # it can be confirmed; confirming with nothing pending is a no-op.
                 commit_confirm_state.set_active(
-                    instance_id, self.config.commit_confirm_minutes, action, unsaved_before)
+                    instance_id, self.config.commit_confirm_minutes, action, unsaved_before,
+                    armed_seconds_ago=armed_seconds_ago)
                 notice = UNANSWERED_COMMIT_CONFIRM_NOTICE
                 # Stored under the router the post went to; emit's refetch
                 # signal reaches its rows even if this one is not verified.
@@ -622,15 +627,17 @@ class VyOSService:
         return response
 
     @staticmethod
-    def _reaches_https(operations: List[Dict[str, Any]]) -> bool:
-        """Whether an operation is in ``service https``: the router commits a request that changes it after its reply."""
-        return any(
-            [str(part) for part in operation.get("path", [])[:2]] == ["service", "https"] for operation in operations
-        )
+    def _in_https(path: Sequence[Any]) -> bool:
+        """Whether a config path is in ``service https``, or is ``service`` as a whole."""
+        names = [str(part) for part in path[:2]]
+        return names == ["service", "https"] or names == ["service"]
 
     def _before_background_commit(self, operations: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
-        """The router's config before a commit it may answer before running it, to judge the outcome by; else None."""
-        if not self._reaches_https(operations):
+        """The router's config before a commit it may answer before running it, to judge the outcome by; else None.
+
+        The router commits a request after its reply when it changes ``service https``.
+        """
+        if not any(self._in_https(operation.get("path", [])) for operation in operations):
             return None
         try:
             return copy.deepcopy(self._read_router_config(refresh=True))
@@ -640,17 +647,16 @@ class VyOSService:
     def _probe_router(self) -> Tuple[str, Optional[Dict[str, Any]]]:
         """One read while a background commit is waited for: ("ok", config), ("down", None), ("refused", None) or ("unread", None).
 
-        "down" is the API itself not being there (502/503 from the web server
-        in front of it, or no connection): what its restart looks like. A read
-        that times out or fails otherwise says nothing, a busy router does that too.
+        "down" is the API itself not being there: 502/503 from the web server
+        in front of it, or a refused connection. That is what its restart
+        looks like. A read that times out, is cut off or fails otherwise says
+        nothing: a busy router does that too.
         """
         try:
             response = self.device.show(path=["configuration", "json", "pretty"])
-        except _requests.exceptions.ConnectionError as exc:
-            timed_out = isinstance(exc, _requests.exceptions.Timeout)
-            return ("unread" if timed_out else "down"), None
-        except _requests.exceptions.RequestException:
-            return "unread", None
+        except _requests.exceptions.RequestException as exc:
+            refused = any(isinstance(cause, ConnectionRefusedError) for cause in _causes(exc))
+            return ("down" if refused else "unread"), None
         if response.status in (401, 403):
             self._router_answered(response.status, False)
             return "refused", None
@@ -664,22 +670,26 @@ class VyOSService:
             return "unread", None
         return ("ok", parsed) if isinstance(parsed, dict) else ("unread", None)
 
-    def _settled_after_background_commit(self) -> Optional[Dict[str, Any]]:
+    def _settled_after_background_commit(
+        self, https_part_missing: Callable[[Dict[str, Any]], bool],
+    ) -> Optional[Dict[str, Any]]:
         """Wait for a commit the router runs after its reply; the config it ends with, or None when that was not seen in time.
 
         Measured on 1.4.3 and rolling (findings E26): the reply comes at
         once. While the commit runs, reads show the config with the request's
-        changes in it, committed or not. A commit that got as far as the HTTPS
-        service restarts the API, which is gone for some seconds; what is read
-        after that is the outcome. A commit that failed before that restarts
-        nothing: the router drops what it did not commit, so the reads move
-        off what they showed first, flipping for a moment. Either way the
-        outcome is the first config read the same several times in a row
-        after the API came back or the reads moved.
+        changes in it, committed or not (and a leaf the router rewrites on
+        the way may already show rewritten). A commit that got as far as the
+        HTTPS service restarts the API, which is gone for some seconds; the
+        first config read the same several times in a row after that is the
+        outcome. A commit whose HTTPS part failed restarts nothing: the
+        router drops what it did not commit, its reads flipping for some
+        seconds. So without a restart the outcome is a config that holds for
+        longer and in which part of the HTTPS change is missing
+        (``https_part_missing``); while all of it shows, the commit is still
+        running or the restart is still to come.
         """
         end = _time.monotonic() + BACKGROUND_COMMIT_SECONDS
-        first: Optional[Dict[str, Any]] = None
-        over = False  # the API went away, or the reads moved off the first one
+        restarted = False
         last: Optional[Dict[str, Any]] = None
         same = 0
         while _time.monotonic() < end:
@@ -688,18 +698,16 @@ class VyOSService:
             if state == "refused":
                 return None  # this key no longer works on the router (the commit may have removed it)
             if state == "down":
-                over, last, same = True, None, 0
+                restarted, last, same = True, None, 0
                 continue
             if config is None:
                 last, same = None, 0
                 continue
-            if first is None:
-                first = config
-            if not over and config != first:
-                over = True
             same = same + 1 if config == last else 1
             last = config
-            if over and same >= BACKGROUND_COMMIT_STEADY_READS:
+            if restarted and same >= BACKGROUND_COMMIT_STEADY_READS:
+                return config
+            if not restarted and same >= BACKGROUND_COMMIT_HELD_READS and https_part_missing(config):
                 return config
         return None
 
@@ -715,22 +723,33 @@ class VyOSService:
         not, so the caller handles it as any rejected commit (noted, or taken
         back); 504, an unknown outcome, when the end was not seen or cannot
         be judged. With no operations (a config file load) there is nothing
-        to judge it by: seen to end is all a 200 says then.
+        to judge it by: seen to restart the API and settle is all a 200 says then.
         """
         if response.status != 200 or BACKGROUND_COMMIT_REPLY not in str(response.result or ""):
             return
+
+        def not_applied(config: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+            """What of the operations does not show in this config; None when that cannot be told."""
+            if before is None or operations is None:
+                return None
+            try:
+                return landed.not_applied(before, config, kinds.kinds_for(self.config.version), operations)
+            except tree.PathError:
+                return None  # an operation the reference tree does not know
+
+        def https_part_missing(config: Dict[str, Any]) -> bool:
+            return any(self._in_https(change["path"]) for change in not_applied(config) or [])
+
         try:
-            after = self._settled_after_background_commit()
+            after = self._settled_after_background_commit(https_part_missing)
             if after is not None:
                 self._cached_config = after
-            if after is None or (before is None and operations is not None):
+            if after is None:
                 missing = None
             elif operations is None:
                 missing = []
             else:
-                missing = landed.not_applied(before, after, kinds.kinds_for(self.config.version), operations)
-        except tree.PathError:
-            missing = None  # an operation the reference tree does not know: cannot be judged
+                missing = not_applied(after)
         except Exception:
             logger.exception("Could not follow a background commit on %s", self.config.hostname)
             missing = None
@@ -1172,6 +1191,9 @@ class VyOSService:
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
             ))
+            # The router arms its timer when the commit ends, which for a background commit is
+            # no earlier than its reply: the countdown runs from the reply, never from later.
+            replied = _time.monotonic()
             self._finish_background_commit(operations, before, response)
             if response.status != 200:
                 # A rejected commit arms no timer, so whatever landed stays live
@@ -1179,10 +1201,14 @@ class VyOSService:
                 self._note_failed_commit(
                     instance_id, operations, response,
                     commit_confirm=True, action=action, unsaved_before=unsaved_before,
+                    armed_seconds_ago=_time.monotonic() - replied,
                 )
                 return response
 
-            commit_confirm_state.set_active(instance_id, confirm_time_minutes, action, unsaved_before)
+            commit_confirm_state.set_active(
+                instance_id, confirm_time_minutes, action, unsaved_before,
+                armed_seconds_ago=_time.monotonic() - replied,
+            )
             self._record_managed_config(instance_id)
         event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
         event_manager.emit(instance_id, EVENT_COMMIT_CONFIRM, None)
