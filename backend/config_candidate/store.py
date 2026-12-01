@@ -6,7 +6,9 @@ order, are its candidate. They are keyed by the router (``device_keys``), so
 every verified instance row on it shares them.
 
 Operations and observations carry config values, which can be secrets, so
-they are stored as one AES-256-GCM ciphertext per row. The key is
+they are stored as one AES-256-GCM ciphertext per row, together with the
+permission groups the save was let through on (``groups``: what its author
+must still be allowed to write when they commit it themselves). The key is
 HKDF-SHA256(SSH_ENCRYPTION_KEY, info = a fixed label + the router key). The
 row's id, seq, router, train, author, feature and time are authenticated with
 it, so a ciphertext moved to another row or router, a row relabelled to another
@@ -87,6 +89,9 @@ class StagedChange:
     created_at: datetime
     # None when the row does not open under this host's key.
     operations: Optional[Tuple[StagedOperation, ...]] = field(repr=False)
+    # The permission groups whose write check the save passed; empty when none was noted
+    # (or the row does not open).
+    groups: Tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -112,9 +117,14 @@ def _bound(
     ).encode("utf-8")
 
 
-def _seal(device_key: str, bound: bytes, operations: Sequence[StagedOperation]) -> Tuple[str, str]:
+def _seal(
+    device_key: str, bound: bytes, operations: Sequence[StagedOperation], groups: Sequence[str] = ()
+) -> Tuple[str, str]:
     plain = json.dumps(
-        [{"op": item.op, "path": list(item.path), "observed": item.observed} for item in operations],
+        {
+            "operations": [{"op": item.op, "path": list(item.path), "observed": item.observed} for item in operations],
+            "groups": list(groups),
+        },
         separators=(",", ":"),
     ).encode("utf-8")
     nonce = os.urandom(12)
@@ -122,18 +132,23 @@ def _seal(device_key: str, bound: bytes, operations: Sequence[StagedOperation]) 
     return base64.b64encode(sealed).decode("ascii"), base64.b64encode(nonce).decode("ascii")
 
 
-def _open(device_key: str, bound: bytes, payload: str, nonce: str) -> Optional[Tuple[StagedOperation, ...]]:
-    """The operations, or None for a row sealed under another key or altered since."""
+def _open(
+    device_key: str, bound: bytes, payload: str, nonce: str
+) -> Optional[Tuple[Tuple[StagedOperation, ...], Tuple[str, ...]]]:
+    """The operations and the groups, or None for a row sealed under another key or altered since."""
     cipher = AESGCM(_key(device_key))  # raises without a usable master key
     try:
         plain = cipher.decrypt(base64.b64decode(nonce, validate=True), base64.b64decode(payload, validate=True), bound)
     except (InvalidTag, binascii.Error, ValueError):
         # binascii.Error: not base64. ValueError: a nonce of an impossible length.
         return None
+    sealed = json.loads(plain)
+    if isinstance(sealed, list):
+        sealed = {"operations": sealed, "groups": []}  # a row from before groups were kept
     return tuple(
         StagedOperation(op=item["op"], path=tuple(item["path"]), observed=item["observed"])
-        for item in json.loads(plain)
-    )
+        for item in sealed["operations"]
+    ), tuple(str(group) for group in sealed["groups"])
 
 
 def _now() -> datetime:
@@ -147,6 +162,12 @@ def _from_row(row: Any) -> StagedChange:
     author = Author(row["authorId"], row["authorName"], row["authorOrgId"])
     # Prisma DateTime columns are TIMESTAMP(3) without time zone, in UTC.
     created_at = row["createdAt"].replace(tzinfo=timezone.utc)
+    opened = _open(
+        row["deviceKey"],
+        _bound(row["id"], row["seq"], row["deviceKey"], row["train"], author, row["feature"], created_at),
+        row["payload"],
+        row["nonce"],
+    )
     return StagedChange(
         id=row["id"],
         seq=row["seq"],
@@ -156,12 +177,8 @@ def _from_row(row: Any) -> StagedChange:
         feature=row["feature"],
         train=row["train"],
         created_at=created_at,
-        operations=_open(
-            row["deviceKey"],
-            _bound(row["id"], row["seq"], row["deviceKey"], row["train"], author, row["feature"], created_at),
-            row["payload"],
-            row["nonce"],
-        ),
+        operations=None if opened is None else opened[0],
+        groups=() if opened is None else opened[1],
     )
 
 
@@ -174,6 +191,7 @@ def seal_change(
     author: Author,
     feature: str,
     instance_id: Optional[str] = None,
+    groups: Sequence[str] = (),
 ) -> SealedChange:
     """Build one save for the router's candidate, encrypted and ready to insert.
 
@@ -195,11 +213,13 @@ def seal_change(
         train=train,
         created_at=_now(),
         operations=tuple(operations),
+        groups=tuple(sorted(set(groups))),
     )
     payload, nonce = _seal(
         device_key,
         _bound(change.id, seq, device_key, train, author, feature, change.created_at),
         change.operations or (),
+        change.groups,
     )
     return SealedChange(change=change, payload=payload, nonce=nonce)
 

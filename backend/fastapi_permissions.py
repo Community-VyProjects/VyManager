@@ -9,6 +9,7 @@ on their active VyOS instance.
 from fastapi import Request, HTTPException
 from typing import Optional
 
+import candidate_state
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import (
     FeatureGroup,
@@ -89,6 +90,7 @@ async def require_permission(
     async with request_scoped_conn(request) as conn:
         # Site ADMIN bypasses all permission checks
         if await is_super_admin(conn, user["id"]):
+            _note_passed(feature, level)
             return
 
         if not instance:
@@ -115,6 +117,13 @@ async def require_permission(
             status_code=403,
             detail=f"Insufficient permissions. {level_name.capitalize()} access to {feature_name} required."
         )
+    _note_passed(feature, level)
+
+
+def _note_passed(feature: FeatureGroup, level: PermissionLevel) -> None:
+    """Keep the groups a request was allowed to write: a change it stages carries them (see candidate_state)."""
+    if level == PermissionLevel.WRITE:
+        candidate_state.note_write_check(feature.value)
 
 
 async def require_read_permission(request: Request, feature: FeatureGroup) -> None:

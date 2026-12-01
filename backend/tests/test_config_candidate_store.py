@@ -63,7 +63,7 @@ def sealed():
 def test_sealed_operations_open_to_the_same_operations():
     payload, nonce = sealed()
 
-    assert store._open(ROUTER, bound(), payload, nonce) == OPERATIONS
+    assert store._open(ROUTER, bound(), payload, nonce) == (OPERATIONS, ())
 
 
 def test_the_ciphertext_does_not_show_config_values():
@@ -243,7 +243,7 @@ def test_a_sealed_change_holds_what_it_was_given_and_opens():
     assert len(change.id) == 32
     assert change.created_at.microsecond % 1000 == 0 and change.created_at.tzinfo is timezone.utc
     bound = store._bound(change.id, 4, ROUTER, "rolling", ALICE, "vpn_ipsec", change.created_at)
-    assert store._open(ROUTER, bound, sealed.payload, sealed.nonce) == OPERATIONS
+    assert store._open(ROUTER, bound, sealed.payload, sealed.nonce) == (OPERATIONS, ())
     assert _seal().change.id != _seal().change.id
 
 

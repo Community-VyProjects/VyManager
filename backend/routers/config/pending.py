@@ -4,9 +4,9 @@ Pending changes: what is staged for the active instance's router, committing it,
 The candidate is shared by everyone who manages the router (see
 ``candidate_state``). Whoever may read the configuration sees every pending
 change with its author. A change is taken out by its author, or by a site
-administrator; nobody else can throw another user's work away. A user who
-can still write something on the instance commits their own changes;
-committing everyone's needs write on the configuration.
+administrator; nobody else can throw another user's work away. A user
+commits their own changes while they may still write what each was staged
+under; committing everyone's needs write on the configuration.
 """
 
 from typing import List, Literal, Optional
@@ -234,6 +234,27 @@ async def discard_pending(request: Request, body: Optional[DiscardPendingRequest
     return RemovedPendingResponse(removed=await _remove(request, instance["id"], wanted))
 
 
+async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
+    """Refuse (403) unless the caller may still write what each of these changes was let through on.
+
+    A save passes its page's write check when it is staged; the groups it
+    passed are kept with it. Committing one's own changes needs them again,
+    as they are now: a user who lost write on a feature since does not push
+    what they staged there. A change with no groups kept (staged before they
+    were) rests on the caller still writing something on the instance, which
+    the route has checked.
+    """
+    for group in sorted({group for change in changes for group in change.groups}):
+        try:
+            feature = FeatureGroup(group)
+        except ValueError:
+            raise HTTPException(
+                status_code=403,
+                detail="A pending change was staged under a permission that no longer exists. Remove it, then commit.",
+            ) from None
+        await require_write_permission(request, feature)
+
+
 @router.post("/commit", response_model=CommitPendingResponse)
 async def commit_pending(request: Request, body: Optional[CommitPendingRequest] = None):
     """Commit the staged changes to the router as one commit: everyone's (the default), or the caller's own.
@@ -247,14 +268,14 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if body.scope == "all":
         await require_write_permission(request, FeatureGroup.CONFIGURATION)
     else:
-        # Each of the caller's own changes passed its page's write check when it was staged;
-        # a user who has since lost every write on the instance commits nothing.
         await require_any_write_permission(request)
     service = get_live_vyos_service(request)
     instance_id = request.state.instance["id"]
     actor = commit_confirm_state.current_actor.get()
     changes = candidate_state.pending(instance_id)
     chosen = {change.id: change for change in changes if body.scope == "all" or _is_mine(change, actor)}
+    if body.scope == "mine":
+        await _still_allowed(request, list(chosen.values()))
 
     outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force)
 
