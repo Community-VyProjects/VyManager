@@ -5,10 +5,12 @@ Uses the new modular mapper and builder structure.
 Much cleaner and easier to maintain!
 """
 
-from typing import Optional, Dict, Any, List, Protocol
+from typing import Optional, Dict, Any, List, Protocol, Callable
 import contextlib
 import json
 import logging
+import threading
+import time as _time
 import ssl as _ssl
 import requests as _requests
 import urllib3 as _urllib3
@@ -147,6 +149,42 @@ def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
 
 
 _NO_LOCK = contextlib.nullcontext()
+
+# A configure request that reaches the router right after one it rejected at
+# set time fails with HTTP 400 and the bare text "Set failed", whatever it
+# holds (measured: within 0.5 s on VyOS 1.4.3, with no gap on a 2026 rolling
+# build; never from 1 s on). So the next configure call to that router is kept
+# this far behind a rejected one, and a batch answered with the bare text is
+# sent once more: another client's rejected request can open the same window.
+SETTLE_AFTER_REJECTED_SECONDS = 1.5
+_BARE_SET_FAILED = "Set failed"
+# Router (device_keys.device_key) -> when it last rejected a configure request.
+_rejected_at: Dict[str, float] = {}
+_rejected_lock = threading.Lock()
+
+
+def _error_text(response: ApiResponse) -> str:
+    """The router's own words: the error without the status pyvyos puts in front."""
+    text = str(response.error or "")
+    for prefix in ("HTTP Error 400:", "API Error 200:"):
+        if text.startswith(prefix):
+            return text[len(prefix):].strip()
+    return text.strip()
+
+
+def _rejected(response: ApiResponse) -> bool:
+    """The answer may be the router saying no to a configure request.
+
+    A 400, or the older 200 with an error, unless pyvyos says the body was not
+    VyOS's. A 400 cannot always be told from a proxy's (pyvyos's HTTPError
+    path), and _post_api reports any VyOS body without success as 400, its
+    internal errors too: those open the window as well, which costs the next
+    request a short wait and nothing else. Only the exact bare text is ever
+    sent again (see _configure).
+    """
+    if not response.error or str(response.error).startswith(_NOT_A_VYOS_REPLY):
+        return False
+    return response.status in (200, 400)
 
 # The config the router boots; a save to it is what a reboot revert loads.
 BOOT_CONFIG = "/config/config.boot"
@@ -440,6 +478,35 @@ class VyOSService:
     def _prefix_error(response: ApiResponse, notice: str) -> None:
         response.error = f"{notice}\n{response.error}" if response.error else notice
 
+    def _configure(self, send: Callable[[], ApiResponse]) -> ApiResponse:
+        """Send one configure request clear of a rejected one before it (see SETTLE_AFTER_REJECTED_SECONDS).
+
+        Called under the router's write lock, so the wait also holds back the
+        other rows on this router. A bare "Set failed" stopped at the first
+        set: nothing was committed and no commit-confirm timer was armed, so
+        sending the batch again is safe.
+        """
+        router = device_keys.device_key(self.config.hostname, self.config.port)
+
+        def paced() -> ApiResponse:
+            with _rejected_lock:
+                since = _rejected_at.get(router)
+            if since is not None:
+                wait = since + SETTLE_AFTER_REJECTED_SECONDS - _time.monotonic()
+                if wait > 0:
+                    _time.sleep(wait)
+            response = send()
+            if _rejected(response):
+                with _rejected_lock:
+                    _rejected_at[router] = _time.monotonic()
+            return response
+
+        response = paced()
+        if _rejected(response) and _error_text(response) == _BARE_SET_FAILED:
+            logger.info("The router answered a configure request with a bare 'Set failed'; sending it once more")
+            response = paced()
+        return response
+
     def commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
         """The only call to device.configure_multiple_op.
 
@@ -456,7 +523,7 @@ class VyOSService:
         with self._write_lock():
             self._refuse_during_commit_confirm()
             try:
-                response = self.device.configure_multiple_op(op_path=operations)
+                response = self._configure(lambda: self.device.configure_multiple_op(op_path=operations))
             except _requests.exceptions.RequestException as exc:
                 return _transport_failure(exc, "configure")
             self._router_answered(response.status, _vyos_replied(response))
@@ -585,10 +652,10 @@ class VyOSService:
                 # refused too, and a lost reply would block the router for
                 # nothing. Nothing was sent; the router's status and text stand.
                 return refused
-            response = self._post_api(
+            response = self._configure(lambda: self._post_api(
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
-            )
+            ))
             if response.status != 200:
                 # A rejected commit arms no timer, so whatever landed stays live
                 # with no rollback. A lost reply may have armed one.
