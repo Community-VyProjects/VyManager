@@ -8,6 +8,7 @@ import pytest
 import requests
 
 import candidate_state
+import config_revisions
 import config_state
 import device_keys
 import session_vyos_service
@@ -512,20 +513,26 @@ def test_the_dashboard_task_reads_the_router_itself_whichever_request_started_it
 
     async def refresh(self):
         seen.append(candidate_state.staging_feature.get())
+        seen.append(config_revisions.in_request())
+        seen.append(config_revisions.base.get())
         self._subscribers.clear()
         raise asyncio.CancelledError
 
     monkeypatch.setattr(dashboard_broadcaster.DeviceDataBroadcaster, "_refresh_config_state", refresh)
 
     async def subscribe():
+        # The subscribing request: a browser's, naming the page it was built from.
+        config_revisions.begin_request(SimpleNamespace(state=SimpleNamespace(), headers={"X-VyManager-Base-Revision": "b" * 32}))
         broadcaster = dashboard_broadcaster.DeviceDataBroadcaster("inst-stage", service=service())
         broadcaster.subscribe()
         await asyncio.wait([broadcaster._task])
+        return config_revisions.in_request(), config_revisions.base.get()
 
-    asyncio.run(subscribe())
+    request_after = asyncio.run(subscribe())
 
-    assert seen == [None]
-    assert candidate_state.staging_feature.get() == "system"  # the request's own mark is untouched
+    assert seen == [None, False, None]
+    assert candidate_state.staging_feature.get() == "system"  # the request's own marks are untouched
+    assert request_after == (True, "b" * 32)
 
 
 # ---------------------------------------------------------------------------
@@ -669,6 +676,7 @@ def app(monkeypatch, stored):
     monkeypatch.setattr(session_vyos_service._session_device_registry, "get", lambda instance_id: watched)
 
     application = FastAPI()
+    application.add_middleware(config_revisions.ConfigRevisionMiddleware)
 
     @application.middleware("http")
     async def session(request: Request, call_next):
@@ -687,6 +695,11 @@ def app(monkeypatch, stored):
     def probe_sync(request: Request):
         session_vyos_service.get_session_vyos_service(request)
         return {"worker": candidate_state.staging_feature.get()}
+
+    @application.get("/probe-sync-read")
+    def probe_sync_read(request: Request):
+        # A sync handler runs on a worker thread, and so does everything it sets in its context.
+        return {"host-name": session_vyos_service.get_live_vyos_service(request).get_full_config()["system"]["host-name"]}
 
     for module in (config_router, ntp, power, show, system):
         application.include_router(module.router)

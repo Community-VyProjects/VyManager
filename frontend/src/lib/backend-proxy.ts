@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { baseRevisionHeader, revisionHeader } from "./api/config-revisions";
 
 const JSON_BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const TEXT_BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -98,10 +99,13 @@ export async function proxyToBackend(
     );
     const headers: Record<string, string> = {
       ...sessionCookieHeader(request),
+      ...baseRevisionHeader(request.headers),
       ...bodyHeaders,
     };
 
     const upstream = await fetch(url.toString(), { method, headers, body });
+    // Which config the backend read for this answer; the page sends it back with its save.
+    const revision = revisionHeader(upstream.headers);
 
     if (onSuccess && upstream.ok) {
       onSuccess();
@@ -147,6 +151,7 @@ export async function proxyToBackend(
         headers: {
           "Content-Type":
             upstream.headers.get("Content-Type") || "application/json",
+          ...revision,
         },
       });
     }
@@ -154,6 +159,7 @@ export async function proxyToBackend(
     try {
       return NextResponse.json(JSON.parse(responseText), {
         status: upstream.status,
+        headers: revision,
       });
     } catch {
       if (responseMode === "json-or-text") {
@@ -162,6 +168,7 @@ export async function proxyToBackend(
           headers: {
             "Content-Type":
               upstream.headers.get("Content-Type") || "text/plain",
+            ...revision,
           },
         });
       }
