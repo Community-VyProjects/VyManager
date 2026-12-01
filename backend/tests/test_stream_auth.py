@@ -303,7 +303,7 @@ def test_dashboard_stream_ends_when_session_check_raises(monkeypatch):
         raise asyncio.TimeoutError
 
     monkeypatch.setattr(
-        "routers.show.get_session_vyos_service",
+        "routers.show.get_live_vyos_service",
         lambda request: SimpleNamespace(config=SimpleNamespace(instance_id="inst")),
     )
     monkeypatch.setattr("routers.show.has_permission", deny)

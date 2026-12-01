@@ -10,6 +10,7 @@ from typing import Optional
 from fastapi import Request, HTTPException
 from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry
 import appliance_mode
+import candidate_state
 import commit_confirm_state
 import device_keys
 import logging
@@ -32,7 +33,9 @@ def require_session_instance(request: Request) -> dict:
     notes which router the instance names and its organization
     (``device_keys``; the row shares that router's state once its own
     credentials have worked there) and who is asking (``commit_confirm_state.current_actor``, read when a
-    commit-confirm is started from the threadpool).
+    commit-confirm is started from the threadpool), and whether its page saves
+    are staged (``candidate_state.staging_feature``): a browser session's
+    are, an API token's only when it sends ``X-VyManager-Stage: 1``.
     """
     instance = getattr(request.state, "instance", None)
     if not instance:
@@ -53,7 +56,39 @@ def require_session_instance(request: Request) -> dict:
         commit_confirm_state.current_actor.set(commit_confirm_state.Actor(
             user_id=user.get("id"), name=user.get("name") or user.get("email"), org_id=org_id,
         ))
+    candidate_state.staging_feature.set(_staged_feature(request))
     return instance
+
+
+STAGE_HEADER = "X-VyManager-Stage"
+
+
+def _staged_feature(request: Request) -> Optional[str]:
+    """The page this request's saves are staged under, or None when they are committed at once."""
+    url = getattr(request, "url", None)
+    if url is None:
+        return None  # not an HTTP request (a background caller with a request-like object)
+    if getattr(request.state, "auth_method", None) == "api_token":
+        if request.headers.get(STAGE_HEADER) != "1":
+            return None
+    parts = [part for part in url.path.split("/") if part]
+    if parts[:1] == ["vyos"]:
+        parts = parts[1:]
+    # The directory of the route: /vyos/firewall/groups/batch is the page firewall/groups.
+    return "/".join(parts[:-1] or parts)
+
+
+def get_live_vyos_service(request: Request) -> VyOSService:
+    """The session's service for a request that reads and changes the router itself.
+
+    The same service as ``get_session_vyos_service``, but nothing this request
+    saves is staged and its config reads do not show staged changes. For the
+    unsaved-changes banner, save, discard, operational pages and actions that
+    run on the router now.
+    """
+    service = get_session_vyos_service(request)
+    candidate_state.staging_feature.set(None)
+    return service
 
 
 def get_session_vyos_service(request: Request) -> VyOSService:

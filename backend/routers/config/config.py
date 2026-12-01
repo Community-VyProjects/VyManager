@@ -9,9 +9,10 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, Tuple
-from session_vyos_service import get_session_vyos_service, require_session_instance
+from session_vyos_service import get_live_vyos_service, require_session_instance
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+import candidate_state
 import commit_confirm_state
 import device_keys
 import saved_config
@@ -209,7 +210,7 @@ def _reseed_baseline(
 
 def _save_boot_config(service, instance_id: str):
     """Save to the boot config and reseed the baseline, as one step on the router."""
-    with device_keys.write_lock(instance_id):
+    with device_keys.write_lock(instance_id), candidate_state.live_reads():
         # Always the device default path. A client-supplied file is not accepted.
         response = service.config_file_save()
         if response.status == 200:
@@ -226,7 +227,7 @@ def _discard_unsaved(service, instance_id: str):
 
     Returns the commit response, or None when there is nothing to discard.
     """
-    with device_keys.write_lock(instance_id):
+    with device_keys.write_lock(instance_id), candidate_state.live_reads():
         current_config = service.get_full_config(refresh=True)
 
         # Reconcile first. Without this, discard diffs against a baseline that
@@ -264,7 +265,7 @@ async def get_config_diff(request: Request):
     """
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
         current_config = await run_in_threadpool(service.get_full_config, refresh=True)
 
@@ -312,7 +313,7 @@ async def save_config(request: Request):
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
 
         response = await run_in_threadpool(_save_boot_config, service, instance_id)
@@ -350,7 +351,7 @@ async def discard_config(request: Request):
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
         response = await run_in_threadpool(_discard_unsaved, service, instance_id)
         if response is None:
@@ -385,7 +386,7 @@ async def refresh_config(request: Request):
     """
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         await run_in_threadpool(service.get_full_config, refresh=True)
         return SaveConfigResponse(success=True, message="Configuration cache refreshed")
     except HTTPException:
@@ -448,7 +449,7 @@ async def confirm_commit(request: Request):
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance["id"]
 
         response = await run_in_threadpool(service.confirm_commit, instance_id)

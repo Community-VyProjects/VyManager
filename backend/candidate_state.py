@@ -23,6 +23,8 @@ it when that instance row is deleted.
 """
 
 import asyncio
+import contextlib
+import contextvars
 import logging
 import threading
 from concurrent.futures import Future
@@ -35,6 +37,28 @@ from config_candidate.store import Author, StagedChange, StagedOperation
 from ordered_writes import OrderedWrites
 
 logger = logging.getLogger(__name__)
+
+
+# What this request's page saves and config reads do. None: a save is committed
+# at once and a read gives the router's own config. A string: a save is staged
+# and a read gives the router's config with its candidate laid over it; the
+# string names the page (the request path's directory), kept with the change.
+# Set per request by session_vyos_service, read in the threadpool.
+staging_feature: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("staging_feature", default=None)
+
+
+@contextlib.contextmanager
+def live_reads():
+    """Inside, reads give the router's own config, whatever the request is.
+
+    For code that compares the router with something or acts on it now: the
+    unsaved-changes baseline, save, discard, what a commit left behind.
+    """
+    token = staging_feature.set(None)
+    try:
+        yield
+    finally:
+        staging_feature.reset(token)
 
 
 class CannotStage(RuntimeError):

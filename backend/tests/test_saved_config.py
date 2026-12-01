@@ -615,7 +615,7 @@ def test_the_banner_stream_diffs_the_config_that_seeding_read_not_its_own_earlie
 def test_the_diff_endpoint_diffs_the_config_that_seeding_read_not_its_own_earlier_read(monkeypatch):
     router, _now = unsaved_router()
     monkeypatch.setattr(config_router, "require_read_permission", _allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: stale_then_fresh(router))
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: stale_then_fresh(router))
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 
@@ -641,7 +641,7 @@ def test_the_banner_stream_shows_nothing_after_a_restart_when_everything_is_save
 def test_the_diff_endpoint_shows_the_unsaved_change_after_a_restart(monkeypatch):
     router, _now = unsaved_router()
     monkeypatch.setattr(config_router, "require_read_permission", _allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: router)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: router)
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
 
     response = asyncio.run(config_router.get_config_diff(request))
@@ -780,7 +780,7 @@ def test_a_changed_secret_shows_as_changed_without_the_saved_value():
 def test_the_diff_endpoint_does_not_send_the_saved_secret_either(monkeypatch):
     router, _now = rotated_key_router()
     monkeypatch.setattr(config_router, "require_read_permission", _allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: router)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: router)
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 

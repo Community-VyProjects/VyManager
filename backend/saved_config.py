@@ -30,6 +30,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+import candidate_state
 import config_state
 import device_keys
 from utils.vyos_config_parser import parse_vyos_config
@@ -203,7 +204,7 @@ def seed_baseline(
     the baseline there and goes on with its own ``earlier_read``, without
     another read of the router under the lock.
     """
-    with device_keys.write_lock(instance_id):
+    with device_keys.write_lock(instance_id), candidate_state.live_reads():
         if earlier_read is not None:
             baseline = config_state.reconcile_baseline(instance_id, earlier_read)
             if baseline is not None:
