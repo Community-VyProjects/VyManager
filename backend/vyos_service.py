@@ -59,6 +59,10 @@ NOT_REVERTED_COMMIT_NOTICE = (
     "Part of this change reached the router before the commit failed and could not be "
     "taken back. It is listed under unsaved changes."
 )
+TAKE_BACK_UNANSWERED_NOTICE = (
+    "Part of this change reached the router before the commit failed. The router did not answer "
+    "when it was taken back, so it may still be live. Check unsaved changes."
+)
 UNREAD_COMMIT_NOTICE = (
     "The router could not be read after the commit failed, so part of this "
     "change may be live. Check unsaved changes."
@@ -836,7 +840,7 @@ class VyOSService:
 
         Returns (whether something was taken back in full, the operations
         that would take back what is still there). The response's error says
-        which it was, in place of the partial-commit notice.
+        what happened, in place of what _note_failed_commit put in front of it.
         """
         if response.status in (401, 403, 502, 503, 504):
             return False, []
@@ -845,24 +849,37 @@ class VyOSService:
             with candidate_state.live_reads():
                 undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
                 if not undo:
-                    return False, []  # nothing landed
-                self.commit_operations(undo)
-                # Whatever the router answered: what is there now decides.
+                    # Nothing of it is there, whatever the failed commit was noted as.
+                    self._replace_notice(response, None)
+                    return False, []
+                undone = self.commit_operations(undo)
+                if undone.status in (502, 504):
+                    # It may still be landing, so a read now proves nothing (as after any lost answer).
+                    clear_managed_config(instance_id)
+                    self._replace_notice(response, TAKE_BACK_UNANSWERED_NOTICE)
+                    event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
+                    return False, []
+                # Whatever else the router answered: what is there now decides.
                 undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
         except Exception:
             # The commit's own failure is what the caller reports; _note_failed_commit
             # already left what landed in the unsaved-changes banner.
             logger.error("Could not take back a rejected commit of staged changes for instance %s", instance_id)
             return False, []
-        partial = PARTIAL_COMMIT_NOTICE + "\n"
-        rest = str(response.error or "")
-        rest = rest[len(partial):] if rest.startswith(partial) else rest
-        notice = NOT_REVERTED_COMMIT_NOTICE if undo else REVERTED_COMMIT_NOTICE
-        response.error = f"{notice}\n{rest}" if rest else notice
+        self._replace_notice(response, NOT_REVERTED_COMMIT_NOTICE if undo else REVERTED_COMMIT_NOTICE)
         # What is live now is VyManager's doing: the banner shows what is left of it, if anything.
         self._record_managed_config(instance_id)
         event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
         return not undo, undo
+
+    @staticmethod
+    def _replace_notice(response: ApiResponse, notice: Optional[str]) -> None:
+        """Put ``notice`` (or nothing) where _note_failed_commit put its notice in a rejected commit's error."""
+        rest = str(response.error or "")
+        for noted in (PARTIAL_COMMIT_NOTICE, UNREAD_COMMIT_NOTICE):
+            if rest == noted or rest.startswith(noted + "\n"):
+                rest = rest[len(noted) + 1:]
+        response.error = "\n".join(part for part in (notice, rest) if part)
 
     @staticmethod
     def _not_staged(reason: str) -> ApiResponse:

@@ -565,6 +565,40 @@ def test_what_a_rejected_commit_applied_is_taken_back(stored, monkeypatch):
     assert svc.commit_staged([change.id]).committed == (change.id,)
 
 
+def test_a_first_value_the_commit_removed_is_put_back_first(stored):
+    live = {**LIVE, "system": {"host-name": "lab", "name-server": ["192.0.2.1", "192.0.2.2", "192.0.2.3"]}}
+    svc = service(live=live)
+    change = stage(svc, ("delete", "system", "name-server", "192.0.2.1"), DUMMY)
+    landed = {**live, "system": {"host-name": "lab", "name-server": ["192.0.2.2", "192.0.2.3"]}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+    # The router adds a value at the end, as this fake one does.
+    assert tree.apply_operations(landed, kinds.kinds_for("1.5"), ops(("set", "system", "name-server", "192.0.2.1")))[
+        "system"]["name-server"] == ["192.0.2.2", "192.0.2.3", "192.0.2.1"]
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.live["system"]["name-server"] == ["192.0.2.1", "192.0.2.2", "192.0.2.3"]
+    assert (outcome.reverted, outcome.left) == (True, [])
+
+
+def test_a_take_back_whose_answer_is_lost_claims_nothing(stored):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), (LANDED, requests.exceptions.ReadTimeout("slow")))
+    config_state.set_saved_config("inst-stage", LIVE)
+    reads = []
+    show = svc.device.show
+    svc.device.show = lambda path=None: (reads.append(len(svc.sent)), show(path))[1]
+
+    outcome = svc.commit_staged([change.id])
+
+    assert (outcome.reverted, outcome.left) == (False, [])
+    assert outcome.response.error == vyos_service.TAKE_BACK_UNANSWERED_NOTICE + "\n" + REJECTED
+    assert ROUTER not in config_state._managed_config_snapshots  # whatever lands shows as unsaved
+    assert 2 not in reads  # not read while it may still be landing
+    assert pending_ids() == [change.id]
+
+
 def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
@@ -575,6 +609,38 @@ def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
     assert len(svc.sent) == 1
     assert (outcome.reverted, outcome.left) == (False, [])
     assert outcome.response.error == REJECTED
+
+
+def test_a_commit_wrongly_noted_as_partly_applied_loses_that_notice(stored):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LIVE, reply(REJECTED)))
+    # The banner's record is behind (someone renamed the router on its CLI): the rename looks like this commit's.
+    config_state.set_saved_config("inst-stage", {**LIVE, "system": {**LIVE["system"], "host-name": "old"}})
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.response.error == REJECTED and outcome.reverted is False
+
+
+def test_a_router_unread_right_after_the_rejection_but_read_for_the_take_back_says_one_thing(stored):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), (None, reply()))
+    show, failed = svc.device.show, []
+
+    def one_failed_read(path=None):
+        if svc.sent and not failed:
+            failed.append(1)
+            raise requests.exceptions.ConnectionError("blip")
+        return show(path)
+
+    svc.device.show = one_failed_read
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.reverted is True
+    assert outcome.response.error == vyos_service.REVERTED_COMMIT_NOTICE + "\n" + REJECTED
 
 
 def test_only_what_the_commit_named_is_taken_back(stored):
@@ -602,7 +668,7 @@ def test_a_changed_leaf_a_removed_value_and_a_deleted_object_are_put_back(stored
     outcome = svc.commit_staged([change.id])
 
     assert sorted(map(str, svc.sent[1])) == sorted(map(str, ops(
-        ("set", "system", "host-name", "lab"), ("set", "system", "name-server", "192.0.2.2"),
+        ("delete", "system", "host-name", "edge"), ("set", "system", "host-name", "lab"), ("set", "system", "name-server", "192.0.2.2"),
         ("set", "interfaces", "dummy", "dum0", "description", "keep"), ("set", "interfaces", "dummy", "dum0", "disable"),
     )))
     assert outcome.reverted is True
@@ -692,19 +758,24 @@ def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_pl
     "current, wanted, expected",
     [
         ({"a": "1"}, {"a": "1"}, []),
-        ({"a": "1"}, {"a": "2"}, [("set", "a", "2")]),
+        ({"a": "1"}, {"a": "2"}, [("delete", "a", "1"), ("set", "a", "2")]),
         ({"a": "1", "b": {"c": "2"}}, {"a": "1"}, [("delete", "b")]),
         ({}, {"b": {"c": "2", "d": {}, "e": ["x", "y"], "f": {"t": {}}}},
          [("set", "b", "c", "2"), ("set", "b", "d"), ("set", "b", "e", "x"), ("set", "b", "e", "y"), ("set", "b", "f", "t")]),
-        ({"m": ["a", "b"]}, {"m": ["b", "c"]}, [("delete", "m", "a"), ("set", "m", "c")]),
+        ({"m": ["a", "b"]}, {"m": ["b", "c"]}, [("delete", "m", "a"), ("delete", "m", "b"), ("set", "m", "b"), ("set", "m", "c")]),
+        ({"m": ["b"]}, {"m": ["a", "b"]}, [("delete", "m", "b"), ("set", "m", "a"), ("set", "m", "b")]),
+        ({"m": ["a", "b", "c"]}, {"m": ["a", "c"]}, [("delete", "m", "b"), ("delete", "m", "c"), ("set", "m", "c")]),
+        ({"m": ["a", "b"]}, {"m": ["a", "b", "c"]}, [("set", "m", "c")]),
+        ({"m": ["a", "b"]}, {"m": ["a", "b"]}, []),
         ({"m": "a"}, {"m": ["a", "b"]}, [("set", "m", "b")]),
         ({"m": ["a", "b"]}, {"m": "a"}, [("delete", "m", "b")]),
         ({"m": ["a"]}, {"m": "a"}, []),
-        ({"n": {"x": {"k": "1"}}}, {"n": {"x": {"k": "2"}, "y": {}}}, [("set", "n", "x", "k", "2"), ("set", "n", "y")]),
+        ({"n": {"x": {"k": "1"}}}, {"n": {"x": {"k": "2"}, "y": {}}},
+         [("delete", "n", "x", "k", "1"), ("set", "n", "x", "k", "2"), ("set", "n", "y")]),
         ({"n": "leaf"}, {"n": {"k": "1"}}, [("delete", "n"), ("set", "n", "k", "1")]),
         ({"n": {"k": "1"}}, {"n": "leaf"}, [("delete", "n"), ("set", "n", "leaf")]),
         ({"gone": {}, "kept": {"gone": "1", "new": "0"}}, {"kept": {"new": "1"}},
-         [("delete", "gone"), ("delete", "kept", "gone"), ("set", "kept", "new", "1")]),
+         [("delete", "gone"), ("delete", "kept", "gone"), ("delete", "kept", "new", "0"), ("set", "kept", "new", "1")]),
         ({"a": 1}, {"a": "1"}, []),
     ],
 )
