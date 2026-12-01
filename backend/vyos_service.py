@@ -707,13 +707,18 @@ class VyOSService:
         compared with what its author saw (``conflicts.find_conflict``), and
         unless something collides (or ``force``) the operations are committed
         the way a save was before staging: with a rollback timer when the
-        instance has commit-confirm on. What a commit that failed half way,
-        or whose answer was lost, left on the router is no collision and is
-        not sent again: an operation whose result is already there is left
-        out, and an object that appeared since is only a collision when it
-        holds something these operations do not produce. Changes the router
+        instance has commit-confirm on. An operation that changes nothing on
+        the router (after the ones before it) is not sent. Changes the router
         took are removed from the candidate; after a failed commit they all
         stay.
+
+        A collision is whatever ``find_conflict`` says, with no exception for
+        what an earlier attempt of the same changes left behind: after a
+        commit that landed in part, or whose answer was lost, a leaf that
+        already holds its staged value does not collide, but an object the
+        attempt created does, and is committed with ``force``. Telling the
+        attempt's own leftovers from someone else's work by their content
+        cannot be done reliably; the revert of a failed commit removes them.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
@@ -754,20 +759,13 @@ class VyOSService:
             operations: List[Dict[str, Any]] = []
             colliding: List[Dict[str, Any]] = []
             result = copy.deepcopy(live)  # what the router holds once the operations so far are in
-            produced: Dict[str, Any] = {}  # what the chosen operations make on their own
             staged_operations = [
                 (change, index, staged) for change in changes for index, staged in enumerate(change.operations or ())
             ]
             try:
                 for change, index, staged in staged_operations:
-                    tree.apply_operation(produced, known, staged.as_operation())
-                for change, index, staged in staged_operations:
                     operation = staged.as_operation()
                     found = conflicts.find_conflict(live, known, operation, staged.observed)
-                    if found is not None and found["reason"] == conflicts.CREATED and conflicts.holds_nothing_beyond(
-                        conflicts.lookup(produced, found["path"]), conflicts.lookup(live, found["path"])
-                    ):
-                        found = None  # these operations' own object, left by an earlier attempt
                     if found is not None:
                         colliding.append({
                             "change": change.id, "operation": index,
@@ -793,7 +791,7 @@ class VyOSService:
                 return StagedCommit(conflicts=colliding)
 
             ids = [change.id for change in changes]
-            if not operations:
+            if result == live:
                 # The router already holds every value: nothing to send, nothing left pending.
                 return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)))
             response = self.execute_batch(_Operations(operations))

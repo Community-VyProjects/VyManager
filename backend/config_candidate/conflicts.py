@@ -58,11 +58,6 @@ def lookup(config: Config, names: Sequence[str]) -> Any:
     return _lookup(config, names)
 
 
-def holds_nothing_beyond(produced: Any, current: Any) -> bool:
-    """Whether current holds only what produced holds: nothing added, nothing different."""
-    return current is None or _only_removed(produced, current)
-
-
 def _compares_content(op: str, last: Step, value: Optional[str]) -> bool:
     """Whether the operation depends on what its node holds, not only on it existing."""
     if last.is_multi and value is not None:

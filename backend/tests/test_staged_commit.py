@@ -155,12 +155,12 @@ def test_whether_the_router_holds_a_value_is_judged_after_the_operations_before_
 DUMMY = ("set", "interfaces", "dummy", "dum5", "description", "x")
 
 
-def test_a_commit_again_after_one_that_failed_half_way_does_not_collide_with_what_it_left(stored):
+def test_a_commit_again_after_one_that_failed_half_way_sends_only_what_is_missing(stored):
     svc = service([reply(REJECTED), reply()])
-    change = stage(svc, DUMMY, HOST_NAME)
+    change = stage(svc, DOMAIN, HOST_NAME)
     assert svc.commit_staged([change.id]).response.status == 400
-    # VyOS commits feature by feature: the dummy landed, the host name did not.
-    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+    # VyOS commits feature by feature: one landed, the other did not.
+    svc.live = {**LIVE, "system": {**LIVE["system"], "domain-name": "lab.example"}}
 
     outcome = svc.commit_staged([change.id])
 
@@ -168,11 +168,24 @@ def test_a_commit_again_after_one_that_failed_half_way_does_not_collide_with_wha
     assert svc.sent[1] == ops(HOST_NAME)
 
 
-def test_a_commit_again_after_one_whose_lost_answer_hid_a_success_just_clears_the_change(stored):
-    svc = service([requests.exceptions.ReadTimeout("slow")])
+def test_an_object_an_earlier_attempt_created_collides_and_is_finished_with_force(stored):
+    svc = service([requests.exceptions.ReadTimeout("slow"), reply()])
     change = stage(svc, DUMMY, HOST_NAME)
     assert svc.commit_staged([change.id]).response.status == 504
-    svc.live = {"system": {**LIVE["system"], "host-name": "edge"}, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+    # The answer was lost, the dummy landed. Whose dum5 it is cannot be told from its content.
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+
+    assert [found["reason"] for found in svc.commit_staged([change.id]).conflicts] == ["created"]
+    forced = svc.commit_staged([change.id], force=True)
+
+    assert forced.committed == (change.id,) and svc.sent[1] == ops(HOST_NAME)
+
+
+def test_a_commit_again_after_one_whose_lost_answer_hid_a_success_just_clears_the_change(stored):
+    svc = service([requests.exceptions.ReadTimeout("slow")])
+    change = stage(svc, DOMAIN, HOST_NAME)
+    assert svc.commit_staged([change.id]).response.status == 504
+    svc.live = {**LIVE, "system": {**LIVE["system"], "host-name": "edge", "domain-name": "lab.example"}}
 
     outcome = svc.commit_staged([change.id])
 
@@ -180,12 +193,21 @@ def test_a_commit_again_after_one_whose_lost_answer_hid_a_success_just_clears_th
     assert len(svc.sent) == 1 and pending_ids() == []
 
 
+def test_operations_that_together_change_nothing_are_not_sent(stored):
+    svc = service()
+    change = stage(svc, ("delete", "system", "name-server"), ("set", "system", "name-server", "192.0.2.1"))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent == [] and outcome.committed == (change.id,) and outcome.response is None
+
+
 @pytest.mark.parametrize(
     "theirs",
-    [{"description": "theirs"}, {"description": "x", "address": ["192.0.2.5/32"]}, {"description": "x", "disable": {}}],
-    ids=["another-value", "an-extra-leaf", "an-extra-flag"],
+    [{"description": "x"}, {"description": "theirs"}, {"description": "x", "address": ["192.0.2.5/32"]}, {"description": "x", "disable": {}}],
+    ids=["the-same-content", "another-value", "an-extra-leaf", "an-extra-flag"],
 )
-def test_an_object_someone_else_created_is_a_collision_unless_it_is_only_what_the_change_makes(stored, theirs):
+def test_an_object_that_appeared_since_the_change_was_staged_is_a_collision_whatever_it_holds(stored, theirs):
     svc = service([reply()])
     change = stage(svc, DUMMY)
     svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": theirs}}}
@@ -194,31 +216,6 @@ def test_an_object_someone_else_created_is_a_collision_unless_it_is_only_what_th
 
     assert outcome.conflicts == [{"change": change.id, "operation": 0, "path": ["interfaces", "dummy", "dum5"], "reason": "created"}]
     assert svc.sent == [] and pending_ids() == [change.id]
-
-
-def test_an_object_an_earlier_attempt_left_in_part_is_finished(stored):
-    svc = service([reply()])
-    address = ("set", "interfaces", "dummy", "dum5", "address", "192.0.2.5/32")
-    first, second = stage(svc, DUMMY), stage(svc, address)
-    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
-
-    outcome = svc.commit_staged([first.id, second.id])
-
-    # The object holds only what the two changes make together: no collision, the rest is sent.
-    assert outcome.conflicts == [] and svc.sent == [ops(address)]
-
-    svc.live = LIVE
-    both = stage(svc, DUMMY, address)
-    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x", "address": ["192.0.2.5/32"]}}}}
-    outcome = svc.commit_staged([both.id])
-    assert (outcome.conflicts, outcome.committed, len(svc.sent)) == ([], (both.id,), 1)
-
-    svc.live = LIVE
-    third = stage(svc, HOST_NAME)
-    alone = stage(svc, DUMMY)
-    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x", "address": ["192.0.2.5/32"]}}}}
-    # Judged by the changes chosen for this commit: the address is not theirs to explain.
-    assert [found["reason"] for found in svc.commit_staged([alone.id, third.id]).conflicts] == ["created"]
 
 
 def test_a_change_far_down_a_large_config_is_judged_by_its_own_node(stored, monkeypatch):
