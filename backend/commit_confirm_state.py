@@ -151,15 +151,21 @@ def set_active(
     confirm_time_minutes: int,
     action: str = DEFAULT_ACTION,
     unsaved_before: bool = False,
+    armed_seconds_ago: float = 0.0,
 ) -> CommitConfirmSession:
     """Record a new pending commit-confirm on the router the commit went to.
+
+    ``armed_seconds_ago``: how long before this call the router may have
+    armed its timer (the outcome of a commit it ran after answering is only
+    known later). The countdown runs from then, so it never shows more time
+    than the router has left.
 
     Keyed by the router the row names (``candidate_key``), not by whether its
     credentials were verified yet: a lost reply (502/504) can arm the timer
     before any read verified the row, and the router blocks everyone then.
     A verified row's key is the same router.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc) - timedelta(seconds=max(0.0, armed_seconds_ago))
     actor = current_actor.get()
     router = device_keys.candidate_key(instance_id)
     session = CommitConfirmSession(
