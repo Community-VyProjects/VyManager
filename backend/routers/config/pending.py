@@ -216,9 +216,9 @@ async def list_pending(request: Request):
 async def remove_pending(request: Request, change_id: str):
     """Take one change out of the candidate.
 
-    One's own with nothing but a session that may write at all (not a
-    read-only token): what a user staged is theirs to withdraw, also after
-    they lost the permission it was staged with. Anything else needs write on
+    One's own for any caller but a read-only API token: what a user staged
+    is theirs to withdraw, also after they lost every permission it was
+    staged with. Anything else needs write on
     the configuration (and, for another user's change, an administrator).
     """
     instance = require_session_instance(request)
@@ -240,8 +240,8 @@ async def remove_pending(request: Request, change_id: str):
 async def discard_pending(request: Request, body: Optional[DiscardPendingRequest] = None):
     """Take the caller's own changes out of the candidate, or (scope ``all``) every change.
 
-    With no body, the caller's own. One's own need only a session that may
-    write at all (see remove_pending); every change needs write on the
+    With no body, the caller's own. One's own for any caller but a read-only
+    API token (see remove_pending); every change needs write on the
     configuration, and an administrator when one is another user's.
     """
     scope = body.scope if body else "mine"
@@ -262,34 +262,36 @@ async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
     A save passes its page's write check when it is staged; the groups it
     passed are kept with it. Committing one's own changes needs them again,
     as they are now: a user who lost write on a feature since does not push
-    what they staged there. The refusal names the change, which its author
-    can always remove. A change with no groups kept (staged before they
+    what they staged there. The refusal names every change it holds back;
+    their author can always remove them. A change with no groups kept (staged before they
     were) rests on the caller still writing something on the instance, which
     the route has checked.
     """
-    allowed: set = set()
+    missing: dict = {}  # group -> what the caller lacks, or None when they may write it; asked once each
+    blocked: List[str] = []
     for change in changes:
         for group in change.groups:
-            if group in allowed:
-                continue
-            try:
-                await require_write_permission(request, FeatureGroup(group))
-            except ValueError:
-                missing = "a permission that no longer exists"
-            except HTTPException as refused:
-                if refused.status_code != 403:
-                    raise
-                missing = f"write access to {group.replace('_', ' ').title()}, which you no longer have"
-            else:
-                allowed.add(group)
-                continue
-            raise HTTPException(
-                status_code=403,
-                detail=(
-                    f"Your pending change {change.id} (page {change.feature}) was staged with {missing}. "
-                    "Remove that change, then commit."
-                ),
-            )
+            if group not in missing:
+                try:
+                    feature = FeatureGroup(group)
+                except ValueError:
+                    feature = None
+                    missing[group] = "a permission that no longer exists"
+                if feature is not None:
+                    try:
+                        await require_write_permission(request, feature)
+                    except HTTPException as refused:
+                        if refused.status_code != 403:
+                            raise
+                        missing[group] = f"write access to {group.replace('_', ' ').title()}, which you no longer have"
+                    else:
+                        missing[group] = None
+            if missing[group] is not None:
+                blocked.append(f"Your pending change {change.id} (page {change.feature}) was staged with {missing[group]}.")
+                break
+    if blocked:
+        which = "that change" if len(blocked) == 1 else "those changes"
+        raise HTTPException(status_code=403, detail=" ".join(blocked) + f" Remove {which}, then commit.")
 
 
 @router.post("/commit", response_model=CommitPendingResponse)

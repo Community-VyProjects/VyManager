@@ -1064,6 +1064,50 @@ def test_every_group_of_every_one_of_ones_changes_is_asked_for(api):
     assert refused.status_code == 403 and later.id in refused.json()["detail"] and "Vpn" in refused.json()["detail"]
     assert api.svc.sent == [] and api.checked == ["SYSTEM", "NAT", "VPN"]
 
+    api.refused.clear()
+    api.refused.add("NAT")  # nor only a later group of one change
+    assert later.id in commit(api, {"scope": "mine"}).json()["detail"]
+
+
+def test_every_change_a_lost_permission_holds_back_is_named_at_once(api):
+    first = stage(api.svc, HOST_NAME, groups=["NAT", "SYSTEM"])
+    fine = stage(api.svc, DOMAIN, groups=["SYSTEM"])
+    second = stage(api.svc, DUMMY, groups=["NAT"])
+    third = stage(api.svc, ("set", "system", "time-zone", "UTC"), groups=["GONE"])
+    api.refused.add("NAT")
+
+    detail = commit(api, {"scope": "mine"}).json()["detail"]
+
+    assert detail == (
+        f"Your pending change {first.id} (page system) was staged with write access to Nat, which you no longer have. "
+        f"Your pending change {second.id} (page system) was staged with write access to Nat, which you no longer have. "
+        f"Your pending change {third.id} (page system) was staged with a permission that no longer exists. "
+        "Remove those changes, then commit."
+    )
+    assert fine.id not in detail and api.checked == ["NAT", "SYSTEM"] and api.svc.sent == []
+
+
+def test_a_change_that_lost_two_permissions_is_named_once(api):
+    change = stage(api.svc, HOST_NAME, groups=["NAT", "VPN"])
+    api.refused.update({"NAT", "VPN"})
+
+    detail = commit(api, {"scope": "mine"}).json()["detail"]
+
+    assert detail.count(change.id) == 1 and detail.endswith("Remove that change, then commit.")
+
+
+def test_a_permission_check_that_breaks_is_not_taken_for_a_lost_permission(api, monkeypatch):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+
+    async def broken(request, feature):
+        raise ValueError("the database said something odd")
+
+    monkeypatch.setattr(pending, "require_write_permission", broken)
+
+    with pytest.raises(ValueError):
+        commit(api, {"scope": "mine"})
+    assert api.svc.sent == []
+
 
 def test_a_check_that_fails_for_another_reason_is_passed_on_as_it_is(api, monkeypatch):
     stage(api.svc, HOST_NAME, groups=["SYSTEM"])
