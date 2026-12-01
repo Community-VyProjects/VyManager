@@ -56,6 +56,7 @@ from routers.vrf import vrf
 from routers.system import system
 from routers.power import power as power_router
 from routers.config import config as config_router
+from routers.config import pending as pending_router
 from routers import show as show_router
 from routers.site_updates import site_updates as site_updates_router
 from routers import dashboard as dashboard_router
@@ -439,6 +440,7 @@ app.include_router(vrf.router)
 app.include_router(system.router)
 app.include_router(power_router.router)
 app.include_router(config_router.router)
+app.include_router(pending_router.router)
 app.include_router(show_router.router)
 app.include_router(site_updates_router.router)
 app.include_router(dashboard_router.router)

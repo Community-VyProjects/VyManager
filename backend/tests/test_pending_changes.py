@@ -1,0 +1,461 @@
+"""Listing the changes staged for a router and taking them out again (#1067)."""
+
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI, Request
+from fastapi.testclient import TestClient
+
+import candidate_state
+from config_candidate.store import StagedOperation
+from routers.config import pending
+from tests import test_candidate_state as candidate_tests
+from tests.test_candidate_state import as_actor, verified_row
+
+# The same key, store and "no actor unless a test sets one" as the candidate tests.
+_master_key, stored, _no_actor = candidate_tests._master_key, candidate_tests.stored, candidate_tests._no_actor
+
+ALICE = {"id": "u-alice", "name": "Alice"}
+BOB = {"id": "u-bob", "name": "Bob"}
+CAROL = {"id": "u-carol", "name": "Carol"}  # in another organization
+
+
+def operation(*path, op="set"):
+    return StagedOperation(op=op, path=tuple(path), observed={"node": list(path[:-1]), "objects": [], "value": None})
+
+
+def staged(user, *operations, org="org-1", row="inst-1", train="rolling", feature="system"):
+    as_actor(user_id=user["id"], name=user["name"], org=org)
+    return candidate_state.stage(row, operations or (operation("system", "host-name", "edge"),), train, feature)
+
+
+@pytest.fixture
+def client(monkeypatch, stored):
+    """The real router; who asks comes from request headers, permissions are allowed unless told otherwise."""
+    verified_row("inst-1")
+    verified_row("inst-2", org="org-2")
+    refused = set()
+    admins = set()
+    orgs = {"alice": "org-1", "bob": "org-1", "carol": "org-2"}
+
+    async def read(request, feature):
+        if "read" in refused:
+            raise pending.HTTPException(status_code=403, detail="no read")
+
+    async def write(request, feature):
+        if "write" in refused:
+            raise pending.HTTPException(status_code=403, detail="no write")
+
+    async def is_admin(conn, user_id):
+        assert user_id, "asked about a caller with no user id"
+        return user_id in admins
+
+    class Conn:
+        async def __aenter__(self):
+            return object()
+
+        async def __aexit__(self, *_exc):
+            return False
+
+    monkeypatch.setattr(pending, "require_read_permission", read)
+    monkeypatch.setattr(pending, "require_write_permission", write)
+    monkeypatch.setattr(pending, "is_admin", is_admin)
+    monkeypatch.setattr(pending, "request_scoped_conn", lambda request: Conn())
+
+    app = FastAPI()
+
+    @app.middleware("http")
+    async def session(request: Request, call_next):
+        who = request.headers.get("x-test-user", "alice")
+        if who != "nobody":
+            user = {"alice": ALICE, "bob": BOB, "carol": CAROL}[who]
+            request.state.user = user
+            request.state.org = {"id": orgs[who]} if orgs[who] else None
+            request.state.auth_method = "session"
+            request.state.instance = {
+                "id": "inst-2" if who == "carol" else "inst-1", "host": candidate_tests.HOST, "api_key": "k",
+                "vyos_version": request.headers.get("x-test-version", "2026.09.23-0027-rolling"),
+            }
+        return await call_next(request)
+
+    app.include_router(pending.router)
+    return SimpleNamespace(http=TestClient(app), refused=refused, admins=admins, orgs=orgs)
+
+
+def listed(client, user="alice", **headers):
+    answer = client.http.get("/vyos/config/pending", headers={"x-test-user": user, **headers})
+    assert answer.status_code == 200, answer.text
+    return answer.json()["changes"]
+
+
+def pending_ids():
+    return [change.id for change in candidate_state.pending("inst-1")]
+
+
+# ---------------------------------------------------------------------------
+# The list
+# ---------------------------------------------------------------------------
+
+
+def test_the_list_is_every_change_on_the_router_oldest_first_with_who_staged_it(client):
+    first = staged(ALICE, operation("system", "host-name", "edge"), feature="system")
+    second = staged(BOB, operation("service", "ntp", "server", "192.0.2.1", op="delete"), feature="ntp")
+
+    changes = listed(client)
+
+    assert [change["id"] for change in changes] == [first.id, second.id]
+    assert changes[0] == {
+        "id": first.id, "seq": 1, "feature": "system", "created_at": first.created_at.isoformat(),
+        "author": {"name": "Alice", "mine": True, "other_organization": False},
+        "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}],
+        "for_this_version": True,
+    }
+    assert changes[1]["author"] == {"name": "Bob", "mine": False, "other_organization": False}
+    assert changes[1]["operations"] == [{"op": "delete", "path": ["service", "ntp", "server", "192.0.2.1"]}]
+
+
+def test_with_nothing_staged_the_list_is_empty(client):
+    assert listed(client) == []
+
+
+def test_a_user_in_another_organization_is_not_named_either_way(client):
+    staged(ALICE)
+    staged(CAROL, org="org-2", row="inst-2")
+
+    seen_by_alice = [change["author"] for change in listed(client, "alice")]
+    seen_by_carol = [change["author"] for change in listed(client, "carol")]
+
+    assert seen_by_alice == [
+        {"name": "Alice", "mine": True, "other_organization": False},
+        {"name": None, "mine": False, "other_organization": True},
+    ]
+    assert seen_by_carol == [
+        {"name": None, "mine": False, "other_organization": True},
+        {"name": "Carol", "mine": True, "other_organization": False},
+    ]
+
+
+def test_with_no_organization_on_either_side_nobody_is_named_but_oneself(client, monkeypatch):
+    staged(ALICE, org=None)
+    staged(BOB, org=None)
+    monkeypatch.setitem(client.orgs, "alice", None)
+
+    assert [change["author"] for change in listed(client)] == [
+        {"name": "Alice", "mine": True, "other_organization": False},
+        {"name": None, "mine": False, "other_organization": True},
+    ]
+
+
+def test_a_change_staged_with_no_user_is_nobodys(client):
+    candidate_state.stage("inst-1", (operation("system", "host-name", "edge"),), "rolling", "system")
+
+    assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": True}
+
+
+M = pending.MASK
+
+
+@pytest.mark.parametrize(
+    "path, shown",
+    [
+        # The value of a secret leaf, one case per kind of name.
+        ("system login user ops authentication plaintext-password hunter2", "system login user ops authentication plaintext-password M"),
+        ("system login user ops authentication encrypted-password $6$x", "system login user ops authentication encrypted-password M"),
+        ("container registry r1 authentication password pw", "container registry r1 authentication password M"),
+        ("interfaces bonding bond0 eapol passphrase pp", "interfaces bonding bond0 eapol passphrase M"),
+        ("vpn ipsec authentication psk peer1 secret s3cret", "vpn ipsec authentication psk M M M"),
+        ("vpn l2tp remote-access lns shared-secret s", "vpn l2tp remote-access lns shared-secret M"),
+        ("vpn ipsec profile p1 authentication pre-shared-secret s", "vpn ipsec profile p1 authentication pre-shared-secret M"),
+        ("interfaces wireguard wg0 peer p1 preshared-key PSK=", "interfaces wireguard wg0 peer p1 preshared-key M"),
+        ("interfaces wireguard wg0 private-key AAAA=", "interfaces wireguard wg0 private-key M"),
+        ("service https api keys id vym key abc", "service https api keys id vym key M"),
+        ("interfaces macsec macsec0 security mka cak CAK", "interfaces macsec macsec0 security mka cak M"),
+        ("service monitoring telegraf influxdb authentication token T", "service monitoring telegraf influxdb authentication token M"),
+        ("service monitoring telegraf azure-data-explorer authentication client-secret S",
+         "service monitoring telegraf azure-data-explorer authentication client-secret M"),
+        ("firewall global-options geoip maxmind-license-key K", "firewall global-options geoip maxmind-license-key M"),
+        ("service salt-minion master-key K", "service salt-minion master-key M"),
+        ("protocols ospf area 0 virtual-link 1.1.1.1 authentication md5 key-id 1 md5-key k",
+         "protocols ospf area 0 virtual-link 1.1.1.1 authentication md5 key-id 1 md5-key M"),
+        ("vpn l2tp remote-access ppp-options ipv6-peer-interface-id-secret S",
+         "vpn l2tp remote-access ppp-options ipv6-peer-interface-id-secret M"),
+        # A leaf that is the secret only as a leaf; the node of the same name hides nothing.
+        # (Other leaves called ``authentication`` hold a mode and are hidden with it.)
+        ("protocols ospf area 0 authentication md5", "protocols ospf area 0 authentication M"),
+        ("protocols nhrp tunnel tun0 authentication NHRPSECRET", "protocols nhrp tunnel tun0 authentication M"),
+        ("system login user ops authentication public-keys k1 type ssh-rsa", "system login user ops authentication public-keys k1 type ssh-rsa"),
+        # The secret as an object's name, and everything after it.
+        ("service snmp community s3cret authorization ro", "service snmp community M M M"),
+        ("service dhcp-server dynamic-dns-update tsig-key k1 secret S", "service dhcp-server dynamic-dns-update tsig-key M M M"),
+        # The secret two levels down.
+        ("protocols isis area-password md5 ISISPW", "protocols isis area-password M M"),
+        ("protocols isis domain-password plaintext-password PW", "protocols isis domain-password M M"),
+        ("protocols isis interface eth0 password md5 PW", "protocols isis interface eth0 password M M"),
+        ("system login user ops authentication otp key OTPKEY", "system login user ops authentication otp M M"),
+        ("pki key-pair kp1 private key PEM", "pki key-pair kp1 private M M"),
+        # Nothing to hide: the leaf named without a value, an object that is only called like a secret.
+        ("system login user ops authentication plaintext-password", "system login user ops authentication plaintext-password"),
+        ("system login user password full-name Pass Word", None),
+        ("system login user key authentication public-keys secret type ssh-rsa", "system login user key authentication public-keys secret type ssh-rsa"),
+        ("system host-name password", "system host-name password"),
+    ],
+)
+def test_a_secret_in_a_staged_path_is_not_shown(client, path, shown):
+    parts = tuple(path.split()) if shown is not None else ("system", "login", "user", "password", "full-name", "Pass Word")
+    expected = [M if part == "M" else part for part in shown.split()] if shown is not None else list(parts)
+    staged(ALICE, operation(*parts))
+
+    assert listed(client)[0]["operations"][0]["path"] == expected
+
+
+def test_a_path_only_the_other_release_knows_is_masked_by_that_releases_tree(client):
+    # NHRP's secret leaf is ``cisco-authentication`` on 1.4 and ``authentication`` on 1.5.
+    staged(ALICE, operation("protocols", "nhrp", "tunnel", "tun0", "cisco-authentication", "S"), train="sagitta")
+
+    assert listed(client)[0]["operations"][0]["path"] == ["protocols", "nhrp", "tunnel", "tun0", "cisco-authentication", M]
+
+
+def test_a_change_is_masked_by_the_tree_of_the_release_it_was_staged_for(client):
+    # 1.5 knows this path and takes ``password`` for the domain's name; 1.4 does not know it.
+    path = ("protocols", "openfabric", "domain", "password", "domain-password", "md5", "S")
+    staged(ALICE, operation(*path), train="rolling")
+    staged(ALICE, operation(*path), train="sagitta")
+
+    by_its_own_tree, by_no_tree = [change["operations"][0]["path"] for change in listed(client)]
+
+    assert by_its_own_tree == ["protocols", "openfabric", "domain", "password", "domain-password", M, M]
+    assert by_no_tree == ["protocols", "openfabric", "domain", "password", M, M, M]
+
+
+@pytest.mark.parametrize("train", ["rolling", "no-such-train"])
+def test_a_path_no_tree_knows_is_hidden_after_anything_that_could_be_a_secret(client, train):
+    staged(
+        ALICE,
+        operation("no-such", "node", "authentication", "x", "y"),
+        operation("no-such", "password", "x"),
+        operation("no-such", "node", "plain", "x"),
+        train=train,
+    )
+
+    assert [shown["path"] for shown in listed(client)[0]["operations"]] == [
+        ["no-such", "node", "authentication", M, M],
+        ["no-such", "password", M],
+        ["no-such", "node", "plain", "x"],
+    ]
+
+
+# Every node name in the two reference trees that could be a secret's is
+# either hidden (pending.SECRET_NODES / SECRET_LEAVES) or listed here as
+# harmless. A new VyOS node that looks like one fails this until it is sorted.
+LOOKS_SECRET = r"key|pass|secret|token|psk|cak|auth|community|credential|license|otp|private"
+HARMLESS = {
+    "advertise-passive-only", "auth", "auth-mode", "authoritative", "authoritative-domain", "authorization", "cake",
+    "community-list", "credentials-ttl", "disable-password-authentication", "disable-rekey", "disable-send-community",
+    "dynamic-author", "extcommunity", "extcommunity-list", "hostkey-algorithm", "ikev2-reauth",
+    "key-exchange", "key-id", "key-name", "key-pair", "keyboard-layout", "keys",
+    "large-community", "large-community-list", "local-block-keyword", "otp-length", "passive", "passive-interface",
+    "password-protected", "pubkey-accepted-algorithm", "public-key", "public-keys", "rekey", "remove-private-as",
+    "rpki-extcommunity", "rsa-key-size", "secret-length", "secret-type", "token-type",
+}
+
+
+def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless():
+    import re
+
+    from config_candidate import kinds
+
+    unsorted, seen = set(), set()
+
+    def walk(node, path):
+        for name, child in node.items():
+            if name == kinds.KINDS_KEY:
+                continue
+            is_leaf = child.get(kinds.KINDS_KEY, "N").startswith("L")
+            if re.search(LOOKS_SECRET, name):
+                seen.add(name)
+                hidden = name in pending.SECRET_NODES or (is_leaf and name in pending.SECRET_LEAVES)
+                harmless = name in HARMLESS or (not is_leaf and name in pending.SECRET_LEAVES)
+                if hidden == harmless:
+                    unsorted.add((" ".join(path + [name]), "leaf" if is_leaf else "node"))
+            walk(child, path + [name])
+
+    for train in (kinds.SAGITTA, kinds.ROLLING):
+        walk(kinds.kinds_of(train), [])
+
+    assert unsorted == set()
+    # And neither list names a node the trees do not have.
+    assert (pending.SECRET_NODES | pending.SECRET_LEAVES | HARMLESS) - seen == set()
+
+
+def test_a_change_that_does_not_open_or_is_for_another_release_is_listed_as_such(client):
+    import dataclasses
+
+    change = staged(ALICE, train="sagitta")
+    key = candidate_tests.ROUTER
+    candidate_state._candidates[key] = [dataclasses.replace(change, operations=None)]
+
+    (shown,) = listed(client)
+    assert (shown["operations"], shown["for_this_version"]) == (None, False)
+    assert listed(client, **{"x-test-version": "1.4.3"})[0]["for_this_version"] is True
+
+
+def test_the_list_needs_read_on_the_configuration_and_an_instance(client):
+    staged(ALICE)
+    client.refused.add("read")
+    assert client.http.get("/vyos/config/pending").status_code == 403
+
+    client.refused.clear()
+    assert client.http.get("/vyos/config/pending", headers={"x-test-user": "nobody"}).status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Taking a change out
+# ---------------------------------------------------------------------------
+
+
+def test_a_user_removes_their_own_change(client):
+    mine, bobs = staged(ALICE), staged(BOB)
+
+    answer = client.http.delete(f"/vyos/config/pending/{mine.id}")
+
+    assert (answer.status_code, answer.json()) == (200, {"success": True, "removed": 1})
+    assert pending_ids() == [bobs.id]
+
+
+def test_another_users_change_can_only_be_removed_by_an_administrator(client):
+    bobs = staged(BOB)
+
+    refused = client.http.delete(f"/vyos/config/pending/{bobs.id}")
+    assert refused.status_code == 403 and "administrator" in refused.json()["detail"]
+    assert pending_ids() == [bobs.id]
+
+    client.admins.add("u-alice")
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").json() == {"success": True, "removed": 1}
+    assert pending_ids() == []
+
+
+def test_a_change_with_no_user_is_not_the_callers_even_when_the_caller_has_no_user_id(client, monkeypatch):
+    change = candidate_state.stage("inst-1", (operation("system", "host-name", "edge"),), "rolling", "system")
+    assert change.author.user_id is None
+    monkeypatch.setitem(ALICE, "id", None)
+
+    assert client.http.delete(f"/vyos/config/pending/{change.id}").status_code == 403
+    assert pending_ids() == [change.id]
+
+
+def test_a_change_taken_out_while_the_caller_was_being_checked_is_a_404(client, monkeypatch):
+    bobs = staged(BOB)
+
+    async def is_admin(conn, user_id):
+        candidate_state.remove("inst-1", [bobs.id])  # its author discards it meanwhile
+        return True
+
+    monkeypatch.setattr(pending, "is_admin", is_admin)
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 404
+
+
+def test_removing_a_change_that_is_not_pending_is_a_404(client):
+    staged(ALICE)
+
+    assert client.http.delete("/vyos/config/pending/no-such-id").status_code == 404
+    assert len(pending_ids()) == 1
+
+
+def test_a_change_on_another_router_cannot_be_removed_from_here(client):
+    verified_row("inst-9", host="r9.lab")
+    elsewhere = staged(ALICE, row="inst-9")
+
+    assert client.http.delete(f"/vyos/config/pending/{elsewhere.id}").status_code == 404
+    assert [change.id for change in candidate_state.pending("inst-9")] == [elsewhere.id]
+
+
+def test_removing_needs_write_on_the_configuration(client):
+    mine = staged(ALICE)
+    client.refused.add("write")
+
+    assert client.http.delete(f"/vyos/config/pending/{mine.id}").status_code == 403
+    assert client.http.post("/vyos/config/pending/discard", json={}).status_code == 403
+    assert pending_ids() == [mine.id]
+
+
+# ---------------------------------------------------------------------------
+# Discarding
+# ---------------------------------------------------------------------------
+
+
+def test_discard_takes_out_the_callers_own_changes_and_leaves_the_rest(client):
+    staged(ALICE)
+    bobs = staged(BOB)
+    staged(ALICE)
+
+    answer = client.http.post("/vyos/config/pending/discard", json={})
+
+    assert answer.json() == {"success": True, "removed": 2}
+    assert pending_ids() == [bobs.id]
+
+
+def test_discard_with_no_body_is_the_callers_own(client):
+    staged(ALICE)
+    bobs = staged(BOB)
+
+    answer = client.http.post("/vyos/config/pending/discard")
+
+    assert (answer.status_code, answer.json()) == (200, {"success": True, "removed": 1})
+    assert pending_ids() == [bobs.id]
+
+
+def test_discard_with_nothing_of_ones_own_removes_nothing_and_asks_nobody(client, monkeypatch):
+    bobs = staged(BOB)
+    monkeypatch.setattr(pending, "is_admin", lambda *_args: pytest.fail("asked"))
+
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "mine"}).json() == {"success": True, "removed": 0}
+    assert pending_ids() == [bobs.id]
+
+
+def test_discard_all_with_another_users_change_in_it_is_for_an_administrator(client):
+    staged(ALICE)
+    staged(BOB)
+
+    refused = client.http.post("/vyos/config/pending/discard", json={"scope": "all"})
+    assert refused.status_code == 403
+    assert len(pending_ids()) == 2  # all or nothing: the caller's own stay as well
+
+    client.admins.add("u-alice")
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).json() == {"success": True, "removed": 2}
+    assert pending_ids() == []
+
+
+def test_discard_all_of_only_ones_own_changes_needs_no_administrator(client):
+    staged(ALICE)
+    staged(ALICE)
+
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).json() == {"success": True, "removed": 2}
+
+
+def test_an_unknown_scope_is_refused(client):
+    staged(ALICE)
+
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "theirs"}).status_code == 422
+    assert len(pending_ids()) == 1
+
+
+def test_a_removed_change_is_deleted_from_the_store(client, stored):
+    mine, kept = staged(ALICE), staged(ALICE)
+
+    assert client.http.delete(f"/vyos/config/pending/{mine.id}").json() == {"success": True, "removed": 1}
+    stored.run(candidate_state.flush_and_detach_store())
+
+    deletes = [args for statement, args in stored.pool.statements if statement == "DELETE"]
+    assert deletes == [(mine.id,)] and kept.id not in deletes[0]
+    assert stored.pool.deleted_on == [candidate_tests.ROUTER]
+
+
+def test_the_routes_are_part_of_the_application():
+    from app import app
+
+    paths = app.openapi()["paths"]
+
+    assert "get" in paths["/vyos/config/pending"]
+    assert "delete" in paths["/vyos/config/pending/{change_id}"]
+    assert "post" in paths["/vyos/config/pending/discard"]

@@ -42,6 +42,13 @@ def _load(train: str) -> Kinds:
         return json.load(handle)
 
 
+def kinds_of(train: str) -> Kinds:
+    """The kinds tree of a release train. Raises ValueError for a name that is not one."""
+    if train not in (SAGITTA, ROLLING):
+        raise ValueError(f"not a release train: {train!r}")
+    return _load(train)
+
+
 def kinds_for(version: str) -> Kinds:
     """The kinds tree for a device version. Shared, so callers must not change it."""
     return _load(train_for(version))
