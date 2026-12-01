@@ -1,10 +1,12 @@
 """
-Pending changes: what is staged for the active instance's router, and taking changes out again.
+Pending changes: what is staged for the active instance's router, committing it, and taking changes out again.
 
 The candidate is shared by everyone who manages the router (see
 ``candidate_state``). Whoever may read the configuration sees every pending
 change with its author. A change is taken out by its author, or by a site
-administrator; nobody else can throw another user's work away.
+administrator; nobody else can throw another user's work away. A user
+commits their own changes; committing everyone's needs write on the
+configuration.
 """
 
 from typing import List, Literal, Optional
@@ -17,10 +19,10 @@ import candidate_state
 import commit_confirm_state
 from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
-from fastapi_permissions import require_read_permission, require_write_permission
+from fastapi_permissions import reject_read_only_token, require_read_permission, require_write_permission
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, is_admin
-from session_vyos_service import require_session_instance
+from session_vyos_service import get_live_vyos_service, require_session_instance
 
 router = APIRouter(prefix="/vyos/config/pending", tags=["config"])
 
@@ -78,6 +80,29 @@ class DiscardPendingRequest(BaseModel):
 class RemovedPendingResponse(BaseModel):
     success: bool = True
     removed: int
+
+
+class CommitPendingRequest(BaseModel):
+    scope: Literal["mine", "all"] = "all"
+    # Commit although the router changed under a change since it was staged.
+    force: bool = False
+
+
+class PendingConflict(BaseModel):
+    change_id: str
+    author: PendingAuthor
+    feature: str
+    # The node or object that collides, and how: changed, removed or created.
+    path: List[str]
+    reason: str
+
+
+class CommitPendingResponse(BaseModel):
+    success: bool
+    # How many changes left the candidate.
+    committed: int = 0
+    error: Optional[str] = None
+    conflicts: List[PendingConflict] = []
 
 
 def _masked(path: List[str], train: str) -> List[str]:
@@ -192,3 +217,50 @@ async def discard_pending(request: Request, body: Optional[DiscardPendingRequest
     scope = body.scope if body else "mine"
     wanted = [change for change in changes if scope == "all" or _is_mine(change, actor)]
     return RemovedPendingResponse(removed=await _remove(request, instance["id"], wanted))
+
+
+@router.post("/commit", response_model=CommitPendingResponse)
+async def commit_pending(request: Request, body: Optional[CommitPendingRequest] = None):
+    """Commit the staged changes to the router as one commit: everyone's (the default), or the caller's own.
+
+    Nothing is committed when the router changed under a staged change since
+    it was staged: the answer lists the collisions, and the caller removes
+    those changes or commits again with ``force``. A commit the router
+    rejects leaves every change staged and comes back with the router's error.
+    """
+    body = body or CommitPendingRequest()
+    if body.scope == "all":
+        await require_write_permission(request, FeatureGroup.CONFIGURATION)
+    else:
+        # Each of the caller's own changes passed its page's write check when it was staged.
+        reject_read_only_token(request)
+    service = get_live_vyos_service(request)
+    instance_id = request.state.instance["id"]
+    actor = commit_confirm_state.current_actor.get()
+    changes = candidate_state.pending(instance_id)
+    chosen = {change.id: change for change in changes if body.scope == "all" or _is_mine(change, actor)}
+
+    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force)
+
+    if outcome.conflicts:
+        train = kinds.train_for(service.get_version())
+        return CommitPendingResponse(
+            success=False,
+            error="The router's configuration changed under a pending change since it was staged.",
+            conflicts=[
+                PendingConflict(
+                    change_id=found["change"],
+                    author=_shown(chosen[found["change"]], actor, train).author,
+                    feature=chosen[found["change"]].feature,
+                    path=_masked(found["path"], chosen[found["change"]].train),
+                    reason=found["reason"],
+                )
+                for found in outcome.conflicts
+                if found["change"] in chosen
+            ],
+        )
+    if outcome.refused is not None:
+        return CommitPendingResponse(success=False, error=outcome.refused)
+    if outcome.response is not None and outcome.response.status != 200:
+        return CommitPendingResponse(success=False, error=str(outcome.response.error or "The commit failed."))
+    return CommitPendingResponse(success=True, committed=len(outcome.committed))
