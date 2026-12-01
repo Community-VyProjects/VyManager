@@ -101,6 +101,21 @@ describe("the config a save was built from", () => {
     assert.equal(revisions.baseFor("/vyos/firewall/groups/network/batch"), B);
   });
 
+  it("is not a sibling's or a child's, also where a parent fallback is allowed", () => {
+    // Only a sibling loaded: nothing for the peer save.
+    const siblingOnly = loaded(["/vyos/vpn/wireguard/interface/config", A]);
+    assert.equal(siblingOnly.baseFor("/vyos/vpn/wireguard/peer/batch"), undefined);
+
+    // A sibling loaded before the parent: the parent's is the one.
+    const siblingFirst = loaded(["/vyos/vpn/wireguard/interface/config", A], ["/vyos/vpn/wireguard/config", B]);
+    assert.equal(siblingFirst.baseFor("/vyos/vpn/wireguard/peer/batch"), B);
+
+    // Only a child loaded below a directory with nothing of its own.
+    const childOnly = loaded(["/vyos/vpn/wireguard/peer/keys/config", A]);
+    assert.equal(childOnly.baseFor("/vyos/vpn/wireguard/peer/batch"), undefined);
+    assert.equal(childOnly.baseFor("/vyos/vpn/wireguard/batch"), undefined);
+  });
+
   it("is forgotten when the browser goes to another page, and an answer from the old page is not taken", () => {
     const revisions = new ConfigRevisions();
     const onNtp = revisions.begin("/service/ntp");
