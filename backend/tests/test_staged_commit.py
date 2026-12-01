@@ -33,10 +33,11 @@ DOMAIN = ("set", "system", "domain-name", "lab.example")
 REJECTED = "HTTP Error 400: [system host-name] bad\n\nCommit failed\n"
 
 
-def stage(svc, *operations, user="u-alice", name="Alice"):
+def stage(svc, *operations, user="u-alice", name="Alice", groups=()):
     """A browser's save through the service: returns the staged change."""
     as_actor(user_id=user, name=name)
     token = candidate_state.staging_feature.set("system")
+    allowed = candidate_state.write_checked.set(frozenset(groups))
     send = svc.device.configure_multiple_op
     svc.device.configure_multiple_op = lambda op_path=None: reply(CHECKED)
     try:
@@ -44,6 +45,7 @@ def stage(svc, *operations, user="u-alice", name="Alice"):
     finally:
         svc.device.configure_multiple_op = send
         candidate_state.staging_feature.reset(token)
+        candidate_state.write_checked.reset(allowed)
     return candidate_state.pending("inst-stage")[-1]
 
 
@@ -953,12 +955,12 @@ def test_touching_keeps_the_operations_at_above_or_below_a_node():
 @pytest.fixture
 def api(monkeypatch, stored):
     svc = service([reply()])
-    refused = set()
+    refused, checked = set(), []
 
     async def write(request, feature):
-        assert feature == pending.FeatureGroup.CONFIGURATION
-        if "write" in refused:
-            raise HTTPException(status_code=403, detail="no write")
+        checked.append(feature.value)
+        if feature.value in refused or ("write" in refused and feature == pending.FeatureGroup.CONFIGURATION):
+            raise HTTPException(status_code=403, detail=f"no write on {feature.value}")
 
     async def any_write(request):
         if "any" in refused:
@@ -980,7 +982,7 @@ def api(monkeypatch, stored):
         return await call_next(request)
 
     app.include_router(pending.router)
-    return SimpleNamespace(http=TestClient(app), svc=svc, refused=refused)
+    return SimpleNamespace(http=TestClient(app), svc=svc, refused=refused, checked=checked)
 
 
 def commit(api, body=None, user="alice"):
@@ -1028,6 +1030,121 @@ def test_a_user_who_can_no_longer_write_anything_commits_nothing_of_their_own(ap
     assert api.svc.sent == [] and len(pending_ids()) == 1
 
     assert commit(api, {"scope": "all"}).json()["success"] is True  # that one is the configuration check
+
+
+def test_ones_own_changes_need_the_writes_they_were_staged_under_again(api):
+    first = stage(api.svc, HOST_NAME, groups=["SYSTEM", "NAT"])
+    stage(api.svc, DOMAIN, groups=["SYSTEM"])
+    stage(api.svc, DUMMY, user="u-bob", name="Bob", groups=["INTERFACES"])
+    assert first.groups == ("NAT", "SYSTEM")
+
+    api.refused.add("NAT")
+    refused = commit(api, {"scope": "mine"})
+
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == (
+        f"Your pending change {first.id} (page system) was staged with write access to Nat, "
+        "which you no longer have. Remove that change, then commit."
+    )
+    assert api.svc.sent == [] and len(pending_ids()) == 3
+
+    api.refused.clear()
+    del api.checked[:]
+    assert commit(api, {"scope": "mine"}).json()["committed"] == 2
+    assert api.checked == ["NAT", "SYSTEM"]  # each once, and not another user's
+
+
+def test_every_group_of_every_one_of_ones_changes_is_asked_for(api):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+    later = stage(api.svc, DOMAIN, groups=["NAT", "SYSTEM", "VPN"])
+    api.refused.add("VPN")  # only in the later change, and not its first group
+
+    refused = commit(api, {"scope": "mine"})
+
+    assert refused.status_code == 403 and later.id in refused.json()["detail"] and "Vpn" in refused.json()["detail"]
+    assert api.svc.sent == [] and api.checked == ["SYSTEM", "NAT", "VPN"]
+
+    api.refused.clear()
+    api.refused.add("NAT")  # nor only a later group of one change
+    assert later.id in commit(api, {"scope": "mine"}).json()["detail"]
+
+
+def test_every_change_a_lost_permission_holds_back_is_named_at_once(api):
+    first = stage(api.svc, HOST_NAME, groups=["NAT", "SYSTEM"])
+    fine = stage(api.svc, DOMAIN, groups=["SYSTEM"])
+    second = stage(api.svc, DUMMY, groups=["NAT"])
+    third = stage(api.svc, ("set", "system", "time-zone", "UTC"), groups=["GONE"])
+    api.refused.add("NAT")
+
+    detail = commit(api, {"scope": "mine"}).json()["detail"]
+
+    assert detail == (
+        f"Your pending change {first.id} (page system) was staged with write access to Nat, which you no longer have. "
+        f"Your pending change {second.id} (page system) was staged with write access to Nat, which you no longer have. "
+        f"Your pending change {third.id} (page system) was staged with a permission that no longer exists. "
+        "Remove those changes, then commit."
+    )
+    assert fine.id not in detail and api.checked == ["NAT", "SYSTEM"] and api.svc.sent == []
+
+
+def test_a_change_that_lost_two_permissions_is_named_once(api):
+    change = stage(api.svc, HOST_NAME, groups=["NAT", "VPN"])
+    api.refused.update({"NAT", "VPN"})
+
+    detail = commit(api, {"scope": "mine"}).json()["detail"]
+
+    assert detail.count(change.id) == 1 and detail.endswith("Remove that change, then commit.")
+
+
+def test_a_permission_check_that_breaks_is_not_taken_for_a_lost_permission(api, monkeypatch):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+
+    async def broken(request, feature):
+        raise ValueError("the database said something odd")
+
+    monkeypatch.setattr(pending, "require_write_permission", broken)
+
+    with pytest.raises(ValueError):
+        commit(api, {"scope": "mine"})
+    assert api.svc.sent == []
+
+
+def test_a_check_that_fails_for_another_reason_is_passed_on_as_it_is(api, monkeypatch):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+
+    async def no_instance(request, feature):
+        raise HTTPException(status_code=404, detail="No active VyOS instance.")
+
+    monkeypatch.setattr(pending, "require_write_permission", no_instance)
+
+    answer = commit(api, {"scope": "mine"})
+
+    assert (answer.status_code, answer.json()["detail"]) == (404, "No active VyOS instance.")
+
+
+def test_committing_everyones_changes_does_not_ask_for_each_changes_own_writes(api):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+    api.refused.add("SYSTEM")
+
+    assert commit(api, {"scope": "all"}).json()["committed"] == 1
+    assert api.checked == ["CONFIGURATION"]
+
+
+def test_a_change_staged_under_a_permission_that_is_gone_is_not_committed_as_ones_own(api):
+    stage(api.svc, HOST_NAME, groups=["NO_SUCH_GROUP"])
+
+    refused = commit(api, {"scope": "mine"})
+
+    assert refused.status_code == 403 and "no longer exists" in refused.json()["detail"]
+    assert pending_ids()[0] in refused.json()["detail"]
+    assert api.svc.sent == [] and api.checked == []
+
+
+def test_a_change_with_no_writes_noted_rests_on_writing_anything(api):
+    stage(api.svc, HOST_NAME)
+
+    assert commit(api, {"scope": "mine"}).json()["committed"] == 1
+    assert api.checked == []
 
 
 def test_a_refusal_names_the_change_it_is_about(api):

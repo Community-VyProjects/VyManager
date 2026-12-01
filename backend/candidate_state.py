@@ -46,6 +46,16 @@ logger = logging.getLogger(__name__)
 # Set per request by session_vyos_service, read in the threadpool.
 staging_feature: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("staging_feature", default=None)
 
+# The permission groups this request passed a write check for (noted by
+# fastapi_permissions). Kept with a change staged in the request: its author
+# must still hold them to commit it as their own.
+write_checked: contextvars.ContextVar[frozenset] = contextvars.ContextVar("write_checked", default=frozenset())
+
+
+def note_write_check(group: str) -> None:
+    """This request was let through a write check for this permission group."""
+    write_checked.set(write_checked.get() | {group})
+
 
 @contextlib.contextmanager
 def live_reads():
@@ -154,6 +164,7 @@ def stage(
             sealed = store.seal_change(
                 device_key=key, seq=seq, train=train, operations=operations,
                 author=author, feature=feature, instance_id=instance_id,
+                groups=sorted(write_checked.get()),
             )
         except ValueError as exc:
             # No usable master key. A fixed text in place of Python's own (a hex parsing error).

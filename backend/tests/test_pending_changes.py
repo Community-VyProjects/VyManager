@@ -72,6 +72,8 @@ def client(monkeypatch, stored):
             request.state.user = user
             request.state.org = {"id": orgs[who]} if orgs[who] else None
             request.state.auth_method = "session"
+            if request.headers.get("x-test-token") == "read-only":
+                request.state.api_token_scopes = ["read"]
             request.state.instance = {
                 "id": "inst-2" if who == "carol" else "inst-1", "host": candidate_tests.HOST, "api_key": "k",
                 "vyos_version": request.headers.get("x-test-version", "2026.09.23-0027-rolling"),
@@ -370,12 +372,37 @@ def test_a_change_on_another_router_cannot_be_removed_from_here(client):
     assert [change.id for change in candidate_state.pending("inst-9")] == [elsewhere.id]
 
 
-def test_removing_needs_write_on_the_configuration(client):
-    mine = staged(ALICE)
+def test_ones_own_change_is_removed_without_write_on_the_configuration(client):
+    first, second, bobs = staged(ALICE), staged(ALICE), staged(BOB)
     client.refused.add("write")
 
-    assert client.http.delete(f"/vyos/config/pending/{mine.id}").status_code == 403
-    assert client.http.post("/vyos/config/pending/discard", json={}).status_code == 403
+    assert client.http.delete(f"/vyos/config/pending/{first.id}").json() == {"success": True, "removed": 1}
+    assert client.http.post("/vyos/config/pending/discard", json={}).json() == {"success": True, "removed": 1}
+    assert client.http.post("/vyos/config/pending/discard").json() == {"success": True, "removed": 0}
+    assert pending_ids() == [bobs.id] and second.id not in pending_ids()
+
+
+def test_anything_but_ones_own_needs_write_on_the_configuration(client):
+    mine, bobs = staged(ALICE), staged(BOB)
+    client.admins.add(ALICE["id"])
+    client.refused.add("write")
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 403
+    # An id that is not pending answers the same: nothing to learn from it.
+    assert client.http.delete("/vyos/config/pending/no-such-id").status_code == 403
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).status_code == 403
+    assert pending_ids() == [mine.id, bobs.id]
+
+    client.refused.clear()
+    assert client.http.delete("/vyos/config/pending/no-such-id").status_code == 404
+
+
+def test_a_read_only_token_removes_nothing_not_even_its_users_own(client):
+    mine = staged(ALICE)
+    token = {"x-test-token": "read-only"}
+
+    assert client.http.delete(f"/vyos/config/pending/{mine.id}", headers=token).status_code == 403
+    assert client.http.post("/vyos/config/pending/discard", json={}, headers=token).status_code == 403
     assert pending_ids() == [mine.id]
 
 
