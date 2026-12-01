@@ -104,7 +104,7 @@ def client(monkeypatch, device, db):
 
     monkeypatch.setattr(f"{ROUTER}.require_write_permission", _gate("write"))
     monkeypatch.setattr(f"{ROUTER}.require_read_permission", _gate("read"))
-    monkeypatch.setattr(f"{ROUTER}.get_session_vyos_service", lambda _req: Service())
+    monkeypatch.setattr(f"{ROUTER}.get_live_vyos_service", lambda _req: Service())
     monkeypatch.setattr(f"{ROUTER}.request_scoped_conn", scoped_conn)
     monkeypatch.setattr(f"{ROUTER}.event_manager", SimpleNamespace(emit=lambda *_a: None, emit_to_instance=lambda *_a: None))
 
@@ -361,7 +361,7 @@ def test_session_400_passes_through(client, monkeypatch, method, route, body):
     def no_session(_req):
         raise HTTPException(status_code=400, detail="No active VyOS session")
 
-    monkeypatch.setattr(f"{ROUTER}.get_session_vyos_service", no_session)
+    monkeypatch.setattr(f"{ROUTER}.get_live_vyos_service", no_session)
     kwargs = {"json": body} if body is not None else {}
     resp = getattr(client.http, method)(route, **kwargs)
     assert resp.status_code == 400

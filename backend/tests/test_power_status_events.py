@@ -140,7 +140,7 @@ def sse(monkeypatch, db, service, loop_thread):
         return perm["allowed"]
 
     monkeypatch.setattr(events, "request_scoped_conn", _conn_factory(db))
-    monkeypatch.setattr(events, "get_session_vyos_service", get_service)
+    monkeypatch.setattr(events, "get_live_vyos_service", get_service)
     monkeypatch.setattr(events, "has_permission", has_permission)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": INSTANCE})))
 

@@ -18,7 +18,7 @@ import re
 import uuid
 from contextlib import AbstractAsyncContextManager
 
-from session_vyos_service import get_session_vyos_service
+from session_vyos_service import get_live_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.power import PowerMapper
 from vyos_service import VyOSService
@@ -370,7 +370,7 @@ async def _run_power_action(
 
     Returns the scheduled UTC time for 'at' and 'in', else None.
     """
-    service = get_session_vyos_service(request)
+    service = get_live_vyos_service(request)
     user = request.state.user
     instance_id = request.state.instance["id"]
 
@@ -487,7 +487,7 @@ async def get_power_status(request: Request):
     """
     await require_read_permission(request, FeatureGroup.POWER)
 
-    service = get_session_vyos_service(request)
+    service = get_live_vyos_service(request)
     instance_id = request.state.instance["id"]
     return await get_scheduled_power_status(
         lambda: request_scoped_conn(request),

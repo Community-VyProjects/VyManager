@@ -16,7 +16,7 @@ import inspect
 import logging
 
 from routers.config.config import deep_diff
-from session_vyos_service import get_session_vyos_service
+from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from vyos_mappers import CommandMapperRegistry
@@ -715,7 +715,7 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
         mapper = CommandMapperRegistry.get_mapper("system", service.get_version())
         locations = mapper.parse_config_management(
@@ -770,7 +770,7 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
         if not validate_filename(filename):
             raise HTTPException(status_code=400, detail="Invalid filename format")
 
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
         mapper = CommandMapperRegistry.get_mapper("system", service.get_version())
         locations = mapper.parse_config_management(
@@ -852,7 +852,7 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
                 detail="Invalid filename format",
             )
 
-        service = get_session_vyos_service(http_request)
+        service = get_live_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
         mapper = CommandMapperRegistry.get_mapper("system", service.get_version())
         locations = mapper.parse_config_management(
@@ -1056,7 +1056,7 @@ async def get_system_info(request: Request) -> SystemInfo:
     """Get system information about the active VyOS instance."""
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance = request.state.instance
         version = service.get_version()
         hostname = service.config.hostname

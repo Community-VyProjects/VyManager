@@ -17,9 +17,12 @@ import urllib3 as _urllib3
 
 from pyvyos import VyDevice
 from pyvyos.core.rest_client import ApiResponse
+import candidate_state
 import commit_confirm_state
 import saved_config
 import device_keys
+from config_candidate import conflicts, kinds, tree
+from config_candidate.store import StagedOperation
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
 from vyos_builders.interfaces import (
@@ -150,6 +153,13 @@ def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
 
 _NO_LOCK = contextlib.nullcontext()
 
+# Added to a staged save's operations to have the router check them without
+# committing: every set and delete before it is checked (path, value, range),
+# then this one fails and the router drops the lot. It always answers with
+# SENTINEL_ERROR; anything else is what is wrong with the save.
+VALIDATION_SENTINEL = "vymanager-validate-sentinel"
+SENTINEL_ERROR = f"Configuration path: [{VALIDATION_SENTINEL}] is not valid"
+
 # A configure request that reaches the router right after one it rejected at
 # set time fails with HTTP 400 and the bare text "Set failed", whatever it
 # holds (measured: within 0.5 s on VyOS 1.4.3, with no gap on a 2026 rolling
@@ -244,6 +254,8 @@ class VyOSService:
         )
         # Cache for full configuration (for read operations)
         self._cached_config: Optional[Dict[str, Any]] = None
+        # (live config object, ids of the staged changes, live with them applied)
+        self._candidate_view: Optional[tuple] = None
         if device_config.instance_id:
             device_keys.note(device_config.instance_id, device_config.hostname, device_config.port)
 
@@ -407,7 +419,8 @@ class VyOSService:
         which leaves the baseline untouched and keeps the edit visible.
         """
         try:
-            set_managed_config(instance_id, self.get_full_config(refresh=True))
+            with candidate_state.live_reads():
+                set_managed_config(instance_id, self.get_full_config(refresh=True))
         except Exception:
             clear_managed_config(instance_id)
             logger.exception(
@@ -462,7 +475,8 @@ class VyOSService:
             path = [str(part) for part in op.get("path", [])]
             node_paths.append(path[:-1] if len(path) > 1 else path)
         try:
-            current = self.get_full_config(refresh=True)
+            with candidate_state.live_reads():
+                current = self.get_full_config(refresh=True)
         except Exception:
             logger.exception("Could not re-read config for instance %s after a failed commit", instance_id)
             clear_managed_config(instance_id)
@@ -544,6 +558,11 @@ class VyOSService:
         The router's write lock is held from the commit-confirm check to the
         recorded result, so another write cannot land in between.
         """
+        feature = candidate_state.staging_feature.get()
+        if feature is not None and self.config.instance_id:
+            # A browser save: staged for the router's candidate, committed later.
+            return self._stage_batch(batch, self.config.instance_id, feature)
+
         if (
             self.config.commit_confirm_enabled
             and self.config.instance_id
@@ -563,6 +582,88 @@ class VyOSService:
                     event_manager.emit(self.config.instance_id, EVENT_CONFIG_DIFF, None)
                 else:
                     self._note_failed_commit(self.config.instance_id, operations, response)
+        return response
+
+    def _stage_batch(self, batch: BatchOperations, instance_id: str, feature: str) -> ApiResponse:
+        """Stage a page save instead of committing it.
+
+        The router checks the operations without committing them (see
+        VALIDATION_SENTINEL), each is recorded with what it depends on in the
+        router's config now (``config_candidate.conflicts.observe``, compared
+        again at commit), and the save joins the router's candidate. Status
+        200 means staged; a save the router or VyManager cannot take comes
+        back as a rejected commit does, status 400 with the reason, so the
+        page shows it the same way. Nothing on the router changes, and
+        staging goes on while a commit-confirm is pending.
+
+        The router's write lock is held throughout: saves on one router are
+        staged one at a time, in the order they are answered.
+        """
+        if batch.is_empty():
+            raise ValueError("Cannot execute empty batch")
+        operations = [
+            {"op": operation["op"], "path": [str(part) for part in operation["path"]]}
+            for operation in batch.get_operations()
+        ]
+        with self._write_lock():
+            refused = self._validate_on_router(operations)
+            if refused is not None:
+                return refused
+            try:
+                with candidate_state.live_reads():
+                    live = self.get_full_config(refresh=True)
+                known = kinds.kinds_for(self.config.version)
+                staged = [
+                    StagedOperation(
+                        op=operation["op"], path=tuple(operation["path"]),
+                        observed=conflicts.observe(live, known, operation),
+                    )
+                    for operation in operations
+                ]
+            except tree.PathError:
+                # The router took the path, VyManager's own list for this release does not have it.
+                return self._not_staged(
+                    "This change cannot be staged: VyManager does not know one of its "
+                    "configuration paths on this VyOS version."
+                )
+            except RouterRefusedRead as exc:
+                return exc.response
+            except ValueError:
+                logger.exception("Could not read config for instance %s to stage a save", instance_id)
+                return self._not_staged("The router's configuration could not be read, so the change was not staged.")
+            try:
+                change = candidate_state.stage(instance_id, staged, kinds.train_for(self.config.version), feature)
+            except candidate_state.CannotStage as exc:
+                return self._not_staged(str(exc))
+        return ApiResponse(status=200, request={}, result={"staged": change.id}, error=False)
+
+    @staticmethod
+    def _not_staged(reason: str) -> ApiResponse:
+        return ApiResponse(status=400, request={}, result={}, error=reason)
+
+    def _validate_on_router(self, operations: List[Dict[str, Any]]) -> Optional[ApiResponse]:
+        """Have the router check a save without committing it; None when it would take it.
+
+        Otherwise the answer to give the page: the router's own error for the
+        first operation it does not take, or what went wrong reaching it.
+        """
+        probe = operations + [{"op": "set", "path": [VALIDATION_SENTINEL]}]
+        try:
+            response = self._configure(lambda: self.device.configure_multiple_op(op_path=probe))
+        except _requests.exceptions.RequestException as exc:
+            return _transport_failure(exc, "configure")
+        self._router_answered(response.status, _vyos_replied(response))
+        _classify_200_error(response)
+        if response.status == 400 and _error_text(response).split("\n", 1)[0].strip() == SENTINEL_ERROR:
+            return None
+        if response.status == 200:
+            # The router has a node of the sentinel's name and committed the
+            # batch. It cannot be taken back as if nothing happened: say so.
+            logger.error("The validation batch for instance %s was committed by the router", self.config.instance_id)
+            if self.config.instance_id:
+                self._record_managed_config(self.config.instance_id)
+                event_manager.emit(self.config.instance_id, EVENT_CONFIG_DIFF, None)
+            return self._not_staged("The router committed this change at once instead of checking it. It is live, not staged.")
         return response
 
     def _post_api(self, endpoint: str, data: Dict[str, Any]) -> ApiResponse:
@@ -687,7 +788,8 @@ class VyOSService:
         (401/403), else None: this read's own outcome, not a shared flag.
         """
         try:
-            before = self.get_full_config(refresh=True)
+            with candidate_state.live_reads():
+                before = self.get_full_config(refresh=True)
         except RouterRefusedRead as exc:
             return commit_confirm_state.DEFAULT_ACTION, True, exc.response
         except Exception:
@@ -758,6 +860,47 @@ class VyOSService:
         return response
 
     def get_full_config(self, refresh: bool = False) -> Dict[str, Any]:
+        """The router's configuration as this request should see it.
+
+        For a request whose saves are staged (``candidate_state.staging_feature``)
+        that is the router's config with its candidate laid over it, so every
+        page shows the pending changes; for any other caller, and inside
+        ``candidate_state.live_reads()``, the router's own config.
+        """
+        live = self._read_router_config(refresh)
+        if candidate_state.staging_feature.get() is None or not self.config.instance_id:
+            return live
+        return self._with_candidate(live, self.config.instance_id)
+
+    def _with_candidate(self, live: Dict[str, Any], instance_id: str) -> Dict[str, Any]:
+        """``live`` with the staged changes of this row's router applied in order.
+
+        A change is left out when it does not open under this host's key, was
+        staged for another release train, or no longer applies to the tree
+        (the commit step reports those). Kept until the router's config or
+        the candidate changes.
+        """
+        changes = candidate_state.pending(instance_id)
+        if not changes:
+            return live
+        ids = tuple(change.id for change in changes)
+        cached = self._candidate_view
+        if cached is not None and cached[0] is live and cached[1] == ids:
+            return cached[2]
+        known = kinds.kinds_for(self.config.version)
+        train = kinds.train_for(self.config.version)
+        view = live
+        for change in changes:
+            if change.operations is None or change.train != train:
+                continue
+            try:
+                view = tree.apply_operations(view, known, [operation.as_operation() for operation in change.operations])
+            except tree.PathError:
+                continue
+        self._candidate_view = (live, ids, view)
+        return view
+
+    def _read_router_config(self, refresh: bool = False) -> Dict[str, Any]:
         """
         Get the full VyOS configuration (cached for performance).
 

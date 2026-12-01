@@ -33,7 +33,7 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
             return ApiResponse(status=400, request={}, result={}, error="rejected")
 
     monkeypatch.setattr("routers.config.config.require_write_permission", allow)
-    monkeypatch.setattr("routers.config.config.get_session_vyos_service", lambda _req: Service())
+    monkeypatch.setattr("routers.config.config.get_live_vyos_service", lambda _req: Service())
     monkeypatch.setattr("routers.config.config.reconcile_baseline", lambda _id, _cfg: {"nat": {}})
     monkeypatch.setattr("routers.config.config.set_saved_config", lambda *args: saved.append(args))
 

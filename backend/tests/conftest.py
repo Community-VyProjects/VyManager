@@ -37,7 +37,11 @@ def _fresh_router_state():
     commit-confirm, no snapshots and no database store attached.
     """
     _reset_router_state()
+    # A test that builds a session service in its own thread would leave the
+    # staging mark set for every later test.
+    token = candidate_state.staging_feature.set(None)
     yield
+    candidate_state.staging_feature.reset(token)
     _reset_router_state()
 
 

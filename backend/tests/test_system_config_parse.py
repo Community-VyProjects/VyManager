@@ -140,6 +140,7 @@ def _system_client(monkeypatch, service, *, read=None, write=None):
     monkeypatch.setattr("routers.system.system.require_read_permission", read or allow)
     monkeypatch.setattr("routers.system.system.require_write_permission", write or allow)
     monkeypatch.setattr("routers.system.system.get_session_vyos_service", lambda _req: service)
+    monkeypatch.setattr("routers.system.system.get_live_vyos_service", lambda _req: service)
 
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
