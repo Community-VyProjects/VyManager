@@ -4,9 +4,9 @@ Pending changes: what is staged for the active instance's router, committing it,
 The candidate is shared by everyone who manages the router (see
 ``candidate_state``). Whoever may read the configuration sees every pending
 change with its author. A change is taken out by its author, or by a site
-administrator; nobody else can throw another user's work away. A user
-commits their own changes; committing everyone's needs write on the
-configuration.
+administrator; nobody else can throw another user's work away. A user who
+can still write something on the instance commits their own changes;
+committing everyone's needs write on the configuration.
 """
 
 from typing import List, Literal, Optional
@@ -17,9 +17,10 @@ from starlette.concurrency import run_in_threadpool
 
 import candidate_state
 import commit_confirm_state
+import device_keys
 from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
-from fastapi_permissions import reject_read_only_token, require_read_permission, require_write_permission
+from fastapi_permissions import require_any_write_permission, require_read_permission, require_write_permission
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, is_admin
 from session_vyos_service import get_live_vyos_service, require_session_instance
@@ -102,6 +103,8 @@ class CommitPendingResponse(BaseModel):
     # How many changes left the candidate.
     committed: int = 0
     error: Optional[str] = None
+    # The pending change the error is about, when it is about one (to remove it).
+    change_id: Optional[str] = None
     conflicts: List[PendingConflict] = []
 
 
@@ -176,8 +179,16 @@ async def _remove(request: Request, instance_id: str, wanted: List[StagedChange]
             status_code=403,
             detail="Only the user who staged a change, or an administrator, can remove it.",
         )
-    removed = await run_in_threadpool(candidate_state.remove, instance_id, [change.id for change in wanted])
-    return len(removed)
+    return len(await run_in_threadpool(_remove_between_commits, instance_id, [change.id for change in wanted]))
+
+
+def _remove_between_commits(instance_id: str, change_ids: List[str]) -> List[str]:
+    """Remove under the router's write lock: a change a running commit is sending is not "removed" under it.
+
+    The remove waits for the commit; what the commit took is then gone and is not counted.
+    """
+    with device_keys.write_lock(instance_id):
+        return candidate_state.remove(instance_id, change_ids)
 
 
 @router.get("", response_model=PendingChangesResponse)
@@ -232,8 +243,9 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if body.scope == "all":
         await require_write_permission(request, FeatureGroup.CONFIGURATION)
     else:
-        # Each of the caller's own changes passed its page's write check when it was staged.
-        reject_read_only_token(request)
+        # Each of the caller's own changes passed its page's write check when it was staged;
+        # a user who has since lost every write on the instance commits nothing.
+        await require_any_write_permission(request)
     service = get_live_vyos_service(request)
     instance_id = request.state.instance["id"]
     actor = commit_confirm_state.current_actor.get()
@@ -256,11 +268,10 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
                     reason=found["reason"],
                 )
                 for found in outcome.conflicts
-                if found["change"] in chosen
             ],
         )
     if outcome.refused is not None:
-        return CommitPendingResponse(success=False, error=outcome.refused)
+        return CommitPendingResponse(success=False, error=outcome.refused, change_id=outcome.change)
     if outcome.response is not None and outcome.response.status != 200:
         return CommitPendingResponse(success=False, error=str(outcome.response.error or "The commit failed."))
     return CommitPendingResponse(success=True, committed=len(outcome.committed))

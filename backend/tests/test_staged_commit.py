@@ -1,6 +1,10 @@
 """Committing staged changes to the router (#1067)."""
 
+import asyncio
+import contextlib
 import dataclasses
+import logging
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -12,6 +16,7 @@ import candidate_state
 import commit_confirm_state
 import config_state
 import device_keys
+import fastapi_permissions
 import vyos_service
 from pyvyos.core.rest_client import ApiResponse
 from routers.config import pending
@@ -117,12 +122,131 @@ def test_an_instance_with_commit_confirm_commits_the_changes_with_a_rollback_tim
 def test_changes_the_router_already_holds_are_dropped_without_a_commit(stored):
     svc = service()
     change = stage(svc, ("set", "system", "host-name", "lab"), ("delete", "service", "lldp"))
+    not_chosen = stage(svc, DOMAIN, user="u-bob", name="Bob")
 
     outcome = svc.commit_staged([change.id])
 
     assert svc.sent == []
     assert (outcome.response, outcome.committed) == (None, (change.id,))
-    assert pending_ids() == []
+    assert pending_ids() == [not_chosen.id]
+
+
+def test_an_operation_the_router_already_holds_is_not_sent_again(stored):
+    svc = service([reply()])
+    change = stage(svc, HOST_NAME, ("delete", "system", "name-server", "192.0.2.1"), DOMAIN)
+    svc.live = {"system": {"host-name": "edge"}, "interfaces": LIVE["interfaces"]}
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent == [ops(DOMAIN)]
+    assert outcome.committed == (change.id,) and outcome.conflicts == []
+
+
+def test_whether_the_router_holds_a_value_is_judged_after_the_operations_before_it(stored):
+    svc = service([reply()])
+    there_and_back = stage(svc, HOST_NAME, ("set", "system", "host-name", "lab"), HOST_NAME)
+
+    svc.commit_staged([there_and_back.id])
+
+    # The second is no "already there" (the first changed it); a repeat of what the first set is.
+    assert svc.sent == [ops(HOST_NAME, ("set", "system", "host-name", "lab"), HOST_NAME)]
+
+
+DUMMY = ("set", "interfaces", "dummy", "dum5", "description", "x")
+
+
+def test_a_commit_again_after_one_that_failed_half_way_does_not_collide_with_what_it_left(stored):
+    svc = service([reply(REJECTED), reply()])
+    change = stage(svc, DUMMY, HOST_NAME)
+    assert svc.commit_staged([change.id]).response.status == 400
+    # VyOS commits feature by feature: the dummy landed, the host name did not.
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+
+    outcome = svc.commit_staged([change.id])
+
+    assert (outcome.conflicts, outcome.committed) == ([], (change.id,))
+    assert svc.sent[1] == ops(HOST_NAME)
+
+
+def test_a_commit_again_after_one_whose_lost_answer_hid_a_success_just_clears_the_change(stored):
+    svc = service([requests.exceptions.ReadTimeout("slow")])
+    change = stage(svc, DUMMY, HOST_NAME)
+    assert svc.commit_staged([change.id]).response.status == 504
+    svc.live = {"system": {**LIVE["system"], "host-name": "edge"}, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+
+    outcome = svc.commit_staged([change.id])
+
+    assert (outcome.conflicts, outcome.committed, outcome.response) == ([], (change.id,), None)
+    assert len(svc.sent) == 1 and pending_ids() == []
+
+
+def test_an_object_someone_else_created_differently_is_still_a_collision(stored):
+    svc = service([reply()])
+    change = stage(svc, DUMMY)
+    svc.live = {**LIVE, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "theirs"}}}}
+
+    outcome = svc.commit_staged([change.id])
+
+    assert [found["reason"] for found in outcome.conflicts] == ["created"] and svc.sent == []
+
+
+def test_a_row_the_router_refuses_right_after_the_commit_still_loses_the_committed_changes(stored):
+    svc = service([reply()])
+    change = stage(svc, HOST_NAME)
+    show, reads = svc.device.show, []
+
+    def refused_after_the_commit(path=None):
+        reads.append(path)
+        if svc.sent:
+            return ApiResponse(status=403, request={}, result={}, error="HTTP Error 403: no")
+        return show(path)
+
+    svc.device.show = refused_after_the_commit
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.response.status == 200 and outcome.committed == (change.id,)
+    assert candidate_state.router_of("inst-stage") is None  # the row no longer shares the router
+    assert candidate_state.pending_on(ROUTER) == ()
+
+
+def test_committed_is_what_left_the_candidate(stored, monkeypatch):
+    svc = service([reply()])
+    first, second = stage(svc, HOST_NAME), stage(svc, DOMAIN)
+    monkeypatch.setattr(candidate_state, "remove_on", lambda router, ids: [first.id] if (router, list(ids)) == (ROUTER, [first.id, second.id]) else None)
+
+    assert svc.commit_staged([first.id, second.id]).committed == (first.id,)
+
+
+def test_a_change_removed_while_its_commit_runs_waits_and_finds_it_gone(stored):
+    svc = service()
+    change, other = stage(svc, HOST_NAME), stage(svc, DOMAIN)
+    sending, go = threading.Event(), threading.Event()
+
+    def send(op_path=None):
+        svc.sent.append(op_path)
+        sending.set()
+        assert go.wait(5)
+        return reply()
+
+    svc.device.configure_multiple_op = send
+    results = {}
+    committing = threading.Thread(target=lambda: results.update(commit=svc.commit_staged([change.id])))
+    removing = threading.Thread(
+        target=lambda: results.update(removed=pending._remove_between_commits("inst-stage", [change.id, other.id]))
+    )
+    committing.start()
+    assert sending.wait(5)
+    removing.start()
+    removing.join(0.3)
+    waited = removing.is_alive()
+    go.set()
+    committing.join(5)
+    removing.join(5)
+
+    assert waited
+    assert results["commit"].committed == (change.id,)
+    assert results["removed"] == [other.id]  # not the one that is on the router now
 
 
 def test_the_write_lock_is_held_from_the_read_to_the_removal(stored, monkeypatch):
@@ -180,7 +304,7 @@ def test_a_change_to_a_value_the_router_got_meanwhile_is_no_collision(stored):
     outcome = svc.commit_staged([change.id])
 
     assert outcome.conflicts == [] and outcome.committed == (change.id,)
-    assert svc.sent == [ops(HOST_NAME, DOMAIN)]
+    assert svc.sent == [ops(DOMAIN)]
 
 
 # ---------------------------------------------------------------------------
@@ -227,14 +351,19 @@ def test_a_change_of_another_router_cannot_be_committed_from_here(stored):
     ],
     ids=["does-not-open", "other-release", "unknown-path", "observation-of-another-operation"],
 )
-def test_a_change_that_cannot_be_committed_stops_the_whole_commit_and_says_why(stored, damage, said):
+def test_a_change_that_cannot_be_committed_stops_the_whole_commit_and_says_which_and_why(stored, damage, said, caplog):
     svc = service([reply()])
-    good, bad = stage(svc, DOMAIN), stage(svc, HOST_NAME)
+    good, bad = stage(svc, DOMAIN), stage(svc, ("set", "service", "snmp", "community", "s3cret", "authorization", "ro"))
     candidate_state._candidates[ROUTER] = [good, damage(bad)]
 
-    outcome = svc.commit_staged([good.id, bad.id])
+    with caplog.at_level(logging.DEBUG):
+        outcome = svc.commit_staged([good.id, bad.id])
 
-    assert said in outcome.refused and "edge" not in outcome.refused
+    assert said in outcome.refused and "s3cret" not in outcome.refused
+    assert outcome.change == bad.id
+    assert "s3cret" not in caplog.text and "no-such-node" not in caplog.text
+    if said == "damaged":
+        assert bad.id in caplog.text
     assert svc.sent == [] and outcome.committed == () and len(pending_ids()) == 2
 
 
@@ -322,14 +451,19 @@ def test_a_commit_whose_answer_is_lost_leaves_every_change_staged(stored):
 @pytest.fixture
 def api(monkeypatch, stored):
     svc = service([reply()])
-    refused, read_only = set(), set()
+    refused = set()
 
     async def write(request, feature):
         assert feature == pending.FeatureGroup.CONFIGURATION
         if "write" in refused:
             raise HTTPException(status_code=403, detail="no write")
 
+    async def any_write(request):
+        if "any" in refused:
+            raise HTTPException(status_code=403, detail="no write at all")
+
     monkeypatch.setattr(pending, "require_write_permission", write)
+    monkeypatch.setattr(pending, "require_any_write_permission", any_write)
     monkeypatch.setattr(pending, "get_live_vyos_service", lambda request: (pending.require_session_instance(request), svc)[1])
 
     app = FastAPI()
@@ -340,13 +474,11 @@ def api(monkeypatch, stored):
         request.state.user = {"id": f"u-{who}", "name": who.title()}
         request.state.org = {"id": "org-2" if who == "carol" else "org-1"}
         request.state.auth_method = "session"
-        if who in read_only:
-            request.state.api_token_scopes = ["read"]
         request.state.instance = {"id": "inst-stage", "host": HOST, "api_key": "k", "vyos_version": "1.5"}
         return await call_next(request)
 
     app.include_router(pending.router)
-    return SimpleNamespace(http=TestClient(app), svc=svc, refused=refused, read_only=read_only)
+    return SimpleNamespace(http=TestClient(app), svc=svc, refused=refused)
 
 
 def commit(api, body=None, user="alice"):
@@ -360,7 +492,7 @@ def test_commit_with_no_body_commits_everyones_changes(api):
 
     answer = commit(api)
 
-    assert (answer.status_code, answer.json()) == (200, {"success": True, "committed": 2, "error": None, "conflicts": []})
+    assert (answer.status_code, answer.json()) == (200, {"success": True, "committed": 2, "error": None, "change_id": None, "conflicts": []})
     assert api.svc.sent == [ops(HOST_NAME, DOMAIN)] and pending_ids() == []
 
 
@@ -386,12 +518,67 @@ def test_committing_everyones_changes_needs_write_on_the_configuration_ones_own_
     assert commit(api, {"scope": "mine"}).json()["success"] is True
 
 
-def test_a_read_only_token_commits_nothing(api):
+def test_a_user_who_can_no_longer_write_anything_commits_nothing_of_their_own(api):
     stage(api.svc, HOST_NAME)
-    api.read_only.add("alice")
+    api.refused.add("any")
 
     assert commit(api, {"scope": "mine"}).status_code == 403
     assert api.svc.sent == [] and len(pending_ids()) == 1
+
+    assert commit(api, {"scope": "all"}).json()["success"] is True  # that one is the configuration check
+
+
+def test_a_refusal_names_the_change_it_is_about(api):
+    change = stage(api.svc, HOST_NAME)
+    candidate_state._candidates[ROUTER] = [dataclasses.replace(change, operations=None)]
+
+    answer = commit(api).json()
+
+    assert answer["success"] is False and answer["change_id"] == change.id and "encryption key" in answer["error"]
+
+
+# ---------------------------------------------------------------------------
+# Write on anything
+# ---------------------------------------------------------------------------
+
+
+def any_write(monkeypatch, permissions, super_admin=False, scopes=None, user=True, instance=True):
+    @contextlib.asynccontextmanager
+    async def conn(request):
+        yield object()
+
+    async def is_super_admin(conn, user_id):
+        return super_admin
+
+    async def get_user_permissions(conn, user_id, instance_id, org_id=None):
+        assert (user_id, instance_id, org_id) == ("u-1", "i-1", "org-1")
+        return permissions
+
+    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", conn)
+    monkeypatch.setattr(fastapi_permissions, "is_super_admin", is_super_admin)
+    monkeypatch.setattr(fastapi_permissions, "get_user_permissions", get_user_permissions)
+    state = SimpleNamespace(
+        user={"id": "u-1"} if user else None, instance={"id": "i-1"} if instance else None, org={"id": "org-1"},
+        auth_method="api_token" if scopes else "session", api_token_scopes=scopes,
+    )
+    try:
+        asyncio.run(fastapi_permissions.require_any_write_permission(SimpleNamespace(state=state)))
+    except HTTPException as refused:
+        return refused.status_code
+    return 200
+
+
+def test_write_on_anything_is_write_on_at_least_one_feature(monkeypatch):
+    group, level = fastapi_permissions.FeatureGroup, fastapi_permissions.PermissionLevel
+
+    assert any_write(monkeypatch, {group.FIREWALL: level.READ, group.NAT: level.WRITE}) == 200
+    assert any_write(monkeypatch, {group.FIREWALL: level.READ, group.NAT: level.NONE}) == 403
+    assert any_write(monkeypatch, {}) == 403
+    assert any_write(monkeypatch, {}, super_admin=True) == 200
+    assert any_write(monkeypatch, {}, instance=False) == 404
+    assert any_write(monkeypatch, {}, super_admin=True, instance=False) == 200
+    assert any_write(monkeypatch, {group.NAT: level.WRITE}, user=False) == 401
+    assert any_write(monkeypatch, {group.NAT: level.WRITE}, super_admin=True, scopes=["read"]) == 403
 
 
 def test_commit_mine_with_nothing_of_ones_own_says_so(api):
@@ -399,7 +586,7 @@ def test_commit_mine_with_nothing_of_ones_own_says_so(api):
 
     answer = commit(api, {"scope": "mine"})
 
-    assert answer.json() == {"success": False, "committed": 0, "error": "There is nothing to commit.", "conflicts": []}
+    assert answer.json() == {"success": False, "committed": 0, "error": "There is nothing to commit.", "change_id": None, "conflicts": []}
     assert api.svc.sent == []
 
 
@@ -425,7 +612,7 @@ def test_collisions_come_back_with_whose_change_it_is_and_nothing_is_committed(a
     assert api.svc.sent == [] and len(pending_ids()) == 2
 
     forced = commit(api, {"force": True}).json()
-    assert forced == {"success": True, "committed": 2, "error": None, "conflicts": []}
+    assert forced == {"success": True, "committed": 2, "error": None, "change_id": None, "conflicts": []}
 
 
 def test_the_routers_rejection_comes_back_as_the_error(api):

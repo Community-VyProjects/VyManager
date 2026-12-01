@@ -229,7 +229,7 @@ class StagedCommit:
     """What became of a commit of staged changes.
 
     ``response`` is the router's answer to the commit, or None when nothing
-    was sent: then ``refused`` says why, or ``conflicts`` lists what collides
+    was sent: then ``refused`` says why (``change``: about which change), or ``conflicts`` lists what collides
     (each ``{"change", "operation", "path", "reason"}``; the path is the node
     or object, without the value), or ``committed`` holds changes that
     already were what the router has. ``committed`` is the ids taken out of
@@ -240,6 +240,8 @@ class StagedCommit:
     committed: Tuple[str, ...] = ()
     conflicts: List[Dict[str, Any]] = field(default_factory=list)
     refused: Optional[str] = None
+    # The change a refusal is about, when it is about one.
+    change: Optional[str] = None
 
 
 class VyOSDeviceConfig:
@@ -700,13 +702,16 @@ class VyOSService:
     def commit_staged(self, change_ids: Sequence[str], force: bool = False) -> StagedCommit:
         """Commit these staged changes of this row's router, oldest first, as one commit.
 
-        Under the router's write lock, so nothing is staged or committed in
-        between: the router is read afresh, every operation is compared with
-        what its author saw (``conflicts.find_conflict``), and unless
-        something collides (or ``force``) the operations are committed the
-        way a save was before staging: with a rollback timer when the
-        instance has commit-confirm on. Changes the router took are removed
-        from the candidate; after a failed commit they all stay.
+        Under the router's write lock, so nothing is staged, removed or
+        committed in between: the router is read afresh, every operation is
+        compared with what its author saw (``conflicts.find_conflict``), and
+        unless something collides (or ``force``) the operations are committed
+        the way a save was before staging: with a rollback timer when the
+        instance has commit-confirm on. An operation whose result the router
+        already holds (a commit that failed half way, or whose answer was
+        lost, left it there) is neither a collision nor sent again. Changes
+        the router took are removed from the candidate; after a failed commit
+        they all stay.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
@@ -716,20 +721,23 @@ class VyOSService:
         wanted = set(change_ids)
         with self._write_lock(), candidate_state.live_reads():
             self._refuse_during_commit_confirm()
-            changes = [change for change in candidate_state.pending(instance_id) if change.id in wanted]
+            # Looked up once: a 401 on a read after the commit stops the row sharing the router.
+            router = candidate_state.router_of(instance_id)
+            changes = [change for change in candidate_state.pending_on(router) if change.id in wanted] if router else []
             if not changes:
                 return StagedCommit(refused="There is nothing to commit.")
             train = kinds.train_for(self.config.version)
-            if any(change.operations is None for change in changes):
-                return StagedCommit(refused=(
-                    "A pending change cannot be read: it was stored under another encryption key. "
-                    "Remove it, then commit."
-                ))
-            if any(change.train != train for change in changes):
-                return StagedCommit(refused=(
-                    "A pending change was staged while the router ran another VyOS release. "
-                    "Remove it and make the change again, then commit."
-                ))
+            for change in changes:
+                if change.operations is None:
+                    return StagedCommit(change=change.id, refused=(
+                        "A pending change cannot be read: it was stored under another encryption key. "
+                        "Remove it, then commit."
+                    ))
+                if change.train != train:
+                    return StagedCommit(change=change.id, refused=(
+                        "A pending change was staged while the router ran another VyOS release. "
+                        "Remove it and make the change again, then commit."
+                    ))
             try:
                 live = self.get_full_config(refresh=True)
             except RouterRefusedRead as exc:
@@ -743,35 +751,44 @@ class VyOSService:
             known = kinds.kinds_for(self.config.version)
             operations: List[Dict[str, Any]] = []
             colliding: List[Dict[str, Any]] = []
-            try:
-                for change in changes:
-                    for index, staged in enumerate(change.operations or ()):
-                        operation = staged.as_operation()
-                        operations.append(operation)
+            result = copy.deepcopy(live)  # what the router holds once the operations so far are in
+            for change in changes:
+                for index, staged in enumerate(change.operations or ()):
+                    operation = staged.as_operation()
+                    try:
+                        top = operation["path"][0] if operation["path"] else None
+                        before = copy.deepcopy(result.get(top))
+                        tree.apply_operation(result, known, operation)
+                        if result.get(top) == before:
+                            continue  # already there
                         found = conflicts.find_conflict(live, known, operation, staged.observed)
-                        if found is not None:
-                            colliding.append({
-                                "change": change.id, "operation": index,
-                                "path": list(found["path"]), "reason": found["reason"],
-                            })
-                after = tree.apply_operations(live, known, operations)
-            except (tree.PathError, conflicts.ObservationMismatch):
-                # Staged under this release's tree, so this is a damaged row, not a user's mistake.
-                logger.exception("A staged change of instance %s does not fit the reference tree", instance_id)
-                return StagedCommit(refused="A pending change is damaged and cannot be committed. Remove it, then commit.")
+                    except (tree.PathError, conflicts.ObservationMismatch):
+                        # Staged under this release's tree, so this is a damaged row, not a user's
+                        # mistake. The exception's text holds the path with its values: not logged.
+                        logger.error(
+                            "Operation %d of staged change %s of instance %s does not fit the reference tree",
+                            index, change.id, instance_id,
+                        )
+                        return StagedCommit(change=change.id, refused=(
+                            "A pending change is damaged and cannot be committed. Remove it, then commit."
+                        ))
+                    operations.append(operation)
+                    if found is not None:
+                        colliding.append({
+                            "change": change.id, "operation": index,
+                            "path": list(found["path"]), "reason": found["reason"],
+                        })
             if colliding and not force:
                 return StagedCommit(conflicts=colliding)
 
-            ids = tuple(change.id for change in changes)
-            if after == live:
+            ids = [change.id for change in changes]
+            if not operations:
                 # The router already holds every value: nothing to send, nothing left pending.
-                candidate_state.remove(instance_id, ids)
-                return StagedCommit(committed=ids)
+                return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)))
             response = self.execute_batch(_Operations(operations))
             if response.status != 200:
                 return StagedCommit(response=response)
-            candidate_state.remove(instance_id, ids)
-            return StagedCommit(response=response, committed=ids)
+            return StagedCommit(response=response, committed=tuple(candidate_state.remove_on(router, ids)))
 
     @staticmethod
     def _not_staged(reason: str) -> ApiResponse:
