@@ -480,11 +480,24 @@ def test_a_commit_confirm_the_router_runs_in_the_background_is_armed_once_it_is_
     assert posted == [{"commands": ops(KEY, DUMMY), "confirm_time": 5}]
     session = commit_confirm_state.blocking("inst-stage")
     assert len(svc.reads) > 4  # recorded after the wait, not on the reply ...
-    waited = sum(clock["slept"])
-    assert waited == 5.0
-    # ... with the countdown running from the reply: the router armed its timer when the commit ended.
+    assert sum(clock["slept"]) == 5.0
+    # ... with the countdown running from the last answer before the API went away (4 s ago):
+    # the router armed its timer when the commit ended, which was not before that.
     left = (session.expires_at - datetime.now(timezone.utc)).total_seconds()
-    assert 5 * 60 - waited - 2 < left <= 5 * 60 - waited
+    assert 5 * 60 - 4 - 2 < left <= 5 * 60 - 4
+
+
+def test_a_background_commit_longer_than_the_confirm_time_still_has_its_countdown(clock, monkeypatch):
+    svc = router([BEFORE] + [BOTH] * 70 + [DOWN, DOWN, DOWN, BOTH])
+    confirming(svc, monkeypatch, background())
+    svc.config.commit_confirm_minutes = 1
+
+    assert svc.execute_batch(batch(KEY, DUMMY)).status == 200
+
+    session = commit_confirm_state.blocking("inst-stage")
+    left = (session.expires_at - datetime.now(timezone.utc)).total_seconds()
+    assert sum(clock["slept"]) == 76.0
+    assert 60 - 6 - 2 < left <= 60 - 6  # from the 70th read, the last before the API went away
 
 
 def test_a_commit_confirm_whose_background_commit_failed_arms_nothing(clock, monkeypatch):
@@ -496,16 +509,40 @@ def test_a_commit_confirm_whose_background_commit_failed_arms_nothing(clock, mon
     assert response.status == 400 and commit_confirm_state.blocking("inst-stage") is None
 
 
-def test_a_commit_confirm_not_seen_to_finish_shows_no_more_time_than_the_router_can_have_left(clock, monkeypatch):
+def test_a_commit_confirm_not_seen_to_finish_is_never_recorded_as_run_out(clock, monkeypatch):
     svc = router([BEFORE, BOTH])
     confirming(svc, monkeypatch, background())
+    svc.config.commit_confirm_minutes = 3
 
     response = svc.execute_batch(batch(KEY, DUMMY))
 
+    # Never seen to end, so the router cannot have armed its timer yet: the full time from now,
+    # also when the wait was longer than the confirm time.
     session = commit_confirm_state.blocking("inst-stage")
     left = (session.expires_at - datetime.now(timezone.utc)).total_seconds()
     assert response.status == 504 and response.error.startswith(vyos_service.UNANSWERED_COMMIT_CONFIRM_NOTICE)
-    assert 5 * 60 - 180 - 2 < left <= 5 * 60 - 180
+    assert 3 * 60 - 2 < left <= 3 * 60
+
+
+def test_a_commit_confirm_whose_router_could_not_be_read_at_all_counts_from_now(clock, monkeypatch):
+    svc = router([BEFORE, 500])
+    confirming(svc, monkeypatch, background())
+    svc.config.commit_confirm_minutes = 3
+
+    assert svc.execute_batch(batch(KEY, DUMMY)).status == 504
+
+    left = (commit_confirm_state.blocking("inst-stage").expires_at - datetime.now(timezone.utc)).total_seconds()
+    assert 3 * 60 - 2 < left <= 3 * 60
+
+
+def test_a_commit_confirm_whose_api_did_not_come_back_counts_from_when_it_went_away(clock, monkeypatch):
+    svc = router([BEFORE, BOTH, BOTH, DOWN])
+    confirming(svc, monkeypatch, background())
+
+    assert svc.execute_batch(batch(KEY, DUMMY)).status == 504
+
+    left = (commit_confirm_state.blocking("inst-stage").expires_at - datetime.now(timezone.utc)).total_seconds()
+    assert 5 * 60 - 178 - 2 < left <= 5 * 60 - 178
 
 
 def test_a_commit_confirm_the_router_ran_before_answering_counts_from_now(clock, monkeypatch):

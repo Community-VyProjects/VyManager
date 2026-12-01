@@ -672,8 +672,14 @@ class VyOSService:
 
     def _settled_after_background_commit(
         self, https_part_missing: Callable[[Dict[str, Any]], bool],
-    ) -> Optional[Dict[str, Any]]:
-        """Wait for a commit the router runs after its reply; the config it ends with, or None when that was not seen in time.
+    ) -> Tuple[Optional[Dict[str, Any]], float]:
+        """Wait for a commit the router runs after its reply.
+
+        Returns (the config it ends with, or None when that was not seen in
+        time; the time.monotonic() the commit cannot have ended before). The
+        commit ends after its HTTPS part took the API away, so that is the
+        last moment the API answered before it was gone; now, when it never
+        went away. A commit-confirm timer is armed when the commit ends.
 
         Measured on 1.4.3 and rolling (findings E26): the reply comes at
         once. While the commit runs, reads show the config with the request's
@@ -688,35 +694,46 @@ class VyOSService:
         (``https_part_missing``); while all of it shows, the commit is still
         running or the restart is still to come.
         """
-        end = _time.monotonic() + BACKGROUND_COMMIT_SECONDS
-        restarted = False
+        answered = _time.monotonic()  # the reply
+        end = answered + BACKGROUND_COMMIT_SECONDS
+        gone_after: Optional[float] = None  # when the API last answered before it went away
         last: Optional[Dict[str, Any]] = None
         same = 0
+
+        def not_before() -> float:
+            return gone_after if gone_after is not None else _time.monotonic()
+
         while _time.monotonic() < end:
             _time.sleep(BACKGROUND_COMMIT_POLL_SECONDS)
             state, config = self._probe_router()
             if state == "refused":
-                return None  # this key no longer works on the router (the commit may have removed it)
+                return None, not_before()  # this key no longer works on the router (the commit may have removed it)
             if state == "down":
-                restarted, last, same = True, None, 0
+                if gone_after is None:
+                    gone_after = answered
+                last, same = None, 0
                 continue
             if config is None:
                 last, same = None, 0
                 continue
+            if gone_after is None:
+                answered = _time.monotonic()
             same = same + 1 if config == last else 1
             last = config
-            if restarted and same >= BACKGROUND_COMMIT_STEADY_READS:
-                return config
-            if not restarted and same >= BACKGROUND_COMMIT_HELD_READS and https_part_missing(config):
-                return config
-        return None
+            if gone_after is not None and same >= BACKGROUND_COMMIT_STEADY_READS:
+                return config, gone_after
+            if gone_after is None and same >= BACKGROUND_COMMIT_HELD_READS and https_part_missing(config):
+                return config, not_before()
+        return None, not_before()
 
     def _finish_background_commit(
         self, operations: Optional[List[Dict[str, Any]]], before: Optional[Dict[str, Any]], response: ApiResponse,
-    ) -> None:
+    ) -> float:
         """Turn the reply to a commit the router runs in the background into that commit's outcome.
 
-        Nothing to do for any other reply. Otherwise the commit is waited
+        Returns the time.monotonic() the commit cannot have ended before (see
+        _settled_after_background_commit): now, for a commit the router ran
+        before it answered. Nothing else to do for any other reply. Otherwise the commit is waited
         for under the write lock (see _settled_after_background_commit) and
         judged by what the router holds then (config_candidate.landed): 200
         stays when every change the operations make shows; 400 when one does
@@ -726,7 +743,7 @@ class VyOSService:
         to judge it by: seen to restart the API and settle is all a 200 says then.
         """
         if response.status != 200 or BACKGROUND_COMMIT_REPLY not in str(response.result or ""):
-            return
+            return _time.monotonic()
 
         def not_applied(config: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
             """What of the operations does not show in this config; None when that cannot be told."""
@@ -740,8 +757,9 @@ class VyOSService:
         def https_part_missing(config: Dict[str, Any]) -> bool:
             return any(self._in_https(change["path"]) for change in not_applied(config) or [])
 
+        not_before = _time.monotonic()
         try:
-            after = self._settled_after_background_commit(https_part_missing)
+            after, not_before = self._settled_after_background_commit(https_part_missing)
             if after is not None:
                 self._cached_config = after
             if after is None:
@@ -757,6 +775,7 @@ class VyOSService:
             response.status, response.error = 504, BACKGROUND_COMMIT_UNFINISHED
         elif missing:
             response.status, response.error = 400, BACKGROUND_COMMIT_FAILED
+        return not_before
 
     def execute_batch(
         self,
@@ -1191,23 +1210,23 @@ class VyOSService:
                 "configure",
                 {"commands": operations, "confirm_time": confirm_time_minutes},
             ))
-            # The router arms its timer when the commit ends, which for a background commit is
-            # no earlier than its reply: the countdown runs from the reply, never from later.
-            replied = _time.monotonic()
-            self._finish_background_commit(operations, before, response)
+            # The router arms its timer when the commit ends. For a commit it runs after its
+            # reply that is some time ago by now, and the countdown runs from the earliest it
+            # can have been: it never shows more time than the router has left.
+            ended_after = self._finish_background_commit(operations, before, response)
             if response.status != 200:
                 # A rejected commit arms no timer, so whatever landed stays live
                 # with no rollback. A lost reply may have armed one.
                 self._note_failed_commit(
                     instance_id, operations, response,
                     commit_confirm=True, action=action, unsaved_before=unsaved_before,
-                    armed_seconds_ago=_time.monotonic() - replied,
+                    armed_seconds_ago=_time.monotonic() - ended_after,
                 )
                 return response
 
             commit_confirm_state.set_active(
                 instance_id, confirm_time_minutes, action, unsaved_before,
-                armed_seconds_ago=_time.monotonic() - replied,
+                armed_seconds_ago=_time.monotonic() - ended_after,
             )
             self._record_managed_config(instance_id)
         event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
