@@ -1041,13 +1041,41 @@ def test_ones_own_changes_need_the_writes_they_were_staged_under_again(api):
     api.refused.add("NAT")
     refused = commit(api, {"scope": "mine"})
 
-    assert refused.status_code == 403 and "NAT" in refused.json()["detail"]
+    assert refused.status_code == 403
+    assert refused.json()["detail"] == (
+        f"Your pending change {first.id} (page system) was staged with write access to Nat, "
+        "which you no longer have. Remove that change, then commit."
+    )
     assert api.svc.sent == [] and len(pending_ids()) == 3
 
     api.refused.clear()
     del api.checked[:]
     assert commit(api, {"scope": "mine"}).json()["committed"] == 2
     assert api.checked == ["NAT", "SYSTEM"]  # each once, and not another user's
+
+
+def test_every_group_of_every_one_of_ones_changes_is_asked_for(api):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+    later = stage(api.svc, DOMAIN, groups=["NAT", "SYSTEM", "VPN"])
+    api.refused.add("VPN")  # only in the later change, and not its first group
+
+    refused = commit(api, {"scope": "mine"})
+
+    assert refused.status_code == 403 and later.id in refused.json()["detail"] and "Vpn" in refused.json()["detail"]
+    assert api.svc.sent == [] and api.checked == ["SYSTEM", "NAT", "VPN"]
+
+
+def test_a_check_that_fails_for_another_reason_is_passed_on_as_it_is(api, monkeypatch):
+    stage(api.svc, HOST_NAME, groups=["SYSTEM"])
+
+    async def no_instance(request, feature):
+        raise HTTPException(status_code=404, detail="No active VyOS instance.")
+
+    monkeypatch.setattr(pending, "require_write_permission", no_instance)
+
+    answer = commit(api, {"scope": "mine"})
+
+    assert (answer.status_code, answer.json()["detail"]) == (404, "No active VyOS instance.")
 
 
 def test_committing_everyones_changes_does_not_ask_for_each_changes_own_writes(api):
@@ -1064,6 +1092,7 @@ def test_a_change_staged_under_a_permission_that_is_gone_is_not_committed_as_one
     refused = commit(api, {"scope": "mine"})
 
     assert refused.status_code == 403 and "no longer exists" in refused.json()["detail"]
+    assert pending_ids()[0] in refused.json()["detail"]
     assert api.svc.sent == [] and api.checked == []
 
 

@@ -3,8 +3,9 @@ Pending changes: what is staged for the active instance's router, committing it,
 
 The candidate is shared by everyone who manages the router (see
 ``candidate_state``). Whoever may read the configuration sees every pending
-change with its author. A change is taken out by its author, or by a site
-administrator; nobody else can throw another user's work away. A user
+change with its author. A change is taken out by its author (always: it is
+theirs to withdraw), or by a site administrator with write on the
+configuration; nobody else can throw another user's work away. A user
 commits their own changes while they may still write what each was staged
 under; committing everyone's needs write on the configuration.
 """
@@ -20,7 +21,12 @@ import commit_confirm_state
 import device_keys
 from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
-from fastapi_permissions import require_any_write_permission, require_read_permission, require_write_permission
+from fastapi_permissions import (
+    reject_read_only_token,
+    require_any_write_permission,
+    require_read_permission,
+    require_write_permission,
+)
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, is_admin
 from session_vyos_service import get_live_vyos_service, require_session_instance
@@ -208,10 +214,21 @@ async def list_pending(request: Request):
 
 @router.delete("/{change_id}", response_model=RemovedPendingResponse)
 async def remove_pending(request: Request, change_id: str):
-    """Take one change out of the candidate."""
-    await require_write_permission(request, FeatureGroup.CONFIGURATION)
+    """Take one change out of the candidate.
+
+    One's own with nothing but a session that may write at all (not a
+    read-only token): what a user staged is theirs to withdraw, also after
+    they lost the permission it was staged with. Anything else needs write on
+    the configuration (and, for another user's change, an administrator).
+    """
     instance = require_session_instance(request)
+    actor = commit_confirm_state.current_actor.get()
     wanted = [change for change in candidate_state.pending(instance["id"]) if change.id == change_id]
+    if wanted and all(_is_mine(change, actor) for change in wanted):
+        reject_read_only_token(request)
+    else:
+        # Also for an id that is not pending: who may not remove others' changes learns nothing from it.
+        await require_write_permission(request, FeatureGroup.CONFIGURATION)
     removed = await _remove(request, instance["id"], wanted)
     if not removed:
         # Not on this router, or taken out by someone else while the caller was being checked.
@@ -223,13 +240,18 @@ async def remove_pending(request: Request, change_id: str):
 async def discard_pending(request: Request, body: Optional[DiscardPendingRequest] = None):
     """Take the caller's own changes out of the candidate, or (scope ``all``) every change.
 
-    With no body, the caller's own.
+    With no body, the caller's own. One's own need only a session that may
+    write at all (see remove_pending); every change needs write on the
+    configuration, and an administrator when one is another user's.
     """
-    await require_write_permission(request, FeatureGroup.CONFIGURATION)
+    scope = body.scope if body else "mine"
     instance = require_session_instance(request)
+    if scope == "all":
+        await require_write_permission(request, FeatureGroup.CONFIGURATION)
+    else:
+        reject_read_only_token(request)
     actor = commit_confirm_state.current_actor.get()
     changes = candidate_state.pending(instance["id"])
-    scope = body.scope if body else "mine"
     wanted = [change for change in changes if scope == "all" or _is_mine(change, actor)]
     return RemovedPendingResponse(removed=await _remove(request, instance["id"], wanted))
 
@@ -240,19 +262,34 @@ async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
     A save passes its page's write check when it is staged; the groups it
     passed are kept with it. Committing one's own changes needs them again,
     as they are now: a user who lost write on a feature since does not push
-    what they staged there. A change with no groups kept (staged before they
+    what they staged there. The refusal names the change, which its author
+    can always remove. A change with no groups kept (staged before they
     were) rests on the caller still writing something on the instance, which
     the route has checked.
     """
-    for group in sorted({group for change in changes for group in change.groups}):
-        try:
-            feature = FeatureGroup(group)
-        except ValueError:
+    allowed: set = set()
+    for change in changes:
+        for group in change.groups:
+            if group in allowed:
+                continue
+            try:
+                await require_write_permission(request, FeatureGroup(group))
+            except ValueError:
+                missing = "a permission that no longer exists"
+            except HTTPException as refused:
+                if refused.status_code != 403:
+                    raise
+                missing = f"write access to {group.replace('_', ' ').title()}, which you no longer have"
+            else:
+                allowed.add(group)
+                continue
             raise HTTPException(
                 status_code=403,
-                detail="A pending change was staged under a permission that no longer exists. Remove it, then commit.",
-            ) from None
-        await require_write_permission(request, feature)
+                detail=(
+                    f"Your pending change {change.id} (page {change.feature}) was staged with {missing}. "
+                    "Remove that change, then commit."
+                ),
+            )
 
 
 @router.post("/commit", response_model=CommitPendingResponse)
