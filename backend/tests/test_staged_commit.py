@@ -1428,18 +1428,50 @@ def test_a_commit_the_router_rejected_is_noted_with_how_it_ended(api, monkeypatc
     assert third.id in pending_ids()
 
 
-def test_a_commit_the_router_answered_401_is_noted_for_the_router_it_was_sent_to(api):
+def test_a_commit_is_noted_for_the_router_it_was_sent_to_whatever_the_row_names_afterwards(api, monkeypatch):
     change = stage(api.svc, HOST_NAME)
+    rejected = ApiResponse(status=400, request={}, result={}, error="no")
+
+    def commit_staged(ids, force, seen):
+        pending.device_keys.note("inst-stage", "elsewhere.lab", 443, "org-1")  # the row was pointed elsewhere meanwhile
+        return vyos_service.StagedCommit(response=rejected, router=ROUTER, sent=tuple(ids))
+
+    monkeypatch.setattr(api.svc, "commit_staged", commit_staged)
+
+    assert commit(api).json()["success"] is False
+
+    assert pending.device_keys.key_for("inst-stage") != ROUTER
+    (entry,) = api.noted
+    assert (entry["device_key"], entry["status"], [c["id"] for c in entry["changes"]]) == (ROUTER, "failed", [change.id])
+
+
+@pytest.mark.parametrize("status", [401, 403])
+def test_a_commit_the_router_refused_before_running_anything_is_not_history(api, status):
+    stage(api.svc, HOST_NAME)
     api.svc.device.configure_multiple_op = lambda op_path=None: ApiResponse(
-        status=401, request={}, result={}, error="HTTP Error 401: no",
+        status=status, request={}, result={}, error=f"HTTP Error {status}: no",
     )
 
     assert commit(api).json()["success"] is False
 
-    # The 401 un-verified the row: asked afterwards, it no longer names its router.
-    assert pending.device_keys.key_for("inst-stage") != ROUTER
-    (entry,) = api.noted
-    assert (entry["device_key"], entry["status"], [c["id"] for c in entry["changes"]]) == (ROUTER, "failed", [change.id])
+    assert api.noted == []
+
+
+def test_a_commit_confirm_refused_before_its_timer_is_armed_is_not_history(api):
+    stage(api.svc, HOST_NAME)
+    api.svc.config.commit_confirm_enabled = True
+    answers = iter([None, ApiResponse(status=401, request={}, result={}, error="HTTP Error 401: no")])
+    read = api.svc.device.show
+
+    def show(path=None):
+        refused = next(answers, None)  # the commit's own read goes through; the read before arming is refused
+        return refused or read(path=path)
+
+    api.svc.device.show = show
+
+    assert commit(api).json()["success"] is False
+
+    assert api.noted == [] and api.svc.sent == []
 
 
 def test_a_commit_whose_request_never_left_is_not_history(api):
@@ -1473,6 +1505,13 @@ def test_the_service_says_which_router_and_which_changes_a_commit_was_sent_for(s
     svc.device.configure_multiple_op = never_sent
     unsent = svc.commit_staged([second.id])
     assert (unsent.response.status, unsent.sent) == (503, ())
+    for refused in (401, 403):
+        svc.device.configure_multiple_op = lambda op_path=None, status=refused: ApiResponse(
+            status=status, request={}, result={}, error=f"HTTP Error {status}: no",
+        )
+        device_keys.verified("inst-stage")  # a 401 un-verifies the row
+        assert svc.commit_staged([second.id]).sent == ()
+    device_keys.verified("inst-stage")
 
     svc.live = {**LIVE, "system": {**LIVE["system"], "domain-name": DOMAIN[-1]}}
     held = svc.commit_staged([second.id])  # the router already holds it: nothing sent, the change is committed

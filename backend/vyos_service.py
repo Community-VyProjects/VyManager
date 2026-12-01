@@ -1022,8 +1022,10 @@ class VyOSService:
                 # The router already holds every value: nothing to send, nothing left pending.
                 return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
             response = self.execute_batch(_Operations(operations))
-            # 503 is a request that never left (see _transport_failure) or that the router's API never took.
-            sent = () if response.status == 503 else tuple(ids)
+            # Not sent: 503 is a request that never left (see _transport_failure) or that the router's
+            # API never took; 401 and 403 are refused before VyOS runs anything, by the commit or by
+            # the read a commit-confirm makes before it arms its timer.
+            sent = () if response.status in (401, 403, 503) else tuple(ids)
             if response.status != 200:
                 reverted, left = self._take_back(instance_id, live, known, operations, response)
                 return StagedCommit(response=response, reverted=reverted, left=left, router=router, sent=sent)
