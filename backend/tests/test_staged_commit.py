@@ -267,6 +267,8 @@ def test_a_row_the_router_refuses_right_after_the_commit_still_loses_the_committ
 
     assert outcome.response.status == 200 and outcome.committed == (change.id,)
     assert candidate_state.router_of("inst-stage") is None  # the row no longer shares the router
+    # The outcome still names the router the commit went to: it was looked up once, before the commit.
+    assert (outcome.router, outcome.sent) == (ROUTER, (change.id,))
     assert candidate_state.pending_on(ROUTER) == ()
 
 
@@ -1457,7 +1459,9 @@ def test_a_commit_the_router_refused_before_running_anything_is_not_history(api,
     assert api.noted == []
 
 
-def test_a_commit_confirm_refused_before_its_timer_is_armed_is_not_history(api):
+def test_a_commit_confirm_refused_before_its_timer_is_armed_is_not_history(api, monkeypatch):
+    posted = []
+    monkeypatch.setattr(vyos_service._requests, "post", lambda *args, **kwargs: posted.append(args) or 1 / 0)
     stage(api.svc, HOST_NAME)
     api.svc.config.commit_confirm_enabled = True
     answers = iter([None, ApiResponse(status=401, request={}, result={}, error="HTTP Error 401: no")])
@@ -1471,7 +1475,7 @@ def test_a_commit_confirm_refused_before_its_timer_is_armed_is_not_history(api):
 
     assert commit(api).json()["success"] is False
 
-    assert api.noted == [] and api.svc.sent == []
+    assert api.noted == [] and api.svc.sent == [] and posted == []
 
 
 def test_a_commit_whose_request_never_left_is_not_history(api):

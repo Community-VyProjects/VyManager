@@ -286,7 +286,9 @@ class StagedCommit:
     change: Optional[str] = None
     # The router the commit was for, as looked up once under its write lock (a 401 during the
     # commit un-verifies the row), and the changes whose commit was sent to it: none when the
-    # request never left (the router could not be read or reached) or nothing needed sending.
+    # request never left (the router could not be read or reached), when the router refused it
+    # before running anything (401, 403, also from the read before a commit-confirm is armed),
+    # or when nothing needed sending.
     router: Optional[str] = None
     sent: Tuple[str, ...] = ()
 

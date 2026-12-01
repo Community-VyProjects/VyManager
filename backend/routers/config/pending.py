@@ -342,8 +342,9 @@ def _note_commit(
 ) -> None:
     """Write the commit into the router's history, unless nothing was sent to the router.
 
-    A commit that was refused, stopped by collisions, or whose request never
-    left (the router could not be read or reached) is not history. One that
+    A commit that was refused, stopped by collisions, whose request never
+    left (the router could not be read or reached) or that the router turned
+    away before running anything (401, 403) is not history. One that
     the router already held in full is: its changes left the candidate as
     committed. The entry lists the changes that went, which can be fewer than
     were chosen (one withdrawn before the commit took the router's lock).
