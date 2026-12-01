@@ -193,6 +193,21 @@ def test_a_commit_again_after_one_whose_lost_answer_hid_a_success_just_clears_th
     assert len(svc.sent) == 1 and pending_ids() == []
 
 
+def test_a_forced_commit_of_what_the_router_already_holds_in_full_sends_nothing(stored):
+    svc = service([requests.exceptions.ReadTimeout("slow")])
+    change = stage(svc, DUMMY, HOST_NAME)
+    assert svc.commit_staged([change.id]).response.status == 504
+    # The answer was lost and all of it landed, the new dummy included.
+    svc.live = {"system": {**LIVE["system"], "host-name": "edge"}, "interfaces": {"dummy": {"dum0": {}, "dum5": {"description": "x"}}}}
+
+    assert [found["reason"] for found in svc.commit_staged([change.id]).conflicts] == ["created"]
+    assert pending_ids() == [change.id]
+    forced = svc.commit_staged([change.id], force=True)
+
+    assert (forced.committed, forced.response, forced.conflicts) == ((change.id,), None, [])
+    assert len(svc.sent) == 1 and pending_ids() == []
+
+
 def test_operations_that_together_change_nothing_are_not_sent(stored):
     svc = service()
     change = stage(svc, ("delete", "system", "name-server"), ("set", "system", "name-server", "192.0.2.1"))
