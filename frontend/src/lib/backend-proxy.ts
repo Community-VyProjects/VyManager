@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { baseRevisionHeader, revisionHeader } from "./api/config-revisions";
+import { baseRevisionHeader, revisionHeader, stagedHeader } from "./api/config-revisions";
 
 const JSON_BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
 const TEXT_BODY_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -105,7 +105,7 @@ export async function proxyToBackend(
 
     const upstream = await fetch(url.toString(), { method, headers, body });
     // Which config the backend read for this answer; the page sends it back with its save.
-    const revision = revisionHeader(upstream.headers);
+    const revision = { ...revisionHeader(upstream.headers), ...stagedHeader(upstream.headers) };
 
     if (onSuccess && upstream.ok) {
       onSuccess();

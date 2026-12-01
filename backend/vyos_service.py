@@ -903,6 +903,7 @@ class VyOSService:
                 change = candidate_state.stage(instance_id, staged, kinds.train_for(self.config.version), feature)
             except candidate_state.CannotStage as exc:
                 return self._not_staged(str(exc))
+            config_revisions.note_staged()
         return ApiResponse(status=200, request={}, result={"staged": change.id}, error=False)
 
     def commit_staged(

@@ -91,6 +91,7 @@
     "removeOthersTitle": "Remove another user's change?",
     "removeOthersDescription": "This change was saved by someone else. It is taken out and will not reach the router. This cannot be undone.",
     "removing": "Removing...",
-    "listChanged": "The commit did not go through, and the pending changes changed while it ran. Review them and commit again."
+    "listChanged": "The commit did not go through, and the pending changes changed while it ran. Review them and commit again.",
+    "stagedNote": "Pending: it reaches the router when the pending changes are committed."
   }
 }

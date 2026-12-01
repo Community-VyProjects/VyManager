@@ -20,6 +20,24 @@ export function notifyPendingChanged(): void {
   }
 }
 
+let staged = 0;
+
+/** The backend said a request of this browser staged a change. */
+export function noteStaged(): void {
+  staged += 1;
+}
+
+/**
+ * Called when a save begins; the function it gives says, when the save is
+ * through, whether anything was staged meanwhile. A save that changed
+ * nothing, or whose requests were all refused, staged nothing: there is no
+ * pending change to tell the user about.
+ */
+export function beginSave(): () => boolean {
+  const before = staged;
+  return () => staged > before;
+}
+
 /**
  * Whether an event of the banner stream means the pending changes must be
  * fetched again: the signal itself, and the full state sent on every
