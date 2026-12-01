@@ -177,7 +177,11 @@ M = pending.MASK
         ("service salt-minion master-key K", "service salt-minion master-key M"),
         ("protocols ospf area 0 virtual-link 1.1.1.1 authentication md5 key-id 1 md5-key k",
          "protocols ospf area 0 virtual-link 1.1.1.1 authentication md5 key-id 1 md5-key M"),
+        ("vpn l2tp remote-access ppp-options ipv6-peer-interface-id-secret S",
+         "vpn l2tp remote-access ppp-options ipv6-peer-interface-id-secret M"),
         # A leaf that is the secret only as a leaf; the node of the same name hides nothing.
+        # (Other leaves called ``authentication`` hold a mode and are hidden with it.)
+        ("protocols ospf area 0 authentication md5", "protocols ospf area 0 authentication M"),
         ("protocols nhrp tunnel tun0 authentication NHRPSECRET", "protocols nhrp tunnel tun0 authentication M"),
         ("system login user ops authentication public-keys k1 type ssh-rsa", "system login user ops authentication public-keys k1 type ssh-rsa"),
         # The secret as an object's name, and everything after it.
@@ -248,7 +252,7 @@ HARMLESS = {
     "advertise-passive-only", "auth", "auth-mode", "authoritative", "authoritative-domain", "authorization", "cake",
     "community-list", "credentials-ttl", "disable-password-authentication", "disable-rekey", "disable-send-community",
     "dynamic-author", "extcommunity", "extcommunity-list", "hostkey-algorithm", "ikev2-reauth",
-    "ipv6-peer-interface-id-secret", "key-exchange", "key-id", "key-name", "key-pair", "keyboard-layout", "keys",
+    "key-exchange", "key-id", "key-name", "key-pair", "keyboard-layout", "keys",
     "large-community", "large-community-list", "local-block-keyword", "otp-length", "passive", "passive-interface",
     "password-protected", "pubkey-accepted-algorithm", "public-key", "public-keys", "rekey", "remove-private-as",
     "rpki-extcommunity", "rsa-key-size", "secret-length", "secret-type", "token-type",

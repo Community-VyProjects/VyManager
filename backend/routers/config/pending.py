@@ -33,12 +33,13 @@ MASK = "********"
 # neither here nor in its list of names known to be harmless.
 SECRET_NODES = frozenset({
     "area-password", "auth-key", "cak", "cisco-authentication", "client-secret", "community", "crypt-key",
-    "domain-password", "encrypted-password", "key", "local-key", "master-key", "maxmind-license-key", "md5-key",
+    "domain-password", "encrypted-password", "ipv6-peer-interface-id-secret", "key", "local-key", "master-key", "maxmind-license-key", "md5-key",
     "otp", "passphrase", "password", "plaintext-password", "pre-shared-secret", "preshared-key", "private",
     "private-key", "psk", "remote-key", "secret", "shared-secret", "shared-secret-key", "token", "totp", "tsig-key",
 })
-# Secret only as a leaf (NHRP's ``authentication <secret>``); as a node it
-# holds a feature's whole authentication settings, most of them not secret.
+# Hidden only as a leaf: NHRP's ``authentication <secret>``. Other leaves of
+# that name hold a mode (OSPF area, stunnel) and are hidden with it. As a node
+# it is a feature's whole authentication block, most of it not secret.
 SECRET_LEAVES = frozenset({"authentication"})
 
 
