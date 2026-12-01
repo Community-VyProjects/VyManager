@@ -832,9 +832,9 @@ class VyOSService:
         live. Under the write lock the commit ran under, the router is read
         again and what the commit's operations name is put back as ``before``
         (the read the commit was built on) has it, with one plain commit: a
-        rejected commit armed no rollback timer. For a leaf of an object (a
-        user, a rule) that is the node the leaf is in, since the router can
-        turn one leaf into another next to it when it commits (a user's
+        rejected commit armed no rollback timer. With a leaf of an object (a
+        user, a rule) the leaves beside it are put back too, since the router
+        can turn one leaf into another next to it when it commits (a user's
         ``plaintext-password`` becomes its ``encrypted-password``). Nothing
         else is touched, so a change made elsewhere on the router meanwhile
         stays.
@@ -849,14 +849,24 @@ class VyOSService:
         if response.status in (401, 403, 502, 503, 504):
             return False, []
         try:
-            nodes = []
+            nodes, beside = [], []
             for operation in operations:
                 steps, _value = tree.split_path(known, operation["path"])
                 names = [step.name for step in steps]
-                in_an_object = any(step.role == tree.TAG_VALUE for step in steps[:-1])
-                nodes.append(names[:-1] if steps[-1].role == tree.LEAF and in_an_object else names)
+                nodes.append(names)
+                if steps[-1].role == tree.LEAF and any(step.role == tree.TAG_VALUE for step in steps[:-1]):
+                    beside.append(names[:-1])
+
+            def left_by_the_commit() -> List[Dict[str, Any]]:
+                between = restore.operations_between(self.get_full_config(refresh=True), before)
+                named = restore.touching(between, nodes)
+                return [
+                    operation for operation in between
+                    if operation in named or self._is_a_leaf_of(known, operation["path"], beside)
+                ]
+
             with candidate_state.live_reads():
-                undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
+                undo = left_by_the_commit()
                 if not undo:
                     # Nothing of it is there, whatever the failed commit was noted as.
                     self._replace_notice(response, None)
@@ -869,17 +879,30 @@ class VyOSService:
                     event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
                     return False, []
                 # Whatever else the router answered: what is there now decides.
-                undo = restore.touching(restore.operations_between(self.get_full_config(refresh=True), before), nodes)
+                undo = left_by_the_commit()
         except Exception:
-            # The commit's own failure is what the caller reports; _note_failed_commit
-            # already left what landed in the unsaved-changes banner.
+            # What is on the router is not known. The banner's record may miss what the
+            # commit left (a leaf the router rewrote), so it is dropped: all of it shows.
             logger.error("Could not take back a rejected commit of staged changes for instance %s", instance_id)
+            clear_managed_config(instance_id)
+            self._replace_notice(response, UNREAD_COMMIT_NOTICE)
+            event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
             return False, []
         self._replace_notice(response, NOT_REVERTED_COMMIT_NOTICE if undo else REVERTED_COMMIT_NOTICE)
         # What is live now is VyManager's doing: the banner shows what is left of it, if anything.
         self._record_managed_config(instance_id)
         event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
         return not undo, undo
+
+    @staticmethod
+    def _is_a_leaf_of(known: Any, path: List[str], parents: List[List[str]]) -> bool:
+        """Whether this operation sets or deletes a leaf directly in one of these nodes."""
+        try:
+            steps, _value = tree.split_path(known, path)
+        except tree.PathError:
+            return False  # the router holds something the reference tree does not know
+        names = [step.name for step in steps]
+        return steps[-1].role == tree.LEAF and names[:-1] in parents
 
     @staticmethod
     def _replace_notice(response: ApiResponse, notice: Optional[str]) -> None:

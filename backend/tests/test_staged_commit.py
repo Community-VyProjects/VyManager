@@ -682,13 +682,16 @@ def test_only_what_the_commit_named_is_taken_back(stored):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
     # Someone on the router's own CLI changed the time zone and made a dummy while the commit ran.
-    meanwhile = {"interfaces": {"dummy": {**LANDED["interfaces"]["dummy"], "dum8": {}}}, "system": {**LIVE["system"], "time-zone": "UTC"}}
+    # (and the router holds a node the reference tree does not know)
+    meanwhile = {"interfaces": {"dummy": {**LANDED["interfaces"]["dummy"], "dum8": {}}}, "system": {**LIVE["system"], "time-zone": "UTC"},
+                 "not-in-the-tree": {"x": "1"}}
     router(svc, (meanwhile, reply(REJECTED)), (None, reply()))
 
     outcome = svc.commit_staged([change.id])
 
     assert svc.sent[1] == ops(("delete", "interfaces", "dummy", "dum5"))
     assert svc.live["system"]["time-zone"] == "UTC" and "dum8" in svc.live["interfaces"]["dummy"]
+    assert svc.live["not-in-the-tree"] == {"x": "1"}
     assert outcome.reverted is True
 
 
@@ -704,6 +707,36 @@ def test_an_object_inside_an_object_is_taken_back_without_its_neighbours(stored)
 
     assert svc.sent[1] == ops(("delete", "interfaces", "ethernet", "eth0", "vif", "10"))
     assert sorted(svc.live["interfaces"]["ethernet"]["eth0"]["vif"]) == ["20", "5"] and outcome.reverted is True
+
+
+def test_a_node_of_an_object_is_taken_back_without_the_leaves_beside_it(stored):
+    live = {**LIVE, "interfaces": {"ethernet": {"eth0": {"description": "a"}}}}
+    svc = service(live=live)
+    change = stage(svc, ("set", "interfaces", "ethernet", "eth0", "ip"), HOST_NAME)
+    landed = {**LIVE, "interfaces": {"ethernet": {"eth0": {"description": "theirs", "ip": {}}}}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert svc.sent[1] == ops(("delete", "interfaces", "ethernet", "eth0", "ip"))
+    assert svc.live["interfaces"]["ethernet"]["eth0"] == {"description": "theirs"} and outcome.reverted is True
+
+
+def test_a_leaf_of_an_object_is_taken_back_without_the_objects_inside_it(stored):
+    live = {**LIVE, "interfaces": {"ethernet": {"eth0": {"description": "a", "vif": {"5": {}}}}}}
+    svc = service(live=live)
+    change = stage(svc, ("set", "interfaces", "ethernet", "eth0", "description", "b"), HOST_NAME)
+    # The description landed; someone made a vif, changed one and set the MTU meanwhile.
+    landed = {**LIVE, "interfaces": {"ethernet": {"eth0": {
+        "description": "b", "mtu": "9000", "vif": {"5": {"description": "theirs"}, "20": {}}}}}}
+    router(svc, (landed, reply(REJECTED)), (None, reply()))
+
+    outcome = svc.commit_staged([change.id])
+
+    eth0 = svc.live["interfaces"]["ethernet"]["eth0"]
+    assert eth0["vif"] == {"5": {"description": "theirs"}, "20": {}}
+    # The leaves beside the commit's own are put back with it: the router may have written them.
+    assert (eth0["description"], "mtu" in eth0, outcome.reverted) == ("a", False, True)
 
 
 def test_a_changed_leaf_a_removed_value_and_a_deleted_object_are_put_back(stored):
@@ -774,8 +807,36 @@ def test_a_router_that_cannot_be_read_after_the_rejection_is_left_alone(stored, 
     outcome = svc.commit_staged([change.id])
 
     assert len(svc.sent) == 1 and (outcome.reverted, outcome.left) == (False, [])
-    assert outcome.response.error.startswith(vyos_service.UNREAD_COMMIT_NOTICE)
+    assert outcome.response.error == vyos_service.UNREAD_COMMIT_NOTICE + "\n" + REJECTED
     assert "take back" in caplog.text and "s3cret" not in caplog.text.split("take back")[1]
+
+
+@pytest.mark.parametrize("fails_at", [2, 3], ids=["before-the-undo", "after-the-undo"])
+def test_a_take_back_that_cannot_read_the_router_leaves_all_of_it_for_the_banner(stored, monkeypatch, fails_at):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), (None, reply()))
+    config_state.set_saved_config("inst-stage", LIVE)
+    show, after_the_commit, emitted = svc.device.show, [], []
+
+    def read(path=None):
+        # After the commit: 1 is the failed commit's own note, 2 and 3 are the take-back's.
+        if svc.sent:
+            after_the_commit.append(1)
+            if len(after_the_commit) == fails_at:
+                raise requests.exceptions.ConnectionError("down")
+        return show(path)
+
+    svc.device.show = read
+    monkeypatch.setattr(vyos_service.event_manager, "emit", lambda *args: emitted.append((args[1], len(after_the_commit))))
+
+    outcome = svc.commit_staged([change.id])
+
+    assert (outcome.reverted, outcome.left) == (False, [])
+    assert outcome.response.error == vyos_service.UNREAD_COMMIT_NOTICE + "\n" + REJECTED
+    assert ROUTER not in config_state._managed_config_snapshots
+    assert emitted[-1] == (vyos_service.EVENT_CONFIG_DIFF, fails_at)
+    assert pending_ids() == [change.id]
 
 
 def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_plain_commit(stored, monkeypatch):
