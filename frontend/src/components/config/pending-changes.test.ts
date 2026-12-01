@@ -9,6 +9,8 @@ import {
   conflictReasonKey,
   operationText,
   pendingCounts,
+  removalNeedsConfirm,
+  sameChanges,
 } from "./pending-changes";
 
 const author = (over: Partial<PendingAuthor> = {}): PendingAuthor => ({
@@ -28,8 +30,18 @@ describe("pending changes", () => {
       operationText({ op: "set", path: ["interfaces", "dummy", "dum0", "description", "to the core"] }),
       "set interfaces dummy dum0 description 'to the core'",
     );
-    assert.equal(operationText({ op: "set", path: ["system", "x", "it's"] }), "set system x 'it\\'s'");
+    assert.equal(operationText({ op: "set", path: ["system", "x", "it's"] }), "set system x 'it'\\''s'");
     assert.equal(operationText({ op: "set", path: ["system", "x", ""] }), "set system x ''");
+    // A backslash is shown as it is, quoted or not needing quotes for any other reason.
+    assert.equal(operationText({ op: "set", path: ["system", "x", "a\\b"] }), "set system x 'a\\b'");
+    assert.equal(operationText({ op: "set", path: ["system", "x", "a\\b c"] }), "set system x 'a\\b c'");
+    // Anything the shell would read as more than a word is quoted.
+    assert.equal(operationText({ op: "set", path: ["system", "x", "a;b|c$d"] }), "set system x 'a;b|c$d'");
+    assert.equal(operationText({ op: "set", path: ["system", "x", 'say "hi"'] }), "set system x 'say \"hi\"'");
+    assert.equal(
+      operationText({ op: "set", path: ["interfaces", "dummy", "dum0", "address", "2001:db8::1/64"] }),
+      "set interfaces dummy dum0 address 2001:db8::1/64",
+    );
     assert.equal(operationText({ op: "set", path: ["system", "login", "user", "a", "authentication", "********"] }),
       "set system login user a authentication ********");
   });
@@ -66,12 +78,26 @@ describe("pending changes", () => {
     assert.equal(commitWaitsForConfirm(null), false);
   });
 
-  it("says when a commit will start a rollback timer", () => {
-    assert.equal(commitArmsTimer({ active: false, enabled: true, confirm_time_minutes: 5 }), 5);
-    assert.equal(commitArmsTimer({ active: false, enabled: false, confirm_time_minutes: 5 }), null);
-    assert.equal(commitArmsTimer({ active: true, enabled: true, confirm_time_minutes: 5 }), null);
-    assert.equal(commitArmsTimer({ active: false, enabled: true }), null);
-    assert.equal(commitArmsTimer(null), null);
+  it("says when a commit will start a rollback timer, from the status the backend sends with none running", () => {
+    assert.equal(commitArmsTimer({ active: false, enabled: true, action: null }), true);
+    assert.equal(commitArmsTimer({ active: false, enabled: true, action: "reload" }), true);
+    assert.equal(commitArmsTimer({ active: false, enabled: false, action: null }), false);
+    assert.equal(commitArmsTimer({ active: true, enabled: true, confirm_time_minutes: 5 }), false);
+    assert.equal(commitArmsTimer(null), false);
+  });
+
+  it("knows two lists apart by the changes in them", () => {
+    assert.equal(sameChanges([], []), true);
+    assert.equal(sameChanges([change("a"), change("b")], [change("a"), change("b")]), true);
+    assert.equal(sameChanges([change("a"), change("b")], [change("a")]), false);
+    assert.equal(sameChanges([change("a")], [change("a"), change("b")]), false);
+    assert.equal(sameChanges([change("a"), change("b")], [change("a"), change("c")]), false);
+    assert.equal(sameChanges([change("a"), change("b")], [change("b"), change("a")]), false);
+  });
+
+  it("asks before taking out another user's change, not one's own single change", () => {
+    assert.equal(removalNeedsConfirm(change("a", { mine: true })), false);
+    assert.equal(removalNeedsConfirm(change("a")), true);
   });
 
   it("maps a collision's reason to its message", () => {

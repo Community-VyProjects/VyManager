@@ -20,6 +20,15 @@ export function notifyPendingChanged(): void {
   }
 }
 
+/**
+ * Whether an event of the banner stream means the pending changes must be
+ * fetched again: the signal itself, and the full state sent on every
+ * (re)connect, since signals were missed while the stream was down.
+ */
+export function signalsPending(eventType: string): boolean {
+  return eventType === "pending_changes" || eventType === "banner_state";
+}
+
 /** A request of this browser that may have staged a change: any write under `/vyos/`. */
 export function mayStage(endpoint: string, method: string): boolean {
   const path = endpoint.split(/[?#]/, 1)[0];

@@ -1,12 +1,21 @@
 import type { CommitConfirmStatus } from "@/lib/api/config";
 import type { PendingAuthor, PendingChange, PendingOperation, PendingScope } from "@/lib/api/pending";
 
-/** The operation as the CLI command it stands for; a part with a space or a quote is quoted. */
+/**
+ * The operation as the CLI command it stands for. A part made of anything but
+ * plain characters is put in single quotes as it is (a backslash stays one
+ * backslash); a single quote inside is written the shell's way (`'\''`).
+ */
 export function operationText(operation: PendingOperation): string {
   const parts = operation.path.map((part) =>
-    part === "" || /\s|'/.test(part) ? `'${part.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'` : part,
+    /^[A-Za-z0-9_.\/:@%+,=*-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`,
   );
   return [operation.op, ...parts].join(" ");
+}
+
+/** Whether two fetched lists hold the same changes (by id, in order). */
+export function sameChanges(one: PendingChange[], other: PendingChange[]): boolean {
+  return one.length === other.length && one.every((change, index) => change.id === other[index].id);
 }
 
 export interface PendingCounts {
@@ -58,12 +67,17 @@ export function commitWaitsForConfirm(commitConfirm: CommitConfirmStatus | null)
   return Boolean(commitConfirm?.active);
 }
 
-/** The minutes of the rollback timer a commit will start on this instance, or null when it starts none. */
-export function commitArmsTimer(commitConfirm: CommitConfirmStatus | null): number | null {
-  if (!commitConfirm || commitConfirm.active || !commitConfirm.enabled) {
-    return null;
-  }
-  return commitConfirm.confirm_time_minutes ?? null;
+/**
+ * Whether a commit will start a rollback timer on this instance. (The status
+ * names the minutes only while a timer runs, so the note cannot.)
+ */
+export function commitArmsTimer(commitConfirm: CommitConfirmStatus | null): boolean {
+  return Boolean(commitConfirm && !commitConfirm.active && commitConfirm.enabled);
+}
+
+/** Taking out staged work cannot be undone: asked first for everything but one change of one's own. */
+export function removalNeedsConfirm(change: PendingChange): boolean {
+  return !change.author.mine;
 }
 
 export type ConflictReasonKey = "conflictChanged" | "conflictRemoved" | "conflictCreated" | "conflictOther";

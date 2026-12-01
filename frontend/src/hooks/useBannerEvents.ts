@@ -5,7 +5,7 @@ import type { ConfigDiff, CommitConfirmStatus } from "@/lib/api/config";
 import type { PowerStatusResponse } from "@/lib/api/power";
 import { configService } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
-import { notifyPendingChanged } from "@/lib/pending-signal";
+import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
 
 // ============================================================================
 // Types
@@ -101,6 +101,12 @@ export function useBannerEvents(): BannerSSEState {
         try {
           const parsed = JSON.parse(event.data) as SSEEvent;
 
+          // Someone staged, removed or committed changes on this router, or the stream
+          // (re)connected: the pending-changes banner fetches its list again.
+          if (signalsPending(parsed.type)) {
+            notifyPendingChanged();
+          }
+
           switch (parsed.type) {
             case "banner_state": {
               // Full state push (initial connect or poller detected change)
@@ -135,11 +141,6 @@ export function useBannerEvents(): BannerSSEState {
                   setData((prev) => ({ ...prev, commitConfirm: d.commit_confirm ?? null }));
                 }
               }
-              break;
-            }
-            case "pending_changes": {
-              // Someone staged, removed or committed changes on this router: only ever a signal.
-              notifyPendingChanged();
               break;
             }
             case "power_status": {

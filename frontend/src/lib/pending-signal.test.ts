@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { mayStage, notifyPendingChanged, onPendingChanged } from "./pending-signal";
+import { mayStage, notifyPendingChanged, onPendingChanged, signalsPending } from "./pending-signal";
 
 describe("pending signal", () => {
   it("counts a write under /vyos/ as a save that may have staged a change", () => {
@@ -11,6 +11,14 @@ describe("pending signal", () => {
     assert.equal(mayStage("/vyos/ntp/config", "get"), false);
     assert.equal(mayStage("/session/connect", "POST"), false);
     assert.equal(mayStage("/user-management/vyos/x", "POST"), false);
+  });
+
+  it("fetches again on the signal and on every (re)connect of the stream, on nothing else", () => {
+    assert.equal(signalsPending("pending_changes"), true);
+    assert.equal(signalsPending("banner_state"), true);
+    assert.equal(signalsPending("config_diff"), false);
+    assert.equal(signalsPending("commit_confirm"), false);
+    assert.equal(signalsPending("power_status"), false);
   });
 
   it("tells every listener until it unsubscribes", () => {

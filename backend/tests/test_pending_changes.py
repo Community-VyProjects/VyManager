@@ -335,6 +335,14 @@ def test_the_list_says_which_changes_the_caller_may_remove(client):
     assert [change["can_remove"] for change in listed(client)] == [True, False]
 
 
+def test_a_read_only_token_is_told_it_can_remove_nothing(client):
+    mine = staged(ALICE)
+    token = {"x-test-token": "read-only"}
+
+    assert [change["can_remove"] for change in listed(client, **token)] == [False]
+    assert client.http.delete(f"/vyos/config/pending/{mine.id}", headers=token).status_code == 403
+
+
 # ---------------------------------------------------------------------------
 # Telling the rows on the router
 # ---------------------------------------------------------------------------

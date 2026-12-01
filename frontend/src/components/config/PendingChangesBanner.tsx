@@ -4,6 +4,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { GitCommitHorizontal, ListChecks, Loader2, Trash2 } from "lucide-react";
 import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -30,6 +34,8 @@ import {
   conflictReasonKey,
   operationText,
   pendingCounts,
+  removalNeedsConfirm,
+  sameChanges,
 } from "./pending-changes";
 
 interface PendingChangesBannerProps {
@@ -54,14 +60,25 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const [busy, setBusy] = useState<string | null>(null); // a change id, "discard", or a commit scope
   const [failed, setFailed] = useState<FailedCommit | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // What is asked about before it is taken out: one's own changes ("discard"), or another user's change.
+  const [asking, setAsking] = useState<"discard" | PendingChange | null>(null);
+  const shown = useRef<PendingChange[]>([]);
   // A change was taken out while the review was open: the page under it still shows it.
   const pageIsStale = useRef(false);
   const { toast } = useToast();
-  const { canWrite } = usePermissions();
+  const { canWrite, isLoading: permissionsLoading } = usePermissions();
 
   const load = useCallback(async () => {
     try {
-      setChanges(await pendingService.list());
+      const fetched = await pendingService.list();
+      if (!sameChanges(shown.current, fetched)) {
+        // What a failed commit reported was about the list as it was: with another
+        // list on screen its collisions, and "commit anyway", would be about changes nobody saw.
+        setFailed(null);
+        setError(null);
+      }
+      shown.current = fetched;
+      setChanges(fetched);
     } catch {
       // No instance yet, or the list could not be fetched: the next signal tries again.
     }
@@ -69,7 +86,13 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
 
   useEffect(() => {
     load();
-    return onPendingChanged(load);
+    // The event stream needs read on the configuration; without it, coming back to the window is a signal too.
+    window.addEventListener("focus", load);
+    const off = onPendingChanged(load);
+    return () => {
+      window.removeEventListener("focus", load);
+      off();
+    };
   }, [load]);
 
   const closeReview = () => {
@@ -82,33 +105,23 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     }
   };
 
-  const remove = async (change: PendingChange) => {
-    setBusy(change.id);
-    setError(null);
+  const takeOut = async (what: "discard" | PendingChange) => {
+    setBusy(what === "discard" ? "discard" : what.id);
+    let failure: string | null = null;
     try {
-      await pendingService.remove(change.id);
+      if (what === "discard") {
+        await pendingService.discard("mine");
+      } else {
+        await pendingService.remove(what.id);
+      }
       pageIsStale.current = true;
-      setFailed(null);
     } catch (err) {
-      setError(thrownMessage(err, t("removeFailed")));
+      failure = thrownMessage(err, t("removeFailed"));
     } finally {
-      setBusy(null);
       await load();
-    }
-  };
-
-  const discardMine = async () => {
-    setBusy("discard");
-    setError(null);
-    try {
-      await pendingService.discard("mine");
-      pageIsStale.current = true;
-      setFailed(null);
-    } catch (err) {
-      setError(thrownMessage(err, t("removeFailed")));
-    } finally {
+      setError(failure);
       setBusy(null);
-      await load();
+      setAsking(null);
     }
   };
 
@@ -123,15 +136,17 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
         window.location.reload();
         return;
       }
+      // The list first: what is set after it stays for as long as that list is on screen.
+      await load();
       setFailed({ scope, result });
       setReviewing(true);
     } catch (err) {
+      await load();
       setFailed(null);
       setError(thrownMessage(err, t("commitFailed")));
       setReviewing(true);
     } finally {
       setBusy(null);
-      await load();
     }
   };
 
@@ -140,9 +155,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   }
 
   const counts = pendingCounts(changes);
-  const choices = commitChoices(counts, canWrite(FeatureGroup.CONFIGURATION));
+  // Not offered until the permissions are known: "commit mine" would show to a user who may commit all.
+  const choices = permissionsLoading ? [] : commitChoices(counts, canWrite(FeatureGroup.CONFIGURATION));
   const waits = commitWaitsForConfirm(commitConfirm);
-  const timerMinutes = commitArmsTimer(commitConfirm);
+  const armsTimer = commitArmsTimer(commitConfirm);
   const conflicts = failed?.result.conflicts ?? [];
   const blamed = failed?.result.change_id ?? null;
 
@@ -176,9 +192,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                     {counts.mine === 0 && <> · {t("summaryNoneMine")}</>}
                   </p>
                   {waits && <p className="text-xs font-medium text-white">{t("waitsForConfirm")}</p>}
-                  {timerMinutes !== null && (
-                    <p className="text-xs font-medium text-white">{t("armsTimer", { minutes: timerMinutes })}</p>
-                  )}
+                  {armsTimer && <p className="text-xs font-medium text-white">{t("armsTimer")}</p>}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -199,7 +213,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       )}
 
       <Dialog open={reviewing} onOpenChange={(open) => { if (!open) closeReview(); }}>
-        <DialogContent className="max-w-3xl">
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{t("reviewTitle")}</DialogTitle>
             <DialogDescription>{t("reviewDescription")}</DialogDescription>
@@ -278,7 +292,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                           <Button
                             size="sm"
                             variant="ghost"
-                            onClick={() => remove(change)}
+                            onClick={() => (removalNeedsConfirm(change) ? setAsking(change) : takeOut(change))}
                             disabled={busy !== null}
                             aria-label={t("remove")}
                             title={t("remove")}
@@ -302,14 +316,12 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           </ScrollArea>
 
           {waits && <p className="text-sm text-muted-foreground">{t("waitsForConfirm")}</p>}
-          {timerMinutes !== null && (
-            <p className="text-sm text-muted-foreground">{t("armsTimer", { minutes: timerMinutes })}</p>
-          )}
+          {armsTimer && <p className="text-sm text-muted-foreground">{t("armsTimer")}</p>}
 
           <DialogFooter className="gap-2 sm:justify-between">
             <div>
               {counts.mine > 0 && (
-                <Button variant="outline" size="sm" onClick={discardMine} disabled={busy !== null}>
+                <Button variant="outline" size="sm" onClick={() => setAsking("discard")} disabled={busy !== null}>
                   {busy === "discard" ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Trash2 className="h-4 w-4 mr-2" />}
                   {t("discardMine", { count: counts.mine })}
                 </Button>
@@ -324,6 +336,33 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <AlertDialog open={asking !== null} onOpenChange={(open) => { if (!open && !busy) setAsking(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {asking === "discard" ? t("discardMineTitle") : t("removeOthersTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {asking === "discard"
+                ? t("discardMineDescription", { count: counts.mine })
+                : t("removeOthersDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy !== null}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={async (e) => { e.preventDefault(); if (asking) await takeOut(asking); }}
+              disabled={busy !== null}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {busy !== null ? (
+                <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{t("removing")}</>
+              ) : asking === "discard" ? t("discardMine", { count: counts.mine }) : t("remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

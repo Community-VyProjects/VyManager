@@ -22,6 +22,7 @@ import device_keys
 from config_candidate import kinds, tree
 from config_candidate.store import StagedChange
 from fastapi_permissions import (
+    is_read_only_token,
     reject_read_only_token,
     require_any_write_permission,
     require_read_permission,
@@ -154,7 +155,8 @@ def _is_mine(change: StagedChange, actor: Optional[commit_confirm_state.Actor]) 
 
 
 def _shown(
-    change: StagedChange, actor: Optional[commit_confirm_state.Actor], train: str, removes_others: bool = False,
+    change: StagedChange, actor: Optional[commit_confirm_state.Actor], train: str,
+    removes_own: bool = False, removes_others: bool = False,
 ) -> PendingChange:
     mine = _is_mine(change, actor)
     # Neither side's organization unknown counts as the same one.
@@ -174,7 +176,7 @@ def _shown(
             for operation in change.operations
         ],
         for_this_version=change.train == train,
-        can_remove=mine or removes_others,
+        can_remove=removes_own if mine else removes_others,
     )
 
 
@@ -230,7 +232,10 @@ async def list_pending(request: Request):
     removes_others = False
     if any(not _is_mine(change, actor) for change in changes):
         removes_others = await _may_write_configuration(request) and await _may_remove_others(request)
-    return PendingChangesResponse(changes=[_shown(change, actor, train, removes_others) for change in changes])
+    removes_own = not is_read_only_token(request)  # what remove_pending asks for one's own
+    return PendingChangesResponse(
+        changes=[_shown(change, actor, train, removes_own, removes_others) for change in changes],
+    )
 
 
 async def _may_write_configuration(request: Request) -> bool:
