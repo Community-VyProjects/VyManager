@@ -5,6 +5,7 @@ import pytest
 import commit_confirm_state
 import config_state
 import device_keys
+import vyos_service
 from pyvyos.core.device import VyDevice
 from pyvyos.core.rest_client import ApiResponse
 
@@ -36,6 +37,18 @@ def _fresh_router_state():
     _reset_router_state()
     yield
     _reset_router_state()
+
+
+@pytest.fixture(autouse=True)
+def _no_wait_after_a_rejected_configure(monkeypatch):
+    """A fake router needs no time to settle after a rejected configure request.
+
+    The real wait (vyos_service.SETTLE_AFTER_REJECTED_SECONDS) would slow every
+    test that commits after a rejected commit; the pacing tests set their own.
+    """
+    monkeypatch.setattr(vyos_service, "SETTLE_AFTER_REJECTED_SECONDS", 0)
+    with vyos_service._rejected_lock:
+        vyos_service._rejected_at.clear()
 
 
 @pytest.fixture(autouse=True)
