@@ -28,11 +28,34 @@ describe("system settings toasts", () => {
     for (const { name, source } of panels) {
       const all = count(source, "toast.staged(");
       assert.equal(count(source, "if (staged()) toast.staged("), all, name);
-      // Each handler that may say so marks where its save begins.
-      assert.ok(all === 0 || count(source, "const staged = beginSave();") > 0, name);
       staged += all;
     }
     assert.equal(staged, 57);
+  });
+
+  it("mark where the save begins as the handler's first statement, before anything is sent", () => {
+    let handlers = 0;
+    for (const { name, source } of panels) {
+      const lines = source.split("\n");
+      let marked = 0;
+      lines.forEach((line, start) => {
+        if (!/^  const \w+ = async \(.*\) => \{$/.test(line)) {
+          return;
+        }
+        const end = lines.indexOf("  };", start);
+        assert.ok(end > start, `${name}:${start + 1}`);
+        if (!lines.slice(start, end).some((inside) => inside.includes("toast.staged("))) {
+          return;
+        }
+        assert.equal(lines[start + 1], "    const staged = beginSave();", `${name}:${start + 1} ${line.trim()}`);
+        marked += 1;
+      });
+      // No mark anywhere else, and no "pending" toast outside a marked handler.
+      assert.equal(count(source, "beginSave()"), marked, name);
+      assert.ok(marked > 0 || count(source, "toast.staged(") === 0, name);
+      handlers += marked;
+    }
+    assert.ok(handlers > 0);
   });
 
   it("keep done for what acts on the router at once", () => {
