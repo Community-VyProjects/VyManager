@@ -225,48 +225,58 @@ def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
     assert shown("https://u:p%40ss@[2001:db8::1]:8443/x?y=1") == f"https://u:{masking.MASK}@[2001:db8::1]:8443/x?y=1"
     assert shown("scp://:onlypass@host/") == f"scp://:{masking.MASK}@host/"
     # A password typed with an @ in it is hidden whole: it ends at the last @ before the path.
-    assert shown("sftp://user:SEKpart1@SEKpart2@host/dir@x") == f"sftp://user:{masking.MASK}@host/dir@x"
+    assert shown("sftp://user:SEKpart1@SEKpart2@host/dir") == f"sftp://user:{masking.MASK}@host/dir"
     # ... and after a login with an @ in it (an email address).
     assert shown("ftp://john@example.com:secret@host/dir") == f"ftp://john@example.com:{masking.MASK}@host/dir"
     assert shown("sftp://a@b@c:p:w@h") == f"sftp://a@b@c:{masking.MASK}@h"
-    assert shown("sftp://admin@host:22/x@y") == "sftp://admin@host:22/x@y"  # the colon is the port's
+    assert shown("sftp://admin@host:22/x") == "sftp://admin@host:22/x"  # the colon is the port's
     assert shown("ftp://u:@h/") == f"ftp://u:{masking.MASK}@h/"  # an empty password is not told from a set one
     # A URL that is an object's name, before the value, in a path the tree knows.
     assert masking.masked(["system", "login", "user", "ftp://u:pw@h", "full-name", "x"], train) == [
         "system", "login", "user", f"ftp://u:{masking.MASK}@h", "full-name", "x",
     ]
     # Nothing to hide: no password, a colon that is a port, an @ that is not the host's.
-    for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "http://host/a:b@c", "host:22", "a:b@c"):
+    for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "host:22", "a:b@c"):
         assert shown(plain) == plain
+    # A colon and a later @ behind the //: it can be a login, and where a password would end is not certain.
+    assert shown("http://host/a:b@c") == masking.MASK
     # ... also in a path no tree knows.
     assert masking.masked(["no", "such", "node", "ftp://u:pw@h/"], train)[-1] == f"ftp://u:{masking.MASK}@h/"
 
 
-def test_a_urls_password_is_found_where_the_routers_own_parsing_finds_it():
+def test_no_generated_value_keeps_what_can_be_a_urls_password():
     import random
+    import re
+    import unicodedata
     from urllib.parse import urlsplit
 
     draw = random.Random(1067)
-    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://"]
-    alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√"
-    masked_urls = hidden_whole = 0
+    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://", "ｓftp:／／"]
+    alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√＠："
+    masked_urls = hidden_whole = plain = 0
     for _ in range(40000):
         url = draw.choice(starts) + "".join(draw.choice(alphabet) for _ in range(draw.randint(0, 14)))
         shown = masking._without_password(url)
         try:
             password = urlsplit(url).password
         except ValueError:
-            # Not a URL the router would take: shown only when nothing in it can be a login.
-            assert shown == (masking.MASK if "@" in url else url), repr(url)
-            continue
-        if password is None:
-            assert shown == url, repr(url)
+            password = None
+        if shown == url:
+            # Shown as typed: the parser finds no password, and nothing after a // can be a login with one.
+            folded = unicodedata.normalize("NFKC", url).replace("\t", "").replace("\r", "").replace("\n", "")
+            behind = folded.partition("//")[2]
+            assert password is None and "@" not in behind.partition(":")[2], repr(url)
+            plain += 1
         elif shown == masking.MASK:
             hidden_whole += 1
         else:
-            assert urlsplit(shown).password == masking.MASK, repr(url)
+            # Masked in place: the parser finds the mask where the password was, and no @ is left behind it.
+            rebuilt = urlsplit(shown)
+            assert password is not None and rebuilt.password == masking.MASK, repr(url)
+            assert "@" not in rebuilt.path + rebuilt.query + rebuilt.fragment, repr(url)
+            assert not re.search(re.escape(masking.MASK) + r"@.*@", shown), repr(url)
             masked_urls += 1
-    assert masked_urls > 200, (masked_urls, hidden_whole)
+    assert min(masked_urls, hidden_whole, plain) > 20, (masked_urls, hidden_whole, plain)
 
 
 def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
@@ -274,9 +284,23 @@ def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
                 "sftp:\n//u:pw@h/", "//u:pw@h/", "ftp://john@example.com:pw@host/dir"):
         shown = masking._without_password(url)
         assert "pw" not in shown and masking.MASK in shown, repr(url)
-    # A value the parser refuses but that has a login's look is hidden whole.
-    assert masking._without_password("sftp://u:pw@[bad/") == masking.MASK
-    assert masking._without_password("sftp://[bad/") == "sftp://[bad/"
+
+
+@pytest.mark.parametrize("url", [
+    # A password typed with a character that ends the host part for the parser: where it ends is not certain.
+    "scp://backup:Pa#55w0rd@10.0.0.1/cfg", "sftp://u:p/ss@h/dir", "sftp://u:p?ss@h/dir", "sftp://u:a@b/c:d@e",
+    "sftp://u:pw＠h/dir",  # a full-width @, which the parser folds into one
+    "sftp://u:pw@[bad/",  # refused by the parser
+    "sftp://u:]@[::/",  # read by the parser, but not once the mask stands in it
+])
+def test_a_value_whose_password_cannot_be_placed_for_certain_is_hidden_whole(url):
+    assert masking._without_password(url) == masking.MASK
+
+
+def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
+    for plain in ("sftp://[bad/", "tftp://backup.lab:69/cfg", "sftp://admin@backup.lab/cfg", "a:b@c", "host:22",
+                  "mail me @ noon", "10.0.0.0/8", "see // the note", "2001:db8::1", "http://host/a@b"):
+        assert masking._without_password(plain) == plain
 
 
 def test_a_path_only_the_other_release_knows_is_masked_by_that_releases_tree(client):

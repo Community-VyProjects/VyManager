@@ -4,6 +4,7 @@ Used for the pending-changes list and for the history of commits: both show
 operations as they were typed.
 """
 
+import unicodedata
 from typing import List
 from urllib.parse import urlsplit
 
@@ -29,34 +30,45 @@ SECRET_NODES = frozenset({
 SECRET_LEAVES = frozenset({"authentication"})
 
 
+_SKIPPED_IN_URLS = str.maketrans("", "", "\t\r\n")
+
+
+def _may_hold_a_login(part: str) -> bool:
+    """Whether a value can be a URL with a login and a password: after a ``//``, a ``:`` with
+    an ``@`` somewhere behind it.
+
+    Looked for in the value as a URL parser would come to see it: compatibility
+    characters folded (a full-width ``＠`` counts), tab, CR and LF dropped (parsers skip them).
+    """
+    behind = unicodedata.normalize("NFKC", part).translate(_SKIPPED_IN_URLS).partition("//")[2]
+    return "@" in behind.partition(":")[2]
+
+
 def _without_password(part: str) -> str:
     """A value with the password inside a URL hidden (``sftp://user:password@host/dir``, a
     commit archive's location), wherever the URL stands.
 
-    Whether a value holds one is asked of ``urlsplit`` itself, the parser the
-    router's own code reads a URL with, not of a rule about what a URL, a
-    login or a password looks like: such rules kept missing a shape (an ``@``
-    in the login, a leading space, no scheme). The URL is then put together
-    again around the mask, and checked: a value that would still not read as
-    masked, or that the parser refuses while it has the look of a login, is
-    hidden whole.
+    The rule fails closed. A value that cannot hold a login with a password
+    (_may_hold_a_login) is shown. One that can is shown with the mask in the
+    password's place only when that place is certain: ``urlsplit``, the parser
+    the router's own code reads a URL with, finds the password, no ``@``
+    stands after the host part (so nothing typed as part of the password, with
+    a ``/``, ``?`` or ``#`` in it, is left over), and the URL put together
+    again reads as masked. Every other such value is hidden whole: what was
+    typed is kept whether or not the router takes it, and a rule about where
+    a password ends kept missing a shape.
     """
+    if not _may_hold_a_login(part):
+        return part
     try:
         parts = urlsplit(part)
-        password = parts.password
+        if parts.password is not None and "@" not in parts.path + parts.query + parts.fragment:
+            login, _at, host = parts.netloc.rpartition("@")
+            shown = parts._replace(netloc=f"{login.partition(':')[0]}:{MASK}@{host}").geturl()
+            if urlsplit(shown).password == MASK:
+                return shown
     except ValueError:
-        return MASK if "@" in part else part
-    if password is None:
-        return part
-    login, _at, host = parts.netloc.rpartition("@")
-    user = login.partition(":")[0]
-    try:
-        shown = parts._replace(netloc=f"{user}:{MASK}@{host}").geturl()
-        if urlsplit(shown).password == MASK:
-            return shown
-    except ValueError:
-        pass  # the parser refuses what was put together: hidden whole, below
-    # No value is known to get here. If one does, nothing of it is shown.
+        pass  # the parser refuses the value, or what was put together from it: hidden whole
     return MASK
 
 
