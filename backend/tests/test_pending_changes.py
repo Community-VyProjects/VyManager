@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import candidate_state
+from config_candidate import masking
 from config_candidate.store import StagedOperation
 from routers.config import pending
 from tests import test_candidate_state as candidate_tests
@@ -155,7 +156,7 @@ def test_a_change_staged_with_no_user_is_nobodys(client):
     assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": True}
 
 
-M = pending.MASK
+M = masking.MASK
 
 
 @pytest.mark.parametrize(
@@ -248,7 +249,7 @@ def test_a_path_no_tree_knows_is_hidden_after_anything_that_could_be_a_secret(cl
 
 
 # Every node name in the two reference trees that could be a secret's is
-# either hidden (pending.SECRET_NODES / SECRET_LEAVES) or listed here as
+# either hidden (masking.SECRET_NODES / SECRET_LEAVES) or listed here as
 # harmless. A new VyOS node that looks like one fails this until it is sorted.
 LOOKS_SECRET = r"key|pass|secret|token|psk|cak|auth|community|credential|license|otp|private"
 HARMLESS = {
@@ -276,8 +277,8 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
             is_leaf = child.get(kinds.KINDS_KEY, "N").startswith("L")
             if re.search(LOOKS_SECRET, name):
                 seen.add(name)
-                hidden = name in pending.SECRET_NODES or (is_leaf and name in pending.SECRET_LEAVES)
-                harmless = name in HARMLESS or (not is_leaf and name in pending.SECRET_LEAVES)
+                hidden = name in masking.SECRET_NODES or (is_leaf and name in masking.SECRET_LEAVES)
+                harmless = name in HARMLESS or (not is_leaf and name in masking.SECRET_LEAVES)
                 if hidden == harmless:
                     unsorted.add((" ".join(path + [name]), "leaf" if is_leaf else "node"))
             walk(child, path + [name])
@@ -287,7 +288,7 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
 
     assert unsorted == set()
     # And neither list names a node the trees do not have.
-    assert (pending.SECRET_NODES | pending.SECRET_LEAVES | HARMLESS) - seen == set()
+    assert (masking.SECRET_NODES | masking.SECRET_LEAVES | HARMLESS) - seen == set()
 
 
 def test_a_change_that_does_not_open_or_is_for_another_release_is_listed_as_such(client):

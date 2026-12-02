@@ -15,6 +15,7 @@ import hmac
 import json
 import logging
 import threading
+import uuid
 import time as _time
 import ssl as _ssl
 import requests as _requests
@@ -28,7 +29,7 @@ import config_commits
 import config_revisions
 import saved_config
 import device_keys
-from config_candidate import conflicts, kinds, landed, restore, tree
+from config_candidate import conflicts, kinds, landed, masking, restore, tree
 from config_candidate.store import StagedOperation
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
@@ -618,7 +619,7 @@ class VyOSService:
             response = paced()
         return response
 
-    def commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
+    def commit_operations(self, operations: List[Dict[str, Any]], history: Optional[str] = None) -> ApiResponse:
         """Commit operations on the router: the only call to device.configure_multiple_op that can change it.
 
         (The other call, _validate_on_router, sends a batch the router drops.)
@@ -631,18 +632,29 @@ class VyOSService:
         cannot be told from a proxy's, so it does not verify the row. pyvyos raises on transport failures;
         those become a status as well (see _transport_failure).
 
+        ``history``: note the commit in the router's history as a commit of this
+        kind (a ``config_commits`` scope). For a caller whose commit is a whole
+        action of its own; execute_batch and commit_staged note theirs themselves.
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         with self._write_lock():
             self._refuse_during_commit_confirm()
-            before = self._before_background_commit(operations)
-            try:
-                response = self._configure(lambda: self.device.configure_multiple_op(op_path=operations))
-            except _requests.exceptions.RequestException as exc:
-                return _transport_failure(exc, "configure")
-            self._router_answered(response.status, _vyos_replied(response))
-            _classify_200_error(response)
-            self._finish_background_commit(operations, before, response)
+            router = self.router_named()
+            response = self._commit_operations(operations)
+            if history is not None:
+                self.note_commit(router, history, operations, response)
+        return response
+
+    def _commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
+        before = self._before_background_commit(operations)
+        try:
+            response = self._configure(lambda: self.device.configure_multiple_op(op_path=operations))
+        except _requests.exceptions.RequestException as exc:
+            return _transport_failure(exc, "configure")
+        self._router_answered(response.status, _vyos_replied(response))
+        _classify_200_error(response)
+        self._finish_background_commit(operations, before, response)
         return response
 
     @staticmethod
@@ -829,6 +841,20 @@ class VyOSService:
             # A browser save: staged for the router's candidate, committed later.
             return self._stage_batch(batch, self.config.instance_id, feature)
 
+        with self._write_lock():
+            router = self.router_named()
+            operations = [] if batch.is_empty() else batch.get_operations()
+            with commit_confirm_state.armed_here() as armed:
+                response = self._commit_batch(batch)
+            # Under the lock, like a staged commit's entry: before a confirmation of its timer.
+            self.note_commit(
+                router, config_commits.DIRECT, operations, response,
+                confirm_until=armed[-1].expires_at if armed else None,
+            )
+        return response
+
+    def _commit_batch(self, batch: BatchOperations) -> ApiResponse:
+        """Commit a batch now, with a rollback timer when the instance has commit-confirm on."""
         if (
             self.config.commit_confirm_enabled
             and self.config.instance_id
@@ -849,6 +875,78 @@ class VyOSService:
                 else:
                     self._note_failed_commit(self.config.instance_id, operations, response)
         return response
+
+    def router_named(self) -> Optional[str]:
+        """The router this row names (``host:port``), verified or not; None when that is not known.
+
+        For a commit's history entry, asked before the commit: the request goes
+        to this router whatever the row is pointed at afterwards.
+        """
+        instance_id = self.config.instance_id
+        if not instance_id:
+            return None
+        router = device_keys.candidate_key(instance_id)
+        return None if router == instance_id else router
+
+    def note_commit(
+        self,
+        router: Optional[str],
+        scope: str,
+        operations: Optional[List[Dict[str, Any]]],
+        response: ApiResponse,
+        confirm_until: Optional[datetime] = None,
+    ) -> None:
+        """Write a commit that did not go through staging into the router's history.
+
+        ``router`` is router_named() as asked before the commit. Called under
+        the router's write lock, right after the commit. Not for a commit
+        that was never sent or that the router refused before running
+        anything (401, 403, 503). A lost answer is noted as unknown, with the
+        rollback timer it may have armed; a rejection as rejected: nothing
+        takes such a commit back. The operations are kept with secrets masked;
+        ``operations`` None is a commit that has none to show (a loaded file).
+        """
+        if router is None or response.status in (401, 403, 503):
+            return
+        if response.status == 200:
+            status = config_commits.APPLIED
+        elif response.status in (502, 504):
+            status = config_commits.UNKNOWN
+        else:
+            status = config_commits.REJECTED
+        actor = commit_confirm_state.current_actor.get()
+        who = {
+            "id": actor.user_id if actor else None,
+            "name": actor.name if actor else None,
+            "org_id": actor.org_id if actor else None,
+        }
+        train = kinds.train_for(self.config.version)
+        changes = [] if operations is None else [{
+            "id": uuid.uuid4().hex,
+            "feature": None,
+            "train": train,
+            "author_id": who["id"],
+            "author_name": who["name"],
+            "author_org_id": who["org_id"],
+            "operations": [
+                {
+                    "op": str(operation.get("op")),
+                    "path": masking.masked([str(part) for part in operation.get("path", [])], train),
+                }
+                for operation in operations
+            ],
+        }]
+        config_commits.record(
+            device_key=router,
+            instance_id=self.config.instance_id,
+            actor_id=who["id"],
+            actor_name=who["name"],
+            actor_org_id=who["org_id"],
+            scope=scope,
+            status=status,
+            changes=changes,
+            confirm_until=confirm_until,
+        )
 
     def _stage_batch(self, batch: BatchOperations, instance_id: str, feature: str) -> ApiResponse:
         """Stage a page save instead of committing it.
@@ -1044,7 +1142,7 @@ class VyOSService:
             # The router already holds every value: nothing to send, nothing left pending.
             return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
         with commit_confirm_state.armed_here() as armed:
-            response = self.execute_batch(_Operations(operations))
+            response = self._commit_batch(_Operations(operations))
         # The rollback timer this commit armed, or after a lost answer may have, even if it
         # has run out by now (the router finished the commit long after its reply).
         confirm_until = armed[-1].expires_at if armed else None
@@ -1378,9 +1476,11 @@ class VyOSService:
         instance_id = self.config.instance_id
         with self._write_lock():
             self._refuse_during_commit_confirm()
+            router = self.router_named()
             response = self._config_file_call("load", lambda: self.device.config_file_load(file=file))
             # A file that changes the router's HTTPS service is committed after the reply, too.
             self._finish_background_commit(None, None, response)
+            self.note_commit(router, config_commits.RESTORE, None, response)
             if instance_id:
                 if response.status == 200:
                     self._record_managed_config(instance_id)

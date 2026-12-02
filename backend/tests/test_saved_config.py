@@ -658,7 +658,7 @@ def test_discard_after_a_restart_reverts_the_unsaved_change(banner_first):
         asyncio.run(events._config_diff_for(ROW, router))  # the banner seeds the baseline
     committed = []
 
-    def commit(operations):
+    def commit(operations, history=None):
         committed.extend(operations)
         router.live_config = live()
         return SimpleNamespace(status=200, error="")
@@ -675,7 +675,7 @@ def test_discard_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
     router, _now = unsaved_router()
     stale_then_fresh(router)
     committed = []
-    router.commit_operations = lambda operations: committed.extend(operations) or SimpleNamespace(status=200, error="")
+    router.commit_operations = lambda operations, history=None: committed.extend(operations) or SimpleNamespace(status=200, error="")
 
     config_router._discard_unsaved(router, ROW)
 
@@ -748,7 +748,7 @@ def test_a_boot_only_value_that_is_gone_from_the_baseline_is_not_put_back_as_a_m
 
 def test_discard_with_nothing_looked_at_yet_and_nothing_unsaved_discards_nothing():
     router = Router(live())
-    router.commit_operations = lambda operations: pytest.fail("nothing to discard")
+    router.commit_operations = lambda operations, history=None: pytest.fail("nothing to discard")
 
     assert config_router._discard_unsaved(router, ROW) is None
 
@@ -821,7 +821,7 @@ def test_discard_still_restores_the_saved_secret():
     router, _now = changed_password_router()
     diff = asyncio.run(events._config_diff_for(ROW, router))
     committed = []
-    router.commit_operations = lambda operations: committed.extend(operations) or SimpleNamespace(status=200, error="")
+    router.commit_operations = lambda operations, history=None: committed.extend(operations) or SimpleNamespace(status=200, error="")
 
     config_router._discard_unsaved(router, ROW)
 
@@ -836,7 +836,7 @@ def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_
     before = asyncio.run(events._config_diff_for(ROW, router))
     committed = []
 
-    def commit(operations):
+    def commit(operations, history=None):
         committed.extend(operations)
         now["system"]["login"]["user"]["vyos"]["authentication"]["encrypted-password"] = "$6$saved"
         return SimpleNamespace(status=200, error="")
