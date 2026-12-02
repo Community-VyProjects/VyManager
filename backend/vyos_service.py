@@ -634,7 +634,8 @@ class VyOSService:
 
         ``history``: note the commit in the router's history as a commit of this
         kind (a ``config_commits`` scope). For a caller whose commit is a whole
-        action of its own; execute_batch and commit_staged note theirs themselves.
+        action of its own; execute_batch notes its own, and a commit of staged
+        changes is noted by commit_staged's caller.
 
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """

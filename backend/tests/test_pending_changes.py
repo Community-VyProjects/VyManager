@@ -197,6 +197,8 @@ M = masking.MASK
         ("protocols isis interface eth0 password md5 PW", "protocols isis interface eth0 password M M"),
         ("system login user ops authentication otp key OTPKEY", "system login user ops authentication otp M M"),
         ("pki key-pair kp1 private key PEM", "pki key-pair kp1 private M M"),
+        # A container's variables: the value is often a password.
+        ("container name db environment MYSQL_ROOT_PASSWORD value hunter2", "container name db environment M M M"),
         # Nothing to hide: the leaf named without a value, an object that is only called like a secret.
         ("system login user ops authentication plaintext-password", "system login user ops authentication plaintext-password"),
         ("system login user password full-name Pass Word", None),
@@ -210,6 +212,23 @@ def test_a_secret_in_a_staged_path_is_not_shown(client, path, shown):
     staged(ALICE, operation(*parts))
 
     assert listed(client)[0]["operations"][0]["path"] == expected
+
+
+@pytest.mark.parametrize("train", ["rolling", "sagitta"])
+def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
+    location = ["system", "config-management", "commit-archive", "location"]
+
+    def shown(url):
+        return masking.masked([*location, url], train)[-1]
+
+    assert shown("sftp://admin:hunter2@backup.lab/cfg") == f"sftp://admin:{masking.MASK}@backup.lab/cfg"
+    assert shown("https://u:p%40ss@[2001:db8::1]:8443/x?y=1") == f"https://u:{masking.MASK}@[2001:db8::1]:8443/x?y=1"
+    assert shown("scp://:onlypass@host/") == f"scp://:{masking.MASK}@host/"
+    # Nothing to hide: no password, a colon that is a port, an @ that is not the host's.
+    for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "http://host/a:b@c", "host:22", "a:b@c"):
+        assert shown(plain) == plain
+    # ... also in a path no tree knows.
+    assert masking.masked(["no", "such", "node", "ftp://u:pw@h/"], train)[-1] == f"ftp://u:{masking.MASK}@h/"
 
 
 def test_a_path_only_the_other_release_knows_is_masked_by_that_releases_tree(client):
@@ -251,7 +270,7 @@ def test_a_path_no_tree_knows_is_hidden_after_anything_that_could_be_a_secret(cl
 # Every node name in the two reference trees that could be a secret's is
 # either hidden (masking.SECRET_NODES / SECRET_LEAVES) or listed here as
 # harmless. A new VyOS node that looks like one fails this until it is sorted.
-LOOKS_SECRET = r"key|pass|secret|token|psk|cak|auth|community|credential|license|otp|private"
+LOOKS_SECRET = r"key|pass|secret|token|psk|cak|auth|community|credential|license|otp|private|environment"
 HARMLESS = {
     "advertise-passive-only", "auth", "auth-mode", "authoritative", "authoritative-domain", "authorization", "cake",
     "community-list", "credentials-ttl", "disable-password-authentication", "disable-rekey", "disable-send-community",

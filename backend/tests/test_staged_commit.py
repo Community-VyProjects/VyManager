@@ -819,6 +819,19 @@ def test_a_take_back_whose_answer_is_lost_claims_nothing(stored, monkeypatch, lo
     assert pending_ids() == [change.id]
 
 
+def test_taking_back_a_rejected_commit_is_no_history_entry_of_its_own(stored, monkeypatch):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), (None, reply()))
+    noted = []
+    monkeypatch.setattr(config_commits, "record", lambda **entry: noted.append(entry))
+
+    outcome = svc.commit_staged([change.id])  # no ``note``: the caller's entry is not this test's
+
+    assert outcome.reverted is True and len(svc.sent) == 2  # the commit, then what took it back
+    assert noted == []
+
+
 def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)

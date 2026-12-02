@@ -86,6 +86,16 @@ def test_a_commit_made_at_once_is_noted_with_who_made_it_and_its_operations_mask
     assert "s3cret" not in str(svc.noted)
 
 
+def test_a_password_inside_a_url_does_not_reach_the_history(svc):
+    answers(svc, reply())
+    location = ("set", "system", "config-management", "commit-archive", "location", "sftp://admin:hunter2@backup.lab/cfg")
+
+    assert svc.execute_batch(batch(location)).status == 200
+
+    assert svc.noted[0]["changes"][0]["operations"][0]["path"][-1] == f"sftp://admin:{masking.MASK}@backup.lab/cfg"
+    assert "hunter2" not in str(svc.noted)
+
+
 @pytest.mark.parametrize("given, status", [
     (answer(400, "HTTP Error 400: no"), "rejected"),  # nothing takes it back: part of it can have stayed
     (requests.exceptions.ReadTimeout("slow"), "unknown"),  # 504: it may still be landing
