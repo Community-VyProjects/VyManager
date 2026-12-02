@@ -35,6 +35,20 @@ export class ApiClient {
     this._baseUrl = baseUrl;
   }
 
+  /** Whether the open page shows config of this feature, or (no feature) any config: see ConfigRevisions.shows. */
+  pageShows(feature?: string): boolean {
+    return this.revisions?.shows(feature) ?? false;
+  }
+
+  /**
+   * The router took this user's own commit of what the open page shows: the page's view is the
+   * router's again, and its next save is judged against the router, not against the config
+   * from before the commit (which would report the user's own change as someone else's).
+   */
+  forgetPageConfig(): void {
+    this.revisions?.clear();
+  }
+
   private get baseUrl(): string {
     return this._baseUrl ?? resolveBackendUrl();
   }

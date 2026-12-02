@@ -56,10 +56,48 @@ export interface CommitPendingResponse {
   conflicts_token?: string | null;
 }
 
+/** One change of a commit in the router's history. */
+export interface CommittedChange {
+  id: string;
+  /** The page it was made on, like a pending change's; null for a commit that did not go through staging. */
+  feature: string | null;
+  author: PendingAuthor;
+  operations: PendingOperation[] | null;
+}
+
+/** The rollback timer a commit armed (commit-confirm), and what became of it. */
+export interface HistoryConfirmation {
+  state: "pending" | "confirmed" | "unconfirmed";
+  until: string;
+  at?: string | null;
+  by?: PendingAuthor | null;
+}
+
+/** A commit VyManager sent to the router: see `commit_history` in backend/routers/config/pending.py. */
+export interface HistoryEntry {
+  id: string;
+  created_at: string;
+  actor: PendingAuthor;
+  /** Staged changes: "all" or "mine". Not through staging: "direct", "restore" or "discard". */
+  scope: string;
+  /** "applied", "reverted", "partial", "failed", "unknown" or "rejected". */
+  status: string;
+  confirmation?: HistoryConfirmation | null;
+  changes: CommittedChange[];
+}
+
 class PendingService {
   async list(): Promise<PendingChange[]> {
     const response = await apiClient.get<{ changes: PendingChange[] }>("/vyos/config/pending");
     return response.changes;
+  }
+
+  /** The router's latest commits, newest first. Needs read on the configuration. */
+  async history(limit: number): Promise<HistoryEntry[]> {
+    const response = await apiClient.get<{ commits: HistoryEntry[] }>("/vyos/config/pending/history", {
+      limit: String(limit),
+    });
+    return response.commits;
   }
 
   async remove(changeId: string): Promise<void> {

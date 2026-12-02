@@ -93,5 +93,18 @@
     "removing": "正在移除...",
     "listChanged": "提交未成功，并且在提交期间待提交的更改发生了变化。请重新查看后再提交。",
     "stagedNote": "待提交：提交待提交的更改后才会应用到路由器。"
+  },
+  "commitNotice": {
+    "committedTitle": "{name} 提交了更改",
+    "restoredTitle": "{name} 恢复了配置存档",
+    "discardedTitle": "{name} 放弃了路由器上未保存的更改",
+    "changedMessage": "路由器的配置已更改。",
+    "uncleanTitle": "{name} 的提交未能完整完成",
+    "uncleanMessage": "其中一部分可能已在路由器上。请检查未保存的更改。",
+    "pageChanged": "此页面的配置已在路由器上更改",
+    "pageChangedBy": "由 {name} 提交。重新加载以查看路由器当前的配置。",
+    "pageChangedOwn": "重新加载以查看路由器当前的配置。",
+    "reload": "重新加载",
+    "dismiss": "关闭"
   }
 }

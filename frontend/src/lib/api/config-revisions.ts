@@ -77,6 +77,16 @@ export class ConfigRevisions {
     return parent.split("/").length > 3 ? this.byDirectory.get(parent) : undefined;
   }
 
+  /**
+   * Whether the open page was built from the config of this feature: a pending or committed
+   * change's `feature` (`firewall/groups`), which is the directory its save went to. Asked the
+   * way a save finds its base, so a change is the page's exactly when a save from the page
+   * would be judged against what the page loaded. With no feature: whether it loaded any config.
+   */
+  shows(feature?: string): boolean {
+    return feature === undefined ? this.byDirectory.size > 0 : this.baseFor(`/vyos/${feature}/batch`) !== undefined;
+  }
+
   /** Nothing loaded so far describes what the pages now talk to. */
   clear(): void {
     this.byDirectory.clear();

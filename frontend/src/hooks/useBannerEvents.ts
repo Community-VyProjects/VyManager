@@ -6,6 +6,7 @@ import type { PowerStatusResponse } from "@/lib/api/power";
 import { configService } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
 import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
+import { committedId, notifyCommitted } from "@/lib/commit-signal";
 
 // ============================================================================
 // Types
@@ -26,6 +27,7 @@ export interface BannerSSEState {
 
 interface SSEEvent {
   type: string;
+  // For "config_committed": { id }, read by committedId.
   data: {
     config_diff?: ConfigDiff | null;
     commit_confirm?: CommitConfirmStatus | null;
@@ -105,6 +107,12 @@ export function useBannerEvents(): BannerSSEState {
           // (re)connected: the pending-changes banner fetches its list again.
           if (signalsPending(parsed.type)) {
             notifyPendingChanged();
+          }
+
+          // A commit reached the router's history: whoever shows commits asks for that entry.
+          const committed = committedId(parsed.type, parsed.data);
+          if (committed) {
+            notifyCommitted(committed);
           }
 
           switch (parsed.type) {

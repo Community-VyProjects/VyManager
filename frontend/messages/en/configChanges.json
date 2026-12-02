@@ -93,5 +93,18 @@
     "removing": "Removing...",
     "listChanged": "The commit did not go through, and the pending changes changed while it ran. Review them and commit again.",
     "stagedNote": "Pending: it reaches the router when the pending changes are committed."
+  },
+  "commitNotice": {
+    "committedTitle": "{name} committed changes",
+    "restoredTitle": "{name} restored a configuration archive",
+    "discardedTitle": "{name} discarded the router's unsaved changes",
+    "changedMessage": "The router's configuration has changed.",
+    "uncleanTitle": "A commit by {name} did not go through cleanly",
+    "uncleanMessage": "Part of it may be on the router. Check the unsaved changes.",
+    "pageChanged": "This page's configuration changed on the router",
+    "pageChangedBy": "Committed by {name}. Reload to see what the router holds now.",
+    "pageChangedOwn": "Reload to see what the router holds now.",
+    "reload": "Reload",
+    "dismiss": "Dismiss"
   }
 }
