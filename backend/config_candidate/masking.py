@@ -4,8 +4,8 @@ Used for the pending-changes list and for the history of commits: both show
 operations as they were typed.
 """
 
-import re
 from typing import List
+from urllib.parse import urlsplit
 
 from config_candidate import kinds, tree
 
@@ -29,27 +29,35 @@ SECRET_NODES = frozenset({
 SECRET_LEAVES = frozenset({"authentication"})
 
 
-# A value that is a URL can carry a password of its own (``sftp://user:password@host/dir``, a
-# commit archive's location): that part is hidden wherever the URL stands. The URL is taken
-# apart the way the router's own parsing (Python's urlsplit) does it, not by a pattern of what
-# a user or a password looks like: the host part ends at the first ``/``, ``?`` or ``#``; what
-# stands before its last ``@`` is the login; the password is what follows the login's first ``:``.
-_URL_START = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://")
-_AFTER_HOST = re.compile(r"[/?#]")
-
-
 def _without_password(part: str) -> str:
-    start = _URL_START.match(part)
-    if start is None:
+    """A value with the password inside a URL hidden (``sftp://user:password@host/dir``, a
+    commit archive's location), wherever the URL stands.
+
+    Whether a value holds one is asked of ``urlsplit`` itself, the parser the
+    router's own code reads a URL with, not of a rule about what a URL, a
+    login or a password looks like: such rules kept missing a shape (an ``@``
+    in the login, a leading space, no scheme). The URL is then put together
+    again around the mask, and checked: a value that would still not read as
+    masked, or that the parser refuses while it has the look of a login, is
+    hidden whole.
+    """
+    try:
+        parts = urlsplit(part)
+        password = parts.password
+    except ValueError:
+        return MASK if "@" in part else part
+    if password is None:
         return part
-    rest = part[start.end():]
-    end = _AFTER_HOST.search(rest)
-    host_part, tail = (rest, "") if end is None else (rest[:end.start()], rest[end.start():])
-    login, at, host = host_part.rpartition("@")
-    user, colon, _password = login.partition(":")
-    if not at or not colon:
-        return part
-    return f"{start.group()}{user}:{MASK}@{host}{tail}"
+    login, _at, host = parts.netloc.rpartition("@")
+    user = login.partition(":")[0]
+    try:
+        shown = parts._replace(netloc=f"{user}:{MASK}@{host}").geturl()
+        if urlsplit(shown).password == MASK:
+            return shown
+    except ValueError:
+        pass  # the parser refuses what was put together: hidden whole, below
+    # No value is known to get here. If one does, nothing of it is shown.
+    return MASK
 
 
 def masked(path: List[str], train: str) -> List[str]:

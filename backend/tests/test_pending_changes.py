@@ -247,20 +247,36 @@ def test_a_urls_password_is_found_where_the_routers_own_parsing_finds_it():
     from urllib.parse import urlsplit
 
     draw = random.Random(1067)
-    checked = 0
-    for _ in range(20000):
-        url = "sftp://" + "".join(draw.choice("ab:@/?#.%[]1") for _ in range(draw.randint(0, 14)))
+    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://"]
+    alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√"
+    masked_urls = hidden_whole = 0
+    for _ in range(40000):
+        url = draw.choice(starts) + "".join(draw.choice(alphabet) for _ in range(draw.randint(0, 14)))
+        shown = masking._without_password(url)
         try:
             password = urlsplit(url).password
         except ValueError:
-            continue  # not a URL the router would take
-        shown = masking._without_password(url)
+            # Not a URL the router would take: shown only when nothing in it can be a login.
+            assert shown == (masking.MASK if "@" in url else url), repr(url)
+            continue
         if password is None:
-            assert shown == url
+            assert shown == url, repr(url)
+        elif shown == masking.MASK:
+            hidden_whole += 1
         else:
-            assert urlsplit(shown).password == masking.MASK, url
-            checked += 1
-    assert checked > 200
+            assert urlsplit(shown).password == masking.MASK, repr(url)
+            masked_urls += 1
+    assert masked_urls > 200, (masked_urls, hidden_whole)
+
+
+def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
+    for url in (" sftp://u:pw@h/", "\tsftp://u:pw@h/", "\x00sftp://u:pw@h/", "sf\ttp://u:pw@h/", "sftp:/\t/u:pw@h/",
+                "sftp:\n//u:pw@h/", "//u:pw@h/", "ftp://john@example.com:pw@host/dir"):
+        shown = masking._without_password(url)
+        assert "pw" not in shown and masking.MASK in shown, repr(url)
+    # A value the parser refuses but that has a login's look is hidden whole.
+    assert masking._without_password("sftp://u:pw@[bad/") == masking.MASK
+    assert masking._without_password("sftp://[bad/") == "sftp://[bad/"
 
 
 def test_a_path_only_the_other_release_knows_is_masked_by_that_releases_tree(client):
