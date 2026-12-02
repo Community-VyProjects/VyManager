@@ -390,9 +390,16 @@ model ConfigCommit {
   actorName  String?
   actorOrgId String?
   scope      String // "all" or "mine"
-  status     String // "applied", "reverted", "partial" or "failed"
+  status     String // "applied", "reverted", "partial", "failed" or "unknown"
   changes    Json
   createdAt  DateTime
+
+  // A commit that armed the router's rollback timer: when it runs out, and who confirmed it when.
+  confirmUntil   DateTime?
+  confirmedAt    DateTime?
+  confirmerId    String?
+  confirmerName  String?
+  confirmerOrgId String?
 
   instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
 

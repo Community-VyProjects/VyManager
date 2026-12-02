@@ -10,6 +10,7 @@ commits their own changes while they may still write what each was staged
 under; committing everyone's needs write on the configuration.
 """
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException, Request
@@ -355,6 +356,8 @@ def _note_commit(
         status, ids = config_commits.REVERTED, outcome.sent
     elif outcome.left:
         status, ids = config_commits.PARTIAL, outcome.sent
+    elif outcome.unknown:
+        status, ids = config_commits.UNKNOWN, outcome.sent
     else:
         status, ids = config_commits.FAILED, outcome.sent
     went = [chosen[change_id] for change_id in ids if change_id in chosen]
@@ -383,6 +386,7 @@ def _note_commit(
             }
             for change in went
         ],
+        confirm_until=outcome.confirm_until,
     )
 
 
@@ -394,19 +398,48 @@ class CommittedChange(BaseModel):
     operations: Optional[List[PendingOperation]] = None
 
 
+class HistoryConfirmation(BaseModel):
+    """The rollback timer a commit armed on the router (commit-confirm)."""
+
+    # "pending": the timer is running. "confirmed": someone confirmed it through VyManager in time
+    # (``at``, ``by``). "unconfirmed": it ran out without that, and the router went back to what it
+    # had before the commit, unless the commit was confirmed on the router itself.
+    state: Literal["pending", "confirmed", "unconfirmed"]
+    until: str
+    at: Optional[str] = None
+    by: Optional[PendingAuthor] = None
+
+
 class HistoryEntry(BaseModel):
     id: str
     created_at: str
     # Who committed; the name is hidden like an author's in the pending list.
     actor: PendingAuthor
     scope: str
-    # "applied", "reverted" (rejected and taken back), "partial" (rejected, part of it stayed) or "failed".
+    # "applied", "reverted" (rejected and taken back), "partial" (rejected, part of it stayed),
+    # "failed" (rejected, nothing of it stayed) or "unknown" (failed; what it left is not known).
     status: str
+    # None: the commit armed no rollback timer.
+    confirmation: Optional[HistoryConfirmation] = None
     changes: List[CommittedChange]
 
 
 class HistoryResponse(BaseModel):
     commits: List[HistoryEntry]
+
+
+def _confirmation(
+    entry: config_commits.Entry, actor: Optional[commit_confirm_state.Actor], now: datetime,
+) -> Optional[HistoryConfirmation]:
+    if entry.confirm_until is None:
+        return None
+    until = entry.confirm_until.isoformat()
+    if entry.confirmed_at is not None:
+        return HistoryConfirmation(
+            state="confirmed", until=until, at=entry.confirmed_at.isoformat(),
+            by=_person(entry.confirmer_id, entry.confirmer_name, entry.confirmer_org_id, actor),
+        )
+    return HistoryConfirmation(state="pending" if now < entry.confirm_until else "unconfirmed", until=until)
 
 
 def _person(
@@ -433,6 +466,7 @@ async def commit_history(request: Request, limit: int = 50):
     actor = commit_confirm_state.current_actor.get()
     router = candidate_state.router_of(instance_id)
     entries = await config_commits.recent(router, limit) if router else []
+    now = datetime.now(timezone.utc)
     return HistoryResponse(commits=[
         HistoryEntry(
             id=entry.id,
@@ -440,6 +474,7 @@ async def commit_history(request: Request, limit: int = 50):
             actor=_person(entry.actor_id, entry.actor_name, entry.actor_org_id, actor),
             scope=entry.scope,
             status=entry.status,
+            confirmation=_confirmation(entry, actor, now),
             changes=[
                 CommittedChange(
                     id=change["id"],
@@ -479,8 +514,11 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if body.scope == "mine":
         await _still_allowed(request, list(chosen.values()))
 
-    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged)
-    _note_commit(instance_id, actor, body.scope, chosen, outcome)
+    def note(outcome: Any) -> None:
+        _note_commit(instance_id, actor, body.scope, chosen, outcome)
+
+    # Noted by the commit itself, before it lets go of the router: see commit_staged.
+    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged, note)
 
     if outcome.conflicts:
         train = kinds.train_for(service.get_version())
