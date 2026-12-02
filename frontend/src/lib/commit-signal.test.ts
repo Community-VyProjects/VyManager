@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import type { CommittedChange, HistoryEntry, PendingAuthor } from "./api/pending";
 import { ConfigRevisions } from "./api/config-revisions";
 import {
-  CommitWatcher, TOAST_EVERY_MS, committedId, hearEvent, mayToast, noteOwnRewrite, noticeFor, notifyCommitted,
-  onCommitted, takeOwnRewrite, type PageMark,
+  CommitWatcher, TOAST_EVERY_MS, barFor, committedId, hearEvent, mayToast, noticeFor, notifyCommitted,
+  onCommitted, pageName, toastFor, visitOf, type PageMark,
 } from "./commit-signal";
 
 const me: PendingAuthor = { name: "Me", mine: true, other_organization: false };
@@ -65,19 +65,6 @@ describe("commit signal", () => {
     off();
 
     assert.deepEqual(heard, ["e7"]);
-  });
-
-  it("takes a discard or restore for this browser's own once, and only for a minute", () => {
-    assert.equal(takeOwnRewrite(1_000), false);
-    noteOwnRewrite(1_000);
-    noteOwnRewrite(2_000);
-    assert.equal(takeOwnRewrite(3_000), true);
-    assert.equal(takeOwnRewrite(3_000), true);
-    assert.equal(takeOwnRewrite(3_000), false);
-    noteOwnRewrite(10_000);
-    assert.equal(takeOwnRewrite(70_001), false);
-    noteOwnRewrite(100_000);
-    assert.equal(takeOwnRewrite(160_000), true);
   });
 
   it("allows one commit toast in ten seconds", () => {
@@ -283,18 +270,95 @@ describe("the watcher of commits", () => {
     assert.deepEqual(seen.marks.map((mark) => mark.kind), ["committed"]);
   });
 
-  it("does not mark the page for this browser's own discard, but does for the same user's from elsewhere", async () => {
-    const discard = (id: string, actor: PendingAuthor) => groups(id, { scope: "discard", actor, changes: [] });
-    const { watcher, seen } = watching([discard("e1", me)], [discard("e2", me)], [discard("e3", bob)], [discard("e4", me)]);
+  it("marks the page for the user's own discard or restore too: most pages do not load the config again by themselves", async () => {
+    const { watcher, seen } = watching([groups("e1", { scope: "discard", actor: me, changes: [] })]);
 
-    noteOwnRewrite(seen.now);
-    await watcher.heard("e1"); // this browser's
-    await watcher.heard("e2"); // the user's other tab
-    noteOwnRewrite(seen.now);
-    await watcher.heard("e3"); // someone else's does not use up this browser's
-    await watcher.heard("e4");
+    await watcher.heard("e1");
 
-    assert.deepEqual(seen.marks.map((mark) => mark.entry.id), ["e2", "e3"]);
-    assert.deepEqual(seen.toasts, ["discarded:e3"]);
+    assert.deepEqual(seen.toasts, []);
+    assert.deepEqual(seen.marks.map((mark) => mark.kind), ["changed"]);
+  });
+
+  it("does not take back that a page changed when the user's own commit follows, until the page is loaded anew", async () => {
+    const own = (id: string) => groups(id, { actor: me, changes: [change("firewall/groups", me)] });
+    const { watcher, seen } = watching([groups("e1")], [own("e2")], [own("e3")], [own("e3b")], [groups("e4")], [own("e5")]);
+
+    await watcher.heard("e1"); // someone else's: changed
+    await watcher.heard("e2"); // the user's own: the page still lacks e1
+    seen.page = "/firewall/groups#2";
+    await watcher.heard("e3"); // loaded anew: now only the user's own
+    await watcher.heard("e3b"); // and once more: said again
+    await watcher.heard("e4"); // changed replaces committed
+    await watcher.heard("e5");
+
+    assert.deepEqual(seen.marks.map((mark) => [mark.entry.id, mark.kind]), [["e1", "changed"], ["e3", "committed"], ["e3b", "committed"], ["e4", "changed"]]);
+  });
+});
+
+describe("what the bar says", () => {
+  const mark = (kind: PageMark["kind"], over: Partial<HistoryEntry> = {}): PageMark => ({ page: "/p#0#1", kind, entry: entry(over) });
+
+  it("is shown only for the page, the visit and the load it was made for", () => {
+    assert.equal(pageName("/p", 0, 1), "/p#0#1");
+    assert.notEqual(barFor(mark("changed"), pageName("/p", 0, 1)), null);
+    assert.equal(barFor(mark("changed"), pageName("/q", 0, 1)), null);
+    assert.equal(barFor(mark("changed"), pageName("/p", 1, 1)), null);
+    assert.equal(barFor(mark("changed"), pageName("/p", 0, 2)), null);
+    assert.equal(barFor(null, pageName("/p", 0, 1)), null);
+  });
+
+  it("counts leaving a page and coming back as another visit", () => {
+    const first = { pathname: "/p", count: 0 };
+
+    assert.equal(visitOf(first, "/p"), first);
+    assert.deepEqual(visitOf(first, "/q"), { pathname: "/q", count: 1 });
+    assert.deepEqual(visitOf(visitOf(first, "/q"), "/p"), { pathname: "/p", count: 2 });
+  });
+
+  it("names who committed, restored or discarded, and not the user themselves", () => {
+    assert.deepEqual(barFor(mark("changed"), "/p#0#1"), { title: "pageChanged", by: "committedBy", hint: "reloadToSee" });
+    assert.deepEqual(barFor(mark("changed", { scope: "restore" }), "/p#0#1"), { title: "pageChanged", by: "restoredBy", hint: "reloadToSee" });
+    assert.deepEqual(barFor(mark("changed", { scope: "discard" }), "/p#0#1"), { title: "pageChanged", by: "discardedBy", hint: "reloadToSee" });
+    assert.deepEqual(barFor(mark("changed", { scope: "discard", actor: me }), "/p#0#1"), { title: "pageChanged", by: null, hint: "reloadToSee" });
+    assert.deepEqual(barFor(mark("committed"), "/p#0#1"), { title: "pageCommitted", by: "committedBy", hint: "reloadToChange" });
+    assert.deepEqual(barFor(mark("committed", { actor: me }), "/p#0#1"), { title: "pageCommitted", by: null, hint: "reloadToChange" });
+  });
+
+  it("gives each kind of toast its own words, and an unclean commit an error", () => {
+    assert.deepEqual(toastFor("committed"), { variant: "info", title: "committedTitle", message: "changedMessage" });
+    assert.deepEqual(toastFor("restored"), { variant: "info", title: "restoredTitle", message: "changedMessage" });
+    assert.deepEqual(toastFor("discarded"), { variant: "info", title: "discardedTitle", message: "changedMessage" });
+    assert.deepEqual(toastFor("unclean"), { variant: "error", title: "uncleanTitle", message: "uncleanMessage" });
+  });
+
+  it("has every word it can ask for in both languages", async () => {
+    const { readFileSync } = await import("node:fs");
+    const keys = [
+      "committedTitle", "restoredTitle", "discardedTitle", "uncleanTitle", "changedMessage", "uncleanMessage",
+      "pageChanged", "pageCommitted", "committedBy", "restoredBy", "discardedBy", "reloadToSee", "reloadToChange",
+      "reload", "dismiss",
+    ];
+    for (const language of ["en", "zh-CN"]) {
+      const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).commitNotice;
+      assert.deepEqual(Object.keys(messages).sort(), [...keys].sort(), language);
+    }
+  });
+});
+
+describe("the page's load", () => {
+  it("tells its listeners each time what was loaded stops counting", () => {
+    const revisions = new ConfigRevisions();
+    const loads: number[] = [];
+    const off = revisions.onLoad(() => loads.push(revisions.load));
+    const first = revisions.load;
+
+    revisions.begin("/a"); // a first page: what was loaded before (nothing) is forgotten
+    revisions.begin("/a");
+    revisions.begin("/b");
+    revisions.clear();
+    off();
+    revisions.clear();
+
+    assert.deepEqual(loads, [first + 1, first + 2, first + 3]);
   });
 });

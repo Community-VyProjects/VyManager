@@ -149,13 +149,20 @@ def watching(attached):
         device_keys.forget(row)
 
 
-def test_every_row_on_the_router_is_told_of_a_written_commit_by_its_id_alone(attached, watching):
+def test_every_row_on_the_router_is_told_of_a_written_commit_by_its_id_alone(attached, watching, monkeypatch):
+    deliver = event_manager._deliver
+    monkeypatch.setattr(
+        event_manager, "_deliver",
+        lambda rows, kind, data: (attached.executed.append((f"told {kind}", ())), deliver(rows, kind, data)),
+    )
     entry = note()
 
     told = {"type": "config_committed", "data": {"id": entry.id}}
     assert watching() == {"inst-1": [told], "inst-2": [told], "inst-9": []}
-    # Told after the entry was written, so that asking for it finds it.
-    assert "INSERT INTO config_commits" in attached.executed[0][0]
+    # Told after the entry was written, so that asking for it finds it; before the old entries are pruned.
+    assert [sql.split()[0] + " " + sql.split()[1] for sql, _args in attached.executed] == [
+        "INSERT INTO", "told config_committed", "DELETE FROM",
+    ]
 
 
 def test_nobody_is_told_of_a_commit_whose_entry_could_not_be_written(attached, watching):

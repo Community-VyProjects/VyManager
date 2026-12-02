@@ -47,10 +47,11 @@ export interface CommitNotice {
   /**
    * What the commit did to the open page, or null when it did not reach it.
    * "changed": the router no longer holds what the page shows.
-   * "committed": of what the page shows, the commit put only this user's own pending changes
-   * on the router. The page looks the same, but its saves are still compared with the config
-   * from before the commit, so the user's next change to the same setting would be reported
-   * as a collision with their own.
+   * "committed": of this page's config, the commit put only this user's own pending changes
+   * on the router. The page's saves are still compared with the config from before the commit,
+   * so the user's next change to the same setting would be reported as a collision with their
+   * own. (The page shows those changes if they were pending when it loaded; one the user saved
+   * in another tab since is theirs all the same, and the advice is the same.)
    * Either way the page has to be loaded again, which only the user can decide to do.
    */
   page: "changed" | "committed" | null;
@@ -99,22 +100,6 @@ export function mayToast(now: number, last: number | null): boolean {
   return last === null || now - last >= TOAST_EVERY_MS;
 }
 
-// This browser's own discards and restores that the stream has not told of yet. The page that
-// made one loads the config again by itself, so the entry that tells of it must not mark that
-// page; the same user's other tabs made none and are marked.
-const OWN_REWRITE_HEARD_WITHIN_MS = 60_000;
-let ownRewrites: number[] = [];
-
-export function noteOwnRewrite(now: number): void {
-  ownRewrites.push(now);
-}
-
-/** Whether a discard or restore by this user, heard of now, is one this browser made; each counts once. */
-export function takeOwnRewrite(now: number): boolean {
-  ownRewrites = ownRewrites.filter((at) => now - at <= OWN_REWRITE_HEARD_WITHIN_MS);
-  return ownRewrites.shift() !== undefined;
-}
-
 /** A page a commit reached: the bar says so for as long as that load of the page is on screen. */
 export interface PageMark {
   /** The page and its load, from `page()` when the commit was heard of. */
@@ -148,6 +133,9 @@ export class CommitWatcher {
   private readonly waiting = new Set<string>();
   private asking = false;
   private lastToast: number | null = null;
+  // The last mark made: "changed" is not taken back by a later "committed" for the same load of
+  // the same page, which still lacks what the earlier commit changed.
+  private said: Pick<PageMark, "page" | "kind"> | null = null;
 
   constructor(private readonly watch: CommitWatch) {}
 
@@ -166,6 +154,10 @@ export class CommitWatcher {
     } finally {
       this.asking = false;
     }
+  }
+
+  private saidMore(page: string, kind: PageMark["kind"]): boolean {
+    return kind === "committed" && this.said !== null && this.said.page === page && this.said.kind === "changed";
   }
 
   private async tell(ids: Set<string>): Promise<void> {
@@ -187,11 +179,56 @@ export class CommitWatcher {
         }
         this.watch.toast(notice.toast, entry);
       }
-      const ownHere = replacesConfig(entry) && entry.actor.mine && takeOwnRewrite(now);
       // Not when the user went elsewhere, or the page loaded anew, while the history was asked for.
-      if (notice.page && !ownHere && this.watch.page() === page) {
+      if (notice.page && this.watch.page() === page && !this.saidMore(page, notice.page)) {
+        this.said = { page, kind: notice.page };
         this.watch.mark({ page, kind: notice.page, entry });
       }
     }
   }
+}
+
+/** The page on screen and its load of config (CommitWatch.page): the path, which visit to it this is, and the client's load. */
+export function pageName(pathname: string, visit: number, load: number): string {
+  return `${pathname}#${visit}#${load}`;
+}
+
+export interface Visit {
+  pathname: string;
+  count: number;
+}
+
+/** Leaving a page and coming back is another visit: what was said about the page is over. */
+export function visitOf(last: Visit, pathname: string): Visit {
+  return last.pathname === pathname ? last : { pathname, count: last.count + 1 };
+}
+
+/** The bar for a mark, as message keys of `configChanges.commitNotice`; null when the mark is not about the page on screen. */
+export interface CommitBar {
+  title: "pageChanged" | "pageCommitted";
+  /** The line that names who did it; null for the user's own. */
+  by: "committedBy" | "restoredBy" | "discardedBy" | null;
+  hint: "reloadToSee" | "reloadToChange";
+}
+
+export function barFor(mark: PageMark | null, page: string): CommitBar | null {
+  if (!mark || mark.page !== page) {
+    return null;
+  }
+  const { scope, actor } = mark.entry;
+  const by = scope === "restore" ? "restoredBy" : scope === "discard" ? "discardedBy" : "committedBy";
+  return mark.kind === "changed"
+    ? { title: "pageChanged", by: actor.mine ? null : by, hint: "reloadToSee" }
+    : { title: "pageCommitted", by: actor.mine ? null : by, hint: "reloadToChange" };
+}
+
+/** A toast for someone else's commit, as message keys of `configChanges.commitNotice`. */
+export function toastFor(kind: NonNullable<CommitNotice["toast"]>): {
+  variant: "info" | "error";
+  title: "committedTitle" | "restoredTitle" | "discardedTitle" | "uncleanTitle";
+  message: "changedMessage" | "uncleanMessage";
+} {
+  return kind === "unclean"
+    ? { variant: "error", title: "uncleanTitle", message: "uncleanMessage" }
+    : { variant: "info", title: `${kind}Title`, message: "changedMessage" };
 }

@@ -102,7 +102,7 @@
     "uncleanTitle": "{name} 的提交未能完整完成",
     "uncleanMessage": "其中一部分可能已在路由器上。请检查未保存的更改。",
     "pageChanged": "此页面的配置已在路由器上更改",
-    "pageCommitted": "您在此页面上待提交的更改现已应用到路由器",
+    "pageCommitted": "您为此页面保存的待提交更改现已应用到路由器",
     "committedBy": "由 {name} 提交。",
     "restoredBy": "{name} 恢复了配置存档。",
     "discardedBy": "{name} 放弃了路由器上未保存的更改。",

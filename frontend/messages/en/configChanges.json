@@ -102,7 +102,7 @@
     "uncleanTitle": "A commit by {name} did not go through cleanly",
     "uncleanMessage": "Part of it may be on the router. Check the unsaved changes.",
     "pageChanged": "This page's configuration changed on the router",
-    "pageCommitted": "Your pending changes on this page are on the router now",
+    "pageCommitted": "Pending changes of yours for this page are on the router now",
     "committedBy": "Committed by {name}.",
     "restoredBy": "{name} restored a configuration archive.",
     "discardedBy": "{name} discarded the router's unsaved changes.",

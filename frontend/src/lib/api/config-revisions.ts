@@ -34,6 +34,7 @@ export class ConfigRevisions {
   private readonly byDirectory = new Map<string, string>();
   private page: string | null = null;
   private generation = 0;
+  private readonly loadListeners = new Set<() => void>();
 
   /**
    * A request starts on this page (the browser's path). Returns what its
@@ -92,10 +93,21 @@ export class ConfigRevisions {
     return this.generation;
   }
 
+  /** Calls the listener each time `load` changes; returns how to stop. */
+  onLoad(listener: () => void): () => void {
+    this.loadListeners.add(listener);
+    return () => {
+      this.loadListeners.delete(listener);
+    };
+  }
+
   /** Nothing loaded so far describes what the pages now talk to. */
   clear(): void {
     this.byDirectory.clear();
     this.generation += 1;
+    for (const listener of [...this.loadListeners]) {
+      listener();
+    }
   }
 }
 

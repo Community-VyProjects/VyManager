@@ -24,7 +24,6 @@ import {
   BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
 } from "./config-revisions";
 import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
-import { noteOwnRewrite } from "../commit-signal";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
@@ -42,9 +41,10 @@ export class ApiClient {
   }
 
   /** Names the open page's current load of config: see ConfigRevisions.load. */
-  pageLoad(): number {
-    return this.revisions?.load ?? 0;
-  }
+  pageLoad = (): number => this.revisions?.load ?? 0;
+
+  /** Calls the listener whenever pageLoad() gives another number; returns how to stop. */
+  onPageLoad = (listener: () => void): (() => void) => this.revisions?.onLoad(listener) ?? (() => {});
 
   private get baseUrl(): string {
     return this._baseUrl ?? resolveBackendUrl();
@@ -76,10 +76,6 @@ export class ApiClient {
       }
       if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();
-      }
-      if (response.ok && typeof window !== "undefined" && rewritesConfig(endpoint)) {
-        // This browser's own discard or restore: its page loads the config again by itself.
-        noteOwnRewrite(Date.now());
       }
       if (response.headers.get(STAGED_HEADER) === "1") {
         noteStaged();

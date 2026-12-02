@@ -1,26 +1,23 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/useToast";
 import { apiClient } from "@/lib/api/client";
-import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api/pending";
-import { CommitWatcher, onCommitted, type CommitWatch, type PageMark } from "@/lib/commit-signal";
+import { pendingService, type PendingAuthor } from "@/lib/api/pending";
+import {
+  CommitWatcher, barFor, onCommitted, pageName, toastFor, visitOf, type CommitWatch, type PageMark,
+} from "@/lib/commit-signal";
 import { authorLabel } from "./pending-changes";
-
-/**
- * The page on screen and its load of config (see CommitWatch.page): the path, which visit to a
- * page this is (leaving and coming back is another one), and the client's load of the config.
- */
-const pageNow = (pathname: string, visit: number) => `${pathname}#${visit}#${apiClient.pageLoad()}`;
 
 /**
  * Tells of commits other users made to this router, and says when the open page no longer
  * shows what the router holds. Heard on the banner event stream, so only by users who may
- * read the configuration. What is told and when is decided in lib/commit-signal.ts.
+ * read the configuration. What is told, when, and what the bar says is decided in
+ * lib/commit-signal.ts; this component draws it.
  */
 export function CommitNotices() {
   const t = useTranslations("configChanges.commitNotice");
@@ -28,12 +25,13 @@ export function CommitNotices() {
   const pathname = usePathname();
   const { toast } = useToast();
   const [mark, setMark] = useState<PageMark | null>(null);
-  // Counted as the path changes: what was said about a page is over once the user leaves it.
   const [visit, setVisit] = useState({ pathname, count: 0 });
-  if (visit.pathname !== pathname) {
-    setVisit({ pathname, count: visit.count + 1 });
+  const visitNow = visitOf(visit, pathname);
+  if (visitNow !== visit) {
+    setVisit(visitNow);
   }
-  const visits = visit.pathname === pathname ? visit.count : visit.count + 1;
+  // Drawn again when the client's load changes (its own discard or restore, another router).
+  const load = useSyncExternalStore(apiClient.onPageLoad, apiClient.pageLoad, () => 0);
 
   const name = (author: PendingAuthor) => {
     const who = authorLabel(author);
@@ -42,14 +40,11 @@ export function CommitNotices() {
 
   // What the watcher calls, as of the latest render: it is made once and outlives renders.
   const now: Pick<CommitWatch, "page" | "toast" | "mark"> = {
-    page: () => pageNow(pathname, visits), // asked when called: the client's load changes without a render
-    toast: (kind, entry: HistoryEntry) => {
-      const who = name(entry.actor);
-      if (kind === "unclean") {
-        toast.error(t("uncleanTitle", { name: who }), t("uncleanMessage"));
-      } else {
-        toast.info(t(`${kind}Title`, { name: who }), t("changedMessage"));
-      }
+    // The load is asked when called: it can change before this component is drawn again.
+    page: () => pageName(pathname, visitNow.count, apiClient.pageLoad()),
+    toast: (kind, entry) => {
+      const told = toastFor(kind);
+      toast[told.variant](t(told.title, { name: name(entry.actor) }), t(told.message));
     },
     mark: setMark,
   };
@@ -72,20 +67,19 @@ export function CommitNotices() {
     });
   }, []);
 
-  if (!mark || mark.page !== pageNow(pathname, visits)) {
+  const bar = barFor(mark, pageName(pathname, visitNow.count, load));
+  if (!bar || !mark) {
     return null;
   }
-  const { entry, kind } = mark;
-  const by = entry.scope === "restore" ? "restoredBy" : entry.scope === "discard" ? "discardedBy" : "committedBy";
   return (
     <div className="shrink-0 z-10 bg-sky-600 shadow-lg border-b border-sky-700/20">
       <div className="container mx-auto px-4 py-2">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col">
-            <p className="text-sm font-semibold text-white">{t(kind === "changed" ? "pageChanged" : "pageCommitted")}</p>
+            <p className="text-sm font-semibold text-white">{t(bar.title)}</p>
             <p className="text-xs text-sky-100">
-              {!entry.actor.mine && <>{t(by, { name: name(entry.actor) })} </>}
-              {t(kind === "changed" ? "reloadToSee" : "reloadToChange")}
+              {bar.by && <>{t(bar.by, { name: name(mark.entry.actor) })} </>}
+              {t(bar.hint)}
             </p>
           </div>
           <div className="flex items-center gap-2">
