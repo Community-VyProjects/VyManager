@@ -40,7 +40,7 @@ _SKIPPED_IN_FRONT = "".join(map(chr, range(33)))
 _SCHEME = re.compile(r"(?:https?|wss?|ftp):", re.IGNORECASE)
 # After any other scheme only what is plainly a login: ``sftp:user:password@host``, a location
 # typed without its slashes, with no space, ``/``, ``?`` or ``#`` up to the ``@``.
-_LOGIN_AFTER_A_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#@]*:[^\s/?#]*@")
+_LOGIN_AFTER_A_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#]*:[^\s/?#]*@")
 
 
 def _colon_then_at(text: str) -> bool:

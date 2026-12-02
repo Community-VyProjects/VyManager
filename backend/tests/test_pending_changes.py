@@ -269,7 +269,7 @@ def test_no_generated_value_keeps_what_can_be_a_urls_password():
             assert password is None and "@" not in folded.partition("//")[2].partition(":")[2], repr(url)
             scheme = re.match(r"(https?|wss?|ftp):", folded, re.IGNORECASE)
             assert scheme is None or "@" not in folded[scheme.end():].partition(":")[2], repr(url)
-            assert not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#@]*:[^\s/?#]*@", folded), repr(url)
+            assert not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#]*:[^\s/?#]*@", folded), repr(url)
             plain += 1
         elif shown == masking.MASK:
             hidden_whole += 1
@@ -300,6 +300,7 @@ def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
     "\x01http:admin:S3cret@h", "HTTPS:admin:S3cret@h", "ws:admin:S3cret@h", "wss:admin:S3cret@h", "ftp:admin:S3cret@h",
     # A location typed without its slashes, after any scheme.
     "sftp:admin:S3cret@backup", "scp:admin:S3cret@backup/cfg", "x:a:b@c", "sftp:a:b@c", " Sftp:\tadmin:S3cret@h",
+    "sftp:john@example.com:S3cret@backup", "scp:ops@corp.example:Pa55@10.0.0.1", "svn+ssh:u:pw@h", "a.b-c1:u:pw@h",
     "ht\ttp:admin:S3cret@h", "/\t/u:pw@[bad/",  # a tab is skipped by every parser, wherever it stands
     "sftp://u:]@[::/",  # read by the parser, but not once the mask stands in it
 ])
@@ -314,7 +315,8 @@ def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
                   "WARNING: Authorized access only. Contact: security@corp.example",
                   "Uplink: ISP-A circuit 42, NOC: noc@isp.example", "registry.lab:5000/app:1.2@sha256:0123abcd",
                   "localhost:5000/app:1.2@sha256:0123abcd", "nginx:1.25@sha256:0123abcd", "Contact:noc@isp.example",
-                  "note: see a:b@c", "sftp:dir/a:b@c", "9p:a:b@c"):
+                  "note: see a:b@c", "sftp:dir/a:b@c", "9p:a:b@c",
+                  "x:a:b c@d", "x:a:b/c@d", "x:a:b?c@d", "x:a:b#c@d", "x:a?b:c@d", "x:a#b:c@d", "x:a b:c@d"):
         assert masking._without_password(plain) == plain
 
 
