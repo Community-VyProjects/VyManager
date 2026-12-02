@@ -35,7 +35,9 @@ SECRET_LEAVES = frozenset({"authentication"})
 # takes a backslash for a slash, and skips spaces and control characters in front.
 _AS_PARSERS_READ = str.maketrans({"\t": None, "\r": None, "\n": None, "\\": "/"})
 _SKIPPED_IN_FRONT = "".join(map(chr, range(33)))
-_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+# The schemes after which a browser-style parser reads a login without any slash. After any
+# other word and a colon it reads none (``Contact: noc@isp.example``, ``registry:5000/app:1@sha256:..``).
+_SCHEME = re.compile(r"(?:https?|wss?|ftp):", re.IGNORECASE)
 
 
 def _colon_then_at(text: str) -> bool:
@@ -44,7 +46,7 @@ def _colon_then_at(text: str) -> bool:
 
 def _may_hold_a_login(part: str) -> bool:
     """Whether some URL parser can read a login with a password in a value: a ``:`` with an
-    ``@`` somewhere behind it, after a ``//`` or after a scheme the value starts with.
+    ``@`` somewhere behind it, after a ``//`` or after one of the web's schemes in front.
 
     The second is for browser-style parsers, which read ``http:user:password@host`` and
     ``http:\\\\user:password@host`` as logins although the router's own does not: the list and

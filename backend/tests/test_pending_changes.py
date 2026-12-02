@@ -251,7 +251,7 @@ def test_no_generated_value_keeps_what_can_be_a_urls_password():
     from urllib.parse import urlsplit
 
     draw = random.Random(1067)
-    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://", "ｓftp:／／", "http:", " http:\\\\", "x:"]
+    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://", "ｓftp:／／", "http:", " http:\\\\", "x:", "\x1fFTP:", "wss:"]
     alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√＠：\\"
     masked_urls = hidden_whole = plain = 0
     for _ in range(40000):
@@ -267,7 +267,7 @@ def test_no_generated_value_keeps_what_can_be_a_urls_password():
             folded = unicodedata.normalize("NFKC", url).replace("\t", "").replace("\r", "").replace("\n", "")
             folded = folded.replace("\\", "/").lstrip("".join(chr(code) for code in range(33)))
             assert password is None and "@" not in folded.partition("//")[2].partition(":")[2], repr(url)
-            scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", folded)
+            scheme = re.match(r"(https?|wss?|ftp):", folded, re.IGNORECASE)
             assert scheme is None or "@" not in folded[scheme.end():].partition(":")[2], repr(url)
             plain += 1
         elif shown == masking.MASK:
@@ -296,6 +296,7 @@ def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
     "sftp://u:pw@[bad/",  # refused by the parser
     # Not a login for the router's parser, but one for a browser's.
     "http:\\\\admin:S3cret@h/x", "http:admin:S3cret@h", " http:admin:S3cret@h", "ｈttp:admin:S3cret@h", "x:/\\u:pw@h",
+    "\x01http:admin:S3cret@h", "HTTPS:admin:S3cret@h", "ws:admin:S3cret@h", "wss:admin:S3cret@h", "ftp:admin:S3cret@h",
     "ht\ttp:admin:S3cret@h", "/\t/u:pw@[bad/",  # a tab is skipped by every parser, wherever it stands
     "sftp://u:]@[::/",  # read by the parser, but not once the mask stands in it
 ])
@@ -306,7 +307,10 @@ def test_a_value_whose_password_cannot_be_placed_for_certain_is_hidden_whole(url
 def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
     for plain in ("sftp://[bad/", "tftp://backup.lab:69/cfg", "sftp://admin@backup.lab/cfg", "a:b@c", "host:22",
                   "mail me @ noon", "10.0.0.0/8", "see // the note", "2001:db8::1", "http://host/a@b",
-                  "user:pw@host", "at 10:30 mail a@b", "\\\\server\\share", "1:2:3@4", "http:admin@h"):
+                  "user:pw@host", "at 10:30 mail a@b", "\\\\server\\share", "1:2:3@4", "http:admin@h",
+                  "WARNING: Authorized access only. Contact: security@corp.example",
+                  "Uplink: ISP-A circuit 42, NOC: noc@isp.example", "registry.lab:5000/app:1.2@sha256:0123abcd",
+                  "localhost:5000/app:1.2@sha256:0123abcd", "x:a:b@c", "sftp:a:b@c"):
         assert masking._without_password(plain) == plain
 
 
