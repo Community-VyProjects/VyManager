@@ -210,15 +210,9 @@ def test_a_confirmation_after_a_restart_still_names_the_timer_as_its_entry_store
     in_the_entry = config_commits._stored(svc.commit_staged([change.id]).confirm_until)
     assert in_the_entry.microsecond == 123000
 
-    # The backend restarts: the session comes back from its row, as that row was written.
+    # The backend restarts: the session comes back from its row, as the session store wrote it.
     (session,) = saved
-    row = {
-        "deviceKey": session.device_key, "instanceId": session.instance_id,
-        "startedAt": ordered_writes.column_time(session.started_at),
-        "expiresAt": ordered_writes.column_time(session.expires_at),
-        "confirmMinutes": 10, "action": "reload", "startedById": None, "startedByName": None,
-        "startedByOrgId": None, "unsavedBefore": False,
-    }
+    written = []
 
     class Conn:
         async def __aenter__(self):
@@ -227,11 +221,27 @@ def test_a_confirmation_after_a_restart_still_names_the_timer_as_its_entry_store
         async def __aexit__(self, *exc):
             return False
 
-        async def execute(self, *args):
-            return None
+        async def execute(self, sql, *args):
+            if "INSERT INTO commit_confirm_sessions" in sql:
+                written.append(args)
 
         async def fetch(self, *args):
             return [row]
+
+    async def save():
+        commit_confirm_state._store.attach(SimpleNamespace(acquire=Conn), asyncio.get_running_loop())
+        assert commit_confirm_state._store.save(session) is None
+        await commit_confirm_state._store.flush_and_detach()
+
+    asyncio.run(save())
+    ((*_, expires_at, _minutes, _action, _by, _name, _org, _unsaved),) = written
+    # A finer time would be rounded by the column (here: up), and the entry would not be found again.
+    assert expires_at.microsecond % 1000 == 0 and expires_at.tzinfo is None
+    row = dict(zip(
+        ("deviceKey", "instanceId", "startedAt", "expiresAt", "confirmMinutes", "action", "startedById",
+         "startedByName", "startedByOrgId", "unsavedBefore"),
+        written[0],
+    ))
 
     async def load():
         try:
