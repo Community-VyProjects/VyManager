@@ -288,7 +288,7 @@ class _WriteThenRead:
         self.wrote = True
         return ApiResponse(status=200, request={}, result={}, error="")
 
-    def commit_operations(self, operations):
+    def commit_operations(self, operations, history=None):
         from pyvyos.core.rest_client import ApiResponse
         self.wrote = True
         self.ops = operations

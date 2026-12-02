@@ -655,20 +655,33 @@ def test_staged_changes_whose_background_commit_failed_in_part_are_taken_back_an
     assert [pending.id for pending in candidate_state.pending("inst-stage")] == [change.id]
 
 
-def test_a_config_file_load_the_router_commits_in_the_background_is_waited_for(clock):
+@pytest.fixture
+def noted(monkeypatch):
+    """The history entries written, for a row that names its router."""
+    entries = []
+    device_keys.note("inst-stage", staged_save.HOST, 443, "org-1")
+    monkeypatch.setattr(
+        vyos_service.config_commits, "record", lambda **entry: entries.append((entry["scope"], entry["status"])),
+    )
+    return entries
+
+
+def test_a_config_file_load_the_router_commits_in_the_background_is_waited_for(clock, noted):
     svc = router([BOTH, DOWN, BOTH])
     svc.device.config_file_load = lambda file=None: background()
 
     assert svc.load_config_file("/config/archive/x").status == 200
+    assert noted == [("restore", "applied")]
     assert svc.reads == [BOTH, DOWN, BOTH, BOTH, BOTH, BOTH]  # the last one is the banner's record
     assert config_state.get_managed_config("inst-stage") == BOTH
 
 
-def test_a_config_file_load_not_seen_to_finish_is_an_unknown_outcome(clock):
+def test_a_config_file_load_not_seen_to_finish_is_an_unknown_outcome(clock, noted):
     svc = router([BOTH])
     svc.device.config_file_load = lambda file=None: background()
     device_keys.verified("inst-stage")
     config_state.set_managed_config("inst-stage", copy.deepcopy(BEFORE))
 
     assert svc.load_config_file("/config/archive/x").status == 504
+    assert noted == [("restore", "unknown")]  # noted by how the commit ended, not by the router's first reply
     assert config_state.get_managed_config("inst-stage") is None

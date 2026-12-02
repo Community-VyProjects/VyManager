@@ -21,7 +21,7 @@ import candidate_state
 import commit_confirm_state
 import config_commits
 import device_keys
-from config_candidate import kinds, tree
+from config_candidate import kinds, masking
 from config_candidate.store import StagedChange
 from fastapi_permissions import (
     is_read_only_token,
@@ -35,25 +35,6 @@ from rbac_permissions import FeatureGroup, is_admin
 from session_vyos_service import get_live_vyos_service, require_session_instance
 
 router = APIRouter(prefix="/vyos/config/pending", tags=["config"])
-
-MASK = "********"
-# A staged path holds values as they were typed: a password before the router
-# hashes it, a key, a shared secret. The list shows that one is set, not what
-# it is. These are the config nodes, by name, under which everything is
-# hidden. Each name is in a VyOS reference tree; tests/test_pending_changes.py
-# walks both trees and fails on a node that looks like a secret's and is
-# neither here nor in its list of names known to be harmless.
-SECRET_NODES = frozenset({
-    "area-password", "auth-key", "cak", "cisco-authentication", "client-secret", "community", "crypt-key",
-    "domain-password", "encrypted-password", "ipv6-peer-interface-id-secret", "key", "local-key", "master-key", "maxmind-license-key", "md5-key",
-    "otp", "passphrase", "password", "plaintext-password", "pre-shared-secret", "preshared-key", "private",
-    "private-key", "psk", "remote-key", "secret", "shared-secret", "shared-secret-key", "token", "totp", "tsig-key",
-})
-# Hidden only as a leaf: NHRP's ``authentication <secret>``. Other leaves of
-# that name hold a mode (OSPF area, stunnel) and are hidden with it. As a node
-# it is a feature's whole authentication block, most of it not secret.
-SECRET_LEAVES = frozenset({"authentication"})
-
 
 class PendingAuthor(BaseModel):
     # None for a user in another organization, and for a change staged with no user.
@@ -128,35 +109,6 @@ class CommitPendingResponse(BaseModel):
     conflicts_token: Optional[str] = None
 
 
-def _masked(path: List[str], train: str) -> List[str]:
-    """The path with everything after a node that holds a secret hidden.
-
-    Everything, not only the next part: the secret can be an object's name
-    (``snmp community <name> ...``) or sit a level further down
-    (``isis area-password md5 <secret>``). An object's own name is never
-    taken for a node (a user called ``password``). A path the release
-    train's tree does not know is hidden after anything that could be one.
-    """
-    try:
-        steps, value = tree.split_path(kinds.kinds_of(train), path)
-    except (tree.PathError, ValueError):
-        shown, hidden = [], False
-        for part in path:
-            shown.append(MASK if hidden else part)
-            hidden = hidden or part in SECRET_NODES or part in SECRET_LEAVES
-        return shown
-    shown, hidden = [], False
-    for step in steps:
-        shown.append(MASK if hidden else step.name)
-        if step.role != tree.TAG_VALUE and (
-            step.name in SECRET_NODES or (step.role == tree.LEAF and step.name in SECRET_LEAVES)
-        ):
-            hidden = True
-    if value is not None:
-        shown.append(MASK if hidden else value)
-    return shown
-
-
 def _is_mine(change: StagedChange, actor: Optional[commit_confirm_state.Actor]) -> bool:
     return bool(actor and actor.user_id and change.author.user_id == actor.user_id)
 
@@ -179,7 +131,7 @@ def _shown(
             other_organization=not same_org,
         ),
         operations=None if change.operations is None else [
-            PendingOperation(op=operation.op, path=_masked(list(operation.path), change.train))
+            PendingOperation(op=operation.op, path=masking.masked(list(operation.path), change.train))
             for operation in change.operations
         ],
         for_this_version=change.train == train,
@@ -380,7 +332,7 @@ def _note_commit(
                 "author_name": change.author.name,
                 "author_org_id": change.author.org_id,
                 "operations": None if change.operations is None else [
-                    {"op": operation.op, "path": _masked(list(operation.path), change.train)}
+                    {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
                     for operation in change.operations
                 ],
             }
@@ -392,7 +344,8 @@ def _note_commit(
 
 class CommittedChange(BaseModel):
     id: str
-    feature: str
+    # The page it was made on; None for a commit that did not go through staging.
+    feature: Optional[str] = None
     author: PendingAuthor
     # None: the change could not be read when it was committed.
     operations: Optional[List[PendingOperation]] = None
@@ -415,9 +368,13 @@ class HistoryEntry(BaseModel):
     created_at: str
     # Who committed; the name is hidden like an author's in the pending list.
     actor: PendingAuthor
+    # What was committed. Staged changes: "all" or "mine". Not through staging: "direct" (operations
+    # committed at once: an API token, a page that acts on the router itself), "restore" (a config
+    # archive loaded; it lists no changes) or "discard" (the unsaved changes taken off the router).
     scope: str
     # "applied", "reverted" (rejected and taken back), "partial" (rejected, part of it stayed),
-    # "failed" (rejected, nothing of it stayed) or "unknown" (failed; what it left is not known).
+    # "failed" (rejected, nothing of it stayed), "unknown" (failed; what it left is not known) or,
+    # for a commit not through staging, "rejected" (nothing takes it back: part of it can have stayed).
     status: str
     # None: the commit armed no rollback timer.
     confirmation: Optional[HistoryConfirmation] = None
@@ -454,7 +411,7 @@ def _person(
 
 @router.get("/history", response_model=HistoryResponse)
 async def commit_history(request: Request, limit: int = 50):
-    """The latest commits of staged changes on this instance's router, newest first.
+    """The latest commits VyManager sent to this instance's router, newest first.
 
     Needs read on the configuration: an entry shows every committed change,
     whoever made it. Secrets were masked when the entry was written, and
@@ -478,10 +435,10 @@ async def commit_history(request: Request, limit: int = 50):
             changes=[
                 CommittedChange(
                     id=change["id"],
-                    feature=change["feature"],
+                    feature=change.get("feature"),
                     author=_person(change.get("author_id"), change.get("author_name"), change.get("author_org_id"), actor),
                     operations=None if change.get("operations") is None else [
-                        PendingOperation(op=operation["op"], path=_masked(list(operation["path"]), change.get("train") or "rolling"))
+                        PendingOperation(op=operation["op"], path=masking.masked(list(operation["path"]), change.get("train") or "rolling"))
                         for operation in change["operations"]
                     ],
                 )
@@ -530,7 +487,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
                     change_id=found["change"],
                     author=_shown(chosen[found["change"]], actor, train).author,
                     feature=chosen[found["change"]].feature,
-                    path=_masked(found["path"], chosen[found["change"]].train),
+                    path=masking.masked(found["path"], chosen[found["change"]].train),
                     reason=found["reason"],
                 )
                 for found in outcome.conflicts
@@ -546,7 +503,7 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
             error=str(outcome.response.error or "The commit failed."),
             reverted=outcome.reverted,
             left_on_router=[
-                PendingOperation(op=operation["op"], path=_masked(list(operation["path"]), train))
+                PendingOperation(op=operation["op"], path=masking.masked(list(operation["path"]), train))
                 for operation in outcome.left
             ],
         )

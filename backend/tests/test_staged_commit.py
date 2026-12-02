@@ -14,6 +14,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 import candidate_state
+from config_candidate import masking
 import commit_confirm_state
 import config_commits
 from config_candidate import kinds, restore, tree
@@ -818,6 +819,19 @@ def test_a_take_back_whose_answer_is_lost_claims_nothing(stored, monkeypatch, lo
     assert pending_ids() == [change.id]
 
 
+def test_taking_back_a_rejected_commit_is_no_history_entry_of_its_own(stored, monkeypatch):
+    svc = service()
+    change = stage(svc, DUMMY, HOST_NAME)
+    router(svc, (LANDED, reply(REJECTED)), (None, reply()))
+    noted = []
+    monkeypatch.setattr(config_commits, "record", lambda **entry: noted.append(entry))
+
+    outcome = svc.commit_staged([change.id])  # no ``note``: the caller's entry is not this test's
+
+    assert outcome.reverted is True and len(svc.sent) == 2  # the commit, then what took it back
+    assert noted == []
+
+
 def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
@@ -1446,7 +1460,7 @@ def test_collisions_come_back_with_whose_change_it_is_and_nothing_is_committed(a
     assert answer["success"] is False and answer["committed"] == 0 and "changed under" in answer["error"]
     assert answer["conflicts"] == [
         {"change_id": carols, "author": {"name": None, "mine": False, "other_organization": True}, "feature": "system",
-         "path": ["service", "snmp", "community", pending.MASK], "reason": "created"},
+         "path": ["service", "snmp", "community", masking.MASK], "reason": "created"},
         {"change_id": theirs.id, "author": {"name": "Bob", "mine": False, "other_organization": False}, "feature": "system",
          "path": ["system", "host-name"], "reason": "changed"},
     ]
@@ -1497,7 +1511,7 @@ def test_the_answer_says_what_was_taken_back_and_what_is_left_with_secrets_hidde
 
     assert (answer["success"], answer["reverted"], answer["committed"]) == (False, False, 0)
     assert answer["left_on_router"] == [
-        {"op": "delete", "path": ["service", "snmp", "community", pending.MASK]},
+        {"op": "delete", "path": ["service", "snmp", "community", masking.MASK]},
         {"op": "set", "path": ["system", "host-name", "lab"]},
     ]
 
@@ -1546,7 +1560,7 @@ def test_a_commit_that_went_through_is_noted_with_who_committed_and_what(api):
         "scope": "all", "status": "applied",
         "changes": [
             {"id": bobs, "feature": "system", "train": "rolling", "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
-             "operations": [{"op": "set", "path": ["service", "snmp", "community", pending.MASK, pending.MASK, pending.MASK]}]},
+             "operations": [{"op": "set", "path": ["service", "snmp", "community", masking.MASK, masking.MASK, masking.MASK]}]},
             {"id": mine.id, "feature": "system", "train": "rolling", "author_id": "u-alice", "author_name": "Alice", "author_org_id": "org-1",
              "operations": [{"op": "set", "path": list(HOST_NAME[1:])}]},
         ],
@@ -1771,7 +1785,7 @@ def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organ
             {"id": "c1", "feature": "system", "author": {"name": "Bob", "mine": False, "other_organization": False},
              "operations": [
                  {"op": "set", "path": ["system", "host-name", "edge"]},
-                 {"op": "set", "path": ["service", "snmp", "community", pending.MASK, pending.MASK, pending.MASK]},
+                 {"op": "set", "path": ["service", "snmp", "community", masking.MASK, masking.MASK, masking.MASK]},
              ]},
             {"id": "c2", "feature": "nat", "author": {"name": None, "mine": False, "other_organization": True},
              "operations": None},
@@ -1824,6 +1838,37 @@ def test_the_history_says_what_became_of_a_commits_rollback_timer(api, monkeypat
     # Who confirmed is named only inside their organization.
     theirs = {commit["id"]: commit["confirmation"] for commit in history(api, user="carol").json()["commits"]}
     assert theirs["confirmed"]["by"] == {"name": None, "mine": False, "other_organization": True}
+
+
+def test_the_history_shows_commits_that_did_not_go_through_staging(api, monkeypatch):
+    stage(api.svc, HOST_NAME)
+    when = datetime(2026, 12, 1, 12, 0, 0, tzinfo=timezone.utc)
+
+    def entry(name, scope, status, changes):
+        return pending.config_commits.Entry(
+            id=name, device_key=ROUTER, instance_id="inst-stage", actor_id="u-bob", actor_name="Bob",
+            actor_org_id="org-1", scope=scope, status=status, created_at=when, changes=changes,
+        )
+
+    async def recent(device_key, limit):
+        return [
+            entry("d", "direct", "rejected", [{
+                "id": "c1", "feature": None, "train": "rolling", "author_id": "u-bob", "author_name": "Bob",
+                "author_org_id": "org-1", "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}],
+            }]),
+            entry("r", "restore", "applied", []),
+        ]
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+
+    made_at_once, restore = history(api).json()["commits"]
+
+    assert (made_at_once["scope"], made_at_once["status"]) == ("direct", "rejected")
+    assert made_at_once["changes"] == [{
+        "id": "c1", "feature": None, "author": {"name": "Bob", "mine": False, "other_organization": False},
+        "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}],
+    }]
+    assert (restore["scope"], restore["status"], restore["changes"]) == ("restore", "applied", [])
 
 
 def test_the_history_needs_read_on_the_configuration(api, monkeypatch):

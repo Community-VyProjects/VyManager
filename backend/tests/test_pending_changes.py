@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import candidate_state
+from config_candidate import masking
 from config_candidate.store import StagedOperation
 from routers.config import pending
 from tests import test_candidate_state as candidate_tests
@@ -155,7 +156,7 @@ def test_a_change_staged_with_no_user_is_nobodys(client):
     assert listed(client)[0]["author"] == {"name": None, "mine": False, "other_organization": True}
 
 
-M = pending.MASK
+M = masking.MASK
 
 
 @pytest.mark.parametrize(
@@ -196,6 +197,8 @@ M = pending.MASK
         ("protocols isis interface eth0 password md5 PW", "protocols isis interface eth0 password M M"),
         ("system login user ops authentication otp key OTPKEY", "system login user ops authentication otp M M"),
         ("pki key-pair kp1 private key PEM", "pki key-pair kp1 private M M"),
+        # A container's variables: the value is often a password.
+        ("container name db environment MYSQL_ROOT_PASSWORD value hunter2", "container name db environment M M M"),
         # Nothing to hide: the leaf named without a value, an object that is only called like a secret.
         ("system login user ops authentication plaintext-password", "system login user ops authentication plaintext-password"),
         ("system login user password full-name Pass Word", None),
@@ -209,6 +212,123 @@ def test_a_secret_in_a_staged_path_is_not_shown(client, path, shown):
     staged(ALICE, operation(*parts))
 
     assert listed(client)[0]["operations"][0]["path"] == expected
+
+
+@pytest.mark.parametrize("train", ["rolling", "sagitta"])
+def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
+    location = ["system", "config-management", "commit-archive", "location"]
+
+    def shown(url):
+        return masking.masked([*location, url], train)[-1]
+
+    assert shown("sftp://admin:hunter2@backup.lab/cfg") == f"sftp://admin:{masking.MASK}@backup.lab/cfg"
+    assert shown("https://u:p%40ss@[2001:db8::1]:8443/x?y=1") == f"https://u:{masking.MASK}@[2001:db8::1]:8443/x?y=1"
+    assert shown("scp://:onlypass@host/") == f"scp://:{masking.MASK}@host/"
+    # A password typed with an @ in it is hidden whole: it ends at the last @ before the path.
+    assert shown("sftp://user:SEKpart1@SEKpart2@host/dir") == f"sftp://user:{masking.MASK}@host/dir"
+    # ... and after a login with an @ in it (an email address).
+    assert shown("ftp://john@example.com:secret@host/dir") == f"ftp://john@example.com:{masking.MASK}@host/dir"
+    assert shown("sftp://a@b@c:p:w@h") == f"sftp://a@b@c:{masking.MASK}@h"
+    assert shown("sftp://admin@host:22/x") == "sftp://admin@host:22/x"  # the colon is the port's
+    assert shown("ftp://u:@h/") == f"ftp://u:{masking.MASK}@h/"  # an empty password is not told from a set one
+    # A URL that is an object's name, before the value, in a path the tree knows.
+    assert masking.masked(["system", "login", "user", "ftp://u:pw@h", "full-name", "x"], train) == [
+        "system", "login", "user", f"ftp://u:{masking.MASK}@h", "full-name", "x",
+    ]
+    # Nothing to hide: no password, a colon that is a port, an @ that is not the host's.
+    for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "host:22", "a:b@c"):
+        assert shown(plain) == plain
+    # A colon and a later @ behind the //: it can be a login, and where a password would end is not certain.
+    assert shown("http://host/a:b@c") == masking.MASK
+    # ... also in a path no tree knows.
+    assert masking.masked(["no", "such", "node", "ftp://u:pw@h/"], train)[-1] == f"ftp://u:{masking.MASK}@h/"
+
+
+def test_no_generated_value_keeps_what_can_be_a_urls_password():
+    import random
+    import re
+    import unicodedata
+    from urllib.parse import urlsplit
+
+    draw = random.Random(1067)
+    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://", "ｓftp:／／", "http:", " http:\\\\", "x:", "\x1fFTP:", "wss:"]
+    alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√＠：\\"
+    masked_urls = hidden_whole = plain = 0
+    for _ in range(40000):
+        url = draw.choice(starts) + "".join(draw.choice(alphabet) for _ in range(draw.randint(0, 14)))
+        shown = masking._without_password(url)
+        try:
+            password = urlsplit(url).password
+        except ValueError:
+            password = None
+        if shown == url:
+            # Shown as typed: the parser finds no password, and nothing after a // or after a scheme
+            # in front can be a login with one, with a backslash read as a slash.
+            folded = unicodedata.normalize("NFKC", url).replace("\t", "").replace("\r", "").replace("\n", "")
+            folded = folded.replace("\\", "/").lstrip("".join(chr(code) for code in range(33)))
+            assert password is None and "@" not in folded.partition("//")[2].partition(":")[2], repr(url)
+            scheme = re.match(r"(https?|wss?|ftp):", folded, re.IGNORECASE)
+            assert scheme is None or "@" not in folded[scheme.end():].partition(":")[2], repr(url)
+            assert not re.match(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#]*:[^\s/?#]*@", folded), repr(url)
+            plain += 1
+        elif shown == masking.MASK:
+            hidden_whole += 1
+        else:
+            # Masked in place: the parser finds the mask where the password was, and no @ is left behind it.
+            rebuilt = urlsplit(shown)
+            assert password is not None and rebuilt.password == masking.MASK, repr(url)
+            assert "@" not in rebuilt.path + rebuilt.query + rebuilt.fragment, repr(url)
+            assert not re.search(re.escape(masking.MASK) + r"@.*@", shown), repr(url)
+            masked_urls += 1
+    assert min(masked_urls, hidden_whole, plain) > 20, (masked_urls, hidden_whole, plain)
+
+
+def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
+    for url in (" sftp://u:pw@h/", "\tsftp://u:pw@h/", "\x00sftp://u:pw@h/", "sf\ttp://u:pw@h/", "sftp:/\t/u:pw@h/",
+                "sftp:\n//u:pw@h/", "//u:pw@h/", "ftp://john@example.com:pw@host/dir"):
+        shown = masking._without_password(url)
+        assert "pw" not in shown and masking.MASK in shown, repr(url)
+
+
+@pytest.mark.parametrize("url", [
+    # A password typed with a character that ends the host part for the parser: where it ends is not certain.
+    "scp://backup:Pa#55w0rd@10.0.0.1/cfg", "sftp://u:p/ss@h/dir", "sftp://u:p?ss@h/dir", "sftp://u:a@b/c:d@e",
+    "sftp://u:pw＠h/dir",  # a full-width @, which the parser folds into one
+    "sftp://u:pw@[bad/",  # refused by the parser
+    # Not a login for the router's parser, but one for a browser's.
+    "http:\\\\admin:S3cret@h/x", "http:admin:S3cret@h", " http:admin:S3cret@h", "ｈttp:admin:S3cret@h", "x:/\\u:pw@h",
+    "\x01http:admin:S3cret@h", "HTTPS:admin:S3cret@h", "ws:admin:S3cret@h", "wss:admin:S3cret@h", "ftp:admin:S3cret@h",
+    # A location typed without its slashes, after any scheme.
+    "sftp:admin:S3cret@backup", "scp:admin:S3cret@backup/cfg", "x:a:b@c", "sftp:a:b@c", " Sftp:\tadmin:S3cret@h",
+    "sftp:john@example.com:S3cret@backup", "scp:ops@corp.example:Pa55@10.0.0.1", "svn+ssh:u:pw@h", "a.b-c1:u:pw@h",
+    "SFTP:admin:S3cret@backup", "sCP:u:pw@h",
+    "ht\ttp:admin:S3cret@h", "/\t/u:pw@[bad/",  # a tab is skipped by every parser, wherever it stands
+    "sftp://u:]@[::/",  # read by the parser, but not once the mask stands in it
+])
+def test_a_value_whose_password_cannot_be_placed_for_certain_is_hidden_whole(url):
+    assert masking._without_password(url) == masking.MASK
+
+
+def test_a_long_value_of_colons_is_looked_at_once_not_at_every_colon():
+    import time
+
+    value = "a:" + ":" * 40000
+    began = time.monotonic()
+    assert masking._without_password(value) == value
+    assert masking._without_password(value + "@") == masking.MASK
+    assert time.monotonic() - began < 2
+
+
+def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
+    for plain in ("sftp://[bad/", "tftp://backup.lab:69/cfg", "sftp://admin@backup.lab/cfg", "a:b@c", "host:22",
+                  "mail me @ noon", "10.0.0.0/8", "see // the note", "2001:db8::1", "http://host/a@b",
+                  "user:pw@host", "at 10:30 mail a@b", "\\\\server\\share", "1:2:3@4", "http:admin@h",
+                  "WARNING: Authorized access only. Contact: security@corp.example",
+                  "Uplink: ISP-A circuit 42, NOC: noc@isp.example", "registry.lab:5000/app:1.2@sha256:0123abcd",
+                  "localhost:5000/app:1.2@sha256:0123abcd", "nginx:1.25@sha256:0123abcd", "Contact:noc@isp.example",
+                  "note: see a:b@c", "sftp:dir/a:b@c", "9p:a:b@c",
+                  "x:a:b c@d", "x:a:b/c@d", "x:a:b?c@d", "x:a:b#c@d", "x:a?b:c@d", "x:a#b:c@d", "x:a b:c@d"):
+        assert masking._without_password(plain) == plain
 
 
 def test_a_path_only_the_other_release_knows_is_masked_by_that_releases_tree(client):
@@ -248,9 +368,9 @@ def test_a_path_no_tree_knows_is_hidden_after_anything_that_could_be_a_secret(cl
 
 
 # Every node name in the two reference trees that could be a secret's is
-# either hidden (pending.SECRET_NODES / SECRET_LEAVES) or listed here as
+# either hidden (masking.SECRET_NODES / SECRET_LEAVES) or listed here as
 # harmless. A new VyOS node that looks like one fails this until it is sorted.
-LOOKS_SECRET = r"key|pass|secret|token|psk|cak|auth|community|credential|license|otp|private"
+LOOKS_SECRET = r"key|pass|secret|token|psk|cak|auth|community|credential|license|otp|private|environment"
 HARMLESS = {
     "advertise-passive-only", "auth", "auth-mode", "authoritative", "authoritative-domain", "authorization", "cake",
     "community-list", "credentials-ttl", "disable-password-authentication", "disable-rekey", "disable-send-community",
@@ -276,8 +396,8 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
             is_leaf = child.get(kinds.KINDS_KEY, "N").startswith("L")
             if re.search(LOOKS_SECRET, name):
                 seen.add(name)
-                hidden = name in pending.SECRET_NODES or (is_leaf and name in pending.SECRET_LEAVES)
-                harmless = name in HARMLESS or (not is_leaf and name in pending.SECRET_LEAVES)
+                hidden = name in masking.SECRET_NODES or (is_leaf and name in masking.SECRET_LEAVES)
+                harmless = name in HARMLESS or (not is_leaf and name in masking.SECRET_LEAVES)
                 if hidden == harmless:
                     unsorted.add((" ".join(path + [name]), "leaf" if is_leaf else "node"))
             walk(child, path + [name])
@@ -287,7 +407,7 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
 
     assert unsorted == set()
     # And neither list names a node the trees do not have.
-    assert (pending.SECRET_NODES | pending.SECRET_LEAVES | HARMLESS) - seen == set()
+    assert (masking.SECRET_NODES | masking.SECRET_LEAVES | HARMLESS) - seen == set()
 
 
 def test_a_change_that_does_not_open_or_is_for_another_release_is_listed_as_such(client):

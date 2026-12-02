@@ -14,6 +14,7 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from rbac_permissions import FeatureGroup
 import candidate_state
 import commit_confirm_state
+import config_commits
 import device_keys
 import saved_config
 import logging
@@ -244,7 +245,10 @@ def _discard_unsaved(service, instance_id: str):
         if not added and not removed and not modified:
             return None
 
-        response = service.commit_operations(_discard_operations(added, removed, modified))
+        # A commit like any other in the router's history: it takes changes off the router.
+        response = service.commit_operations(
+            _discard_operations(added, removed, modified), history=config_commits.DISCARD,
+        )
         if response.status == 200:
             # The discard restored the reconciled baseline, but for the kept node.
             _reseed_baseline(service, instance_id, target, kept_differs)

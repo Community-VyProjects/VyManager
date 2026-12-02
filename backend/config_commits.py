@@ -1,7 +1,8 @@
-"""The history of the commits of staged changes sent to each router.
+"""The history of the commits VyManager sent to each router.
 
-One entry is one commit that reached the router: who committed, with which
-scope, how it ended, the staged changes that went with it, and, when the
+One entry is one commit that reached the router: who committed, what kind
+of commit it was (``scope``: staged changes, or one made at once), how it
+ended, the changes that went with it, and, when the
 commit armed the router's rollback timer, when that runs out and who
 confirmed it. Each router keeps its newest MOST_KEPT entries. It is written
 after the commit and is for showing only: the operations are kept with
@@ -33,6 +34,18 @@ REVERTED = "reverted"  # the router rejected the commit; what it had applied was
 PARTIAL = "partial"  # the router rejected the commit and part of it stayed on the router
 FAILED = "failed"  # the router rejected the commit and nothing of it is on the router
 UNKNOWN = "unknown"  # the commit failed and what it left on the router is not known (a lost answer, a failed read)
+# A commit that did not go through staging and that the router rejected: nothing takes such a
+# commit back, so part of it can be on the router (the unsaved-changes banner shows it).
+REJECTED = "rejected"
+
+# What was committed (``scope``). Staged changes: everyone's, or the committer's own.
+ALL = "all"
+MINE = "mine"
+# Not through staging: operations committed at once (an API token, a page that acts on the
+# router itself), a config archive loaded onto the router, the unsaved changes discarded.
+DIRECT = "direct"
+RESTORE = "restore"
+DISCARD = "discard"
 
 MOST_SHOWN = 100
 # The entries kept per router: the newest. Older ones are deleted when one is written.
@@ -54,6 +67,8 @@ class Entry:
     status: str
     # Each: {"id", "feature", "train", "author_id", "author_name", "author_org_id", "operations"}; operations
     # is a list of {"op", "path"} with secrets masked, or None for a change that could not be read.
+    # A commit made at once is one change with no feature (the page is not known); a loaded
+    # archive has none (what it changed is the file's whole content).
     changes: List[Dict[str, Any]]
     created_at: datetime  # in UTC; the column is a TIMESTAMP(3) without a zone, like every Prisma DateTime
     # A commit that armed the router's rollback timer (commit-confirm): when the timer runs out,
