@@ -38,6 +38,9 @@ _SKIPPED_IN_FRONT = "".join(map(chr, range(33)))
 # The schemes after which a browser-style parser reads a login without any slash. After any
 # other word and a colon it reads none (``Contact: noc@isp.example``, ``registry:5000/app:1@sha256:..``).
 _SCHEME = re.compile(r"(?:https?|wss?|ftp):", re.IGNORECASE)
+# After any other scheme only what is plainly a login: ``sftp:user:password@host``, a location
+# typed without its slashes, with no space, ``/``, ``?`` or ``#`` up to the ``@``.
+_LOGIN_AFTER_A_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#@]*:[^\s/?#]*@")
 
 
 def _colon_then_at(text: str) -> bool:
@@ -46,7 +49,8 @@ def _colon_then_at(text: str) -> bool:
 
 def _may_hold_a_login(part: str) -> bool:
     """Whether some URL parser can read a login with a password in a value: a ``:`` with an
-    ``@`` somewhere behind it, after a ``//`` or after one of the web's schemes in front.
+    ``@`` somewhere behind it, after a ``//`` or after one of the web's schemes in front; or
+    a plain ``word:user:password@`` in front.
 
     The second is for browser-style parsers, which read ``http:user:password@host`` and
     ``http:\\\\user:password@host`` as logins although the router's own does not: the list and
@@ -55,7 +59,11 @@ def _may_hold_a_login(part: str) -> bool:
     """
     seen = unicodedata.normalize("NFKC", part).translate(_AS_PARSERS_READ).lstrip(_SKIPPED_IN_FRONT)
     scheme = _SCHEME.match(seen)
-    return _colon_then_at(seen.partition("//")[2]) or (scheme is not None and _colon_then_at(seen[scheme.end():]))
+    return (
+        _colon_then_at(seen.partition("//")[2])
+        or (scheme is not None and _colon_then_at(seen[scheme.end():]))
+        or _LOGIN_AFTER_A_WORD.match(seen) is not None
+    )
 
 
 def _without_password(part: str) -> str:
