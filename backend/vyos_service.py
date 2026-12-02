@@ -9,6 +9,7 @@ from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Tupl
 import contextlib
 from dataclasses import dataclass, field
 import copy
+from datetime import datetime
 import hashlib
 import hmac
 import json
@@ -23,6 +24,7 @@ from pyvyos import VyDevice
 from pyvyos.core.rest_client import ApiResponse
 import candidate_state
 import commit_confirm_state
+import config_commits
 import config_revisions
 import saved_config
 import device_keys
@@ -291,6 +293,12 @@ class StagedCommit:
     # or when nothing needed sending.
     router: Optional[str] = None
     sent: Tuple[str, ...] = ()
+    # After a commit that failed: True when it is not known what it left on the router (its
+    # answer was lost, so it may still be landing, or the router could not be read afterwards).
+    unknown: bool = False
+    # When the commit armed the router's rollback timer (commit-confirm): the time it runs out.
+    # Also after a lost answer, which may have armed one.
+    confirm_until: Optional[datetime] = None
 
 
 class VyOSDeviceConfig:
@@ -1029,11 +1037,25 @@ class VyOSService:
             # the read a commit-confirm makes before it arms its timer.
             sent = () if response.status in (401, 403, 503) else tuple(ids)
             if response.status != 200:
-                reverted, left = self._take_back(instance_id, live, known, operations, response)
-                return StagedCommit(response=response, reverted=reverted, left=left, router=router, sent=sent)
+                reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
+                return StagedCommit(
+                    response=response, reverted=reverted, left=left, router=router, sent=sent,
+                    unknown=bool(sent) and not settled, confirm_until=self._timer_end(router),
+                )
             return StagedCommit(
                 response=response, committed=tuple(candidate_state.remove_on(router, ids)), router=router, sent=sent,
+                confirm_until=self._timer_end(router),
             )
+
+    @staticmethod
+    def _timer_end(router: str) -> Optional[datetime]:
+        """When the rollback timer pending on this router runs out, if one is.
+
+        Asked under the write lock right after a commit that began with none
+        pending, so a timer found here is that commit's.
+        """
+        session = commit_confirm_state.active_on(router)
+        return session.expires_at if session is not None else None
 
     def _take_back(
         self,
@@ -1042,7 +1064,7 @@ class VyOSService:
         known: Any,
         operations: List[Dict[str, Any]],
         response: ApiResponse,
-    ) -> Tuple[bool, List[Dict[str, Any]]]:
+    ) -> Tuple[bool, List[Dict[str, Any]], bool]:
         """Undo what a rejected commit of staged changes left on the router.
 
         VyOS commits feature by feature, so a rejected commit can be partly
@@ -1060,11 +1082,13 @@ class VyOSService:
         nor when the router was not reached or refused the key.
 
         Returns (whether something was taken back in full, the operations
-        that would take back what is still there). The response's error says
-        what happened, in place of what _note_failed_commit put in front of it.
+        that would take back what is still there, whether what the commit
+        left on the router is known: not after a lost answer or a failed
+        read). The response's error says what happened, in place of what
+        _note_failed_commit put in front of it.
         """
         if response.status in (401, 403, 502, 503, 504):
-            return False, []
+            return False, [], False
         try:
             nodes, beside = [], []
             for operation in operations:
@@ -1087,14 +1111,14 @@ class VyOSService:
                 if not undo:
                     # Nothing of it is there, whatever the failed commit was noted as.
                     self._replace_notice(response, None)
-                    return False, []
+                    return False, [], True
                 undone = self.commit_operations(undo)
                 if undone.status in (502, 504):
                     # It may still be landing, so a read now proves nothing (as after any lost answer).
                     clear_managed_config(instance_id)
                     self._replace_notice(response, TAKE_BACK_UNANSWERED_NOTICE)
                     event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
-                    return False, []
+                    return False, [], False
                 # Whatever else the router answered: what is there now decides.
                 undo = left_by_the_commit()
         except Exception:
@@ -1104,12 +1128,12 @@ class VyOSService:
             clear_managed_config(instance_id)
             self._replace_notice(response, UNREAD_COMMIT_NOTICE)
             event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
-            return False, []
+            return False, [], False
         self._replace_notice(response, NOT_REVERTED_COMMIT_NOTICE if undo else REVERTED_COMMIT_NOTICE)
         # What is live now is VyManager's doing: the banner shows what is left of it, if anything.
         self._record_managed_config(instance_id)
         event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)
-        return not undo, undo
+        return not undo, undo, True
 
     @staticmethod
     def _is_a_leaf_of(known: Any, path: List[str], parents: List[List[str]]) -> bool:
@@ -1315,7 +1339,8 @@ class VyOSService:
             # The router the row names, verified or not: a lost reply can arm
             # one before any read verified the row. The router checks the key;
             # its 200 verifies the row, so clear() below finds the session.
-            if commit_confirm_state.blocking(instance_id) is None:
+            session = commit_confirm_state.blocking(instance_id)
+            if session is None:
                 raise HTTPException(
                     status_code=409,
                     detail="No commit-confirm is pending on this router.",
@@ -1325,6 +1350,14 @@ class VyOSService:
             response = self._post_api("config-file", {"op": "confirm"})
             if response.status == 200:
                 commit_confirm_state.clear(instance_id)
+                # The commit that armed this timer stays: its history entry says who confirmed it.
+                actor = commit_confirm_state.current_actor.get()
+                config_commits.confirmed(
+                    session.device_key,
+                    actor_id=actor.user_id if actor else None,
+                    actor_name=actor.name if actor else None,
+                    actor_org_id=actor.org_id if actor else None,
+                )
         if response.status == 200:
             event_manager.emit(instance_id, EVENT_COMMIT_CONFIRM, None)
             event_manager.emit(instance_id, EVENT_CONFIG_DIFF, None)

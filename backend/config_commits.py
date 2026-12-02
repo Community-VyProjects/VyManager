@@ -1,7 +1,9 @@
 """The history of the commits of staged changes sent to each router.
 
 One entry is one commit that reached the router: who committed, with which
-scope, how it ended, and the staged changes that went with it. It is written
+scope, how it ended, the staged changes that went with it, and, when the
+commit armed the router's rollback timer, when that runs out and who
+confirmed it. Each router keeps its newest MOST_KEPT entries. It is written
 after the commit and is for showing only: the operations are kept with
 everything after a secret node masked (the caller masks them), so an entry
 holds no config secret and needs no key to read.
@@ -29,9 +31,12 @@ logger = logging.getLogger(__name__)
 APPLIED = "applied"  # the router has every change
 REVERTED = "reverted"  # the router rejected the commit; what it had applied was taken back
 PARTIAL = "partial"  # the router rejected the commit and part of it stayed on the router
-FAILED = "failed"  # the commit failed and it is not known to have left anything or been taken back
+FAILED = "failed"  # the router rejected the commit and nothing of it is on the router
+UNKNOWN = "unknown"  # the commit failed and what it left on the router is not known (a lost answer, a failed read)
 
 MOST_SHOWN = 100
+# The entries kept per router: the newest. Older ones are deleted when one is written.
+MOST_KEPT = 2000
 
 _writes = OrderedWrites("commit history")
 _pool: Optional[Any] = None
@@ -51,6 +56,14 @@ class Entry:
     # is a list of {"op", "path"} with secrets masked, or None for a change that could not be read.
     changes: List[Dict[str, Any]]
     created_at: datetime  # in UTC; the column is a TIMESTAMP(3) without a zone, like every Prisma DateTime
+    # A commit that armed the router's rollback timer (commit-confirm): when the timer runs out,
+    # and, once someone confirmed it through VyManager before that, when and who. A timer that
+    # ran out unconfirmed made the router go back to what it had before the commit.
+    confirm_until: Optional[datetime] = None
+    confirmed_at: Optional[datetime] = None
+    confirmer_id: Optional[str] = None
+    confirmer_name: Optional[str] = None
+    confirmer_org_id: Optional[str] = None
 
 
 def attach(pool: Any, loop: asyncio.AbstractEventLoop) -> None:
@@ -80,20 +93,38 @@ def record(
     scope: str,
     status: str,
     changes: List[Dict[str, Any]],
+    confirm_until: Optional[datetime] = None,
 ) -> Entry:
     """Note one commit. Never raises and never waits: the commit already happened."""
     entry = Entry(
         id=uuid.uuid4().hex, device_key=device_key, instance_id=instance_id,
         actor_id=actor_id, actor_name=actor_name, actor_org_id=actor_org_id,
-        scope=scope, status=status, changes=changes, created_at=_now(),
+        scope=scope, status=status, changes=changes, created_at=_now(), confirm_until=confirm_until,
     )
 
     async def write(pool: Any) -> None:
         async with pool.acquire() as conn:
             await insert(conn, entry)
+            await prune(conn, device_key, MOST_KEPT)
 
     _writes.warn(_writes.schedule(write))
     return entry
+
+
+def confirmed(
+    device_key: str, *, actor_id: Optional[str], actor_name: Optional[str], actor_org_id: Optional[str],
+) -> None:
+    """Note that the rollback timer pending on this router was confirmed, on the commit that armed it.
+
+    Never raises and never waits, like record; written after it (the writes keep their order).
+    """
+    when = _now()
+
+    async def write(pool: Any) -> None:
+        async with pool.acquire() as conn:
+            await mark_confirmed(conn, device_key, when, actor_id, actor_name, actor_org_id)
+
+    _writes.warn(_writes.schedule(write))
 
 
 async def insert(conn: Any, entry: Entry) -> None:
@@ -107,17 +138,59 @@ async def insert(conn: Any, entry: Entry) -> None:
             '''
             INSERT INTO config_commits
                 (id, "deviceKey", "instanceId", "actorId", "actorName", "actorOrgId",
-                 scope, status, changes, "createdAt")
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10)
+                 scope, status, changes, "createdAt", "confirmUntil")
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10, $11)
             ''',
             entry.id, entry.device_key, instance_id, entry.actor_id, entry.actor_name, entry.actor_org_id,
-            entry.scope, entry.status, json.dumps(entry.changes), entry.created_at.replace(tzinfo=None),
+            entry.scope, entry.status, json.dumps(entry.changes), _stored(entry.created_at),
+            _stored(entry.confirm_until),
         )
 
     try:
         await run(entry.instance_id)
     except asyncpg.ForeignKeyViolationError:
         await run(None)
+
+
+async def prune(conn: Any, device_key: str, keep: int) -> None:
+    """Delete this router's entries beyond its newest ``keep``."""
+    await conn.execute(
+        '''
+        DELETE FROM config_commits WHERE "deviceKey" = $1 AND id IN (
+            SELECT id FROM config_commits WHERE "deviceKey" = $1
+            ORDER BY "createdAt" DESC, id DESC OFFSET $2
+        )
+        ''',
+        device_key, keep,
+    )
+
+
+async def mark_confirmed(
+    conn: Any, device_key: str, when: datetime,
+    actor_id: Optional[str], actor_name: Optional[str], actor_org_id: Optional[str],
+) -> None:
+    """Mark the commit whose timer is still running on this router at ``when`` as confirmed.
+
+    A router has one timer at a time and takes no other commit while it
+    runs, so at most one entry fits.
+    """
+    await conn.execute(
+        '''
+        UPDATE config_commits
+        SET "confirmedAt" = $2, "confirmerId" = $3, "confirmerName" = $4, "confirmerOrgId" = $5
+        WHERE "deviceKey" = $1 AND "confirmUntil" > $2 AND "confirmedAt" IS NULL
+        ''',
+        device_key, _stored(when), actor_id, actor_name, actor_org_id,
+    )
+
+
+def _stored(moment: Optional[datetime]) -> Optional[datetime]:
+    # Written without a zone, in UTC, as the columns are.
+    return None if moment is None else moment.astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def _read(moment: Optional[datetime]) -> Optional[datetime]:
+    return None if moment is None else moment.replace(tzinfo=timezone.utc)
 
 
 def _from_row(row: Any) -> Entry:
@@ -128,13 +201,16 @@ def _from_row(row: Any) -> Entry:
         scope=row["scope"], status=row["status"],
         changes=json.loads(changes) if isinstance(changes, str) else changes,
         created_at=row["createdAt"].replace(tzinfo=timezone.utc),
+        confirm_until=_read(row["confirmUntil"]), confirmed_at=_read(row["confirmedAt"]),
+        confirmer_id=row["confirmerId"], confirmer_name=row["confirmerName"], confirmer_org_id=row["confirmerOrgId"],
     )
 
 
 async def latest(conn: Any, device_key: str, limit: int) -> List[Entry]:
     rows = await conn.fetch(
         '''
-        SELECT id, "deviceKey", "instanceId", "actorId", "actorName", "actorOrgId", scope, status, changes, "createdAt"
+        SELECT id, "deviceKey", "instanceId", "actorId", "actorName", "actorOrgId", scope, status, changes, "createdAt",
+               "confirmUntil", "confirmedAt", "confirmerId", "confirmerName", "confirmerOrgId"
         FROM config_commits WHERE "deviceKey" = $1
         ORDER BY "createdAt" DESC, id DESC LIMIT $2
         ''',

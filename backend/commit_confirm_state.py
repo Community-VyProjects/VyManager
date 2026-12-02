@@ -209,6 +209,11 @@ def _active_on(key: str) -> Optional[CommitConfirmSession]:
     return None
 
 
+def active_on(device_key: str) -> Optional[CommitConfirmSession]:
+    """The pending session on this router (``host:port``), if not expired."""
+    return _active_on(device_key)
+
+
 def get_active(instance_id: str) -> Optional[CommitConfirmSession]:
     """Return the pending session on this instance's router, if not expired."""
     return _active_on(device_keys.key_for(instance_id))

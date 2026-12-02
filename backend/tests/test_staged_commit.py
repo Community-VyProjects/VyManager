@@ -5,7 +5,7 @@ import contextlib
 import dataclasses
 import logging
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
@@ -121,6 +121,54 @@ def test_an_instance_with_commit_confirm_commits_the_changes_with_a_rollback_tim
 
     assert armed == [(ops(HOST_NAME), "inst-stage", None)]
     assert outcome.committed == (change.id,) and pending_ids() == []
+
+
+def test_a_commit_says_when_the_rollback_timer_it_armed_runs_out(stored, monkeypatch):
+    svc = service([reply()])
+    plain = stage(svc, DOMAIN)
+    assert svc.commit_staged([plain.id]).confirm_until is None  # no commit-confirm: no timer
+
+    svc.config.commit_confirm_enabled = True
+
+    def armed(sent, instance_id):
+        commit_confirm_state.set_active(instance_id, 10)
+        return reply()
+
+    def lost(sent, instance_id):
+        answer = ApiResponse(status=504, request={}, result={}, error="no answer")
+        svc._note_failed_commit(instance_id, sent.get_operations(), answer, commit_confirm=True)
+        return answer
+
+    for with_confirm, status, unknown in ((armed, 200, False), (lost, 504, True)):
+        change = stage(svc, HOST_NAME)
+        monkeypatch.setattr(svc, "execute_batch_with_confirm", with_confirm)
+        try:
+            outcome = svc.commit_staged([change.id])
+            timer = commit_confirm_state.active_on(ROUTER)
+            assert (outcome.response.status, outcome.unknown) == (status, unknown)
+            assert outcome.confirm_until == timer.expires_at  # a lost answer may have armed it too
+        finally:
+            commit_confirm_state.clear("inst-stage")
+            candidate_state.clear("inst-stage")
+
+
+def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed(stored, monkeypatch):
+    svc = service()
+    noted = []
+    monkeypatch.setattr(vyos_service.config_commits, "confirmed", lambda router, **who: noted.append((router, who)))
+    answers = iter([ApiResponse(status=400, request={}, result={}, error="no"), reply()])
+    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: next(answers))
+    commit_confirm_state.set_active("inst-stage", 10)
+    token = commit_confirm_state.current_actor.set(commit_confirm_state.Actor("u-bob", "Bob", "org-1"))
+    try:
+        assert svc.confirm_commit("inst-stage").status == 400
+        assert noted == []  # the router did not take the confirmation: the timer still runs
+        assert svc.confirm_commit("inst-stage").status == 200
+    finally:
+        commit_confirm_state.current_actor.reset(token)
+        commit_confirm_state.clear("inst-stage")
+
+    assert noted == [(ROUTER, {"actor_id": "u-bob", "actor_name": "Bob", "actor_org_id": "org-1"})]
 
 
 def test_changes_the_router_already_holds_are_dropped_without_a_commit(stored):
@@ -564,6 +612,7 @@ def test_a_commit_whose_answer_is_lost_leaves_every_change_staged(stored):
 
     assert outcome.response.status == 504 and outcome.committed == ()
     assert pending_ids() == [change.id]
+    assert (outcome.sent, outcome.unknown) == ((change.id,), True)  # it may still be landing
 
 
 # ---------------------------------------------------------------------------
@@ -648,7 +697,7 @@ def test_a_take_back_whose_answer_is_lost_claims_nothing(stored, monkeypatch, lo
 
     assert emitted[-1] == (vyos_service.EVENT_CONFIG_DIFF, 2)
 
-    assert (outcome.reverted, outcome.left) == (False, [])
+    assert (outcome.reverted, outcome.left, outcome.unknown) == (False, [], True)
     assert outcome.response.error == vyos_service.TAKE_BACK_UNANSWERED_NOTICE + "\n" + REJECTED
     assert ROUTER not in config_state._managed_config_snapshots  # whatever lands shows as unsaved
     assert 2 not in reads  # not read while it may still be landing
@@ -664,6 +713,7 @@ def test_a_rejected_commit_that_applied_nothing_takes_nothing_back(stored):
 
     assert len(svc.sent) == 1
     assert (outcome.reverted, outcome.left) == (False, [])
+    assert outcome.unknown is False  # read afterwards: nothing of it is on the router
     assert outcome.response.error == REJECTED
 
 
@@ -857,7 +907,7 @@ def test_what_could_not_be_taken_back_is_named_and_stays_in_the_banner(stored, u
 
     outcome = svc.commit_staged([change.id])
 
-    assert outcome.reverted is False
+    assert (outcome.reverted, outcome.unknown) == (False, False)  # what stayed is known, and named
     assert outcome.left == ops(("delete", "interfaces", "dummy", "dum5"))
     assert outcome.response.error == vyos_service.NOT_REVERTED_COMMIT_NOTICE + "\n" + REJECTED
     assert config_state._managed_config_snapshots[ROUTER] == svc.live
@@ -873,7 +923,7 @@ def test_nothing_is_taken_back_after_a_lost_answer(stored, status, answer):
     outcome = svc.commit_staged([change.id])
 
     assert outcome.response.status == status and len(svc.sent) == 1
-    assert (outcome.reverted, outcome.left) == (False, []) and svc.live == LANDED
+    assert (outcome.reverted, outcome.left, outcome.unknown) == (False, [], True) and svc.live == LANDED
 
 
 def test_a_router_that_cannot_be_read_after_the_rejection_is_left_alone(stored, caplog):
@@ -917,7 +967,7 @@ def test_a_take_back_that_cannot_read_the_router_leaves_all_of_it_for_the_banner
 
     outcome = svc.commit_staged([change.id])
 
-    assert (outcome.reverted, outcome.left) == (False, [])
+    assert (outcome.reverted, outcome.left, outcome.unknown) == (False, [], True)
     assert outcome.response.error == vyos_service.UNREAD_COMMIT_NOTICE + "\n" + REJECTED
     assert ROUTER not in config_state._managed_config_snapshots
     assert emitted[-1] == (vyos_service.EVENT_CONFIG_DIFF, fails_at)
@@ -943,6 +993,7 @@ def test_a_commit_with_a_rollback_timer_that_is_rejected_is_taken_back_with_a_pl
     assert svc.sent == [ops(("delete", "interfaces", "dummy", "dum5"))]
     assert outcome.reverted is True and svc.live == LIVE
     assert commit_confirm_state.blocking("inst-stage") is None
+    assert (outcome.unknown, outcome.confirm_until) == (False, None)  # a rejected commit arms no timer
 
 
 # ---------------------------------------------------------------------------
@@ -1385,8 +1436,22 @@ def test_a_commit_that_went_through_is_noted_with_who_committed_and_what(api):
             {"id": mine.id, "feature": "system", "train": "rolling", "author_id": "u-alice", "author_name": "Alice", "author_org_id": "org-1",
              "operations": [{"op": "set", "path": list(HOST_NAME[1:])}]},
         ],
+        "confirm_until": None,
     }]
     assert "s3cret" not in str(api.noted)
+
+
+def test_a_commit_that_armed_a_rollback_timer_is_noted_with_when_it_runs_out(api, monkeypatch):
+    change = stage(api.svc, HOST_NAME)
+    until = datetime(2026, 12, 1, 12, 10, tzinfo=timezone.utc)
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(
+        response=reply(), committed=(change.id,), router=ROUTER, sent=(change.id,), confirm_until=until,
+    ))
+
+    assert commit(api).json()["success"] is True
+
+    (entry,) = api.noted
+    assert (entry["status"], entry["confirm_until"]) == ("applied", until)
 
 
 def test_commit_mine_notes_only_the_changes_that_went(api):
@@ -1412,6 +1477,9 @@ def test_a_commit_that_never_reached_the_router_is_not_history(api):
     (dict(reverted=True), "reverted"),
     (dict(left=[{"op": "delete", "path": ["system", "host-name"]}]), "partial"),
     (dict(), "failed"),
+    (dict(unknown=True), "unknown"),
+    # What is known comes first: taken back, or named as left, whatever else could not be told.
+    (dict(reverted=True, unknown=True), "reverted"),
 ])
 def test_a_commit_the_router_rejected_is_noted_with_how_it_ended(api, monkeypatch, outcome, status):
     first = stage(api.svc, HOST_NAME)
@@ -1508,7 +1576,7 @@ def test_the_service_says_which_router_and_which_changes_a_commit_was_sent_for(s
 
     svc.device.configure_multiple_op = never_sent
     unsent = svc.commit_staged([second.id])
-    assert (unsent.response.status, unsent.sent) == (503, ())
+    assert (unsent.response.status, unsent.sent, unsent.unknown) == (503, (), False)  # nothing went: nothing to know
     for refused in (401, 403):
         svc.device.configure_multiple_op = lambda op_path=None, status=refused: ApiResponse(
             status=status, request={}, result={}, error=f"HTTP Error {status}: no",
@@ -1576,6 +1644,7 @@ def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organ
     assert (answer.status_code, asked) == (200, [(ROUTER, 50)])
     assert answer.json() == {"commits": [{
         "id": "e1", "created_at": "2026-12-01T12:00:00+00:00", "scope": "all", "status": "applied",
+        "confirmation": None,
         "actor": {"name": "Alice", "mine": True, "other_organization": False},
         "changes": [
             {"id": "c1", "feature": "system", "author": {"name": "Bob", "mine": False, "other_organization": False},
@@ -1595,6 +1664,45 @@ def test_the_history_shows_the_routers_commits_with_names_only_inside_ones_organ
         {"name": None, "mine": False, "other_organization": True},
         {"name": "Carol", "mine": True, "other_organization": False},
     ]
+
+
+def test_the_history_says_what_became_of_a_commits_rollback_timer(api, monkeypatch):
+    stage(api.svc, HOST_NAME)
+    now = datetime.now(timezone.utc)
+    soon, earlier = now + timedelta(minutes=5), now - timedelta(minutes=5)
+
+    def entry(name, **confirm):
+        return pending.config_commits.Entry(
+            id=name, device_key=ROUTER, instance_id="inst-stage", actor_id="u-alice", actor_name="Alice",
+            actor_org_id="org-1", scope="all", status="applied", created_at=now - timedelta(minutes=10), changes=[],
+            **confirm,
+        )
+
+    async def recent(device_key, limit):
+        return [
+            entry("running", confirm_until=soon),
+            entry("ran-out", confirm_until=earlier),
+            entry("confirmed", confirm_until=earlier, confirmed_at=earlier - timedelta(minutes=1),
+                  confirmer_id="u-bob", confirmer_name="Bob", confirmer_org_id="org-1"),
+            entry("no-timer"),
+        ]
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+
+    shown = {commit["id"]: commit["confirmation"] for commit in history(api).json()["commits"]}
+
+    assert shown == {
+        "running": {"state": "pending", "until": soon.isoformat(), "at": None, "by": None},
+        "ran-out": {"state": "unconfirmed", "until": earlier.isoformat(), "at": None, "by": None},
+        "confirmed": {
+            "state": "confirmed", "until": earlier.isoformat(), "at": (earlier - timedelta(minutes=1)).isoformat(),
+            "by": {"name": "Bob", "mine": False, "other_organization": False},
+        },
+        "no-timer": None,
+    }
+    # Who confirmed is named only inside their organization.
+    theirs = {commit["id"]: commit["confirmation"] for commit in history(api, user="carol").json()["commits"]}
+    assert theirs["confirmed"]["by"] == {"name": None, "mine": False, "other_organization": True}
 
 
 def test_the_history_needs_read_on_the_configuration(api, monkeypatch):
