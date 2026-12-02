@@ -144,7 +144,7 @@ def test_a_commit_says_when_the_rollback_timer_it_armed_runs_out(stored, monkeyp
         monkeypatch.setattr(svc, "execute_batch_with_confirm", with_confirm)
         try:
             outcome = svc.commit_staged([change.id])
-            timer = commit_confirm_state.active_on(ROUTER)
+            timer = commit_confirm_state.blocking("inst-stage")
             assert (outcome.response.status, outcome.unknown) == (status, unknown)
             assert outcome.confirm_until == timer.expires_at  # a lost answer may have armed it too
         finally:
@@ -152,13 +152,54 @@ def test_a_commit_says_when_the_rollback_timer_it_armed_runs_out(stored, monkeyp
             candidate_state.clear("inst-stage")
 
 
+def test_a_timer_that_has_run_out_when_the_commit_is_done_is_still_the_commits(stored, monkeypatch):
+    # The router finished the commit long after its reply (a change to its own HTTPS service),
+    # longer than the timer runs: it has undone the commit already. Not a commit that stayed.
+    svc = service([reply()])
+    change = stage(svc, HOST_NAME)
+    svc.config.commit_confirm_enabled = True
+
+    def armed_long_ago(sent, instance_id):
+        commit_confirm_state.set_active(instance_id, 1, armed_seconds_ago=61)
+        return reply()
+
+    monkeypatch.setattr(svc, "execute_batch_with_confirm", armed_long_ago)
+    before = datetime.now(timezone.utc)
+
+    outcome = svc.commit_staged([change.id])
+
+    assert outcome.response.status == 200 and commit_confirm_state.blocking("inst-stage") is None
+    assert outcome.confirm_until is not None and outcome.confirm_until < before
+
+
+def test_a_commit_is_noted_before_it_lets_go_of_the_router(stored):
+    svc = service([reply(), reply("HTTP Error 400: no"), reply(), reply()])
+    lock = device_keys.write_lock("inst-stage")
+    seen = []
+
+    def note(outcome):
+        seen.append((outcome.response.status if outcome.response else None, outcome.refused, lock._is_owned()))
+
+    first = stage(svc, HOST_NAME)
+    done = svc.commit_staged([first.id], note=note)
+    second = stage(svc, DOMAIN)
+    rejected = svc.commit_staged([second.id], note=note)
+    nothing = svc.commit_staged(["no-such-change"], note=note)
+
+    assert seen == [(200, None, True), (400, None, True), (None, "There is nothing to commit.", True)]
+    assert (done.committed, rejected.sent, nothing.sent) == ((first.id,), (second.id,), ())
+    assert not lock._is_owned()
+
+
 def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed(stored, monkeypatch):
     svc = service()
     noted = []
-    monkeypatch.setattr(vyos_service.config_commits, "confirmed", lambda router, **who: noted.append((router, who)))
+    monkeypatch.setattr(
+        vyos_service.config_commits, "confirmed", lambda router, until, **who: noted.append((router, until, who)),
+    )
     answers = iter([ApiResponse(status=400, request={}, result={}, error="no"), reply()])
     monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: next(answers))
-    commit_confirm_state.set_active("inst-stage", 10)
+    until = commit_confirm_state.set_active("inst-stage", 10).expires_at
     token = commit_confirm_state.current_actor.set(commit_confirm_state.Actor("u-bob", "Bob", "org-1"))
     try:
         assert svc.confirm_commit("inst-stage").status == 400
@@ -168,7 +209,7 @@ def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed
         commit_confirm_state.current_actor.reset(token)
         commit_confirm_state.clear("inst-stage")
 
-    assert noted == [(ROUTER, {"actor_id": "u-bob", "actor_name": "Bob", "actor_org_id": "org-1"})]
+    assert noted == [(ROUTER, until, {"actor_id": "u-bob", "actor_name": "Bob", "actor_org_id": "org-1"})]
 
 
 def test_changes_the_router_already_holds_are_dropped_without_a_commit(stored):
@@ -1368,7 +1409,7 @@ def test_the_routers_rejection_comes_back_as_the_error(api):
 def test_the_count_is_what_left_the_candidate_not_what_was_asked_for(api, monkeypatch):
     first = stage(api.svc, HOST_NAME)
     stage(api.svc, DOMAIN)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(committed=(first.id,)))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(committed=(first.id,))))
 
     assert commit(api).json()["committed"] == 1
 
@@ -1377,7 +1418,7 @@ def test_the_answer_says_what_was_taken_back_and_what_is_left_with_secrets_hidde
     stage(api.svc, HOST_NAME)
     left = ops(("delete", "service", "snmp", "community", "s3cret"), ("set", "system", "host-name", "lab"))
     rejected = reply(REJECTED)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(response=rejected, left=left))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(response=rejected, left=left)))
 
     answer = commit(api).json()
 
@@ -1387,7 +1428,7 @@ def test_the_answer_says_what_was_taken_back_and_what_is_left_with_secrets_hidde
         {"op": "set", "path": ["system", "host-name", "lab"]},
     ]
 
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(response=rejected, reverted=True))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(response=rejected, reverted=True)))
     answer = commit(api).json()
     assert (answer["success"], answer["reverted"], answer["left_on_router"]) == (False, True, [])
 
@@ -1444,9 +1485,9 @@ def test_a_commit_that_went_through_is_noted_with_who_committed_and_what(api):
 def test_a_commit_that_armed_a_rollback_timer_is_noted_with_when_it_runs_out(api, monkeypatch):
     change = stage(api.svc, HOST_NAME)
     until = datetime(2026, 12, 1, 12, 10, tzinfo=timezone.utc)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(
         response=reply(), committed=(change.id,), router=ROUTER, sent=(change.id,), confirm_until=until,
-    ))
+    )))
 
     assert commit(api).json()["success"] is True
 
@@ -1480,15 +1521,16 @@ def test_a_commit_that_never_reached_the_router_is_not_history(api):
     (dict(unknown=True), "unknown"),
     # What is known comes first: taken back, or named as left, whatever else could not be told.
     (dict(reverted=True, unknown=True), "reverted"),
+    (dict(left=[{"op": "delete", "path": ["system", "host-name"]}], unknown=True), "partial"),
 ])
 def test_a_commit_the_router_rejected_is_noted_with_how_it_ended(api, monkeypatch, outcome, status):
     first = stage(api.svc, HOST_NAME)
     second = stage(api.svc, DOMAIN, user="u-bob", name="Bob")
     rejected = ApiResponse(status=400, request={}, result={}, error="no")
     third = stage(api.svc, ("set", "system", "name-server", "192.0.2.1"))
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(
         response=rejected, router=ROUTER, sent=(first.id, second.id), **outcome,  # the third was withdrawn meanwhile
-    ))
+    )))
 
     assert commit(api).json()["success"] is False
 
@@ -1502,9 +1544,9 @@ def test_a_commit_is_noted_for_the_router_it_was_sent_to_whatever_the_row_names_
     change = stage(api.svc, HOST_NAME)
     rejected = ApiResponse(status=400, request={}, result={}, error="no")
 
-    def commit_staged(ids, force, seen):
+    def commit_staged(ids, force, seen, note):
         pending.device_keys.note("inst-stage", "elsewhere.lab", 443, "org-1")  # the row was pointed elsewhere meanwhile
-        return vyos_service.StagedCommit(response=rejected, router=ROUTER, sent=tuple(ids))
+        return noted(note, vyos_service.StagedCommit(response=rejected, router=ROUTER, sent=tuple(ids)))
 
     monkeypatch.setattr(api.svc, "commit_staged", commit_staged)
 
@@ -1593,12 +1635,18 @@ def test_the_service_says_which_router_and_which_changes_a_commit_was_sent_for(s
 def test_changes_the_router_already_held_are_noted_as_applied(api, monkeypatch):
     first = stage(api.svc, HOST_NAME)
     stage(api.svc, DOMAIN)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen: vyos_service.StagedCommit(committed=(first.id,), router=ROUTER))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(committed=(first.id,), router=ROUTER)))
 
     assert commit(api).json() == {**commit_answer(), "success": True, "committed": 1}
 
     (entry,) = api.noted
     assert (entry["status"], [change["id"] for change in entry["changes"]]) == ("applied", [first.id])
+
+
+def noted(note, outcome):
+    """What the service does with a commit's outcome: notes it, then returns it."""
+    note(outcome)
+    return outcome
 
 
 def commit_answer():

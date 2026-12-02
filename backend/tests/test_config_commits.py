@@ -80,7 +80,8 @@ def test_a_commit_is_written_as_one_row_with_its_changes(attached):
     assert args[:8] == (entry.id, ROUTER, "inst-1", "u-alice", "Alice", "org-1", "all", "applied")
     assert json.loads(args[8]) == CHANGES
     # Written without a zone, in UTC, as the column is.
-    assert args[9] == entry.created_at.replace(tzinfo=None) and entry.created_at.tzinfo is timezone.utc
+    cut = entry.created_at.replace(tzinfo=None, microsecond=entry.created_at.microsecond // 1000 * 1000)
+    assert args[9] == cut and entry.created_at.tzinfo is timezone.utc  # ... and to the milliseconds it holds
     assert args[10] is None  # no rollback timer
     # ... and the router's entries beyond its newest are deleted.
     assert "DELETE FROM config_commits" in pruning and kept == (ROUTER, config_commits.MOST_KEPT)
@@ -89,30 +90,34 @@ def test_a_commit_is_written_as_one_row_with_its_changes(attached):
 
 
 def test_a_rollback_timer_and_its_confirmation_are_written(attached):
-    until = datetime(2026, 12, 1, 14, 10, tzinfo=timezone(timedelta(hours=2)))  # 12:10 UTC
+    # 12:10:00.123456 UTC, in another zone and finer than the column holds
+    until = datetime(2026, 12, 1, 14, 10, 0, 123456, tzinfo=timezone(timedelta(hours=2)))
+    as_stored = datetime(2026, 12, 1, 12, 10, 0, 123000)
 
     entry = note(confirm_until=until)
-    before = datetime.now(timezone.utc).replace(tzinfo=None)
-    config_commits.confirmed(ROUTER, actor_id="u-bob", actor_name="Bob", actor_org_id="org-1")
+    before = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(milliseconds=1)
+    config_commits.confirmed(ROUTER, until, actor_id="u-bob", actor_name="Bob", actor_org_id="org-1")
     attached.run(asyncio.sleep(0.05))
 
     (_sql, args), _pruned, (sql, confirmed) = attached.executed  # in the order they happened
-    assert entry.confirm_until == until and args[10] == datetime(2026, 12, 1, 12, 10)
+    assert entry.confirm_until == until and args[10] == as_stored
     assert "UPDATE config_commits" in sql
-    assert '"confirmUntil" > $2' in sql and '"confirmedAt" IS NULL' in sql and '"deviceKey" = $1' in sql
-    assert (confirmed[0], confirmed[2:]) == (ROUTER, ("u-bob", "Bob", "org-1"))
-    assert before <= confirmed[1] <= before + timedelta(seconds=5) and confirmed[1].tzinfo is None
+    assert '"confirmUntil" = $2' in sql and '"confirmedAt" IS NULL' in sql and '"deviceKey" = $1' in sql
+    # The timer is named by the value its entry was stored with.
+    assert (confirmed[0], confirmed[1], confirmed[3:]) == (ROUTER, as_stored, ("u-bob", "Bob", "org-1"))
+    assert before <= confirmed[2] <= before + timedelta(seconds=5) and confirmed[2].tzinfo is None
 
 
 def test_noting_a_confirmation_never_fails_the_confirmation(attached, caplog):
     attached.fail = True
-    config_commits.confirmed(ROUTER, actor_id=None, actor_name=None, actor_org_id=None)
+    until = datetime(2026, 12, 1, 12, 10, tzinfo=timezone.utc)
+    config_commits.confirmed(ROUTER, until, actor_id=None, actor_name=None, actor_org_id=None)
     attached.run(asyncio.sleep(0.05))
     assert "Could not persist commit history" in caplog.text
 
     attached.run(config_commits.flush_and_detach())
     caplog.clear()
-    config_commits.confirmed(ROUTER, actor_id=None, actor_name=None, actor_org_id=None)
+    config_commits.confirmed(ROUTER, until, actor_id=None, actor_name=None, actor_org_id=None)
     assert "Commit history not persisted" in caplog.text
 
 
@@ -242,17 +247,20 @@ def test_a_confirmation_marks_the_commit_whose_timer_is_running_and_old_entries_
                 )
 
             ten = timedelta(minutes=10)
+            # Finer than the column holds, and one that the database would round up.
+            until = when + timedelta(minutes=30) + ten + timedelta(microseconds=123999)
             for row in (
-                entry("ran-out", router, 0, confirm_until=when + ten),
+                # Never marked (its write came after the confirmation's, say) and still "running" by the clock.
+                entry("earlier", router, 0, confirm_until=until + timedelta(minutes=5)),
                 entry("no-timer", router, 20),
-                entry("running", router, 30, confirm_until=when + timedelta(minutes=30) + ten),
-                entry("elsewhere", other, 30, confirm_until=when + timedelta(minutes=30) + ten),
+                entry("running", router, 30, confirm_until=until),
+                entry("elsewhere", other, 30, confirm_until=until),
             ):
                 await config_commits.insert(conn, row)
 
             at = when + timedelta(minutes=32)
-            await config_commits.mark_confirmed(conn, router, at, "u-bob", "Bob", "org-1")
-            await config_commits.mark_confirmed(conn, router, at + timedelta(minutes=1), "u-eve", "Eve", "org-1")  # no second time
+            await config_commits.mark_confirmed(conn, router, until, at, "u-bob", "Bob", "org-1")
+            await config_commits.mark_confirmed(conn, router, until, at + timedelta(minutes=1), "u-eve", "Eve", "org-1")  # no second time
 
             def confirmations(entries):
                 return {e.id.split("-", 1)[1]: (e.confirmed_at, e.confirmer_id, e.confirmer_name, e.confirmer_org_id) for e in entries}
@@ -261,9 +269,9 @@ def test_a_confirmation_marks_the_commit_whose_timer_is_running_and_old_entries_
             assert confirmations(mine) == {
                 "running": (at, "u-bob", "Bob", "org-1"),
                 "no-timer": (None, None, None, None),
-                "ran-out": (None, None, None, None),  # its timer had run out: the router had undone it
+                "earlier": (None, None, None, None),  # another timer's commit: not this confirmation's
             }
-            assert mine[0].confirm_until == when + timedelta(minutes=30) + ten
+            assert mine[0].confirm_until == until.replace(microsecond=123000)
             assert confirmations(await config_commits.latest(conn, other, 50)) == {"elsewhere": (None, None, None, None)}
 
             await config_commits.prune(conn, router, 2)

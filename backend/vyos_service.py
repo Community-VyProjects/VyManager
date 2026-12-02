@@ -5,7 +5,7 @@ Uses the new modular mapper and builder structure.
 Much cleaner and easier to maintain!
 """
 
-from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Tuple
+from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Set, Tuple
 import contextlib
 from dataclasses import dataclass, field
 import copy
@@ -296,8 +296,8 @@ class StagedCommit:
     # After a commit that failed: True when it is not known what it left on the router (its
     # answer was lost, so it may still be landing, or the router could not be read afterwards).
     unknown: bool = False
-    # When the commit armed the router's rollback timer (commit-confirm): the time it runs out.
-    # Also after a lost answer, which may have armed one.
+    # When the commit armed the router's rollback timer (commit-confirm): the time it runs out,
+    # which can be past already. Also after a lost answer, which may have armed one.
     confirm_until: Optional[datetime] = None
 
 
@@ -923,6 +923,7 @@ class VyOSService:
 
     def commit_staged(
         self, change_ids: Sequence[str], force: bool = False, seen: Optional[str] = None,
+        note: Optional[Callable[["StagedCommit"], None]] = None,
     ) -> StagedCommit:
         """Commit these staged changes of this row's router, oldest first, as one commit.
 
@@ -952,110 +953,115 @@ class VyOSService:
         "commit anyway" never goes over a collision nobody saw. ``force``
         alone overrides whatever collides.
 
+        ``note`` is called with the outcome before the router's write lock is
+        released (the commit history's entry).
+
         Raises HTTPException 409 while a commit-confirm is pending on the router.
         """
         instance_id = self.config.instance_id
         if not instance_id:
             return StagedCommit(refused="This instance has no router to commit to.")
-        wanted = set(change_ids)
         with self._write_lock(), candidate_state.live_reads():
             self._refuse_during_commit_confirm()
-            # Looked up once: a 401 on a read after the commit stops the row sharing the router.
-            router = candidate_state.router_of(instance_id)
-            changes = [change for change in candidate_state.pending_on(router) if change.id in wanted] if router else []
-            if not changes:
-                return StagedCommit(refused="There is nothing to commit.")
-            train = kinds.train_for(self.config.version)
-            for change in changes:
-                if change.operations is None:
-                    return StagedCommit(change=change.id, refused=(
-                        "A pending change cannot be read: it was stored under another encryption key. "
-                        "Remove it, then commit."
-                    ))
-                if change.train != train:
-                    return StagedCommit(change=change.id, refused=(
-                        "A pending change was staged while the router ran another VyOS release. "
-                        "Remove it and make the change again, then commit."
-                    ))
-            try:
-                live = self.get_full_config(refresh=True)
-            except RouterRefusedRead as exc:
-                return StagedCommit(response=exc.response)
-            except _requests.exceptions.RequestException as exc:
-                return StagedCommit(response=_transport_failure(exc, "show"))
-            except ValueError:
-                logger.exception("Could not read config for instance %s to commit staged changes", instance_id)
-                return StagedCommit(refused="The router's configuration could not be read, so nothing was committed.")
+            outcome = self._commit_staged(instance_id, set(change_ids), force, seen)
+            if note is not None:
+                # Still under the lock: nothing else on this router (a confirmation of the
+                # timer this commit armed) is noted before the commit itself.
+                note(outcome)
+            return outcome
 
-            known = kinds.kinds_for(self.config.version)
-            operations: List[Dict[str, Any]] = []
-            colliding: List[Dict[str, Any]] = []
-            result = copy.deepcopy(live)  # what the router holds once the operations so far are in
-            staged_operations = [
-                (change, index, staged) for change in changes for index, staged in enumerate(change.operations or ())
-            ]
-            try:
-                for change, index, staged in staged_operations:
-                    operation = staged.as_operation()
-                    found = conflicts.find_conflict(live, known, operation, staged.observed)
-                    if found is not None:
-                        colliding.append({
-                            "change": change.id, "operation": index,
-                            "path": list(found["path"]), "reason": found["reason"],
-                        })
-                    # Only the operation's own node is compared: the whole config would be too slow.
-                    node = tree.node_path(known, operation["path"])
-                    before = copy.deepcopy(conflicts.lookup(result, node))
-                    tree.apply_operation(result, known, operation)
-                    if conflicts.lookup(result, node) != before:
-                        operations.append(operation)  # else already there
-            except (tree.PathError, conflicts.ObservationMismatch):
-                # Staged under this release's tree, so this is a damaged row, not a user's
-                # mistake. The exception's text holds the path with its values: not logged.
-                logger.error(
-                    "Operation %d of staged change %s of instance %s does not fit the reference tree",
-                    index, change.id, instance_id,
-                )
+    def _commit_staged(self, instance_id: str, wanted: Set[str], force: bool, seen: Optional[str]) -> StagedCommit:
+        """commit_staged, under the router's write lock."""
+        # Looked up once: a 401 on a read after the commit stops the row sharing the router.
+        router = candidate_state.router_of(instance_id)
+        changes = [change for change in candidate_state.pending_on(router) if change.id in wanted] if router else []
+        if not changes:
+            return StagedCommit(refused="There is nothing to commit.")
+        train = kinds.train_for(self.config.version)
+        for change in changes:
+            if change.operations is None:
                 return StagedCommit(change=change.id, refused=(
-                    "A pending change is damaged and cannot be committed. Remove it, then commit."
+                    "A pending change cannot be read: it was stored under another encryption key. "
+                    "Remove it, then commit."
                 ))
-            if colliding:
-                # The same router config and the same changes give the same collisions.
-                report = hashlib.sha256(
-                    "\n".join([config_revisions.name_of(live), *(change.id for change in changes)]).encode()
-                ).hexdigest()[:32]
-                if not force or (seen is not None and not hmac.compare_digest(seen.encode(), report.encode())):
-                    return StagedCommit(conflicts=colliding, report=report)
+            if change.train != train:
+                return StagedCommit(change=change.id, refused=(
+                    "A pending change was staged while the router ran another VyOS release. "
+                    "Remove it and make the change again, then commit."
+                ))
+        try:
+            live = self.get_full_config(refresh=True)
+        except RouterRefusedRead as exc:
+            return StagedCommit(response=exc.response)
+        except _requests.exceptions.RequestException as exc:
+            return StagedCommit(response=_transport_failure(exc, "show"))
+        except ValueError:
+            logger.exception("Could not read config for instance %s to commit staged changes", instance_id)
+            return StagedCommit(refused="The router's configuration could not be read, so nothing was committed.")
 
-            ids = [change.id for change in changes]
-            if result == live:
-                # The router already holds every value: nothing to send, nothing left pending.
-                return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
-            response = self.execute_batch(_Operations(operations))
-            # Not sent: 503 is a request that never left (see _transport_failure) or that the router's
-            # API never took; 401 and 403 are refused before VyOS runs anything, by the commit or by
-            # the read a commit-confirm makes before it arms its timer.
-            sent = () if response.status in (401, 403, 503) else tuple(ids)
-            if response.status != 200:
-                reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
-                return StagedCommit(
-                    response=response, reverted=reverted, left=left, router=router, sent=sent,
-                    unknown=bool(sent) and not settled, confirm_until=self._timer_end(router),
-                )
-            return StagedCommit(
-                response=response, committed=tuple(candidate_state.remove_on(router, ids)), router=router, sent=sent,
-                confirm_until=self._timer_end(router),
+        known = kinds.kinds_for(self.config.version)
+        operations: List[Dict[str, Any]] = []
+        colliding: List[Dict[str, Any]] = []
+        result = copy.deepcopy(live)  # what the router holds once the operations so far are in
+        staged_operations = [
+            (change, index, staged) for change in changes for index, staged in enumerate(change.operations or ())
+        ]
+        try:
+            for change, index, staged in staged_operations:
+                operation = staged.as_operation()
+                found = conflicts.find_conflict(live, known, operation, staged.observed)
+                if found is not None:
+                    colliding.append({
+                        "change": change.id, "operation": index,
+                        "path": list(found["path"]), "reason": found["reason"],
+                    })
+                # Only the operation's own node is compared: the whole config would be too slow.
+                node = tree.node_path(known, operation["path"])
+                before = copy.deepcopy(conflicts.lookup(result, node))
+                tree.apply_operation(result, known, operation)
+                if conflicts.lookup(result, node) != before:
+                    operations.append(operation)  # else already there
+        except (tree.PathError, conflicts.ObservationMismatch):
+            # Staged under this release's tree, so this is a damaged row, not a user's
+            # mistake. The exception's text holds the path with its values: not logged.
+            logger.error(
+                "Operation %d of staged change %s of instance %s does not fit the reference tree",
+                index, change.id, instance_id,
             )
+            return StagedCommit(change=change.id, refused=(
+                "A pending change is damaged and cannot be committed. Remove it, then commit."
+            ))
+        if colliding:
+            # The same router config and the same changes give the same collisions.
+            report = hashlib.sha256(
+                "\n".join([config_revisions.name_of(live), *(change.id for change in changes)]).encode()
+            ).hexdigest()[:32]
+            if not force or (seen is not None and not hmac.compare_digest(seen.encode(), report.encode())):
+                return StagedCommit(conflicts=colliding, report=report)
 
-    @staticmethod
-    def _timer_end(router: str) -> Optional[datetime]:
-        """When the rollback timer pending on this router runs out, if one is.
-
-        Asked under the write lock right after a commit that began with none
-        pending, so a timer found here is that commit's.
-        """
-        session = commit_confirm_state.active_on(router)
-        return session.expires_at if session is not None else None
+        ids = [change.id for change in changes]
+        if result == live:
+            # The router already holds every value: nothing to send, nothing left pending.
+            return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
+        with commit_confirm_state.armed_here() as armed:
+            response = self.execute_batch(_Operations(operations))
+        # The rollback timer this commit armed, or after a lost answer may have, even if it
+        # has run out by now (the router finished the commit long after its reply).
+        confirm_until = armed[-1].expires_at if armed else None
+        # Not sent: 503 is a request that never left (see _transport_failure) or that the router's
+        # API never took; 401 and 403 are refused before VyOS runs anything, by the commit or by
+        # the read a commit-confirm makes before it arms its timer.
+        sent = () if response.status in (401, 403, 503) else tuple(ids)
+        if response.status != 200:
+            reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
+            return StagedCommit(
+                response=response, reverted=reverted, left=left, router=router, sent=sent,
+                unknown=bool(sent) and not settled, confirm_until=confirm_until,
+            )
+        return StagedCommit(
+            response=response, committed=tuple(candidate_state.remove_on(router, ids)), router=router, sent=sent,
+            confirm_until=confirm_until,
+        )
 
     def _take_back(
         self,
@@ -1353,7 +1359,7 @@ class VyOSService:
                 # The commit that armed this timer stays: its history entry says who confirmed it.
                 actor = commit_confirm_state.current_actor.get()
                 config_commits.confirmed(
-                    session.device_key,
+                    session.device_key, session.expires_at,
                     actor_id=actor.user_id if actor else None,
                     actor_name=actor.name if actor else None,
                     actor_org_id=actor.org_id if actor else None,

@@ -112,17 +112,20 @@ def record(
 
 
 def confirmed(
-    device_key: str, *, actor_id: Optional[str], actor_name: Optional[str], actor_org_id: Optional[str],
+    device_key: str, until: datetime, *,
+    actor_id: Optional[str], actor_name: Optional[str], actor_org_id: Optional[str],
 ) -> None:
-    """Note that the rollback timer pending on this router was confirmed, on the commit that armed it.
+    """Note that this router's rollback timer, the one running out at ``until``, was confirmed.
 
-    Never raises and never waits, like record; written after it (the writes keep their order).
+    Never raises and never waits, like record. The writes keep the order they
+    were made in, and a commit is noted before its router's write lock is
+    released (``commit_staged``), so the entry is there to mark.
     """
     when = _now()
 
     async def write(pool: Any) -> None:
         async with pool.acquire() as conn:
-            await mark_confirmed(conn, device_key, when, actor_id, actor_name, actor_org_id)
+            await mark_confirmed(conn, device_key, until, when, actor_id, actor_name, actor_org_id)
 
     _writes.warn(_writes.schedule(write))
 
@@ -166,27 +169,31 @@ async def prune(conn: Any, device_key: str, keep: int) -> None:
 
 
 async def mark_confirmed(
-    conn: Any, device_key: str, when: datetime,
+    conn: Any, device_key: str, until: datetime, when: datetime,
     actor_id: Optional[str], actor_name: Optional[str], actor_org_id: Optional[str],
 ) -> None:
-    """Mark the commit whose timer is still running on this router at ``when`` as confirmed.
+    """Mark the commit on this router whose timer runs out at ``until`` as confirmed at ``when``.
 
-    A router has one timer at a time and takes no other commit while it
-    runs, so at most one entry fits.
+    The timer is named by its end, as the entry stored it: no other commit's
+    entry is marked, whatever timers ran on the router before.
     """
     await conn.execute(
         '''
         UPDATE config_commits
-        SET "confirmedAt" = $2, "confirmerId" = $3, "confirmerName" = $4, "confirmerOrgId" = $5
-        WHERE "deviceKey" = $1 AND "confirmUntil" > $2 AND "confirmedAt" IS NULL
+        SET "confirmedAt" = $3, "confirmerId" = $4, "confirmerName" = $5, "confirmerOrgId" = $6
+        WHERE "deviceKey" = $1 AND "confirmUntil" = $2 AND "confirmedAt" IS NULL
         ''',
-        device_key, _stored(when), actor_id, actor_name, actor_org_id,
+        device_key, _stored(until), _stored(when), actor_id, actor_name, actor_org_id,
     )
 
 
 def _stored(moment: Optional[datetime]) -> Optional[datetime]:
-    # Written without a zone, in UTC, as the columns are.
-    return None if moment is None else moment.astimezone(timezone.utc).replace(tzinfo=None)
+    # Written without a zone, in UTC, as the columns are, and cut to the milliseconds they
+    # hold (the database would round), so a time is found again by the value it was stored as.
+    if moment is None:
+        return None
+    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
 def _read(moment: Optional[datetime]) -> Optional[datetime]:

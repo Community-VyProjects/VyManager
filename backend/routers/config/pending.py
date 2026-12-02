@@ -514,8 +514,11 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
     if body.scope == "mine":
         await _still_allowed(request, list(chosen.values()))
 
-    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged)
-    _note_commit(instance_id, actor, body.scope, chosen, outcome)
+    def note(outcome: Any) -> None:
+        _note_commit(instance_id, actor, body.scope, chosen, outcome)
+
+    # Noted by the commit itself, before it lets go of the router: see commit_staged.
+    outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged, note)
 
     if outcome.conflicts:
         train = kinds.train_for(service.get_version())

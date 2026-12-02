@@ -15,12 +15,13 @@ Callers pass an instance id; it is mapped to the router here.
 """
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 import device_keys
 from ordered_writes import OrderedWrites
@@ -146,6 +147,28 @@ def known_action(instance_id: str) -> Optional[str]:
         return _known_actions.get(device_keys.key_for(instance_id))
 
 
+_armed: contextvars.ContextVar[Optional[List[CommitConfirmSession]]] = contextvars.ContextVar(
+    "commit_confirm_armed", default=None,
+)
+
+
+@contextlib.contextmanager
+def armed_here() -> Iterator[List[CommitConfirmSession]]:
+    """Collect the sessions recorded (``set_active``) by the calls made inside the block.
+
+    For a caller that must know the timer its own commit armed: asking for the
+    router's pending session afterwards misses one that has already run out
+    (a commit the router finished long after its reply) and could find
+    another's.
+    """
+    found: List[CommitConfirmSession] = []
+    token = _armed.set(found)
+    try:
+        yield found
+    finally:
+        _armed.reset(token)
+
+
 def set_active(
     instance_id: str,
     confirm_time_minutes: int,
@@ -188,6 +211,9 @@ def set_active(
         # memory changed: a clear's delete cannot get ahead of this save.
         not_queued = _store.save(session)
     _store.warn(not_queued)
+    noted = _armed.get()
+    if noted is not None:
+        noted.append(session)
     logger.info(
         "Commit-confirm started on %s via instance %s (%d min, action=%s)",
         session.device_key, instance_id, confirm_time_minutes, action,
@@ -207,11 +233,6 @@ def _active_on(key: str) -> Optional[CommitConfirmSession]:
     _store.warn(not_queued)
     logger.info("Commit-confirm expired on %s — VyOS should have reverted", key)
     return None
-
-
-def active_on(device_key: str) -> Optional[CommitConfirmSession]:
-    """The pending session on this router (``host:port``), if not expired."""
-    return _active_on(device_key)
 
 
 def get_active(instance_id: str) -> Optional[CommitConfirmSession]:
