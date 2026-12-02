@@ -4,6 +4,7 @@ Used for the pending-changes list and for the history of commits: both show
 operations as they were typed.
 """
 
+import re
 import unicodedata
 from typing import List
 from urllib.parse import urlsplit
@@ -30,18 +31,29 @@ SECRET_NODES = frozenset({
 SECRET_LEAVES = frozenset({"authentication"})
 
 
-_SKIPPED_IN_URLS = str.maketrans("", "", "\t\r\n")
+# How URL parsers come to see a value: tab, CR and LF are skipped; a browser-style parser
+# takes a backslash for a slash, and skips spaces and control characters in front.
+_AS_PARSERS_READ = str.maketrans({"\t": None, "\r": None, "\n": None, "\\": "/"})
+_SKIPPED_IN_FRONT = "".join(map(chr, range(33)))
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:")
+
+
+def _colon_then_at(text: str) -> bool:
+    return "@" in text.partition(":")[2]
 
 
 def _may_hold_a_login(part: str) -> bool:
-    """Whether a value can be a URL with a login and a password: after a ``//``, a ``:`` with
-    an ``@`` somewhere behind it.
+    """Whether some URL parser can read a login with a password in a value: a ``:`` with an
+    ``@`` somewhere behind it, after a ``//`` or after a scheme the value starts with.
 
-    Looked for in the value as a URL parser would come to see it: compatibility
-    characters folded (a full-width ``＠`` counts), tab, CR and LF dropped (parsers skip them).
+    The second is for browser-style parsers, which read ``http:user:password@host`` and
+    ``http:\\\\user:password@host`` as logins although the router's own does not: the list and
+    the history are read by people, whatever the router makes of the value. Compatibility
+    characters are folded first (a full-width ``＠`` counts).
     """
-    behind = unicodedata.normalize("NFKC", part).translate(_SKIPPED_IN_URLS).partition("//")[2]
-    return "@" in behind.partition(":")[2]
+    seen = unicodedata.normalize("NFKC", part).translate(_AS_PARSERS_READ).lstrip(_SKIPPED_IN_FRONT)
+    scheme = _SCHEME.match(seen)
+    return _colon_then_at(seen.partition("//")[2]) or (scheme is not None and _colon_then_at(seen[scheme.end():]))
 
 
 def _without_password(part: str) -> str:

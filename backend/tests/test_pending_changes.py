@@ -251,8 +251,8 @@ def test_no_generated_value_keeps_what_can_be_a_urls_password():
     from urllib.parse import urlsplit
 
     draw = random.Random(1067)
-    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://", "ｓftp:／／"]
-    alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√＠："
+    starts = ["sftp://", "https://", "//", "", " sftp://", "\tscp://", "\x00ftp://", "sf\ttp://", "sftp:/\t/", "sftp:\n//", "x-y+z.1://", "1ftp://", "ｓftp:／／", "http:", " http:\\\\", "x:"]
+    alphabet = "ab:@/?#.%[]1 \t\n\r\x00\x1fé√＠：\\"
     masked_urls = hidden_whole = plain = 0
     for _ in range(40000):
         url = draw.choice(starts) + "".join(draw.choice(alphabet) for _ in range(draw.randint(0, 14)))
@@ -262,10 +262,13 @@ def test_no_generated_value_keeps_what_can_be_a_urls_password():
         except ValueError:
             password = None
         if shown == url:
-            # Shown as typed: the parser finds no password, and nothing after a // can be a login with one.
+            # Shown as typed: the parser finds no password, and nothing after a // or after a scheme
+            # in front can be a login with one, with a backslash read as a slash.
             folded = unicodedata.normalize("NFKC", url).replace("\t", "").replace("\r", "").replace("\n", "")
-            behind = folded.partition("//")[2]
-            assert password is None and "@" not in behind.partition(":")[2], repr(url)
+            folded = folded.replace("\\", "/").lstrip("".join(chr(code) for code in range(33)))
+            assert password is None and "@" not in folded.partition("//")[2].partition(":")[2], repr(url)
+            scheme = re.match(r"[A-Za-z][A-Za-z0-9+.-]*:", folded)
+            assert scheme is None or "@" not in folded[scheme.end():].partition(":")[2], repr(url)
             plain += 1
         elif shown == masking.MASK:
             hidden_whole += 1
@@ -291,6 +294,9 @@ def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
     "scp://backup:Pa#55w0rd@10.0.0.1/cfg", "sftp://u:p/ss@h/dir", "sftp://u:p?ss@h/dir", "sftp://u:a@b/c:d@e",
     "sftp://u:pw＠h/dir",  # a full-width @, which the parser folds into one
     "sftp://u:pw@[bad/",  # refused by the parser
+    # Not a login for the router's parser, but one for a browser's.
+    "http:\\\\admin:S3cret@h/x", "http:admin:S3cret@h", " http:admin:S3cret@h", "ｈttp:admin:S3cret@h", "x:/\\u:pw@h",
+    "ht\ttp:admin:S3cret@h", "/\t/u:pw@[bad/",  # a tab is skipped by every parser, wherever it stands
     "sftp://u:]@[::/",  # read by the parser, but not once the mask stands in it
 ])
 def test_a_value_whose_password_cannot_be_placed_for_certain_is_hidden_whole(url):
@@ -299,7 +305,8 @@ def test_a_value_whose_password_cannot_be_placed_for_certain_is_hidden_whole(url
 
 def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
     for plain in ("sftp://[bad/", "tftp://backup.lab:69/cfg", "sftp://admin@backup.lab/cfg", "a:b@c", "host:22",
-                  "mail me @ noon", "10.0.0.0/8", "see // the note", "2001:db8::1", "http://host/a@b"):
+                  "mail me @ noon", "10.0.0.0/8", "see // the note", "2001:db8::1", "http://host/a@b",
+                  "user:pw@host", "at 10:30 mail a@b", "\\\\server\\share", "1:2:3@4", "http:admin@h"):
         assert masking._without_password(plain) == plain
 
 
