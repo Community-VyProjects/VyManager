@@ -55,7 +55,7 @@ export function CommitNotices() {
 
   useEffect(() => {
     const watcher = new CommitWatcher({
-      history: (limit) => pendingService.history(limit),
+      history: (limit) => apiClient.background(() => pendingService.history(limit)),
       pageShows: (feature) => apiClient.pageShows(feature),
       now: () => Date.now(),
       page: () => latest.current.page(),

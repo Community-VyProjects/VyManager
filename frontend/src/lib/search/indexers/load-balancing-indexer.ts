@@ -1,3 +1,4 @@
+import { apiClient } from "@/lib/api/client";
 import { lbService } from "@/lib/api/load-balancing";
 import { Scale } from "lucide-react";
 import { buildLocalized, createSearchResult, safeIndex } from "../utils";
@@ -120,7 +121,7 @@ export const loadBalancingIndexer: SearchIndexer = {
   id: "load-balancing",
   index: async (i18n) =>
     safeIndex("haproxy", async () => {
-      const config = await lbService.getConfig();
+      const config = await apiClient.background(() => lbService.getConfig());
       const reverseProxy = config.reverse_proxy;
       if (!reverseProxy) return [];
       return buildLocalized(i18n, (l) => indexHaproxy(reverseProxy, l));

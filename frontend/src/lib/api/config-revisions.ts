@@ -32,6 +32,9 @@ export function directoryOf(endpoint: string): string | null {
 
 export class ConfigRevisions {
   private readonly byDirectory = new Map<string, string>();
+  // The directories the page itself read: not those read for it by what stays on screen across
+  // pages (the search index, the banners), which read many features' config on any page.
+  private readonly ofPage = new Set<string>();
   private page: string | null = null;
   private generation = 0;
   private readonly loadListeners = new Set<() => void>();
@@ -49,13 +52,24 @@ export class ConfigRevisions {
     return this.generation;
   }
 
-  /** A GET answered: the first config named for its directory is kept. A response that names none changes nothing. */
-  record(endpoint: string, revision: string | null | undefined, begun: number): void {
+  /**
+   * A GET answered: the first config named for its directory is kept. A response that names none
+   * changes nothing. `byPage` false is a read made for the app's frame, not by the page (see
+   * ApiClient.background): it still names the config a later save is judged against, but it
+   * does not make the feature one the page shows. Nor does a read of `/vyos/config/...`, the
+   * frame's own endpoints (the unsaved and pending changes, the history).
+   */
+  record(endpoint: string, revision: string | null | undefined, begun: number, byPage = true): void {
     const directory = directoryOf(endpoint);
-    if (!directory || !revision || begun !== this.generation || this.byDirectory.has(directory)) {
+    if (!directory || !revision || begun !== this.generation) {
       return;
     }
-    this.byDirectory.set(directory, revision);
+    if (byPage && directory !== "/vyos/config" && !directory.startsWith("/vyos/config/")) {
+      this.ofPage.add(directory);
+    }
+    if (!this.byDirectory.has(directory)) {
+      this.byDirectory.set(directory, revision);
+    }
   }
 
   /**
@@ -80,12 +94,17 @@ export class ConfigRevisions {
 
   /**
    * Whether the open page was built from the config of this feature: a pending or committed
-   * change's `feature` (`firewall/groups`), which is the directory its save went to. Asked the
-   * way a save finds its base, so a change is the page's exactly when a save from the page
-   * would be judged against what the page loaded. With no feature: whether it loaded any config.
+   * change's `feature` (`firewall/groups`), which is the directory its save went to. Looked up
+   * the way a save finds its base (its own directory, or else the one above: see baseFor), among
+   * what the page itself read. With no feature: whether the page read any config.
    */
   shows(feature?: string): boolean {
-    return feature === undefined ? this.byDirectory.size > 0 : this.baseFor(`/vyos/${feature}/batch`) !== undefined;
+    if (feature === undefined) {
+      return this.ofPage.size > 0;
+    }
+    const directory = `/vyos/${feature}`;
+    const parent = directory.slice(0, directory.lastIndexOf("/"));
+    return this.ofPage.has(directory) || (parent.split("/").length > 3 && this.ofPage.has(parent));
   }
 
   /** Names the page's current load: another number once what was loaded no longer counts (see clear). */
@@ -104,6 +123,7 @@ export class ConfigRevisions {
   /** Nothing loaded so far describes what the pages now talk to. */
   clear(): void {
     this.byDirectory.clear();
+    this.ofPage.clear();
     this.generation += 1;
     for (const listener of [...this.loadListeners]) {
       listener();

@@ -87,6 +87,9 @@ describe("what a page shows", () => {
     assert.equal(shows(), true);
     assert.equal(page()(), false);
     assert.equal(page()("ntp"), false);
+    // A read of a feature group's own directory is not a read of the screens under it.
+    assert.equal(page("/vyos/vpn")("vpn/wireguard"), false);
+    assert.equal(page("/vyos/vpn")("vpn"), true);
   });
 });
 

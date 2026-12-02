@@ -7,6 +7,7 @@ import { configService } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
 import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
 import { hearEvent } from "@/lib/commit-signal";
+import { apiClient } from "@/lib/api/client";
 
 // ============================================================================
 // Types
@@ -55,7 +56,7 @@ export function useBannerEvents(): BannerSSEState {
   // with null data, meaning "something changed, go re-fetch")
   const refreshConfigDiff = useCallback(async () => {
     try {
-      const diff = await configService.getDiff();
+      const diff = await apiClient.background(() => configService.getDiff());
       setData((prev) => ({ ...prev, configDiff: diff }));
     } catch {
       // Ignore — next SSE push or poll will catch up
@@ -64,7 +65,7 @@ export function useBannerEvents(): BannerSSEState {
 
   const refreshCommitConfirm = useCallback(async () => {
     try {
-      const cc = await configService.getCommitConfirmStatus();
+      const cc = await apiClient.background(() => configService.getCommitConfirmStatus());
       setData((prev) => ({ ...prev, commitConfirm: cc }));
     } catch {
       // Ignore
@@ -73,7 +74,7 @@ export function useBannerEvents(): BannerSSEState {
 
   const refreshPowerStatus = useCallback(async () => {
     try {
-      const ps = await powerService.getStatus();
+      const ps = await apiClient.background(() => powerService.getStatus());
       setData((prev) => ({ ...prev, powerStatus: ps }));
     } catch {
       // Ignore
