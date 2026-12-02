@@ -226,6 +226,11 @@ def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
     assert shown("scp://:onlypass@host/") == f"scp://:{masking.MASK}@host/"
     # A password typed with an @ in it is hidden whole: it ends at the last @ before the path.
     assert shown("sftp://user:SEKpart1@SEKpart2@host/dir@x") == f"sftp://user:{masking.MASK}@host/dir@x"
+    # ... and after a login with an @ in it (an email address).
+    assert shown("ftp://john@example.com:secret@host/dir") == f"ftp://john@example.com:{masking.MASK}@host/dir"
+    assert shown("sftp://a@b@c:p:w@h") == f"sftp://a@b@c:{masking.MASK}@h"
+    assert shown("sftp://admin@host:22/x@y") == "sftp://admin@host:22/x@y"  # the colon is the port's
+    assert shown("ftp://u:@h/") == f"ftp://u:{masking.MASK}@h/"  # an empty password is not told from a set one
     # A URL that is an object's name, before the value, in a path the tree knows.
     assert masking.masked(["system", "login", "user", "ftp://u:pw@h", "full-name", "x"], train) == [
         "system", "login", "user", f"ftp://u:{masking.MASK}@h", "full-name", "x",
@@ -235,6 +240,27 @@ def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
         assert shown(plain) == plain
     # ... also in a path no tree knows.
     assert masking.masked(["no", "such", "node", "ftp://u:pw@h/"], train)[-1] == f"ftp://u:{masking.MASK}@h/"
+
+
+def test_a_urls_password_is_found_where_the_routers_own_parsing_finds_it():
+    import random
+    from urllib.parse import urlsplit
+
+    draw = random.Random(1067)
+    checked = 0
+    for _ in range(20000):
+        url = "sftp://" + "".join(draw.choice("ab:@/?#.%[]1") for _ in range(draw.randint(0, 14)))
+        try:
+            password = urlsplit(url).password
+        except ValueError:
+            continue  # not a URL the router would take
+        shown = masking._without_password(url)
+        if password is None:
+            assert shown == url
+        else:
+            assert urlsplit(shown).password == masking.MASK, url
+            checked += 1
+    assert checked > 200
 
 
 def test_a_path_only_the_other_release_knows_is_masked_by_that_releases_tree(client):
