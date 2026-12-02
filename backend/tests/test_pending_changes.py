@@ -224,6 +224,12 @@ def test_the_password_inside_a_url_is_hidden_wherever_the_url_stands(train):
     assert shown("sftp://admin:hunter2@backup.lab/cfg") == f"sftp://admin:{masking.MASK}@backup.lab/cfg"
     assert shown("https://u:p%40ss@[2001:db8::1]:8443/x?y=1") == f"https://u:{masking.MASK}@[2001:db8::1]:8443/x?y=1"
     assert shown("scp://:onlypass@host/") == f"scp://:{masking.MASK}@host/"
+    # A password typed with an @ in it is hidden whole: it ends at the last @ before the path.
+    assert shown("sftp://user:SEKpart1@SEKpart2@host/dir@x") == f"sftp://user:{masking.MASK}@host/dir@x"
+    # A URL that is an object's name, before the value, in a path the tree knows.
+    assert masking.masked(["system", "login", "user", "ftp://u:pw@h", "full-name", "x"], train) == [
+        "system", "login", "user", f"ftp://u:{masking.MASK}@h", "full-name", "x",
+    ]
     # Nothing to hide: no password, a colon that is a port, an @ that is not the host's.
     for plain in ("sftp://admin@backup.lab/cfg", "tftp://backup.lab:69/cfg", "http://host/a:b@c", "host:22", "a:b@c"):
         assert shown(plain) == plain

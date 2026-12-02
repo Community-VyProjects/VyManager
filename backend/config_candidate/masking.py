@@ -30,8 +30,10 @@ SECRET_LEAVES = frozenset({"authentication"})
 
 
 # A value that is a URL can carry a password of its own (``sftp://user:password@host/dir``, a
-# commit archive's location): that part is hidden wherever the URL stands.
-_URL_PASSWORD = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://[^/?#@]*?):[^/?#@]*@")
+# commit archive's location): that part is hidden wherever the URL stands. The password runs
+# to the last ``@`` before the path, as the router's own URL parsing reads it, so one typed
+# with an ``@`` in it is hidden whole.
+_URL_PASSWORD = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://[^/?#@:]*):[^/?#]*@")
 
 
 def _without_password(part: str) -> str:
