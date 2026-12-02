@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { CommittedChange, HistoryEntry, PendingAuthor } from "./api/pending";
 import { ConfigRevisions } from "./api/config-revisions";
-import { TOAST_EVERY_MS, committedId, mayToast, noticeFor, notifyCommitted, onCommitted } from "./commit-signal";
+import {
+  CommitWatcher, TOAST_EVERY_MS, committedId, hearEvent, mayToast, noteOwnRewrite, noticeFor, notifyCommitted,
+  onCommitted, takeOwnRewrite, type PageMark,
+} from "./commit-signal";
 
 const me: PendingAuthor = { name: "Me", mine: true, other_organization: false };
 const bob: PendingAuthor = { name: "Bob", mine: false, other_organization: false };
@@ -49,6 +52,32 @@ describe("commit signal", () => {
     notifyCommitted("e3");
 
     assert.deepEqual(heard, ["a:e1", "b:e1", "b:e2"]);
+  });
+
+  it("passes on an event of the stream that tells of a commit, and no other", () => {
+    const heard: string[] = [];
+    const off = onCommitted((id) => heard.push(id));
+
+    hearEvent("pending_changes", null);
+    hearEvent("config_committed", { id: "e7" });
+    hearEvent("banner_state", { config_diff: null });
+    hearEvent("config_committed", null);
+    off();
+
+    assert.deepEqual(heard, ["e7"]);
+  });
+
+  it("takes a discard or restore for this browser's own once, and only for a minute", () => {
+    assert.equal(takeOwnRewrite(1_000), false);
+    noteOwnRewrite(1_000);
+    noteOwnRewrite(2_000);
+    assert.equal(takeOwnRewrite(3_000), true);
+    assert.equal(takeOwnRewrite(3_000), true);
+    assert.equal(takeOwnRewrite(3_000), false);
+    noteOwnRewrite(10_000);
+    assert.equal(takeOwnRewrite(70_001), false);
+    noteOwnRewrite(100_000);
+    assert.equal(takeOwnRewrite(160_000), true);
   });
 
   it("allows one commit toast in ten seconds", () => {
@@ -106,14 +135,14 @@ describe("what a commit means for this user", () => {
   it("lets a clean commit of the user's own changes stand as what the page shows", () => {
     const mine = entry({ actor: me, changes: [change("firewall/groups", me), change("ntp", me)] });
 
-    assert.deepEqual(noticeFor(mine, onGroups), { toast: null, page: "forget" });
+    assert.deepEqual(noticeFor(mine, onGroups), { toast: null, page: "committed" });
     assert.deepEqual(noticeFor(mine, page("/vyos/dhcp")), { toast: null, page: null });
   });
 
   it("does the same when someone else sent the commit that carried only the user's changes to the page", () => {
     const byBob = entry({ changes: [change("firewall/groups", me), change("ntp", bob)] });
 
-    assert.deepEqual(noticeFor(byBob, onGroups), { toast: "committed", page: "forget" });
+    assert.deepEqual(noticeFor(byBob, onGroups), { toast: "committed", page: "committed" });
     assert.deepEqual(noticeFor(byBob, onNtp), { toast: "committed", page: "changed" });
   });
 
@@ -123,7 +152,7 @@ describe("what a commit means for this user", () => {
     assert.deepEqual(noticeFor(all, onGroups), { toast: null, page: "changed" });
     // Someone else's change went to another page: this one shows only the user's own.
     assert.deepEqual(noticeFor(entry({ actor: me, changes: [change("firewall/groups", me), change("ntp", bob)] }), onGroups), {
-      toast: null, page: "forget",
+      toast: null, page: "committed",
     });
   });
 
@@ -138,5 +167,134 @@ describe("what a commit means for this user", () => {
     const direct = entry({ scope: "direct", changes: [change(null, bob)] });
 
     assert.deepEqual(noticeFor(direct, onGroups), { toast: "committed", page: null });
+  });
+});
+
+describe("the watcher of commits", () => {
+  const groups = (id: string, over: Partial<HistoryEntry> = {}) => entry({ id, ...over });
+
+  /** A watcher on the firewall-groups page; `history` answers each request in turn (an Error is thrown). */
+  const watching = (...answers: Array<HistoryEntry[] | Error | (() => Promise<HistoryEntry[]>)>) => {
+    const seen = { asked: [] as number[], toasts: [] as string[], marks: [] as PageMark[], page: "/firewall/groups#1", now: 100_000 };
+    const watcher = new CommitWatcher({
+      history: async (limit) => {
+        seen.asked.push(limit);
+        const answer = answers.shift() ?? [];
+        if (answer instanceof Error) {
+          throw answer;
+        }
+        return typeof answer === "function" ? answer() : answer;
+      },
+      pageShows: page("/vyos/firewall/groups"),
+      page: () => seen.page,
+      now: () => seen.now,
+      toast: (kind, told) => seen.toasts.push(`${kind}:${told.id}`),
+      mark: (mark) => seen.marks.push(mark),
+    });
+    return { watcher, seen };
+  };
+
+  it("asks the history for the entry it hears of, tells of it and marks the page it reached", async () => {
+    const { watcher, seen } = watching([groups("e2"), groups("e1")]);
+
+    await watcher.heard("e2");
+
+    assert.deepEqual(seen.asked, [11]);
+    assert.deepEqual(seen.toasts, ["committed:e2"]);
+    assert.deepEqual(seen.marks.map((mark) => [mark.page, mark.kind, mark.entry.id]), [["/firewall/groups#1", "changed", "e2"]]);
+  });
+
+  it("does nothing when the history cannot be read or does not show the entry, and goes on hearing", async () => {
+    const { watcher, seen } = watching(new Error("403"), [groups("other")], [groups("e3")]);
+
+    await watcher.heard("e1");
+    await watcher.heard("e2");
+    assert.deepEqual([seen.toasts, seen.marks], [[], []]);
+
+    await watcher.heard("e3");
+    assert.deepEqual(seen.toasts, ["committed:e3"]);
+  });
+
+  it("marks no page when the user went elsewhere, or the page loaded anew, while the history was asked for", async () => {
+    for (const after of ["/service/ntp#1", "/firewall/groups#2"]) {
+      const { watcher, seen } = watching(async () => {
+        seen.page = after;
+        return [groups("e1")];
+      });
+
+      await watcher.heard("e1");
+
+      assert.deepEqual(seen.toasts, ["committed:e1"]);
+      assert.deepEqual(seen.marks, []);
+    }
+  });
+
+  it("asks once more for the commits that came while it was asking, oldest first", async () => {
+    let release: (entries: HistoryEntry[]) => void = () => {};
+    const { watcher, seen } = watching(
+      () => new Promise<HistoryEntry[]>((resolve) => { release = resolve; }),
+      [groups("e3", { status: "partial" }), groups("e2", { status: "unknown" }), groups("e1")],
+    );
+
+    const first = watcher.heard("e1");
+    const second = watcher.heard("e2");
+    const third = watcher.heard("e3");
+    release([groups("e1")]);
+    await Promise.all([first, second, third]);
+
+    assert.deepEqual(seen.asked, [11, 12]);
+    assert.deepEqual(seen.toasts, ["committed:e1", "unclean:e2", "unclean:e3"]);
+    assert.deepEqual(seen.marks.map((mark) => mark.entry.id), ["e1", "e2", "e3"]);
+  });
+
+  it("never asks for more than fifty entries", async () => {
+    let release: (entries: HistoryEntry[]) => void = () => {};
+    const { watcher, seen } = watching(() => new Promise<HistoryEntry[]>((resolve) => { release = resolve; }));
+
+    const all = [watcher.heard("first"), ...Array.from({ length: 60 }, (_, n) => watcher.heard(`e${n}`))];
+    release([]);
+    await Promise.all(all);
+
+    assert.deepEqual(seen.asked, [11, 50]);
+  });
+
+  it("tells of clean commits once in ten seconds but marks the page each time, and always tells of an unclean one", async () => {
+    const { watcher, seen } = watching([groups("e1")], [groups("e2")], [groups("e3", { status: "rejected" })], [groups("e4")], [groups("e5")]);
+
+    await watcher.heard("e1");
+    seen.now += TOAST_EVERY_MS - 1;
+    await watcher.heard("e2");
+    await watcher.heard("e3");
+    await watcher.heard("e4"); // the unclean one did not start the pause anew
+    seen.now += 1;
+    await watcher.heard("e5");
+
+    assert.deepEqual(seen.toasts, ["committed:e1", "unclean:e3", "committed:e5"]);
+    assert.deepEqual(seen.marks.map((mark) => mark.entry.id), ["e1", "e2", "e3", "e4", "e5"]);
+  });
+
+  it("does not toast the user's own commit, and says when it put their changes on this page onto the router", async () => {
+    const own = groups("e1", { actor: me, changes: [change("firewall/groups", me)] });
+    const { watcher, seen } = watching([own]);
+
+    await watcher.heard("e1");
+
+    assert.deepEqual(seen.toasts, []);
+    assert.deepEqual(seen.marks.map((mark) => mark.kind), ["committed"]);
+  });
+
+  it("does not mark the page for this browser's own discard, but does for the same user's from elsewhere", async () => {
+    const discard = (id: string, actor: PendingAuthor) => groups(id, { scope: "discard", actor, changes: [] });
+    const { watcher, seen } = watching([discard("e1", me)], [discard("e2", me)], [discard("e3", bob)], [discard("e4", me)]);
+
+    noteOwnRewrite(seen.now);
+    await watcher.heard("e1"); // this browser's
+    await watcher.heard("e2"); // the user's other tab
+    noteOwnRewrite(seen.now);
+    await watcher.heard("e3"); // someone else's does not use up this browser's
+    await watcher.heard("e4");
+
+    assert.deepEqual(seen.marks.map((mark) => mark.entry.id), ["e2", "e3"]);
+    assert.deepEqual(seen.toasts, ["discarded:e3"]);
   });
 });

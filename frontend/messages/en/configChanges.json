@@ -102,8 +102,12 @@
     "uncleanTitle": "A commit by {name} did not go through cleanly",
     "uncleanMessage": "Part of it may be on the router. Check the unsaved changes.",
     "pageChanged": "This page's configuration changed on the router",
-    "pageChangedBy": "Committed by {name}. Reload to see what the router holds now.",
-    "pageChangedOwn": "Reload to see what the router holds now.",
+    "pageCommitted": "Your pending changes on this page are on the router now",
+    "committedBy": "Committed by {name}.",
+    "restoredBy": "{name} restored a configuration archive.",
+    "discardedBy": "{name} discarded the router's unsaved changes.",
+    "reloadToSee": "Reload to see what the router holds now.",
+    "reloadToChange": "Reload before you change these settings again.",
     "reload": "Reload",
     "dismiss": "Dismiss"
   }

@@ -24,6 +24,7 @@ import {
   BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
 } from "./config-revisions";
 import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
+import { noteOwnRewrite } from "../commit-signal";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
@@ -40,13 +41,9 @@ export class ApiClient {
     return this.revisions?.shows(feature) ?? false;
   }
 
-  /**
-   * The router took this user's own commit of what the open page shows: the page's view is the
-   * router's again, and its next save is judged against the router, not against the config
-   * from before the commit (which would report the user's own change as someone else's).
-   */
-  forgetPageConfig(): void {
-    this.revisions?.clear();
+  /** Names the open page's current load of config: see ConfigRevisions.load. */
+  pageLoad(): number {
+    return this.revisions?.load ?? 0;
   }
 
   private get baseUrl(): string {
@@ -79,6 +76,10 @@ export class ApiClient {
       }
       if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();
+      }
+      if (response.ok && typeof window !== "undefined" && rewritesConfig(endpoint)) {
+        // This browser's own discard or restore: its page loads the config again by itself.
+        noteOwnRewrite(Date.now());
       }
       if (response.headers.get(STAGED_HEADER) === "1") {
         noteStaged();

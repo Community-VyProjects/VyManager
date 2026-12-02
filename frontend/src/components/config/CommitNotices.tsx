@@ -7,78 +7,85 @@ import { RefreshCw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/hooks/useToast";
 import { apiClient } from "@/lib/api/client";
-import { pendingService, type PendingAuthor } from "@/lib/api/pending";
-import { mayToast, noticeFor, onCommitted } from "@/lib/commit-signal";
+import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api/pending";
+import { CommitWatcher, onCommitted, type CommitWatch, type PageMark } from "@/lib/commit-signal";
 import { authorLabel } from "./pending-changes";
 
-// How far back the history is asked for the entry an event names: commits can come in a row.
-const LOOK_BACK = 10;
+/**
+ * The page on screen and its load of config (see CommitWatch.page): the path, which visit to a
+ * page this is (leaving and coming back is another one), and the client's load of the config.
+ */
+const pageNow = (pathname: string, visit: number) => `${pathname}#${visit}#${apiClient.pageLoad()}`;
 
 /**
  * Tells of commits other users made to this router, and says when the open page no longer
  * shows what the router holds. Heard on the banner event stream, so only by users who may
- * read the configuration.
+ * read the configuration. What is told and when is decided in lib/commit-signal.ts.
  */
 export function CommitNotices() {
   const t = useTranslations("configChanges.commitNotice");
   const tp = useTranslations("configChanges.pending");
   const pathname = usePathname();
   const { toast } = useToast();
-  // The page that changed under the user, and who committed (null: the user).
-  const [changed, setChanged] = useState<{ page: string; by: string | null } | null>(null);
-  const lastToast = useRef<number | null>(null);
-  // The page on screen, for an answer that comes back after the user went elsewhere.
-  const page = useRef(pathname);
+  const [mark, setMark] = useState<PageMark | null>(null);
+  // Counted as the path changes: what was said about a page is over once the user leaves it.
+  const [visit, setVisit] = useState({ pathname, count: 0 });
+  if (visit.pathname !== pathname) {
+    setVisit({ pathname, count: visit.count + 1 });
+  }
+  const visits = visit.pathname === pathname ? visit.count : visit.count + 1;
+
+  const name = (author: PendingAuthor) => {
+    const who = authorLabel(author);
+    return who.key === "authorNamed" ? who.name : tp(who.key);
+  };
+
+  // What the watcher calls, as of the latest render: it is made once and outlives renders.
+  const now: Pick<CommitWatch, "page" | "toast" | "mark"> = {
+    page: () => pageNow(pathname, visits), // asked when called: the client's load changes without a render
+    toast: (kind, entry: HistoryEntry) => {
+      const who = name(entry.actor);
+      if (kind === "unclean") {
+        toast.error(t("uncleanTitle", { name: who }), t("uncleanMessage"));
+      } else {
+        toast.info(t(`${kind}Title`, { name: who }), t("changedMessage"));
+      }
+    },
+    mark: setMark,
+  };
+  const latest = useRef(now);
   useEffect(() => {
-    page.current = pathname;
-  }, [pathname]);
+    latest.current = now;
+  });
 
   useEffect(() => {
-    const name = (author: PendingAuthor) => {
-      const who = authorLabel(author);
-      return who.key === "authorNamed" ? who.name : tp(who.key);
-    };
-
-    return onCommitted(async (id) => {
-      const askedOn = page.current;
-      let entry;
-      try {
-        entry = (await pendingService.history(LOOK_BACK)).find((commit) => commit.id === id);
-      } catch {
-        return; // not allowed to read the history, or it cannot be reached: nothing to tell
-      }
-      if (!entry || page.current !== askedOn) {
-        return;
-      }
-      const notice = noticeFor(entry, (feature) => apiClient.pageShows(feature));
-      if (notice.toast && mayToast(Date.now(), lastToast.current)) {
-        lastToast.current = Date.now();
-        const who = name(entry.actor);
-        if (notice.toast === "unclean") {
-          toast.error(t("uncleanTitle", { name: who }), t("uncleanMessage"));
-        } else {
-          toast.info(t(`${notice.toast}Title`, { name: who }), t("changedMessage"));
-        }
-      }
-      if (notice.page === "forget") {
-        apiClient.forgetPageConfig();
-      } else if (notice.page === "changed") {
-        setChanged({ page: askedOn, by: entry.actor.mine ? null : name(entry.actor) });
-      }
+    const watcher = new CommitWatcher({
+      history: (limit) => pendingService.history(limit),
+      pageShows: (feature) => apiClient.pageShows(feature),
+      now: () => Date.now(),
+      page: () => latest.current.page(),
+      toast: (kind, entry) => latest.current.toast(kind, entry),
+      mark: (made) => latest.current.mark(made),
     });
-  }, [t, tp, toast]);
+    return onCommitted((id) => {
+      void watcher.heard(id);
+    });
+  }, []);
 
-  if (!changed || changed.page !== pathname) {
+  if (!mark || mark.page !== pageNow(pathname, visits)) {
     return null;
   }
+  const { entry, kind } = mark;
+  const by = entry.scope === "restore" ? "restoredBy" : entry.scope === "discard" ? "discardedBy" : "committedBy";
   return (
     <div className="shrink-0 z-10 bg-sky-600 shadow-lg border-b border-sky-700/20">
       <div className="container mx-auto px-4 py-2">
         <div className="flex items-center justify-between gap-4">
           <div className="flex flex-col">
-            <p className="text-sm font-semibold text-white">{t("pageChanged")}</p>
+            <p className="text-sm font-semibold text-white">{t(kind === "changed" ? "pageChanged" : "pageCommitted")}</p>
             <p className="text-xs text-sky-100">
-              {changed.by ? t("pageChangedBy", { name: changed.by }) : t("pageChangedOwn")}
+              {!entry.actor.mine && <>{t(by, { name: name(entry.actor) })} </>}
+              {t(kind === "changed" ? "reloadToSee" : "reloadToChange")}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -95,7 +102,7 @@ export function CommitNotices() {
               variant="ghost"
               size="icon"
               aria-label={t("dismiss")}
-              onClick={() => setChanged(null)}
+              onClick={() => setMark(null)}
               className="text-white hover:bg-white/20 hover:text-white"
             >
               <X className="h-4 w-4" />

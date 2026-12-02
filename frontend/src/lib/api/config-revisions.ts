@@ -87,6 +87,11 @@ export class ConfigRevisions {
     return feature === undefined ? this.byDirectory.size > 0 : this.baseFor(`/vyos/${feature}/batch`) !== undefined;
   }
 
+  /** Names the page's current load: another number once what was loaded no longer counts (see clear). */
+  get load(): number {
+    return this.generation;
+  }
+
   /** Nothing loaded so far describes what the pages now talk to. */
   clear(): void {
     this.byDirectory.clear();
