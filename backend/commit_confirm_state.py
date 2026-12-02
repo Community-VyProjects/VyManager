@@ -24,7 +24,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, Iterator, List, Optional
 
 import device_keys
-from ordered_writes import OrderedWrites
+from ordered_writes import OrderedWrites, column_time
 
 logger = logging.getLogger(__name__)
 
@@ -318,7 +318,7 @@ class _Store(OrderedWrites):
                         "unsavedBefore" = EXCLUDED."unsavedBefore"
                     """,
                     session.device_key, session.instance_id,
-                    _naive_utc(session.started_at), _naive_utc(session.expires_at),
+                    column_time(session.started_at), column_time(session.expires_at),
                     session.confirm_time_minutes, session.action,
                     session.started_by_id, session.started_by_name, session.started_by_org,
                     session.unsaved_before,
@@ -331,16 +331,9 @@ class _Store(OrderedWrites):
             async with pool.acquire() as conn:
                 await conn.execute(
                     'DELETE FROM commit_confirm_sessions WHERE "deviceKey" = $1 AND "startedAt" = $2',
-                    session.device_key, _naive_utc(session.started_at),
+                    session.device_key, column_time(session.started_at),
                 )
         return self.schedule(remove)
-
-
-def _naive_utc(moment: datetime) -> datetime:
-    # Prisma DateTime columns are TIMESTAMP(3) without time zone, in UTC; the
-    # value is cut to milliseconds so it matches what the column stores.
-    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
-    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
 _store = _Store()

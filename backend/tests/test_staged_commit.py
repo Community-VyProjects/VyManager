@@ -15,10 +15,12 @@ from fastapi.testclient import TestClient
 
 import candidate_state
 import commit_confirm_state
+import config_commits
 from config_candidate import kinds, restore, tree
 import config_state
 import device_keys
 import fastapi_permissions
+import ordered_writes
 import vyos_service
 from pyvyos.core.rest_client import ApiResponse
 from routers.config import pending
@@ -189,6 +191,67 @@ def test_a_commit_is_noted_before_it_lets_go_of_the_router(stored):
     assert seen == [(200, None, True), (400, None, True), (None, "There is nothing to commit.", True)]
     assert (done.committed, rejected.sent, nothing.sent) == ((first.id,), (second.id,), ())
     assert not lock._is_owned()
+
+
+def test_a_confirmation_after_a_restart_still_names_the_timer_as_its_entry_stored_it(stored, monkeypatch):
+    svc = service([reply()])
+    change = stage(svc, HOST_NAME)
+    svc.config.commit_confirm_enabled = True
+    saved = []
+
+    def armed(sent, instance_id):
+        session = commit_confirm_state.set_active(instance_id, 10)
+        # Finer than the columns hold, and what a database would round up.
+        session.expires_at = session.expires_at.replace(microsecond=123999)
+        saved.append(session)
+        return reply()
+
+    monkeypatch.setattr(svc, "execute_batch_with_confirm", armed)
+    in_the_entry = config_commits._stored(svc.commit_staged([change.id]).confirm_until)
+    assert in_the_entry.microsecond == 123000
+
+    # The backend restarts: the session comes back from its row, as that row was written.
+    (session,) = saved
+    row = {
+        "deviceKey": session.device_key, "instanceId": session.instance_id,
+        "startedAt": ordered_writes.column_time(session.started_at),
+        "expiresAt": ordered_writes.column_time(session.expires_at),
+        "confirmMinutes": 10, "action": "reload", "startedById": None, "startedByName": None,
+        "startedByOrgId": None, "unsavedBefore": False,
+    }
+
+    class Conn:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def execute(self, *args):
+            return None
+
+        async def fetch(self, *args):
+            return [row]
+
+    async def load():
+        try:
+            return await commit_confirm_state.load_and_attach(SimpleNamespace(acquire=Conn))
+        finally:
+            commit_confirm_state._store.detach()
+
+    with commit_confirm_state._lock:
+        commit_confirm_state._sessions.clear()
+    assert asyncio.run(load()) == 1
+
+    noted = []
+    monkeypatch.setattr(vyos_service.config_commits, "confirmed", lambda router, until, **who: noted.append(until))
+    monkeypatch.setattr(svc, "_post_api", lambda endpoint, data: reply())
+    assert svc.confirm_commit("inst-stage").status == 200
+
+    ((until),) = noted
+    assert config_commits._stored(until) == in_the_entry == row["expiresAt"]
+    # One rule cuts a time for both tables, so the two cannot drift apart.
+    assert commit_confirm_state.column_time is ordered_writes.column_time is config_commits.column_time
 
 
 def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed(stored, monkeypatch):

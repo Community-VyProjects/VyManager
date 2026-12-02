@@ -24,7 +24,7 @@ from typing import Any, Dict, List, Optional
 
 import asyncpg
 
-from ordered_writes import OrderedWrites
+from ordered_writes import OrderedWrites, column_time
 
 logger = logging.getLogger(__name__)
 
@@ -188,12 +188,10 @@ async def mark_confirmed(
 
 
 def _stored(moment: Optional[datetime]) -> Optional[datetime]:
-    # Written without a zone, in UTC, as the columns are, and cut to the milliseconds they
-    # hold (the database would round), so a time is found again by the value it was stored as.
-    if moment is None:
-        return None
-    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
-    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
+    # As the columns hold it, by the one rule the commit-confirm sessions are stored with too:
+    # a confirmation finds its commit by the end of the timer as the session knows it, which
+    # after a restart is the value read back from the session's row.
+    return None if moment is None else column_time(moment)
 
 
 def _read(moment: Optional[datetime]) -> Optional[datetime]:
