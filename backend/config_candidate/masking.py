@@ -39,8 +39,9 @@ _SKIPPED_IN_FRONT = "".join(map(chr, range(33)))
 # other word and a colon it reads none (``Contact: noc@isp.example``, ``registry:5000/app:1@sha256:..``).
 _SCHEME = re.compile(r"(?:https?|wss?|ftp):", re.IGNORECASE)
 # After any other scheme only what is plainly a login: ``sftp:user:password@host``, a location
-# typed without its slashes, with no space, ``/``, ``?`` or ``#`` up to the ``@``.
-_LOGIN_AFTER_A_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#]*:[^\s/?#]*@")
+# typed without its slashes, with no space, ``/``, ``?`` or ``#`` up to the ``@``. The user part
+# ends at the first ``:`` so that a value made of colons is not tried at every one of them.
+_LOGIN_AFTER_A_WORD = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*:[^\s/?#:]*:[^\s/?#]*@")
 
 
 def _colon_then_at(text: str) -> bool:

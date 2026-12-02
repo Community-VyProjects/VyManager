@@ -301,11 +301,22 @@ def test_a_url_is_masked_whatever_stands_before_it_or_is_missing_from_it():
     # A location typed without its slashes, after any scheme.
     "sftp:admin:S3cret@backup", "scp:admin:S3cret@backup/cfg", "x:a:b@c", "sftp:a:b@c", " Sftp:\tadmin:S3cret@h",
     "sftp:john@example.com:S3cret@backup", "scp:ops@corp.example:Pa55@10.0.0.1", "svn+ssh:u:pw@h", "a.b-c1:u:pw@h",
+    "SFTP:admin:S3cret@backup", "sCP:u:pw@h",
     "ht\ttp:admin:S3cret@h", "/\t/u:pw@[bad/",  # a tab is skipped by every parser, wherever it stands
     "sftp://u:]@[::/",  # read by the parser, but not once the mask stands in it
 ])
 def test_a_value_whose_password_cannot_be_placed_for_certain_is_hidden_whole(url):
     assert masking._without_password(url) == masking.MASK
+
+
+def test_a_long_value_of_colons_is_looked_at_once_not_at_every_colon():
+    import time
+
+    value = "a:" + ":" * 40000
+    began = time.monotonic()
+    assert masking._without_password(value) == value
+    assert masking._without_password(value + "@") == masking.MASK
+    assert time.monotonic() - began < 2
 
 
 def test_a_value_that_cannot_hold_a_login_is_shown_as_typed():
