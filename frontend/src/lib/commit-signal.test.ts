@@ -163,6 +163,32 @@ describe("what a commit means for this user", () => {
   });
 });
 
+describe("what a removal of pending changes means for this user", () => {
+  const groupsPage = page("/vyos/firewall/groups");
+  const removal = (over: Partial<HistoryEntry> = {}) => entry({ scope: "remove", status: "removed", changes: [change("firewall/groups", me)], ...over });
+
+  it("tells the author, and marks the page that shows the change", () => {
+    assert.deepEqual(noticeFor(removal(), groupsPage), { toast: "removed", page: "removed" });
+    assert.deepEqual(noticeFor(removal(), page("/vyos/nat")), { toast: "removed", page: null });
+  });
+
+  it("says nothing to anyone else: not to who removed it, and not to a third user", () => {
+    assert.deepEqual(noticeFor(removal({ changes: [change("firewall/groups", bob)] }), groupsPage), { toast: null, page: null });
+    assert.deepEqual(noticeFor(removal({ actor: me, changes: [change("firewall/groups", bob)] }), groupsPage), { toast: null, page: null });
+    assert.deepEqual(noticeFor(removal({ actor: me }), groupsPage), { toast: null, page: null });
+  });
+
+  it("marks the page only for the user's own change on it, among others' in the same entry", () => {
+    const mixed = removal({ changes: [change("firewall/groups", bob), change("nat", me)] });
+    assert.deepEqual(noticeFor(mixed, groupsPage), { toast: "removed", page: null });
+    assert.deepEqual(noticeFor(mixed, page("/vyos/nat")), { toast: "removed", page: "removed" });
+  });
+
+  it("is not taken for a commit, whatever status a newer backend gives it", () => {
+    assert.deepEqual(noticeFor(removal({ status: "applied", changes: [change("firewall/groups", bob)] }), groupsPage), { toast: null, page: null });
+  });
+});
+
 describe("the watcher of commits", () => {
   const groups = (id: string, over: Partial<HistoryEntry> = {}) => entry({ id, ...over });
 
@@ -315,6 +341,45 @@ describe("the watcher of commits", () => {
   });
 });
 
+describe("the watcher, of a removal", () => {
+  const removal = (id: string) => entry({ id, scope: "remove", status: "removed", changes: [change("firewall/groups", me)] });
+  const watching = (...answers: HistoryEntry[][]) => {
+    const seen = { toasts: [] as string[], marks: [] as PageMark[], now: 100_000 };
+    const watcher = new CommitWatcher({
+      history: async () => answers.shift() ?? [],
+      pageShows: page("/vyos/firewall/groups"),
+      page: () => "/firewall/groups#1",
+      router: () => 0,
+      now: () => seen.now,
+      toast: (kind, told) => seen.toasts.push(`${kind}:${told.id}`),
+      mark: (mark) => seen.marks.push(mark),
+    });
+    return { watcher, seen };
+  };
+
+  it("always tells the author, also right after a commit toast, and does not start the pause", async () => {
+    const { watcher, seen } = watching([entry({ id: "e1" })], [removal("r1")], [removal("r2")], [entry({ id: "e2" })]);
+
+    await watcher.heard("e1");
+    await watcher.heard("r1");
+    await watcher.heard("r2");
+    seen.now += TOAST_EVERY_MS;
+    await watcher.heard("e2");
+
+    assert.deepEqual(seen.toasts, ["committed:e1", "removed:r1", "removed:r2", "committed:e2"]);
+  });
+
+  it("keeps saying the change was removed when a commit of the user's own changes follows", async () => {
+    const own = entry({ id: "e1", changes: [change("firewall/groups", me)] });
+    const { watcher, seen } = watching([removal("r1")], [own]);
+
+    await watcher.heard("r1");
+    await watcher.heard("e1");
+
+    assert.deepEqual(seen.marks.map((mark) => [mark.kind, mark.entry.id]), [["removed", "r1"]]);
+  });
+});
+
 describe("what the bar says", () => {
   const mark = (kind: PageMark["kind"], over: Partial<HistoryEntry> = {}): PageMark => ({ page: "/p#0#1", kind, entry: entry(over) });
 
@@ -342,6 +407,7 @@ describe("what the bar says", () => {
     assert.deepEqual(barFor(mark("changed", { scope: "discard", actor: me }), "/p#0#1"), { title: "pageChanged", by: null, hint: "reloadToSee" });
     assert.deepEqual(barFor(mark("committed"), "/p#0#1"), { title: "pageCommitted", by: "committedBy", hint: "reloadToChange" });
     assert.deepEqual(barFor(mark("committed", { actor: me }), "/p#0#1"), { title: "pageCommitted", by: null, hint: "reloadToChange" });
+    assert.deepEqual(barFor(mark("removed", { scope: "remove" }), "/p#0#1"), { title: "pageRemoved", by: "removedBy", hint: "reloadToChange" });
   });
 
   it("gives each kind of toast its own words, and an unclean commit an error", () => {
@@ -349,6 +415,7 @@ describe("what the bar says", () => {
     assert.deepEqual(toastFor("restored"), { variant: "info", title: "restoredTitle", message: "changedMessage" });
     assert.deepEqual(toastFor("discarded"), { variant: "info", title: "discardedTitle", message: "changedMessage" });
     assert.deepEqual(toastFor("unclean"), { variant: "error", title: "uncleanTitle", message: "uncleanMessage" });
+    assert.deepEqual(toastFor("removed"), { variant: "info", title: "removedTitle", message: "removedMessage" });
   });
 
   it("has every word it can ask for in both languages", async () => {
@@ -356,7 +423,7 @@ describe("what the bar says", () => {
     const keys = [
       "committedTitle", "restoredTitle", "discardedTitle", "uncleanTitle", "changedMessage", "uncleanMessage",
       "pageChanged", "pageCommitted", "committedBy", "restoredBy", "discardedBy", "reloadToSee", "reloadToChange",
-      "reload", "dismiss",
+      "reload", "dismiss", "removedTitle", "removedMessage", "pageRemoved", "removedBy",
     ];
     for (const language of ["en", "zh-CN"]) {
       const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).commitNotice;

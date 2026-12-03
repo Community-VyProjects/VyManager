@@ -151,7 +151,49 @@ async def _remove(request: Request, instance_id: str, wanted: List[StagedChange]
             status_code=403,
             detail="Only the user who staged a change, or an administrator, can remove it.",
         )
-    return len(await run_in_threadpool(_remove_between_commits, instance_id, [change.id for change in wanted]))
+    removed = await run_in_threadpool(_remove_between_commits, instance_id, [change.id for change in wanted])
+    _note_removal(instance_id, actor, [change for change in wanted if change.id in removed and not _is_mine(change, actor)])
+    return len(removed)
+
+
+def _note_removal(
+    instance_id: str, actor: Optional[commit_confirm_state.Actor], others: List[StagedChange],
+) -> None:
+    """Write into the router's history that other users' staged changes were taken out.
+
+    Their authors are told through it (the entry is announced like a commit),
+    and it stays to be looked up. What a user takes out of their own is not
+    history.
+    """
+    router = candidate_state.router_of(instance_id)
+    if not others or router is None:
+        return
+    config_commits.record(
+        device_key=router,
+        instance_id=instance_id,
+        actor_id=actor.user_id if actor else None,
+        actor_name=actor.name if actor else None,
+        actor_org_id=actor.org_id if actor else None,
+        scope=config_commits.REMOVE,
+        status=config_commits.REMOVED,
+        changes=[_noted(change) for change in others],
+    )
+
+
+def _noted(change: StagedChange) -> Dict[str, Any]:
+    """A staged change as a history entry keeps it: secrets masked, so it needs no key to read."""
+    return {
+        "id": change.id,
+        "feature": change.feature,
+        "train": change.train,
+        "author_id": change.author.user_id,
+        "author_name": change.author.name,
+        "author_org_id": change.author.org_id,
+        "operations": None if change.operations is None else [
+            {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
+            for operation in change.operations
+        ],
+    }
 
 
 def _remove_between_commits(instance_id: str, change_ids: List[str]) -> List[str]:
@@ -319,21 +361,7 @@ def _note_commit(
         actor_org_id=actor.org_id if actor else None,
         scope=scope,
         status=status,
-        changes=[
-            {
-                "id": change.id,
-                "feature": change.feature,
-                "train": change.train,
-                "author_id": change.author.user_id,
-                "author_name": change.author.name,
-                "author_org_id": change.author.org_id,
-                "operations": None if change.operations is None else [
-                    {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
-                    for operation in change.operations
-                ],
-            }
-            for change in went
-        ],
+        changes=[_noted(change) for change in went],
         confirm_until=outcome.confirm_until,
     )
 
@@ -367,10 +395,12 @@ class HistoryEntry(BaseModel):
     # What was committed. Staged changes: "all" or "mine". Not through staging: "direct" (operations
     # committed at once: an API token, a page that acts on the router itself), "restore" (a config
     # archive loaded; it lists no changes) or "discard" (the unsaved changes taken off the router).
+    # "remove" is no commit: the actor took these staged changes of other users out before any commit.
     scope: str
     # "applied", "reverted" (rejected and taken back), "partial" (rejected, part of it stayed),
     # "failed" (rejected, nothing of it stayed), "unknown" (failed; what it left is not known) or,
     # for a commit not through staging, "rejected" (nothing takes it back: part of it can have stayed).
+    # "removed" for scope "remove": nothing was sent to the router.
     status: str
     # None: the commit armed no rollback timer.
     confirmation: Optional[HistoryConfirmation] = None

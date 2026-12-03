@@ -1,6 +1,7 @@
 // "A commit was written to this router's history": raised by the banner event stream with the
 // entry's id. The event says nothing else; a listener asks the history for the entry and is
-// shown what this user may see of it.
+// shown what this user may see of it. One kind of entry is no commit: pending changes of other
+// users that someone took out (scope "remove"), which is told to their authors.
 
 import type { CommittedChange, HistoryEntry } from "./api/pending";
 
@@ -56,7 +57,7 @@ export type PageShows = (feature?: string) => boolean;
 
 export interface CommitNotice {
   /** What to tell a user about someone else's commit, or null: their own, or one that left nothing on the router. */
-  toast: "committed" | "restored" | "discarded" | "unclean" | null;
+  toast: "committed" | "restored" | "discarded" | "unclean" | "removed" | null;
   /**
    * What the commit did to the open page, or null when it did not reach it.
    * "changed": the router no longer holds what the page shows.
@@ -65,9 +66,11 @@ export interface CommitNotice {
    * so the user's next change to the same setting would be reported as a collision with their
    * own. (The page shows those changes if they were pending when it loaded; one the user saved
    * in another tab since is theirs all the same, and the advice is the same.)
-   * Either way the page has to be loaded again, which only the user can decide to do.
+   * "removed": someone else took a pending change of this user's out, and the page shows it
+   * (if it was pending when the page loaded) though it will not reach the router.
+   * In each case the page has to be loaded again, which only the user can decide to do.
    */
-  page: "changed" | "committed" | null;
+  page: "changed" | "committed" | "removed" | null;
 }
 
 // A commit with one of these outcomes changed the router, or may have ("unknown"). A reverted
@@ -87,9 +90,16 @@ function replacesConfig(entry: HistoryEntry): boolean {
  * the page's config does: another user's change, a commit that did not go through cleanly, a
  * restored archive or a discard (those replace the whole config, whoever made them). A commit
  * made at once (an API token) does not say which page it belongs to, so it is told but never
- * marks a page.
+ * marks a page. An entry of scope "remove" changed nothing on the router: it is told only to
+ * the authors of the pending changes it took out, and marks the page that shows one of theirs.
  */
 export function noticeFor(entry: HistoryEntry, pageShows: PageShows): CommitNotice {
+  if (entry.scope === "remove") {
+    // No commit: pending changes of other users taken out. Only their authors are told.
+    const lost = entry.actor.mine ? [] : entry.changes.filter((change) => change.author.mine);
+    const onPage = lost.some((change) => change.feature !== null && pageShows(change.feature));
+    return { toast: lost.length > 0 ? "removed" : null, page: onPage ? "removed" : null };
+  }
   if (!ON_ROUTER.has(entry.status)) {
     return { toast: null, page: null };
   }
@@ -117,7 +127,7 @@ export function mayToast(now: number, last: number | null): boolean {
 export interface PageMark {
   /** The page and its load, from `page()` when the commit was heard of. */
   page: string;
-  kind: "changed" | "committed";
+  kind: "changed" | "committed" | "removed";
   entry: HistoryEntry;
 }
 
@@ -148,8 +158,8 @@ export class CommitWatcher {
   private readonly waiting = new Set<string>();
   private asking = false;
   private lastToast: number | null = null;
-  // The last mark made: "changed" is not taken back by a later "committed" for the same load of
-  // the same page, which still lacks what the earlier commit changed.
+  // The last mark made: "changed" and "removed" are not taken back by a later "committed" for the
+  // same load of the same page, which still lacks what the earlier entry did to it.
   private said: Pick<PageMark, "page" | "kind"> | null = null;
 
   constructor(private readonly watch: CommitWatch) {}
@@ -172,7 +182,7 @@ export class CommitWatcher {
   }
 
   private saidMore(page: string, kind: PageMark["kind"]): boolean {
-    return kind === "committed" && this.said !== null && this.said.page === page && this.said.kind === "changed";
+    return kind === "committed" && this.said !== null && this.said.page === page && this.said.kind !== "committed";
   }
 
   private async tell(ids: Set<string>): Promise<void> {
@@ -191,9 +201,11 @@ export class CommitWatcher {
     for (const entry of entries.filter((commit) => ids.has(commit.id)).reverse()) {
       const notice = noticeFor(entry, this.watch.pageShows);
       const now = this.watch.now();
-      // A commit that did not go through cleanly is always told; clean ones not in a row.
-      if (notice.toast === "unclean" || (notice.toast && mayToast(now, this.lastToast))) {
-        if (notice.toast !== "unclean") {
+      // A commit that did not go through cleanly, and the loss of one's own pending change, are
+      // always told; clean commits not in a row.
+      const always = notice.toast === "unclean" || notice.toast === "removed";
+      if (notice.toast && (always || mayToast(now, this.lastToast))) {
+        if (!always) {
           this.lastToast = now;
         }
         this.watch.toast(notice.toast, entry);
@@ -224,9 +236,9 @@ export function visitOf(last: Visit, pathname: string): Visit {
 
 /** The bar for a mark, as message keys of `configChanges.commitNotice`; null when the mark is not about the page on screen. */
 export interface CommitBar {
-  title: "pageChanged" | "pageCommitted";
+  title: "pageChanged" | "pageCommitted" | "pageRemoved";
   /** The line that names who did it; null for the user's own. */
-  by: "committedBy" | "restoredBy" | "discardedBy" | null;
+  by: "committedBy" | "restoredBy" | "discardedBy" | "removedBy" | null;
   hint: "reloadToSee" | "reloadToChange";
 }
 
@@ -235,6 +247,9 @@ export function barFor(mark: PageMark | null, page: string): CommitBar | null {
     return null;
   }
   const { scope, actor } = mark.entry;
+  if (mark.kind === "removed") {
+    return { title: "pageRemoved", by: "removedBy", hint: "reloadToChange" };
+  }
   const by = scope === "restore" ? "restoredBy" : scope === "discard" ? "discardedBy" : "committedBy";
   return mark.kind === "changed"
     ? { title: "pageChanged", by: actor.mine ? null : by, hint: "reloadToSee" }
@@ -244,9 +259,12 @@ export function barFor(mark: PageMark | null, page: string): CommitBar | null {
 /** A toast for someone else's commit, as message keys of `configChanges.commitNotice`. */
 export function toastFor(kind: NonNullable<CommitNotice["toast"]>): {
   variant: "info" | "error";
-  title: "committedTitle" | "restoredTitle" | "discardedTitle" | "uncleanTitle";
-  message: "changedMessage" | "uncleanMessage";
+  title: "committedTitle" | "restoredTitle" | "discardedTitle" | "uncleanTitle" | "removedTitle";
+  message: "changedMessage" | "uncleanMessage" | "removedMessage";
 } {
+  if (kind === "removed") {
+    return { variant: "info", title: "removedTitle", message: "removedMessage" };
+  }
   return kind === "unclean"
     ? { variant: "error", title: "uncleanTitle", message: "uncleanMessage" }
     : { variant: "info", title: `${kind}Title`, message: "changedMessage" };

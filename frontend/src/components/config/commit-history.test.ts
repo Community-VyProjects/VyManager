@@ -39,6 +39,7 @@ describe("how a commit ended", () => {
     assert.deepEqual(outcome("partial"), { key: "statusPartial", tone: "part" });
     assert.deepEqual(outcome("unknown"), { key: "statusUnknown", tone: "part" });
     assert.deepEqual(outcome("rejected"), { key: "statusRejected", tone: "part" });
+    assert.deepEqual(outcome("removed"), { key: "statusRemoved", tone: "nothing" });
   });
 
   it("calls an applied commit with a rollback timer applied only once it was confirmed", () => {
@@ -66,15 +67,15 @@ describe("who did what", () => {
 
   it("says what kind of commit it was", () => {
     assert.deepEqual(
-      ["all", "mine", "direct", "restore", "discard"].map((name) => scope(name)),
-      ["scopeAll", "scopeMine", "scopeDirect", "scopeRestore", "scopeDiscard"],
+      ["all", "mine", "direct", "restore", "discard", "remove"].map((name) => scope(name)),
+      ["scopeAll", "scopeMine", "scopeDirect", "scopeRestore", "scopeDiscard", "scopeRemove"],
     );
   });
 
   it("has words of its own for what the user did themselves", () => {
     assert.deepEqual(
-      ["all", "mine", "direct", "restore", "discard"].map((name) => scope(name, me)),
-      ["scopeAllOwn", "scopeMineOwn", "scopeDirectOwn", "scopeRestoreOwn", "scopeDiscardOwn"],
+      ["all", "mine", "direct", "restore", "discard", "remove"].map((name) => scope(name, me)),
+      ["scopeAllOwn", "scopeMineOwn", "scopeDirectOwn", "scopeRestoreOwn", "scopeDiscardOwn", "scopeRemoveOwn"],
     );
   });
 
@@ -267,9 +268,10 @@ describe("the words of the history", () => {
     title: [], description: ["shown"], refresh: [], loadFailed: [], none: [],
     scopeAll: ["name"], scopeMine: ["name"], scopeDirect: ["name"], scopeRestore: ["name"], scopeDiscard: ["name"],
     scopeAllOwn: [], scopeMineOwn: [], scopeDirectOwn: [], scopeRestoreOwn: [], scopeDiscardOwn: [],
+    scopeRemove: ["name"], scopeRemoveOwn: [],
     scopeOther: ["name", "scope"],
     statusApplied: [], statusAwaitingConfirm: [], statusNotConfirmed: [], statusReverted: [], statusFailed: [],
-    statusPartial: [], statusUnknown: [], statusRejected: [], statusOther: ["status"],
+    statusPartial: [], statusUnknown: [], statusRejected: [], statusRemoved: [], statusOther: ["status"],
     confirmPending: ["time"], confirmConfirmed: ["time", "name"], confirmConfirmedOwn: ["time"],
     confirmUnconfirmed: ["time"], confirmOther: ["time", "state"],
     detailOperations: ["count"], detailNoList: [], detailUnreadable: [],
@@ -298,7 +300,7 @@ describe("the words of the history", () => {
   it("joins a name to its sentence as each language does, and a pronoun without a gap", () => {
     const en = JSON.parse(readFileSync("messages/en/configChanges.json", "utf8")).history;
     const zh = JSON.parse(readFileSync("messages/zh-CN/configChanges.json", "utf8")).history;
-    for (const kind of ["scopeAll", "scopeMine", "scopeDirect", "scopeRestore", "scopeDiscard"]) {
+    for (const kind of ["scopeAll", "scopeMine", "scopeDirect", "scopeRestore", "scopeDiscard", "scopeRemove"]) {
       assert.match(en[kind], /^\{name\} /, kind);
       assert.match(en[`${kind}Own`], /^You /, kind);
       assert.match(zh[`${kind}Own`], /^您\S/, kind);

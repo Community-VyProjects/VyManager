@@ -4,7 +4,9 @@ One entry is one commit that reached the router: who committed, what kind
 of commit it was (``scope``: staged changes, or one made at once), how it
 ended, the changes that went with it, and, when the
 commit armed the router's rollback timer, when that runs out and who
-confirmed it. Each router keeps its newest MOST_KEPT entries. It is written
+confirmed it. One other thing is kept here though nothing was sent: staged
+changes of other users that someone took out (``REMOVE``), so their authors
+are told and it can be looked up who did it. Each router keeps its newest MOST_KEPT entries. It is written
 after the commit and is for showing only: the operations are kept with
 everything after a secret node masked (the caller masks them), so an entry
 holds no config secret and needs no key to read.
@@ -49,6 +51,10 @@ MINE = "mine"
 DIRECT = "direct"
 RESTORE = "restore"
 DISCARD = "discard"
+# No commit: staged changes of other users taken out of the candidate before any commit.
+# Its status is REMOVED; the entry lists the changes that will not reach the router.
+REMOVE = "remove"
+REMOVED = "removed"
 
 MOST_SHOWN = 100
 # The entries kept per router: the newest. Older ones are deleted when one is written.
