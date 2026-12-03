@@ -149,6 +149,8 @@ describe("the interfaces page after a load that failed", () => {
     // Nothing is set between the reads and the question.
     assert.match(load, /await Promise\.all\(\[[\s\S]*?\n      \]\);\s*if \(overtaken\(\)\) \{\s*return;\s*\}\s*set[A-Z]/);
     assert.equal(load.match(/\bawait\b/g)?.length, 1);
+    // The load shows no spinner of its own: a reload after a save leaves the lists in view.
+    assert.deepEqual(load.match(/\bsetLoading\([^)]*\)/g), ["setLoading(false)"]);
     assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*\}\s*\}$/);
   });
 
