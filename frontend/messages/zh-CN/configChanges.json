@@ -52,7 +52,8 @@
     "startedBy": "由 {name} 发起",
     "startedByOther": "由另一位 VyManager 用户发起",
     "rebootWarning": "如果未及时确认，路由器将重启到已保存的配置：在此之前未保存的更改也会丢失，而不仅是这一项。",
-    "rebootRiskBeforeArming": "已启用确认提交，且未确认时路由器会重启到已保存的配置：请先保存这些更改，否则一次未确认的更改会让它们一起丢失。"
+    "rebootRiskBeforeArming": "已启用确认提交，且未确认时路由器会重启到已保存的配置：请先保存这些更改，否则一次未确认的更改会让它们一起丢失。",
+    "confirmNotYours": "只有发起者或管理员可以确认"
   },
   "pending": {
     "title": "待提交的更改：尚未应用到路由器",

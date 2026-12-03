@@ -668,6 +668,7 @@ def app(monkeypatch, stored):
 
     monkeypatch.setattr(power, "get_scheduled_power_status", power_status)
     monkeypatch.setattr(events, "get_scheduled_power_status", power_status)
+    monkeypatch.setattr(config_router, "_is_administrator", yes)  # the real one asks a database
 
     svc = service()
     svc.device.configure_multiple_op = lambda op_path=None: (svc.sent.append(op_path), reply(CHECKED))[1]

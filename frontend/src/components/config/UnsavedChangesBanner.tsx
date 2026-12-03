@@ -14,6 +14,8 @@ import { ConfigDiffModal } from "./ConfigDiffModal";
 import { discardKeepsHttpsChanges } from "./discard-kept";
 import {
   commitConfirmActionKey,
+  commitConfirmIdentity,
+  commitConfirmOffer,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -57,6 +59,28 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
   useEffect(() => {
     if (commitConfirm !== null) setCc(commitConfirm);
   }, [commitConfirm]);
+
+  // Whether this user may confirm the pending one: asked once per timer (the stream does not say).
+  const pendingConfirm = commitConfirmIdentity(cc);
+  const [mayConfirm, setMayConfirm] = useState<{ of: string; may: boolean | null } | null>(null);
+  useEffect(() => {
+    if (pendingConfirm === null) {
+      return;
+    }
+    let current = true;
+    apiClient
+      .background(() => configService.getCommitConfirmStatus())
+      .then((status) => {
+        if (current) {
+          setMayConfirm({ of: pendingConfirm, may: status.active ? (status.can_confirm ?? null) : null });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [pendingConfirm]);
+  const offer = commitConfirmOffer(canChange, mayConfirm?.of === pendingConfirm ? mayConfirm.may : null);
 
   // Manage the per-second tick for the countdown
   useEffect(() => {
@@ -213,7 +237,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
                   {error}
                 </span>
               )}
-              {canChange && (
+              {offer === "notYours" && (
+                <span className="text-xs text-white/90">{t("banner.confirmNotYours")}</span>
+              )}
+              {offer === "confirm" && (
                 <Button
                   size="sm"
                   onClick={handleConfirm}

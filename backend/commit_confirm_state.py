@@ -249,6 +249,26 @@ def blocking(instance_id: str) -> Optional[CommitConfirmSession]:
     return get_active(instance_id) or _active_on(device_keys.candidate_key(instance_id))
 
 
+def may_confirm(session: CommitConfirmSession, actor: Optional[Actor], administrator: bool) -> bool:
+    """Whether this caller may stop the session's rollback timer.
+
+    The user who started it, and an administrator. When no starter was
+    recorded (a token, or a timer a lost reply armed), nobody is "the
+    starter": then anyone the route lets in may, since a timer nobody can
+    stop takes the change back.
+    """
+    if administrator or not session.started_by_id:
+        return True
+    return bool(actor and actor.user_id == session.started_by_id)
+
+
+def not_yours(session: CommitConfirmSession) -> str:
+    """What a caller who may not confirm is told; the starter is named as the banner names them."""
+    name = session.starter_label()
+    who = f"{name}, who started this commit-confirm," if name else "the user who started this commit-confirm,"
+    return f"Only {who} or an administrator can confirm it."
+
+
 def clear(instance_id: str) -> None:
     """Clear the router's session (after confirm)."""
     key = device_keys.key_for(instance_id)

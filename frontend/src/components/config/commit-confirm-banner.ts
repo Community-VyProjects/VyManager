@@ -30,6 +30,29 @@ export function commitConfirmWarnsBeforeArming(cc: CommitConfirmStatus | null): 
   return !!cc && !cc.active && !!cc.enabled && commitConfirmRebootWarns(cc.action);
 }
 
+/**
+ * What the banner offers a user for the pending commit-confirm: the Confirm button, a line
+ * saying it is not theirs to confirm, or nothing (they cannot change the configuration at
+ * all). `mayConfirm` is the status route's `can_confirm`; while it is not known yet the
+ * button shows, and the backend refuses a confirm that is not theirs.
+ */
+export type CommitConfirmOffer = "confirm" | "notYours" | "none";
+
+export function commitConfirmOffer(canChange: boolean, mayConfirm: boolean | null | undefined): CommitConfirmOffer {
+  if (!canChange) {
+    return "none";
+  }
+  return mayConfirm === false ? "notYours" : "confirm";
+}
+
+/**
+ * Names the pending commit-confirm, so "may I confirm it" is asked once per timer and again
+ * for the next one; null when none is pending.
+ */
+export function commitConfirmIdentity(cc: CommitConfirmStatus | null): string | null {
+  return cc?.active ? `${cc.started_at ?? ""}|${cc.expires_at ?? ""}` : null;
+}
+
 export type CommitConfirmStarter =
   | { key: "startedBy"; name: string }
   | { key: "startedByOther" }

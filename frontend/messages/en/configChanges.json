@@ -52,7 +52,8 @@
     "startedBy": "started by {name}",
     "startedByOther": "started by another VyManager user",
     "rebootWarning": "If it is not confirmed, the router reboots into its saved config: the changes that were unsaved before it are lost too, not only this one.",
-    "rebootRiskBeforeArming": "Commit-confirm is on and this router reboots into its saved config if a change is not confirmed: save these changes first, or an unconfirmed change loses them too."
+    "rebootRiskBeforeArming": "Commit-confirm is on and this router reboots into its saved config if a change is not confirmed: save these changes first, or an unconfirmed change loses them too.",
+    "confirmNotYours": "Only the user who started it or an administrator can confirm"
   },
   "pending": {
     "title": "Pending changes: not on the router yet",
