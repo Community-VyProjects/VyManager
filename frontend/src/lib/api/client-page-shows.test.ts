@@ -8,6 +8,7 @@ type Globals = { window?: unknown; fetch?: unknown };
 const globals = globalThis as Globals;
 let saved: Globals;
 let sent: Array<{ url: string; base: string | null }>;
+let status = 200;
 
 const onPage = (pathname: string) => {
   globals.window = { location: { pathname } };
@@ -16,11 +17,12 @@ const onPage = (pathname: string) => {
 beforeEach(() => {
   saved = { window: globals.window, fetch: globals.fetch };
   sent = [];
+  status = 200;
   onPage("/service/ntp");
   globals.fetch = async (url: string, init?: RequestInit) => {
     sent.push({ url, base: new Headers(init?.headers).get("X-VyManager-Base-Revision") });
     return new Response(JSON.stringify({ success: true }), {
-      status: 200, headers: { "X-VyManager-Config-Revision": "a".repeat(32) },
+      status, headers: { "X-VyManager-Config-Revision": "a".repeat(32) },
     });
   };
 });
@@ -102,6 +104,12 @@ describe("api client and what the page shows", () => {
 
     await client.get("/vyos/ntp/config");
     await client.post("/vyos/config/discard");
+    await client.get("/session/current"); // asking about the session does not turn it
+    await client.get("/session/sites");
+    status = 503; // a connect that failed leaves the session where it was
+    await assert.rejects(client.post("/session/connect", {}));
+    await assert.rejects(client.post("/session/disconnect"));
+    status = 200;
     assert.equal(client.router(), first);
 
     await client.post("/session/connect", {});
