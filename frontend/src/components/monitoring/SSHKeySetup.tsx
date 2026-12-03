@@ -183,7 +183,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
 
       {/* Step 1: Generate Key */}
       {!status?.has_key && (
-        <Button onClick={handleGenerate} disabled={generating} className="w-full">
+        <Button type="button" onClick={handleGenerate} disabled={generating} className="w-full">
           {generating ? (
             <>
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -207,7 +207,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
               <pre className="rounded-lg bg-muted p-3 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all pr-10">
                 {status.public_key}
               </pre>
-              <Button
+              <Button type="button"
                 variant="outline"
                 size="sm"
                 className="absolute top-2 right-2"
@@ -238,7 +238,7 @@ save`}
           </div>
 
           <div className="flex gap-2">
-            <Button onClick={handleMarkConfigured} disabled={marking} className="flex-1">
+            <Button type="button" onClick={handleMarkConfigured} disabled={marking} className="flex-1">
               {marking ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -251,7 +251,7 @@ save`}
                 </>
               )}
             </Button>
-            <Button variant="outline" onClick={handleGenerate} disabled={generating}>
+            <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -261,7 +261,7 @@ save`}
       {/* Configured: show management options */}
       {status?.configured && (
         <div className="flex gap-2">
-          <Button variant="outline" onClick={handleGenerate} disabled={generating} className="flex-1">
+          <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating} className="flex-1">
             {generating ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -274,7 +274,7 @@ save`}
               </>
             )}
           </Button>
-          <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
+          <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting}>
             {deleting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
@@ -289,7 +289,7 @@ save`}
         {hostKeyReset && (
           <p className="text-sm">{t("sshKey.resetHostKeyDone")}</p>
         )}
-        <Button
+        <Button type="button"
           variant="outline"
           onClick={handleResetHostKey}
           disabled={resettingHostKey}

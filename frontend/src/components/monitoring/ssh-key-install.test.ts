@@ -95,3 +95,12 @@ describe("the awaiting-setup step", () => {
     }
   });
 });
+
+describe("the buttons of the key setup", () => {
+  it("are plain buttons: the setup is shown inside the instance dialog's form, which a submit button would send and close", () => {
+    const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+    const buttons = source.match(/<(Button|button)\b[^>]*>/g) ?? [];
+    assert.equal(buttons.length, 7);
+    assert.deepEqual(buttons.filter((button) => !/\btype="button"/.test(button)), []);
+  });
+});
