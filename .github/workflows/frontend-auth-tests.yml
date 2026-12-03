@@ -42,6 +42,10 @@ jobs:
         working-directory: frontend
         run: npm run test:config-revisions
 
+      - name: Run refused reads tests
+        working-directory: frontend
+        run: npm run test:refused-reads
+
       - name: Run pending changes tests
         working-directory: frontend
         run: npm run test:pending-changes

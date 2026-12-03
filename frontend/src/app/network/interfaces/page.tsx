@@ -1683,7 +1683,6 @@ function InterfacesPageInner() {
                 {canRead(FeatureGroup.INTERFACES) && vppCapabilities?.supported && (
                   <button
                     onClick={() => setSelectedType("vpp")}
-                    hidden={refusedTypes.has("vpp")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "vpp"
