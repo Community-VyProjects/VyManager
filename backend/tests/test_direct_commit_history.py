@@ -151,7 +151,7 @@ def _counted(svc, read):
 
 
 def _odd(path=None):
-    raise ValueError("not a reply at all")
+    raise RuntimeError("neither a failed request nor a reply that cannot be read")
 
 
 NO_ANSWER = {
