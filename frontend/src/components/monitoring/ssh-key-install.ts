@@ -31,16 +31,15 @@ export async function installKey(
   return "configured";
 }
 
-/** What generating a key came to: whether it waits for a commit, and whether to say it is configured. */
+/** What generating a key came to: whether to say it is configured (it went to the device and was marked). */
 export interface Generated {
-  pending: boolean;
   configured: boolean;
 }
 
 /**
  * Installs the key that was generated, when it could be read (`parts`), and says what to do
- * next. A key that could not be read is installed nowhere: it is neither pending nor
- * configured, and the user installs it by hand.
+ * next. A key that could not be read is installed nowhere, and one that was only staged is
+ * not on the device yet: neither is configured.
  */
 export async function installGenerated<Parts>(
   parts: Parts | null,
@@ -49,8 +48,7 @@ export async function installGenerated<Parts>(
   failed: string,
 ): Promise<Generated> {
   if (parts === null) {
-    return { pending: false, configured: false };
+    return { configured: false };
   }
-  const outcome = await installKey(() => save(parts), markConfigured, failed);
-  return { pending: outcome === "pending", configured: outcome === "configured" };
+  return { configured: (await installKey(() => save(parts), markConfigured, failed)) === "configured" };
 }

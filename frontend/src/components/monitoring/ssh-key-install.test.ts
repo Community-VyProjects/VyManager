@@ -59,7 +59,7 @@ describe("what generating a key comes to", () => {
     const saved: string[] = [];
     const save = async (parts: string) => { saved.push(parts); return { success: true }; };
 
-    assert.deepEqual(await installGenerated("key", save, mark, "failed"), { pending: false, configured: true });
+    assert.deepEqual(await installGenerated("key", save, mark, "failed"), { configured: true });
     assert.deepEqual([saved, made], [["key"], ["marked"]]);
   });
 
@@ -67,7 +67,7 @@ describe("what generating a key comes to", () => {
     const { made, mark } = marks();
     const save = async () => { noteStaged(); return { success: true }; };
 
-    assert.deepEqual(await installGenerated("key", save, mark, "failed"), { pending: true, configured: false });
+    assert.deepEqual(await installGenerated("key", save, mark, "failed"), { configured: false });
     assert.deepEqual(made, []);
   });
 
@@ -75,7 +75,7 @@ describe("what generating a key comes to", () => {
     const { made, mark } = marks();
     const save = async () => { throw new Error("not to be called"); };
 
-    assert.deepEqual(await installGenerated(null, save, mark, "failed"), { pending: false, configured: false });
+    assert.deepEqual(await installGenerated(null, save, mark, "failed"), { configured: false });
     assert.deepEqual(made, []);
   });
 
