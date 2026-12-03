@@ -758,8 +758,6 @@ def router(svc, *answers):
 
 def recorded_inside_a_write(svc, monkeypatch):
     """For each time the service records what it produced: whether a write was running, as another thread sees it."""
-    import threading
-
     seen = []
     record = svc._record_managed_config
 
