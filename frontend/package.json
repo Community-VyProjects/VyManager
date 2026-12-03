@@ -15,7 +15,7 @@
     "test:commit-confirm-banner": "tsx --test src/components/config/commit-confirm-banner.test.ts src/components/config/discard-kept.test.ts",
     "test:pickers": "tsx --test src/lib/interface-pickers.test.ts src/lib/interface-select-options.test.ts src/lib/named-list-select.test.ts src/lib/api/rip-ranges.test.ts src/lib/api/bgp-ranges.test.ts src/components/firewall/countries.test.ts",
     "test:https-save": "tsx --test src/lib/api/https-save-ops.test.ts",
-    "test:config-revisions": "tsx --test src/lib/api/config-revisions.test.ts",
+    "test:config-revisions": "tsx --test src/lib/api/config-revisions.test.ts src/lib/refused-reads.test.ts",
     "test:pending-changes": "tsx --test src/lib/pending-signal.test.ts src/lib/api/client-pending-signal.test.ts src/lib/api/pending.test.ts src/components/system/settings/staged-toasts.test.ts src/components/config/pending-changes.test.ts src/lib/commit-signal.test.ts src/components/config/commit-history.test.ts src/components/monitoring/ssh-key-install.test.ts src/lib/api/client-page-shows.test.ts src/lib/search/indexers/background.test.ts",
     "test:static-routes-save": "tsx --test src/lib/api/static-routes-save-ops.test.ts",
     "test:rip-save": "tsx --test src/lib/api/rip-save-ops.test.ts",
