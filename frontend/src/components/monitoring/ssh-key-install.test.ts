@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import ts from "typescript";
 
 import { noteStaged } from "@/lib/pending-signal";
 import { installGenerated, installKey } from "./ssh-key-install";
@@ -93,5 +94,33 @@ describe("the awaiting-setup step", () => {
       assert.deepEqual(placeholders(words.pendingCommit), ["button"], language);
       assert.equal(words.pendingCommit.includes(words.markConfigured), false, language);
     }
+  });
+});
+
+describe("the controls of the key setup", () => {
+  // The setup is shown inside the instance dialog's form: a control that submits would send and close it.
+  const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+  const file = ts.createSourceFile("SSHKeySetup.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const tags: { name: string; type: string | null }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const type = node.attributes.properties.find(
+        (attribute): attribute is ts.JsxAttribute => ts.isJsxAttribute(attribute) && attribute.name.getText(file) === "type",
+      );
+      const value = type?.initializer && ts.isStringLiteral(type.initializer) ? type.initializer.text : null;
+      tags.push({ name: node.tagName.getText(file), type: value });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+
+  it("has buttons, and every one is a plain button, however its tag is written", () => {
+    const buttons = tags.filter((tag) => /button$/i.test(tag.name));
+    assert.ok(buttons.length > 0);
+    assert.deepEqual(buttons.filter((tag) => tag.type !== "button"), []);
+  });
+
+  it("has nothing else that could submit the form: no input (Enter in one submits) and no form of its own", () => {
+    assert.deepEqual(tags.filter((tag) => /^(input|form)$/i.test(tag.name)), []);
   });
 });
