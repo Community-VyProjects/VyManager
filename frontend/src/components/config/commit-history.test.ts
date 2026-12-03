@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import type { CommittedChange, HistoryConfirmation, HistoryEntry, PendingAuthor } from "@/lib/api/pending";
 import { hearEvent, onStreamEvent } from "@/lib/commit-signal";
@@ -8,6 +8,13 @@ import {
   AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, historyEvents, historyShown, latestOnly,
   operationCount, outcomeOf, reloadIn, scopeOf, settingsTab,
 } from "./commit-history";
+
+/**
+ * The backend's source, to hold this screen to it. Null where the backend is not beside the
+ * frontend: the frontend image is built from this directory alone, and its build runs these tests.
+ */
+const backendSource = (path: string): string | null =>
+  existsSync("../backend") ? readFileSync(`../backend/${path}`, "utf8") : null;
 
 const bob: PendingAuthor = { name: "Bob", mine: false, other_organization: false };
 const me: PendingAuthor = { name: "Me", mine: true, other_organization: false };
@@ -119,10 +126,12 @@ describe("who sees the history", () => {
     assert.equal(historyShown(only(FeatureGroup.SYSTEM)), false);
     assert.equal(historyShown(only()), false);
 
-    const backend = readFileSync("../backend/routers/config/pending.py", "utf8");
-    const from = backend.indexOf("async def commit_history");
-    const route = backend.slice(from, backend.indexOf("\nasync def ", from + 1));
-    assert.match(route, /await require_read_permission\(request, FeatureGroup\.CONFIGURATION\)/);
+    const backend = backendSource("routers/config/pending.py");
+    if (backend !== null) {
+      const from = backend.indexOf("async def commit_history");
+      const route = backend.slice(from, backend.indexOf("\nasync def ", from + 1));
+      assert.match(route, /await require_read_permission\(request, FeatureGroup\.CONFIGURATION\)/);
+    }
   });
 
   it("gates the tab, its content and the tab the address asks for by that rule", () => {
@@ -154,9 +163,11 @@ describe("keeping the list current", () => {
       [true, true, false, false, false],
     );
     // The names are the backend's.
-    const events = readFileSync("../backend/events/event_manager.py", "utf8");
-    assert.match(events, /^EVENT_CONFIG_COMMITTED = "config_committed"$/m);
-    assert.match(events, /^EVENT_COMMIT_CONFIRM = "commit_confirm"$/m);
+    const events = backendSource("events/event_manager.py");
+    if (events !== null) {
+      assert.match(events, /^EVENT_CONFIG_COMMITTED = "config_committed"$/m);
+      assert.match(events, /^EVENT_COMMIT_CONFIRM = "commit_confirm"$/m);
+    }
   });
 
   it("loads again when a rollback timer starts or ends, not at every tick of a running one", () => {
@@ -243,8 +254,10 @@ describe("keeping the list current", () => {
   });
 
   it("asks for as many entries as the backend gives", () => {
-    const backend = readFileSync("../backend/config_commits.py", "utf8");
-    assert.match(backend, new RegExp(`^MOST_SHOWN = ${MOST_SHOWN}$`, "m"));
+    const backend = backendSource("config_commits.py");
+    if (backend !== null) {
+      assert.match(backend, new RegExp(`^MOST_SHOWN = ${MOST_SHOWN}$`, "m"));
+    }
   });
 });
 
