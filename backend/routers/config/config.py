@@ -23,7 +23,6 @@ from config_state import (
     reconcile_baseline,
     set_saved_config,
     set_saved_config_except,
-    shown_baseline,
     with_node_as_in,
 )
 from vyos_mappers.https.https import BASE as HTTPS_SERVICE
@@ -209,7 +208,7 @@ def _reseed_baseline(
 
 def _save_boot_config(service, instance_id: str):
     """Save to the boot config and reseed the baseline, as one step on the router."""
-    with device_keys.write_lock(instance_id):
+    with device_keys.writing(instance_id):
         # Always the device default path. A client-supplied file is not accepted.
         response = service.config_file_save()
         if response.status == 200:
@@ -226,13 +225,14 @@ def _discard_unsaved(service, instance_id: str):
 
     Returns the commit response, or None when there is nothing to discard.
     """
-    with device_keys.write_lock(instance_id):
+    with device_keys.writing(instance_id):
+        mark = device_keys.read_mark(instance_id)
         current_config = service.get_full_config(refresh=True)
 
         # Reconcile first. Without this, discard diffs against a baseline that
         # has not absorbed external changes yet, so it also reverts edits made
         # by SSH or the CLI since the last poll (#855).
-        baseline = reconcile_baseline(instance_id, current_config)
+        baseline = reconcile_baseline(instance_id, current_config, read=mark)
         if baseline is None:
             # Nothing has looked at this router since the backend started:
             # what is unsaved is told from its saved config.
@@ -266,17 +266,12 @@ async def get_config_diff(request: Request):
     try:
         service = get_session_vyos_service(request)
         instance_id = request.state.instance['id']
-        current_config = await run_in_threadpool(service.get_full_config, refresh=True)
-
-        # Absorb changes made outside VyManager into the baseline so the banner
-        # only reports VyManager's own pending edits. Returns None when this
-        # router has no baseline yet.
-        baseline = shown_baseline(instance_id, current_config)
-        if baseline is None:
-            # First look at this router: the baseline is its saved config.
-            current_config, baseline = await run_in_threadpool(
-                saved_config.seed_shown_baseline, service, instance_id, current_config,
-            )
+        # Changes made outside VyManager are absorbed into the baseline, so the
+        # banner only reports VyManager's own pending edits. While a commit
+        # runs the answer is what was last known.
+        current_config, baseline = await run_in_threadpool(
+            saved_config.banner_trees, service, instance_id, during_a_write="known",
+        )
 
         # Compare configurations
         added, removed, modified = deep_diff(current_config, baseline)
