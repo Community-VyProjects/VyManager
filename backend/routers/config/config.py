@@ -10,9 +10,8 @@ from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, Tuple
 from session_vyos_service import get_live_vyos_service, require_session_instance
-from fastapi_permissions import require_read_permission, require_write_permission
-from org_scope import request_scoped_conn
-from rbac_permissions import FeatureGroup, is_admin
+from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
+from rbac_permissions import FeatureGroup
 import candidate_state
 import commit_confirm_state
 import config_commits
@@ -423,12 +422,13 @@ class CommitConfirmStatusResponse(BaseModel):
     can_confirm: Optional[bool] = None
 
 
-async def _is_administrator(request: Request) -> bool:
-    user = getattr(request.state, "user", None)
-    if not isinstance(user, dict) or not user.get("id"):
-        return False
-    async with request_scoped_conn(request) as conn:
-        return await is_admin(conn, user["id"])
+async def _may_confirm(request: Request, session: commit_confirm_state.CommitConfirmSession) -> bool:
+    """Whether the caller may confirm this session. The starter is not looked up as an
+    administrator: their own confirm must not wait on, or fail with, that lookup."""
+    actor = commit_confirm_state.current_actor.get()
+    if commit_confirm_state.may_confirm(session, actor, False):
+        return True
+    return commit_confirm_state.may_confirm(session, actor, await caller_is_administrator(request))
 
 
 @router.get("/commit-confirm/status", response_model=CommitConfirmStatusResponse)
@@ -447,11 +447,11 @@ async def get_commit_confirm_status(request: Request):
         instance = require_session_instance(request)
         enabled = bool(instance.get("commit_confirm_enabled")) and commit_confirm_state.supports_commit_confirm(
             instance.get("vyos_version"))
-        status = commit_confirm_state.status(instance["id"], enabled=enabled)
-        session = commit_confirm_state.get_active(instance["id"]) if status.get("active") else None
+        # One read of the session: what the reply says and whether the caller may confirm are about the same timer.
+        session = commit_confirm_state.get_active(instance["id"])
+        status = commit_confirm_state.describe(session, instance["id"], enabled)
         if session is not None:
-            status["can_confirm"] = commit_confirm_state.may_confirm(
-                session, commit_confirm_state.current_actor.get(), await _is_administrator(request))
+            status["can_confirm"] = await _may_confirm(request, session)
         return CommitConfirmStatusResponse(**status)
     except HTTPException:
         raise
@@ -476,7 +476,14 @@ async def confirm_commit(request: Request):
         service = get_live_vyos_service(request)
         instance_id = request.state.instance["id"]
         actor = commit_confirm_state.current_actor.get()
-        administrator = await _is_administrator(request)
+        # Asked before the router's write lock is taken (the lookup is a database read). The
+        # answer is about the caller; which timer it applies to is decided under the lock.
+        pending = commit_confirm_state.blocking(instance_id)
+        administrator = (
+            pending is not None
+            and not commit_confirm_state.may_confirm(pending, actor, False)
+            and await caller_is_administrator(request)
+        )
 
         response = await run_in_threadpool(
             service.confirm_commit, instance_id,

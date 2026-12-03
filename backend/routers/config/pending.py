@@ -28,10 +28,10 @@ from fastapi_permissions import (
     reject_read_only_token,
     require_any_write_permission,
     require_read_permission,
+    caller_is_administrator,
     require_write_permission,
 )
-from org_scope import request_scoped_conn
-from rbac_permissions import FeatureGroup, is_admin
+from rbac_permissions import FeatureGroup
 from session_vyos_service import get_live_vyos_service, require_session_instance
 
 router = APIRouter(prefix="/vyos/config/pending", tags=["config"])
@@ -140,11 +140,7 @@ def _shown(
 
 
 async def _may_remove_others(request: Request) -> bool:
-    user = getattr(request.state, "user", None)
-    if not isinstance(user, dict) or not user.get("id"):
-        return False
-    async with request_scoped_conn(request) as conn:
-        return await is_admin(conn, user["id"])
+    return await caller_is_administrator(request)
 
 
 async def _remove(request: Request, instance_id: str, wanted: List[StagedChange]) -> int:

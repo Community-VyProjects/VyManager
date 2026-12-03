@@ -11,6 +11,7 @@ from typing import Optional
 
 import candidate_state
 from org_scope import org_id_from_state, request_scoped_conn
+from rbac_permissions import is_admin as _is_admin
 from rbac_permissions import (
     FeatureGroup,
     PermissionLevel,
@@ -318,3 +319,12 @@ def get_feature_for_router(router_prefix: str) -> Optional[FeatureGroup]:
         Feature group or None if not mapped
     """
     return ROUTER_FEATURE_MAP.get(router_prefix)
+
+
+async def caller_is_administrator(request: Request) -> bool:
+    """Whether the request's user is an administrator (``is_admin``); False for a request with no user."""
+    user = getattr(request.state, "user", None)
+    if not isinstance(user, dict) or not user.get("id"):
+        return False
+    async with request_scoped_conn(request) as conn:
+        return await _is_admin(conn, user["id"])

@@ -14,8 +14,11 @@ import { ConfigDiffModal } from "./ConfigDiffModal";
 import { discardKeepsHttpsChanges } from "./discard-kept";
 import {
   commitConfirmActionKey,
+  commitConfirmAsks,
   commitConfirmIdentity,
+  commitConfirmMay,
   commitConfirmOffer,
+  confirmRefused,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -60,27 +63,35 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     if (commitConfirm !== null) setCc(commitConfirm);
   }, [commitConfirm]);
 
-  // Whether this user may confirm the pending one: asked once per timer (the stream does not say).
+  // Whether this user may confirm the pending one. A reply of the status route says; the stream's
+  // pushes do not, so what was learned about a timer is kept for it, and asked once when nothing says.
   const pendingConfirm = commitConfirmIdentity(cc);
-  const [mayConfirm, setMayConfirm] = useState<{ of: string; may: boolean | null } | null>(null);
+  const [knownConfirm, setKnownConfirm] = useState<{ of: string; may: boolean | null } | null>(null);
+  if (pendingConfirm !== null && typeof cc?.can_confirm === "boolean"
+      && (knownConfirm?.of !== pendingConfirm || knownConfirm.may !== cc.can_confirm)) {
+    setKnownConfirm({ of: pendingConfirm, may: cc.can_confirm });
+  }
+  const asksConfirm = commitConfirmAsks(cc, knownConfirm);
   useEffect(() => {
-    if (pendingConfirm === null) {
+    if (!asksConfirm) {
       return;
     }
     let current = true;
     apiClient
       .background(() => configService.getCommitConfirmStatus())
       .then((status) => {
-        if (current) {
-          setMayConfirm({ of: pendingConfirm, may: status.active ? (status.can_confirm ?? null) : null });
+        // Kept under the timer the reply itself is about, which may not be the one that asked.
+        const about = commitConfirmIdentity(status);
+        if (current && about !== null) {
+          setKnownConfirm({ of: about, may: status.can_confirm ?? null });
         }
       })
       .catch(() => undefined);
     return () => {
       current = false;
     };
-  }, [pendingConfirm]);
-  const offer = commitConfirmOffer(canChange, mayConfirm?.of === pendingConfirm ? mayConfirm.may : null);
+  }, [asksConfirm, pendingConfirm]);
+  const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm));
 
   // Manage the per-second tick for the countdown
   useEffect(() => {
@@ -115,6 +126,14 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       // effort, so its failure never reads as a failed confirm or save.
       apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
+      if (confirmRefused(err)) {
+        // Not this user's to confirm: say so in their language, and stop offering it for this timer.
+        if (pendingConfirm !== null) {
+          setKnownConfirm({ of: pendingConfirm, may: false });
+        }
+        toast.error(t("banner.confirmFailedTitle"), t("banner.confirmNotYours"));
+        return;
+      }
       const msg = thrownMessage(err, t("banner.confirmFailed"));
       setError(msg);
       toast.error(t("banner.confirmFailedTitle"), msg);

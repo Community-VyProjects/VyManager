@@ -253,9 +253,10 @@ def may_confirm(session: CommitConfirmSession, actor: Optional[Actor], administr
     """Whether this caller may stop the session's rollback timer.
 
     The user who started it, and an administrator. When no starter was
-    recorded (a token, or a timer a lost reply armed), nobody is "the
-    starter": then anyone the route lets in may, since a timer nobody can
-    stop takes the change back.
+    recorded (a commit made with no user, or a timer a lost reply armed),
+    nobody is "the starter": then anyone the route lets in may, since a timer
+    nobody can stop takes the change back. An API token's commit is its
+    owner's.
     """
     if administrator or not session.started_by_id:
         return True
@@ -297,7 +298,11 @@ def status(instance_id: str, service: Any = None, enabled: Optional[bool] = None
             and getattr(config, "commit_confirm_enabled", False)
             and supports_commit_confirm(getattr(config, "version", None))
         )
-    session = get_active(instance_id)
+    return describe(get_active(instance_id), instance_id, enabled)
+
+
+def describe(session: Optional[CommitConfirmSession], instance_id: str, enabled: bool) -> Dict[str, Any]:
+    """``status`` for a session the caller already holds, so what it adds is about the same one."""
     if session is not None:
         return {**session.to_dict(), "enabled": enabled}
     return {

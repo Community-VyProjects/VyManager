@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   commitConfirmActionKey,
+  commitConfirmAsks,
   commitConfirmIdentity,
+  commitConfirmMay,
   commitConfirmOffer,
+  confirmRefused,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -28,6 +31,50 @@ describe("who is offered the Confirm button", () => {
     assert.equal(typeof commitConfirmIdentity({ active: true }), "string");
     assert.equal(commitConfirmIdentity({ active: false, started_at: first.started_at }), null);
     assert.equal(commitConfirmIdentity(null), null);
+  });
+});
+
+describe("what is known about who may confirm", () => {
+  const timer = { active: true, started_at: "2026-12-02T10:00:00+00:00", expires_at: "2026-12-02T10:05:00+00:00" };
+  const name = commitConfirmIdentity(timer) as string;
+  const next = { ...timer, started_at: "2026-12-02T10:06:00+00:00" };
+
+  it("is what the status itself says, when it says", () => {
+    assert.equal(commitConfirmMay({ ...timer, can_confirm: true }, null), true);
+    assert.equal(commitConfirmMay({ ...timer, can_confirm: false }, { of: name, may: true }), false);
+    assert.equal(commitConfirmAsks({ ...timer, can_confirm: false }, null), false);
+  });
+
+  it("is what was learned about this same timer, when a push of the stream does not say", () => {
+    assert.equal(commitConfirmMay(timer, { of: name, may: false }), false);
+    assert.equal(commitConfirmMay(timer, { of: name, may: true }), true);
+    assert.equal(commitConfirmMay({ ...timer, can_confirm: null }, { of: name, may: false }), false);
+    assert.equal(commitConfirmAsks(timer, { of: name, may: false }), false);
+    assert.equal(commitConfirmAsks(timer, { of: name, may: null }), false); // asked already; the answer did not say
+  });
+
+  it("is not known, and is asked, for a timer nothing was learned about", () => {
+    assert.equal(commitConfirmMay(timer, null), null);
+    assert.equal(commitConfirmAsks(timer, null), true);
+    // What was learned about the last timer says nothing about the next.
+    assert.equal(commitConfirmMay(next, { of: name, may: false }), null);
+    assert.equal(commitConfirmAsks(next, { of: name, may: false }), true);
+  });
+
+  it("is nothing to know or ask with no timer pending", () => {
+    assert.equal(commitConfirmMay({ active: false, can_confirm: true }, { of: name, may: true }), null);
+    assert.equal(commitConfirmMay(null, null), null);
+    assert.equal(commitConfirmAsks({ active: false }, null), false);
+    assert.equal(commitConfirmAsks(null, null), false);
+  });
+
+  it("takes only a 403 for 'not yours to confirm'", () => {
+    assert.equal(confirmRefused({ status: 403, message: "Only Alice..." }), true);
+    assert.equal(confirmRefused({ status: 409, message: "No commit-confirm is pending" }), false);
+    assert.equal(confirmRefused({ status: 503 }), false);
+    assert.equal(confirmRefused(new Error("network")), false);
+    assert.equal(confirmRefused(null), false);
+    assert.equal(confirmRefused("403"), false);
   });
 });
 

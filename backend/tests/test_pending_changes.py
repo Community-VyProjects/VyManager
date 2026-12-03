@@ -7,6 +7,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 import candidate_state
+import fastapi_permissions
 from config_candidate import masking
 from config_candidate.store import StagedOperation
 from routers.config import pending
@@ -60,8 +61,8 @@ def client(monkeypatch, stored):
 
     monkeypatch.setattr(pending, "require_read_permission", read)
     monkeypatch.setattr(pending, "require_write_permission", write)
-    monkeypatch.setattr(pending, "is_admin", is_admin)
-    monkeypatch.setattr(pending, "request_scoped_conn", lambda request: Conn())
+    monkeypatch.setattr(fastapi_permissions, "_is_admin", is_admin)
+    monkeypatch.setattr(fastapi_permissions, "request_scoped_conn", lambda request: Conn())
 
     app = FastAPI()
 
@@ -538,7 +539,7 @@ def test_a_change_taken_out_while_the_caller_was_being_checked_is_a_404(client, 
         candidate_state.remove("inst-1", [bobs.id])  # its author discards it meanwhile
         return True
 
-    monkeypatch.setattr(pending, "is_admin", is_admin)
+    monkeypatch.setattr(fastapi_permissions, "_is_admin", is_admin)
 
     assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 404
 
@@ -620,7 +621,7 @@ def test_discard_with_no_body_is_the_callers_own(client):
 
 def test_discard_with_nothing_of_ones_own_removes_nothing_and_asks_nobody(client, monkeypatch):
     bobs = staged(BOB)
-    monkeypatch.setattr(pending, "is_admin", lambda *_args: pytest.fail("asked"))
+    monkeypatch.setattr(fastapi_permissions, "_is_admin", lambda *_args: pytest.fail("asked"))
 
     assert client.http.post("/vyos/config/pending/discard", json={"scope": "mine"}).json() == {"success": True, "removed": 0}
     assert pending_ids() == [bobs.id]

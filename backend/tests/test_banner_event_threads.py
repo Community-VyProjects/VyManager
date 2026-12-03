@@ -239,7 +239,7 @@ def test_confirm_route_leaves_the_banner_events_to_confirm_commit(monkeypatch):
         return False
 
     monkeypatch.setattr(config_router, "require_write_permission", allowed)
-    monkeypatch.setattr(config_router, "_is_administrator", administrator)
+    monkeypatch.setattr(config_router, "caller_is_administrator", administrator)
     monkeypatch.setattr(config_router, "get_live_vyos_service", lambda request: _Service())
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": "inst"})))
 

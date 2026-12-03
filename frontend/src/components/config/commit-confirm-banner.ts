@@ -46,6 +46,39 @@ export function commitConfirmOffer(canChange: boolean, mayConfirm: boolean | nul
 }
 
 /**
+ * Whether this user may confirm the pending one, as far as is known: what the status itself
+ * says (a reply of the status route), else what was learned about this same timer before
+ * (`known`: asked of the status route, or told by a refused confirm); null when not known.
+ */
+export function commitConfirmMay(
+  cc: CommitConfirmStatus | null,
+  known: { of: string; may: boolean | null } | null,
+): boolean | null {
+  const pending = commitConfirmIdentity(cc);
+  if (pending === null) {
+    return null;
+  }
+  if (typeof cc?.can_confirm === "boolean") {
+    return cc.can_confirm;
+  }
+  return known?.of === pending ? known.may : null;
+}
+
+/** Whether the status route has to be asked: a timer is pending and nothing says yet, for it, whether this user may confirm. */
+export function commitConfirmAsks(
+  cc: CommitConfirmStatus | null,
+  known: { of: string; may: boolean | null } | null,
+): boolean {
+  const pending = commitConfirmIdentity(cc);
+  return pending !== null && typeof cc?.can_confirm !== "boolean" && known?.of !== pending;
+}
+
+/** A refused confirm (403) means it is not this user's to confirm; any other failure says nothing about that. */
+export function confirmRefused(err: unknown): boolean {
+  return !!err && typeof err === "object" && (err as { status?: unknown }).status === 403;
+}
+
+/**
  * Names the pending commit-confirm, so "may I confirm it" is asked once per timer and again
  * for the next one; null when none is pending.
  */
