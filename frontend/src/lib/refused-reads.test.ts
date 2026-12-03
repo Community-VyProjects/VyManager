@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
+import { answeredMessage } from "./api-error";
 import { RefusedReads, isRefused } from "./refused-reads";
 
 const refusal = { message: "Permission denied", status: 403 };
@@ -39,5 +41,59 @@ describe("a read the user's role does not allow", () => {
     await assert.rejects(reads.read("dummy", Promise.reject(down)), (err) => err === down);
     await assert.rejects(Promise.all([reads.read("dummy", Promise.resolve(1)), reads.read("dummy", Promise.reject(new Error("boom")))]), /boom/);
     assert.deepEqual([...reads.refused], []);
+  });
+});
+
+describe("a load of the interfaces page that fails for another reason", () => {
+  const fallback = "translated fallback";
+
+  it("shows the text the backend put under detail in its answer, whatever the client made of it", () => {
+    const said = { message: "VyOS said no", status: 500, details: { detail: "VyOS said no" } };
+    assert.equal(answeredMessage(said, fallback), "VyOS said no");
+    const shortened = { message: "Failed to connect", status: 503, details: { detail: "Failed to connect to VyOS device: timed out" } };
+    assert.equal(answeredMessage(shortened, fallback), "Failed to connect to VyOS device: timed out");
+    const both = { message: "a", status: 400, details: { detail: "a", error: { x: 1 }, message: "b" } };
+    assert.equal(answeredMessage(both, fallback), "a");
+  });
+
+  it("shows the translated fallback for a text made up on the way, or none", () => {
+    const made = [
+      // The frontend proxy's own answers, when the backend is down or unreadable.
+      { message: "Failed to proxy request to backend", status: 500, details: { error: "Failed to proxy request to backend", details: "fetch failed" } },
+      { message: "Backend returned invalid JSON", status: 500, details: { error: "Backend returned invalid JSON", details: "<html>" } },
+      { message: "only under message", status: 500, details: { message: "only under message" } },
+      // The client's own texts.
+      { message: "HTTP error! status: 500", status: 500, details: {} },
+      { message: "HTTP error! status: 500", status: 500, details: undefined },
+      { message: "Server returned an error page (502)", status: 502 },
+      { message: "<html>bad gateway", status: 502, details: undefined },
+      { message: "Network error occurred" },
+      { message: "Failed to fetch", details: { detail: "no status: no answer" } },
+      // A detail that is no text: the client throws a 422's list as the message itself.
+      { message: [{ msg: "field required" }], status: 422, details: { detail: [{ msg: "field required" }] } },
+      { message: "x", status: 500, details: { detail: { reason: "x" } } },
+      { message: "", status: 500, details: { detail: "" } },
+      { message: " ", status: 500, details: { detail: "  " } },
+      { message: "a status that is no number", status: "500", details: { detail: "x" } },
+      { message: "details is text", status: 500, details: "detail" },
+      { message: "details is null", status: 500, details: null },
+      new Error("thrown by the page's own code"), new TypeError("Failed to fetch"), null, undefined, "text", 500,
+    ];
+    for (const failure of made) {
+      assert.equal(answeredMessage(failure, fallback), fallback);
+    }
+  });
+
+  it("is what the page's load shows, in the one place its catch sets the error", () => {
+    const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8");
+    assert.match(page, /^import \{ answeredMessage \} from "@\/lib\/api-error";$/m);
+    assert.doesNotMatch(page, /(const|let|var|function)\s+answeredMessage\b/);
+    const load = page.slice(page.indexOf("const loadData = async"));
+    const caught = load
+      .slice(load.indexOf("} catch (err) {"), load.indexOf("} finally {"))
+      .replace(/\/\*[\s\S]*?\*\//g, "")
+      .replace(/\/\/.*$/gm, "");
+    assert.deepEqual(caught.match(/\bsetError\(.*$/gm), ['setError(answeredMessage(err, t("page.loadFailed")));']);
+    assert.doesNotMatch(caught, /\breturn\b|instanceof Error/);
   });
 });
