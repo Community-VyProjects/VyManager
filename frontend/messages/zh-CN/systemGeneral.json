@@ -15,7 +15,8 @@
       "ipSettings": "IP 设置",
       "scheduler": "任务计划",
       "flowAccounting": "流量统计",
-      "advanced": "高级"
+      "advanced": "高级",
+      "history": "提交历史"
     }
   },
   "general": {
