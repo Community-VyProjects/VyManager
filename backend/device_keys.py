@@ -17,9 +17,12 @@ and a proxy's 5xx or HTML page does neither), so a row cannot see another
 organization's banner or snapshots by typing that router's address. Until
 then it keys by its own id. The router answers before VyManager records any
 state for a request, so a row is verified before it writes shared state, with
-one exception: a commit-confirm armed through a lost reply (502/504) is stored
-under the router the row names even if it is not verified, since the timer may
-be running there; that session names no starter row.
+these exceptions: a commit-confirm armed through a lost reply (502/504) is
+stored under the router the row names even if it is not verified, since the
+timer may be running there; that session names no starter row, and the
+commit's history entry goes with it. And a commit from a row that was
+verified when it was sent is written into that router's history though the
+row is refused or re-pointed while it runs.
 
 A pending commit-confirm still blocks an unverified row's commits
 (``candidate_key``, and the write lock is keyed the same way): the router

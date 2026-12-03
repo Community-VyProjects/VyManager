@@ -897,7 +897,7 @@ class VyOSService:
 
     def _reached(self, router: Optional[str]) -> Callable[[], bool]:
         """Asked before a commit, with router_named(); the function it gives says, after the commit,
-        whether a lost answer can be laid to that router.
+        whether an answer that is not VyOS's own (a lost one, a proxy's) can be laid to that router.
 
         It can when the row was verified on that router before the commit (whatever
         the row is pointed at, or refused, since), or when VyOS itself answered this
@@ -915,7 +915,8 @@ class VyOSService:
         operations: Optional[List[Dict[str, Any]]],
         response: ApiResponse,
         confirm_until: Optional[datetime] = None,
-        reached: bool = True,
+        *,
+        reached: bool,
     ) -> None:
         """Write a commit that did not go through staging into the router's history.
 
@@ -924,12 +925,13 @@ class VyOSService:
         that was never sent or that the router refused before running
         anything (401, 403, 503). A lost answer is noted as unknown, with the
         rollback timer it may have armed; a rejection as rejected: nothing
-        takes such a commit back. A lost answer is not noted when nothing
-        shows the request reached that router (``reached`` False, from
-        _reached()): the entry is told to everyone on the router, in every
-        organization. It is noted all the same when it comes with a rollback
-        timer (``confirm_until``), which everyone on the router is shown
-        already. The operations are kept with secrets masked; ``operations``
+        takes such a commit back. Neither is noted when nothing shows the
+        request reached that router (``reached`` False, from _reached(): the
+        row was not verified on it and VyOS did not answer meanwhile, so a
+        rejection is a proxy's): the entry is told to everyone on the router,
+        in every organization. A lost answer is noted all the same when it
+        comes with a rollback timer (``confirm_until``), which everyone on
+        the router is shown already. The operations are kept with secrets masked; ``operations``
         None is a commit that has none to show (a loaded file).
         """
         if router is None or response.status in (401, 403, 503):
@@ -940,6 +942,8 @@ class VyOSService:
             if not reached and confirm_until is None:
                 return
             status = config_commits.UNKNOWN
+        elif not reached:
+            return
         else:
             status = config_commits.REJECTED
         actor = commit_confirm_state.current_actor.get()

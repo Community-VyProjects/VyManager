@@ -129,8 +129,31 @@ def test_what_the_router_itself_answered_a_row_not_verified_before_is_history(sv
 
     svc.execute_batch(batch(HOST_NAME))
 
-    assert device_keys.key_for("inst-stage") == ROUTER  # VyOS's own answer verifies the row before it is noted
+    # Verified before it is noted: by the 200 itself; after a 400, by the config read that looks at what landed.
+    assert device_keys.key_for("inst-stage") == ROUTER
     assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [(status, ROUTER)]
+
+
+@pytest.mark.parametrize("given", [answer(413, "HTTP Error 413: <html>"), answer(400, "HTTP Error 400: <html>")], ids=["413", "400"])
+def test_a_rejection_that_is_not_vyos_s_own_to_a_row_not_verified_is_not_history(svc, given):
+    device_keys.rejected("inst-stage")
+    answers(svc, given)
+    svc.device.show = lambda path=None: answer(401, "HTTP Error 401: no")  # nor does the router answer the read after it
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == given.status
+
+    assert device_keys.key_for("inst-stage") != ROUTER
+    assert svc.noted == []
+
+
+def test_an_answer_from_before_the_commit_does_not_count_for_a_row_refused_since(svc):
+    svc._router_answered(200, True)   # a read VyOS answered: the row is verified
+    svc._router_answered(401, False)  # and refused again
+    answers(svc, requests.exceptions.ReadTimeout("slow"))
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 504
+
+    assert svc.noted == []
 
 
 def test_a_lost_answer_to_a_discard_from_a_row_not_verified_is_not_history(svc):
