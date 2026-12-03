@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import ts from "typescript";
 
 import { noteStaged } from "@/lib/pending-signal";
 import { installGenerated, installKey } from "./ssh-key-install";
@@ -96,11 +97,30 @@ describe("the awaiting-setup step", () => {
   });
 });
 
-describe("the buttons of the key setup", () => {
-  it("are plain buttons: the setup is shown inside the instance dialog's form, which a submit button would send and close", () => {
-    const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
-    const buttons = source.match(/<(Button|button)\b[^>]*>/g) ?? [];
-    assert.equal(buttons.length, 7);
-    assert.deepEqual(buttons.filter((button) => !/\btype="button"/.test(button)), []);
+describe("the controls of the key setup", () => {
+  // The setup is shown inside the instance dialog's form: a control that submits would send and close it.
+  const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+  const file = ts.createSourceFile("SSHKeySetup.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const tags: { name: string; type: string | null }[] = [];
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const type = node.attributes.properties.find(
+        (attribute): attribute is ts.JsxAttribute => ts.isJsxAttribute(attribute) && attribute.name.getText(file) === "type",
+      );
+      const value = type?.initializer && ts.isStringLiteral(type.initializer) ? type.initializer.text : null;
+      tags.push({ name: node.tagName.getText(file), type: value });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+
+  it("has buttons, and every one is a plain button, however its tag is written", () => {
+    const buttons = tags.filter((tag) => /button$/i.test(tag.name));
+    assert.ok(buttons.length > 0);
+    assert.deepEqual(buttons.filter((tag) => tag.type !== "button"), []);
+  });
+
+  it("has nothing else that could submit the form: no input, select, textarea or form of its own", () => {
+    assert.deepEqual(tags.filter((tag) => /^(input|select|textarea|form)/i.test(tag.name)), []);
   });
 });

@@ -207,7 +207,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
               <pre className="rounded-lg bg-muted p-3 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all pr-10">
                 {status.public_key}
               </pre>
-              <Button type="button"
+              <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="absolute top-2 right-2"
@@ -289,7 +290,8 @@ save`}
         {hostKeyReset && (
           <p className="text-sm">{t("sshKey.resetHostKeyDone")}</p>
         )}
-        <Button type="button"
+        <Button
+          type="button"
           variant="outline"
           onClick={handleResetHostKey}
           disabled={resettingHostKey}
