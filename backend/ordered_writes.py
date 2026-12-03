@@ -15,11 +15,23 @@ once the lock is released.
 
 import asyncio
 import logging
+from datetime import datetime, timezone
 from typing import Any, Awaitable, Callable, Optional, Set, Tuple
 
 logger = logging.getLogger(__name__)
 
 Write = Callable[[Any], Awaitable[None]]
+
+
+def column_time(moment: datetime) -> datetime:
+    """A time as a Prisma DateTime column holds it: TIMESTAMP(3) without a zone, in UTC.
+
+    Cut to milliseconds here (the database would round), so a time written by
+    one module is found again by the same value by another, also after it was
+    read back from its row.
+    """
+    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
+    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
 class OrderedWrites:

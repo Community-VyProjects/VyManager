@@ -30,6 +30,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
+import candidate_state
 import config_state
 import device_keys
 from utils.vyos_config_parser import parse_vyos_config
@@ -206,7 +207,7 @@ def seed_baseline(
     together with ``earlier_mark``, the mark taken before it was read, and
     only when no write ran since.
     """
-    with device_keys.write_lock(instance_id):
+    with device_keys.write_lock(instance_id), candidate_state.live_reads():
         # An earlier read that met a write is not used: it is read again here,
         # under the lock, where no write runs but this thread's own.
         if earlier_read is not None and earlier_mark is not None and device_keys.undisturbed(earlier_mark):
@@ -240,7 +241,8 @@ def banner_trees(
     """
     mark = device_keys.read_mark(instance_id)
     try:
-        current = service.get_full_config(refresh=True)
+        with candidate_state.live_reads():  # the router's own config, never the candidate laid over it
+            current = service.get_full_config(refresh=True)
     except Exception as failed:
         # A router that is applying a commit may not answer a read at all.
         if device_keys.undisturbed(mark):

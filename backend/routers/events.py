@@ -17,7 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from session_vyos_service import cached_session_service, get_session_vyos_service, _session_device_registry
+from session_vyos_service import cached_session_service, get_live_vyos_service, _session_device_registry
 from fastapi_permissions import has_permission, require_read_permission
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
@@ -258,7 +258,7 @@ async def _config_diff_for(instance_id: str, service: Any, during_a_write: str =
 async def _get_config_diff_state(request: Request) -> Dict[str, Any]:
     """Get config diff state without going through the HTTP endpoint."""
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         return await _config_diff_for(request.state.instance["id"], service, during_a_write="known")
     except Exception:
         logger.exception("Failed to get config diff for SSE")
@@ -282,7 +282,7 @@ async def _get_power_status_state(request: Request) -> Dict[str, Any]:
         status = await get_scheduled_power_status(
             lambda: request_scoped_conn(request),
             request.state.instance["id"],
-            lambda: get_session_vyos_service(request),
+            lambda: get_live_vyos_service(request),
         )
         return status.model_dump(mode="json")
     except Exception:

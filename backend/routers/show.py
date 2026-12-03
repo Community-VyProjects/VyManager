@@ -18,7 +18,7 @@ import json
 import httpx
 
 from starlette.concurrency import run_in_threadpool
-from session_vyos_service import get_session_vyos_service
+from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.system.updates import SystemUpdatesMapper
@@ -96,7 +96,7 @@ async def get_hardware_sensors(request: Request):
     """Return CPU, NIC, and other temperatures from VyOS `show environment sensors`."""
     await require_read_permission(request, FeatureGroup.INTERFACES)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         gql = await _fetch_graphql_hardware(service)
         if gql is None:
             raise HTTPException(status_code=502, detail="Unable to read hardware sensors")
@@ -132,7 +132,7 @@ async def get_firewall_statistics(request: Request):
             detail="Insufficient permissions. Read access to Firewall Policies, Zones, or Bridge required.",
         )
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         text = await fetch_firewall_statistics_text(service)
         if text is None:
             raise HTTPException(status_code=502, detail="Unable to read firewall statistics")
@@ -212,7 +212,7 @@ async def get_interface_counters(request: Request):
     """
     await require_read_permission(request, FeatureGroup.INTERFACES)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         catalog = cast(
             InterfaceCatalogMapper,
             CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
@@ -452,7 +452,7 @@ async def get_system_updates(request: Request):
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         mapper = cast(
             SystemUpdatesMapper,
             CommandMapperRegistry.get_mapper("system_updates", service.get_version() or ""),
@@ -522,7 +522,7 @@ async def dashboard_stream(
     That op dumps every nft ruleset, so it runs on its own task with a 15 s floor
     and only while a permitted subscriber asks for it.
     """
-    service = get_session_vyos_service(request)
+    service = get_live_vyos_service(request)
     include_wireguard = await has_permission(request, FeatureGroup.WIREGUARD, PermissionLevel.READ)
     include_vrrp = await has_permission(request, FeatureGroup.HIGH_AVAILABILITY, PermissionLevel.READ)
     include_bgp = await has_permission(request, FeatureGroup.BGP, PermissionLevel.READ)

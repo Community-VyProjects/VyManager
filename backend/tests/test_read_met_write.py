@@ -518,7 +518,7 @@ def test_the_poller_does_not_show_what_was_last_known_and_a_page_that_asks_does(
 
     monkeypatch.setattr(saved_config, "banner_trees", banner_trees)
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
-    monkeypatch.setattr(events, "get_session_vyos_service", lambda _request: object())
+    monkeypatch.setattr(events, "get_live_vyos_service", lambda _request: object())
 
     asyncio.run(events._config_diff_for(ROW, object()))
     asyncio.run(events._get_config_diff_state(request))
@@ -534,7 +534,7 @@ def test_the_diff_route_answers_with_what_was_last_known_while_a_write_runs(monk
 
     service = SimpleNamespace(get_full_config=lambda refresh=False: HALF)
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: service)
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
 
     with Writer(record=COMMITTED):
@@ -544,6 +544,29 @@ def test_the_diff_route_answers_with_what_was_last_known_while_a_write_runs(monk
 
     assert during.has_changes is False
     assert after.added == {"interfaces": {"dummy": {"dum1": {}}}} and after.removed == {} and after.modified == {}
+
+
+def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_router():
+    """Whatever changes a router's config holds ``writing``; the plain lock is for these readers."""
+    only_read = {
+        ("saved_config.py", "seed_baseline"), ("saved_config.py", "seed_shown_baseline"),
+        ("routers/config/pending.py", "_remove_between_commits"),  # changes the stored candidate only
+        ("device_keys.py", "write_lock"), ("device_keys.py", "writing"),
+    }
+    found = set()
+    for path in BACKEND.rglob("*.py"):
+        relative = path.relative_to(BACKEND)
+        if relative.parts[0] in ("tests", "venv", ".venv"):
+            continue
+        for function in ast.walk(ast.parse(path.read_text())):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            for node in ast.walk(function):
+                name = isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None))
+                if name in ("write_lock", "_write_lock_of"):
+                    found.add((relative.as_posix(), function.name))
+
+    assert found <= only_read, found - only_read
 
 
 def test_every_reconcile_outside_the_tests_says_when_its_config_was_read():

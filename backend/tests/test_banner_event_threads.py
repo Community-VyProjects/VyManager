@@ -229,14 +229,18 @@ def test_confirm_route_leaves_the_banner_events_to_confirm_commit(monkeypatch):
         return None
 
     class _Service:
-        def confirm_commit(self, instance_id):
+        def confirm_commit(self, instance_id, may=None):
             return ApiResponse(status=200, request={}, result={}, error="")
 
         def get_full_config(self, refresh=False):
             raise AssertionError("a confirm changes no config; it must not re-read and re-mark it")
 
+    async def administrator(request):
+        return False
+
     monkeypatch.setattr(config_router, "require_write_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda request: _Service())
+    monkeypatch.setattr(config_router, "caller_is_administrator", administrator)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda request: _Service())
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": "inst"})))
 
     response = asyncio.run(config_router.confirm_commit(request))
@@ -269,7 +273,7 @@ def _route_stubs(monkeypatch, service):
     emitted = []
     monkeypatch.setattr(config_router, "require_write_permission", allowed)
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda request: service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda request: service)
     monkeypatch.setattr(config_router.event_manager, "emit", lambda *args: emitted.append(args))
     return emitted
 
@@ -288,7 +292,7 @@ class _WriteThenRead:
         self.wrote = True
         return ApiResponse(status=200, request={}, result={}, error="")
 
-    def commit_operations(self, operations):
+    def commit_operations(self, operations, history=None):
         from pyvyos.core.rest_client import ApiResponse
         self.wrote = True
         self.ops = operations
@@ -366,7 +370,7 @@ def test_refresh_passes_the_no_session_400_through(monkeypatch):
         raise HTTPException(status_code=400, detail={"error": "No active instance"})
 
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", no_session)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", no_session)
 
     with pytest.raises(HTTPException) as exc:
         asyncio.run(config_router.refresh_config(_config_request()))
@@ -384,7 +388,7 @@ def test_commit_confirm_status_without_an_instance_is_a_400(monkeypatch):
         raise AssertionError("a status read must not build a VyOS service")
 
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", no_service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", no_service)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance=None)))
 
     with pytest.raises(HTTPException) as exc:
@@ -400,7 +404,7 @@ def test_commit_confirm_status_reads_state_without_building_a_service(monkeypatc
         raise AssertionError("a status read must not build a VyOS service")
 
     monkeypatch.setattr(config_router, "require_read_permission", allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", no_service)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", no_service)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": "inst-none"})))
 
     assert asyncio.run(config_router.get_commit_confirm_status(request)).active is False

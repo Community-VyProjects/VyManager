@@ -866,7 +866,8 @@ def test_the_status_route_keeps_every_field_the_stream_sends(router):
     _alice_arms()
     data = commit_confirm_state.status(ROW_A)
 
-    assert CommitConfirmStatusResponse(**data).model_dump() == data
+    # can_confirm is the route's own: it is about one caller, and the stream has no caller.
+    assert CommitConfirmStatusResponse(**data).model_dump(exclude={"can_confirm"}) == data
 
 
 # ---------------------------------------------------------------------------

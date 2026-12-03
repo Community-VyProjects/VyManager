@@ -29,11 +29,11 @@ def test_discard_rejected_commit_does_not_save_baseline(monkeypatch):
         def get_full_config(self, refresh=False):
             return {"nat": {"destination": {"rule": {"10": {"description": "live"}}}}}
 
-        def commit_operations(self, operations):
+        def commit_operations(self, operations, history=None):
             return ApiResponse(status=400, request={}, result={}, error="rejected")
 
     monkeypatch.setattr("routers.config.config.require_write_permission", allow)
-    monkeypatch.setattr("routers.config.config.get_session_vyos_service", lambda _req: Service())
+    monkeypatch.setattr("routers.config.config.get_live_vyos_service", lambda _req: Service())
     monkeypatch.setattr("routers.config.config.reconcile_baseline", lambda _id, _cfg, **_read: {"nat": {}})
     monkeypatch.setattr("routers.config.config.set_saved_config", lambda *args: saved.append(args))
 
@@ -77,7 +77,7 @@ class Router:
             raise RuntimeError("router gone")
         return copy.deepcopy(self.running)
 
-    def commit_operations(self, operations):
+    def commit_operations(self, operations, history=None):
         self.committed.extend(operations)
         for operation in operations:
             *parents, last = operation["path"]
@@ -200,7 +200,7 @@ def test_a_rejected_discard_changes_no_snapshot(row):
     saved = {"system": {"host-name": "lab"}}
     running = {"system": {"host-name": "edited"}, "service": {"https": API}}
     router = unsaved(saved, running)
-    router.commit_operations = lambda _operations: SimpleNamespace(status=400, error="rejected")
+    router.commit_operations = lambda _operations, history=None: SimpleNamespace(status=400, error="rejected")
 
     assert config_router._discard_unsaved(router, ROW).status == 400
     assert config_state.get_saved_config(ROW) == saved

@@ -9,10 +9,12 @@ from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 from typing import Optional, Dict, Any, Tuple
-from session_vyos_service import get_session_vyos_service, require_session_instance
-from fastapi_permissions import require_read_permission, require_write_permission
+from session_vyos_service import get_live_vyos_service, require_session_instance
+from fastapi_permissions import caller_is_administrator, require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
+import candidate_state
 import commit_confirm_state
+import config_commits
 import device_keys
 import saved_config
 import logging
@@ -208,7 +210,7 @@ def _reseed_baseline(
 
 def _save_boot_config(service, instance_id: str):
     """Save to the boot config and reseed the baseline, as one step on the router."""
-    with device_keys.writing(instance_id):
+    with device_keys.writing(instance_id), candidate_state.live_reads():
         # Always the device default path. A client-supplied file is not accepted.
         response = service.config_file_save()
         if response.status == 200:
@@ -225,7 +227,7 @@ def _discard_unsaved(service, instance_id: str):
 
     Returns the commit response, or None when there is nothing to discard.
     """
-    with device_keys.writing(instance_id):
+    with device_keys.writing(instance_id), candidate_state.live_reads():
         mark = device_keys.read_mark(instance_id)
         current_config = service.get_full_config(refresh=True)
 
@@ -243,7 +245,10 @@ def _discard_unsaved(service, instance_id: str):
         if not added and not removed and not modified:
             return None
 
-        response = service.commit_operations(_discard_operations(added, removed, modified))
+        # A commit like any other in the router's history: it takes changes off the router.
+        response = service.commit_operations(
+            _discard_operations(added, removed, modified), history=config_commits.DISCARD,
+        )
         if response.status == 200:
             # The discard restored the reconciled baseline, but for the kept node.
             _reseed_baseline(service, instance_id, target, kept_differs)
@@ -264,7 +269,7 @@ async def get_config_diff(request: Request):
     """
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
         # Changes made outside VyManager are absorbed into the baseline, so the
         # banner only reports VyManager's own pending edits. While a commit
@@ -307,7 +312,7 @@ async def save_config(request: Request):
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
 
         response = await run_in_threadpool(_save_boot_config, service, instance_id)
@@ -345,7 +350,7 @@ async def discard_config(request: Request):
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance['id']
         response = await run_in_threadpool(_discard_unsaved, service, instance_id)
         if response is None:
@@ -380,7 +385,7 @@ async def refresh_config(request: Request):
     """
     await require_read_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         await run_in_threadpool(service.get_full_config, refresh=True)
         return SaveConfigResponse(success=True, message="Configuration cache refreshed")
     except HTTPException:
@@ -407,6 +412,18 @@ class CommitConfirmStatusResponse(BaseModel):
     started_by_name: Optional[str] = None
     started_by_known: bool = False
     unsaved_before: bool = False
+    # With a pending one, from the status route only: whether THIS caller may confirm it (the
+    # starter, or an administrator). The banner stream sends one status to everyone and leaves it out.
+    can_confirm: Optional[bool] = None
+
+
+async def _may_confirm(request: Request, session: commit_confirm_state.CommitConfirmSession) -> bool:
+    """Whether the caller may confirm this session. The starter is not looked up as an
+    administrator: their own confirm must not wait on, or fail with, that lookup."""
+    actor = commit_confirm_state.current_actor.get()
+    if commit_confirm_state.may_confirm(session, actor, False):
+        return True
+    return commit_confirm_state.may_confirm(session, actor, await caller_is_administrator(request))
 
 
 @router.get("/commit-confirm/status", response_model=CommitConfirmStatusResponse)
@@ -425,7 +442,12 @@ async def get_commit_confirm_status(request: Request):
         instance = require_session_instance(request)
         enabled = bool(instance.get("commit_confirm_enabled")) and commit_confirm_state.supports_commit_confirm(
             instance.get("vyos_version"))
-        return CommitConfirmStatusResponse(**commit_confirm_state.status(instance["id"], enabled=enabled))
+        # One read of the session: what the reply says and whether the caller may confirm are about the same timer.
+        session = commit_confirm_state.get_active(instance["id"])
+        status = commit_confirm_state.describe(session, instance["id"], enabled)
+        if session is not None:
+            status["can_confirm"] = await _may_confirm(request, session)
+        return CommitConfirmStatusResponse(**status)
     except HTTPException:
         raise
     except Exception:
@@ -440,13 +462,28 @@ async def confirm_commit(request: Request):
 
     This makes the previously applied changes permanent. It does not save
     them to disk; the unsaved-changes banner still offers Save.
+
+    Only the user who started it, or an administrator, may (403 otherwise):
+    the others on the router wait for them, or for the timer.
     """
     await require_write_permission(request, FeatureGroup.CONFIGURATION)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         instance_id = request.state.instance["id"]
+        actor = commit_confirm_state.current_actor.get()
+        # Asked before the router's write lock is taken (the lookup is a database read). The
+        # answer is about the caller; which timer it applies to is decided under the lock.
+        pending = commit_confirm_state.blocking(instance_id)
+        administrator = (
+            pending is not None
+            and not commit_confirm_state.may_confirm(pending, actor, False)
+            and await caller_is_administrator(request)
+        )
 
-        response = await run_in_threadpool(service.confirm_commit, instance_id)
+        response = await run_in_threadpool(
+            service.confirm_commit, instance_id,
+            lambda session: commit_confirm_state.may_confirm(session, actor, administrator),
+        )
 
         if response.status != 200:
             return SaveConfigResponse(

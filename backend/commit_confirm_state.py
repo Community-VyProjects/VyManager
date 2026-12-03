@@ -15,15 +15,16 @@ Callers pass an instance id; it is mapped to the router here.
 """
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 import device_keys
-from ordered_writes import OrderedWrites
+from ordered_writes import OrderedWrites, column_time
 
 logger = logging.getLogger(__name__)
 
@@ -146,20 +147,48 @@ def known_action(instance_id: str) -> Optional[str]:
         return _known_actions.get(device_keys.key_for(instance_id))
 
 
+_armed: contextvars.ContextVar[Optional[List[CommitConfirmSession]]] = contextvars.ContextVar(
+    "commit_confirm_armed", default=None,
+)
+
+
+@contextlib.contextmanager
+def armed_here() -> Iterator[List[CommitConfirmSession]]:
+    """Collect the sessions recorded (``set_active``) by the calls made inside the block.
+
+    For a caller that must know the timer its own commit armed: asking for the
+    router's pending session afterwards misses one that has already run out
+    (a commit the router finished long after its reply) and could find
+    another's.
+    """
+    found: List[CommitConfirmSession] = []
+    token = _armed.set(found)
+    try:
+        yield found
+    finally:
+        _armed.reset(token)
+
+
 def set_active(
     instance_id: str,
     confirm_time_minutes: int,
     action: str = DEFAULT_ACTION,
     unsaved_before: bool = False,
+    armed_seconds_ago: float = 0.0,
 ) -> CommitConfirmSession:
     """Record a new pending commit-confirm on the router the commit went to.
+
+    ``armed_seconds_ago``: how long before this call the router may have
+    armed its timer (the outcome of a commit it ran after answering is only
+    known later). The countdown runs from then, so it never shows more time
+    than the router has left.
 
     Keyed by the router the row names (``candidate_key``), not by whether its
     credentials were verified yet: a lost reply (502/504) can arm the timer
     before any read verified the row, and the router blocks everyone then.
     A verified row's key is the same router.
     """
-    now = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc) - timedelta(seconds=max(0.0, armed_seconds_ago))
     actor = current_actor.get()
     router = device_keys.candidate_key(instance_id)
     session = CommitConfirmSession(
@@ -182,6 +211,9 @@ def set_active(
         # memory changed: a clear's delete cannot get ahead of this save.
         not_queued = _store.save(session)
     _store.warn(not_queued)
+    noted = _armed.get()
+    if noted is not None:
+        noted.append(session)
     logger.info(
         "Commit-confirm started on %s via instance %s (%d min, action=%s)",
         session.device_key, instance_id, confirm_time_minutes, action,
@@ -217,6 +249,27 @@ def blocking(instance_id: str) -> Optional[CommitConfirmSession]:
     return get_active(instance_id) or _active_on(device_keys.candidate_key(instance_id))
 
 
+def may_confirm(session: CommitConfirmSession, actor: Optional[Actor], administrator: bool) -> bool:
+    """Whether this caller may stop the session's rollback timer.
+
+    The user who started it, and an administrator. When no starter was
+    recorded (a commit made with no user, or a timer a lost reply armed),
+    nobody is "the starter": then anyone the route lets in may, since a timer
+    nobody can stop takes the change back. An API token's commit is its
+    owner's.
+    """
+    if administrator or not session.started_by_id:
+        return True
+    return bool(actor and actor.user_id == session.started_by_id)
+
+
+def not_yours(session: CommitConfirmSession) -> str:
+    """What a caller who may not confirm is told; the starter is named as the banner names them."""
+    name = session.starter_label()
+    who = f"{name}, who started this commit-confirm," if name else "the user who started this commit-confirm,"
+    return f"Only {who} or an administrator can confirm it."
+
+
 def clear(instance_id: str) -> None:
     """Clear the router's session (after confirm)."""
     key = device_keys.key_for(instance_id)
@@ -245,7 +298,11 @@ def status(instance_id: str, service: Any = None, enabled: Optional[bool] = None
             and getattr(config, "commit_confirm_enabled", False)
             and supports_commit_confirm(getattr(config, "version", None))
         )
-    session = get_active(instance_id)
+    return describe(get_active(instance_id), instance_id, enabled)
+
+
+def describe(session: Optional[CommitConfirmSession], instance_id: str, enabled: bool) -> Dict[str, Any]:
+    """``status`` for a session the caller already holds, so what it adds is about the same one."""
     if session is not None:
         return {**session.to_dict(), "enabled": enabled}
     return {
@@ -286,7 +343,7 @@ class _Store(OrderedWrites):
                         "unsavedBefore" = EXCLUDED."unsavedBefore"
                     """,
                     session.device_key, session.instance_id,
-                    _naive_utc(session.started_at), _naive_utc(session.expires_at),
+                    column_time(session.started_at), column_time(session.expires_at),
                     session.confirm_time_minutes, session.action,
                     session.started_by_id, session.started_by_name, session.started_by_org,
                     session.unsaved_before,
@@ -299,16 +356,9 @@ class _Store(OrderedWrites):
             async with pool.acquire() as conn:
                 await conn.execute(
                     'DELETE FROM commit_confirm_sessions WHERE "deviceKey" = $1 AND "startedAt" = $2',
-                    session.device_key, _naive_utc(session.started_at),
+                    session.device_key, column_time(session.started_at),
                 )
         return self.schedule(remove)
-
-
-def _naive_utc(moment: datetime) -> datetime:
-    # Prisma DateTime columns are TIMESTAMP(3) without time zone, in UTC; the
-    # value is cut to milliseconds so it matches what the column stores.
-    moment = moment.astimezone(timezone.utc).replace(tzinfo=None)
-    return moment.replace(microsecond=moment.microsecond // 1000 * 1000)
 
 
 _store = _Store()

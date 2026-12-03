@@ -443,6 +443,7 @@ def _patch_archive_endpoint(monkeypatch, error):
 
     monkeypatch.setattr(system_router, "require_read_permission", allow)
     monkeypatch.setattr(system_router, "get_session_vyos_service", lambda request: _Service())
+    monkeypatch.setattr(system_router, "get_live_vyos_service", lambda request: _Service())
     monkeypatch.setattr(system_router.CommandMapperRegistry, "get_mapper", lambda *args: _Mapper())
     monkeypatch.setattr(system_router, "_list_archive_files", fail)
     monkeypatch.setattr(system_router, "fetch_archive_file_content", fail)
@@ -722,6 +723,7 @@ def test_archive_and_container_pins_do_not_join_the_handler_transaction(monkeypa
 
     monkeypatch.setattr(system_router, "require_read_permission", allow)
     monkeypatch.setattr(system_router, "get_session_vyos_service", lambda request: _Service())
+    monkeypatch.setattr(system_router, "get_live_vyos_service", lambda request: _Service())
     monkeypatch.setattr(system_router.CommandMapperRegistry, "get_mapper", lambda *args: _Mapper())
     monkeypatch.setattr(system_router, "independent_org_conn", independent)
     monkeypatch.setattr(system_router, "_list_archive_files", capture_list)

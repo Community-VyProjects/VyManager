@@ -38,6 +38,11 @@ export interface CommitConfirmStatus {
   started_by_known?: boolean;
   /** Unsaved changes were already live when the timer was armed. */
   unsaved_before?: boolean;
+  /**
+   * Whether this user may confirm the pending one (its starter, or an administrator). Only
+   * the status route says: the banner stream sends one status to everyone and leaves it out.
+   */
+  can_confirm?: boolean | null;
 }
 
 // ============================================================================

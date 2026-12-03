@@ -2,7 +2,9 @@
 
 import pytest
 
+import candidate_state
 import commit_confirm_state
+import config_revisions
 import config_state
 import device_keys
 import vyos_service
@@ -21,6 +23,8 @@ def _reset_router_state() -> None:
         commit_confirm_state._sessions.clear()
         commit_confirm_state._known_actions.clear()
     commit_confirm_state.detach_store()
+    candidate_state.reset()
+    config_revisions.reset()
     with config_state._lock:
         config_state._saved_config_snapshots.clear()
         config_state._managed_config_snapshots.clear()
@@ -36,7 +40,14 @@ def _fresh_router_state():
     commit-confirm, no snapshots and no database store attached.
     """
     _reset_router_state()
+    # A test that builds a session service in its own thread would leave the
+    # staging mark set for every later test.
+    token = candidate_state.staging_feature.set(None)
+    read, base = config_revisions._read.set(None), config_revisions.base.set(None)
     yield
+    config_revisions._read.reset(read)
+    config_revisions.base.reset(base)
+    candidate_state.staging_feature.reset(token)
     _reset_router_state()
 
 

@@ -37,6 +37,7 @@ import { systemSettingsService, type SystemConfig, type SystemCapabilities, type
 import { useToast } from "@/hooks/useToast";
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
+import { beginSave } from "@/lib/pending-signal";
 
 interface Props {
   config: SystemConfig;
@@ -88,6 +89,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleDeleteUser = async () => {
+    const staged = beginSave();
     if (!deleteUserTarget) return;
     setDeleting(true);
     try {
@@ -95,7 +97,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       if (!result.success) {
         toast.error(t("deleteFailed"), result.error ?? t("users.deleteUserFailed"));
       } else {
-        toast.success(t("users.userDeleted"), t("users.userDeletedDetail", { name: deleteUserTarget }));
+        if (staged()) toast.staged(t("users.userDeleted"), t("users.userDeletedDetail", { name: deleteUserTarget }));
         onRefresh();
       }
     } catch {
@@ -107,6 +109,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleDeleteSshKey = async () => {
+    const staged = beginSave();
     if (!deleteSshTarget) return;
     setDeletingSsh(true);
     try {
@@ -117,7 +120,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       if (!result.success) {
         toast.error(t("deleteFailed"), result.error ?? t("users.deleteKeyFailed"));
       } else {
-        toast.success(t("users.keyRemoved"));
+        if (staged()) toast.staged(t("users.keyRemoved"));
         onRefresh();
       }
     } catch {
@@ -129,6 +132,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleSaveLoginSettings = async () => {
+    const staged = beginSave();
     setLoginSaving(true);
     setLoginError(null);
     try {
@@ -156,7 +160,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         return;
       }
 
-      toast.success(t("users.loginSaved"));
+      if (staged()) toast.staged(t("users.loginSaved"));
       setEditingLogin(false);
       onRefresh();
     } catch {

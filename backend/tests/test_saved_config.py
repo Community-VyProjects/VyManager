@@ -615,7 +615,7 @@ def test_the_banner_stream_diffs_the_config_that_seeding_read_not_its_own_earlie
 def test_the_diff_endpoint_diffs_the_config_that_seeding_read_not_its_own_earlier_read(monkeypatch):
     router, _now = unsaved_router()
     monkeypatch.setattr(config_router, "require_read_permission", _allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: stale_then_fresh(router))
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: stale_then_fresh(router))
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 
@@ -641,7 +641,7 @@ def test_the_banner_stream_shows_nothing_after_a_restart_when_everything_is_save
 def test_the_diff_endpoint_shows_the_unsaved_change_after_a_restart(monkeypatch):
     router, _now = unsaved_router()
     monkeypatch.setattr(config_router, "require_read_permission", _allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: router)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: router)
     request = SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))
 
     response = asyncio.run(config_router.get_config_diff(request))
@@ -658,7 +658,7 @@ def test_discard_after_a_restart_reverts_the_unsaved_change(banner_first):
         asyncio.run(events._config_diff_for(ROW, router))  # the banner seeds the baseline
     committed = []
 
-    def commit(operations):
+    def commit(operations, history=None):
         committed.extend(operations)
         router.live_config = live()
         return SimpleNamespace(status=200, error="")
@@ -675,7 +675,7 @@ def test_discard_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
     router, _now = unsaved_router()
     stale_then_fresh(router)
     committed = []
-    router.commit_operations = lambda operations: committed.extend(operations) or SimpleNamespace(status=200, error="")
+    router.commit_operations = lambda operations, history=None: committed.extend(operations) or SimpleNamespace(status=200, error="")
 
     config_router._discard_unsaved(router, ROW)
 
@@ -749,7 +749,7 @@ def test_a_boot_only_value_that_is_gone_from_the_baseline_is_not_put_back_as_a_m
 
 def test_discard_with_nothing_looked_at_yet_and_nothing_unsaved_discards_nothing():
     router = Router(live())
-    router.commit_operations = lambda operations: pytest.fail("nothing to discard")
+    router.commit_operations = lambda operations, history=None: pytest.fail("nothing to discard")
 
     assert config_router._discard_unsaved(router, ROW) is None
 
@@ -781,7 +781,7 @@ def test_a_changed_secret_shows_as_changed_without_the_saved_value():
 def test_the_diff_endpoint_does_not_send_the_saved_secret_either(monkeypatch):
     router, _now = rotated_key_router()
     monkeypatch.setattr(config_router, "require_read_permission", _allowed)
-    monkeypatch.setattr(config_router, "get_session_vyos_service", lambda _request: router)
+    monkeypatch.setattr(config_router, "get_live_vyos_service", lambda _request: router)
 
     response = asyncio.run(config_router.get_config_diff(SimpleNamespace(state=SimpleNamespace(instance={"id": ROW}))))
 
@@ -822,7 +822,7 @@ def test_discard_still_restores_the_saved_secret():
     router, _now = changed_password_router()
     diff = asyncio.run(events._config_diff_for(ROW, router))
     committed = []
-    router.commit_operations = lambda operations: committed.extend(operations) or SimpleNamespace(status=200, error="")
+    router.commit_operations = lambda operations, history=None: committed.extend(operations) or SimpleNamespace(status=200, error="")
 
     config_router._discard_unsaved(router, ROW)
 
@@ -837,7 +837,7 @@ def test_discard_after_a_restart_leaves_the_changed_api_key_and_keeps_it_in_the_
     before = asyncio.run(events._config_diff_for(ROW, router))
     committed = []
 
-    def commit(operations):
+    def commit(operations, history=None):
         committed.extend(operations)
         now["system"]["login"]["user"]["vyos"]["authentication"]["encrypted-password"] = "$6$saved"
         return SimpleNamespace(status=200, error="")

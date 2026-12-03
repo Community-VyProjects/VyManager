@@ -1,3 +1,4 @@
+import { apiClient } from "@/lib/api/client";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
 import { showService, type InterfaceName } from "@/lib/api/show";
@@ -320,23 +321,23 @@ export const networkIndexer: SearchIndexer = {
   index: async (i18n) => {
     const [interfaces, dhcp, nat, vrf] = await Promise.all([
       safeIndex("interfaces", async () => {
-        const ethConfig = await ethernetService.getConfig();
-        const allIfaces = await showService.getAllInterfaces();
+        const ethConfig = await apiClient.background(() => ethernetService.getConfig());
+        const allIfaces = await apiClient.background(() => showService.getAllInterfaces());
         return buildLocalized(i18n, (l) => indexInterfaces(ethConfig, allIfaces, l));
       }),
 
       safeIndex("dhcp", async () => {
-        const config = await dhcpServerService.getConfig();
+        const config = await apiClient.background(() => dhcpServerService.getConfig());
         return buildLocalized(i18n, (l) => indexDhcp(config, l));
       }),
 
       safeIndex("nat", async () => {
-        const config = await natService.getConfig();
+        const config = await apiClient.background(() => natService.getConfig());
         return buildLocalized(i18n, (l) => indexNat(config, l));
       }),
 
       safeIndex("vrf", async () => {
-        const config = await vrfService.getConfig();
+        const config = await apiClient.background(() => vrfService.getConfig());
         return buildLocalized(i18n, (l) => indexVrf(config, l));
       }),
     ]);
