@@ -377,6 +377,7 @@ class VyOSService:
             device_keys.rejected(self.config.instance_id)
             self._cached_config = None
         elif vyos_replied:
+            self._vyos_answers += 1
             device_keys.verified(self.config.instance_id)
 
     def _refuse_during_commit_confirm(self) -> None:
@@ -642,9 +643,10 @@ class VyOSService:
         with self._write_lock():
             self._refuse_during_commit_confirm()
             router = self.router_named()
+            reached = self._reached(router)
             response = self._commit_operations(operations)
             if history is not None:
-                self.note_commit(router, history, operations, response)
+                self.note_commit(router, history, operations, response, reached=reached())
         return response
 
     def _commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
@@ -844,13 +846,14 @@ class VyOSService:
 
         with self._write_lock():
             router = self.router_named()
+            reached = self._reached(router)
             operations = [] if batch.is_empty() else batch.get_operations()
             with commit_confirm_state.armed_here() as armed:
                 response = self._commit_batch(batch)
             # Under the lock, like a staged commit's entry: before a confirmation of its timer.
             self.note_commit(
                 router, config_commits.DIRECT, operations, response,
-                confirm_until=armed[-1].expires_at if armed else None,
+                confirm_until=armed[-1].expires_at if armed else None, reached=reached(),
             )
         return response
 
@@ -889,6 +892,22 @@ class VyOSService:
         router = device_keys.candidate_key(instance_id)
         return None if router == instance_id else router
 
+    # How often VyOS itself has answered this service (see _router_answered and _reached).
+    _vyos_answers = 0
+
+    def _reached(self, router: Optional[str]) -> Callable[[], bool]:
+        """Asked before a commit, with router_named(); the function it gives says, after the commit,
+        whether a lost answer can be laid to that router.
+
+        It can when the row was verified on that router before the commit (whatever
+        the row is pointed at, or refused, since), or when VyOS itself answered this
+        service while the commit ran. Otherwise nothing shows the request ever got there.
+        """
+        instance_id = self.config.instance_id
+        before = bool(instance_id) and router is not None and device_keys.key_for(instance_id) == router
+        answers = self._vyos_answers
+        return lambda: before or self._vyos_answers > answers
+
     def note_commit(
         self,
         router: Optional[str],
@@ -896,6 +915,7 @@ class VyOSService:
         operations: Optional[List[Dict[str, Any]]],
         response: ApiResponse,
         confirm_until: Optional[datetime] = None,
+        reached: bool = True,
     ) -> None:
         """Write a commit that did not go through staging into the router's history.
 
@@ -904,17 +924,20 @@ class VyOSService:
         that was never sent or that the router refused before running
         anything (401, 403, 503). A lost answer is noted as unknown, with the
         rollback timer it may have armed; a rejection as rejected: nothing
-        takes such a commit back. A lost answer from a row that is not
-        verified on that router is not noted: nothing shows the request ever
-        reached it, and the entry is told to everyone on the router. The operations are kept with secrets masked;
-        ``operations`` None is a commit that has none to show (a loaded file).
+        takes such a commit back. A lost answer is not noted when nothing
+        shows the request reached that router (``reached`` False, from
+        _reached()): the entry is told to everyone on the router, in every
+        organization. It is noted all the same when it comes with a rollback
+        timer (``confirm_until``), which everyone on the router is shown
+        already. The operations are kept with secrets masked; ``operations``
+        None is a commit that has none to show (a loaded file).
         """
         if router is None or response.status in (401, 403, 503):
             return
         if response.status == 200:
             status = config_commits.APPLIED
         elif response.status in (502, 504):
-            if device_keys.key_for(self.config.instance_id or "") != router:
+            if not reached and confirm_until is None:
                 return
             status = config_commits.UNKNOWN
         else:
@@ -1492,10 +1515,11 @@ class VyOSService:
         with self._write_lock():
             self._refuse_during_commit_confirm()
             router = self.router_named()
+            reached = self._reached(router)
             response = self._config_file_call("load", lambda: self.device.config_file_load(file=file))
             # A file that changes the router's HTTPS service is committed after the reply, too.
             self._finish_background_commit(None, None, response)
-            self.note_commit(router, config_commits.RESTORE, None, response)
+            self.note_commit(router, config_commits.RESTORE, None, response, reached=reached())
             if instance_id:
                 if response.status == 200:
                     self._record_managed_config(instance_id)

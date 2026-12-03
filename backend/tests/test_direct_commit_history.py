@@ -129,7 +129,73 @@ def test_what_the_router_itself_answered_a_row_not_verified_before_is_history(sv
 
     svc.execute_batch(batch(HOST_NAME))
 
+    assert device_keys.key_for("inst-stage") == ROUTER  # VyOS's own answer verifies the row before it is noted
     assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [(status, ROUTER)]
+
+
+def test_a_lost_answer_to_a_discard_from_a_row_not_verified_is_not_history(svc):
+    device_keys.rejected("inst-stage")
+    answers(svc, requests.exceptions.ReadTimeout("slow"))
+
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 504
+
+    assert svc.noted == []
+
+
+@pytest.mark.parametrize("meanwhile", [
+    lambda: device_keys.note("inst-stage", "other.lab", 443, "org-1"),  # the row is given another host
+    lambda: device_keys.forget("inst-stage"),  # its settings are edited
+    lambda: device_keys.rejected("inst-stage"),
+], ids=["re-pointed", "forgotten", "refused"])
+def test_a_lost_answer_is_history_for_a_row_verified_before_the_commit_whatever_became_of_it_meanwhile(svc, meanwhile):
+    def configure_multiple_op(op_path=None):
+        meanwhile()
+        raise requests.exceptions.ReadTimeout("slow")
+
+    svc.device.configure_multiple_op = configure_multiple_op
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 504
+
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [("unknown", ROUTER)]
+
+
+@pytest.mark.parametrize("verified_before", [True, False])
+def test_a_commit_vyos_answered_and_then_was_not_seen_to_end_is_history(svc, monkeypatch, verified_before):
+    """A commit the router runs after its reply: the reply shows it got there, though the key is refused since."""
+    if not verified_before:
+        device_keys.rejected("inst-stage")
+    answers(svc, reply())
+
+    def not_seen_to_end(operations, before, response):
+        svc._router_answered(401, False)  # a read while waiting: the commit took the key away
+        response.status = 504
+        return 0.0
+
+    monkeypatch.setattr(svc, "_finish_background_commit", not_seen_to_end)
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 504
+
+    assert device_keys.key_for("inst-stage") != ROUTER
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [("unknown", ROUTER)]
+
+
+def test_a_lost_answer_that_may_have_armed_a_rollback_timer_is_history_also_for_a_row_not_verified(svc, monkeypatch):
+    """Everyone on the router is shown that timer and is held up by it: its entry goes with it."""
+    device_keys.rejected("inst-stage")
+    svc.config.commit_confirm_enabled = True
+
+    def lost(sent, instance_id):
+        unanswered = answer(504, "no answer")
+        svc._note_failed_commit(instance_id, sent.get_operations(), unanswered, commit_confirm=True)
+        return unanswered
+
+    monkeypatch.setattr(svc, "execute_batch_with_confirm", lost)
+    svc.execute_batch(batch(HOST_NAME))
+    session = commit_confirm_state.blocking("inst-stage")
+    commit_confirm_state.clear("inst-stage")
+
+    assert session is not None
+    assert [(entry["status"], entry["confirm_until"]) for entry in svc.noted] == [("unknown", session.expires_at)]
 
 
 def test_a_lost_answer_to_a_loaded_file_from_a_row_not_verified_is_not_history(svc):
