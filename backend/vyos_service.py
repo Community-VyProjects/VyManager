@@ -1504,7 +1504,10 @@ class VyOSService:
                     detail="No commit-confirm is pending on this router.",
                 )
             if may is not None and not may(session):
-                raise HTTPException(status_code=403, detail=commit_confirm_state.not_yours(session))
+                # As in _refuse_during_commit_confirm: a row that has not shown it can
+                # reach this router learns nothing more than that a timer is pending.
+                shares = device_keys.key_for(instance_id) == session.device_key
+                raise HTTPException(status_code=403, detail=commit_confirm_state.not_yours(session, shares))
 
             # Tested format: confirm goes to /config-file with op: confirm
             response = self._post_api("config-file", {"op": "confirm"})

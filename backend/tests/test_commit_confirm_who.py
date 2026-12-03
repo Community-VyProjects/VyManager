@@ -95,6 +95,29 @@ def test_a_refused_confirm_does_not_reach_the_router_and_leaves_the_timer(armed)
     assert commit_confirm_state.get_active(ROW) is not None
 
 
+def test_a_refusal_names_nobody_to_a_row_that_only_names_the_router(armed):
+    """Another row with the router's address but credentials the router never answered:
+    whoever typed a hostname would otherwise read who is working on that router."""
+    other = "inst-who-other"
+    device_keys.note(other, "lab", 443, "org-1")
+    service = VyOSService(VyOSDeviceConfig(hostname="lab", apikey="wrong", version="1.5", instance_id=other))
+    try:
+        assert commit_confirm_state.get_active(other) is None  # it shows this row no countdown
+        with pytest.raises(HTTPException) as refused:
+            service.confirm_commit(other, lambda session: False)
+        assert refused.value.status_code == 403
+        assert refused.value.detail == "Only the user who started this commit-confirm, or an administrator can confirm it."
+
+        device_keys.verified(other)  # once the router answered its credentials, it is told as the banner tells it
+        with pytest.raises(HTTPException) as refused:
+            service.confirm_commit(other, lambda session: False)
+        assert refused.value.detail == "Only Alice, who started this commit-confirm, or an administrator can confirm it."
+    finally:
+        device_keys.forget(other)
+    assert armed.sent == []
+    assert commit_confirm_state.get_active(ROW) is not None
+
+
 def test_an_allowed_confirm_and_one_nobody_is_asked_about_stop_the_timer(armed):
     token = commit_confirm_state.current_actor.set(CAROL)
     try:
