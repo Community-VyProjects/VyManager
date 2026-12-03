@@ -13,6 +13,7 @@ import {
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { apiClient } from "@/lib/api/client";
 import type { CommitConfirmStatus } from "@/lib/api/config";
 import {
   pendingService,
@@ -81,7 +82,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const load = useCallback(async () => {
     const fetch = ++fetches.current;
     try {
-      const fetched = await pendingService.list();
+      const fetched = await apiClient.background(() => pendingService.list());
       if (fetch < applied.current) {
         return; // a later fetch already answered
       }

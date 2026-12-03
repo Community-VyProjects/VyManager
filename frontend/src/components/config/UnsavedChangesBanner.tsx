@@ -8,6 +8,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { apiClient } from "@/lib/api/client";
 import { configService, type ConfigDiff, type CommitConfirmStatus } from "@/lib/api/config";
 import { ConfigDiffModal } from "./ConfigDiffModal";
 import { discardKeepsHttpsChanges } from "./discard-kept";
@@ -88,7 +89,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
       // SSE will push the updated diff shortly; the eager fetch is best
       // effort, so its failure never reads as a failed confirm or save.
-      configService.getDiff().then(setDiff).catch(() => undefined);
+      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       const msg = thrownMessage(err, t("banner.confirmFailed"));
       setError(msg);
@@ -112,7 +113,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       toast.success(t("banner.savedTitle"), t("banner.savedMessage"));
       // SSE will push the updated diff shortly; the eager fetch is best
       // effort, so its failure never reads as a failed confirm or save.
-      configService.getDiff().then(setDiff).catch(() => undefined);
+      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       const msg = thrownMessage(err, t("banner.saveFailed"));
       setError(msg);

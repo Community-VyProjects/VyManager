@@ -13,6 +13,8 @@ Like the staged changes, entries belong to the router (``device_keys``), so
 every instance row on it shows the same history. A write is handed to the
 app's event loop and not waited for (``ordered_writes``): the commit is done
 whether or not its entry could be written, and a failed write is logged.
+Once an entry is written, everyone watching the router is told its id
+(``config_committed`` on the banner stream).
 """
 
 import asyncio
@@ -25,6 +27,7 @@ from typing import Any, Dict, List, Optional
 
 import asyncpg
 
+from events.event_manager import EVENT_CONFIG_COMMITTED, event_manager
 from ordered_writes import OrderedWrites, column_time
 
 logger = logging.getLogger(__name__)
@@ -120,7 +123,13 @@ def record(
     async def write(pool: Any) -> None:
         async with pool.acquire() as conn:
             await insert(conn, entry)
-            await prune(conn, device_key, MOST_KEPT)
+            # Told once the entry can be read, and only then: whoever hears of it asks for it.
+            event_manager.emit_to_router(device_key, EVENT_CONFIG_COMMITTED, {"id": entry.id})
+            try:
+                await prune(conn, device_key, MOST_KEPT)
+            except Exception:
+                # The entry is written and told; only the old ones stay a while longer.
+                logger.exception("Could not prune the commit history of %s", device_key)
 
     _writes.warn(_writes.schedule(write))
     return entry

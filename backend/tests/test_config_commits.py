@@ -10,6 +10,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 import config_commits
+import device_keys
+from events.event_manager import event_manager
 
 ROUTER = "r-history.lab:443"
 CHANGES = [{
@@ -119,6 +121,67 @@ def test_noting_a_confirmation_never_fails_the_confirmation(attached, caplog):
     caplog.clear()
     config_commits.confirmed(ROUTER, until, actor_id=None, actor_name=None, actor_org_id=None)
     assert "Commit history not persisted" in caplog.text
+
+
+@pytest.fixture
+def watching(attached):
+    """Subscribers on two rows of the router and on a row of another one; gives what each heard."""
+    device_keys.note("inst-1", "r-history.lab", 443, "org-1")
+    device_keys.note("inst-2", "r-history.lab", 443, "org-2")
+    device_keys.note("inst-9", "elsewhere.lab", 443, "org-1")
+    for row in ("inst-1", "inst-2", "inst-9"):
+        device_keys.verified(row)
+
+    async def subscribe(row):
+        return event_manager.subscribe(row)
+
+    queues = {row: attached.run(subscribe(row)) for row in ("inst-1", "inst-2", "inst-9")}
+
+    def heard():
+        async def drain():
+            await asyncio.sleep(0.05)
+            return {row: [json.loads(queue.get_nowait()) for _ in range(queue.qsize())] for row, queue in queues.items()}
+        return attached.run(drain())
+
+    yield heard
+    for row, queue in queues.items():
+        event_manager.unsubscribe(row, queue)
+        device_keys.forget(row)
+
+
+def test_every_row_on_the_router_is_told_of_a_written_commit_by_its_id_alone(attached, watching, monkeypatch):
+    deliver = event_manager._deliver
+    monkeypatch.setattr(
+        event_manager, "_deliver",
+        lambda rows, kind, data: (attached.executed.append((f"told {kind}", ())), deliver(rows, kind, data)),
+    )
+    entry = note()
+
+    told = {"type": "config_committed", "data": {"id": entry.id}}
+    assert watching() == {"inst-1": [told], "inst-2": [told], "inst-9": []}
+    # Told after the entry was written, so that asking for it finds it; before the old entries are pruned.
+    assert [sql.split()[0] + " " + sql.split()[1] for sql, _args in attached.executed] == [
+        "INSERT INTO", "told config_committed", "DELETE FROM",
+    ]
+
+
+def test_a_failed_prune_is_not_a_failed_entry(attached, watching, caplog, monkeypatch):
+    async def refuse(conn, device_key, keep):
+        raise RuntimeError("database said no")
+
+    monkeypatch.setattr(config_commits, "prune", refuse)
+    entry = note()
+
+    assert watching()["inst-1"] == [{"type": "config_committed", "data": {"id": entry.id}}]
+    assert "Could not prune the commit history of " + ROUTER in caplog.text
+    assert "Could not persist commit history" not in caplog.text
+
+
+def test_nobody_is_told_of_a_commit_whose_entry_could_not_be_written(attached, watching):
+    attached.fail = True
+    note()
+
+    assert watching() == {"inst-1": [], "inst-2": [], "inst-9": []}
 
 
 def test_noting_a_commit_never_fails_the_commit(attached, caplog):
