@@ -6,17 +6,63 @@ import type {
 /** What the backend puts in place of everything after a node that holds a secret. */
 export const MASK = "********";
 
+/** A word of a command longer than this is shown shortened until the user asks for all of it. */
+export const LONG_PART = 120;
+/** How much of a shortened word stays: its start and its end. */
+const KEPT_START = 48;
+const KEPT_END = 16;
+/** A change with more commands than this is listed closed. */
+export const FEW_COMMANDS = 8;
+
+/** One word of a command as it is printed. */
+export interface CommandPart {
+  text: string;
+  /** The word shortened, or null when it is shown whole. */
+  short: string | null;
+  /** How many characters the value holds. */
+  length: number;
+}
+
 /**
- * The operation as the CLI command it stands for. A part made of anything but
- * plain characters is put in single quotes as it is (a backslash stays one
- * backslash); a single quote inside is written the shell's way (`'\''`).
- * The mask of a hidden value is no value and stays bare.
+ * The operation as the words of the CLI command it stands for, the op first.
+ * A part made of anything but plain characters is put in single quotes as it
+ * is (a backslash stays one backslash); a single quote inside is written the
+ * shell's way (`'\''`). The mask of a hidden value is no value and stays bare.
+ * A long part (a certificate, a key) also comes shortened to its start and end.
  */
+export function operationParts(operation: PendingOperation): CommandPart[] {
+  return [operation.op, ...operation.path].map((part, index) => {
+    const text = index === 0 || part === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(part)
+      ? part
+      : `'${part.replace(/'/g, "'\\''")}'`;
+    const characters = Array.from(part);
+    if (index === 0 || characters.length <= LONG_PART) {
+      return { text, short: null, length: characters.length };
+    }
+    const shown = Array.from(text);
+    return {
+      text,
+      short: `${shown.slice(0, KEPT_START).join("")}…${shown.slice(-KEPT_END).join("")}`,
+      length: characters.length,
+    };
+  });
+}
+
+/** The operation as the CLI command it stands for (see operationParts), nothing shortened. */
 export function operationText(operation: PendingOperation): string {
-  const parts = operation.path.map((part) =>
-    part === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`,
-  );
-  return [operation.op, ...parts].join(" ");
+  return operationParts(operation).map((part) => part.text).join(" ");
+}
+
+/**
+ * Whether a change is listed with its commands showing. What the user chose
+ * for it counts first; otherwise a change with few commands is open, and so
+ * is one a failed commit points at and one that cannot be read (it has a
+ * note to show, no commands).
+ */
+export function showsCommands(
+  change: PendingChange, marked: boolean, chosen: ReadonlyMap<string, boolean>,
+): boolean {
+  return chosen.get(change.id) ?? (marked || change.operations === null || change.operations.length <= FEW_COMMANDS);
 }
 
 /**

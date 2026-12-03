@@ -13,7 +13,8 @@ import {
   MOST_SHOWN, confirmationOf, detailOf, historyEvents, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf, unreadableOf,
   type Tone,
 } from "./commit-history";
-import { authorLabel, operationText } from "./pending-changes";
+import { authorLabel } from "./pending-changes";
+import { OperationList } from "./OperationList";
 
 const TEXT: Record<Tone, string> = {
   ok: "text-green-700 dark:text-green-400",
@@ -156,9 +157,7 @@ export function CommitHistoryPanel() {
                         {change.operations === null ? (
                           <p className="text-xs text-muted-foreground mt-1">{t(unreadableOf(entry))}</p>
                         ) : (
-                          <pre className="mt-1 text-xs font-mono whitespace-pre-wrap break-all">
-                            {change.operations.map(operationText).join("\n")}
-                          </pre>
+                          <OperationList operations={change.operations} className="mt-1" />
                         )}
                       </li>
                     ))}

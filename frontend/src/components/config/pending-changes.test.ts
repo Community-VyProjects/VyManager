@@ -8,10 +8,14 @@ import {
   commitWaitsForConfirm,
   conflictReasonKey,
   failureAfter,
+  FEW_COMMANDS,
+  LONG_PART,
+  operationParts,
   operationText,
   pendingCounts,
   removalNeedsConfirm,
   sameChanges,
+  showsCommands,
 } from "./pending-changes";
 
 const author = (over: Partial<PendingAuthor> = {}): PendingAuthor => ({
@@ -149,5 +153,55 @@ describe("pending changes", () => {
     assert.equal(conflictReasonKey("removed"), "conflictRemoved");
     assert.equal(conflictReasonKey("created"), "conflictCreated");
     assert.equal(conflictReasonKey("something-new"), "conflictOther");
+  });
+
+  it("gives a command as its words, and shortens only a long one", () => {
+    const short = operationParts({ op: "set", path: ["system", "host-name", "to the core"] });
+    assert.deepEqual(short.map((part) => part.text), ["set", "system", "host-name", "'to the core'"]);
+    assert.ok(short.every((part) => part.short === null));
+
+    const atLimit = "a".repeat(LONG_PART);
+    assert.equal(operationParts({ op: "set", path: ["x", atLimit] })[2].short, null);
+
+    const key = "A".repeat(60) + "B".repeat(LONG_PART) + "C".repeat(20);
+    const [, , long] = operationParts({ op: "set", path: ["x", key] });
+    assert.equal(long.text, key);
+    assert.equal(long.short, `${"A".repeat(48)}…${"C".repeat(16)}`);
+    assert.equal(long.length, key.length);
+    // The command itself is never shortened: only what is shown of it.
+    assert.equal(operationText({ op: "set", path: ["x", key] }), `set x ${key}`);
+  });
+
+  it("shortens a long quoted word inside its quotes, and counts the value's own characters", () => {
+    const banner = `it's ${"word ".repeat(40)}end`;
+    const [, , part] = operationParts({ op: "set", path: ["banner", banner] });
+    assert.equal(part.text, `'${banner.replace(/'/g, "'\\''")}'`);
+    assert.ok(part.short?.startsWith("'it'\\''s word "));
+    assert.ok(part.short?.endsWith("word end'"));
+    assert.equal(part.length, banner.length);
+  });
+
+  it("does not cut a character in two when it shortens", () => {
+    const faces = "😀".repeat(LONG_PART + 1);
+    const [, , part] = operationParts({ op: "set", path: ["x", faces] });
+    assert.equal(part.length, LONG_PART + 1);
+    assert.doesNotThrow(() => encodeURIComponent(part.short ?? ""));
+    assert.equal(part.short, `'${"😀".repeat(47)}…${"😀".repeat(15)}'`);
+  });
+
+  it("lists a change with few commands open, a longer one closed, and what the user chose first", () => {
+    const sized = (id: string, count: number): PendingChange => ({
+      ...change(id), operations: Array.from({ length: count }, () => ({ op: "set", path: ["x"] })),
+    });
+    const none = new Map<string, boolean>();
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS), false, none), true);
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), false, none), false);
+    // A change a failed commit points at, and one that cannot be read, are open.
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), true, none), true);
+    assert.equal(showsCommands({ ...change("a"), operations: null }, false, none), true);
+    // The user's own choice for that change wins, either way, and is no one else's.
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), false, new Map([["a", true]])), true);
+    assert.equal(showsCommands(sized("a", 1), true, new Map([["a", false]])), false);
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), false, new Map([["b", true]])), false);
   });
 });
