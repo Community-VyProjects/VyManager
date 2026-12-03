@@ -31,6 +31,7 @@ from events.event_manager import (
 )
 import commit_confirm_state
 import device_keys
+from config_state import ReadMetWrite
 from routers.power.power import get_scheduled_power_status
 
 logger = logging.getLogger(__name__)
@@ -228,20 +229,17 @@ def _no_config_changes() -> Dict[str, Any]:
     }
 
 
-async def _config_diff_for(instance_id: str, service: Any) -> Dict[str, Any]:
-    """Diff the device config against the saved baseline (SSE push and poller)."""
+async def _config_diff_for(instance_id: str, service: Any, during_a_write: str = "raise") -> Dict[str, Any]:
+    """Diff the device config against the saved baseline (SSE push and poller).
+
+    ``during_a_write``: see ``saved_config.banner_trees``.
+    """
     from routers.config.config import deep_diff
     import saved_config
-    from config_state import shown_baseline
 
-    current_config = await run_in_threadpool(service.get_full_config, refresh=True)
-
-    baseline = shown_baseline(instance_id, current_config)
-    if baseline is None:
-        # First look at this router: the baseline is its saved config.
-        current_config, baseline = await run_in_threadpool(
-            saved_config.seed_shown_baseline, service, instance_id, current_config,
-        )
+    current_config, baseline = await run_in_threadpool(
+        saved_config.banner_trees, service, instance_id, during_a_write=during_a_write,
+    )
 
     added, removed, modified = deep_diff(current_config, baseline)
     return {
@@ -261,7 +259,7 @@ async def _get_config_diff_state(request: Request) -> Dict[str, Any]:
     """Get config diff state without going through the HTTP endpoint."""
     try:
         service = get_live_vyos_service(request)
-        return await _config_diff_for(request.state.instance["id"], service)
+        return await _config_diff_for(request.state.instance["id"], service, during_a_write="known")
     except Exception:
         logger.exception("Failed to get config diff for SSE")
         return _no_config_changes()
@@ -327,6 +325,11 @@ async def _poll_banner_state_for_device(
             config_diff_data = await _config_diff_for(iid, service)
             fresh = getattr(service, "_cached_config", None)
             reader = iid
+            break
+        except ReadMetWrite:
+            # VyManager is committing to this router: what was read may be half
+            # of it. Nothing is pushed; the write's own events and the next
+            # tick tell the pages.
             break
         except Exception:
             logger.debug("Poller: failed to get config diff through instance %s", iid)

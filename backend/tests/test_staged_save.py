@@ -583,10 +583,23 @@ def test_the_first_baseline_is_the_router_itself(stored, staging):
 
     svc = with_a_staged_change()
 
+    mark = device_keys.read_mark("inst-stage")
     running, baseline = saved_config.seed_baseline(svc, "inst-stage")
-    shown_running, shown = saved_config.seed_shown_baseline(svc, "inst-stage", running)
+    shown_running, shown = saved_config.seed_shown_baseline(svc, "inst-stage", running, mark)
 
     assert running == baseline == shown_running == shown == LIVE
+
+
+@pytest.mark.parametrize("during_a_write", ["known", "raise"])
+def test_the_banner_reads_the_router_itself_not_the_candidate(stored, staging, during_a_write):
+    import saved_config
+
+    svc = with_a_staged_change()
+
+    first = saved_config.banner_trees(svc, "inst-stage", during_a_write=during_a_write)  # seeds
+    again = saved_config.banner_trees(svc, "inst-stage", during_a_write=during_a_write)
+
+    assert first == again == (LIVE, LIVE)
 
 
 def test_save_takes_the_router_itself_as_the_new_baseline(stored, staging):

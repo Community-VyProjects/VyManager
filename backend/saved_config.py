@@ -188,6 +188,7 @@ def read_saved_config(service: Any, live: Dict[str, Any]) -> Optional[SavedConfi
 
 def seed_baseline(
     service: Any, instance_id: str, earlier_read: Optional[Dict[str, Any]] = None,
+    earlier_mark: Optional[device_keys.ReadMark] = None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Give a router with no baseline yet one, from its saved config; returns (running, baseline).
 
@@ -202,15 +203,20 @@ def seed_baseline(
 
     After a restart every open page asks at once. Whoever comes second finds
     the baseline there and goes on with its own ``earlier_read``, without
-    another read of the router under the lock.
+    another read of the router under the lock. ``earlier_read`` counts only
+    together with ``earlier_mark``, the mark taken before it was read, and
+    only when no write ran since.
     """
     with device_keys.write_lock(instance_id), candidate_state.live_reads():
-        if earlier_read is not None:
-            baseline = config_state.reconcile_baseline(instance_id, earlier_read)
+        # An earlier read that met a write is not used: it is read again here,
+        # under the lock, where no write runs but this thread's own.
+        if earlier_read is not None and earlier_mark is not None and device_keys.undisturbed(earlier_mark):
+            baseline = config_state.reconcile_baseline(instance_id, earlier_read, read=earlier_mark)
             if baseline is not None:
                 return earlier_read, baseline  # another request seeded it meanwhile
+        mark = device_keys.read_mark(instance_id)
         running = service.get_full_config(refresh=True)
-        baseline = config_state.reconcile_baseline(instance_id, running)
+        baseline = config_state.reconcile_baseline(instance_id, running, read=mark)
         if baseline is not None:
             return running, baseline
         saved = read_saved_config(service, running)
@@ -221,14 +227,57 @@ def seed_baseline(
         return running, saved.tree
 
 
+def banner_trees(
+    service: Any, instance_id: str, *, during_a_write: str,
+) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    """Read the router; returns (its config, the baseline a client may see) for the unsaved-changes diff.
+
+    Runs on a worker. A router seen for the first time is seeded from its
+    saved config. A read that met a VyManager write (a commit can run for a
+    minute) is not reconciled: with ``during_a_write`` ``"known"`` what
+    VyManager last knew is returned instead (a page that asks now gets an
+    answer), with ``"raise"`` it is ``config_state.ReadMetWrite`` (the poller
+    reads again on its next tick).
+    """
+    mark = device_keys.read_mark(instance_id)
+    try:
+        with candidate_state.live_reads():  # the router's own config, never the candidate laid over it
+            current = service.get_full_config(refresh=True)
+    except Exception as failed:
+        # A router that is applying a commit may not answer a read at all.
+        if device_keys.undisturbed(mark):
+            raise
+        if during_a_write != "known":
+            raise config_state.ReadMetWrite(instance_id) from failed
+        # For a row the router just refused this is None: it shares no snapshots.
+        known = config_state.trees_during_a_write(instance_id, None)
+        if known is None:
+            raise
+        return known
+    try:
+        baseline = config_state.shown_baseline(instance_id, current, read=mark)
+    except config_state.ReadMetWrite:
+        if during_a_write != "known":
+            raise
+        known = config_state.trees_during_a_write(instance_id, current)
+        if known is not None:
+            return known
+        baseline = None
+    if baseline is None:
+        # First look at this router: the baseline is its saved config.
+        return seed_shown_baseline(service, instance_id, current, mark)
+    return current, baseline
+
+
 def seed_shown_baseline(
-    service: Any, instance_id: str, earlier_read: Dict[str, Any],
+    service: Any, instance_id: str, earlier_read: Dict[str, Any], earlier_mark: device_keys.ReadMark,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     """Seed as :func:`seed_baseline`; returns (running, the baseline as a client may see it)."""
     with device_keys.write_lock(instance_id):
-        running, _baseline = seed_baseline(service, instance_id, earlier_read)
-        # Under the write lock no save or discard replaces the baseline in between.
-        shown = config_state.shown_baseline(instance_id, running)
+        running, _baseline = seed_baseline(service, instance_id, earlier_read, earlier_mark)
+        # Under the write lock no save or discard replaces the baseline in between,
+        # and ``running`` was read with no write running (seed_baseline saw to it).
+        shown = config_state.shown_baseline(instance_id, running, read=device_keys.read_mark(instance_id))
         # None when the row stopped naming this router meanwhile (its key was
         # refused, the instance was edited). Never the real baseline then: it
         # may hold what only the boot file gave. No changes are shown instead,

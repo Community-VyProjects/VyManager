@@ -249,7 +249,7 @@ def poller(monkeypatch, db, service, loop_thread):
     )
     import config_state
 
-    monkeypatch.setattr(config_state, "shown_baseline", lambda _iid, cfg: cfg)
+    monkeypatch.setattr(config_state, "shown_baseline", lambda _iid, cfg, **_read: cfg)
     app_state = SimpleNamespace(db_pool=SimpleNamespace(acquire=_conn_factory(db)))
 
     def call():
