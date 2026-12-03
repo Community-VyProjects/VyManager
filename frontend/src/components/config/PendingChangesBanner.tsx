@@ -323,7 +323,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                       key={change.id}
                       className={cn("rounded border p-3", marked && "border-destructive/60 bg-destructive/5")}
                     >
-                      <div className="flex items-start justify-between gap-3">
+                      {/* Stays in view while its commands scroll: which change this is, and the way to close it. */}
+                      <div className="sticky top-0 z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
                         <button
                           type="button"
                           className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50"
@@ -359,9 +360,9 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                         )}
                       </div>
                       {open && (change.operations === null ? (
-                        <p className="mt-2 text-sm text-destructive">{t("unreadable")}</p>
+                        <p className="mt-3 text-sm text-destructive">{t("unreadable")}</p>
                       ) : (
-                        <OperationList operations={change.operations} className="mt-2" />
+                        <OperationList operations={change.operations} className="mt-3" />
                       ))}
                     </li>
                   );
