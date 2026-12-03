@@ -95,7 +95,7 @@ import { DeleteEthernetModal } from "@/components/network/DeleteEthernetModal";
 import { DeleteVLANModal } from "@/components/network/DeleteVLANModal";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage } from "@/lib/api-error";
 import { RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -529,7 +529,7 @@ function InterfacesPageInner() {
       setWwanCapabilities(wwanCapData);
       setRefusedTypes(reads.refused);
     } catch (err) {
-      setError(thrownMessage(err, t("page.loadFailed")));
+      setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }

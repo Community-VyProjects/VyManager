@@ -12,6 +12,26 @@ export function thrownMessage(err: unknown, fallback = "Command failed"): string
   return fallback;
 }
 
+/**
+ * The message the API itself gave for a failed request, else the fallback (pass a translated one).
+ *
+ * The client always fills in a message, in English and of its own making when the answer had
+ * none ("HTTP error! status: 500", "Network error occurred", the start of an HTML page). Only
+ * a message read from the answer's JSON body (detail, message or error) is the API's own.
+ */
+export function answeredMessage(err: unknown, fallback: string): string {
+  if (!err || typeof err !== "object") {
+    return fallback;
+  }
+  const { message, status, details } = err as { message?: unknown; status?: unknown; details?: unknown };
+  if (typeof status !== "number" || !details || typeof details !== "object") {
+    return fallback;
+  }
+  const body = details as { detail?: unknown; message?: unknown; error?: unknown };
+  const said = body.detail || body.message || body.error;
+  return typeof said === "string" && typeof message === "string" && message ? message : fallback;
+}
+
 export function isDisconnectError(err: unknown): boolean {
   const message = thrownMessage(err).toLowerCase();
   return (
