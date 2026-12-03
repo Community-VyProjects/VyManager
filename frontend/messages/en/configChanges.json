@@ -110,7 +110,11 @@
     "reloadToSee": "Reload to see what the router holds now.",
     "reloadToChange": "Reload before you change these settings again.",
     "reload": "Reload",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "removedTitle": "{name} removed pending changes of yours",
+    "removedMessage": "They will not reach the router. The commit history lists what they held.",
+    "pageRemoved": "Pending changes of yours for this page were removed",
+    "removedBy": "Removed by {name}."
   },
   "history": {
     "title": "Commit history",
@@ -145,6 +149,10 @@
     "scopeAllOwn": "You committed everyone's pending changes",
     "scopeDirectOwn": "You committed at once",
     "scopeRestoreOwn": "You restored a configuration archive",
-    "scopeDiscardOwn": "You discarded the unsaved changes"
+    "scopeDiscardOwn": "You discarded the unsaved changes",
+    "scopeRemove": "{name} removed other users' pending changes",
+    "scopeRemoveOwn": "You removed other users' pending changes",
+    "statusRemoved": "Removed, not sent to the router",
+    "detailUnreadableRemoved": "This change could not be read when it was removed."
   }
 }

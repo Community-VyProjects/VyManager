@@ -4,10 +4,13 @@ One entry is one commit that reached the router: who committed, what kind
 of commit it was (``scope``: staged changes, or one made at once), how it
 ended, the changes that went with it, and, when the
 commit armed the router's rollback timer, when that runs out and who
-confirmed it. Each router keeps its newest MOST_KEPT entries. It is written
-after the commit and is for showing only: the operations are kept with
-everything after a secret node masked (the caller masks them), so an entry
-holds no config secret and needs no key to read.
+confirmed it. One other thing is kept here though nothing was sent: staged
+changes of other users that someone took out (``REMOVE``), so their authors
+are told and it can be looked up who did it. Each router keeps its newest
+MOST_KEPT entries. An entry is written after the commit (or the removal)
+and is for showing only: the operations are kept with everything after a
+secret node masked (the caller masks them), so an entry holds no config
+secret and needs no key to read.
 
 Like the staged changes, entries belong to the router (``device_keys``), so
 every instance row on it shows the same history. A write is handed to the
@@ -49,6 +52,10 @@ MINE = "mine"
 DIRECT = "direct"
 RESTORE = "restore"
 DISCARD = "discard"
+# No commit: staged changes of other users taken out of the candidate before any commit.
+# Its status is REMOVED; the entry lists the changes that will not reach the router.
+REMOVE = "remove"
+REMOVED = "removed"
 
 MOST_SHOWN = 100
 # The entries kept per router: the newest. Older ones are deleted when one is written.
@@ -113,7 +120,7 @@ def record(
     changes: List[Dict[str, Any]],
     confirm_until: Optional[datetime] = None,
 ) -> Entry:
-    """Note one commit. Never raises and never waits: the commit already happened."""
+    """Note one commit (or one removal, ``REMOVE``). Never raises and never waits: it already happened."""
     entry = Entry(
         id=uuid.uuid4().hex, device_key=device_key, instance_id=instance_id,
         actor_id=actor_id, actor_name=actor_name, actor_org_id=actor_org_id,
@@ -249,7 +256,7 @@ async def latest(conn: Any, device_key: str, limit: int) -> List[Entry]:
 
 
 async def recent(device_key: str, limit: int = 50) -> List[Entry]:
-    """The router's latest commits, newest first; none when there is no database."""
+    """The router's latest entries, newest first; none when there is no database."""
     pool = _pool
     if pool is None:
         return []

@@ -151,16 +151,68 @@ async def _remove(request: Request, instance_id: str, wanted: List[StagedChange]
             status_code=403,
             detail="Only the user who staged a change, or an administrator, can remove it.",
         )
-    return len(await run_in_threadpool(_remove_between_commits, instance_id, [change.id for change in wanted]))
+    return len(await run_in_threadpool(_remove_between_commits, instance_id, wanted, actor))
 
 
-def _remove_between_commits(instance_id: str, change_ids: List[str]) -> List[str]:
+def _note_removal(
+    router: str, instance_id: str, actor: Optional[commit_confirm_state.Actor], others: List[StagedChange],
+) -> None:
+    """Write into the router's history that other users' staged changes were taken out.
+
+    Their authors are told through it (the entry is announced like a commit),
+    and it stays to be looked up. What a user takes out of their own is not
+    history.
+    """
+    if not others:
+        return
+    config_commits.record(
+        device_key=router,
+        instance_id=instance_id,
+        actor_id=actor.user_id if actor else None,
+        actor_name=actor.name if actor else None,
+        actor_org_id=actor.org_id if actor else None,
+        scope=config_commits.REMOVE,
+        status=config_commits.REMOVED,
+        changes=[_noted(change) for change in others],
+    )
+
+
+def _noted(change: StagedChange) -> Dict[str, Any]:
+    """A staged change as a history entry keeps it: secrets masked, so it needs no key to read."""
+    return {
+        "id": change.id,
+        "feature": change.feature,
+        "train": change.train,
+        "author_id": change.author.user_id,
+        "author_name": change.author.name,
+        "author_org_id": change.author.org_id,
+        "operations": None if change.operations is None else [
+            {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
+            for operation in change.operations
+        ],
+    }
+
+
+def _remove_between_commits(
+    instance_id: str, wanted: List[StagedChange], actor: Optional[commit_confirm_state.Actor],
+) -> List[str]:
     """Remove under the router's write lock: a change a running commit is sending is not "removed" under it.
 
     The remove waits for the commit; what the commit took is then gone and is not counted.
+    The router is looked up once, for the removal and for its history entry (the row can stop
+    being verified meanwhile), and the entry is noted before the lock is let go, so it comes
+    before the next commit's.
     """
     with device_keys.write_lock(instance_id):
-        return candidate_state.remove(instance_id, change_ids)
+        router = candidate_state.router_of(instance_id)
+        if router is None:
+            return []
+        removed = candidate_state.remove_on(router, [change.id for change in wanted])
+        _note_removal(
+            router, instance_id, actor,
+            [change for change in wanted if change.id in removed and not _is_mine(change, actor)],
+        )
+        return removed
 
 
 @router.get("", response_model=PendingChangesResponse)
@@ -319,21 +371,7 @@ def _note_commit(
         actor_org_id=actor.org_id if actor else None,
         scope=scope,
         status=status,
-        changes=[
-            {
-                "id": change.id,
-                "feature": change.feature,
-                "train": change.train,
-                "author_id": change.author.user_id,
-                "author_name": change.author.name,
-                "author_org_id": change.author.org_id,
-                "operations": None if change.operations is None else [
-                    {"op": operation.op, "path": masking.masked(list(operation.path), change.train)}
-                    for operation in change.operations
-                ],
-            }
-            for change in went
-        ],
+        changes=[_noted(change) for change in went],
         confirm_until=outcome.confirm_until,
     )
 
@@ -343,7 +381,7 @@ class CommittedChange(BaseModel):
     # The page it was made on; None for a commit that did not go through staging.
     feature: Optional[str] = None
     author: PendingAuthor
-    # None: the change could not be read when it was committed.
+    # None: the change could not be read when it was committed (scope "remove": when it was taken out).
     operations: Optional[List[PendingOperation]] = None
 
 
@@ -362,15 +400,18 @@ class HistoryConfirmation(BaseModel):
 class HistoryEntry(BaseModel):
     id: str
     created_at: str
-    # Who committed; the name is hidden like an author's in the pending list.
+    # Who committed (for scope "remove": who took the changes out); the name is hidden like an
+    # author's in the pending list.
     actor: PendingAuthor
     # What was committed. Staged changes: "all" or "mine". Not through staging: "direct" (operations
     # committed at once: an API token, a page that acts on the router itself), "restore" (a config
     # archive loaded; it lists no changes) or "discard" (the unsaved changes taken off the router).
+    # "remove" is no commit: the actor took these staged changes of other users out before any commit.
     scope: str
     # "applied", "reverted" (rejected and taken back), "partial" (rejected, part of it stayed),
     # "failed" (rejected, nothing of it stayed), "unknown" (failed; what it left is not known) or,
     # for a commit not through staging, "rejected" (nothing takes it back: part of it can have stayed).
+    # "removed" for scope "remove": nothing was sent to the router.
     status: str
     # None: the commit armed no rollback timer.
     confirmation: Optional[HistoryConfirmation] = None
@@ -409,8 +450,9 @@ def _person(
 async def commit_history(request: Request, limit: int = 50):
     """The latest commits VyManager sent to this instance's router, newest first.
 
-    Needs read on the configuration: an entry shows every committed change,
-    whoever made it. Secrets were masked when the entry was written, and
+    Among them, as entries of scope ``remove``, the times someone took other
+    users' staged changes out. Needs read on the configuration: an entry
+    shows every change committed (or taken out), whoever made it. Secrets were masked when the entry was written, and
     are masked again here by the names known now. A row that has not
     reached its router yet has no history to show.
     """

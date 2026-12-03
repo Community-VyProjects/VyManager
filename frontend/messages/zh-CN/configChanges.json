@@ -110,7 +110,11 @@
     "reloadToSee": "重新加载以查看路由器当前的配置。",
     "reloadToChange": "再次更改这些设置前请重新加载。",
     "reload": "重新加载",
-    "dismiss": "关闭"
+    "dismiss": "关闭",
+    "removedTitle": "{name} 移除了您的待提交更改",
+    "removedMessage": "它们不会应用到路由器。提交历史中列出了其内容。",
+    "pageRemoved": "您为此页面保存的待提交更改已被移除",
+    "removedBy": "由 {name} 移除。"
   },
   "history": {
     "title": "提交历史",
@@ -145,6 +149,10 @@
     "scopeAllOwn": "您提交了所有人的待提交更改",
     "scopeDirectOwn": "您直接提交",
     "scopeRestoreOwn": "您恢复了配置存档",
-    "scopeDiscardOwn": "您放弃了未保存的更改"
+    "scopeDiscardOwn": "您放弃了未保存的更改",
+    "scopeRemove": "{name} 移除了其他用户的待提交更改",
+    "scopeRemoveOwn": "您移除了其他用户的待提交更改",
+    "statusRemoved": "已移除，未发送到路由器",
+    "detailUnreadableRemoved": "移除时无法读取此更改。"
   }
 }

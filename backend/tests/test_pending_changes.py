@@ -647,6 +647,144 @@ def test_discard_all_of_only_ones_own_changes_needs_no_administrator(client):
     assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).json() == {"success": True, "removed": 2}
 
 
+# ---------------------------------------------------------------------------
+# Other users' changes taken out: written down, so their authors are told
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def noted(monkeypatch):
+    entries = []
+    monkeypatch.setattr(pending.config_commits, "record", lambda **entry: entries.append(entry))
+    return entries
+
+
+def test_removing_another_users_change_is_written_into_the_routers_history(client, noted):
+    bobs = staged(BOB, operation("system", "login", "user", "bob", "authentication", "plaintext-password", "s3cret"), feature="system/login")
+    client.admins.add("u-alice")
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert noted == [{
+        "device_key": candidate_state.router_of("inst-1"), "instance_id": "inst-1",
+        "actor_id": "u-alice", "actor_name": "Alice", "actor_org_id": "org-1",
+        "scope": "remove", "status": "removed",
+        "changes": [{
+            "id": bobs.id, "feature": "system/login", "train": "rolling",
+            "author_id": "u-bob", "author_name": "Bob", "author_org_id": "org-1",
+            "operations": [{"op": "set", "path": ["system", "login", "user", "bob", "authentication", "plaintext-password", masking.MASK]}],
+        }],
+    }]
+
+
+def test_what_a_user_takes_out_of_their_own_is_not_history(client, noted):
+    mine, more = staged(ALICE), staged(ALICE)
+
+    assert client.http.delete(f"/vyos/config/pending/{mine.id}").status_code == 200
+    assert client.http.post("/vyos/config/pending/discard").json()["removed"] == 1
+    assert pending_ids() == [] and more.id
+    assert noted == []
+
+
+def test_discarding_everything_notes_only_the_other_users_changes(client, noted):
+    staged(ALICE)
+    bobs, bobs_too = staged(BOB), staged(BOB)
+    client.admins.add("u-alice")
+
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).json()["removed"] == 3
+
+    assert [(entry["scope"], [change["id"] for change in entry["changes"]]) for entry in noted] == [
+        ("remove", [bobs.id, bobs_too.id]),
+    ]
+
+
+def test_a_refused_removal_and_one_that_found_nothing_left_are_not_history(client, noted, monkeypatch):
+    bobs = staged(BOB)
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 403
+
+    client.admins.add("u-alice")
+    monkeypatch.setattr(candidate_state, "remove_on", lambda router, ids: [])  # a commit took it first
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 404
+    assert noted == []
+
+
+def test_of_several_asked_for_only_the_ones_really_taken_out_are_noted(client, noted, monkeypatch):
+    first, second = staged(BOB), staged(BOB)
+    client.admins.add("u-alice")
+    remove_on = candidate_state.remove_on
+    monkeypatch.setattr(candidate_state, "remove_on", lambda router, ids: remove_on(router, [second.id]))
+
+    assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).json()["removed"] == 1
+
+    assert [[change["id"] for change in entry["changes"]] for entry in noted] == [[second.id]]
+    assert pending_ids() == [first.id]
+
+
+def test_a_removal_is_noted_for_the_router_it_was_made_on_though_the_row_loses_it_meanwhile(client, noted, monkeypatch):
+    bobs = staged(BOB)
+    client.admins.add("u-alice")
+    router = candidate_state.router_of("inst-1")
+    remove_on = candidate_state.remove_on
+
+    def then_the_router_refuses_the_row(key, ids):
+        removed = remove_on(key, ids)
+        pending.device_keys.rejected("inst-1")  # as a 401 from the router does
+        return removed
+
+    monkeypatch.setattr(candidate_state, "remove_on", then_the_router_refuses_the_row)
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert candidate_state.router_of("inst-1") is None
+    assert [(entry["device_key"], [change["id"] for change in entry["changes"]]) for entry in noted] == [(router, [bobs.id])]
+
+
+def test_the_router_is_looked_up_once_for_a_removal(client, noted, monkeypatch):
+    bobs = staged(BOB)
+    client.admins.add("u-alice")
+    monkeypatch.setattr(candidate_state, "remove", None)  # removing by the row would look the router up again
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert len(noted) == 1 and pending_ids() == []
+
+
+def test_a_removal_is_noted_before_the_routers_write_lock_is_let_go(client, monkeypatch):
+    bobs = staged(BOB)
+    client.admins.add("u-alice")
+    held = []
+    monkeypatch.setattr(
+        pending.config_commits, "record", lambda **entry: held.append(pending.device_keys.write_lock("inst-1")._is_owned()),
+    )
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert held == [True]  # so it comes before the entry of a commit that waits for the lock
+
+
+def test_a_removal_is_shown_in_the_history_as_what_it_is(client, monkeypatch):
+    import config_commits
+    from datetime import datetime, timezone
+
+    entry = config_commits.Entry(
+        id="e1", device_key="r", instance_id="inst-1", actor_id="u-bob", actor_name="Bob", actor_org_id="org-1",
+        scope=config_commits.REMOVE, status=config_commits.REMOVED, created_at=datetime(2026, 12, 3, tzinfo=timezone.utc),
+        changes=[{"id": "c1", "feature": "system", "train": "rolling", "author_id": "u-alice", "author_name": "Alice",
+                  "author_org_id": "org-1", "operations": [{"op": "set", "path": ["system", "host-name", "edge"]}]}],
+    )
+
+    async def recent(router, limit):
+        return [entry]
+
+    monkeypatch.setattr(pending.config_commits, "recent", recent)
+
+    shown = client.http.get("/vyos/config/pending/history").json()["commits"]
+
+    assert [(commit["scope"], commit["status"], commit["actor"]["name"], commit["confirmation"]) for commit in shown] == [
+        ("remove", "removed", "Bob", None),
+    ]
+    assert shown[0]["changes"][0]["author"] == {"name": "Alice", "mine": True, "other_organization": False}
+
+
 def test_an_unknown_scope_is_refused(client):
     staged(ALICE)
 

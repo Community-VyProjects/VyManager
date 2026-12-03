@@ -10,7 +10,8 @@ export type Tone = "ok" | "nothing" | "part";
 
 export type OutcomeKey =
   | "statusApplied" | "statusAwaitingConfirm" | "statusNotConfirmed"
-  | "statusReverted" | "statusPartial" | "statusFailed" | "statusUnknown" | "statusRejected" | "statusOther";
+  | "statusReverted" | "statusPartial" | "statusFailed" | "statusUnknown" | "statusRejected" | "statusRemoved"
+  | "statusOther";
 
 const STATUS: Record<string, { key: OutcomeKey; tone: Tone }> = {
   applied: { key: "statusApplied", tone: "ok" },
@@ -19,6 +20,8 @@ const STATUS: Record<string, { key: OutcomeKey; tone: Tone }> = {
   partial: { key: "statusPartial", tone: "part" },
   unknown: { key: "statusUnknown", tone: "part" },
   rejected: { key: "statusRejected", tone: "part" },
+  // Not a commit: pending changes of other users taken out before any commit (scope "remove").
+  removed: { key: "statusRemoved", tone: "nothing" },
 };
 
 /**
@@ -41,8 +44,8 @@ export function outcomeOf(entry: Pick<HistoryEntry, "status" | "confirmation">):
 }
 
 export type ScopeKey =
-  | "scopeAll" | "scopeMine" | "scopeDirect" | "scopeRestore" | "scopeDiscard"
-  | "scopeAllOwn" | "scopeMineOwn" | "scopeDirectOwn" | "scopeRestoreOwn" | "scopeDiscardOwn"
+  | "scopeAll" | "scopeMine" | "scopeDirect" | "scopeRestore" | "scopeDiscard" | "scopeRemove"
+  | "scopeAllOwn" | "scopeMineOwn" | "scopeDirectOwn" | "scopeRestoreOwn" | "scopeDiscardOwn" | "scopeRemoveOwn"
   | "scopeOther";
 
 const SCOPE: Record<string, { other: ScopeKey; own: ScopeKey }> = {
@@ -51,6 +54,7 @@ const SCOPE: Record<string, { other: ScopeKey; own: ScopeKey }> = {
   direct: { other: "scopeDirect", own: "scopeDirectOwn" },
   restore: { other: "scopeRestore", own: "scopeRestoreOwn" },
   discard: { other: "scopeDiscard", own: "scopeDiscardOwn" },
+  remove: { other: "scopeRemove", own: "scopeRemoveOwn" },
 };
 
 /**
@@ -101,13 +105,20 @@ export function operationCount(entry: Pick<HistoryEntry, "changes">): number {
  * archive lists none (what it changed is the file), a discard may list none, and a change
  * that could not be read has none to show.
  */
-export type DetailKey = "detailOperations" | "detailNoList" | "detailUnreadable";
+export type DetailKey = "detailOperations" | "detailNoList" | UnreadableKey;
 
-export function detailOf(entry: Pick<HistoryEntry, "changes">): DetailKey {
+export function detailOf(entry: Pick<HistoryEntry, "changes" | "scope">): DetailKey {
   if (operationCount(entry) > 0) {
     return "detailOperations";
   }
-  return entry.changes.some((change) => change.operations === null) ? "detailUnreadable" : "detailNoList";
+  return entry.changes.some((change) => change.operations === null) ? unreadableOf(entry) : "detailNoList";
+}
+
+/** What stands for a change that could not be read: when it was committed, or (scope "remove") when it was taken out. */
+export type UnreadableKey = "detailUnreadable" | "detailUnreadableRemoved";
+
+export function unreadableOf(entry: Pick<HistoryEntry, "scope">): UnreadableKey {
+  return entry.scope === "remove" ? "detailUnreadableRemoved" : "detailUnreadable";
 }
 
 /** How many entries the screen asks for: the most the backend gives (`MOST_SHOWN` in backend/config_commits.py). */

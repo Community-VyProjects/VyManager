@@ -78,9 +78,12 @@ export interface HistoryEntry {
   id: string;
   created_at: string;
   actor: PendingAuthor;
-  /** Staged changes: "all" or "mine". Not through staging: "direct", "restore" or "discard". */
+  /**
+   * Staged changes: "all" or "mine". Not through staging: "direct", "restore" or "discard".
+   * "remove" is no commit: the actor took these pending changes of other users out.
+   */
   scope: string;
-  /** "applied", "reverted", "partial", "failed", "unknown" or "rejected". */
+  /** "applied", "reverted", "partial", "failed", "unknown" or "rejected"; "removed" for scope "remove". */
   status: string;
   confirmation?: HistoryConfirmation | null;
   changes: CommittedChange[];
