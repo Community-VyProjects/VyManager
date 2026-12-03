@@ -927,11 +927,13 @@ class VyOSService:
         rollback timer it may have armed; a rejection as rejected: nothing
         takes such a commit back. Neither is noted when nothing shows the
         request reached that router (``reached`` False, from _reached(): the
-        row was not verified on it and VyOS did not answer meanwhile, so a
-        rejection is a proxy's): the entry is told to everyone on the router,
-        in every organization. A lost answer is noted all the same when it
-        comes with a rollback timer (``confirm_until``), which everyone on
-        the router is shown already. The operations are kept with secrets masked; ``operations``
+        row was not verified on it and VyOS did not answer meanwhile): the
+        entry is told to everyone on the router, in every organization. A
+        rejection may still be VyOS's own then (its error replies do not
+        verify a row), so the router is asked for its config once: if it
+        answers this row, the rejection is noted. A lost answer is noted all
+        the same when it comes with a rollback timer (``confirm_until``),
+        which everyone on the router is shown already. The operations are kept with secrets masked; ``operations``
         None is a commit that has none to show (a loaded file).
         """
         if router is None or response.status in (401, 403, 503):
@@ -942,7 +944,7 @@ class VyOSService:
             if not reached and confirm_until is None:
                 return
             status = config_commits.UNKNOWN
-        elif not reached:
+        elif not reached and self._probe_router()[0] != "ok":
             return
         else:
             status = config_commits.REJECTED

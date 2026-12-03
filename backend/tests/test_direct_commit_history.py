@@ -134,16 +134,54 @@ def test_what_the_router_itself_answered_a_row_not_verified_before_is_history(sv
     assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [(status, ROUTER)]
 
 
+def _times_out(path=None):
+    raise requests.exceptions.ReadTimeout("slow")
+
+
 @pytest.mark.parametrize("given", [answer(413, "HTTP Error 413: <html>"), answer(400, "HTTP Error 400: <html>")], ids=["413", "400"])
-def test_a_rejection_that_is_not_vyos_s_own_to_a_row_not_verified_is_not_history(svc, given):
+@pytest.mark.parametrize("read", [lambda path=None: answer(401, "HTTP Error 401: no"), _times_out], ids=["refused", "unanswered"])
+def test_a_rejection_to_a_row_the_router_never_answers_is_not_history(svc, given, read):
     device_keys.rejected("inst-stage")
     answers(svc, given)
-    svc.device.show = lambda path=None: answer(401, "HTTP Error 401: no")  # nor does the router answer the read after it
+    svc.device.show = read  # nor does the router answer a read after it: nothing shows the request got there
 
     assert svc.execute_batch(batch(HOST_NAME)).status == given.status
 
     assert device_keys.key_for("inst-stage") != ROUTER
     assert svc.noted == []
+
+
+def test_vyos_s_own_rejection_of_a_load_or_a_discard_from_a_row_not_verified_before_is_history(svc):
+    """Its error reply verifies no row, and these do not read the config first: the router is asked once."""
+    device_keys.rejected("inst-stage")
+    svc.device.config_file_load = lambda file=None: answer(400, "HTTP Error 400: Commit failed")
+    answers(svc, answer(400, "HTTP Error 400: Commit failed"))
+
+    assert svc.load_config_file("/config/archive").status == 400
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
+
+    assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [
+        ("restore", "rejected", ROUTER), ("discard", "rejected", ROUTER),
+    ]
+
+
+def test_a_rejected_load_from_a_row_the_router_never_answers_is_not_history(svc):
+    device_keys.rejected("inst-stage")
+    svc.device.config_file_load = lambda file=None: answer(500, "HTTP Error 500: <html>")
+    svc.device.show = _times_out
+
+    assert svc.load_config_file("/config/archive").status == 500
+
+    assert svc.noted == []
+
+
+def test_a_rejection_to_a_verified_row_is_noted_without_asking_the_router_again(svc):
+    answers(svc, answer(400, "HTTP Error 400: Commit failed"))
+    svc.device.show = _times_out
+
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
+
+    assert [entry["status"] for entry in svc.noted] == ["rejected"]
 
 
 def test_an_answer_from_before_the_commit_does_not_count_for_a_row_refused_since(svc):

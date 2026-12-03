@@ -21,8 +21,9 @@ these exceptions: a commit-confirm armed through a lost reply (502/504) is
 stored under the router the row names even if it is not verified, since the
 timer may be running there; that session names no starter row, and the
 commit's history entry goes with it. And a commit from a row that was
-verified when it was sent is written into that router's history though the
-row is refused or re-pointed while it runs.
+verified when it was sent, or that VyOS answered while it ran, is written
+into that router's history though the row is refused or re-pointed before
+the commit ends.
 
 A pending commit-confirm still blocks an unverified row's commits
 (``candidate_key``, and the write lock is keyed the same way): the router
