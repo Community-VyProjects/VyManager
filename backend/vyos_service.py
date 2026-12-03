@@ -904,7 +904,9 @@ class VyOSService:
         that was never sent or that the router refused before running
         anything (401, 403, 503). A lost answer is noted as unknown, with the
         rollback timer it may have armed; a rejection as rejected: nothing
-        takes such a commit back. The operations are kept with secrets masked;
+        takes such a commit back. A lost answer from a row that is not
+        verified on that router is not noted: nothing shows the request ever
+        reached it, and the entry is told to everyone on the router. The operations are kept with secrets masked;
         ``operations`` None is a commit that has none to show (a loaded file).
         """
         if router is None or response.status in (401, 403, 503):
@@ -912,6 +914,8 @@ class VyOSService:
         if response.status == 200:
             status = config_commits.APPLIED
         elif response.status in (502, 504):
+            if device_keys.key_for(self.config.instance_id or "") != router:
+                return
             status = config_commits.UNKNOWN
         else:
             status = config_commits.REJECTED

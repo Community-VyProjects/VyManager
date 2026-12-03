@@ -36,9 +36,10 @@ def answer(status, error="no"):
 
 @pytest.fixture
 def svc(stored, monkeypatch):
-    """A service whose row names its router, called by Alice outside staging (as an API token is)."""
+    """A service whose row is verified on its router, called by Alice outside staging (as an API token is)."""
     made = service()
     device_keys.note("inst-stage", HOST, 443, "org-1")
+    device_keys.verified("inst-stage")
     as_actor(user_id="u-alice", name="Alice")
     made.noted = []
     lock = device_keys.write_lock("inst-stage")
@@ -109,6 +110,39 @@ def test_a_commit_made_at_once_that_failed_is_noted_with_how(svc, given, status)
     (entry,) = svc.noted
     assert (entry["scope"], entry["status"], entry["device_key"]) == ("direct", status, ROUTER)
     assert [operation["path"] for operation in entry["changes"][0]["operations"]] == [list(HOST_NAME[1:])]
+
+
+@pytest.mark.parametrize("given", [requests.exceptions.ReadTimeout("slow"), requests.exceptions.ConnectionError("gone")], ids=["504", "502"])
+def test_a_lost_answer_to_a_row_never_verified_on_the_router_is_not_history(svc, given):
+    device_keys.rejected("inst-stage")  # the row only names the router: nothing shows the request reached it
+    answers(svc, given)
+
+    assert svc.execute_batch(batch(HOST_NAME)).status in (502, 504)
+
+    assert svc.noted == []  # or every organization on that router would be told of it
+
+
+@pytest.mark.parametrize("given, status", [(reply(), "applied"), (answer(400, "HTTP Error 400: no"), "rejected")])
+def test_what_the_router_itself_answered_a_row_not_verified_before_is_history(svc, given, status):
+    device_keys.rejected("inst-stage")
+    answers(svc, given)
+
+    svc.execute_batch(batch(HOST_NAME))
+
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [(status, ROUTER)]
+
+
+def test_a_lost_answer_to_a_loaded_file_from_a_row_not_verified_is_not_history(svc):
+    device_keys.rejected("inst-stage")
+
+    def lost(file=None):
+        raise requests.exceptions.ReadTimeout("slow")
+
+    svc.device.config_file_load = lost
+
+    assert svc.load_config_file("/config/archive").status == 504
+
+    assert svc.noted == []
 
 
 @pytest.mark.parametrize("given", [
