@@ -8,7 +8,12 @@ const refusal = { message: "Permission denied", status: 403 };
 describe("a read the user's role does not allow", () => {
   it("is told from any other failure by its status", () => {
     assert.equal(isRefused(refusal), true);
-    for (const other of [{ message: "gone", status: 404 }, { message: "down", status: 503 }, { message: "no status" }, new Error("403"), null, "403", 403]) {
+    const others = [
+      ...[400, 401, 402, 404, 409, 422, 500, 502, 503].map((status) => ({ message: "no", status })),
+      { message: "a status that is not a number", status: "403" },
+      { message: "no status" }, new Error("403"), null, undefined, "403", 403,
+    ];
+    for (const other of others) {
       assert.equal(isRefused(other), false);
     }
   });

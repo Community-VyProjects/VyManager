@@ -511,15 +511,15 @@ function InterfacesPageInner() {
       setVirtualEthernetInterfaces(virtualEthernetData?.interfaces ?? []);
       setVirtualEthernetCapabilities(virtualEthernetCapData);
       setVppCapabilities(vppCapData);
-      if (vppCapData?.supported && vppData) {
-        setVppBonding(vppData.bonding);
-        setVppBridge(vppData.bridge);
-        setVppGre(vppData.gre);
-        setVppIpip(vppData.ipip);
-        setVppLoopback(vppData.loopback);
-        setVppVxlanIfaces(vppData.vxlan);
-        setVppXconnect(vppData.xconnect);
-      }
+      // Unsupported or refused: nothing of an earlier load is left in the lists.
+      const vpp = vppCapData?.supported ? vppData : null;
+      setVppBonding(vpp?.bonding ?? []);
+      setVppBridge(vpp?.bridge ?? []);
+      setVppGre(vpp?.gre ?? []);
+      setVppIpip(vpp?.ipip ?? []);
+      setVppLoopback(vpp?.loopback ?? []);
+      setVppVxlanIfaces(vpp?.vxlan ?? []);
+      setVppXconnect(vpp?.xconnect ?? []);
       setVtiInterfaces(vtiData?.interfaces ?? []);
       setVtiCapabilities(vtiCapData);
       setWirelessInterfaces(wirelessData?.interfaces ?? []);
@@ -1648,7 +1648,6 @@ function InterfacesPageInner() {
                 {/* VLAN */}
                 <button
                   onClick={() => setSelectedType("vlan")}
-                  hidden={refusedTypes.has("vlan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vlan"
