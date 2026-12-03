@@ -148,6 +148,7 @@
     "resetHostKeyHelp": "忘记已固定的服务器主机密钥。下次连接将接受服务器出示的密钥。",
     "resetHostKeyConfirm": "重置已固定的主机密钥？下次连接将信任服务器出示的密钥。",
     "resetHostKeyFailed": "重置主机密钥失败",
-    "resetHostKeyDone": "主机密钥固定已清除。下次连接将接受服务器出示的密钥。"
+    "resetHostKeyDone": "主机密钥固定已清除。下次连接将接受服务器出示的密钥。",
+    "pendingCommit": "密钥已保存为待提交更改，尚未应用到设备。请先提交待提交更改，然后点击“我已配置密钥”。"
   }
 }

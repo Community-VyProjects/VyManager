@@ -148,6 +148,7 @@
     "resetHostKeyHelp": "Forget the pinned server host key. The next connection accepts the key the server presents.",
     "resetHostKeyConfirm": "Reset the pinned host key? The next connection will trust whatever key the server presents.",
     "resetHostKeyFailed": "Failed to reset the host key",
-    "resetHostKeyDone": "Host key pin cleared. The next connection will accept the key the server presents."
+    "resetHostKeyDone": "Host key pin cleared. The next connection will accept the key the server presents.",
+    "pendingCommit": "The key is saved as a pending change and is not on the device yet. Commit the pending changes, then press \"I've Configured the Key\"."
   }
 }

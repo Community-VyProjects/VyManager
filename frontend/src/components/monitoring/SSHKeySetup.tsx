@@ -7,6 +7,7 @@ import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucid
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
+import { installKey } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
@@ -24,6 +25,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   const [resettingHostKey, setResettingHostKey] = useState(false);
   const [hostKeyReset, setHostKeyReset] = useState(false);
   const [copied, setCopied] = useState(false);
+  // The generated key was saved as a pending change: not on the device until it is committed.
+  const [keyPending, setKeyPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const loadStatus = async () => {
@@ -51,20 +54,20 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
+      setKeyPending(false);
+      let pending = false;
       if (parsed) {
-        const result = await systemSettingsService.addSshKey(
-          effectiveUsername,
-          "vymanager",
-          parsed.type,
-          parsed.data,
-        );
-        if (!result.success) {
-          throw new Error(result.error || t("sshKey.installFailed"));
-        }
-        await monitoringService.markKeyConfigured(instanceId, true);
+        pending = (await installKey(
+          () => systemSettingsService.addSshKey(effectiveUsername, "vymanager", parsed.type, parsed.data),
+          () => monitoringService.markKeyConfigured(instanceId, true),
+          t("sshKey.installFailed"),
+        )) === "pending";
+        setKeyPending(pending);
       }
       await loadStatus();
-      onConfigured?.();
+      if (!pending) {
+        onConfigured?.();
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t("sshKey.generateFailed");
       setError(message);
@@ -102,6 +105,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setMarking(true);
       setError(null);
       await monitoringService.markKeyConfigured(instanceId, true);
+      setKeyPending(false);
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
@@ -117,6 +121,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setDeleting(true);
       setError(null);
       await monitoringService.deleteSSHKey(instanceId);
+      setKeyPending(false);
       await loadStatus();
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t("sshKey.deleteFailed");
@@ -220,6 +225,12 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
               </Button>
             </div>
           </div>
+
+          {keyPending && (
+            <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
+              <p className="text-sm">{t("sshKey.pendingCommit")}</p>
+            </div>
+          )}
 
           <div className="rounded-lg bg-muted/50 border p-3 space-y-2">
             <p className="text-sm font-medium">{t("sshKey.installOnVyos")}</p>
