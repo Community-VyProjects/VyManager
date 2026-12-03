@@ -7,6 +7,7 @@ import {
   commitConfirmMay,
   commitConfirmOffer,
   confirmRefused,
+  refusedAsNotYours,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -68,7 +69,27 @@ describe("what is known about who may confirm", () => {
     assert.equal(commitConfirmAsks(null, null), false);
   });
 
-  it("takes only a 403 for 'not yours to confirm'", () => {
+  it("lets a confirm refused as not theirs outweigh a status from before, for that timer only", () => {
+    // The status on screen still says they may (their role changed since): the refusal is newer.
+    assert.equal(commitConfirmMay({ ...timer, can_confirm: true }, { of: name, may: true }, name), false);
+    assert.equal(commitConfirmMay(timer, { of: name, may: true }, name), false);
+    assert.equal(commitConfirmMay(timer, null, name), false);
+    // The next timer starts afresh.
+    assert.equal(commitConfirmMay({ ...next, can_confirm: true }, null, name), true);
+    assert.equal(commitConfirmMay(next, null, name), null);
+    assert.equal(commitConfirmMay({ active: false }, null, name), null);
+  });
+
+  it("calls a refusal 'not yours' only when the status asked after it says so", () => {
+    assert.equal(refusedAsNotYours({ ...timer, can_confirm: false }), name);
+    // A 403 for another reason (no right to change the configuration): the status does not say "not yours".
+    assert.equal(refusedAsNotYours({ ...timer, can_confirm: true }), null);
+    assert.equal(refusedAsNotYours(timer), null);
+    assert.equal(refusedAsNotYours({ active: false, can_confirm: false }), null);
+    assert.equal(refusedAsNotYours(null), null); // the status could not be asked
+  });
+
+  it("takes only a 403 for a refusal", () => {
     assert.equal(confirmRefused({ status: 403, message: "Only Alice..." }), true);
     assert.equal(confirmRefused({ status: 409, message: "No commit-confirm is pending" }), false);
     assert.equal(confirmRefused({ status: 503 }), false);

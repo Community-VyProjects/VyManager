@@ -48,15 +48,21 @@ export function commitConfirmOffer(canChange: boolean, mayConfirm: boolean | nul
 /**
  * Whether this user may confirm the pending one, as far as is known: what the status itself
  * says (a reply of the status route), else what was learned about this same timer before
- * (`known`: asked of the status route, or told by a refused confirm); null when not known.
+ * (`known`: asked of the status route); null when not known. A confirm of this timer that was
+ * refused as not theirs (`refused`: that timer's name) outweighs both: it is the newest word,
+ * and the status on screen may be from before their rights changed.
  */
 export function commitConfirmMay(
   cc: CommitConfirmStatus | null,
   known: { of: string; may: boolean | null } | null,
+  refused: string | null = null,
 ): boolean | null {
   const pending = commitConfirmIdentity(cc);
   if (pending === null) {
     return null;
+  }
+  if (refused === pending) {
+    return false;
   }
   if (typeof cc?.can_confirm === "boolean") {
     return cc.can_confirm;
@@ -73,9 +79,18 @@ export function commitConfirmAsks(
   return pending !== null && typeof cc?.can_confirm !== "boolean" && known?.of !== pending;
 }
 
-/** A refused confirm (403) means it is not this user's to confirm; any other failure says nothing about that. */
+/** A confirm the backend refused (403): for not being theirs to confirm, or for having no right to change the configuration. */
 export function confirmRefused(err: unknown): boolean {
   return !!err && typeof err === "object" && (err as { status?: unknown }).status === 403;
+}
+
+/**
+ * The timer a refused confirm was refused for as "not yours": told by the status asked right
+ * after the refusal, which says so itself. Null when it does not (the 403 was about something
+ * else, such as no right to change the configuration: the backend's own words are shown then).
+ */
+export function refusedAsNotYours(statusAfter: CommitConfirmStatus | null): string | null {
+  return statusAfter?.can_confirm === false ? commitConfirmIdentity(statusAfter) : null;
 }
 
 /**

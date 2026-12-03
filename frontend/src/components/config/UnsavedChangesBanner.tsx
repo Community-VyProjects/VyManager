@@ -19,6 +19,7 @@ import {
   commitConfirmMay,
   commitConfirmOffer,
   confirmRefused,
+  refusedAsNotYours,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -71,6 +72,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       && (knownConfirm?.of !== pendingConfirm || knownConfirm.may !== cc.can_confirm)) {
     setKnownConfirm({ of: pendingConfirm, may: cc.can_confirm });
   }
+  const [refusedConfirm, setRefusedConfirm] = useState<string | null>(null);
   const asksConfirm = commitConfirmAsks(cc, knownConfirm);
   useEffect(() => {
     if (!asksConfirm) {
@@ -91,7 +93,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       current = false;
     };
   }, [asksConfirm, pendingConfirm]);
-  const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm));
+  const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm, refusedConfirm));
 
   // Manage the per-second tick for the countdown
   useEffect(() => {
@@ -127,12 +129,15 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       if (confirmRefused(err)) {
-        // Not this user's to confirm: say so in their language, and stop offering it for this timer.
-        if (pendingConfirm !== null) {
-          setKnownConfirm({ of: pendingConfirm, may: false });
+        // Refused: the status says whether that was for not being theirs to confirm. Then say so in
+        // their language and stop offering it for that timer; any other refusal keeps the backend's words.
+        const notYours = refusedAsNotYours(
+          await apiClient.background(() => configService.getCommitConfirmStatus()).catch(() => null));
+        if (notYours !== null) {
+          setRefusedConfirm(notYours);
+          toast.error(t("banner.confirmFailedTitle"), t("banner.confirmNotYours"));
+          return;
         }
-        toast.error(t("banner.confirmFailedTitle"), t("banner.confirmNotYours"));
-        return;
       }
       const msg = thrownMessage(err, t("banner.confirmFailed"));
       setError(msg);
