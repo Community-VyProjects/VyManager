@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { noteStaged } from "@/lib/pending-signal";
-import { awaitingSetup, installGenerated, installKey, pendingForAfter } from "./ssh-key-install";
+import {
+  NO_KEY, awaitingSetup, installGenerated, installKey, keepKeyState, keyStateAfter, keyStateOf,
+} from "./ssh-key-install";
 
 const marks = () => {
   const made: string[] = [];
@@ -76,38 +78,73 @@ describe("what generating a key comes to", () => {
   });
 });
 
-describe("the user a staged key waits for", () => {
-  it("is the one it was staged for, when generating ended with the key pending", () => {
-    assert.equal(pendingForAfter({ kind: "generated", outcome: { pending: true, configured: false }, username: "vyos" }), "vyos");
+const PENDING = { pending: true, configured: false };
+const DIRECT = { pending: false, configured: true };
+const UNREAD = { pending: false, configured: false };
+const generated = (outcome: typeof PENDING, username = "vyos") => ({ kind: "generated" as const, outcome, username });
+
+describe("what is known of the keys this dialog staged", () => {
+  it("is that a key waits for a commit, for the user it was staged for", () => {
+    assert.deepEqual(keyStateAfter(NO_KEY, generated(PENDING)), { pendingFor: "vyos", staleFor: null });
+    assert.deepEqual(keyStateAfter(NO_KEY, generated(DIRECT)), NO_KEY);
+    assert.deepEqual(keyStateAfter(NO_KEY, generated(UNREAD)), NO_KEY);
+    assert.deepEqual(keyStateAfter(NO_KEY, { kind: "generating" }), NO_KEY);
   });
 
-  it("is nobody once a new generate starts, whatever becomes of the new key", () => {
-    assert.equal(pendingForAfter({ kind: "generating" }), null);
-    assert.equal(pendingForAfter({ kind: "generated", outcome: { pending: false, configured: true }, username: "vyos" }), null);
-    assert.equal(pendingForAfter({ kind: "generated", outcome: { pending: false, configured: false }, username: "vyos" }), null);
+  it("holds a staged key to be stale once a new generate starts", () => {
+    const staged = keyStateAfter(NO_KEY, generated(PENDING));
+    assert.deepEqual(keyStateAfter(staged, { kind: "generating" }), { pendingFor: null, staleFor: "vyos" });
   });
 
-  it("is nobody once the key is marked configured", () => {
-    assert.equal(pendingForAfter({ kind: "marked" }), null);
+  it("keeps it stale when the new key is not staged in its place: its save failed, it could not be read, or it went to the device at once", () => {
+    const regenerating = keyStateAfter(keyStateAfter(NO_KEY, generated(PENDING)), { kind: "generating" });
+    // A failed save ends with no event at all.
+    assert.deepEqual(regenerating, { pendingFor: null, staleFor: "vyos" });
+    assert.deepEqual(keyStateAfter(regenerating, generated(UNREAD)), { pendingFor: null, staleFor: "vyos" });
+    assert.deepEqual(keyStateAfter(regenerating, generated(DIRECT)), { pendingFor: null, staleFor: "vyos" });
+    assert.deepEqual(keyStateAfter(regenerating, { kind: "generating" }), { pendingFor: null, staleFor: "vyos" });
+  });
+
+  it("is no longer stale once a new key is staged for that user, but stays so when it is staged for another", () => {
+    const regenerating = keyStateAfter(keyStateAfter(NO_KEY, generated(PENDING)), { kind: "generating" });
+    assert.deepEqual(keyStateAfter(regenerating, generated(PENDING)), { pendingFor: "vyos", staleFor: null });
+    assert.deepEqual(keyStateAfter(regenerating, generated(PENDING, "monitor")), { pendingFor: "monitor", staleFor: "vyos" });
+  });
+
+  it("waits for nothing once the key is marked configured, and keeps what is stale", () => {
+    assert.deepEqual(keyStateAfter({ pendingFor: "vyos", staleFor: null }, { kind: "marked" }), NO_KEY);
+    assert.deepEqual(keyStateAfter({ pendingFor: "monitor", staleFor: "vyos" }, { kind: "marked" }), { pendingFor: null, staleFor: "vyos" });
+  });
+
+  it("is kept by instance while the page lives, so another tab of the dialog does not lose it", () => {
+    assert.deepEqual(keyStateOf("inst-a"), NO_KEY);
+    assert.deepEqual(keepKeyState("inst-a", { pendingFor: "vyos", staleFor: null }), { pendingFor: "vyos", staleFor: null });
+    assert.deepEqual(keyStateOf("inst-a"), { pendingFor: "vyos", staleFor: null });
+    assert.deepEqual(keyStateOf("inst-b"), NO_KEY);
   });
 });
 
 describe("the awaiting-setup step", () => {
   it("offers the commands to run by hand, or says the key waits for a commit, never both", () => {
-    assert.deepEqual(awaitingSetup(null, "vyos"), { note: false, commands: true });
-    assert.deepEqual(awaitingSetup("vyos", "vyos"), { note: true, commands: false });
+    assert.deepEqual(awaitingSetup(NO_KEY, "vyos"), { note: false, commands: true, stale: null });
+    assert.deepEqual(awaitingSetup({ pendingFor: "vyos", staleFor: null }, "vyos"), { note: true, commands: false, stale: null });
   });
 
   it("holds a staged key to be pending only for the user it was staged for", () => {
-    assert.deepEqual(awaitingSetup("vyos", "monitor"), { note: false, commands: true });
-    assert.deepEqual(awaitingSetup("", ""), { note: true, commands: false });
+    assert.deepEqual(awaitingSetup({ pendingFor: "vyos", staleFor: null }, "monitor"), { note: false, commands: true, stale: null });
+  });
+
+  it("names the user whose earlier staged key is to be removed, beside the commands for the new key", () => {
+    assert.deepEqual(awaitingSetup({ pendingFor: null, staleFor: "vyos" }, "vyos"), { note: false, commands: true, stale: "vyos" });
   });
 
   it("has its words in every language, naming the button by its own label", () => {
+    const placeholders = (message: string) => [...message.matchAll(/\{(\w+)\}/g)].map((found) => found[1]);
     for (const language of ["en", "zh-CN"]) {
       const words = JSON.parse(readFileSync(`messages/${language}/monitoring.json`, "utf8")).sshKey;
-      assert.deepEqual([...words.pendingCommit.matchAll(/\{(\w+)\}/g)].map((found) => found[1]), ["button"], language);
+      assert.deepEqual(placeholders(words.pendingCommit), ["button"], language);
       assert.equal(words.pendingCommit.includes(words.markConfigured), false, language);
+      assert.deepEqual(placeholders(words.stalePending), ["user"], language);
     }
   });
 });

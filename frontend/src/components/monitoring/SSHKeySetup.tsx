@@ -7,7 +7,8 @@ import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucid
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
-import { KEY_NAME, awaitingSetup, installGenerated, pendingForAfter } from "./ssh-key-install";
+import type { KeyEvent } from "./ssh-key-install";
+import { KEY_NAME, awaitingSetup, installGenerated, keepKeyState, keyStateAfter, keyStateOf } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
@@ -25,8 +26,9 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   const [resettingHostKey, setResettingHostKey] = useState(false);
   const [hostKeyReset, setHostKeyReset] = useState(false);
   const [copied, setCopied] = useState(false);
-  // The user the key generated here was saved for as a pending change: not on the device until it is committed.
-  const [pendingFor, setPendingFor] = useState<string | null>(null);
+  // What is known of keys staged from here (see KeyState), kept by instance beyond this mount.
+  const [keyState, setKeyState] = useState(() => keyStateOf(instanceId));
+  const keyEvent = (event: KeyEvent) => setKeyState(keepKeyState(instanceId, keyStateAfter(keyStateOf(instanceId), event)));
   const [error, setError] = useState<string | null>(null);
 
   const loadStatus = async () => {
@@ -44,6 +46,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   };
 
   useEffect(() => {
+    setKeyState(keyStateOf(instanceId));
     loadStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [instanceId]);
@@ -55,7 +58,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
       const username = effectiveUsername;
-      setPendingFor(pendingForAfter({ kind: "generating" }));
+      keyEvent({ kind: "generating" });
       const outcome = await installGenerated(
         parsed,
         (key) => systemSettingsService.addSshKey(username, KEY_NAME, key.type, key.data),
@@ -63,7 +66,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
         t("sshKey.installFailed"),
       );
       await loadStatus();
-      setPendingFor(pendingForAfter({ kind: "generated", outcome, username }));
+      keyEvent({ kind: "generated", outcome, username });
       if (outcome.configured) {
         onConfigured?.();
       }
@@ -104,7 +107,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setMarking(true);
       setError(null);
       await monitoringService.markKeyConfigured(instanceId, true);
-      setPendingFor(pendingForAfter({ kind: "marked" }));
+      keyEvent({ kind: "marked" });
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
@@ -146,6 +149,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   };
 
   const effectiveUsername = sshUsername || status?.ssh_username || "vyos";
+  const setup = awaitingSetup(keyState, effectiveUsername);
 
   if (loading) {
     return (
@@ -163,6 +167,12 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
             <p className="text-sm text-destructive">{error}</p>
           </div>
+        </div>
+      )}
+
+      {setup.stale !== null && (
+        <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
+          <p className="text-sm">{t("sshKey.stalePending", { user: setup.stale })}</p>
         </div>
       )}
 
@@ -224,13 +234,13 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </div>
           </div>
 
-          {awaitingSetup(pendingFor, effectiveUsername).note && (
+          {setup.note && (
             <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
               <p className="text-sm">{t("sshKey.pendingCommit", { button: t("sshKey.markConfigured") })}</p>
             </div>
           )}
 
-          {awaitingSetup(pendingFor, effectiveUsername).commands && (
+          {setup.commands && (
           <div className="rounded-lg bg-muted/50 border p-3 space-y-2">
             <p className="text-sm font-medium">{t("sshKey.installOnVyos")}</p>
             <p className="text-xs text-muted-foreground">

@@ -56,32 +56,66 @@ export async function installGenerated<Parts>(
 }
 
 /**
- * What the "awaiting setup" step shows. `pendingFor` is the user the key of this dialog was
- * staged for, or null. While that key waits for a commit the step says so and does not offer
- * the commands to run on the device: a key set by hand as well would collide with the pending
- * change. For any other user (the name was edited since) nothing is pending, and the commands
- * are shown for that user.
+ * What this browser knows of the keys it staged for one instance.
  *
- * Only a key this dialog staged itself counts. The pending-changes list shows a key's value
- * masked, so a key found there cannot be told from an older one of the same name; after the
- * dialog is opened anew the plain step is shown.
+ * `pendingFor`: the user the key shown in the dialog was staged for, and waits for a commit.
+ * `staleFor`: the user an earlier key was staged for that a new generate has replaced since,
+ * without the new key being staged in its place. That earlier pending change is still there
+ * and would put the old key on the device when the pending changes are committed.
+ *
+ * Only keys the dialog staged itself are known. The pending-changes list shows a key's value
+ * masked, so a key found there cannot be told from another of the same name; after the page
+ * is loaded anew nothing is known and the plain step is shown.
  */
-export function awaitingSetup(pendingFor: string | null, username: string): { note: boolean; commands: boolean } {
-  const pending = pendingFor !== null && pendingFor === username;
-  return { note: pending, commands: !pending };
+export interface KeyState {
+  pendingFor: string | null;
+  staleFor: string | null;
 }
 
-/** What happens to the key of this dialog: a generate starts, it ends with an outcome for a user, or the key is marked configured. */
+export const NO_KEY: KeyState = { pendingFor: null, staleFor: null };
+
+/** A generate starts, it ends with an outcome for a user, or the key is marked configured. */
 export type KeyEvent =
   | { kind: "generating" }
   | { kind: "generated"; outcome: Generated; username: string }
   | { kind: "marked" };
 
+export function keyStateAfter(state: KeyState, event: KeyEvent): KeyState {
+  if (event.kind === "generating") {
+    // The key shown is replaced now, whether or not the new one gets saved: what was staged
+    // for the old one is stale until a newly staged key takes its place.
+    return { pendingFor: null, staleFor: state.pendingFor ?? state.staleFor };
+  }
+  if (event.kind === "generated") {
+    // A newly staged key for the same user sets the same nodes later: it overrides the stale one.
+    return event.outcome.pending
+      ? { pendingFor: event.username, staleFor: state.staleFor === event.username ? null : state.staleFor }
+      : state;
+  }
+  return { pendingFor: null, staleFor: state.staleFor };
+}
+
+// Kept for the life of the page, by instance: the dialog's step is unmounted when another
+// tab of the dialog is shown, and the dialog can be closed and opened again.
+const known = new Map<string, KeyState>();
+
+export function keyStateOf(instanceId: string): KeyState {
+  return known.get(instanceId) ?? NO_KEY;
+}
+
+export function keepKeyState(instanceId: string, state: KeyState): KeyState {
+  known.set(instanceId, state);
+  return state;
+}
+
 /**
- * The user a staged key waits for a commit for (`pendingFor`), after an event. A new generate
- * replaces the key, so the one before it is no longer the one to install, whether or not the
- * new one gets saved; a key marked configured waits for nothing.
+ * What the dialog shows for the current user name. While that user's key waits for a commit,
+ * the step says so (`note`) and does not offer the commands to run on the device (`commands`):
+ * a key set by hand as well would collide with the pending change. For any other user (the
+ * name was edited since) the commands are shown for that user. `stale` names the user whose
+ * earlier staged key must be removed from the pending changes.
  */
-export function pendingForAfter(event: KeyEvent): string | null {
-  return event.kind === "generated" && event.outcome.pending ? event.username : null;
+export function awaitingSetup(state: KeyState, username: string): { note: boolean; commands: boolean; stale: string | null } {
+  const pending = state.pendingFor !== null && state.pendingFor === username;
+  return { note: pending, commands: !pending, stale: state.staleFor };
 }
