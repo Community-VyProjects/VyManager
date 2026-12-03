@@ -5,7 +5,7 @@ import type { CommittedChange, HistoryConfirmation, HistoryEntry, PendingAuthor 
 import { hearEvent, onStreamEvent } from "@/lib/commit-signal";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
-  AFTER_THE_END, ASK_AGAIN, MOST_SHOWN, confirmationOf, detailOf, historyEvents, historyShown, latestOnly,
+  AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, historyEvents, historyShown, latestOnly,
   operationCount, outcomeOf, reloadIn, scopeOf, settingsTab,
 } from "./commit-history";
 
@@ -222,6 +222,12 @@ describe("keeping the list current", () => {
     assert.equal(reloadIn([running("2026-12-02T10:00:00+00:00")], now), ASK_AGAIN);
     assert.equal(reloadIn([running("2026-12-02T09:59:00+00:00"), running("2026-12-02T10:05:00+00:00")], now), ASK_AGAIN);
     assert.equal(ASK_AGAIN, 30_000);
+    // One that ends further away than any timer runs (this clock is behind): the same, never a wait
+    // the browser's timer cannot hold.
+    assert.equal(reloadIn([running("2027-12-02T10:00:00+00:00")], now), ASK_AGAIN);
+    assert.equal(reloadIn([running("2026-12-02T12:00:00+00:00")], now), LONGEST_WAIT + AFTER_THE_END);
+    assert.equal(reloadIn([running("2026-12-02T12:00:00.001+00:00")], now), ASK_AGAIN);
+    assert.ok(LONGEST_WAIT >= 60 * 60 * 1_000 && LONGEST_WAIT + AFTER_THE_END < 2 ** 31);
     assert.equal(reloadIn([running("not a time")], now), null);
   });
 

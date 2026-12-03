@@ -153,13 +153,17 @@ export function historyEvents(): (eventType: string, data: unknown) => boolean {
 /** How long after a rollback timer's end the list is loaded again, and how long it waits before it asks once more. */
 export const AFTER_THE_END = 1_000;
 export const ASK_AGAIN = 30_000;
+/** No rollback timer runs this long: an end further away than this is the clocks differing, not a wait. */
+export const LONGEST_WAIT = 2 * 60 * 60 * 1_000;
 
 /**
  * When to load the list again by itself: a moment after the first rollback timer still shown
  * as running has run out (its row then reads differently, and no event tells of it). In
  * milliseconds from `now`; null when no timer is running. The end is judged by the backend's
  * clock, not this one: a timer that by this clock is over already and is still shown as
- * running is asked about again only every half minute, not at once over and over.
+ * running is asked about again only every half minute, not at once over and over; so is one
+ * whose end lies further away than any timer runs (a wait that long would also overflow the
+ * browser's timer, which then fires at once).
  */
 export function reloadIn(entries: HistoryEntry[], now: number): number | null {
   const ends = entries
@@ -170,7 +174,8 @@ export function reloadIn(entries: HistoryEntry[], now: number): number | null {
     return null;
   }
   const first = Math.min(...ends);
-  return first > now ? first - now + AFTER_THE_END : ASK_AGAIN;
+  const wait = first - now;
+  return wait > 0 && wait <= LONGEST_WAIT ? wait + AFTER_THE_END : ASK_AGAIN;
 }
 
 /**
