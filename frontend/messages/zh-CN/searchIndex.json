@@ -192,7 +192,8 @@
       "conntrackTableSizes": "连接跟踪表大小设置",
       "conntrackTcpSettings": "连接跟踪 TCP 超时设置",
       "hostmap": "主机映射配置",
-      "advanced": "高级系统设置"
+      "advanced": "高级系统设置",
+      "history": "发送到路由器的提交"
     },
     "containers": {
       "containersRunning": "列出运行中的容器",
@@ -534,6 +535,7 @@
     "x509Defaults": "X509 默认值",
     "yourNetwork": "您的网络",
     "zone": "区域",
-    "zones": "区域"
+    "zones": "区域",
+    "commitHistory": "提交历史"
   }
 }

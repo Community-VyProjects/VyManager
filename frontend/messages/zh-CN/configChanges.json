@@ -110,5 +110,31 @@
     "reloadToChange": "再次更改这些设置前请重新加载。",
     "reload": "重新加载",
     "dismiss": "关闭"
+  },
+  "history": {
+    "title": "提交历史",
+    "description": "VyManager 发送到此路由器的提交，最新的在前。显示最近 {shown} 条。",
+    "refresh": "刷新",
+    "loadFailed": "无法加载历史记录。",
+    "none": "尚未通过 VyManager 向此路由器发送过提交。",
+    "scopeAll": "提交了所有人的待提交更改",
+    "scopeMine": "提交了自己的待提交更改",
+    "scopeDirect": "直接提交",
+    "scopeRestore": "恢复了配置存档",
+    "scopeDiscard": "放弃了未保存的更改",
+    "scopeOther": "{scope}",
+    "statusApplied": "已应用",
+    "statusReverted": "被拒绝并已撤回",
+    "statusFailed": "被拒绝，未作任何更改",
+    "statusPartial": "被拒绝，部分内容留在路由器上",
+    "statusUnknown": "结果未知",
+    "statusRejected": "被拒绝，部分内容可能在路由器上",
+    "statusOther": "{status}",
+    "confirmPending": "回滚计时器运行至 {time}",
+    "confirmConfirmed": "已于 {time} 由 {name} 确认",
+    "confirmUnconfirmed": "截至 {time} 未通过 VyManager 确认：路由器已恢复到之前的配置，除非已在路由器上直接确认",
+    "detailOperations": "{count, plural, other {# 项操作}}",
+    "detailNoList": "此条目未列出操作。",
+    "detailUnreadable": "提交时无法读取此更改。"
   }
 }

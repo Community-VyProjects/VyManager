@@ -110,5 +110,31 @@
     "reloadToChange": "Reload before you change these settings again.",
     "reload": "Reload",
     "dismiss": "Dismiss"
+  },
+  "history": {
+    "title": "Commit history",
+    "description": "The commits VyManager sent to this router, newest first. The latest {shown} are shown.",
+    "refresh": "Refresh",
+    "loadFailed": "The history could not be loaded.",
+    "none": "No commit has been sent to this router through VyManager yet.",
+    "scopeAll": "committed everyone's pending changes",
+    "scopeMine": "committed their own pending changes",
+    "scopeDirect": "committed at once",
+    "scopeRestore": "restored a configuration archive",
+    "scopeDiscard": "discarded the unsaved changes",
+    "scopeOther": "{scope}",
+    "statusApplied": "Applied",
+    "statusReverted": "Rejected and taken back",
+    "statusFailed": "Rejected, nothing changed",
+    "statusPartial": "Rejected, part of it stayed on the router",
+    "statusUnknown": "Outcome unknown",
+    "statusRejected": "Rejected, part of it may be on the router",
+    "statusOther": "{status}",
+    "confirmPending": "Rollback timer running until {time}",
+    "confirmConfirmed": "Confirmed {time} by {name}",
+    "confirmUnconfirmed": "Not confirmed through VyManager by {time}: the router went back to what it had before, unless it was confirmed on the router itself",
+    "detailOperations": "{count, plural, one {# operation} other {# operations}}",
+    "detailNoList": "This entry lists no operations.",
+    "detailUnreadable": "This change could not be read when it was committed."
   }
 }
