@@ -110,7 +110,8 @@ export function useBannerEvents(): BannerSSEState {
             notifyPendingChanged();
           }
 
-          // A commit reached the router's history: whoever shows commits asks for that entry.
+          // An entry reached the router's history (a commit, or a removal of pending changes):
+          // whoever shows them asks for that entry.
           hearEvent(parsed.type, parsed.data);
 
           switch (parsed.type) {

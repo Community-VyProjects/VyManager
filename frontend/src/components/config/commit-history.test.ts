@@ -5,7 +5,7 @@ import type { CommittedChange, HistoryConfirmation, HistoryEntry, PendingAuthor 
 import { hearEvent, onStreamEvent } from "@/lib/commit-signal";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
-  AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, historyEvents, historyShown, latestOnly,
+  AFTER_THE_END, ASK_AGAIN, LONGEST_WAIT, MOST_SHOWN, confirmationOf, detailOf, unreadableOf, historyEvents, historyShown, latestOnly,
   operationCount, outcomeOf, reloadIn, scopeOf, settingsTab,
 } from "./commit-history";
 
@@ -116,6 +116,10 @@ describe("the operations of an entry", () => {
     assert.equal(detailOf(entry([change([])], { scope: "discard" })), "detailNoList");
     assert.equal(detailOf(entry([change(null)])), "detailUnreadable");
     assert.equal(detailOf(entry([change([]), change(null)])), "detailUnreadable");
+    // A removal was never committed: its unreadable change says so.
+    assert.equal(detailOf(entry([change(null)], { scope: "remove" })), "detailUnreadableRemoved");
+    assert.equal(unreadableOf({ scope: "remove" }), "detailUnreadableRemoved");
+    assert.deepEqual(["all", "mine", "direct", "discard", "new"].map((scope) => unreadableOf({ scope })), Array(5).fill("detailUnreadable"));
   });
 });
 
@@ -274,7 +278,7 @@ describe("the words of the history", () => {
     statusPartial: [], statusUnknown: [], statusRejected: [], statusRemoved: [], statusOther: ["status"],
     confirmPending: ["time"], confirmConfirmed: ["time", "name"], confirmConfirmedOwn: ["time"],
     confirmUnconfirmed: ["time"], confirmOther: ["time", "state"],
-    detailOperations: ["count"], detailNoList: [], detailUnreadable: [],
+    detailOperations: ["count"], detailNoList: [], detailUnreadable: [], detailUnreadableRemoved: [],
   };
   const placeholders = (message: string) =>
     [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();

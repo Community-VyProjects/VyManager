@@ -458,7 +458,7 @@ def test_a_change_removed_while_its_commit_runs_waits_and_finds_it_gone(stored):
     results = {}
     committing = threading.Thread(target=lambda: results.update(commit=svc.commit_staged([change.id])))
     removing = threading.Thread(
-        target=lambda: results.update(removed=pending._remove_between_commits("inst-stage", [change.id, other.id]))
+        target=lambda: results.update(removed=pending._remove_between_commits("inst-stage", [change, other], None))
     )
     committing.start()
     assert sending.wait(5)

@@ -151,13 +151,11 @@ async def _remove(request: Request, instance_id: str, wanted: List[StagedChange]
             status_code=403,
             detail="Only the user who staged a change, or an administrator, can remove it.",
         )
-    removed = await run_in_threadpool(_remove_between_commits, instance_id, [change.id for change in wanted])
-    _note_removal(instance_id, actor, [change for change in wanted if change.id in removed and not _is_mine(change, actor)])
-    return len(removed)
+    return len(await run_in_threadpool(_remove_between_commits, instance_id, wanted, actor))
 
 
 def _note_removal(
-    instance_id: str, actor: Optional[commit_confirm_state.Actor], others: List[StagedChange],
+    router: str, instance_id: str, actor: Optional[commit_confirm_state.Actor], others: List[StagedChange],
 ) -> None:
     """Write into the router's history that other users' staged changes were taken out.
 
@@ -165,8 +163,7 @@ def _note_removal(
     and it stays to be looked up. What a user takes out of their own is not
     history.
     """
-    router = candidate_state.router_of(instance_id)
-    if not others or router is None:
+    if not others:
         return
     config_commits.record(
         device_key=router,
@@ -196,13 +193,26 @@ def _noted(change: StagedChange) -> Dict[str, Any]:
     }
 
 
-def _remove_between_commits(instance_id: str, change_ids: List[str]) -> List[str]:
+def _remove_between_commits(
+    instance_id: str, wanted: List[StagedChange], actor: Optional[commit_confirm_state.Actor],
+) -> List[str]:
     """Remove under the router's write lock: a change a running commit is sending is not "removed" under it.
 
     The remove waits for the commit; what the commit took is then gone and is not counted.
+    The router is looked up once, for the removal and for its history entry (the row can stop
+    being verified meanwhile), and the entry is noted before the lock is let go, so it comes
+    before the next commit's.
     """
     with device_keys.write_lock(instance_id):
-        return candidate_state.remove(instance_id, change_ids)
+        router = candidate_state.router_of(instance_id)
+        if router is None:
+            return []
+        removed = candidate_state.remove_on(router, [change.id for change in wanted])
+        _note_removal(
+            router, instance_id, actor,
+            [change for change in wanted if change.id in removed and not _is_mine(change, actor)],
+        )
+        return removed
 
 
 @router.get("", response_model=PendingChangesResponse)
@@ -390,7 +400,8 @@ class HistoryConfirmation(BaseModel):
 class HistoryEntry(BaseModel):
     id: str
     created_at: str
-    # Who committed; the name is hidden like an author's in the pending list.
+    # Who committed (for scope "remove": who took the changes out); the name is hidden like an
+    # author's in the pending list.
     actor: PendingAuthor
     # What was committed. Staged changes: "all" or "mine". Not through staging: "direct" (operations
     # committed at once: an API token, a page that acts on the router itself), "restore" (a config
@@ -439,8 +450,9 @@ def _person(
 async def commit_history(request: Request, limit: int = 50):
     """The latest commits VyManager sent to this instance's router, newest first.
 
-    Needs read on the configuration: an entry shows every committed change,
-    whoever made it. Secrets were masked when the entry was written, and
+    Among them, as entries of scope ``remove``, the times someone took other
+    users' staged changes out. Needs read on the configuration: an entry
+    shows every change committed (or taken out), whoever made it. Secrets were masked when the entry was written, and
     are masked again here by the names known now. A row that has not
     reached its router yet has no history to show.
     """

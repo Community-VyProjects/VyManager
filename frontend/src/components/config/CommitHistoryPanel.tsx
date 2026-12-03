@@ -10,7 +10,7 @@ import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api
 import { onStreamEvent } from "@/lib/commit-signal";
 import { cn } from "@/lib/utils";
 import {
-  MOST_SHOWN, confirmationOf, detailOf, historyEvents, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf,
+  MOST_SHOWN, confirmationOf, detailOf, historyEvents, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf, unreadableOf,
   type Tone,
 } from "./commit-history";
 import { authorLabel, operationText } from "./pending-changes";
@@ -154,7 +154,7 @@ export function CommitHistoryPanel() {
                           {change.feature && <Badge variant="secondary" className="font-mono">{change.feature}</Badge>}
                         </div>
                         {change.operations === null ? (
-                          <p className="text-xs text-muted-foreground mt-1">{t("detailUnreadable")}</p>
+                          <p className="text-xs text-muted-foreground mt-1">{t(unreadableOf(entry))}</p>
                         ) : (
                           <pre className="mt-1 text-xs font-mono whitespace-pre-wrap break-all">
                             {change.operations.map(operationText).join("\n")}

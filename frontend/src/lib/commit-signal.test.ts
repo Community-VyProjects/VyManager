@@ -358,15 +358,29 @@ describe("the watcher, of a removal", () => {
   };
 
   it("always tells the author, also right after a commit toast, and does not start the pause", async () => {
-    const { watcher, seen } = watching([entry({ id: "e1" })], [removal("r1")], [removal("r2")], [entry({ id: "e2" })]);
+    const { watcher, seen } = watching([entry({ id: "e1" })], [removal("r1")], [removal("r2")], [entry({ id: "e2" })], [entry({ id: "e3" })]);
 
     await watcher.heard("e1");
+    seen.now += TOAST_EVERY_MS / 2;
     await watcher.heard("r1");
     await watcher.heard("r2");
-    seen.now += TOAST_EVERY_MS;
-    await watcher.heard("e2");
+    await watcher.heard("e2"); // still within the pause the first commit started
+    seen.now += TOAST_EVERY_MS / 2;
+    await watcher.heard("e3"); // ten seconds after the first commit, not after the removals
 
-    assert.deepEqual(seen.toasts, ["committed:e1", "removed:r1", "removed:r2", "committed:e2"]);
+    assert.deepEqual(seen.toasts, ["committed:e1", "removed:r1", "removed:r2", "committed:e3"]);
+  });
+
+  it("lets the later of a removal and someone else's commit be what the bar says", async () => {
+    const first = watching([entry({ id: "e1" })], [removal("r1")]);
+    await first.watcher.heard("e1");
+    await first.watcher.heard("r1");
+    assert.deepEqual(first.seen.marks.map((mark) => [mark.kind, mark.entry.id]), [["changed", "e1"], ["removed", "r1"]]);
+
+    const second = watching([removal("r1")], [entry({ id: "e1" })]);
+    await second.watcher.heard("r1");
+    await second.watcher.heard("e1");
+    assert.deepEqual(second.seen.marks.map((mark) => [mark.kind, mark.entry.id]), [["removed", "r1"], ["changed", "e1"]]);
   });
 
   it("keeps saying the change was removed when a commit of the user's own changes follows", async () => {
@@ -420,14 +434,22 @@ describe("what the bar says", () => {
 
   it("has every word it can ask for in both languages", async () => {
     const { readFileSync } = await import("node:fs");
-    const keys = [
-      "committedTitle", "restoredTitle", "discardedTitle", "uncleanTitle", "changedMessage", "uncleanMessage",
-      "pageChanged", "pageCommitted", "committedBy", "restoredBy", "discardedBy", "reloadToSee", "reloadToChange",
-      "reload", "dismiss", "removedTitle", "removedMessage", "pageRemoved", "removedBy",
-    ];
+    // Every key the component can ask for, with the values it passes.
+    const words: Record<string, string[]> = {
+      committedTitle: ["name"], restoredTitle: ["name"], discardedTitle: ["name"], uncleanTitle: ["name"],
+      removedTitle: ["name"], changedMessage: [], uncleanMessage: [], removedMessage: [],
+      pageChanged: [], pageCommitted: [], pageRemoved: [],
+      committedBy: ["name"], restoredBy: ["name"], discardedBy: ["name"], removedBy: ["name"],
+      reloadToSee: [], reloadToChange: [], reload: [], dismiss: [],
+    };
+    const placeholders = (message: string) =>
+      [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();
     for (const language of ["en", "zh-CN"]) {
       const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).commitNotice;
-      assert.deepEqual(Object.keys(messages).sort(), [...keys].sort(), language);
+      assert.deepEqual(Object.keys(messages).sort(), Object.keys(words).sort(), language);
+      for (const [key, values] of Object.entries(words)) {
+        assert.deepEqual(placeholders(messages[key]), values, `${language} ${key}`);
+      }
     }
   });
 });

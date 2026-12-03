@@ -22,7 +22,7 @@ export function notifyCommitted(id: string): void {
   }
 }
 
-/** The history entry a banner-stream event names, if the event tells of a commit. */
+/** The history entry a banner-stream event names, if the event tells of one (a commit, or a removal of pending changes). */
 export function committedId(eventType: string, data: unknown): string | null {
   if (eventType !== "config_committed" || typeof data !== "object" || data === null) {
     return null;
@@ -56,7 +56,10 @@ export function hearEvent(eventType: string, data: unknown): void {
 export type PageShows = (feature?: string) => boolean;
 
 export interface CommitNotice {
-  /** What to tell a user about someone else's commit, or null: their own, or one that left nothing on the router. */
+  /**
+   * What to tell a user about someone else's commit, or null: their own, or one that left nothing
+   * on the router. "removed" is no commit: someone else took pending changes of this user's out.
+   */
   toast: "committed" | "restored" | "discarded" | "unclean" | "removed" | null;
   /**
    * What the commit did to the open page, or null when it did not reach it.
@@ -256,7 +259,7 @@ export function barFor(mark: PageMark | null, page: string): CommitBar | null {
     : { title: "pageCommitted", by: actor.mine ? null : by, hint: "reloadToChange" };
 }
 
-/** A toast for someone else's commit, as message keys of `configChanges.commitNotice`. */
+/** A toast for someone else's commit, or their removal of this user's pending changes, as message keys of `configChanges.commitNotice`. */
 export function toastFor(kind: NonNullable<CommitNotice["toast"]>): {
   variant: "info" | "error";
   title: "committedTitle" | "restoredTitle" | "discardedTitle" | "uncleanTitle" | "removedTitle";

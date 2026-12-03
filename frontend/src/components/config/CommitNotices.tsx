@@ -14,10 +14,11 @@ import {
 import { authorLabel } from "./pending-changes";
 
 /**
- * Tells of commits other users made to this router, and of a pending change of this user's
- * that someone else removed, and says when the open page no longer shows what the router holds. Heard on the banner event stream, so only by users who may
- * read the configuration. What is told, when, and what the bar says is decided in
- * lib/commit-signal.ts; this component draws it.
+ * Tells of commits other users made to this router, and of pending changes of this user's
+ * that someone else removed, and says when the open page no longer shows what the router
+ * holds. Heard on the banner event stream, so only by users who may read the configuration.
+ * What is told, when, and what the bar says is decided in lib/commit-signal.ts; this
+ * component draws it.
  */
 export function CommitNotices() {
   const t = useTranslations("configChanges.commitNotice");

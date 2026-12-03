@@ -702,7 +702,7 @@ def test_a_refused_removal_and_one_that_found_nothing_left_are_not_history(clien
     assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 403
 
     client.admins.add("u-alice")
-    monkeypatch.setattr(pending, "_remove_between_commits", lambda instance_id, ids: [])  # a commit took it first
+    monkeypatch.setattr(candidate_state, "remove_on", lambda router, ids: [])  # a commit took it first
     assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 404
     assert noted == []
 
@@ -710,13 +710,55 @@ def test_a_refused_removal_and_one_that_found_nothing_left_are_not_history(clien
 def test_of_several_asked_for_only_the_ones_really_taken_out_are_noted(client, noted, monkeypatch):
     first, second = staged(BOB), staged(BOB)
     client.admins.add("u-alice")
-    remove = pending._remove_between_commits
-    monkeypatch.setattr(pending, "_remove_between_commits", lambda instance_id, ids: remove(instance_id, [second.id]))
+    remove_on = candidate_state.remove_on
+    monkeypatch.setattr(candidate_state, "remove_on", lambda router, ids: remove_on(router, [second.id]))
 
     assert client.http.post("/vyos/config/pending/discard", json={"scope": "all"}).json()["removed"] == 1
 
     assert [[change["id"] for change in entry["changes"]] for entry in noted] == [[second.id]]
     assert pending_ids() == [first.id]
+
+
+def test_a_removal_is_noted_for_the_router_it_was_made_on_though_the_row_loses_it_meanwhile(client, noted, monkeypatch):
+    bobs = staged(BOB)
+    client.admins.add("u-alice")
+    router = candidate_state.router_of("inst-1")
+    remove_on = candidate_state.remove_on
+
+    def then_the_router_refuses_the_row(key, ids):
+        removed = remove_on(key, ids)
+        pending.device_keys.rejected("inst-1")  # as a 401 from the router does
+        return removed
+
+    monkeypatch.setattr(candidate_state, "remove_on", then_the_router_refuses_the_row)
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert candidate_state.router_of("inst-1") is None
+    assert [(entry["device_key"], [change["id"] for change in entry["changes"]]) for entry in noted] == [(router, [bobs.id])]
+
+
+def test_the_router_is_looked_up_once_for_a_removal(client, noted, monkeypatch):
+    bobs = staged(BOB)
+    client.admins.add("u-alice")
+    monkeypatch.setattr(candidate_state, "remove", None)  # removing by the row would look the router up again
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert len(noted) == 1 and pending_ids() == []
+
+
+def test_a_removal_is_noted_before_the_routers_write_lock_is_let_go(client, monkeypatch):
+    bobs = staged(BOB)
+    client.admins.add("u-alice")
+    held = []
+    monkeypatch.setattr(
+        pending.config_commits, "record", lambda **entry: held.append(pending.device_keys.write_lock("inst-1")._is_owned()),
+    )
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    assert held == [True]  # so it comes before the entry of a commit that waits for the lock
 
 
 def test_a_removal_is_shown_in_the_history_as_what_it_is(client, monkeypatch):

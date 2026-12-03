@@ -105,13 +105,20 @@ export function operationCount(entry: Pick<HistoryEntry, "changes">): number {
  * archive lists none (what it changed is the file), a discard may list none, and a change
  * that could not be read has none to show.
  */
-export type DetailKey = "detailOperations" | "detailNoList" | "detailUnreadable";
+export type DetailKey = "detailOperations" | "detailNoList" | UnreadableKey;
 
-export function detailOf(entry: Pick<HistoryEntry, "changes">): DetailKey {
+export function detailOf(entry: Pick<HistoryEntry, "changes" | "scope">): DetailKey {
   if (operationCount(entry) > 0) {
     return "detailOperations";
   }
-  return entry.changes.some((change) => change.operations === null) ? "detailUnreadable" : "detailNoList";
+  return entry.changes.some((change) => change.operations === null) ? unreadableOf(entry) : "detailNoList";
+}
+
+/** What stands for a change that could not be read: when it was committed, or (scope "remove") when it was taken out. */
+export type UnreadableKey = "detailUnreadable" | "detailUnreadableRemoved";
+
+export function unreadableOf(entry: Pick<HistoryEntry, "scope">): UnreadableKey {
+  return entry.scope === "remove" ? "detailUnreadableRemoved" : "detailUnreadable";
 }
 
 /** How many entries the screen asks for: the most the backend gives (`MOST_SHOWN` in backend/config_commits.py). */
