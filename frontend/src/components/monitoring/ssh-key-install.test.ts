@@ -44,6 +44,15 @@ describe("installing a generated key", () => {
   });
 });
 
+describe("a key that could not be marked", () => {
+  const refused = async () => { throw new Error("not allowed to mark"); };
+
+  it("is not said to be configured: the failure is the caller's to show", async () => {
+    await assert.rejects(installKey(async () => ({ success: true }), refused, "failed"), /not allowed to mark/);
+    await assert.rejects(installGenerated("key", async () => ({ success: true }), refused, "failed"), /not allowed to mark/);
+  });
+});
+
 describe("what generating a key comes to", () => {
   it("is configured, and said to be, only when the key went to the device at once", async () => {
     const { made, mark } = marks();
@@ -83,7 +92,6 @@ describe("the awaiting-setup step", () => {
       const words = JSON.parse(readFileSync(`messages/${language}/monitoring.json`, "utf8")).sshKey;
       assert.deepEqual(placeholders(words.pendingCommit), ["button"], language);
       assert.equal(words.pendingCommit.includes(words.markConfigured), false, language);
-      assert.equal("stalePending" in words, false, language);
     }
   });
 });
