@@ -381,7 +381,7 @@ class CommittedChange(BaseModel):
     # The page it was made on; None for a commit that did not go through staging.
     feature: Optional[str] = None
     author: PendingAuthor
-    # None: the change could not be read when it was committed.
+    # None: the change could not be read when it was committed (scope "remove": when it was taken out).
     operations: Optional[List[PendingOperation]] = None
 
 
