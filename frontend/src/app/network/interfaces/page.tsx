@@ -1099,9 +1099,12 @@ function InterfacesPageInner() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-foreground">{t("page.title")}</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
-                </p>
+                {/* Not after a failed load: the lists would be those of the load before it. */}
+                {!error && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"

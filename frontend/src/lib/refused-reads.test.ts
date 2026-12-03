@@ -97,3 +97,13 @@ describe("a load of the interfaces page that fails for another reason", () => {
     assert.doesNotMatch(caught, /\breturn\b|instanceof Error/);
   });
 });
+
+describe("the interfaces page after a load that failed", () => {
+  it("shows no total: the lists it would count are those of the load before", () => {
+    const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8");
+    const totals = page.match(/^.*t\("page\.total".*$/gm) ?? [];
+    assert.equal(totals.length, 1);
+    const before = page.slice(0, page.indexOf(totals[0])).trimEnd().split("\n").slice(-2).map((line) => line.trim());
+    assert.deepEqual(before, ["{!error && (", '<p className="text-sm text-muted-foreground mt-1">']);
+  });
+});
