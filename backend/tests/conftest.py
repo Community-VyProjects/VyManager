@@ -16,6 +16,7 @@ def _reset_router_state() -> None:
         device_keys._key_by_instance.clear()
         device_keys._org_by_instance.clear()
         device_keys._write_locks.clear()
+        device_keys._writes.clear()
     with commit_confirm_state._lock:
         commit_confirm_state._sessions.clear()
         commit_confirm_state._known_actions.clear()

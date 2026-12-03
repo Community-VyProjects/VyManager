@@ -18,7 +18,6 @@ import pytest
 import config_state
 import device_keys
 import saved_config
-from config_state import ReadMetWrite
 from routers import events
 from routers.config.config import deep_diff
 from vyos_service import VyOSDeviceConfig, VyOSService
@@ -184,12 +183,61 @@ def test_a_read_that_met_a_write_is_refused_and_moves_neither_snapshot(reconcile
     mark = device_keys.read_mark(ROW)
 
     with Writer():
-        with pytest.raises(ReadMetWrite):
+        with pytest.raises(config_state.ReadMetWrite):
             reconcile(ROW, read, read=mark)
 
-    with pytest.raises(ReadMetWrite):
+    with pytest.raises(config_state.ReadMetWrite):
         reconcile(ROW, read, read=mark)  # nor once the write has ended
     assert snapshots() == (SAVED, SAVED)
+
+
+@pytest.mark.parametrize("reconcile", [config_state.reconcile_baseline, config_state.shown_baseline])
+def test_a_write_cannot_record_its_result_between_the_check_and_the_reconcile(monkeypatch, reconcile):
+    """Checked first and reconciled after, the old read would replace the managed snapshot
+    the write just recorded, and the next read would take the commit for an outside change."""
+    undisturbed = config_state.undisturbed
+    writers = []
+
+    def write():
+        with device_keys.writing(ROW):
+            config_state.set_managed_config(ROW, COMMITTED)
+
+    def then_a_write_runs(mark):
+        answer = undisturbed(mark)
+        if not writers:
+            writers.append(threading.Thread(target=write))
+            writers[0].start()
+            writers[0].join(0.3)  # it cannot finish: recording waits for the reconcile
+        return answer
+
+    monkeypatch.setattr(config_state, "undisturbed", then_a_write_runs)
+    mark = device_keys.read_mark(ROW)
+
+    assert reconcile(ROW, SAVED, read=mark) == SAVED
+    writers[0].join(10)
+
+    assert snapshots() == (SAVED, COMMITTED)
+    assert config_state.reconcile_baseline(ROW, COMMITTED, read=device_keys.read_mark(ROW)) == SAVED
+
+
+def test_a_row_given_another_host_while_its_write_starts_is_counted_on_the_router_it_locks(monkeypatch):
+    key_of = device_keys.candidate_key
+    asked = []
+
+    def moved_right_after(instance_id):
+        key = key_of(instance_id)
+        if instance_id == ROW and not asked:
+            asked.append(key)
+            device_keys.note(ROW, "moved.lab", 443, "org-1")
+        return key
+
+    there = device_keys.read_mark(ROW_SAME_ROUTER)
+    monkeypatch.setattr(device_keys, "candidate_key", moved_right_after)
+
+    with device_keys.writing(ROW):
+        assert asked == [key_of(ROW_SAME_ROUTER)]
+        assert device_keys.write_lock(ROW_SAME_ROUTER)._is_owned()  # the router that is counted is the one locked
+        assert not in_another_thread(lambda: device_keys.undisturbed(there))
 
 
 def test_an_undisturbed_read_still_absorbs_a_change_made_outside_vymanager():
@@ -206,7 +254,7 @@ def test_the_commit_shows_as_unsaved_whenever_the_banner_read_the_router():
 
     with Writer(record=COMMITTED) as writer:
         # The router already answers with the commit; the write has not ended.
-        with pytest.raises(ReadMetWrite):
+        with pytest.raises(config_state.ReadMetWrite):
             saved_config.banner_trees(router, ROW, during_a_write="raise")
         live, baseline = saved_config.banner_trees(router, ROW, during_a_write="known")
         assert (live, baseline) == (SAVED, SAVED)  # what was last known: nothing unsaved yet
@@ -238,13 +286,55 @@ def test_a_write_that_began_and_ended_during_the_read_is_met_too():
 
     router = SimpleNamespace(get_full_config=read)
 
-    with pytest.raises(ReadMetWrite):
+    with pytest.raises(config_state.ReadMetWrite):
         saved_config.banner_trees(router, ROW, during_a_write="raise")
     # Reconciled, the old config against the new managed snapshot would read as
     # the commit undone outside VyManager.
     assert snapshots() == (SAVED, COMMITTED)
     live, baseline = saved_config.banner_trees(router, ROW, during_a_write="known")
     assert (live, baseline) == (COMMITTED, SAVED)
+
+
+def unanswered(refresh=False):
+    raise ValueError("Failed to retrieve full config: no data")
+
+
+def test_a_read_the_router_did_not_answer_during_a_write_is_shown_as_what_was_last_known():
+    router = SimpleNamespace(get_full_config=unanswered)
+
+    with Writer(record=COMMITTED):
+        assert saved_config.banner_trees(router, ROW, during_a_write="known") == (SAVED, SAVED)
+        with pytest.raises(config_state.ReadMetWrite):  # the poller reads through no other row
+            saved_config.banner_trees(router, ROW, during_a_write="raise")
+
+
+@pytest.mark.parametrize("during_a_write", ["known", "raise"])
+def test_a_read_that_fails_with_no_write_around_fails_as_before(during_a_write):
+    router = SimpleNamespace(get_full_config=unanswered)
+
+    with pytest.raises(ValueError, match="no data"):
+        saved_config.banner_trees(router, ROW, during_a_write=during_a_write)
+
+
+def test_an_unanswered_read_with_nothing_known_fails_as_the_read_did():
+    config_state.clear_managed_config(ROW)
+    router = SimpleNamespace(get_full_config=unanswered)
+
+    with Writer():
+        with pytest.raises(ValueError, match="no data"):
+            saved_config.banner_trees(router, ROW, during_a_write="known")
+
+
+def test_a_row_the_router_refused_during_a_write_is_not_shown_the_routers_last_known_config():
+    def refused(refresh=False):
+        device_keys.rejected(ROW)  # as a 401/403 does
+        raise ValueError("refused")
+
+    router = SimpleNamespace(get_full_config=refused)
+
+    with Writer(ROW_SAME_ROUTER, record=COMMITTED):
+        with pytest.raises(ValueError, match="refused"):
+            saved_config.banner_trees(router, ROW, during_a_write="known")
 
 
 def test_with_no_record_of_the_live_config_the_read_is_shown_against_an_unmoved_baseline():
@@ -404,7 +494,7 @@ def test_the_poller_pushes_nothing_and_reads_through_no_other_row_while_a_write_
 
     async def diff_for(instance_id, service):
         asked.append(instance_id)
-        raise ReadMetWrite(instance_id)
+        raise config_state.ReadMetWrite(instance_id)
 
     services = {ROW: object(), ROW_SAME_ROUTER: object()}
     monkeypatch.setattr(events, "_config_diff_for", diff_for)
@@ -467,7 +557,10 @@ def test_every_reconcile_outside_the_tests_says_when_its_config_was_read():
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "attr", getattr(node.func, "id", None))
-            if name in ("reconcile_baseline", "shown_baseline") and "read" not in {kw.arg for kw in node.keywords}:
+            if name not in ("reconcile_baseline", "shown_baseline"):
+                continue
+            read = [kw.value for kw in node.keywords if kw.arg == "read"]
+            if not read or (isinstance(read[0], ast.Constant) and read[0].value is None):
                 unmarked.append(f"{relative}:{node.lineno}")
 
     assert unmarked == []

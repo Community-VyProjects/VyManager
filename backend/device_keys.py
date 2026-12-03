@@ -146,7 +146,10 @@ def write_lock(instance_id: str) -> threading.RLock:
     The router serializes commits anyway, so this costs no throughput; it
     makes check, commit and record one step.
     """
-    key = candidate_key(instance_id)
+    return _write_lock_of(candidate_key(instance_id))
+
+
+def _write_lock_of(key: str) -> threading.RLock:
     with _lock:
         lock = _write_locks.get(key)
         if lock is None:
@@ -172,8 +175,10 @@ def writing(instance_id: str) -> Iterator[None]:
     own. A read that met a write says nothing about who changed what
     (:func:`undisturbed`). Reentrant like the lock.
     """
+    # The router is looked up once: the lock and the count are the same router's,
+    # also when the row is given another host meanwhile.
     key = candidate_key(instance_id)
-    with write_lock(instance_id):
+    with _write_lock_of(key):
         with _lock:
             writes = _writes_of(key)
             if writes.depth == 0:

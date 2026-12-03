@@ -202,7 +202,9 @@ def seed_baseline(
 
     After a restart every open page asks at once. Whoever comes second finds
     the baseline there and goes on with its own ``earlier_read``, without
-    another read of the router under the lock.
+    another read of the router under the lock. ``earlier_read`` counts only
+    together with ``earlier_mark``, the mark taken before it was read, and
+    only when no write ran since.
     """
     with device_keys.write_lock(instance_id):
         # An earlier read that met a write is not used: it is read again here,
@@ -237,7 +239,19 @@ def banner_trees(
     reads again on its next tick).
     """
     mark = device_keys.read_mark(instance_id)
-    current = service.get_full_config(refresh=True)
+    try:
+        current = service.get_full_config(refresh=True)
+    except Exception as failed:
+        # A router that is applying a commit may not answer a read at all.
+        if device_keys.undisturbed(mark):
+            raise
+        if during_a_write != "known":
+            raise config_state.ReadMetWrite(instance_id) from failed
+        # For a row the router just refused this is None: it shares no snapshots.
+        known = config_state.trees_during_a_write(instance_id, None)
+        if known is None:
+            raise
+        return known
     try:
         baseline = config_state.shown_baseline(instance_id, current, read=mark)
     except config_state.ReadMetWrite:

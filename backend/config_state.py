@@ -170,15 +170,16 @@ def _settled(read: ReadMark | None) -> bool:
 
 
 def trees_during_a_write(
-    instance_id: str, current: Dict[str, Any],
+    instance_id: str, current: Dict[str, Any] | None,
 ) -> Tuple[Dict[str, Any], Dict[str, Any]] | None:
     """(live config, the baseline as a client may see it) to diff while a write runs; reconciles nothing.
 
     The live config is the one VyManager last produced or read, not
     ``current``, which may be half of a commit. Only with no such record is
     it ``current``: the baseline is not moved either way, so the worst is a
-    banner that lists part of the running commit until the next read. None
-    with no baseline yet.
+    banner that lists part of the running commit until the next read.
+    ``current`` is None when the router did not answer the read. None with no
+    baseline yet, and with neither a record nor a read.
     """
     with _lock:
         key = key_for(instance_id)
@@ -188,6 +189,8 @@ def trees_during_a_write(
         live = _managed_config_snapshots.get(key)
         if live is None:
             live = current
+        if live is None:
+            return None
         return live, _shown(key, saved, live)
 
 
