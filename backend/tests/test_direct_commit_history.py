@@ -215,6 +215,34 @@ def test_a_rejection_to_a_verified_row_is_noted_without_asking_the_router_again(
     assert [entry["status"] for entry in svc.noted] == ["rejected"]
 
 
+def test_vyos_s_own_rejection_of_a_discard_from_a_row_not_verified_before_is_history_after_one_read(svc):
+    device_keys.rejected("inst-stage")
+    answers(svc, answer(400, "HTTP Error 400: Commit failed"))
+    reads = _counted(svc, svc.device.show)
+
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
+
+    assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [("discard", "rejected", ROUTER)]
+    assert len(reads) == 1
+
+
+def test_a_lost_answer_to_a_discard_or_a_load_is_history_for_a_row_verified_before_it_though_refused_meanwhile(svc):
+    def lost(*args, **more):
+        device_keys.rejected("inst-stage")
+        raise requests.exceptions.ReadTimeout("slow")
+
+    svc.device.configure_multiple_op = lost
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 504
+
+    device_keys.verified("inst-stage")
+    svc.device.config_file_load = lost
+    assert svc.load_config_file("/config/archive").status == 504
+
+    assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [
+        ("discard", "unknown", ROUTER), ("restore", "unknown", ROUTER),
+    ]
+
+
 def test_an_answer_from_before_the_commit_does_not_count_for_a_row_refused_since(svc):
     svc._router_answered(200, True)   # a read VyOS answered: the row is verified
     svc._router_answered(401, False)  # and refused again
