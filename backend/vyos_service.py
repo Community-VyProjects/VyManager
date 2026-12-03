@@ -248,10 +248,10 @@ class VyOSService:
             device_keys.note(device_config.instance_id, device_config.hostname, device_config.port)
 
     def _write_lock(self) -> Any:
-        """The router's write lock (see device_keys.write_lock); a no-op lock without an instance."""
+        """The router's write lock, held for a write (see device_keys.writing); a no-op lock without an instance."""
         if not self.config.instance_id:
             return _NO_LOCK
-        return device_keys.write_lock(self.config.instance_id)
+        return device_keys.writing(self.config.instance_id)
 
     def _router_answered(self, status: int, vyos_replied: bool) -> None:
         """What the router's answer says about this row's credentials.
@@ -686,6 +686,7 @@ class VyOSService:
         The third value is the router's reply when it refused this read's key
         (401/403), else None: this read's own outcome, not a shared flag.
         """
+        mark = device_keys.read_mark(instance_id)
         try:
             before = self.get_full_config(refresh=True)
         except RouterRefusedRead as exc:
@@ -693,7 +694,7 @@ class VyOSService:
         except Exception:
             logger.warning("Could not read the router before arming a commit-confirm for instance %s", instance_id)
             return commit_confirm_state.DEFAULT_ACTION, True, None
-        baseline = reconcile_baseline(instance_id, before)
+        baseline = reconcile_baseline(instance_id, before, read=mark)
         saved = saved_config.read_saved_config(self, before)
         on_disk = saved.tree if saved is not None else baseline
         return commit_confirm_state.router_action(before), on_disk is None or on_disk != before, None

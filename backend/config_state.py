@@ -22,13 +22,20 @@ SSE poller task as well as from request handlers, so it must not be split
 into a check-then-act pair across a module boundary: callers go through
 :func:`reconcile_baseline`, which holds the lock for the whole operation and
 hands back the baseline to diff against.
+
+A read of the router that met a VyManager write is not reconciled at all
+(``read``, a ``device_keys.ReadMark`` taken before the read). While a commit
+runs, which can be a minute, the router's config is partly changed, or fully
+changed with the managed snapshot still the old one; either would be taken
+for a change made outside VyManager and folded into the baseline, and the
+commit would never show as unsaved.
 """
 
 import threading
 from copy import deepcopy
 from typing import Any, Dict, FrozenSet, Iterable, List, Tuple
 
-from device_keys import candidate_key, key_for
+from device_keys import ReadMark, candidate_key, key_for, undisturbed
 
 # Guards both snapshot dicts. The banner poller and request handlers reconcile
 # concurrently, and reconciliation is a read-modify-write of both.
@@ -149,8 +156,61 @@ def _masked_where_it_differs(value: Any, current: Any) -> Any:
     return BOOT_ONLY_MASK
 
 
-def shown_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
+class ReadMetWrite(Exception):
+    """The config handed in was read while VyManager was writing to that router.
+
+    It may be a half-applied commit. Nothing was reconciled; the caller reads
+    again later, or shows what is known (:func:`trees_during_a_write`).
+    """
+
+
+def _settled(read: ReadMark | None) -> bool:
+    """Call with ``_lock`` held: a write records what it produced under it, after it began."""
+    return read is None or undisturbed(read)
+
+
+def trees_during_a_write(
+    instance_id: str, current: Dict[str, Any],
+) -> Tuple[Dict[str, Any], Dict[str, Any]] | None:
+    """(live config, the baseline as a client may see it) to diff while a write runs; reconciles nothing.
+
+    The live config is the one VyManager last produced or read, not
+    ``current``, which may be half of a commit. Only with no such record is
+    it ``current``: the baseline is not moved either way, so the worst is a
+    banner that lists part of the running commit until the next read. None
+    with no baseline yet.
+    """
+    with _lock:
+        key = key_for(instance_id)
+        saved = _saved_config_snapshots.get(key)
+        if saved is None:
+            return None
+        live = _managed_config_snapshots.get(key)
+        if live is None:
+            live = current
+        return live, _shown(key, saved, live)
+
+
+def _shown(key: str, baseline: Dict[str, Any], current: Dict[str, Any]) -> Dict[str, Any]:
+    """Call with ``_lock`` held: ``baseline`` with what only the boot file gave masked."""
+    paths = _boot_only_paths.get(key)
+    if not paths:
+        return baseline
+    shown = deepcopy(baseline)
+    for path in sorted(paths):
+        value = _node_at(shown, list(path))
+        if value is not _MISSING:
+            _replace_node(shown, list(path), _masked_where_it_differs(value, _node_at(current, list(path))))
+    return shown
+
+
+def shown_baseline(
+    instance_id: str, current: Dict[str, Any], *, read: ReadMark | None = None,
+) -> Dict[str, Any] | None:
     """Reconcile, and return the baseline as a client may see it; None with no baseline yet.
+
+    Raises :class:`ReadMetWrite` when ``current`` was read while VyManager was
+    writing to the router (``read``, see :func:`reconcile_baseline`).
 
     The diff sent to clients is taken against this. A value only the boot
     file gave (a secret that was changed and not saved, anything under a node
@@ -166,17 +226,13 @@ def shown_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, Any] 
     pair a baseline with the wrong mask or with none.
     """
     with _lock:
+        if not _settled(read):
+            raise ReadMetWrite(instance_id)
         key = key_for(instance_id)
         baseline = _reconcile(key, current)
-        paths = _boot_only_paths.get(key)
-        if baseline is None or not paths:
-            return baseline
-        shown = deepcopy(baseline)
-        for path in sorted(paths):
-            value = _node_at(shown, list(path))
-            if value is not _MISSING:
-                _replace_node(shown, list(path), _masked_where_it_differs(value, _node_at(current, list(path))))
-        return shown
+        if baseline is None:
+            return None
+        return _shown(key, baseline, current)
 
 
 def clear_saved_config(instance_id: str) -> None:
@@ -326,8 +382,15 @@ def _merge_external_changes(saved: Any, managed: Any, current: Any) -> Any:
     return _MISSING if saved is _MISSING else deepcopy(saved)
 
 
-def reconcile_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
+def reconcile_baseline(
+    instance_id: str, current: Dict[str, Any], *, read: ReadMark | None = None,
+) -> Dict[str, Any] | None:
     """Absorb external changes and return the baseline to diff ``current`` against.
+
+    ``read`` is the mark taken before ``current`` was read
+    (``device_keys.read_mark``). Raises :class:`ReadMetWrite` when a VyManager
+    write to the router ran at any time since: nothing is reconciled then.
+    Every caller outside the tests passes it.
 
     This is the only safe entry point for the banner and discard paths. It
     holds the lock across the whole read-modify-write, so a concurrent poller
@@ -338,7 +401,10 @@ def reconcile_baseline(instance_id: str, current: Dict[str, Any]) -> Dict[str, A
     Returns ``None`` when the instance has no baseline yet; the caller decides
     whether to seed one (``saved_config.seed_baseline``).
     """
-    return _reconcile(key_for(instance_id), current)
+    with _lock:
+        if not _settled(read):
+            raise ReadMetWrite(instance_id)
+        return _reconcile(key_for(instance_id), current)
 
 
 def _reconcile(key: str, current: Dict[str, Any]) -> Dict[str, Any] | None:
