@@ -36,9 +36,10 @@ def answer(status, error="no"):
 
 @pytest.fixture
 def svc(stored, monkeypatch):
-    """A service whose row names its router, called by Alice outside staging (as an API token is)."""
+    """A service whose row is verified on its router, called by Alice outside staging (as an API token is)."""
     made = service()
     device_keys.note("inst-stage", HOST, 443, "org-1")
+    device_keys.verified("inst-stage")
     as_actor(user_id="u-alice", name="Alice")
     made.noted = []
     lock = device_keys.write_lock("inst-stage")
@@ -109,6 +110,225 @@ def test_a_commit_made_at_once_that_failed_is_noted_with_how(svc, given, status)
     (entry,) = svc.noted
     assert (entry["scope"], entry["status"], entry["device_key"]) == ("direct", status, ROUTER)
     assert [operation["path"] for operation in entry["changes"][0]["operations"]] == [list(HOST_NAME[1:])]
+
+
+@pytest.mark.parametrize("given", [requests.exceptions.ReadTimeout("slow"), requests.exceptions.ConnectionError("gone")], ids=["504", "502"])
+def test_a_lost_answer_to_a_row_never_verified_on_the_router_is_not_history(svc, given):
+    device_keys.rejected("inst-stage")  # the row only names the router: nothing shows the request reached it
+    answers(svc, given)
+
+    assert svc.execute_batch(batch(HOST_NAME)).status in (502, 504)
+
+    assert svc.noted == []  # or every organization on that router would be told of it
+
+
+@pytest.mark.parametrize("given, status", [(reply(), "applied"), (answer(400, "HTTP Error 400: no"), "rejected")])
+def test_what_the_router_itself_answered_a_row_not_verified_before_is_history(svc, given, status):
+    device_keys.rejected("inst-stage")
+    answers(svc, given)
+
+    svc.execute_batch(batch(HOST_NAME))
+
+    # Verified before it is noted: by the 200 itself; after a 400, by the config read that looks at what landed.
+    assert device_keys.key_for("inst-stage") == ROUTER
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [(status, ROUTER)]
+
+
+def _times_out(path=None):
+    raise requests.exceptions.ReadTimeout("slow")
+
+
+def _counted(svc, read):
+    """Put this read in place of the router's config read; gives the list its calls are counted in."""
+    calls = []
+
+    def show(path=None):
+        calls.append(path)
+        return read(path)
+
+    svc.device.show = show
+    return calls
+
+
+def _odd(path=None):
+    raise RuntimeError("neither a failed request nor a reply that cannot be read")
+
+
+NO_ANSWER = {
+    "refused": lambda path=None: answer(401, "HTTP Error 401: no"),
+    "unanswered": _times_out,
+    "down": lambda path=None: answer(502, "HTTP Error 502: <html>"),
+    "odd": _odd,
+}
+
+
+@pytest.mark.parametrize("given", [answer(413, "HTTP Error 413: <html>"), answer(400, "HTTP Error 400: <html>")], ids=["413", "400"])
+@pytest.mark.parametrize("read", NO_ANSWER.values(), ids=NO_ANSWER.keys())
+def test_a_rejection_to_a_row_the_router_never_answers_is_not_history(svc, given, read):
+    device_keys.rejected("inst-stage")
+    answers(svc, given)
+    reads = _counted(svc, read)  # nor does the router answer a read after it: nothing shows the request got there
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == given.status
+
+    assert device_keys.key_for("inst-stage") != ROUTER
+    assert svc.noted == []
+    assert len(reads) == 1  # the one a failed batch makes anyway: the router is not asked again for the history
+
+
+def test_vyos_s_own_rejection_of_a_load_or_a_discard_from_a_row_not_verified_before_is_history(svc):
+    """Its error reply verifies no row, and these do not read the config first: the router is asked once."""
+    device_keys.rejected("inst-stage")
+    svc.device.config_file_load = lambda file=None: answer(400, "HTTP Error 400: Commit failed")
+    answers(svc, answer(400, "HTTP Error 400: Commit failed"))
+    reads = _counted(svc, svc.device.show)
+
+    assert svc.load_config_file("/config/archive").status == 400
+    assert device_keys.key_for("inst-stage") == ROUTER  # the read that answered verifies the row, like any other
+    assert len(reads) == 1
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
+    assert len(reads) == 1  # verified now: not asked again
+
+    assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [
+        ("restore", "rejected", ROUTER), ("discard", "rejected", ROUTER),
+    ]
+
+
+@pytest.mark.parametrize("read", NO_ANSWER.values(), ids=NO_ANSWER.keys())
+def test_a_rejected_load_from_a_row_the_router_never_answers_is_not_history(svc, read):
+    device_keys.rejected("inst-stage")
+    svc.device.config_file_load = lambda file=None: answer(500, "HTTP Error 500: <html>")
+    svc._cached_config = {"system": {}}  # a config read earlier proves nothing now: the router is asked afresh
+    reads = _counted(svc, read)
+
+    assert svc.load_config_file("/config/archive").status == 500  # and the reply is the load's own, whatever the read did
+
+    assert svc.noted == [] and len(reads) == 1
+
+
+def test_a_rejection_to_a_verified_row_is_noted_without_asking_the_router_again(svc):
+    answers(svc, answer(400, "HTTP Error 400: Commit failed"))
+    svc.device.show = _times_out
+
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
+
+    assert [entry["status"] for entry in svc.noted] == ["rejected"]
+
+
+def test_vyos_s_own_rejection_of_a_discard_from_a_row_not_verified_before_is_history_after_one_read(svc):
+    device_keys.rejected("inst-stage")
+    answers(svc, answer(400, "HTTP Error 400: Commit failed"))
+    reads = _counted(svc, svc.device.show)
+
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 400
+
+    assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [("discard", "rejected", ROUTER)]
+    assert len(reads) == 1
+
+
+def test_a_lost_answer_to_a_discard_or_a_load_is_history_for_a_row_verified_before_it_though_refused_meanwhile(svc):
+    def lost(*args, **more):
+        device_keys.rejected("inst-stage")
+        raise requests.exceptions.ReadTimeout("slow")
+
+    svc.device.configure_multiple_op = lost
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 504
+
+    device_keys.verified("inst-stage")
+    svc.device.config_file_load = lost
+    assert svc.load_config_file("/config/archive").status == 504
+
+    assert [(entry["scope"], entry["status"], entry["device_key"]) for entry in svc.noted] == [
+        ("discard", "unknown", ROUTER), ("restore", "unknown", ROUTER),
+    ]
+
+
+def test_an_answer_from_before_the_commit_does_not_count_for_a_row_refused_since(svc):
+    svc._router_answered(200, True)   # a read VyOS answered: the row is verified
+    svc._router_answered(401, False)  # and refused again
+    answers(svc, requests.exceptions.ReadTimeout("slow"))
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 504
+
+    assert svc.noted == []
+
+
+def test_a_lost_answer_to_a_discard_from_a_row_not_verified_is_not_history(svc):
+    device_keys.rejected("inst-stage")
+    answers(svc, requests.exceptions.ReadTimeout("slow"))
+
+    assert svc.commit_operations([{"op": "set", "path": list(HOST_NAME[1:])}], history=config_commits.DISCARD).status == 504
+
+    assert svc.noted == []
+
+
+@pytest.mark.parametrize("meanwhile", [
+    lambda: device_keys.note("inst-stage", "other.lab", 443, "org-1"),  # the row is given another host
+    lambda: device_keys.forget("inst-stage"),  # its settings are edited
+    lambda: device_keys.rejected("inst-stage"),
+], ids=["re-pointed", "forgotten", "refused"])
+def test_a_lost_answer_is_history_for_a_row_verified_before_the_commit_whatever_became_of_it_meanwhile(svc, meanwhile):
+    def configure_multiple_op(op_path=None):
+        meanwhile()
+        raise requests.exceptions.ReadTimeout("slow")
+
+    svc.device.configure_multiple_op = configure_multiple_op
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 504
+
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [("unknown", ROUTER)]
+
+
+@pytest.mark.parametrize("verified_before", [True, False])
+def test_a_commit_vyos_answered_and_then_was_not_seen_to_end_is_history(svc, monkeypatch, verified_before):
+    """A commit the router runs after its reply: the reply shows it got there, though the key is refused since."""
+    if not verified_before:
+        device_keys.rejected("inst-stage")
+    answers(svc, reply())
+
+    def not_seen_to_end(operations, before, response):
+        svc._router_answered(401, False)  # a read while waiting: the commit took the key away
+        response.status = 504
+        return 0.0
+
+    monkeypatch.setattr(svc, "_finish_background_commit", not_seen_to_end)
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 504
+
+    assert device_keys.key_for("inst-stage") != ROUTER
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [("unknown", ROUTER)]
+
+
+def test_a_lost_answer_that_may_have_armed_a_rollback_timer_is_history_also_for_a_row_not_verified(svc, monkeypatch):
+    """Everyone on the router is shown that timer and is held up by it: its entry goes with it."""
+    device_keys.rejected("inst-stage")
+    svc.config.commit_confirm_enabled = True
+
+    def lost(sent, instance_id):
+        unanswered = answer(504, "no answer")
+        svc._note_failed_commit(instance_id, sent.get_operations(), unanswered, commit_confirm=True)
+        return unanswered
+
+    monkeypatch.setattr(svc, "execute_batch_with_confirm", lost)
+    svc.execute_batch(batch(HOST_NAME))
+    session = commit_confirm_state.blocking("inst-stage")
+    commit_confirm_state.clear("inst-stage")
+
+    assert session is not None
+    assert [(entry["status"], entry["confirm_until"]) for entry in svc.noted] == [("unknown", session.expires_at)]
+
+
+def test_a_lost_answer_to_a_loaded_file_from_a_row_not_verified_is_not_history(svc):
+    device_keys.rejected("inst-stage")
+
+    def lost(file=None):
+        raise requests.exceptions.ReadTimeout("slow")
+
+    svc.device.config_file_load = lost
+
+    assert svc.load_config_file("/config/archive").status == 504
+
+    assert svc.noted == []
 
 
 @pytest.mark.parametrize("given", [
