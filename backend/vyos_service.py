@@ -646,7 +646,7 @@ class VyOSService:
             reached = self._reached(router)
             response = self._commit_operations(operations)
             if history is not None:
-                self.note_commit(router, history, operations, response, reached=reached())
+                self.note_commit(router, history, operations, response, reached=reached(), ask=True)
         return response
 
     def _commit_operations(self, operations: List[Dict[str, Any]]) -> ApiResponse:
@@ -854,6 +854,7 @@ class VyOSService:
             self.note_commit(
                 router, config_commits.DIRECT, operations, response,
                 confirm_until=armed[-1].expires_at if armed else None, reached=reached(),
+                ask=False,  # a failed batch has read the router's config already (_note_failed_commit)
             )
         return response
 
@@ -908,6 +909,14 @@ class VyOSService:
         answers = self._vyos_answers
         return lambda: before or self._vyos_answers > answers
 
+    def _answers_a_read(self) -> bool:
+        """Whether the router answers this row a config read now (which verifies the row). Never raises."""
+        try:
+            self._read_router_config(refresh=True)
+        except Exception:  # noqa: BLE001 - writing history must not fail the commit's own reply
+            return False
+        return True
+
     def note_commit(
         self,
         router: Optional[str],
@@ -917,6 +926,7 @@ class VyOSService:
         confirm_until: Optional[datetime] = None,
         *,
         reached: bool,
+        ask: bool,
     ) -> None:
         """Write a commit that did not go through staging into the router's history.
 
@@ -930,8 +940,10 @@ class VyOSService:
         row was not verified on it and VyOS did not answer meanwhile): the
         entry is told to everyone on the router, in every organization. A
         rejection may still be VyOS's own then (its error replies do not
-        verify a row), so the router is asked for its config once: if it
-        answers this row, the rejection is noted. A lost answer is noted all
+        verify a row), so with ``ask`` the router's config is read once: if
+        it answers, the row is verified as by any config read and the
+        rejection is noted. ``ask`` is False for a caller whose handling of
+        the failure has read the config already. A lost answer is noted all
         the same when it comes with a rollback timer (``confirm_until``),
         which everyone on the router is shown already. The operations are kept with secrets masked; ``operations``
         None is a commit that has none to show (a loaded file).
@@ -944,7 +956,7 @@ class VyOSService:
             if not reached and confirm_until is None:
                 return
             status = config_commits.UNKNOWN
-        elif not reached and self._probe_router()[0] != "ok":
+        elif not reached and not (ask and self._answers_a_read()):
             return
         else:
             status = config_commits.REJECTED
@@ -1525,7 +1537,7 @@ class VyOSService:
             response = self._config_file_call("load", lambda: self.device.config_file_load(file=file))
             # A file that changes the router's HTTPS service is committed after the reply, too.
             self._finish_background_commit(None, None, response)
-            self.note_commit(router, config_commits.RESTORE, None, response, reached=reached())
+            self.note_commit(router, config_commits.RESTORE, None, response, reached=reached(), ask=True)
             if instance_id:
                 if response.status == 200:
                     self._record_managed_config(instance_id)
