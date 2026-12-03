@@ -151,6 +151,8 @@ describe("the interfaces page after a load that failed", () => {
     assert.equal(load.match(/\bawait\b/g)?.length, 1);
     // The load shows no spinner of its own: a reload after a save leaves the lists in view.
     assert.deepEqual(load.match(/\bsetLoading\([^)]*\)/g), ["setLoading(false)"]);
+    // Nor does a caller: the page's one setLoading(true) is the error box's retry, checked above.
+    assert.deepEqual(inner.match(/\bsetLoading\([^)]*\)/g)?.sort(), ["setLoading(false)", "setLoading(true)"]);
     assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*\}\s*\}$/);
   });
 
