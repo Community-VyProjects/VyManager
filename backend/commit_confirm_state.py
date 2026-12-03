@@ -263,9 +263,13 @@ def may_confirm(session: CommitConfirmSession, actor: Optional[Actor], administr
     return bool(actor and actor.user_id == session.started_by_id)
 
 
-def not_yours(session: CommitConfirmSession) -> str:
-    """What a caller who may not confirm is told; the starter is named as the banner names them."""
-    name = session.starter_label()
+def not_yours(session: CommitConfirmSession, shares: bool = True) -> str:
+    """What a caller who may not confirm is told; the starter is named as the banner names them.
+
+    ``shares`` False: the caller's row has not shown it can reach this router
+    (it only names it), so it is told no name, as the banner would show it none.
+    """
+    name = session.starter_label() if shares else None
     who = f"{name}, who started this commit-confirm," if name else "the user who started this commit-confirm,"
     return f"Only {who} or an administrator can confirm it."
 
