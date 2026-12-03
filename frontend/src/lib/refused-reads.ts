@@ -24,3 +24,19 @@ export class RefusedReads<Kind extends string> {
     }
   }
 }
+
+/**
+ * Tells a page's load whether one begun later has overtaken it. Loads of the same page can
+ * overlap (a refresh pressed twice, two saves close together) and may end in any order: only
+ * the one begun last may set what the page shows, or an older answer would replace a newer one
+ * and hide its failure.
+ */
+export class Loads {
+  private begun = 0;
+
+  /** Begins a load; the function returned says whether another was begun since. */
+  begin(): () => boolean {
+    const mine = ++this.begun;
+    return () => mine !== this.begun;
+  }
+}

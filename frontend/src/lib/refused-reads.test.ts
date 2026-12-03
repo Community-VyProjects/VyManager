@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { answeredMessage } from "./api-error";
-import { RefusedReads, isRefused } from "./refused-reads";
+import { Loads, RefusedReads, isRefused } from "./refused-reads";
 
 const refusal = { message: "Permission denied", status: 403 };
 
@@ -114,7 +114,10 @@ describe("the interfaces page after a load that failed", () => {
     assert.match(shown, /\{error\}/);
     assert.match(shown, /setLoading\(true\);\s*void loadData\(\);/);
     assert.match(shown, /disabled=\{loading\}/);
-    assert.doesNotMatch(shown.replace('t("page.failedToLoadInterfaces")', ""), /[iI]nterfaces\b|total[A-Z]|Capabilities|Modal/);
+    // Whatever else the page holds is of an earlier load: the box may use these names and no other.
+    const may = "if error return AppLayout div className AlertCircle h3 p t Button variant size disabled loading onClick setLoading true void loadData RefreshCw".split(" ");
+    const names = shown.replace(/"[^"]*"/g, "").replace(/`[^`$]*\$\{([^}]*)\}[^`]*`/g, "$1").match(/[A-Za-z_]\w*/g) ?? [];
+    assert.deepEqual([...new Set(names)].filter((name) => !may.includes(name)), []);
     // Nothing between the two returns but the end of the guard.
     assert.match(inner.slice(inner.indexOf("</AppLayout>", guard), layout), /^<\/AppLayout>\s*\);\s*\}\s*$/);
   });
@@ -124,6 +127,29 @@ describe("the interfaces page after a load that failed", () => {
     assert.deepEqual(load.match(/\bsetError\(/g), ["setError("]);
     assert.ok(load.indexOf("setError(null)") > load.lastIndexOf("await Promise.all("));
     assert.match(load.trimEnd(), /setError\(null\);$/);
+  });
+
+  it("is cleared in that one place, by no caller of the load", () => {
+    assert.deepEqual(inner.match(/\bsetError\([^)]*\)?/g)?.sort(), ["setError(answeredMessage(err, t(\"page.loadFailed\")", "setError(null)"]);
+  });
+
+  it("lets only the load begun last set the lists, the error and loading", () => {
+    const loads = new Loads();
+    const first = loads.begin();
+    assert.equal(first(), false);
+    const second = loads.begin();
+    assert.deepEqual([first(), second()], [true, false]);
+    const third = loads.begin();
+    assert.deepEqual([first(), second(), third()], [true, true, false]);
+    assert.equal(new Loads().begin()(), false);
+
+    assert.match(inner, /const \[loads\] = useState\(\(\) => new Loads\(\)\);/);
+    const load = inner.slice(inner.indexOf("const loadData = async"), inner.indexOf("\n  };", inner.indexOf("const loadData = async")));
+    assert.match(load, /^const loadData = async \(\) => \{\s*const overtaken = loads\.begin\(\);\s*try \{/);
+    // Nothing is set between the reads and the question.
+    assert.match(load, /await Promise\.all\(\[[\s\S]*?\n      \]\);\s*if \(overtaken\(\)\) \{\s*return;\s*\}\s*set[A-Z]/);
+    assert.equal(load.match(/\bawait\b/g)?.length, 1);
+    assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*\}\s*\}$/);
   });
 
   it("asks the router for no transceiver of an earlier load's interfaces", () => {

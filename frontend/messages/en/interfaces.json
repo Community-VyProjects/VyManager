@@ -3,7 +3,6 @@
     "title": "Interfaces",
     "total": "{count} total",
     "loadFailed": "Failed to load interface data",
-    "failedToLoad": "Failed to load",
     "loading": "Loading interfaces...",
     "failedToLoadInterfaces": "Failed to load interfaces",
     "tryAgain": "Try Again"

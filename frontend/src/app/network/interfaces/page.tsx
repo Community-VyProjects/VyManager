@@ -96,7 +96,7 @@ import { DeleteVLANModal } from "@/components/network/DeleteVLANModal";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
 import { answeredMessage } from "@/lib/api-error";
-import { RefusedReads } from "@/lib/refused-reads";
+import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type InterfaceType = "ethernet" | "vlan" | "wireguard" | "vxlan" | "tunnel" | "bonding" | "bridge" | "dummy" | "geneve" | "input" | "l2tpv3" | "loopback" | "macsec" | "pppoe" | "pseudo-ethernet" | "sstpc" | "virtual-ethernet" | "vpp" | "vti" | "wireless" | "wwan";
@@ -129,6 +129,8 @@ function InterfacesPageInner() {
   const [vxlanCapabilities, setVxlanCapabilities] = useState<VxlanCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Only the load begun last may set the lists, the error and loading.
+  const [loads] = useState(() => new Loads());
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
@@ -436,6 +438,7 @@ function InterfacesPageInner() {
   };
 
   const loadData = async () => {
+    const overtaken = loads.begin();
     try {
       const reads = new RefusedReads<InterfaceType>();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
@@ -479,6 +482,10 @@ function InterfacesPageInner() {
         reads.read("wwan", wwanService.getConfig()),
         reads.read("wwan", wwanService.getCapabilities()),
       ]);
+      if (overtaken()) {
+        // A load begun later decides what is shown.
+        return;
+      }
       setInterfaces(configData?.interfaces ?? []);
       setCapabilities(capabilitiesData);
       setWireGuardInterfaces(wgData?.interfaces ?? []);
@@ -530,9 +537,13 @@ function InterfacesPageInner() {
       // Only now: until a load succeeds, the lists in state are those of an earlier one.
       setError(null);
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) {
+        setError(answeredMessage(err, t("page.loadFailed")));
+      }
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+      }
     }
   };
 
