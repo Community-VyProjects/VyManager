@@ -166,7 +166,7 @@ describe("pending changes", () => {
     const key = "A".repeat(60) + "B".repeat(LONG_PART) + "C".repeat(20);
     const [, , long] = operationParts({ op: "set", path: ["x", key] });
     assert.equal(long.text, key);
-    assert.equal(long.short, `${"A".repeat(48)}…${"C".repeat(16)}`);
+    assert.equal(long.short, `${"A".repeat(32)}…${"C".repeat(12)}`);
     assert.equal(long.length, key.length);
     // The command itself is never shortened: only what is shown of it.
     assert.equal(operationText({ op: "set", path: ["x", key] }), `set x ${key}`);
@@ -186,7 +186,7 @@ describe("pending changes", () => {
     const [, , part] = operationParts({ op: "set", path: ["x", faces] });
     assert.equal(part.length, LONG_PART + 1);
     assert.doesNotThrow(() => encodeURIComponent(part.short ?? ""));
-    assert.equal(part.short, `'${"😀".repeat(47)}…${"😀".repeat(15)}'`);
+    assert.equal(part.short, `'${"😀".repeat(31)}…${"😀".repeat(11)}'`);
   });
 
   it("lists a change with few commands open, a longer one closed, and what the user chose first", () => {

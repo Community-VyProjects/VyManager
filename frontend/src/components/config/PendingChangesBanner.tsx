@@ -10,7 +10,6 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
@@ -310,7 +309,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
             </div>
           )}
 
-          <ScrollArea className="flex-1 min-h-0 pr-3">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-3">
             {changes.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("none")}</p>
             ) : (
@@ -369,7 +368,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                 })}
               </ul>
             )}
-          </ScrollArea>
+          </div>
 
           {waits && <p className="shrink-0 text-sm text-muted-foreground">{t("waitsForConfirm")}</p>}
           {armsTimer && <p className="shrink-0 text-sm text-muted-foreground">{t("armsTimer")}</p>}

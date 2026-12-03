@@ -9,8 +9,8 @@ export const MASK = "********";
 /** A word of a command longer than this is shown shortened until the user asks for all of it. */
 export const LONG_PART = 120;
 /** How much of a shortened word stays: its start and its end. */
-const KEPT_START = 48;
-const KEPT_END = 16;
+const KEPT_START = 32;
+const KEPT_END = 12;
 /** A change with more commands than this is listed closed. */
 export const FEW_COMMANDS = 8;
 
