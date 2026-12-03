@@ -13,6 +13,7 @@ import {
   operationParts,
   operationText,
   pendingCounts,
+  pointedAt,
   removalNeedsConfirm,
   sameChanges,
   showsCommands,
@@ -158,35 +159,73 @@ describe("pending changes", () => {
   it("gives a command as its words, and shortens only a long one", () => {
     const short = operationParts({ op: "set", path: ["system", "host-name", "to the core"] });
     assert.deepEqual(short.map((part) => part.text), ["set", "system", "host-name", "'to the core'"]);
-    assert.ok(short.every((part) => part.short === null));
+    assert.ok(short.every((part) => part.cut === null));
 
     const atLimit = "a".repeat(LONG_PART);
-    assert.equal(operationParts({ op: "set", path: ["x", atLimit] })[2].short, null);
+    assert.equal(operationParts({ op: "set", path: ["x", atLimit] })[2].cut, null);
 
     const key = "A".repeat(60) + "B".repeat(LONG_PART) + "C".repeat(20);
-    const [, , long] = operationParts({ op: "set", path: ["x", key] });
+    const [op, , long] = operationParts({ op: "set", path: ["x", key] });
     assert.equal(long.text, key);
-    assert.equal(long.short, `${"A".repeat(32)}…${"C".repeat(12)}`);
-    assert.equal(long.length, key.length);
-    // The command itself is never shortened: only what is shown of it.
+    assert.deepEqual(long.cut, {
+      start: "A".repeat(32), middle: "A".repeat(28) + "B".repeat(LONG_PART) + "C".repeat(8), end: "C".repeat(12),
+      length: key.length,
+    });
+    // The op is a word of ours and is never cut, whatever its length.
+    assert.equal(op.cut, null);
+    assert.equal(operationParts({ op: "x".repeat(LONG_PART + 1), path: [] })[0].cut, null);
+    // The command itself is never shortened: only what is in view of it.
     assert.equal(operationText({ op: "set", path: ["x", key] }), `set x ${key}`);
   });
 
-  it("shortens a long quoted word inside its quotes, and counts the value's own characters", () => {
+  it("makes up the whole word from the pieces of a cut one, quotes included", () => {
     const banner = `it's ${"word ".repeat(40)}end`;
     const [, , part] = operationParts({ op: "set", path: ["banner", banner] });
     assert.equal(part.text, `'${banner.replace(/'/g, "'\\''")}'`);
-    assert.ok(part.short?.startsWith("'it'\\''s word "));
-    assert.ok(part.short?.endsWith("word end'"));
-    assert.equal(part.length, banner.length);
+    assert.ok(part.cut);
+    assert.equal(part.cut.start + part.cut.middle + part.cut.end, part.text);
+    assert.ok(part.cut.start.startsWith("'it'\\''s word "));
+    assert.ok(part.cut.end.endsWith("word end'"));
+    assert.equal(part.cut.length, banner.length);
   });
 
-  it("does not cut a character in two when it shortens", () => {
+  it("decides on the value's own length, not on the length of how it is written", () => {
+    // 120 characters that need quoting: written, they are longer than the limit.
+    const quotes = "'".repeat(LONG_PART);
+    const [, , atLimit] = operationParts({ op: "set", path: ["x", quotes] });
+    assert.ok(atLimit.text.length > LONG_PART);
+    assert.equal(atLimit.cut, null);
+    // One more and it is cut, between written quotes and never inside one.
+    const [, , over] = operationParts({ op: "set", path: ["x", `${quotes}'`] });
+    assert.deepEqual(over.cut, {
+      start: `'${"'\\''".repeat(32)}`, middle: "'\\''".repeat(LONG_PART + 1 - 44), end: `${"'\\''".repeat(12)}'`,
+      length: LONG_PART + 1,
+    });
+  });
+
+  it("does not cut a character in two", () => {
+    // A character of two code units: 61 of them are 122 code units and 61 characters.
+    assert.equal(operationParts({ op: "set", path: ["x", "😀".repeat(61)] })[2].cut, null);
     const faces = "😀".repeat(LONG_PART + 1);
     const [, , part] = operationParts({ op: "set", path: ["x", faces] });
-    assert.equal(part.length, LONG_PART + 1);
-    assert.doesNotThrow(() => encodeURIComponent(part.short ?? ""));
-    assert.equal(part.short, `'${"😀".repeat(31)}…${"😀".repeat(11)}'`);
+    assert.deepEqual(part.cut, {
+      start: `'${"😀".repeat(32)}`, middle: "😀".repeat(LONG_PART + 1 - 44), end: `${"😀".repeat(12)}'`,
+      length: LONG_PART + 1,
+    });
+    // A character made of several joined ones, and a letter with a combining mark, stay whole.
+    const family = "👨‍👩‍👧";
+    const [, , families] = operationParts({ op: "set", path: ["x", family.repeat(LONG_PART + 1)] });
+    assert.equal(families.cut?.start, `'${family.repeat(32)}`);
+    assert.equal(families.cut?.end, `${family.repeat(12)}'`);
+    assert.equal(families.cut?.length, LONG_PART + 1);
+    const marked = "e\u0301";
+    const [, , accents] = operationParts({ op: "set", path: ["x", marked.repeat(LONG_PART + 1)] });
+    assert.equal(accents.cut?.start, `'${marked.repeat(32)}`);
+    assert.equal(accents.cut?.end, `${marked.repeat(12)}'`);
+  });
+
+  it("never cuts the mask of a hidden value", () => {
+    assert.equal(operationParts({ op: "set", path: ["x", "password", "********"] })[3].cut, null);
   });
 
   it("lists a change with few commands open, a longer one closed, and what the user chose first", () => {
@@ -194,14 +233,25 @@ describe("pending changes", () => {
       ...change(id), operations: Array.from({ length: count }, () => ({ op: "set", path: ["x"] })),
     });
     const none = new Map<string, boolean>();
-    assert.equal(showsCommands(sized("a", FEW_COMMANDS), false, none), true);
-    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), false, none), false);
-    // A change a failed commit points at, and one that cannot be read, are open.
-    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), true, none), true);
-    assert.equal(showsCommands({ ...change("a"), operations: null }, false, none), true);
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS), none), true);
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), none), false);
     // The user's own choice for that change wins, either way, and is no one else's.
-    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), false, new Map([["a", true]])), true);
-    assert.equal(showsCommands(sized("a", 1), true, new Map([["a", false]])), false);
-    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), false, new Map([["b", true]])), false);
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), new Map([["a", true]])), true);
+    assert.equal(showsCommands(sized("a", 1), new Map([["a", false]])), false);
+    assert.equal(showsCommands(sized("a", FEW_COMMANDS + 1), new Map([["b", true]])), false);
+    // A change that cannot be read shows its note, and cannot be closed over it.
+    assert.equal(showsCommands({ ...change("a"), operations: null }, none), true);
+    assert.equal(showsCommands({ ...change("a"), operations: null }, new Map([["a", false]])), true);
+  });
+
+  it("names the changes a failed commit points at, each once", () => {
+    const conflict = (id: string) => ({ change_id: id, author: author(), feature: "system", path: ["x"], reason: "changed" });
+    const failed = (over: Partial<CommitPendingResponse>): CommitPendingResponse => ({
+      success: false, committed: 0, reverted: false, left_on_router: [], conflicts: [], ...over,
+    });
+    assert.deepEqual(pointedAt(failed({})), []);
+    assert.deepEqual(pointedAt(failed({ change_id: "a" })), ["a"]);
+    assert.deepEqual(pointedAt(failed({ conflicts: [conflict("b"), conflict("c"), conflict("b")] })), ["b", "c"]);
+    assert.deepEqual(pointedAt(failed({ change_id: "b", conflicts: [conflict("b"), conflict("c")] })), ["b", "c"]);
   });
 });

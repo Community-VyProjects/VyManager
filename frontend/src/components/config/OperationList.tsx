@@ -5,23 +5,30 @@ import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
 import type { PendingOperation } from "@/lib/api/pending";
 import { cn } from "@/lib/utils";
-import { operationParts, type CommandPart } from "./pending-changes";
+import { operationParts, operationText, type CommandPart } from "./pending-changes";
 
-/** A long word of a command: its start and end, and a control that shows all of it. */
-function LongPart({ part }: { part: CommandPart }) {
+/**
+ * A long word of a command: its start and end, and a control that shows all of it.
+ * The middle is only out of view, not out of the page, so that a command that is
+ * selected and copied is the whole command.
+ */
+function LongPart({ cut }: { cut: NonNullable<CommandPart["cut"]> }) {
   const t = useTranslations("configChanges.pending");
   const [whole, setWhole] = useState(false);
   return (
     <>
-      {whole ? part.text : part.short}{" "}
+      {cut.start}
+      <span className={cn(!whole && "sr-only")}>{cut.middle}</span>
+      {!whole && <span aria-hidden="true" className="select-none">…</span>}
+      {cut.end}{" "}
       <Button
         type="button"
         variant="link"
-        className="h-auto p-0 align-baseline font-sans text-xs select-none"
+        className="h-auto p-0 align-baseline indent-0 font-sans text-xs select-none"
         onClick={() => setWhole((was) => !was)}
         aria-expanded={whole}
       >
-        {whole ? t("hideValue") : t("showValue", { count: part.length })}
+        {whole ? t("hideValue") : t("showValue", { count: cut.length })}
       </Button>
     </>
   );
@@ -35,11 +42,15 @@ export function OperationList({ operations, className }: { operations: PendingOp
   return (
     <ul className={cn("space-y-0.5 text-xs font-mono", className)}>
       {operations.map((operation, index) => (
-        <li key={index} className="pl-4 -indent-4 whitespace-pre-wrap [overflow-wrap:anywhere]">
+        // Keyed by the command too: another command at this place starts with its long words shortened.
+        <li
+          key={`${index} ${operationText(operation)}`}
+          className="pl-4 -indent-4 whitespace-pre-wrap [overflow-wrap:anywhere]"
+        >
           {operationParts(operation).map((part, at) => (
             <Fragment key={at}>
               {at > 0 && " "}
-              {part.short === null ? part.text : <LongPart part={part} />}
+              {part.cut === null ? part.text : <LongPart cut={part.cut} />}
             </Fragment>
           ))}
         </li>
