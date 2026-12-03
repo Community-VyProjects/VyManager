@@ -96,7 +96,7 @@ import { DeleteVLANModal } from "@/components/network/DeleteVLANModal";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
 import { answeredMessage } from "@/lib/api-error";
-import { RefusedReads } from "@/lib/refused-reads";
+import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type InterfaceType = "ethernet" | "vlan" | "wireguard" | "vxlan" | "tunnel" | "bonding" | "bridge" | "dummy" | "geneve" | "input" | "l2tpv3" | "loopback" | "macsec" | "pppoe" | "pseudo-ethernet" | "sstpc" | "virtual-ethernet" | "vpp" | "vti" | "wireless" | "wwan";
@@ -129,6 +129,8 @@ function InterfacesPageInner() {
   const [vxlanCapabilities, setVxlanCapabilities] = useState<VxlanCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Only the load begun last may set the lists, the error and loading.
+  const [loads] = useState(() => new Loads());
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
@@ -436,8 +438,8 @@ function InterfacesPageInner() {
   };
 
   const loadData = async () => {
+    const overtaken = loads.begin();
     try {
-      setError(null);
       const reads = new RefusedReads<InterfaceType>();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetService.getConfig()),
@@ -480,6 +482,10 @@ function InterfacesPageInner() {
         reads.read("wwan", wwanService.getConfig()),
         reads.read("wwan", wwanService.getCapabilities()),
       ]);
+      if (overtaken()) {
+        // A load begun later decides what is shown.
+        return;
+      }
       setInterfaces(configData?.interfaces ?? []);
       setCapabilities(capabilitiesData);
       setWireGuardInterfaces(wgData?.interfaces ?? []);
@@ -528,10 +534,16 @@ function InterfacesPageInner() {
       setWwanInterfaces(wwanData?.interfaces ?? []);
       setWwanCapabilities(wwanCapData);
       setRefusedTypes(reads.refused);
+      // Only now: until a load succeeds, the lists in state are those of an earlier one.
+      setError(null);
     } catch (err) {
-      setError(answeredMessage(err, t("page.loadFailed")));
+      if (!overtaken()) {
+        setError(answeredMessage(err, t("page.loadFailed")));
+      }
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+      }
     }
   };
 
@@ -541,7 +553,7 @@ function InterfacesPageInner() {
   }, []);
 
   useEffect(() => {
-    if (!interfaces.length) return;
+    if (error || !interfaces.length) return;
     let cancelled = false;
     const refreshTransceivers = async () => {
       const entries = await Promise.all(interfaces.map(async (iface) => {
@@ -559,7 +571,7 @@ function InterfacesPageInner() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [interfaces]);
+  }, [interfaces, error]);
 
   // Extract VIF (802.1Q) sub-interfaces
   const allVifs: VLANWithParent[] = interfaces.flatMap((iface) =>
@@ -1090,6 +1102,37 @@ function InterfacesPageInner() {
     xconnect: { items: filterVppIface(vppXconnect), label: "XConnect" },
   };
 
+  // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
+  // none), so nothing that shows or uses them is rendered until a load succeeds.
+  if (error) {
+    return (
+      <AppLayout>
+        <div className="p-6">
+          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
+            <div className="flex-1">
+              <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
+              <p className="text-sm text-destructive/90 mt-1">{error}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => {
+                  setLoading(true);
+                  void loadData();
+                }}
+                className="mt-3"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
+                {t("page.tryAgain")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex h-full overflow-hidden">
@@ -1122,13 +1165,6 @@ function InterfacesPageInner() {
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message="" size="sm" />
-              </div>
-            ) : error ? (
-              <div className="p-4">
-                <div className="flex items-center gap-2 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>{t("page.failedToLoad")}</span>
-                </div>
               </div>
             ) : (
               <div className="space-y-1 py-3">
@@ -2132,18 +2168,6 @@ function InterfacesPageInner() {
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message={t("page.loading")} size="sm" />
-              </div>
-            ) : error ? (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
-                <div className="flex-1">
-                  <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
-                  <p className="text-sm text-destructive/90 mt-1">{error}</p>
-                  <Button variant="outline" size="sm" onClick={loadData} className="mt-3">
-                    <RefreshCw className="h-3.5 w-3.5 mr-2" />
-                    {t("page.tryAgain")}
-                  </Button>
-                </div>
               </div>
             ) : selectedType === "ethernet" ? (
               /* Ethernet Table */

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { answeredMessage } from "./api-error";
-import { RefusedReads, isRefused } from "./refused-reads";
+import { Loads, RefusedReads, isRefused } from "./refused-reads";
 
 const refusal = { message: "Permission denied", status: 403 };
 
@@ -95,5 +95,68 @@ describe("a load of the interfaces page that fails for another reason", () => {
       .replace(/\/\/.*$/gm, "");
     assert.deepEqual(caught.match(/\bsetError\(.*$/gm), ['setError(answeredMessage(err, t("page.loadFailed")));']);
     assert.doesNotMatch(caught, /\breturn\b|instanceof Error/);
+  });
+});
+
+describe("the interfaces page after a load that failed", () => {
+  // The lists, totals and capabilities in state are then those of an earlier load, or none.
+  const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  const inner = page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+  const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <div");
+
+  it("shows the error with a way to try again, and nothing of the page that shows or uses those lists", () => {
+    assert.ok(layout > 0);
+    const guard = inner.lastIndexOf("\n  if (error) {\n    return (", layout);
+    assert.ok(guard > 0, "the error is returned before the page's layout");
+    const shown = inner.slice(guard, layout);
+    assert.match(shown, /\{error\}/);
+    assert.match(shown, /setLoading\(true\);\s*void loadData\(\);/);
+    assert.match(shown, /disabled=\{loading\}/);
+    // Whatever else the page holds is of an earlier load: the box may use these names and no other.
+    const may = "if error return AppLayout div className AlertCircle h3 p t Button variant size disabled loading onClick setLoading true void loadData RefreshCw".split(" ");
+    const names = shown.replace(/"[^"]*"/g, "").replace(/`[^`$]*\$\{([^}]*)\}[^`]*`/g, "$1").match(/[A-Za-z_]\w*/g) ?? [];
+    assert.deepEqual([...new Set(names)].filter((name) => !may.includes(name)), []);
+    // Nothing between the two returns but the end of the guard.
+    assert.match(inner.slice(inner.indexOf("</AppLayout>", guard), layout), /^<\/AppLayout>\s*\);\s*\}\s*$/);
+  });
+
+  it("keeps the error until a load succeeded, so a retry does not bring the earlier lists back meanwhile", () => {
+    const load = inner.slice(inner.indexOf("const loadData = async"), inner.indexOf("} catch (err) {", inner.indexOf("const loadData = async")));
+    assert.deepEqual(load.match(/\bsetError\(/g), ["setError("]);
+    assert.ok(load.indexOf("setError(null)") > load.lastIndexOf("await Promise.all("));
+    assert.match(load.trimEnd(), /setError\(null\);$/);
+  });
+
+  it("is cleared in that one place, by no caller of the load", () => {
+    assert.deepEqual(inner.match(/\bsetError\([^)]*\)?/g)?.sort(), ["setError(answeredMessage(err, t(\"page.loadFailed\")", "setError(null)"]);
+  });
+
+  it("lets only the load begun last set the lists, the error and loading", () => {
+    const loads = new Loads();
+    const first = loads.begin();
+    assert.equal(first(), false);
+    const second = loads.begin();
+    assert.deepEqual([first(), second()], [true, false]);
+    const third = loads.begin();
+    assert.deepEqual([first(), second(), third()], [true, true, false]);
+    assert.equal(new Loads().begin()(), false);
+
+    assert.match(inner, /const \[loads\] = useState\(\(\) => new Loads\(\)\);/);
+    const load = inner.slice(inner.indexOf("const loadData = async"), inner.indexOf("\n  };", inner.indexOf("const loadData = async")));
+    assert.match(load, /^const loadData = async \(\) => \{\s*const overtaken = loads\.begin\(\);\s*try \{/);
+    // Nothing is set between the reads and the question.
+    assert.match(load, /await Promise\.all\(\[[\s\S]*?\n      \]\);\s*if \(overtaken\(\)\) \{\s*return;\s*\}\s*set[A-Z]/);
+    assert.equal(load.match(/\bawait\b/g)?.length, 1);
+    // The load shows no spinner of its own: a reload after a save leaves the lists in view.
+    assert.deepEqual(load.match(/\bsetLoading\([^)]*\)/g), ["setLoading(false)"]);
+    // Nor does a caller: the page's one setLoading(true) is the error box's retry, checked above.
+    assert.deepEqual(inner.match(/\bsetLoading\([^)]*\)/g)?.sort(), ["setLoading(false)", "setLoading(true)"]);
+    assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*\}\s*\}$/);
+  });
+
+  it("asks the router for no transceiver of an earlier load's interfaces", () => {
+    assert.match(inner, /if \(error \|\| !interfaces\.length\) return;[\s\S]{0,700}\}, \[interfaces, error\]\);/);
   });
 });
