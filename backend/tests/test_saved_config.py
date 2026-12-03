@@ -684,12 +684,13 @@ def test_discard_diffs_the_config_that_seeding_read_not_its_own_earlier_read():
 
 def test_a_second_request_after_a_restart_does_not_read_the_router_again():
     router, now = unsaved_router()
-    saved_config.seed_baseline(router, ROW, now)
+    mark = device_keys.read_mark(ROW)  # taken before ``now`` was read; no write since
+    saved_config.seed_baseline(router, ROW, now, mark)
     router.shown.clear()
     router.get_full_config = lambda refresh=False: pytest.fail("the baseline is there: no read under the lock")
 
-    running, baseline = saved_config.seed_baseline(router, ROW, now)
-    shown_running, shown = saved_config.seed_shown_baseline(router, ROW, now)
+    running, baseline = saved_config.seed_baseline(router, ROW, now, mark)
+    shown_running, shown = saved_config.seed_shown_baseline(router, ROW, now, mark)
 
     assert running is now and shown_running is now
     assert baseline == LIVE and shown == LIVE
@@ -703,13 +704,13 @@ def test_the_shown_baseline_is_made_while_the_routers_write_lock_is_still_held(m
     made = config_state.shown_baseline
     held = []
 
-    def watched(instance_id, current):
+    def watched(instance_id, current, **read):
         held.append(lock._is_owned())
-        return made(instance_id, current)
+        return made(instance_id, current, **read)
 
     monkeypatch.setattr(config_state, "shown_baseline", watched)
 
-    _running, shown = saved_config.seed_shown_baseline(router, ROW, now)
+    _running, shown = saved_config.seed_shown_baseline(router, ROW, now, device_keys.read_mark(ROW))
 
     assert held == [True]
     assert shown["service"]["https"]["api"]["keys"]["id"]["vym"]["key"] == config_state.BOOT_ONLY_MASK

@@ -756,10 +756,29 @@ def router(svc, *answers):
     return svc
 
 
+def recorded_inside_a_write(svc, monkeypatch):
+    """For each time the service records what it produced: whether a write was running, as another thread sees it."""
+    seen = []
+    record = svc._record_managed_config
+
+    def watched(instance_id):
+        def banner():
+            seen.append(not device_keys.undisturbed(device_keys.read_mark(instance_id)))
+
+        reader = threading.Thread(target=banner)
+        reader.start()
+        reader.join(10)
+        return record(instance_id)
+
+    monkeypatch.setattr(svc, "_record_managed_config", watched)
+    return seen
+
+
 def test_what_a_rejected_commit_applied_is_taken_back(stored, monkeypatch):
     svc = service()
     change = stage(svc, DUMMY, HOST_NAME)
     router(svc, (LANDED, reply(REJECTED)), (None, reply()))
+    in_a_write = recorded_inside_a_write(svc, monkeypatch)
     config_state.set_saved_config("inst-stage", LIVE)  # with a baseline the failed commit is noted as partly applied
     emitted = []
     monkeypatch.setattr(vyos_service.event_manager, "emit", lambda *args: emitted.append((args[1], len(svc.sent))))
@@ -775,6 +794,8 @@ def test_what_a_rejected_commit_applied_is_taken_back(stored, monkeypatch):
     # The banner's record is the router as it is again; and it is told to look.
     assert config_state._managed_config_snapshots[ROUTER] == LIVE
     assert emitted[-1] == (vyos_service.EVENT_CONFIG_DIFF, 2)  # once more after the undo
+    # The commit, the undo and the record are one write: a banner read in between is not reconciled (#1710).
+    assert in_a_write and all(in_a_write)
 
     # Nothing of it is left, so the same commit can be tried again without a collision.
     router(svc, (None, reply()))
