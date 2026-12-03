@@ -7,6 +7,7 @@ import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucid
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
+import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
@@ -51,20 +52,16 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
-      if (parsed) {
-        const result = await systemSettingsService.addSshKey(
-          effectiveUsername,
-          "vymanager",
-          parsed.type,
-          parsed.data,
-        );
-        if (!result.success) {
-          throw new Error(result.error || t("sshKey.installFailed"));
-        }
-        await monitoringService.markKeyConfigured(instanceId, true);
-      }
+      const outcome = await installGenerated(
+        parsed,
+        (key) => systemSettingsService.addSshKey(effectiveUsername, KEY_NAME, key.type, key.data),
+        () => monitoringService.markKeyConfigured(instanceId, true),
+        t("sshKey.installFailed"),
+      );
       await loadStatus();
-      onConfigured?.();
+      if (outcome.configured) {
+        onConfigured?.();
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t("sshKey.generateFailed");
       setError(message);
@@ -221,6 +218,11 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </div>
           </div>
 
+          {/* Always shown: whether a key generated here is still among the pending changes is not known to this dialog. */}
+          <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
+            <p className="text-sm">{t("sshKey.pendingCommit", { button: t("sshKey.markConfigured") })}</p>
+          </div>
+
           <div className="rounded-lg bg-muted/50 border p-3 space-y-2">
             <p className="text-sm font-medium">{t("sshKey.installOnVyos")}</p>
             <p className="text-xs text-muted-foreground">
@@ -228,8 +230,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </p>
             <pre className="rounded bg-background p-2 text-xs font-mono overflow-x-auto">
 {`configure
-set system login user ${effectiveUsername} authentication public-keys vymanager type ssh-ed25519
-set system login user ${effectiveUsername} authentication public-keys vymanager key ${status.public_key?.split(" ")[1] || "<KEY>"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ssh-ed25519
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${status.public_key?.split(" ")[1] || "<KEY>"}
 commit
 save`}
             </pre>
