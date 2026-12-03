@@ -1,25 +1,26 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { ChevronDown, ChevronRight, History, Loader2, RefreshCw } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api/pending";
-import { onCommitted } from "@/lib/commit-signal";
+import { onStreamEvent } from "@/lib/commit-signal";
 import { cn } from "@/lib/utils";
 import {
-  MOST_SHOWN, confirmationOf, detailOf, operationCount, scopeOf, statusOf, type StatusTone,
+  MOST_SHOWN, changesHistory, confirmationOf, detailOf, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf,
+  type Tone,
 } from "./commit-history";
 import { authorLabel, operationText } from "./pending-changes";
 
-const TEXT: Record<StatusTone, string> = {
+const TEXT: Record<Tone, string> = {
   ok: "text-green-700 dark:text-green-400",
   nothing: "text-muted-foreground",
   part: "text-amber-700 dark:text-amber-400",
 };
-const BORDER: Record<StatusTone, string> = {
+const BORDER: Record<Tone, string> = {
   ok: "border-green-500/50",
   nothing: "border-border",
   part: "border-amber-500/60",
@@ -37,25 +38,47 @@ export function CommitHistoryPanel() {
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState<Set<string>>(new Set());
 
+  const begin = useRef(latestOnly());
+
   const load = useCallback(async () => {
+    const latest = begin.current();
     setLoading(true);
     try {
-      setEntries(await pendingService.history(MOST_SHOWN));
-      setFailed(false);
+      const fetched = await pendingService.history(MOST_SHOWN);
+      if (latest()) {
+        setEntries(fetched);
+        setFailed(false);
+      }
     } catch {
-      setFailed(true);
+      if (latest()) {
+        setFailed(true);
+      }
     } finally {
-      setLoading(false);
+      if (latest()) {
+        setLoading(false);
+      }
     }
   }, []);
 
   useEffect(() => {
     void load();
-    // A commit reached the history while the list is on screen: show it.
-    return onCommitted(() => {
-      void load();
+    // A commit or a confirmation while the list is on screen: show it.
+    return onStreamEvent((eventType) => {
+      if (changesHistory(eventType)) {
+        void load();
+      }
     });
   }, [load]);
+
+  // A rollback timer shown as running runs out: its row reads differently then, and no event says so.
+  useEffect(() => {
+    const wait = entries ? reloadIn(entries, Date.now()) : null;
+    if (wait === null) {
+      return;
+    }
+    const timer = setTimeout(() => void load(), wait);
+    return () => clearTimeout(timer);
+  }, [entries, load]);
 
   const name = (author: PendingAuthor) => {
     const who = authorLabel(author);
@@ -91,7 +114,7 @@ export function CommitHistoryPanel() {
         {entries !== null && entries.length === 0 && <p className="text-sm text-muted-foreground">{t("none")}</p>}
         <ul className="space-y-2">
           {(entries ?? []).map((entry) => {
-            const status = statusOf(entry.status);
+            const outcome = outcomeOf(entry);
             const confirmation = confirmationOf(entry.confirmation);
             const detail = detailOf(entry);
             const shown = open.has(entry.id);
@@ -99,10 +122,9 @@ export function CommitHistoryPanel() {
               <li key={entry.id} className="rounded border p-3">
                 <div className="flex flex-wrap items-center gap-2 text-sm">
                   <span className="text-xs text-muted-foreground">{time(entry.created_at)}</span>
-                  <span className="font-medium">{name(entry.actor)}</span>
-                  <span>{t(scopeOf(entry.scope), { scope: entry.scope })}</span>
-                  <Badge variant="outline" className={cn(BORDER[status.tone], TEXT[status.tone])}>
-                    {t(status.key, { status: entry.status })}
+                  <span>{t(scopeOf(entry), { name: name(entry.actor), scope: entry.scope })}</span>
+                  <Badge variant="outline" className={cn(BORDER[outcome.tone], TEXT[outcome.tone])}>
+                    {t(outcome.key, { status: entry.status })}
                   </Badge>
                 </div>
                 {confirmation && (
@@ -110,6 +132,7 @@ export function CommitHistoryPanel() {
                     {t(confirmation.key, {
                       time: time(confirmation.when),
                       name: entry.confirmation?.by ? name(entry.confirmation.by) : tp("authorUnknown"),
+                      state: entry.confirmation?.state ?? "",
                     })}
                   </p>
                 )}

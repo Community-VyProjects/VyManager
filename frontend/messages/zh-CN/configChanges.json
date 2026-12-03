@@ -116,13 +116,13 @@
     "description": "VyManager 发送到此路由器的提交，最新的在前。显示最近 {shown} 条。",
     "refresh": "刷新",
     "loadFailed": "无法加载历史记录。",
-    "none": "尚未通过 VyManager 向此路由器发送过提交。",
-    "scopeAll": "提交了所有人的待提交更改",
-    "scopeMine": "提交了自己的待提交更改",
-    "scopeDirect": "直接提交",
-    "scopeRestore": "恢复了配置存档",
-    "scopeDiscard": "放弃了未保存的更改",
-    "scopeOther": "{scope}",
+    "none": "此路由器尚无提交记录。",
+    "scopeAll": "{name} 提交了所有人的待提交更改",
+    "scopeMine": "{name} 仅提交了自己的待提交更改",
+    "scopeDirect": "{name} 直接提交",
+    "scopeRestore": "{name} 恢复了配置存档",
+    "scopeDiscard": "{name} 放弃了未保存的更改",
+    "scopeOther": "{name}：{scope}",
     "statusApplied": "已应用",
     "statusReverted": "被拒绝并已撤回",
     "statusFailed": "被拒绝，未作任何更改",
@@ -135,6 +135,11 @@
     "confirmUnconfirmed": "截至 {time} 未通过 VyManager 确认：路由器已恢复到之前的配置，除非已在路由器上直接确认",
     "detailOperations": "{count, plural, other {# 项操作}}",
     "detailNoList": "此条目未列出操作。",
-    "detailUnreadable": "提交时无法读取此更改。"
+    "detailUnreadable": "提交时无法读取此更改。",
+    "scopeMineOwn": "您仅提交了自己的待提交更改",
+    "statusAwaitingConfirm": "已应用，等待确认",
+    "statusNotConfirmed": "已应用，但未确认",
+    "confirmConfirmedOwn": "您已于 {time} 确认",
+    "confirmOther": "回滚计时器至 {time}：{state}"
   }
 }

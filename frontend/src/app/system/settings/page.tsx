@@ -27,6 +27,7 @@ import { IpSettingsPanel } from "@/components/system/settings/IpSettingsPanel";
 import { TaskSchedulerPanel } from "@/components/system/settings/TaskSchedulerPanel";
 import { FlowAccountingPanel } from "@/components/system/settings/FlowAccountingPanel";
 import { CommitHistoryPanel } from "@/components/config/CommitHistoryPanel";
+import { historyShown, settingsTab } from "@/components/config/commit-history";
 
 function SystemSettingsPageInner() {
   const t = useTranslations("systemGeneral");
@@ -38,8 +39,7 @@ function SystemSettingsPageInner() {
   const { canRead, canWrite } = usePermissions();
 
   const isReadOnly = !canWrite(FeatureGroup.SYSTEM);
-  // The history lists every committed change, whoever made it: the backend asks for the same.
-  const showsHistory = canRead(FeatureGroup.CONFIGURATION);
+  const showsHistory = historyShown(canRead);
   const [selectedTab, setSelectedTab] = useState("general");
 
   const load = (refresh = false) => {
@@ -99,7 +99,7 @@ function SystemSettingsPageInner() {
         )}
 
         {!loading && config && capabilities && (
-          <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-6">
+          <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={setSelectedTab} className="space-y-6">
             <TabsList className="flex flex-wrap gap-1 h-auto">
               <TabsTrigger value="general" className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4" />

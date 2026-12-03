@@ -30,11 +30,24 @@ export function committedId(eventType: string, data: unknown): string | null {
   return typeof id === "string" && id ? id : null;
 }
 
+const eventListeners = new Set<(eventType: string) => void>();
+
+/** Hears of every event of the banner stream by its type (the history list loads again after some). */
+export function onStreamEvent(listener: (eventType: string) => void): () => void {
+  eventListeners.add(listener);
+  return () => {
+    eventListeners.delete(listener);
+  };
+}
+
 /** For the banner stream: every event goes through here, and one that tells of a commit is passed on. */
 export function hearEvent(eventType: string, data: unknown): void {
   const id = committedId(eventType, data);
   if (id) {
     notifyCommitted(id);
+  }
+  for (const listener of [...eventListeners]) {
+    listener(eventType);
   }
 }
 

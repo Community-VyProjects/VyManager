@@ -116,13 +116,13 @@
     "description": "The commits VyManager sent to this router, newest first. The latest {shown} are shown.",
     "refresh": "Refresh",
     "loadFailed": "The history could not be loaded.",
-    "none": "No commit has been sent to this router through VyManager yet.",
-    "scopeAll": "committed everyone's pending changes",
-    "scopeMine": "committed their own pending changes",
-    "scopeDirect": "committed at once",
-    "scopeRestore": "restored a configuration archive",
-    "scopeDiscard": "discarded the unsaved changes",
-    "scopeOther": "{scope}",
+    "none": "No commits are recorded for this router yet.",
+    "scopeAll": "{name} committed everyone's pending changes",
+    "scopeMine": "{name} committed only their own pending changes",
+    "scopeDirect": "{name} committed at once",
+    "scopeRestore": "{name} restored a configuration archive",
+    "scopeDiscard": "{name} discarded the unsaved changes",
+    "scopeOther": "{name}: {scope}",
     "statusApplied": "Applied",
     "statusReverted": "Rejected and taken back",
     "statusFailed": "Rejected, nothing changed",
@@ -135,6 +135,11 @@
     "confirmUnconfirmed": "Not confirmed through VyManager by {time}: the router went back to what it had before, unless it was confirmed on the router itself",
     "detailOperations": "{count, plural, one {# operation} other {# operations}}",
     "detailNoList": "This entry lists no operations.",
-    "detailUnreadable": "This change could not be read when it was committed."
+    "detailUnreadable": "This change could not be read when it was committed.",
+    "scopeMineOwn": "You committed only your own pending changes",
+    "statusAwaitingConfirm": "Applied, waiting to be confirmed",
+    "statusNotConfirmed": "Applied, then not confirmed",
+    "confirmConfirmedOwn": "Confirmed {time} by you",
+    "confirmOther": "Rollback timer until {time}: {state}"
   }
 }
