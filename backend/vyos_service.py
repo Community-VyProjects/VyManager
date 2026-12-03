@@ -1431,12 +1431,19 @@ class VyOSService:
         on_disk = saved.tree if saved is not None else baseline
         return commit_confirm_state.router_action(before), on_disk is None or on_disk != before, None
 
-    def confirm_commit(self, instance_id: str) -> ApiResponse:
+    def confirm_commit(
+        self, instance_id: str,
+        may: Optional[Callable[[commit_confirm_state.CommitConfirmSession], bool]] = None,
+    ) -> ApiResponse:
         """
         Confirm an active commit-confirm session, stopping the rollback timer.
 
+        ``may`` is asked about the session found under the write lock, so the
+        answer is about the timer that is stopped, not one seen earlier.
+
         Raises:
             HTTPException 409: If no active commit-confirm session exists.
+            HTTPException 403: If ``may`` refuses this session.
         """
         from fastapi import HTTPException
 
@@ -1450,6 +1457,8 @@ class VyOSService:
                     status_code=409,
                     detail="No commit-confirm is pending on this router.",
                 )
+            if may is not None and not may(session):
+                raise HTTPException(status_code=403, detail=commit_confirm_state.not_yours(session))
 
             # Tested format: confirm goes to /config-file with op: confirm
             response = self._post_api("config-file", {"op": "confirm"})

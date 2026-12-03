@@ -229,13 +229,17 @@ def test_confirm_route_leaves_the_banner_events_to_confirm_commit(monkeypatch):
         return None
 
     class _Service:
-        def confirm_commit(self, instance_id):
+        def confirm_commit(self, instance_id, may=None):
             return ApiResponse(status=200, request={}, result={}, error="")
 
         def get_full_config(self, refresh=False):
             raise AssertionError("a confirm changes no config; it must not re-read and re-mark it")
 
+    async def administrator(request):
+        return False
+
     monkeypatch.setattr(config_router, "require_write_permission", allowed)
+    monkeypatch.setattr(config_router, "caller_is_administrator", administrator)
     monkeypatch.setattr(config_router, "get_live_vyos_service", lambda request: _Service())
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": "inst"})))
 
