@@ -55,24 +55,18 @@ export async function installGenerated<Parts>(
   return { pending: outcome === "pending", configured: outcome === "configured" };
 }
 
-/** Whether the pending changes hold the generated key of this user: saved, and waiting for a commit. */
-export function keyIsPending(
-  changes: ReadonlyArray<{ operations: ReadonlyArray<{ op: string; path: string[] }> | null }>,
-  username: string,
-): boolean {
-  const key = ["system", "login", "user", username, "authentication", "public-keys", KEY_NAME];
-  return changes.some((change) =>
-    (change.operations ?? []).some(
-      (operation) => operation.op === "set" && key.every((part, at) => operation.path[at] === part),
-    ),
-  );
-}
-
 /**
- * What the "awaiting setup" step shows. While the key waits for a commit it says so and does
- * not offer the commands to run on the device: a key set by hand as well would collide with
- * the pending change.
+ * What the "awaiting setup" step shows. `pendingFor` is the user the key of this dialog was
+ * staged for, or null. While that key waits for a commit the step says so and does not offer
+ * the commands to run on the device: a key set by hand as well would collide with the pending
+ * change. For any other user (the name was edited since) nothing is pending, and the commands
+ * are shown for that user.
+ *
+ * Only a key this dialog staged itself counts. The pending-changes list shows a key's value
+ * masked, so a key found there cannot be told from an older one of the same name; after the
+ * dialog is opened anew the plain step is shown.
  */
-export function awaitingSetup(keyPending: boolean): { note: boolean; commands: boolean } {
-  return { note: keyPending, commands: !keyPending };
+export function awaitingSetup(pendingFor: string | null, username: string): { note: boolean; commands: boolean } {
+  const pending = pendingFor !== null && pendingFor === username;
+  return { note: pending, commands: !pending };
 }

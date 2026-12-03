@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { noteStaged } from "@/lib/pending-signal";
-import { awaitingSetup, installGenerated, installKey, keyIsPending } from "./ssh-key-install";
+import { awaitingSetup, installGenerated, installKey } from "./ssh-key-install";
 
 const marks = () => {
   const made: string[] = [];
@@ -76,30 +76,15 @@ describe("what generating a key comes to", () => {
   });
 });
 
-describe("a key among the pending changes", () => {
-  const key = (user: string, name: string, leaf: string, op = "set") => ({
-    operations: [{ op, path: ["system", "login", "user", user, "authentication", "public-keys", name, leaf, "x"] }],
-  });
-
-  it("is found for this user by its name", () => {
-    assert.equal(keyIsPending([key("vyos", "vymanager", "key")], "vyos"), true);
-    assert.equal(keyIsPending([{ operations: null }, key("vyos", "vymanager", "type")], "vyos"), true);
-  });
-
-  it("is not another user's, another key, a removal, or a change that cannot be read", () => {
-    assert.equal(keyIsPending([], "vyos"), false);
-    assert.equal(keyIsPending([key("admin", "vymanager", "key")], "vyos"), false);
-    assert.equal(keyIsPending([key("vyos", "laptop", "key")], "vyos"), false);
-    assert.equal(keyIsPending([key("vyos", "vymanager", "key", "delete")], "vyos"), false);
-    assert.equal(keyIsPending([{ operations: null }], "vyos"), false);
-    assert.equal(keyIsPending([{ operations: [{ op: "set", path: ["system", "login", "user", "vyos"] }] }], "vyos"), false);
-  });
-});
-
 describe("the awaiting-setup step", () => {
   it("offers the commands to run by hand, or says the key waits for a commit, never both", () => {
-    assert.deepEqual(awaitingSetup(false), { note: false, commands: true });
-    assert.deepEqual(awaitingSetup(true), { note: true, commands: false });
+    assert.deepEqual(awaitingSetup(null, "vyos"), { note: false, commands: true });
+    assert.deepEqual(awaitingSetup("vyos", "vyos"), { note: true, commands: false });
+  });
+
+  it("holds a staged key to be pending only for the user it was staged for", () => {
+    assert.deepEqual(awaitingSetup("vyos", "monitor"), { note: false, commands: true });
+    assert.deepEqual(awaitingSetup("", ""), { note: true, commands: false });
   });
 
   it("has its words in every language, naming the button by its own label", () => {

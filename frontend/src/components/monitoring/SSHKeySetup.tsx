@@ -7,8 +7,7 @@ import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucid
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
-import { pendingService } from "@/lib/api/pending";
-import { KEY_NAME, awaitingSetup, installGenerated, keyIsPending } from "./ssh-key-install";
+import { KEY_NAME, awaitingSetup, installGenerated } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
@@ -26,8 +25,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   const [resettingHostKey, setResettingHostKey] = useState(false);
   const [hostKeyReset, setHostKeyReset] = useState(false);
   const [copied, setCopied] = useState(false);
-  // The generated key is saved as a pending change: not on the device until it is committed.
-  const [keyPending, setKeyPending] = useState(false);
+  // The user the key generated here was saved for as a pending change: not on the device until it is committed.
+  const [pendingFor, setPendingFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const loadStatus = async () => {
@@ -36,21 +35,11 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       const data = await monitoringService.getSSHKeyStatus(instanceId);
       setStatus(data);
-      setKeyPending(data.has_key && !data.configured && (await keyWaitsForCommit(data.ssh_username)));
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t("sshKey.loadFailed");
       setError(message);
     } finally {
       setLoading(false);
-    }
-  };
-
-  /** Asked of the pending changes, so it is known again when the dialog is opened anew. */
-  const keyWaitsForCommit = async (statusUsername?: string | null): Promise<boolean> => {
-    try {
-      return keyIsPending(await pendingService.list(), sshUsername || statusUsername || "vyos");
-    } catch {
-      return false; // the list cannot be read: the step is shown as for a key installed by hand
     }
   };
 
@@ -65,15 +54,17 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
+      const username = effectiveUsername;
+      setPendingFor(null); // the key before this one is no longer the one to install
       const outcome = await installGenerated(
         parsed,
-        (key) => systemSettingsService.addSshKey(effectiveUsername, KEY_NAME, key.type, key.data),
+        (key) => systemSettingsService.addSshKey(username, KEY_NAME, key.type, key.data),
         () => monitoringService.markKeyConfigured(instanceId, true),
         t("sshKey.installFailed"),
       );
       await loadStatus();
       if (outcome.pending) {
-        setKeyPending(true); // also when the pending list could not be read
+        setPendingFor(username);
       }
       if (outcome.configured) {
         onConfigured?.();
@@ -115,6 +106,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setMarking(true);
       setError(null);
       await monitoringService.markKeyConfigured(instanceId, true);
+      setPendingFor(null);
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
@@ -234,13 +226,13 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </div>
           </div>
 
-          {awaitingSetup(keyPending).note && (
+          {awaitingSetup(pendingFor, effectiveUsername).note && (
             <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
               <p className="text-sm">{t("sshKey.pendingCommit", { button: t("sshKey.markConfigured") })}</p>
             </div>
           )}
 
-          {awaitingSetup(keyPending).commands && (
+          {awaitingSetup(pendingFor, effectiveUsername).commands && (
           <div className="rounded-lg bg-muted/50 border p-3 space-y-2">
             <p className="text-sm font-medium">{t("sshKey.installOnVyos")}</p>
             <p className="text-xs text-muted-foreground">
@@ -248,8 +240,8 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </p>
             <pre className="rounded bg-background p-2 text-xs font-mono overflow-x-auto">
 {`configure
-set system login user ${effectiveUsername} authentication public-keys vymanager type ssh-ed25519
-set system login user ${effectiveUsername} authentication public-keys vymanager key ${status.public_key?.split(" ")[1] || "<KEY>"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ssh-ed25519
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${status.public_key?.split(" ")[1] || "<KEY>"}
 commit
 save`}
             </pre>
