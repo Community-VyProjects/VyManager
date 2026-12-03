@@ -41,22 +41,28 @@ export function outcomeOf(entry: Pick<HistoryEntry, "status" | "confirmation">):
 }
 
 export type ScopeKey =
-  | "scopeAll" | "scopeMine" | "scopeMineOwn" | "scopeDirect" | "scopeRestore" | "scopeDiscard" | "scopeOther";
+  | "scopeAll" | "scopeMine" | "scopeDirect" | "scopeRestore" | "scopeDiscard"
+  | "scopeAllOwn" | "scopeMineOwn" | "scopeDirectOwn" | "scopeRestoreOwn" | "scopeDiscardOwn"
+  | "scopeOther";
 
-const SCOPE: Record<string, ScopeKey> = {
-  all: "scopeAll", mine: "scopeMine", direct: "scopeDirect", restore: "scopeRestore", discard: "scopeDiscard",
+const SCOPE: Record<string, { other: ScopeKey; own: ScopeKey }> = {
+  all: { other: "scopeAll", own: "scopeAllOwn" },
+  mine: { other: "scopeMine", own: "scopeMineOwn" },
+  direct: { other: "scopeDirect", own: "scopeDirectOwn" },
+  restore: { other: "scopeRestore", own: "scopeRestoreOwn" },
+  discard: { other: "scopeDiscard", own: "scopeDiscardOwn" },
 };
 
 /**
- * The sentence that says who did what: every message takes `{name}`. A user's commit of their
- * own changes has words of its own ("You committed your own..."), since "their own" after
- * "You" would read as someone else's.
+ * The sentence that says who did what. Someone else's takes `{name}`; the user's own has
+ * words of its own in every language ("You committed only your own...": "their own" after
+ * "You" would read as someone else's, and a pronoun does not join a sentence as a name does).
  */
 export function scopeOf(entry: Pick<HistoryEntry, "scope" | "actor">): ScopeKey {
   if (!Object.hasOwn(SCOPE, entry.scope)) {
     return "scopeOther";
   }
-  return entry.scope === "mine" && entry.actor.mine ? "scopeMineOwn" : SCOPE[entry.scope];
+  return entry.actor.mine ? SCOPE[entry.scope].own : SCOPE[entry.scope].other;
 }
 
 export type ConfirmationKey =
@@ -117,22 +123,54 @@ export function settingsTab(asked: string | null, showsHistory: boolean): string
   return !asked || (asked === "history" && !showsHistory) ? "general" : asked;
 }
 
-/** The banner-stream events after which a row can read differently: a commit, a confirmation, a (re)connect. */
-export function changesHistory(eventType: string): boolean {
-  return eventType === "config_committed" || eventType === "commit_confirm" || eventType === "banner_state";
+/**
+ * Says of each banner-stream event whether a row can read differently after it: a commit, a
+ * (re)connect, and a rollback timer that started or ended. While a timer runs the stream
+ * repeats its `commit_confirm` status every few seconds (the seconds left change); those say
+ * nothing new. A `commit_confirm` without a status is the signal that one was just started or
+ * confirmed here. One of these per list: it remembers whether a timer was running.
+ */
+export function historyEvents(): (eventType: string, data: unknown) => boolean {
+  let running: boolean | null = null;
+  const timerChanged = (data: unknown): boolean => {
+    const status = (data as { commit_confirm?: { active?: unknown } | null } | null | undefined)?.commit_confirm;
+    if (!status) {
+      return true;
+    }
+    const was = running;
+    running = status.active === true;
+    return was !== running;
+  };
+  return (eventType, data) => {
+    if (eventType === "banner_state") {
+      timerChanged(data);
+      return true;
+    }
+    return eventType === "config_committed" || (eventType === "commit_confirm" && timerChanged(data));
+  };
 }
+
+/** How long after a rollback timer's end the list is loaded again, and how long it waits before it asks once more. */
+export const AFTER_THE_END = 1_000;
+export const ASK_AGAIN = 30_000;
 
 /**
  * When to load the list again by itself: a moment after the first rollback timer still shown
  * as running has run out (its row then reads differently, and no event tells of it). In
- * milliseconds from `now`; null when no timer is running.
+ * milliseconds from `now`; null when no timer is running. The end is judged by the backend's
+ * clock, not this one: a timer that by this clock is over already and is still shown as
+ * running is asked about again only every half minute, not at once over and over.
  */
 export function reloadIn(entries: HistoryEntry[], now: number): number | null {
   const ends = entries
     .filter((entry) => entry.confirmation?.state === "pending")
     .map((entry) => Date.parse(entry.confirmation!.until))
     .filter((end) => !Number.isNaN(end));
-  return ends.length === 0 ? null : Math.max(0, Math.min(...ends) - now) + 1_000;
+  if (ends.length === 0) {
+    return null;
+  }
+  const first = Math.min(...ends);
+  return first > now ? first - now + AFTER_THE_END : ASK_AGAIN;
 }
 
 /**

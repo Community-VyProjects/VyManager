@@ -10,7 +10,7 @@ import { pendingService, type HistoryEntry, type PendingAuthor } from "@/lib/api
 import { onStreamEvent } from "@/lib/commit-signal";
 import { cn } from "@/lib/utils";
 import {
-  MOST_SHOWN, changesHistory, confirmationOf, detailOf, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf,
+  MOST_SHOWN, confirmationOf, detailOf, historyEvents, latestOnly, operationCount, outcomeOf, reloadIn, scopeOf,
   type Tone,
 } from "./commit-history";
 import { authorLabel, operationText } from "./pending-changes";
@@ -63,8 +63,9 @@ export function CommitHistoryPanel() {
   useEffect(() => {
     void load();
     // A commit or a confirmation while the list is on screen: show it.
-    return onStreamEvent((eventType) => {
-      if (changesHistory(eventType)) {
+    const changesHistory = historyEvents();
+    return onStreamEvent((eventType, data) => {
+      if (changesHistory(eventType, data)) {
         void load();
       }
     });

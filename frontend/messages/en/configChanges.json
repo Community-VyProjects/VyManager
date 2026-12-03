@@ -140,6 +140,10 @@
     "statusAwaitingConfirm": "Applied, waiting to be confirmed",
     "statusNotConfirmed": "Applied, then not confirmed",
     "confirmConfirmedOwn": "Confirmed {time} by you",
-    "confirmOther": "Rollback timer until {time}: {state}"
+    "confirmOther": "Rollback timer until {time}: {state}",
+    "scopeAllOwn": "You committed everyone's pending changes",
+    "scopeDirectOwn": "You committed at once",
+    "scopeRestoreOwn": "You restored a configuration archive",
+    "scopeDiscardOwn": "You discarded the unsaved changes"
   }
 }

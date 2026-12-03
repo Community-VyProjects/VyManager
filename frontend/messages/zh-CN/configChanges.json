@@ -140,6 +140,10 @@
     "statusAwaitingConfirm": "已应用，等待确认",
     "statusNotConfirmed": "已应用，但未确认",
     "confirmConfirmedOwn": "您已于 {time} 确认",
-    "confirmOther": "回滚计时器至 {time}：{state}"
+    "confirmOther": "回滚计时器至 {time}：{state}",
+    "scopeAllOwn": "您提交了所有人的待提交更改",
+    "scopeDirectOwn": "您直接提交",
+    "scopeRestoreOwn": "您恢复了配置存档",
+    "scopeDiscardOwn": "您放弃了未保存的更改"
   }
 }
