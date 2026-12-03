@@ -223,10 +223,27 @@ def test_a_check_the_router_committed_is_reported_as_live_not_staged(stored, sta
     svc.device.configure_multiple_op = lambda op_path=None: reply()
     emitted = []
     monkeypatch.setattr(vyos_service.event_manager, "emit", lambda *args: emitted.append(args))
+    import threading
+
+    in_a_write = []
+    record = svc._record_managed_config
+
+    def watched(instance_id):
+        def banner():
+            in_a_write.append(not device_keys.undisturbed(device_keys.read_mark(instance_id)))
+
+        reader = threading.Thread(target=banner)
+        reader.start()
+        reader.join(10)
+        return record(instance_id)
+
+    monkeypatch.setattr(svc, "_record_managed_config", watched)
 
     response = svc.execute_batch(batch(*SAVE))
 
     assert response.status == 400 and "is live, not staged" in response.error
+    # The check reached the router inside a write: a banner read meanwhile is not reconciled (#1710).
+    assert in_a_write == [True]
     assert len(candidate_state.pending("inst-stage")) == 1
     # What VyManager produced is the router's own config, without what is only staged.
     assert config_state._managed_config_snapshots[device_keys.key_for("inst-stage")] == LIVE
