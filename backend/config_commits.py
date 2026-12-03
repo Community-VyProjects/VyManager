@@ -125,7 +125,11 @@ def record(
             await insert(conn, entry)
             # Told once the entry can be read, and only then: whoever hears of it asks for it.
             event_manager.emit_to_router(device_key, EVENT_CONFIG_COMMITTED, {"id": entry.id})
-            await prune(conn, device_key, MOST_KEPT)
+            try:
+                await prune(conn, device_key, MOST_KEPT)
+            except Exception:
+                # The entry is written and told; only the old ones stay a while longer.
+                logger.exception("Could not prune the commit history of %s", device_key)
 
     _writes.warn(_writes.schedule(write))
     return entry

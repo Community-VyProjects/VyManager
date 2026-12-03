@@ -87,6 +87,9 @@ describe("what a page shows", () => {
     assert.equal(shows(), true);
     assert.equal(page()(), false);
     assert.equal(page()("ntp"), false);
+    // A neighbour of the frame's own /vyos/config is a page like any other.
+    assert.equal(page("/vyos/config-sync")("config-sync"), true);
+    assert.equal(page("/vyos/config-sync")(), true);
     // A read of a feature group's own directory is not a read of the screens under it.
     assert.equal(page("/vyos/vpn")("vpn/wireguard"), false);
     assert.equal(page("/vyos/vpn")("vpn"), true);
@@ -165,7 +168,7 @@ describe("the watcher of commits", () => {
 
   /** A watcher on the firewall-groups page; `history` answers each request in turn (an Error is thrown). */
   const watching = (...answers: Array<HistoryEntry[] | Error | (() => Promise<HistoryEntry[]>)>) => {
-    const seen = { asked: [] as number[], toasts: [] as string[], marks: [] as PageMark[], page: "/firewall/groups#1", now: 100_000 };
+    const seen = { asked: [] as number[], toasts: [] as string[], marks: [] as PageMark[], page: "/firewall/groups#1", now: 100_000, router: 0 };
     const watcher = new CommitWatcher({
       history: async (limit) => {
         seen.asked.push(limit);
@@ -177,6 +180,7 @@ describe("the watcher of commits", () => {
       },
       pageShows: page("/vyos/firewall/groups"),
       page: () => seen.page,
+      router: () => seen.router,
       now: () => seen.now,
       toast: (kind, told) => seen.toasts.push(`${kind}:${told.id}`),
       mark: (mark) => seen.marks.push(mark),
@@ -217,6 +221,19 @@ describe("the watcher of commits", () => {
       assert.deepEqual(seen.toasts, ["committed:e1"]);
       assert.deepEqual(seen.marks, []);
     }
+  });
+
+  it("tells nothing of the last router's commits once the session turned to another", async () => {
+    const { watcher, seen } = watching(async () => {
+      seen.router += 1;
+      return [groups("e1", { status: "partial" })];
+    }, [groups("e2")]);
+
+    await watcher.heard("e1");
+    assert.deepEqual([seen.toasts, seen.marks], [[], []]);
+
+    await watcher.heard("e2"); // on the new router it goes on as before
+    assert.deepEqual(seen.toasts, ["committed:e2"]);
   });
 
   it("asks once more for the commits that came while it was asking, oldest first", async () => {
@@ -345,6 +362,20 @@ describe("what the bar says", () => {
       const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).commitNotice;
       assert.deepEqual(Object.keys(messages).sort(), [...keys].sort(), language);
     }
+  });
+});
+
+describe("an answer that comes after the browser moved on", () => {
+  it("is not the new page's: it shows nothing of it", () => {
+    const revisions = new ConfigRevisions();
+    const begun = revisions.begin("/a");
+    revisions.begin("/b");
+
+    revisions.record("/vyos/ntp/config", "rev-1", begun);
+
+    assert.equal(revisions.shows("ntp"), false);
+    assert.equal(revisions.shows(), false);
+    assert.equal(revisions.baseFor("/vyos/ntp/batch"), undefined);
   });
 });
 

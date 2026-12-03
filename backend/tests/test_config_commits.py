@@ -165,6 +165,18 @@ def test_every_row_on_the_router_is_told_of_a_written_commit_by_its_id_alone(att
     ]
 
 
+def test_a_failed_prune_is_not_a_failed_entry(attached, watching, caplog, monkeypatch):
+    async def refuse(conn, device_key, keep):
+        raise RuntimeError("database said no")
+
+    monkeypatch.setattr(config_commits, "prune", refuse)
+    entry = note()
+
+    assert watching()["inst-1"] == [{"type": "config_committed", "data": {"id": entry.id}}]
+    assert "Could not prune the commit history of " + ROUTER in caplog.text
+    assert "Could not persist commit history" not in caplog.text
+
+
 def test_nobody_is_told_of_a_commit_whose_entry_could_not_be_written(attached, watching):
     attached.fail = True
     note()

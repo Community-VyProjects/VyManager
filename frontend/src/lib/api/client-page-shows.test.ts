@@ -95,6 +95,21 @@ describe("api client and what the page shows", () => {
     assert.equal(client.pageLoad(), first + 4);
   });
 
+  it("names the router the session is on: another once it connects elsewhere or disconnects, not for anything else", async () => {
+    const { ApiClient } = await import("./client");
+    const client = new ApiClient("/api");
+    const first = client.router();
+
+    await client.get("/vyos/ntp/config");
+    await client.post("/vyos/config/discard");
+    assert.equal(client.router(), first);
+
+    await client.post("/session/connect", {});
+    assert.equal(client.router(), first + 1);
+    await client.post("/session/disconnect");
+    assert.equal(client.router(), first + 2);
+  });
+
   it("knows no page on the server", async () => {
     const { ApiClient } = await import("./client");
     globals.window = undefined;

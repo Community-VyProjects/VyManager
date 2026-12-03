@@ -58,6 +58,7 @@ export function CommitNotices() {
       history: (limit) => apiClient.background(() => pendingService.history(limit)),
       pageShows: (feature) => apiClient.pageShows(feature),
       now: () => Date.now(),
+      router: apiClient.router,
       page: () => latest.current.page(),
       toast: (kind, entry) => latest.current.toast(kind, entry),
       mark: (made) => latest.current.mark(made),

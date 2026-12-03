@@ -40,6 +40,11 @@ export class ApiClient {
     return this.revisions?.shows(feature) ?? false;
   }
 
+  private routerTurns = 0;
+
+  /** Another number once the session turned to another router (or to none): what was asked of the last one is not about this one. */
+  router = (): number => this.routerTurns;
+
   private inBackground = 0;
 
   /**
@@ -91,6 +96,9 @@ export class ApiClient {
 
       if (response.ok && method === "GET") {
         this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER), begun, byPage);
+      }
+      if (response.ok && changesRouter(endpoint)) {
+        this.routerTurns += 1;
       }
       if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
         this.revisions?.clear();

@@ -111,6 +111,8 @@ export interface PageMark {
 export interface CommitWatch {
   history(limit: number): Promise<HistoryEntry[]>;
   pageShows: PageShows;
+  /** Names the router the session is on: another value once it turned to another (ApiClient.router). */
+  router(): number;
   /** Names the page on screen and its load: another value once the user went elsewhere or the config was loaded anew. */
   page(): string;
   now(): number;
@@ -162,11 +164,15 @@ export class CommitWatcher {
 
   private async tell(ids: Set<string>): Promise<void> {
     const page = this.watch.page();
+    const router = this.watch.router();
     let entries: HistoryEntry[];
     try {
       entries = await this.watch.history(Math.min(MOST_ASKED, LOOK_BACK + ids.size));
     } catch {
       return;
+    }
+    if (this.watch.router() !== router) {
+      return; // the session turned to another router meanwhile: these are not its commits
     }
     // Oldest first, as they happened.
     for (const entry of entries.filter((commit) => ids.has(commit.id)).reverse()) {
