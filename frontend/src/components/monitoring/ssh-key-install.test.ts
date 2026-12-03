@@ -120,7 +120,7 @@ describe("the controls of the key setup", () => {
     assert.deepEqual(buttons.filter((tag) => tag.type !== "button"), []);
   });
 
-  it("has nothing else that could submit the form: no input, select, textarea or form of its own", () => {
-    assert.deepEqual(tags.filter((tag) => /^(input|select|textarea|form)/i.test(tag.name)), []);
+  it("has nothing else that could submit the form: no input (Enter in one submits) and no form of its own", () => {
+    assert.deepEqual(tags.filter((tag) => /^(input|form)$/i.test(tag.name)), []);
   });
 });
