@@ -7,7 +7,7 @@ import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucid
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
-import { KEY_NAME, awaitingSetup, installGenerated } from "./ssh-key-install";
+import { KEY_NAME, awaitingSetup, installGenerated, pendingForAfter } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
@@ -55,7 +55,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
       const username = effectiveUsername;
-      setPendingFor(null); // the key before this one is no longer the one to install
+      setPendingFor(pendingForAfter({ kind: "generating" }));
       const outcome = await installGenerated(
         parsed,
         (key) => systemSettingsService.addSshKey(username, KEY_NAME, key.type, key.data),
@@ -63,9 +63,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
         t("sshKey.installFailed"),
       );
       await loadStatus();
-      if (outcome.pending) {
-        setPendingFor(username);
-      }
+      setPendingFor(pendingForAfter({ kind: "generated", outcome, username }));
       if (outcome.configured) {
         onConfigured?.();
       }
@@ -106,7 +104,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setMarking(true);
       setError(null);
       await monitoringService.markKeyConfigured(instanceId, true);
-      setPendingFor(null);
+      setPendingFor(pendingForAfter({ kind: "marked" }));
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {

@@ -70,3 +70,18 @@ export function awaitingSetup(pendingFor: string | null, username: string): { no
   const pending = pendingFor !== null && pendingFor === username;
   return { note: pending, commands: !pending };
 }
+
+/** What happens to the key of this dialog: a generate starts, it ends with an outcome for a user, or the key is marked configured. */
+export type KeyEvent =
+  | { kind: "generating" }
+  | { kind: "generated"; outcome: Generated; username: string }
+  | { kind: "marked" };
+
+/**
+ * The user a staged key waits for a commit for (`pendingFor`), after an event. A new generate
+ * replaces the key, so the one before it is no longer the one to install, whether or not the
+ * new one gets saved; a key marked configured waits for nothing.
+ */
+export function pendingForAfter(event: KeyEvent): string | null {
+  return event.kind === "generated" && event.outcome.pending ? event.username : null;
+}

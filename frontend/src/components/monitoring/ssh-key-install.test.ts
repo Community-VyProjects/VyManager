@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 
 import { noteStaged } from "@/lib/pending-signal";
-import { awaitingSetup, installGenerated, installKey } from "./ssh-key-install";
+import { awaitingSetup, installGenerated, installKey, pendingForAfter } from "./ssh-key-install";
 
 const marks = () => {
   const made: string[] = [];
@@ -73,6 +73,22 @@ describe("what generating a key comes to", () => {
   it("fails as the save fails", async () => {
     const { mark } = marks();
     await assert.rejects(installGenerated("key", async () => ({ success: false }), mark, "failed"), /failed/);
+  });
+});
+
+describe("the user a staged key waits for", () => {
+  it("is the one it was staged for, when generating ended with the key pending", () => {
+    assert.equal(pendingForAfter({ kind: "generated", outcome: { pending: true, configured: false }, username: "vyos" }), "vyos");
+  });
+
+  it("is nobody once a new generate starts, whatever becomes of the new key", () => {
+    assert.equal(pendingForAfter({ kind: "generating" }), null);
+    assert.equal(pendingForAfter({ kind: "generated", outcome: { pending: false, configured: true }, username: "vyos" }), null);
+    assert.equal(pendingForAfter({ kind: "generated", outcome: { pending: false, configured: false }, username: "vyos" }), null);
+  });
+
+  it("is nobody once the key is marked configured", () => {
+    assert.equal(pendingForAfter({ kind: "marked" }), null);
   });
 });
 
