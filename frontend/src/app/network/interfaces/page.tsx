@@ -437,7 +437,6 @@ function InterfacesPageInner() {
 
   const loadData = async () => {
     try {
-      setError(null);
       const reads = new RefusedReads<InterfaceType>();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetService.getConfig()),
@@ -528,6 +527,8 @@ function InterfacesPageInner() {
       setWwanInterfaces(wwanData?.interfaces ?? []);
       setWwanCapabilities(wwanCapData);
       setRefusedTypes(reads.refused);
+      // Only now: until a load succeeds, the lists in state are those of an earlier one.
+      setError(null);
     } catch (err) {
       setError(answeredMessage(err, t("page.loadFailed")));
     } finally {
@@ -541,7 +542,7 @@ function InterfacesPageInner() {
   }, []);
 
   useEffect(() => {
-    if (!interfaces.length) return;
+    if (error || !interfaces.length) return;
     let cancelled = false;
     const refreshTransceivers = async () => {
       const entries = await Promise.all(interfaces.map(async (iface) => {
@@ -559,7 +560,7 @@ function InterfacesPageInner() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [interfaces]);
+  }, [interfaces, error]);
 
   // Extract VIF (802.1Q) sub-interfaces
   const allVifs: VLANWithParent[] = interfaces.flatMap((iface) =>
@@ -1090,6 +1091,37 @@ function InterfacesPageInner() {
     xconnect: { items: filterVppIface(vppXconnect), label: "XConnect" },
   };
 
+  // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
+  // none), so nothing that shows or uses them is rendered until a load succeeds.
+  if (error) {
+    return (
+      <AppLayout>
+        <div className="p-6">
+          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
+            <div className="flex-1">
+              <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
+              <p className="text-sm text-destructive/90 mt-1">{error}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => {
+                  setLoading(true);
+                  void loadData();
+                }}
+                className="mt-3"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
+                {t("page.tryAgain")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex h-full overflow-hidden">
@@ -1099,12 +1131,9 @@ function InterfacesPageInner() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-foreground">{t("page.title")}</h2>
-                {/* Not after a failed load: the lists would be those of the load before it. */}
-                {!error && (
-                  <p className="text-sm text-muted-foreground mt-1">
-                    {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
-                  </p>
-                )}
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
+                </p>
               </div>
               <Button
                 variant="outline"
@@ -1125,13 +1154,6 @@ function InterfacesPageInner() {
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message="" size="sm" />
-              </div>
-            ) : error ? (
-              <div className="p-4">
-                <div className="flex items-center gap-2 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>{t("page.failedToLoad")}</span>
-                </div>
               </div>
             ) : (
               <div className="space-y-1 py-3">
@@ -2135,18 +2157,6 @@ function InterfacesPageInner() {
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message={t("page.loading")} size="sm" />
-              </div>
-            ) : error ? (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
-                <div className="flex-1">
-                  <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
-                  <p className="text-sm text-destructive/90 mt-1">{error}</p>
-                  <Button variant="outline" size="sm" onClick={loadData} className="mt-3">
-                    <RefreshCw className="h-3.5 w-3.5 mr-2" />
-                    {t("page.tryAgain")}
-                  </Button>
-                </div>
               </div>
             ) : selectedType === "ethernet" ? (
               /* Ethernet Table */

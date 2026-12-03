@@ -99,11 +99,34 @@ describe("a load of the interfaces page that fails for another reason", () => {
 });
 
 describe("the interfaces page after a load that failed", () => {
-  it("shows no total: the lists it would count are those of the load before", () => {
-    const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8");
-    const totals = page.match(/^.*t\("page\.total".*$/gm) ?? [];
-    assert.equal(totals.length, 1);
-    const before = page.slice(0, page.indexOf(totals[0])).trimEnd().split("\n").slice(-2).map((line) => line.trim());
-    assert.deepEqual(before, ["{!error && (", '<p className="text-sm text-muted-foreground mt-1">']);
+  // The lists, totals and capabilities in state are then those of an earlier load, or none.
+  const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/^\s*\/\/.*$/gm, "");
+  const inner = page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+  const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <div");
+
+  it("shows the error with a way to try again, and nothing of the page that shows or uses those lists", () => {
+    assert.ok(layout > 0);
+    const guard = inner.lastIndexOf("\n  if (error) {\n    return (", layout);
+    assert.ok(guard > 0, "the error is returned before the page's layout");
+    const shown = inner.slice(guard, layout);
+    assert.match(shown, /\{error\}/);
+    assert.match(shown, /setLoading\(true\);\s*void loadData\(\);/);
+    assert.match(shown, /disabled=\{loading\}/);
+    assert.doesNotMatch(shown.replace('t("page.failedToLoadInterfaces")', ""), /[iI]nterfaces\b|total[A-Z]|Capabilities|Modal/);
+    // Nothing between the two returns but the end of the guard.
+    assert.match(inner.slice(inner.indexOf("</AppLayout>", guard), layout), /^<\/AppLayout>\s*\);\s*\}\s*$/);
+  });
+
+  it("keeps the error until a load succeeded, so a retry does not bring the earlier lists back meanwhile", () => {
+    const load = inner.slice(inner.indexOf("const loadData = async"), inner.indexOf("} catch (err) {", inner.indexOf("const loadData = async")));
+    assert.deepEqual(load.match(/\bsetError\(/g), ["setError("]);
+    assert.ok(load.indexOf("setError(null)") > load.lastIndexOf("await Promise.all("));
+    assert.match(load.trimEnd(), /setError\(null\);$/);
+  });
+
+  it("asks the router for no transceiver of an earlier load's interfaces", () => {
+    assert.match(inner, /if \(error \|\| !interfaces\.length\) return;[\s\S]{0,700}\}, \[interfaces, error\]\);/);
   });
 });
