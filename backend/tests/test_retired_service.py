@@ -33,8 +33,8 @@ from session_vyos_service import (
     _session_device_registry,
     cached_session_service,
     get_session_vyos_service,
-    require_session_instance,
     mark_changed,
+    require_session_instance,
     retire_marked,
     retire_session_service,
 )
@@ -445,13 +445,24 @@ def test_dropping_a_row_does_not_disturb_the_other_rows_of_its_router(old):
     """Another row's write on the same router judges its own read as before."""
     get = _other("row-q", "a.lab")
     assert device_keys.candidate_key("row-q") == "a.lab:443"
-    through_the_row = device_keys.read_mark(ROW)
     with device_keys.writing("row-q"):
         mark = device_keys.read_mark("row-q")
         retire_session_service(ROW)
         assert device_keys.undisturbed(mark)
     assert get.retired is False
-    assert not device_keys.undisturbed(through_the_row)  # a read through the dropped row is not its own
+
+
+def test_a_read_through_a_row_that_was_dropped_before_is_judged_as_any_other(old):
+    retire_session_service(ROW)
+    get_session_vyos_service(_request(_row(host="b.lab", key="k-new", read=device_keys.read_time())))
+    require_session_instance(_request(_row(host="b.lab", key="k-new", read=device_keys.read_time())))
+    device_keys.verified(ROW)
+
+    mark = device_keys.read_mark(ROW)
+
+    assert device_keys.undisturbed(mark)
+    retire_session_service(ROW)
+    assert not device_keys.undisturbed(mark)  # and dropped again, it is no longer the row's
 
 
 def test_a_retire_that_another_overtook_leaves_the_new_service_alone(old, monkeypatch):
