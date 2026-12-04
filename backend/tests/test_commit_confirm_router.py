@@ -29,7 +29,7 @@ import config_state
 import device_keys
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
 from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
-from session_vyos_service import retire_session_service, require_session_instance
+from session_vyos_service import require_session_instance, retire_session_service
 from tests.test_retired_service import run_after_commit
 from vyos_service import VyOSDeviceConfig, VyOSService
 

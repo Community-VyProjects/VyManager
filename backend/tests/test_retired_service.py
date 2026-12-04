@@ -7,6 +7,7 @@ request that had read the row before the change built the old service again.
 """
 
 import asyncio
+import re
 import threading
 from types import SimpleNamespace
 from typing import Any, List, cast
@@ -28,6 +29,7 @@ from session_vyos_service import (
     UNRETIRED_SECONDS,
     _device_config,
     _differing,
+    _lock,
     _retire_unasked,
     _retiring,
     _session_device_registry,
@@ -487,6 +489,45 @@ def test_a_retire_that_another_overtook_leaves_the_new_service_alone(old, monkey
     assert device_keys.candidate_key(ROW) == "b.lab:443"
 
 
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda old: old.commit_operations(OPS),
+        lambda old: old.load_config_file("/config/archive/x"),
+        lambda old: old.config_file_save(),
+    ],
+    ids=["commit", "load", "save"],
+)
+def test_a_write_that_waited_for_the_router_while_the_service_was_retired_is_not_sent(old, write):
+    """Retired or not is decided once the write has the router, not before it waits for it."""
+    sent = []
+    cast(Any, old.device).configure_multiple_op = lambda op_path=None: sent.append(op_path)
+    cast(Any, old.device).config_file_save = lambda file=None: sent.append(file)
+    cast(Any, old.device).config_file_load = lambda file=None: sent.append(file)
+    with device_keys.router_write_lock("a.lab:443"):
+        waiting = _thread(lambda: write(old))
+        waiting.join(0.3)
+        assert waiting.is_alive()
+        old.retire()
+    waiting.join(5)
+
+    assert isinstance(waiting.outcome, HTTPException)
+    assert (waiting.outcome.status_code, waiting.outcome.detail) == (409, SETTINGS_CHANGED)
+    assert sent == []
+
+
+def test_the_check_and_the_drop_that_end_a_retire_are_one_step(old):
+    """Under the lock of the requests: no service is registered between the two."""
+    with _lock:
+        retiring = _thread(lambda: retire_marked([(ROW, old)]))
+        assert _until(lambda: old.retired)
+        retiring.join(0.3)
+        assert retiring.is_alive() and cached_session_service(ROW) is old
+    retiring.join(5)
+
+    assert not retiring.is_alive() and cached_session_service(ROW) is None
+
+
 def test_a_retired_service_starts_no_write(old):
     sent = []
     cast(Any, old.device).configure_multiple_op = lambda op_path=None: sent.append(op_path)
@@ -911,7 +952,9 @@ class _Instances:
     async def fetchrow(self, query, *args):
         if query.lstrip().startswith("UPDATE"):
             return {**STORED, **{COLUMN_OF[field]: value for field, value in self.edit.items() if field in COLUMN_OF}}
-        return {**STORED, "org_id": "org-1"}
+        # Only the columns the query names: the route compares what it selected.
+        named = re.findall(r'i\."?(\w+)"?', query.split(" FROM ")[0])
+        return {**{column: STORED[column] for column in named}, "org_id": "org-1"}
 
     async def execute(self, query, *args):
         return "DELETE 1"
