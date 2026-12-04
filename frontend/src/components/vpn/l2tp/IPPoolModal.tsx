@@ -13,8 +13,11 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2, Network } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { AlertCircle, Loader2, Network, X } from "lucide-react";
 import { l2tpService, L2TPClientIPPool } from "@/lib/api/l2tp";
+import { ipPoolProblem, type L2TPIPPoolDraft } from "@/lib/api/l2tp-pool-save-ops";
 import { ApiError } from "@/lib/types/api";
 
 interface IPPoolModalProps {
@@ -22,20 +25,18 @@ interface IPPoolModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: L2TPClientIPPool | null;
+  /** Every configured IPv4 pool name: next-pool picks one, Add rejects them. */
+  poolNames: string[];
 }
 
-export function IPPoolModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingPool,
-}: IPPoolModalProps) {
+export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPPoolModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
 
   const [name, setName] = useState("");
-  const [range, setRange] = useState("");
+  const [ranges, setRanges] = useState<string[]>([]);
+  const [rangeInput, setRangeInput] = useState("");
   const [nextPool, setNextPool] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -43,34 +44,38 @@ export function IPPoolModal({
 
   useEffect(() => {
     if (open) {
-      if (existingPool) {
-        setName(existingPool.name);
-        setRange(existingPool.range || "");
-        setNextPool(existingPool.next_pool || "");
-      } else {
-        setName("");
-        setRange("");
-        setNextPool("");
-      }
+      setName(existingPool?.name || "");
+      setRanges(existingPool?.ranges || []);
+      setNextPool(existingPool?.next_pool || "");
+      setRangeInput("");
       setError(null);
     }
   }, [open, existingPool]);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
+
+  const addRange = () => {
+    const val = rangeInput.trim();
+    if (val && !ranges.includes(val)) {
+      setRanges([...ranges, val]);
+      setRangeInput("");
+    }
+  };
+
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("shared.poolNameRequired")); return; }
+    const draft: L2TPIPPoolDraft = { name, ranges, next_pool: nextPool };
+    const problem = ipPoolProblem(existingPool, draft, poolNames);
+    if (problem) {
+      setError(problem === "nextPoolSelf" || problem === "nextPoolWithoutRange" ? t(`ipPool.${problem}`) : t(`shared.${problem}`));
+      return;
+    }
 
     setLoading(true);
     setError(null);
-
     try {
-      const config = {
-        range: range || undefined,
-        next_pool: nextPool || undefined,
-      };
-      const result = isEdit
-        ? await l2tpService.updateIPPool(existingPool!, config)
-        : await l2tpService.createIPPool(name.trim(), config);
-
+      const result = await l2tpService.saveIPPool(existingPool, draft);
       if (result.success) {
         onOpenChange(false);
         onSuccess();
@@ -85,7 +90,7 @@ export function IPPoolModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -100,15 +105,38 @@ export function IPPoolModal({
             <Label>{t("shared.poolName")}</Label>
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
           </div>
+
           <div className="space-y-2">
-            <Label>{t("ipPool.range")}</Label>
-            <Input value={range} onChange={(e) => setRange(e.target.value)} placeholder="10.255.0.2-10.255.0.254" />
-            <p className="text-xs text-muted-foreground">{t("ipPool.rangeHelp")}</p>
+            <Label>{t("ipPool.ranges")}</Label>
+            <div className="flex gap-2">
+              <Input
+                value={rangeInput}
+                onChange={(e) => setRangeInput(e.target.value)}
+                placeholder={t("ipPool.rangePlaceholder")}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addRange(); } }}
+                className="flex-1"
+              />
+              <Button type="button" variant="outline" size="sm" onClick={addRange}>{tc("add")}</Button>
+            </div>
+            <div className="flex flex-wrap gap-1">
+              {ranges.map((r) => (
+                <Badge key={r} variant="secondary" className="gap-1 font-mono text-xs">
+                  {r}
+                  <button type="button" onClick={() => setRanges(ranges.filter((x) => x !== r))}>
+                    <X className="h-3 w-3" />
+                  </button>
+                </Badge>
+              ))}
+            </div>
           </div>
+
           <div className="space-y-2">
             <Label>{t("ipPool.nextPool")}</Label>
-            <Input value={nextPool} onChange={(e) => setNextPool(e.target.value)} placeholder={t("ipPool.nextPoolPlaceholder")} />
-            <p className="text-xs text-muted-foreground">{t("ipPool.nextPoolHelp")}</p>
+            <NamedListSelect
+              value={nextPool}
+              names={poolNames.filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
+              onValueChange={setNextPool}
+            />
           </div>
         </div>
 
