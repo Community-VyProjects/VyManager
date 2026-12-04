@@ -94,7 +94,7 @@
     "ipv4PoolsTitle": "IPv4 客户端 IP 池",
     "addPool": "添加地址池",
     "noIpv4Pools": "尚未配置 IPv4 地址池",
-    "range": "范围",
+    "ranges": "范围",
     "nextPool": "下一个地址池",
     "typeIpPool": "IP 池",
     "ipv6PoolsTitle": "IPv6 客户端池",

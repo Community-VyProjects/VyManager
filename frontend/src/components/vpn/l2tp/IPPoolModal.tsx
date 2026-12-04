@@ -65,7 +65,13 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
   };
 
   const handleSubmit = async () => {
-    const draft: L2TPIPPoolDraft = { name, ranges, next_pool: nextPool };
+    // A range typed but not added yet is saved too.
+    const typed = rangeInput.trim();
+    const draft: L2TPIPPoolDraft = {
+      name,
+      ranges: typed && !ranges.includes(typed) ? [...ranges, typed] : ranges,
+      next_pool: nextPool,
+    };
     const problem = ipPoolProblem(existingPool, draft, poolNames);
     if (problem) {
       setError(problem === "nextPoolSelf" || problem === "nextPoolWithoutRange" ? t(`ipPool.${problem}`) : t(`shared.${problem}`));

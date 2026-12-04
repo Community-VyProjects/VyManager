@@ -546,7 +546,7 @@ function L2TPPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("page.range")}</TableHead>
+                          <TableHead>{t("page.ranges")}</TableHead>
                           <TableHead>{t("page.nextPool")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>

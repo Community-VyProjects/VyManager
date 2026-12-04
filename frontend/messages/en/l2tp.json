@@ -94,7 +94,7 @@
     "ipv4PoolsTitle": "IPv4 Client IP Pools",
     "addPool": "Add Pool",
     "noIpv4Pools": "No IPv4 pools configured",
-    "range": "Range",
+    "ranges": "Ranges",
     "nextPool": "Next Pool",
     "typeIpPool": "IP Pool",
     "ipv6PoolsTitle": "IPv6 Client Pools",
