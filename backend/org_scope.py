@@ -61,8 +61,8 @@ def multi_org_warning(org_count: int) -> Optional[str]:
         return None
     return (
         f"{org_count} organizations exist but ORG_ENFORCEMENT is off, so they "
-        "are not isolated from each other. See the 'Enabling enforcement' "
-        "runbook in docs/architecture/organizations."
+        "are not isolated from each other. See the 'Enabling enforcement' runbook: "
+        "https://docs.vyprojects.org/architecture/organizations#enabling-enforcement-operator-runbook"
     )
 
 
@@ -94,6 +94,18 @@ async def org_scoped_conn(
                 "true" if is_system_admin else "false",
             )
             yield conn
+
+
+async def startup_multi_org_warning(pool: asyncpg.Pool) -> Optional[str]:
+    """multi_org_warning for the organizations that exist at startup.
+
+    Counts as system admin: with RLS forced before the flip, a plain
+    connection sees no organizations and the warning would stay silent.
+    """
+    if ORG_ENFORCEMENT:
+        return None
+    async with org_scoped_conn(pool, None, True) as conn:
+        return multi_org_warning(await conn.fetchval("SELECT COUNT(*) FROM organizations"))
 
 
 def org_id_from_state(request: Request) -> Optional[str]:

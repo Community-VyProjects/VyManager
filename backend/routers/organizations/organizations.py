@@ -17,7 +17,7 @@ import asyncpg
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from org_scope import multi_org_warning, org_conn_admin
+from org_scope import multi_org_warning, org_conn_admin, org_enforcement_enabled
 from fastapi_permissions import require_super_admin
 
 router = APIRouter(prefix="/organizations", tags=["organizations"])
@@ -131,10 +131,13 @@ async def create_organization(
             status_code=409, detail="An organization with this name already exists"
         )
     result: Dict[str, Any] = {"organization": _serialize_org(row)}
-    warning = multi_org_warning(await conn.fetchval("SELECT COUNT(*) FROM organizations"))
-    if warning:
-        logger.warning(warning)
-        result["warning"] = warning
+    if not org_enforcement_enabled():
+        count = await conn.fetchval("SELECT COUNT(*) FROM organizations")
+        warning = multi_org_warning(count)
+        if warning:
+            logger.warning(warning)
+            # A code the screen translates; the English sentence is for the log.
+            result["warning"] = {"code": "org_enforcement_off", "organizationCount": count}
     return result
 
 

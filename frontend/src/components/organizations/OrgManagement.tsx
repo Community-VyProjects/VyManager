@@ -38,6 +38,8 @@ export function OrgManagement() {
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // Organization count from the last create that the backend flagged as not isolated.
+  const [unenforcedCount, setUnenforcedCount] = useState<number | null>(null);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -98,7 +100,10 @@ export function OrgManagement() {
     setBusy(true);
     setError("");
     try {
-      await orgManagementService.create(newName.trim(), newDesc.trim() || undefined);
+      const created = await orgManagementService.create(newName.trim(), newDesc.trim() || undefined);
+      setUnenforcedCount(
+        created.warning?.code === "org_enforcement_off" ? created.warning.organizationCount : null,
+      );
       setCreateOpen(false);
       setNewName("");
       setNewDesc("");
@@ -115,6 +120,7 @@ export function OrgManagement() {
     setError("");
     try {
       await orgManagementService.remove(org.id);
+      setUnenforcedCount(null);
       if (expandedId === org.id) setExpandedId(null);
       await load();
     } catch (e) {
@@ -175,6 +181,12 @@ export function OrgManagement() {
       {error && (
         <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {unenforcedCount !== null && (
+        <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
+          {t("orgs.enforcementOffWarning", { count: unenforcedCount })}
         </div>
       )}
 
