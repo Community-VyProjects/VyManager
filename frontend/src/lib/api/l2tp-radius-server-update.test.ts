@@ -1,7 +1,7 @@
 /**
- * Editing an L2TP RADIUS server is one batch: only the changed fields, an
- * empty key keeps the stored one, and a new address swaps servers atomically.
- * Run: npx tsx --test src/lib/api/l2tp-radius-server-update.test.ts
+ * Editing an L2TP RADIUS server is one batch with only the changed fields;
+ * an empty key keeps the stored one.
+ * Run: npm run test:l2tp-radius-server-update
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -50,13 +50,13 @@ const ops = () => (batches()[0].body as { operations: unknown[] }).operations;
 
 describe("L2TP updateRadiusServer", () => {
   it("sends only the changed field and keeps the key when left blank", async () => {
-    await l2tpService.updateRadiusServer(current, "10.0.0.5", { ...unchanged, port: "1645" });
+    await l2tpService.updateRadiusServer(current, { ...unchanged, port: "1645" });
     assert.equal(batches().length, 1);
     assert.deepEqual(ops(), [{ op: "set_radius_server_port", value: "10.0.0.5|1645" }]);
   });
 
   it("deletes cleared values and flags in the same batch", async () => {
-    await l2tpService.updateRadiusServer(current, "10.0.0.5", {
+    await l2tpService.updateRadiusServer(current, {
       ...unchanged,
       priority: undefined,
       backup: false,
@@ -67,17 +67,34 @@ describe("L2TP updateRadiusServer", () => {
     ]);
   });
 
-  it("creates the new address and deletes the old one in one batch", async () => {
-    await l2tpService.updateRadiusServer(current, "10.0.0.6", { ...unchanged, key: "secret" });
+  it("sets a typed key and a newly filled field, and sets a newly ticked flag", async () => {
+    await l2tpService.updateRadiusServer(current, {
+      ...unchanged,
+      key: "secret",
+      fail_time: "30",
+      disable_accounting: true,
+    });
     assert.equal(batches().length, 1);
-    const sent = ops() as { op: string; value: string }[];
-    assert.deepEqual(sent[0], { op: "create_radius_server", value: "10.0.0.6" });
-    assert.deepEqual(sent[1], { op: "set_radius_server_key", value: "10.0.0.6|secret" });
-    assert.deepEqual(sent[sent.length - 1], { op: "delete_radius_server", value: "10.0.0.5" });
+    assert.deepEqual(ops(), [
+      { op: "set_radius_server_key", value: "10.0.0.5|secret" },
+      { op: "set_radius_server_fail_time", value: "10.0.0.5|30" },
+      { op: "set_radius_server_disable_accounting", value: "10.0.0.5" },
+    ]);
+  });
+
+  it("creates a server with its filled fields in one batch", async () => {
+    await l2tpService.createRadiusServer("10.0.0.6", { key: "secret", port: "1645", backup: true });
+    assert.equal(batches().length, 1);
+    assert.deepEqual(ops(), [
+      { op: "create_radius_server", value: "10.0.0.6" },
+      { op: "set_radius_server_key", value: "10.0.0.6|secret" },
+      { op: "set_radius_server_port", value: "10.0.0.6|1645" },
+      { op: "set_radius_server_backup", value: "10.0.0.6" },
+    ]);
   });
 
   it("does not touch the router when nothing changed", async () => {
-    const result = await l2tpService.updateRadiusServer(current, "10.0.0.5", unchanged);
+    const result = await l2tpService.updateRadiusServer(current, unchanged);
     assert.equal(result.success, true);
     assert.equal(calls.length, 0);
   });

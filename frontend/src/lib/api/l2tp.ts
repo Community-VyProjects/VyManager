@@ -474,10 +474,6 @@ class L2TPService {
   // ==========================================================================
 
   async createRadiusServer(address: string, config: L2TPRadiusServerInput): Promise<VyOSResponse> {
-    return this.batchConfigure("l2tp", this.radiusServerCreateOps(address, config));
-  }
-
-  private radiusServerCreateOps(address: string, config: L2TPRadiusServerInput): BatchOperation[] {
     const ops: BatchOperation[] = [{ op: "create_radius_server", value: address }];
     if (config.key) ops.push({ op: "set_radius_server_key", value: `${address}|${config.key}` });
     if (config.port) ops.push({ op: "set_radius_server_port", value: `${address}|${config.port}` });
@@ -487,24 +483,14 @@ class L2TPService {
     if (config.disabled) ops.push({ op: "set_radius_server_disable", value: address });
     if (config.backup) ops.push({ op: "set_radius_server_backup", value: address });
     if (config.disable_accounting) ops.push({ op: "set_radius_server_disable_accounting", value: address });
-    return ops;
+    return this.batchConfigure("l2tp", ops);
   }
 
-  // Edit in one commit. A new address creates the new server and deletes the
-  // old one in the same batch; otherwise only the changed fields are sent.
-  // An empty key keeps the stored one (the form never shows it).
-  async updateRadiusServer(
-    current: L2TPRadiusServer,
-    address: string,
-    config: L2TPRadiusServerInput,
-  ): Promise<VyOSResponse> {
-    if (address !== current.address) {
-      return this.batchConfigure("l2tp", [
-        ...this.radiusServerCreateOps(address, config),
-        { op: "delete_radius_server", value: current.address },
-      ]);
-    }
-
+  // Edit in one batch with only the changed fields. The address is the
+  // server's name and is not editable. An empty key keeps the stored one
+  // (the form never shows it).
+  async updateRadiusServer(current: L2TPRadiusServer, config: L2TPRadiusServerInput): Promise<VyOSResponse> {
+    const address = current.address;
     const ops: BatchOperation[] = [];
     if (config.key) ops.push({ op: "set_radius_server_key", value: `${address}|${config.key}` });
     for (const field of ["port", "acct_port", "priority", "fail_time"] as const) {

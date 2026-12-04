@@ -84,16 +84,16 @@ export function RadiusServerModal({
     try {
       const config = {
         key: key || undefined,
-        port: port || undefined,
-        acct_port: acctPort || undefined,
-        priority: priority || undefined,
-        fail_time: failTime || undefined,
+        port: port.trim() || undefined,
+        acct_port: acctPort.trim() || undefined,
+        priority: priority.trim() || undefined,
+        fail_time: failTime.trim() || undefined,
         disabled,
         backup,
         disable_accounting: disableAccounting,
       };
       const result = isEdit
-        ? await l2tpService.updateRadiusServer(existingServer!, address.trim(), config)
+        ? await l2tpService.updateRadiusServer(existingServer!, config)
         : await l2tpService.createRadiusServer(address.trim(), config);
 
       if (result.success) {
@@ -109,8 +109,12 @@ export function RadiusServerModal({
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
