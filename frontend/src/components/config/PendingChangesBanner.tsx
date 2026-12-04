@@ -347,7 +347,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                             {change.operations !== null && (
                               open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
                             )}
-                            <span className="font-medium">
+                            <span
+                              className="min-w-0 max-w-full truncate font-medium"
+                              title={who.key === "authorNamed" ? who.name : undefined}
+                            >
                               {who.key === "authorNamed" ? who.name : t(who.key)}
                             </span>
                             <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
