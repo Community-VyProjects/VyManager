@@ -1398,6 +1398,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* L2TPv3 */}
+                {canRead(FeatureGroup.INTERFACES) && (
                 <button
                   onClick={() => setSelectedType("l2tpv3")}
                   hidden={refusedTypes.has("l2tpv3")}
@@ -1431,6 +1432,7 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* Loopback */}
                 {(canRead(FeatureGroup.LOOPBACK) || canRead(FeatureGroup.INTERFACES)) && (
@@ -1544,7 +1546,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Pseudo-Ethernet */}
-                {canRead(FeatureGroup.INTERFACES) && (
+                {(canRead(FeatureGroup.PSEUDO_ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
                   <button
                     onClick={() => setSelectedType("pseudo-ethernet")}
                     hidden={refusedTypes.has("pseudo-ethernet")}
@@ -1618,6 +1620,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* Tunnel */}
+                {(canRead(FeatureGroup.TUNNEL) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("tunnel")}
                   hidden={refusedTypes.has("tunnel")}
@@ -1651,9 +1654,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* Virtual Ethernet */}
-                {canRead(FeatureGroup.INTERFACES) && (
+                {(canRead(FeatureGroup.VIRTUAL_ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
                   <button
                     onClick={() => setSelectedType("virtual-ethernet")}
                     hidden={refusedTypes.has("virtual-ethernet")}
@@ -1689,9 +1693,11 @@ function InterfacesPageInner() {
                   </button>
                 )}
 
-                {/* VLAN */}
+                {/* VLAN: the VLANs of the ethernet and bonding interfaces */}
+                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("vlan")}
+                  hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vlan"
@@ -1722,9 +1728,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* VPP — only shown when capabilities confirm VyOS 1.5+ support */}
-                {canRead(FeatureGroup.INTERFACES) && vppCapabilities?.supported && (
+                {(canRead(FeatureGroup.VPP) || canRead(FeatureGroup.INTERFACES)) && vppCapabilities?.supported && (
                   <button
                     onClick={() => setSelectedType("vpp")}
                     className={cn(
@@ -1760,6 +1767,7 @@ function InterfacesPageInner() {
                 )}
 
                 {/* VTI */}
+                {(canRead(FeatureGroup.VTI) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("vti")}
                   hidden={refusedTypes.has("vti")}
@@ -1793,8 +1801,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* VXLAN */}
+                {(canRead(FeatureGroup.VXLAN) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("vxlan")}
                   hidden={refusedTypes.has("vxlan")}
@@ -1830,8 +1840,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* WireGuard */}
+                {canRead(FeatureGroup.WIREGUARD) && (
                 <button
                   onClick={() => setSelectedType("wireguard")}
                   hidden={refusedTypes.has("wireguard")}
@@ -1867,8 +1879,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* Wireless */}
+                {(canRead(FeatureGroup.WIRELESS) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("wireless")}
                   hidden={refusedTypes.has("wireless")}
@@ -1902,8 +1916,10 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* WWAN */}
+                {(canRead(FeatureGroup.WWAN) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("wwan")}
                   hidden={refusedTypes.has("wwan")}
@@ -1937,6 +1953,7 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
               </div>
             )}
           </ScrollArea>
