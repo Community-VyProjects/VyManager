@@ -320,7 +320,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           )}
 
           {/* Never smaller than a few lines: a window too short for all of it scrolls the dialog instead. */}
-          <div className="flex-1 min-h-32 overflow-y-auto sm:scroll-pt-16 pr-3">
+          <div className="flex-1 min-h-32 overflow-y-auto md:scroll-pt-24 pr-3">
             {changes.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("none")}</p>
             ) : (
@@ -339,10 +339,10 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                       <li className={cn("rounded border p-3", marked.has(change.id) && "border-destructive/60 bg-destructive/5")}>
                         {/*
                           Stays in view while its commands scroll: which change this is, and the way to close it.
-                          Only where the window is wide enough for the line not to wrap into a tall block
-                          (it would cover the short list, and the focus of a control scrolled under it).
+                          Only on a window wide enough that the line takes two rows at most; the list's scroll
+                          padding (md:scroll-pt-24) is taller than that, so a focused control is not left under it.
                         */}
-                        <div className="sm:sticky sm:top-0 sm:z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
+                        <div className="md:sticky md:top-0 md:z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
                           <CollapsibleTrigger className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
                             {change.operations !== null && (
                               open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
