@@ -752,7 +752,7 @@ function L2TPPageInner() {
       <RadiusServerModal
         key={`radius-server-${radiusServerModalKey}`}
         open={showRadiusServerModal}
-        onOpenChange={(open) => { setShowRadiusServerModal(open); if (!open) setEditingRadiusServer(null); }}
+        onOpenChange={setShowRadiusServerModal}
         onSuccess={onSuccess}
         existingServer={editingRadiusServer}
         configuredServers={config?.authentication.radius.servers.map((srv) => srv.address) ?? []}
