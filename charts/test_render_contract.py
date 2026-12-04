@@ -110,6 +110,16 @@ def main() -> None:
         "before-hook-creation,hook-succeeded" in test_pod,
         "second helm test fails because the pod already exists",
     )
+    migrate = section(internal, "Job", "migrate")
+    for name, doc in (("frontend", frontend), ("backend", backend), ("migration Job", migrate)):
+        require("runAsNonRoot: true" in doc, f"{name} pod may run as root")
+        require("type: RuntimeDefault" in doc, f"{name} pod has no seccomp profile")
+    for name, doc, containers in (("frontend", frontend, 2), ("backend", backend, 2), ("migration Job", migrate, 1)):
+        require(
+            doc.count("allowPrivilegeEscalation: false") >= containers,
+            f"{name}: every container, schema wait included, must forbid privilege escalation",
+        )
+        require(doc.count("- ALL") >= containers, f"{name}: every container must drop all capabilities")
     require("kind: StatefulSet" in internal, "internal mode dropped PostgreSQL")
     require("npx prisma migrate deploy" in internal, "migration Job is gone")
 
