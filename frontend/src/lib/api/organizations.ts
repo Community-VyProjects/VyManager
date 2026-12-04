@@ -26,18 +26,28 @@ export interface OrgMember {
   createdAt: string;
 }
 
+/** Sent with a created organization when ORG_ENFORCEMENT is off and more than one exists. */
+export interface OrgCreateWarning {
+  code: "org_enforcement_off";
+  organizationCount: number;
+}
+
+export interface OrgCreateResult {
+  organization: Organization;
+  warning?: OrgCreateWarning;
+}
+
 class OrgManagementService {
   async list(): Promise<Organization[]> {
     const data = await apiClient.get<{ organizations: Organization[] }>("/organizations");
     return data.organizations;
   }
 
-  async create(name: string, description?: string): Promise<Organization> {
-    const data = await apiClient.post<{ organization: Organization }>("/organizations", {
+  async create(name: string, description?: string): Promise<OrgCreateResult> {
+    return apiClient.post<OrgCreateResult>("/organizations", {
       name,
       description: description || null,
     });
-    return data.organization;
   }
 
   async update(
