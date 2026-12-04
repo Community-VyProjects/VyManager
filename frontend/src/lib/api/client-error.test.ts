@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
+import { clearRecentErrors, getRecentErrors } from "../error-capture";
 import type { ApiError } from "../types/api";
 
 type Globals = { window?: unknown; fetch?: unknown };
@@ -238,5 +239,35 @@ describe("ApiClient error message extraction", () => {
       nextBody = body;
       assert.equal((await expectApiError()).message, "HTTP error! status: 500");
     }
+  });
+});
+
+describe("ApiClient with an answer that is not an error status", () => {
+  it("records a save VyOS refused with its text, and in plain words when the error is no text", async () => {
+    const { ApiClient } = await import("./client");
+    for (const [error, said] of [
+      ["Commit failed", "200 Commit failed"],
+      [{ reason: 1 }, "200 Operation failed"],
+      ["  ", "200 Operation failed"],
+      [undefined, "200 Operation failed"],
+    ] as const) {
+      clearRecentErrors();
+      nextStatus = 200;
+      nextBody = JSON.stringify({ success: false, error });
+      await new ApiClient("/api").get("/vyos/test");
+      assert.deepEqual(getRecentErrors().map((entry) => entry.message), [said]);
+    }
+    clearRecentErrors();
+  });
+
+  it("calls an HTML page an HTML page, however it begins", async () => {
+    for (const body of ["<!DOCTYPE html><html></html>", "<!doctype html>\n<html>", "<html>\n<head></head>"]) {
+      nextStatus = 200;
+      nextBody = body;
+      assert.equal((await expectApiError()).message, "Server returned an HTML page instead of JSON");
+    }
+    nextStatus = 200;
+    nextBody = "plain text";
+    assert.equal((await expectApiError()).message, "Server returned non-JSON response");
   });
 });
