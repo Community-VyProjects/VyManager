@@ -177,4 +177,66 @@ describe("ApiClient error message extraction", () => {
     assert.equal(err.message, "HTTP error! status: 400");
     assert.equal(err.details, null);
   });
+
+  it("reads a validation item whose loc is not what FastAPI sends, without failing", async () => {
+    nextStatus = 422;
+    nextBody = JSON.stringify({
+      detail: [
+        { loc: [{ toString: 1 }, "address", null, ["x"], 2], msg: "Field required" },
+        { loc: "body", msg: "Not a list" },
+        { loc: ["address", "body"], msg: "Named body" },
+      ],
+    });
+
+    const err = await expectApiError();
+    assert.equal(err.message, "address.2: Field required; Not a list; address.body: Named body");
+    assert.equal(err.status, 422);
+  });
+
+  it("says the first few items of a long validation list and how many more there are", async () => {
+    nextStatus = 422;
+    nextBody = JSON.stringify({
+      detail: Array.from({ length: 2000 }, (_, index) => ({ loc: ["body", `f${index}`], msg: "Field required" })),
+    });
+
+    const err = await expectApiError();
+    assert.equal(
+      err.message,
+      "f0: Field required; f1: Field required; f2: Field required; f3: Field required; f4: Field required; (+1995 more)",
+    );
+
+    nextBody = JSON.stringify({
+      detail: Array.from({ length: 5 }, (_, index) => ({ loc: ["body", `f${index}`], msg: "Field required" })),
+    });
+    assert.doesNotMatch((await expectApiError()).message, /more\)$/);
+  });
+
+  it("calls an HTML body an error page, however the page begins", async () => {
+    for (const body of [
+      "<!DOCTYPE html><html><body>Bad Gateway</body></html>",
+      "<!doctype html>\n<html>",
+      "<html>\r\n<head><title>502 Bad Gateway</title></head>",
+      "  <HTML lang=\"en\">",
+    ]) {
+      nextStatus = 502;
+      nextBody = body;
+      const err = await expectApiError();
+      assert.equal(err.message, "Server returned an error page (502)");
+      assert.equal(err.details, undefined);
+    }
+  });
+
+  it("gives the start of a plain text body, and the HTTP status message for a blank one", async () => {
+    nextStatus = 500;
+    nextBody = `  Internal Server Error ${"x".repeat(400)}`;
+    const long = await expectApiError();
+    assert.equal(long.message.length, 200);
+    assert.ok(long.message.startsWith("Internal Server Error x"));
+
+    for (const body of ["", "   \n"]) {
+      nextStatus = 500;
+      nextBody = body;
+      assert.equal((await expectApiError()).message, "HTTP error! status: 500");
+    }
+  });
 });

@@ -29,6 +29,13 @@ const ERROR_FIELDS = ["detail", "message", "error"] as const;
 const NESTED_ERROR_FIELDS = ["message", "detail", "error"] as const;
 // Where FastAPI found a rejected value: the first entry of a validation item's `loc`.
 const LOC_SOURCES = new Set(["body", "query", "path", "header", "cookie"]);
+// A validation list can name every field of a large body: the message says the first few.
+const MAX_VALIDATION_ITEMS = 5;
+
+/** Whether a body that is not JSON is an HTML page (a proxy's or the server's error page). */
+function isHtmlPage(text: string): boolean {
+  return /<!doctype|<html[\s>]/i.test(text);
+}
 
 function nonBlank(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value : null;
@@ -45,7 +52,7 @@ function validationItemText(item: unknown): string | null {
     return null;
   }
   const field = (Array.isArray(loc) ? loc : [])
-    .filter((part, index) => !(index === 0 && LOC_SOURCES.has(String(part))))
+    .filter((part, index) => !(index === 0 && typeof part === "string" && LOC_SOURCES.has(part)))
     .filter((part) => typeof part === "string" || typeof part === "number")
     .join(".");
   return field ? `${field}: ${text}` : text;
@@ -53,8 +60,12 @@ function validationItemText(item: unknown): string | null {
 
 function extractStringFromField(value: unknown): string | null {
   if (Array.isArray(value)) {
-    const parts = value.map(validationItemText).filter((part): part is string => part !== null);
-    return parts.length > 0 ? [...new Set(parts)].join("; ") : null;
+    const parts = [...new Set(value.map(validationItemText).filter((part): part is string => part !== null))];
+    if (parts.length === 0) {
+      return null;
+    }
+    const said = parts.slice(0, MAX_VALIDATION_ITEMS).join("; ");
+    return parts.length > MAX_VALIDATION_ITEMS ? `${said}; (+${parts.length - MAX_VALIDATION_ITEMS} more)` : said;
   }
   if (value && typeof value === "object") {
     const obj = value as Record<string, unknown>;
@@ -188,10 +199,10 @@ export class ApiClient {
           errorMessage = extractErrorMessage(errorData, errorMessage);
         } catch {
           // Response body is not JSON (could be HTML error page)
-          if (textBody.includes("<!DOCTYPE")) {
+          if (isHtmlPage(textBody)) {
             errorMessage = `Server returned an error page (${response.status})`;
-          } else if (textBody) {
-            errorMessage = textBody.substring(0, 200);
+          } else if (textBody.trim()) {
+            errorMessage = textBody.trim().substring(0, 200);
           }
         }
 
@@ -234,14 +245,14 @@ export class ApiClient {
           recordApiError(
             endpoint,
             response.status,
-            (parsed as { error?: string }).error || "Operation failed",
+            nonBlank((parsed as { error?: unknown }).error) ?? "Operation failed",
             payload,
           );
         }
         return parsed;
       } catch {
         // If response is not valid JSON, throw error
-        if (responseText.includes("<!DOCTYPE")) {
+        if (isHtmlPage(responseText)) {
           throw {
             message: "Server returned an HTML page instead of JSON",
             status: response.status,
