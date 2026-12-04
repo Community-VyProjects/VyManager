@@ -1,6 +1,7 @@
 {
   "shared": {
     "poolNameRequired": "地址池名称为必填项",
+    "poolExists": "已存在同名地址池",
     "saveFailedPool": "保存地址池失败",
     "poolName": "地址池名称",
     "createPool": "创建地址池",
@@ -93,7 +94,7 @@
     "ipv4PoolsTitle": "IPv4 客户端 IP 池",
     "addPool": "添加地址池",
     "noIpv4Pools": "尚未配置 IPv4 地址池",
-    "range": "范围",
+    "ranges": "范围",
     "nextPool": "下一个地址池",
     "typeIpPool": "IP 池",
     "ipv6PoolsTitle": "IPv6 客户端池",
@@ -270,14 +271,19 @@
     "titleEdit": "编辑 IP 池",
     "titleCreate": "创建 IP 池",
     "description": "配置 IPv4 客户端地址池。",
-    "range": "范围",
-    "rangeHelp": "IP 范围，格式：起始-结束",
-    "nextPool": "下一个地址池",
-    "nextPoolPlaceholder": "pool2（可选）",
-    "nextPoolHelp": "此地址池耗尽时使用的地址池"
+    "nextPoolSelf": "地址池不能把自己设为下一个地址池",
+    "nextPoolWithoutRange": "设置了下一个地址池的地址池至少需要一个范围",
+    "ranges": "范围",
+    "rangePlaceholder": "192.168.100.0/24 或 192.168.1.1-192.168.1.254",
+    "nextPool": "下一个地址池"
   },
   "ipv6Pool": {
     "saveFailed": "保存 IPv6 地址池失败",
+    "prefixRequired": "每个前缀行都需要填写前缀",
+    "duplicatePrefix": "前缀 {prefix} 重复",
+    "delegateWithoutPrefix": "委派前缀至少需要一个前缀",
+    "delegatePrefixRequired": "每个委派行都需要填写前缀",
+    "duplicateDelegate": "委派前缀 {prefix} 重复",
     "titleEdit": "编辑 IPv6 池",
     "titleCreate": "创建 IPv6 池",
     "description": "配置 IPv6 客户端地址池。",

@@ -387,6 +387,9 @@ class L2TPMapper(BaseFeatureMapper):
     def get_client_ip_pool_range_delete_path(self, pool: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "client-ip-pool", pool, "range"]
 
+    def get_client_ip_pool_range_value_delete_path(self, pool: str, range_val: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ip-pool", pool, "range", range_val]
+
     def get_client_ip_pool_next_pool_delete_path(self, pool: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "client-ip-pool", pool, "next-pool"]
 
@@ -408,6 +411,18 @@ class L2TPMapper(BaseFeatureMapper):
 
     def get_client_ipv6_pool_delete_path(self, pool: str) -> List[str]:
         return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool]
+
+    def get_client_ipv6_pool_prefix_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "prefix", prefix]
+
+    def get_client_ipv6_pool_prefix_mask_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "prefix", prefix, "mask"]
+
+    def get_client_ipv6_pool_delegate_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "delegate", prefix]
+
+    def get_client_ipv6_pool_delegate_prefix_delete_path(self, pool: str, prefix: str) -> List[str]:
+        return ["vpn", "l2tp", "remote-access", "client-ipv6-pool", pool, "delegate", prefix, "delegation-prefix"]
 
     # ========================================================================
     # PPP options

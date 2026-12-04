@@ -1,6 +1,7 @@
 {
   "shared": {
     "poolNameRequired": "Pool name is required",
+    "poolExists": "A pool with this name already exists",
     "saveFailedPool": "Failed to save pool",
     "poolName": "Pool Name",
     "createPool": "Create Pool",
@@ -93,7 +94,7 @@
     "ipv4PoolsTitle": "IPv4 Client IP Pools",
     "addPool": "Add Pool",
     "noIpv4Pools": "No IPv4 pools configured",
-    "range": "Range",
+    "ranges": "Ranges",
     "nextPool": "Next Pool",
     "typeIpPool": "IP Pool",
     "ipv6PoolsTitle": "IPv6 Client Pools",
@@ -270,14 +271,19 @@
     "titleEdit": "Edit IP Pool",
     "titleCreate": "Create IP Pool",
     "description": "Configure an IPv4 client address pool.",
-    "range": "Range",
-    "rangeHelp": "IP range in format: start-end",
-    "nextPool": "Next Pool",
-    "nextPoolPlaceholder": "pool2 (optional)",
-    "nextPoolHelp": "Pool to use when this one is exhausted"
+    "nextPoolSelf": "A pool cannot be its own next pool",
+    "nextPoolWithoutRange": "A pool with a next pool needs at least one range",
+    "ranges": "Ranges",
+    "rangePlaceholder": "192.168.100.0/24 or 192.168.1.1-192.168.1.254",
+    "nextPool": "Next Pool"
   },
   "ipv6Pool": {
     "saveFailed": "Failed to save IPv6 pool",
+    "prefixRequired": "Every prefix row needs a prefix",
+    "duplicatePrefix": "Prefix {prefix} is listed twice",
+    "delegateWithoutPrefix": "Delegate prefixes need at least one prefix",
+    "delegatePrefixRequired": "Every delegate row needs a prefix",
+    "duplicateDelegate": "Delegate {prefix} is listed twice",
     "titleEdit": "Edit IPv6 Pool",
     "titleCreate": "Create IPv6 Pool",
     "description": "Configure an IPv6 client address pool.",

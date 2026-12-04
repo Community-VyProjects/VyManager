@@ -362,7 +362,12 @@ class L2TPBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_client_ip_pool_range_path(pool, range_val))
 
     def delete_client_ip_pool_range(self, pool: str) -> "L2TPBatchBuilder":
+        """Delete every range of the pool (the whole ``multi:`` leaf)."""
         return self.add_delete(self._m().get_client_ip_pool_range_delete_path(pool))
+
+    def delete_client_ip_pool_range_value(self, pool: str, range_val: str) -> "L2TPBatchBuilder":
+        """Delete one range; the pool's other ranges stay."""
+        return self.add_delete(self._m().get_client_ip_pool_range_value_delete_path(pool, range_val))
 
     def set_client_ip_pool_next_pool(self, pool: str, next_pool: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_client_ip_pool_next_pool_path(pool, next_pool))
@@ -383,11 +388,23 @@ class L2TPBatchBuilder(BatchBuilder):
     def set_client_ipv6_pool_prefix_mask(self, pool: str, prefix: str, mask: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_client_ipv6_pool_prefix_mask_path(pool, prefix, mask))
 
+    def delete_client_ipv6_pool_prefix_mask(self, pool: str, prefix: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_client_ipv6_pool_prefix_mask_delete_path(pool, prefix))
+
+    def delete_client_ipv6_pool_prefix(self, pool: str, prefix: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_client_ipv6_pool_prefix_delete_path(pool, prefix))
+
     def set_client_ipv6_pool_delegate(self, pool: str, prefix: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_client_ipv6_pool_delegate_path(pool, prefix))
 
     def set_client_ipv6_pool_delegate_prefix(self, pool: str, prefix: str, delegation: str) -> "L2TPBatchBuilder":
         return self.add_set(self._m().get_client_ipv6_pool_delegate_prefix_path(pool, prefix, delegation))
+
+    def delete_client_ipv6_pool_delegate_prefix(self, pool: str, prefix: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_client_ipv6_pool_delegate_prefix_delete_path(pool, prefix))
+
+    def delete_client_ipv6_pool_delegate(self, pool: str, prefix: str) -> "L2TPBatchBuilder":
+        return self.add_delete(self._m().get_client_ipv6_pool_delegate_delete_path(pool, prefix))
 
     def delete_client_ipv6_pool(self, pool: str) -> "L2TPBatchBuilder":
         return self.add_delete(self._m().get_client_ipv6_pool_delete_path(pool))

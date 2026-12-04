@@ -15,6 +15,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertCircle, Loader2, Network, Plus, Trash2 } from "lucide-react";
 import { l2tpService, L2TPClientIPv6Pool } from "@/lib/api/l2tp";
+import {
+  ipv6PoolProblem,
+  type L2TPIPv6DelegateRow,
+  type L2TPIPv6PrefixRow,
+} from "@/lib/api/l2tp-pool-save-ops";
 import { ApiError } from "@/lib/types/api";
 
 interface IPv6PoolModalProps {
@@ -22,21 +27,18 @@ interface IPv6PoolModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingPool: L2TPClientIPv6Pool | null;
+  /** Configured IPv6 pool names; Add rejects them. */
+  poolNames: string[];
 }
 
-export function IPv6PoolModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  existingPool,
-}: IPv6PoolModalProps) {
+export function IPv6PoolModal({ open, onOpenChange, onSuccess, existingPool, poolNames }: IPv6PoolModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingPool;
 
   const [name, setName] = useState("");
-  const [prefixes, setPrefixes] = useState<Array<{ prefix: string; mask: string }>>([]);
-  const [delegates, setDelegates] = useState<Array<{ prefix: string; delegation_prefix: string }>>([]);
+  const [prefixes, setPrefixes] = useState<L2TPIPv6PrefixRow[]>([]);
+  const [delegates, setDelegates] = useState<L2TPIPv6DelegateRow[]>([]);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,8 +47,8 @@ export function IPv6PoolModal({
     if (open) {
       if (existingPool) {
         setName(existingPool.name);
-        setPrefixes((existingPool.prefixes || []).map(p => ({ prefix: p.prefix, mask: p.mask || "" })));
-        setDelegates((existingPool.delegates || []).map(d => ({ prefix: d.prefix, delegation_prefix: d.delegation_prefix || "" })));
+        setPrefixes((existingPool.prefixes || []).map((p) => ({ prefix: p.prefix, mask: p.mask || "" })));
+        setDelegates((existingPool.delegates || []).map((d) => ({ prefix: d.prefix, delegation_prefix: d.delegation_prefix || "" })));
       } else {
         setName("");
         setPrefixes([{ prefix: "", mask: "" }]);
@@ -56,26 +58,33 @@ export function IPv6PoolModal({
     }
   }, [open, existingPool]);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
+
+  const updatePrefix = (index: number, patch: Partial<L2TPIPv6PrefixRow>) => {
+    setPrefixes(prefixes.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
+  const updateDelegate = (index: number, patch: Partial<L2TPIPv6DelegateRow>) => {
+    setDelegates(delegates.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  };
+
   const handleSubmit = async () => {
-    if (!name.trim()) { setError(t("shared.poolNameRequired")); return; }
+    const draft = { name, prefixes, delegates };
+    const issue = ipv6PoolProblem(existingPool, draft, poolNames);
+    if (issue) {
+      const { problem, prefix } = issue;
+      setError(problem === "poolNameRequired" || problem === "poolExists"
+        ? t(`shared.${problem}`)
+        : t(`ipv6Pool.${problem}`, { prefix }));
+      return;
+    }
 
     setLoading(true);
     setError(null);
-
     try {
-      if (isEdit) await l2tpService.deleteIPv6Pool(existingPool!.name);
-
-      const result = await l2tpService.createIPv6Pool(name.trim(), {
-        prefixes: prefixes.filter(p => p.prefix).map(p => ({
-          prefix: p.prefix,
-          mask: p.mask || undefined,
-        })),
-        delegates: delegates.filter(d => d.prefix).map(d => ({
-          prefix: d.prefix,
-          delegation_prefix: d.delegation_prefix || undefined,
-        })),
-      });
-
+      const result = await l2tpService.saveIPv6Pool(existingPool, draft);
       if (result.success) {
         onOpenChange(false);
         onSuccess();
@@ -90,7 +99,7 @@ export function IPv6PoolModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -106,7 +115,6 @@ export function IPv6PoolModal({
             <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="ipv6-pool1" disabled={isEdit} />
           </div>
 
-          {/* Prefixes */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>{t("ipv6Pool.prefixes")}</Label>
@@ -116,8 +124,18 @@ export function IPv6PoolModal({
             </div>
             {prefixes.map((p, i) => (
               <div key={i} className="flex gap-2">
-                <Input value={p.prefix} onChange={(e) => { const np = [...prefixes]; np[i].prefix = e.target.value; setPrefixes(np); }} placeholder="2001:db8::/48" className="flex-1" />
-                <Input value={p.mask} onChange={(e) => { const np = [...prefixes]; np[i].mask = e.target.value; setPrefixes(np); }} placeholder={t("ipv6Pool.maskPlaceholder")} className="w-24" />
+                <Input
+                  value={p.prefix}
+                  onChange={(e) => updatePrefix(i, { prefix: e.target.value })}
+                  placeholder="2001:db8::/48"
+                  className="flex-1"
+                />
+                <Input
+                  value={p.mask}
+                  onChange={(e) => updatePrefix(i, { mask: e.target.value })}
+                  placeholder={t("ipv6Pool.maskPlaceholder")}
+                  className="w-32"
+                />
                 <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setPrefixes(prefixes.filter((_, j) => j !== i))}>
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>
@@ -125,7 +143,6 @@ export function IPv6PoolModal({
             ))}
           </div>
 
-          {/* Delegates */}
           <div className="space-y-2">
             <div className="flex items-center justify-between">
               <Label>{t("ipv6Pool.delegatePrefixes")}</Label>
@@ -135,8 +152,18 @@ export function IPv6PoolModal({
             </div>
             {delegates.map((d, i) => (
               <div key={i} className="flex gap-2">
-                <Input value={d.prefix} onChange={(e) => { const nd = [...delegates]; nd[i].prefix = e.target.value; setDelegates(nd); }} placeholder="2001:db8:1::/48" className="flex-1" />
-                <Input value={d.delegation_prefix} onChange={(e) => { const nd = [...delegates]; nd[i].delegation_prefix = e.target.value; setDelegates(nd); }} placeholder={t("ipv6Pool.delegationPlaceholder")} className="w-32" />
+                <Input
+                  value={d.prefix}
+                  onChange={(e) => updateDelegate(i, { prefix: e.target.value })}
+                  placeholder="2001:db8:1::/48"
+                  className="flex-1"
+                />
+                <Input
+                  value={d.delegation_prefix}
+                  onChange={(e) => updateDelegate(i, { delegation_prefix: e.target.value })}
+                  placeholder={t("ipv6Pool.delegationPlaceholder")}
+                  className="w-36"
+                />
                 <Button type="button" variant="ghost" size="icon" className="h-9 w-9 shrink-0" onClick={() => setDelegates(delegates.filter((_, j) => j !== i))}>
                   <Trash2 className="h-4 w-4 text-destructive" />
                 </Button>

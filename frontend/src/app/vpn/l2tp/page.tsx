@@ -553,7 +553,7 @@ function L2TPPageInner() {
                       <TableHeader>
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
-                          <TableHead>{t("page.range")}</TableHead>
+                          <TableHead>{t("page.ranges")}</TableHead>
                           <TableHead>{t("page.nextPool")}</TableHead>
                           {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -563,7 +563,12 @@ function L2TPPageInner() {
                           <TableRow key={pool.name} className="group">
                             <TableCell className="font-medium">{pool.name}</TableCell>
                             <TableCell>
-                              <code className="text-xs bg-muted px-1.5 py-0.5 rounded">{pool.range || "-"}</code>
+                              <div className="flex flex-wrap gap-1">
+                                {(pool.ranges || []).map((r) => (
+                                  <Badge key={r} variant="secondary" className="font-mono text-xs">{r}</Badge>
+                                ))}
+                                {(pool.ranges || []).length === 0 && "-"}
+                              </div>
                             </TableCell>
                             <TableCell>{pool.next_pool || "-"}</TableCell>
                             {hasWrite && (
@@ -762,12 +767,14 @@ function L2TPPageInner() {
         onOpenChange={(open) => { setShowIPPoolModal(open); if (!open) setEditingIPPool(null); }}
         onSuccess={onSuccess}
         existingPool={editingIPPool}
+        poolNames={(config?.client_ip_pools ?? []).map((pool) => pool.name)}
       />
       <IPv6PoolModal
         open={showIPv6PoolModal}
         onOpenChange={(open) => { setShowIPv6PoolModal(open); if (!open) setEditingIPv6Pool(null); }}
         onSuccess={onSuccess}
         existingPool={editingIPv6Pool}
+        poolNames={(config?.client_ipv6_pools ?? []).map((pool) => pool.name)}
       />
       {deleteTarget && (
         <DeleteConfirmModal

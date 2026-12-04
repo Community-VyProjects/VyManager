@@ -78,6 +78,10 @@ jobs:
         working-directory: frontend
         run: npm run test:l2tp-ppp-save
 
+      - name: Run L2TP pool save op tests
+        working-directory: frontend
+        run: npm run test:l2tp-pool-save
+
       - name: Run L2TP RADIUS server save op tests
         working-directory: frontend
         run: npm run test:l2tp-radius-save

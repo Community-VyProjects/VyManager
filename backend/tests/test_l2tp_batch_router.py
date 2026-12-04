@@ -123,6 +123,72 @@ def test_batch_pool_name_is_the_item_name(client, service):
     ]]
 
 
+def test_batch_pool_edit_ops_take_the_pool_from_the_item_name(client, service):
+    """The ops one pool edit sends: each removes or sets one value in place."""
+    resp = _post(client, "T-pool", [
+        {"op": "delete_client_ip_pool_range_value", "value": "10.255.1.0/24"},
+        {"op": "set_client_ip_pool_range", "value": "10.255.2.2-10.255.2.50"},
+        {"op": "delete_client_ip_pool_next_pool"},
+        {"op": "delete_client_ipv6_pool_prefix", "value": "2001:db8:1::/48"},
+        {"op": "delete_client_ipv6_pool_prefix_mask", "value": "2001:db8::/48"},
+        {"op": "delete_client_ipv6_pool_delegate", "value": "2001:db8:2::/48"},
+        {"op": "delete_client_ipv6_pool_delegate_prefix", "value": "2001:db8:3::/48"},
+        {"op": "set_client_ipv6_pool_delegate_prefix", "value": "2001:db8:4::/48|56"},
+    ])
+    assert resp.status_code == 200, resp.text
+    v4 = BASE + ["client-ip-pool", "T-pool"]
+    v6 = BASE + ["client-ipv6-pool", "T-pool"]
+    assert service.executed == [[
+        {"op": "delete", "path": v4 + ["range", "10.255.1.0/24"]},
+        {"op": "set", "path": v4 + ["range", "10.255.2.2-10.255.2.50"]},
+        {"op": "delete", "path": v4 + ["next-pool"]},
+        {"op": "delete", "path": v6 + ["prefix", "2001:db8:1::/48"]},
+        {"op": "delete", "path": v6 + ["prefix", "2001:db8::/48", "mask"]},
+        {"op": "delete", "path": v6 + ["delegate", "2001:db8:2::/48"]},
+        {"op": "delete", "path": v6 + ["delegate", "2001:db8:3::/48", "delegation-prefix"]},
+        {"op": "set", "path": v6 + ["delegate", "2001:db8:4::/48", "delegation-prefix", "56"]},
+    ]]
+
+
+def test_config_pools_are_lists_for_one_value_and_for_several(monkeypatch):
+    """`range` is a multi leaf: one value arrives as a string, several as a list."""
+    service = Service(config={"vpn": {"l2tp": {"remote-access": {
+        "client-ip-pool": {
+            "T-one": {"range": "10.255.0.0/24"},
+            "T-two": {"range": ["10.255.1.0/24", "10.255.2.2-10.255.2.50"], "next-pool": "T-one"},
+            "T-bare": {},
+        },
+        "client-ipv6-pool": {
+            "T-v6": {
+                "prefix": {"2001:db8::/48": {"mask": "56"}, "2001:db8:1::/48": {}},
+                "delegate": {"2001:db8:2::/48": {"delegation-prefix": "56"}, "2001:db8:3::/48": {}},
+            },
+            "T-bare6": {},
+        },
+    }}}})
+    test_client, _ = _app(monkeypatch, service)
+    body = test_client.get("/vyos/vpn/l2tp/config").json()
+    assert body["client_ip_pools"] == [
+        {"name": "T-one", "ranges": ["10.255.0.0/24"], "next_pool": None},
+        {"name": "T-two", "ranges": ["10.255.1.0/24", "10.255.2.2-10.255.2.50"], "next_pool": "T-one"},
+        {"name": "T-bare", "ranges": [], "next_pool": None},
+    ]
+    assert body["client_ipv6_pools"] == [
+        {
+            "name": "T-v6",
+            "prefixes": [
+                {"prefix": "2001:db8::/48", "mask": "56"},
+                {"prefix": "2001:db8:1::/48", "mask": None},
+            ],
+            "delegates": [
+                {"prefix": "2001:db8:2::/48", "delegation_prefix": "56"},
+                {"prefix": "2001:db8:3::/48", "delegation_prefix": None},
+            ],
+        },
+        {"name": "T-bare6", "prefixes": [], "delegates": []},
+    ]
+
+
 @pytest.mark.parametrize("operation", [
     {"op": "set_mtu"},
     {"op": "set_mtu", "value": ""},
@@ -289,11 +355,11 @@ def test_config_route_returns_the_mapper_parse_with_secrets_masked(monkeypatch):
     assert body["authentication"]["radius"]["servers"][0]["key"] == "***"
     assert body["authentication"]["radius"]["servers"][0]["disabled"] is True
     assert body["ipsec_settings"]["authentication"]["pre_shared_secret"] == "***"
-    assert body["client_ip_pools"] == [{"name": "T-p", "range": "10.255.0.2-10.255.0.254", "next_pool": None}]
+    assert body["client_ip_pools"] == [{"name": "T-p", "ranges": ["10.255.0.2-10.255.0.254"], "next_pool": None}]
     assert body["client_ipv6_pools"] == [{
         "name": "T-v6",
-        "prefixes": {"2001:db8::/48": {"prefix": "2001:db8::/48", "mask": "64"}},
-        "delegates": {},
+        "prefixes": [{"prefix": "2001:db8::/48", "mask": "64"}],
+        "delegates": [],
     }]
     assert body["ppp_options"]["ipv6_peer_interface_id"] == "calling-sid"
     assert body["ppp_options"]["ipv6_peer_interface_id_secret"] == "***"

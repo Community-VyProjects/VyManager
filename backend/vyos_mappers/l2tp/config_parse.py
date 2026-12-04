@@ -106,7 +106,7 @@ def _client_ip_pools(pools: Dict[str, Any]) -> List[Dict[str, Any]]:
     return [
         {
             "name": name,
-            "range": (pool or {}).get("range"),
+            "ranges": _as_list((pool or {}).get("range")),
             "next_pool": (pool or {}).get("next-pool"),
         }
         for name, pool in (pools or {}).items()
@@ -117,15 +117,17 @@ def _client_ipv6_pools(pools: Dict[str, Any]) -> List[Dict[str, Any]]:
     result = []
     for name, pool in (pools or {}).items():
         pool = pool or {}
-        prefixes = {
-            prefix: {"prefix": prefix, "mask": (entry or {}).get("mask")}
-            for prefix, entry in (pool.get("prefix", {}) or {}).items()
-        }
-        delegates = {
-            prefix: {"prefix": prefix, "delegation_prefix": (entry or {}).get("delegation-prefix")}
-            for prefix, entry in (pool.get("delegate", {}) or {}).items()
-        }
-        result.append({"name": name, "prefixes": prefixes, "delegates": delegates})
+        result.append({
+            "name": name,
+            "prefixes": [
+                {"prefix": prefix, "mask": (entry or {}).get("mask")}
+                for prefix, entry in (pool.get("prefix", {}) or {}).items()
+            ],
+            "delegates": [
+                {"prefix": prefix, "delegation_prefix": (entry or {}).get("delegation-prefix")}
+                for prefix, entry in (pool.get("delegate", {}) or {}).items()
+            ],
+        })
     return result
 
 

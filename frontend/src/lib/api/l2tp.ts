@@ -1,4 +1,11 @@
 import { apiClient } from "./client";
+import {
+  ipPoolOps,
+  ipv6PoolOps,
+  text,
+  type L2TPIPPoolDraft,
+  type L2TPIPv6PoolDraft,
+} from "./l2tp-pool-save-ops";
 import { buildPPPOptionsOps, type L2TPPPPOptionsUpdate } from "./l2tp-ppp-save-ops";
 import { radiusServerOps, type L2TPRadiusServerDraft } from "./l2tp-radius-save-ops";
 
@@ -76,14 +83,24 @@ export interface L2TPIPSecSettings {
 
 export interface L2TPClientIPPool {
   name: string;
-  range?: string | null;
+  ranges?: string[];
   next_pool?: string | null;
+}
+
+export interface L2TPIPv6Prefix {
+  prefix: string;
+  mask?: string | null;
+}
+
+export interface L2TPIPv6Delegate {
+  prefix: string;
+  delegation_prefix?: string | null;
 }
 
 export interface L2TPClientIPv6Pool {
   name: string;
-  prefixes?: Array<{ prefix: string; mask?: string | null }>;
-  delegates?: Array<{ prefix: string; delegation_prefix?: string | null }>;
+  prefixes?: L2TPIPv6Prefix[];
+  delegates?: L2TPIPv6Delegate[];
 }
 
 export interface L2TPPPPOptions {
@@ -359,14 +376,11 @@ class L2TPService {
   // Client IP Pool Operations
   // ==========================================================================
 
-  async createIPPool(name: string, config: {
-    range?: string;
-    next_pool?: string;
-  }): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "create_client_ip_pool" }];
-    if (config.range) ops.push({ op: "set_client_ip_pool_range", value: config.range });
-    if (config.next_pool) ops.push({ op: "set_client_ip_pool_next_pool", value: config.next_pool });
-    return this.batchConfigure(name, ops);
+  /** One batch for a create or an edit; nothing is posted when nothing changed. */
+  async saveIPPool(current: L2TPClientIPPool | null, draft: L2TPIPPoolDraft): Promise<VyOSResponse> {
+    const ops = ipPoolOps(current, draft);
+    if (ops.length === 0) return { success: true };
+    return this.batchConfigure(current ? current.name : text(draft.name), ops);
   }
 
   async deleteIPPool(name: string): Promise<VyOSResponse> {
@@ -377,24 +391,11 @@ class L2TPService {
   // Client IPv6 Pool Operations
   // ==========================================================================
 
-  async createIPv6Pool(name: string, config: {
-    prefixes?: Array<{ prefix: string; mask?: string }>;
-    delegates?: Array<{ prefix: string; delegation_prefix?: string }>;
-  }): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "create_client_ipv6_pool" }];
-    if (config.prefixes) {
-      for (const p of config.prefixes) {
-        ops.push({ op: "set_client_ipv6_pool_prefix", value: p.prefix });
-        if (p.mask) ops.push({ op: "set_client_ipv6_pool_prefix_mask", value: `${p.prefix}|${p.mask}` });
-      }
-    }
-    if (config.delegates) {
-      for (const d of config.delegates) {
-        ops.push({ op: "set_client_ipv6_pool_delegate", value: d.prefix });
-        if (d.delegation_prefix) ops.push({ op: "set_client_ipv6_pool_delegate_prefix", value: `${d.prefix}|${d.delegation_prefix}` });
-      }
-    }
-    return this.batchConfigure(name, ops);
+  /** One batch for a create or an edit; nothing is posted when nothing changed. */
+  async saveIPv6Pool(current: L2TPClientIPv6Pool | null, draft: L2TPIPv6PoolDraft): Promise<VyOSResponse> {
+    const ops = ipv6PoolOps(current, draft);
+    if (ops.length === 0) return { success: true };
+    return this.batchConfigure(current ? current.name : text(draft.name), ops);
   }
 
   async deleteIPv6Pool(name: string): Promise<VyOSResponse> {
