@@ -344,6 +344,15 @@ app = FastAPI(
     version=os.environ.get("VYMANAGER_VERSION", "dev"),
     description="FastAPI backend for managing VyOS devices with version-aware commands",
     lifespan=lifespan,
+    # No telemetry: FastAPI's built-in OpenTelemetry spans, metrics and logs are
+    # all off, and no exporter is set up from the environment.
+    telemetry={
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+        "operation_spans": False,
+        "auto_configure": False,
+    },
 )
 
 # ============================================================================
