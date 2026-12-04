@@ -138,7 +138,7 @@ describe("the interfaces page after a load that failed", () => {
     assert.deepEqual(inner.match(/\bsetError\([^)]*\)?/g)?.sort(), ["setError(answeredMessage(err, t(\"page.loadFailed\")", "setError(null)"]);
   });
 
-  it("lets only the load begun last set the lists, the error and loading", () => {
+  it("lets only the load begun last set the lists, the error, loading and refreshing", () => {
     const loads = new Loads();
     const first = loads.begin();
     assert.equal(first(), false);
@@ -173,6 +173,8 @@ describe("the interfaces page sidebar header", () => {
 
   it("shows no total while the first load runs", () => {
     assert.ok(title > 0);
+    // Loading from the first render on, so the lists that are still empty are not counted.
+    assert.match(inner, /const \[loading, setLoading\] = useState\(true\);/);
     assert.match(header, /\{!loading && \(\s*<p className="[^"]*">\s*\{t\("page\.total", \{ count: [^}]*\}\)\}\s*<\/p>\s*\)\}/);
     // Nowhere else, so not outside that condition either.
     assert.equal(inner.split('t("page.total"').length, 2);
