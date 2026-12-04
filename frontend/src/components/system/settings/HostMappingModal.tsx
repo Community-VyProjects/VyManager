@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle, MapPin, Plus, X } from "lucide-react";
 import { systemSettingsService } from "@/lib/api/system-settings";
+import { withPendingEntry } from "./host-mapping-form";
 
 interface Props {
   open: boolean;
@@ -81,17 +82,30 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
       setError(t("hostModal.hostnameRequired"));
       return;
     }
-    if (inetList.length === 0) {
+    // A value typed but not yet added with "+" or Enter still counts: the user
+    // would otherwise see "IP required" (or lose the alias) with it on screen.
+    const ips = withPendingEntry(inetList, inetInput);
+    const allAliases = withPendingEntry(aliases, aliasInput);
+
+    if (ips.length === 0) {
       setError(t("hostModal.ipRequired"));
       return;
+    }
+    if (ips !== inetList) {
+      setInetList(ips);
+      setInetInput("");
+    }
+    if (allAliases !== aliases) {
+      setAliases(allAliases);
+      setAliasInput("");
     }
 
     setLoading(true);
     try {
       const result = await systemSettingsService.createStaticHost(
         hostname.trim(),
-        inetList,
-        aliases,
+        ips,
+        allAliases,
       );
 
       if (!result.success) {
