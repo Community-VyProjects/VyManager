@@ -36,6 +36,7 @@ import {
 } from "@/lib/api/system-settings";
 import { useToast } from "@/hooks/useToast";
 import { HostMappingModal } from "./HostMappingModal";
+import { beginSave } from "@/lib/pending-signal";
 
 interface Props {
   config: SystemConfig;
@@ -52,6 +53,7 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
   const [deleting, setDeleting] = useState(false);
 
   const handleDelete = async () => {
+    const staged = beginSave();
     if (!deleteTarget) return;
     setDeleting(true);
     try {
@@ -59,7 +61,7 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
       if (!result.success) {
         toast.error(t("hostMap.deleteFailed"), result.error ?? t("hostMap.deleteFailedDetail"));
       } else {
-        toast.success(t("hostMap.removed"));
+        if (staged()) toast.staged(t("hostMap.removed"));
         onRefresh();
       }
     } catch {
