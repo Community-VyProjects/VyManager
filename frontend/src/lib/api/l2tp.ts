@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { buildPPPOptionsOps, type L2TPPPPOptionsUpdate } from "./l2tp-ppp-save-ops";
+import { radiusServerOps, type L2TPRadiusServerDraft } from "./l2tp-radius-save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -462,25 +463,11 @@ class L2TPService {
   // RADIUS Server Operations
   // ==========================================================================
 
-  async createRadiusServer(address: string, config: {
-    key?: string;
-    port?: string;
-    acct_port?: string;
-    priority?: string;
-    fail_time?: string;
-    disabled?: boolean;
-    backup?: boolean;
-    disable_accounting?: boolean;
-  }): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "create_radius_server", value: address }];
-    if (config.key) ops.push({ op: "set_radius_server_key", value: `${address}|${config.key}` });
-    if (config.port) ops.push({ op: "set_radius_server_port", value: `${address}|${config.port}` });
-    if (config.acct_port) ops.push({ op: "set_radius_server_acct_port", value: `${address}|${config.acct_port}` });
-    if (config.priority) ops.push({ op: "set_radius_server_priority", value: `${address}|${config.priority}` });
-    if (config.fail_time) ops.push({ op: "set_radius_server_fail_time", value: `${address}|${config.fail_time}` });
-    if (config.disabled) ops.push({ op: "set_radius_server_disable", value: address });
-    if (config.backup) ops.push({ op: "set_radius_server_backup", value: address });
-    if (config.disable_accounting) ops.push({ op: "set_radius_server_disable_accounting", value: address });
+  // One batch with only the changed fields; `current` null adds the server.
+  // A blank key keeps the stored one (the form never shows it).
+  async saveRadiusServer(current: L2TPRadiusServer | null, draft: L2TPRadiusServerDraft): Promise<VyOSResponse> {
+    const ops = radiusServerOps(current, draft);
+    if (ops.length === 0) return { success: true };
     return this.batchConfigure("l2tp", ops);
   }
 

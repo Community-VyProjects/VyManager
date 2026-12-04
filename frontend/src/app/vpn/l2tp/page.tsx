@@ -73,6 +73,13 @@ function L2TPPageInner() {
 
   const [showRadiusServerModal, setShowRadiusServerModal] = useState(false);
   const [editingRadiusServer, setEditingRadiusServer] = useState<L2TPRadiusServer | null>(null);
+  // Each open bumps the key, which remounts the modal so its state seeds from props.
+  const [radiusServerModalKey, setRadiusServerModalKey] = useState(0);
+  const openRadiusServerModal = (server: L2TPRadiusServer | null) => {
+    setEditingRadiusServer(server);
+    setRadiusServerModalKey((key) => key + 1);
+    setShowRadiusServerModal(true);
+  };
 
   const [showIPPoolModal, setShowIPPoolModal] = useState(false);
   const [editingIPPool, setEditingIPPool] = useState<L2TPClientIPPool | null>(null);
@@ -468,7 +475,7 @@ function L2TPPageInner() {
                   <div className="flex items-center justify-between mb-4">
                     <h3 className="font-semibold">{t("page.radiusServers")}</h3>
                     {hasWrite && (
-                      <Button size="sm" onClick={() => { setEditingRadiusServer(null); setShowRadiusServerModal(true); }}>
+                      <Button size="sm" onClick={() => openRadiusServerModal(null)}>
                         <Plus className="h-4 w-4 mr-1" /> {t("page.addServer")}
                       </Button>
                     )}
@@ -509,7 +516,7 @@ function L2TPPageInner() {
                             {hasWrite && (
                               <TableCell className="text-right">
                                 <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => { setEditingRadiusServer(srv); setShowRadiusServerModal(true); }}>
+                                  <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => openRadiusServerModal(srv)}>
                                     <Pencil className="h-4 w-4" />
                                   </Button>
                                   <Button variant="ghost" size="icon" className="h-8 w-8 hover:bg-destructive/10" onClick={() => setDeleteTarget({
@@ -743,10 +750,12 @@ function L2TPPageInner() {
         existingUser={editingUser}
       />
       <RadiusServerModal
+        key={`radius-server-${radiusServerModalKey}`}
         open={showRadiusServerModal}
-        onOpenChange={(open) => { setShowRadiusServerModal(open); if (!open) setEditingRadiusServer(null); }}
+        onOpenChange={setShowRadiusServerModal}
         onSuccess={onSuccess}
         existingServer={editingRadiusServer}
+        configuredServers={config?.authentication.radius.servers.map((srv) => srv.address) ?? []}
       />
       <IPPoolModal
         open={showIPPoolModal}
