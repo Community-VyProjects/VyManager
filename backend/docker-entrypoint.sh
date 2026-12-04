@@ -8,7 +8,17 @@ CA_DIR="/usr/local/share/ca-certificates/custom"
 if [ -d "$CA_DIR" ] && [ "$(ls -A "$CA_DIR"/*.crt 2>/dev/null)" ]; then
     echo "Importing custom CA certificates..."
     CA_BUNDLE="${TMPDIR:-/tmp}/vymanager-ca-bundle.crt"
-    cat /etc/ssl/certs/ca-certificates.crt "$CA_DIR"/*.crt > "$CA_BUNDLE"
+    cat /etc/ssl/certs/ca-certificates.crt > "$CA_BUNDLE"
+    for cert in "$CA_DIR"/*.crt; do
+        if [ ! -r "$cert" ]; then
+            echo "Custom CA $cert is not readable by uid $(id -u); make it world-readable (chmod 644)." >&2
+            exit 1
+        fi
+        # A file without a final newline would glue its END line to the
+        # next BEGIN line and break the whole bundle.
+        cat "$cert" >> "$CA_BUNDLE"
+        echo >> "$CA_BUNDLE"
+    done
     export REQUESTS_CA_BUNDLE="$CA_BUNDLE"
     export SSL_CERT_FILE="$CA_BUNDLE"
     echo "Custom CA certificates imported."

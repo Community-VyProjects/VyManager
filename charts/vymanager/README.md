@@ -178,6 +178,17 @@ The frontend, backend and migration containers run as uid 1000. They default to
 `allowPrivilegeEscalation: false` and all capabilities dropped. Override
 `<component>.podSecurityContext` and `<component>.securityContext` to change it.
 
+Images published before this change (release `v1.0.0-beta.5` and older) start
+as root, and Kubernetes refuses them under `runAsNonRoot: true`
+(`CreateContainerConfigError`). To run one of those tags, clear the contexts for
+`frontend`, `backend` and `migrations`:
+
+```yaml
+frontend:
+  podSecurityContext: {}
+  securityContext: {}
+```
+
 ## Custom CA certificates
 
 To trust a private CA when the backend connects to VyOS, create a ConfigMap whose
