@@ -157,6 +157,31 @@ Frontend and backend both wait until that schema is clean before their probes
 start. A failed migration therefore prevents the rollout from becoming ready.
 Migrations are forward-only; back up PostgreSQL before an upgrade.
 
+## Image version
+
+With `frontend.image.tag` and `backend.image.tag` empty (the default), both
+deploy `v<appVersion>`, the release this chart belongs to, with
+`pullPolicy: IfNotPresent`. The migration image follows the frontend tag unless
+`migrations.image.tag` is set.
+
+To follow the `beta` branch instead, set the tag. A tag that is not a version
+is always pulled:
+
+```yaml
+frontend:
+  image:
+    tag: beta
+backend:
+  image:
+    tag: beta
+```
+
+A release installed while the chart defaulted to `beta` runs images newer than
+`v<appVersion>`. Upgrading it with the tags left empty would start the older
+release against a database that has already been migrated forward. Set
+`tag: beta`, or a release tag at least as new as the running images, before
+that upgrade.
+
 ## Resource limits
 
 Requests and limits can be set independently for every pod-producing component:

@@ -17,6 +17,14 @@ ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts" / "vymanager"
 
 
+def app_version_tag() -> str:
+    """The tag an empty image.tag resolves to: v<Chart.appVersion>."""
+    for line in (CHART / "Chart.yaml").read_text().splitlines():
+        if line.startswith("appVersion:"):
+            return "v" + line.split(":", 1)[1].strip().strip("\"'").removeprefix("v")
+    raise SystemExit("Chart.yaml has no appVersion")
+
+
 def helm(*args: str) -> str:
     cmd = ["helm", "template", "rel", str(CHART), *args]
     result = subprocess.run(cmd, check=False, capture_output=True, text=True)
@@ -84,19 +92,31 @@ def main() -> None:
             "helm package ships the render harness",
         )
 
+    release = app_version_tag()
     internal = helm("--set", "ingress.enabled=true", "--set", "ingress.className=nginx")
     backend = section(internal, "Deployment", "backend")
     frontend = section(internal, "Deployment", "frontend")
     require("name: wait-for-schema" in backend, "backend probes start before the schema is ready")
     init, _, app = backend.partition("\n      containers:")
     require("name: wait-for-schema" in init, "backend schema wait is not an initContainer")
-    require("vymanager-frontend:beta" in init, "backend schema wait must use the migration image")
+    require(f'vymanager-frontend:{release}"' in init, "backend schema wait must use the migration image")
     require("vymanager-backend:" not in init, "backend schema wait used the backend image")
-    require("vymanager-backend:beta" in app, "backend container image changed")
+    require(f'vymanager-backend:{release}"' in app, "backend must default to the chart's release image")
+    require(f'vymanager-frontend:{release}"' in frontend, "frontend must default to the chart's release image")
+    require(
+        f'vymanager-frontend:{release}"' in section(internal, "Job", "migrate"),
+        "migration Job must follow the frontend tag",
+    )
     require("name: wait-for-schema" in frontend, "frontend lost its schema wait")
     require('command: ["npm", "start"]' in frontend, "frontend must not migrate itself")
-    require(backend.count("imagePullPolicy: Always") >= 2, "backend and its schema wait must pull Always for tag beta")
-    require("imagePullPolicy: Always" in frontend, "frontend must pull Always for tag beta")
+    require(
+        backend.count("imagePullPolicy: IfNotPresent") >= 2 and "imagePullPolicy: Always" not in backend,
+        "backend and its schema wait must keep IfNotPresent for the release tag",
+    )
+    require(
+        frontend.count("imagePullPolicy: IfNotPresent") >= 2 and "imagePullPolicy: Always" not in frontend,
+        "frontend and its schema wait must keep IfNotPresent for the release tag",
+    )
     require("http://frontend:3000" not in internal, "FRONTEND_INTERNAL_URL still uses the compose hostname")
     require(
         "http://rel-vymanager-frontend:3000" in backend,
@@ -143,8 +163,30 @@ def main() -> None:
         "a versioned migration tag must keep IfNotPresent",
     )
 
+    empty = helm("--set-string", "frontend.image.tag=", "--set-string", "backend.image.tag=")
+    require(
+        f'vymanager-frontend:{release}"' in section(empty, "Deployment", "frontend"),
+        "an empty frontend tag must resolve to the release tag",
+    )
+    require(
+        f'vymanager-backend:{release}"' in section(empty, "Deployment", "backend").partition("\n      containers:")[2],
+        "an empty backend tag must resolve to the release tag",
+    )
+
+    migration_tag = helm("--set", "migrations.image.tag=v9.9.9")
+    require(
+        'vymanager-frontend:v9.9.9"' in section(migration_tag, "Job", "migrate"),
+        "migrations.image.tag must override the migration image",
+    )
+    require(
+        f'vymanager-frontend:{release}"' in section(migration_tag, "Deployment", "frontend").partition("\n      containers:")[2],
+        "migrations.image.tag must not change the frontend image",
+    )
+
     floating = helm(
+        "--set", "frontend.image.tag=beta",
         "--set", "frontend.image.pullPolicy=IfNotPresent",
+        "--set", "backend.image.tag=beta",
         "--set", "backend.image.pullPolicy=IfNotPresent",
     )
     require(
