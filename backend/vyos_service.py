@@ -376,7 +376,7 @@ class VyOSService:
         says: the row's credentials are neither verified nor refused by it,
         and no config it read is kept. The caller keeps the row naming this
         router until this returns, and drops the row then
-        (``session_vyos_service.retire_session_service``).
+        (``session_vyos_service.retire_marked``).
         """
         waited = device_keys.router_write_lock(self._router()) if self.config.instance_id else _NO_LOCK
         with waited:
@@ -1813,9 +1813,9 @@ class VyOSDeviceRegistry:
         """The service registered under this name, if there is one."""
         return self._devices.get(name)
 
-    def unregister(self, name: str) -> Optional[VyOSService]:
-        """Unregister a device; returns its service, if it had one."""
-        return self._devices.pop(name, None)
+    def unregister(self, name: str) -> None:
+        """Unregister a device."""
+        self._devices.pop(name, None)
 
     def clear(self) -> None:
         """Clear all registered devices."""

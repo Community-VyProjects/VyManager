@@ -20,6 +20,7 @@ def _reset_router_state() -> None:
         device_keys._org_by_instance.clear()
         device_keys._write_locks.clear()
         device_keys._writes.clear()
+        device_keys._dropped.clear()
         device_keys._changed_at.clear()
         device_keys._changes = 0
     session_vyos_service._session_device_registry.clear()

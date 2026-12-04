@@ -276,19 +276,6 @@ def cached_session_service(instance_id: str) -> Optional[VyOSService]:
         return None
 
 
-def retire_session_services(instance_ids: Iterable[str], only: Optional[VyOSService] = None) -> None:
-    """
-    Retire the VyOS services of these instances and drop the rows' routers.
-
-    For rows whose settings were changed or that were deleted, once that is
-    committed: ``mark_changed`` and then ``retire_marked``, which waits for
-    the writes in flight, so call this off the event loop.
-
-    With ``only``, nothing is done for a row unless that service is the one registered.
-    """
-    retire_marked(mark_changed(instance_ids, only))
-
-
 def mark_changed(instance_ids: Iterable[str], only: Optional[VyOSService] = None) -> List[Tuple[str, VyOSService]]:
     """
     Refuse the requests that read these rows before now, and take the services to retire.
@@ -340,8 +327,15 @@ def retire_marked(marked: List[Tuple[str, VyOSService]]) -> None:
 
 
 def retire_session_service(instance_id: str, only: Optional[VyOSService] = None) -> None:
-    """``retire_session_services`` for one instance."""
-    retire_session_services([instance_id], only)
+    """
+    Retire the instance's VyOS service and drop the row's router.
+
+    ``mark_changed`` and then ``retire_marked``, which waits for a write in
+    flight, so call this off the event loop. For a service whose retire
+    after the change was lost (``_admit``): with ``only``, nothing is done
+    unless that service is the one registered.
+    """
+    retire_marked(mark_changed([instance_id], only))
 
 
 def _drop(instance_id: str) -> None:

@@ -26,7 +26,7 @@ into that router's history though the row is refused before the commit ends.
 
 The row in the database changes whenever its settings are edited. Here the
 row goes on naming its old router until the service built for the old
-settings is retired (``session_vyos_service.retire_session_service``): that
+settings is retired (``session_vyos_service.mark_changed``, ``retire_marked``): that
 waits for a write in flight to end with everything it records, and only
 then is the row dropped (``forget``) and free to name another router.
 Meanwhile no request notes another router for it. So while a service is in
@@ -75,9 +75,13 @@ class ReadMark(NamedTuple):
 
     writes: _Writes
     count: int
+    row: str
+    dropped: int
 
 
 _writes: Dict[str, _Writes] = {}
+# Per instance id: how many times the row was dropped (forget).
+_dropped: Dict[str, int] = {}
 
 
 def device_key(host: str, port: int | str | None) -> str:
@@ -227,32 +231,35 @@ def read_mark(instance_id: str) -> ReadMark:
     key = candidate_key(instance_id)
     with _lock:
         writes = _writes_of(key)
-        return ReadMark(writes, writes.count)
+        return ReadMark(writes, writes.count, instance_id, _dropped.get(instance_id, 0))
 
 
 def undisturbed(mark: ReadMark) -> bool:
     """Whether no VyManager write to the router ran at any time since ``mark`` was taken.
 
     The thread that is writing reads its own router undisturbed: it took the
-    mark inside its write, and nothing else writes meanwhile.
+    mark inside its write, and nothing else writes meanwhile. A read through
+    a row that was dropped since (``forget``) is not the row's any more.
     """
     with _lock:
         writes = mark.writes
+        if _dropped.get(mark.row, 0) != mark.dropped:
+            return False
         return writes.count == mark.count and writes.writer in (None, threading.get_ident())
 
 
 def forget(instance_id: str) -> None:
     """Drop a row: it was deleted, or its connection settings changed.
 
-    Counts as a write to the router the row named: a config read from there
-    before (``read_mark``) is not judged as the row's afterwards.
+    A config read through the row before (``read_mark``) is not judged as
+    the row's afterwards; the other rows of the router it named are not
+    touched.
     """
     with _lock:
-        named = _candidate_by_instance.pop(instance_id, None)
+        if _candidate_by_instance.pop(instance_id, None) is not None:
+            _dropped[instance_id] = _dropped.get(instance_id, 0) + 1
         _key_by_instance.pop(instance_id, None)
         _org_by_instance.pop(instance_id, None)
-        if named is not None:
-            _writes_of(named).count += 1
 
 
 def row_changed(instance_id: str) -> None:

@@ -22,10 +22,11 @@ import config_revisions
 import device_keys
 import org_scope
 from events.event_manager import event_manager
-from middleware.session import SessionMiddleware
+from middleware.session import SessionMiddleware, _SecureStr
 from routers.session import session as session_router
 from session_vyos_service import (
     UNRETIRED_SECONDS,
+    _device_config,
     _differing,
     _retire_unasked,
     _retiring,
@@ -33,8 +34,9 @@ from session_vyos_service import (
     cached_session_service,
     get_session_vyos_service,
     require_session_instance,
+    mark_changed,
+    retire_marked,
     retire_session_service,
-    retire_session_services,
 )
 from vyos_service import SETTINGS_CHANGED, VyOSDeviceConfig, VyOSService
 
@@ -42,15 +44,8 @@ ROW = "row-a"
 OPS = [{"op": "set", "path": ["system", "host-name", "edge"]}]
 
 
-class _Key:
-    """As the session middleware wraps the API key."""
-
-    def __init__(self, value: str) -> None:
-        self.value = value
-
-
 def _row(host="a.lab", key="k-old", read=None, **settings) -> dict:
-    row = {"id": ROW, "host": host, "port": 443, "api_key": _Key(key), **settings}
+    row = {"id": ROW, "host": host, "port": 443, "api_key": _SecureStr(key), **settings}
     if read is not None:
         row[device_keys.ROW_READ] = read
     return row
@@ -383,6 +378,82 @@ def test_retiring_waits_while_an_answer_is_being_recorded(old, monkeypatch):
     assert old.retired is True and not retired.is_alive()
 
 
+def test_retiring_waits_while_a_refusal_is_being_recorded(old, monkeypatch):
+    """A 401 that came in time un-verifies the row before the service is retired, not after."""
+    held = _Held(None)
+    monkeypatch.setattr(device_keys, "rejected", held)
+    _answers(old, _refusal())
+    read = _thread(lambda: old.get_full_config(refresh=True))
+    retired = None
+    try:
+        assert held.begun.wait(5)
+        retired = _thread(lambda: retire_session_service(ROW))
+        retired.join(0.3)
+        assert retired.is_alive() and old.retired is False
+    finally:
+        held.let_go.set()
+        read.join(5)
+        if retired is not None:
+            retired.join(5)
+
+    assert old.retired is True and not retired.is_alive()
+
+
+def test_a_retire_waits_for_a_request_that_is_getting_its_service(monkeypatch):
+    """The request's check and its registration are one step: the service it builds is retired too."""
+    held = _Held(None)
+    build = _device_config
+    monkeypatch.setattr("session_vyos_service._device_config", lambda row: (held(), build(row))[1])
+    request = _thread(lambda: get_session_vyos_service(_request(_row(read=device_keys.read_time()))))
+    retired = None
+    try:
+        assert held.begun.wait(5)
+        retired = _thread(lambda: retire_session_service(ROW))
+        retired.join(0.3)
+        assert retired.is_alive()
+    finally:
+        held.let_go.set()
+        request.join(5)
+        if retired is not None:
+            retired.join(5)
+
+    assert request.outcome.retired is True and cached_session_service(ROW) is None
+
+
+def test_a_retire_waits_for_a_request_that_is_noting_the_rows_router(monkeypatch):
+    """The request's check and its note are one step: the row is dropped after the note, not before."""
+    held = _Held(None)
+    note = device_keys.note
+    monkeypatch.setattr(device_keys, "note", lambda *args: (held(), note(*args))[1])
+    request = _thread(lambda: require_session_instance(_request(_row(read=device_keys.read_time()))))
+    retired = None
+    try:
+        assert held.begun.wait(5)
+        retired = _thread(lambda: retire_session_service(ROW))
+        retired.join(0.3)
+        assert retired.is_alive()
+    finally:
+        held.let_go.set()
+        request.join(5)
+        if retired is not None:
+            retired.join(5)
+
+    assert device_keys.candidate_key(ROW) == ROW
+
+
+def test_dropping_a_row_does_not_disturb_the_other_rows_of_its_router(old):
+    """Another row's write on the same router judges its own read as before."""
+    get = _other("row-q", "a.lab")
+    assert device_keys.candidate_key("row-q") == "a.lab:443"
+    through_the_row = device_keys.read_mark(ROW)
+    with device_keys.writing("row-q"):
+        mark = device_keys.read_mark("row-q")
+        retire_session_service(ROW)
+        assert device_keys.undisturbed(mark)
+    assert get.retired is False
+    assert not device_keys.undisturbed(through_the_row)  # a read through the dropped row is not its own
+
+
 def test_a_retire_that_another_overtook_leaves_the_new_service_alone(old, monkeypatch):
     """Two retires of one row: the second to end finds a new service in place, for the new settings."""
     retire = old.retire
@@ -485,12 +556,15 @@ def test_a_row_retired_while_its_request_is_admitted_gets_no_service(old, monkey
     assert cached_session_service(ROW) is None and device_keys.candidate_key(ROW) == ROW
 
 
-DIFFERING = [{"host": "b.lab"}, {"key": "k-new"}, {"commit_confirm_enabled": True}, {"vyos_version": "1.4"}, {"timeout": 30}]
+DIFFERING = {
+    "another-host": {"host": "b.lab"}, "same-host-new-key": {"key": "k-new"}, "port": {"port": 8443},
+    "protocol": {"protocol": "http"}, "verify-ssl": {"verify_ssl": True}, "version": {"vyos_version": "1.4"},
+    "timeout": {"timeout": 30}, "commit-confirm": {"commit_confirm_enabled": True},
+    "commit-confirm-minutes": {"commit_confirm_minutes": 9},
+}
 
 
-@pytest.mark.parametrize(
-    "changed", DIFFERING, ids=["another-host", "same-host-new-key", "commit-confirm", "version", "timeout"],
-)
+@pytest.mark.parametrize("changed", list(DIFFERING.values()), ids=list(DIFFERING))
 def test_a_row_that_differs_from_the_service_in_use_is_refused_and_the_service_stays(old, unasked, changed):
     """A change just committed, its service about to be retired; or a row from before a change."""
     for use in (require_session_instance, get_session_vyos_service):
@@ -900,9 +974,10 @@ def test_a_deleted_instance_has_its_service_retired_once_committed(routes):
     assert device_keys.key_for(INSTANCE) == INSTANCE
 
 
-def _other(instance_id: str) -> VyOSService:
+def _other(instance_id: str, host: str = "c.lab") -> VyOSService:
+    """Another row with its service, in use and verified on ``host``."""
     service = _session_device_registry.register(
-        instance_id, VyOSDeviceConfig(hostname="c.lab", apikey="k", version="1.5", instance_id=instance_id),
+        instance_id, VyOSDeviceConfig(hostname=host, apikey="k", version="1.5", instance_id=instance_id),
     )
     device_keys.verified(instance_id)
     return service
@@ -916,7 +991,7 @@ def test_one_instance_that_cannot_be_retired_does_not_keep_the_others(old, monke
 
     before = device_keys.read_time()
 
-    retire_session_services(["row-0", ROW, ROW])
+    retire_marked(mark_changed(["row-0", ROW, ROW]))
 
     assert old.retired is True and cached_session_service(ROW) is None
     assert device_keys.read_time() == before + 2  # each row once
@@ -960,7 +1035,7 @@ def test_a_service_that_took_the_place_while_another_instance_was_waited_for_is_
 
     monkeypatch.setattr(first, "retire", slow)
 
-    retire_session_services(["row-0", ROW])
+    retire_marked(mark_changed(["row-0", ROW]))
 
     ((new, read),) = made
     assert first.retired is True and old.retired is True
