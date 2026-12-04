@@ -307,6 +307,9 @@ model Instance {
   activeSessions    ActiveSession[]
   userInstanceRoles UserInstanceRole[]
   sshHostKeys       SshHostKey[]
+  commitConfirms    CommitConfirmSession[]
+  stagedChanges     StagedChange[]
+  configCommits     ConfigCommit[]
 
   @@unique([siteId, name])
   @@index([siteId])
@@ -325,6 +328,83 @@ model SshHostKey {
 
   @@id([instanceId, host, port])
   @@map("ssh_host_keys")
+}
+
+// CommitConfirmSession - The pending commit-confirm on one router, so a
+// backend restart keeps the countdown and the commit block (the router has no
+// call that reports a pending timer). Keyed by the normalized "host:port", so
+// every instance row on that router shares it; deleting the row it was started
+// from keeps it. Written by the backend only.
+model CommitConfirmSession {
+  deviceKey      String   @id
+  instanceId     String? // the instance row it was started from
+  startedAt      DateTime
+  expiresAt      DateTime
+  confirmMinutes Int
+  action         String // the router's commit-confirm action: "reboot" or "reload"
+  startedById    String?
+  startedByName  String?
+  startedByOrgId String?
+  unsavedBefore  Boolean  @default(false) // unsaved changes existed when it was armed
+
+  instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
+
+  @@map("commit_confirm_sessions")
+}
+
+// StagedChange - One save staged for a router and not committed yet. Keyed by
+// the normalized "host:port" like CommitConfirmSession, so every instance row
+// on that router shares one candidate, in the order of seq. payload is the
+// AES-256-GCM ciphertext of the operations and of what each was staged
+// against (both carry config values).
+// Written by the backend only.
+model StagedChange {
+  id          String   @id
+  seq         BigInt // place in the router's order, given by the backend
+  deviceKey   String
+  instanceId  String? // the instance row it was staged from
+  authorId    String?
+  authorName  String?
+  authorOrgId String?
+  feature     String // the feature group the save was permitted under
+  train       String // release train of the node kinds the operations were read with
+  payload     String
+  nonce       String
+  createdAt   DateTime
+
+  instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
+
+  @@unique([deviceKey, seq])
+  @@map("staged_changes")
+}
+
+// ConfigCommit - One commit of staged changes that was sent to a router: who
+// committed, how it ended, and the staged changes that went with it (author,
+// page, operations with secrets masked). Keyed by router like StagedChange.
+// Written by the backend only.
+model ConfigCommit {
+  id         String   @id
+  deviceKey  String
+  instanceId String? // the instance row it was committed from
+  actorId    String?
+  actorName  String?
+  actorOrgId String?
+  scope      String // "all" or "mine"
+  status     String // "applied", "reverted", "partial", "failed" or "unknown"
+  changes    Json
+  createdAt  DateTime
+
+  // A commit that armed the router's rollback timer: when it runs out, and who confirmed it when.
+  confirmUntil   DateTime?
+  confirmedAt    DateTime?
+  confirmerId    String?
+  confirmerName  String?
+  confirmerOrgId String?
+
+  instance Instance? @relation(fields: [instanceId], references: [id], onDelete: SetNull)
+
+  @@index([deviceKey, createdAt])
+  @@map("config_commits")
 }
 
 // ActiveSession - Tracks which instance a user is currently connected to

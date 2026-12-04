@@ -19,7 +19,6 @@ from fastapi import APIRouter, HTTPException, Request
 
 from batch_dispatch import INTERNAL_BUILDER_METHODS
 
-from vyos_builders.access_list import AccessListBatchBuilder
 from vyos_builders.as_path_list import AsPathListBatchBuilder
 from vyos_builders.babel import BabelBatchBuilder
 from vyos_builders.bfd import BfdBatchBuilder
@@ -89,11 +88,9 @@ from vyos_builders.pim import PimBatchBuilder
 from vyos_builders.pim6 import Pim6BatchBuilder
 from vyos_builders.pki import PKIBatchBuilder
 from vyos_builders.pppoe_server import PPPoEServerBatchBuilder
-from vyos_builders.prefix_list import PrefixListBatchBuilder
 from vyos_builders.qos import QoSBatchBuilder
 from vyos_builders.rip import RipBatchBuilder
 from vyos_builders.ripng import RipNgBatchBuilder
-from vyos_builders.route_map import RouteMapBatchBuilder
 from vyos_builders.router_advert import RouterAdvertBatchBuilder
 from vyos_builders.rpki import RpkiBatchBuilder
 from vyos_builders.salt_minion import SaltMinionBatchBuilder
@@ -121,11 +118,10 @@ router = APIRouter(prefix="/vyos/operations", tags=["operations"])
 # with the op value as the method args) are listed — the introspected vocabulary
 # matches their real op contract. Excluded:
 #   - Interface sub-types, which use the service.create_*_batch() factory.
-#   - Explicit-dispatch handlers (firewall/groups, firewall/bridge, route, which
-#     inject top-level body fields into builder calls), where the builder
+#   - Explicit-dispatch handlers (firewall/groups, firewall/bridge, route,
+#     prefix-list, access-list, route-map, which inject top-level body fields into builder calls), where the builder
 #     signature would not match how ops are actually invoked.
 _BUILDER_REGISTRY: dict[str, type] = {
-    "access-list": AccessListBatchBuilder,
     "as-path-list": AsPathListBatchBuilder,
     "babel": BabelBatchBuilder,
     "bfd": BfdBatchBuilder,
@@ -173,11 +169,9 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "pim6": Pim6BatchBuilder,
     "pki": PKIBatchBuilder,
     "pppoe-server": PPPoEServerBatchBuilder,
-    "prefix-list": PrefixListBatchBuilder,
     "qos": QoSBatchBuilder,
     "rip": RipBatchBuilder,
     "ripng": RipNgBatchBuilder,
-    "route-map": RouteMapBatchBuilder,
     "router-advert": RouterAdvertBatchBuilder,
     "rpki": RpkiBatchBuilder,
     "salt-minion": SaltMinionBatchBuilder,
@@ -236,6 +230,7 @@ _SUBJECT_FIELDS: dict[str, str] = {
     "virtual-ethernet": "interface",
     "vpp": "interface",
     "vti": "interface",
+    "vxlan": "interface_name",
     "wireless": "interface",
     "wwan": "interface",
 }

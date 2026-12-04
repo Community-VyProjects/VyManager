@@ -235,7 +235,7 @@ async def as_path_list_batch_configure(http_request: Request, body: AsPathListBa
             method(*args)
 
         # Execute batch
-        response = service.execute_batch(builder)
+        response = await run_in_threadpool(service.execute_batch, builder)
 
         return VyOSResponse(
             success=response.status == 200,
@@ -306,13 +306,16 @@ async def reorder_as_path_list_rules(http_request: Request, body: ReorderAsPathL
                 builder.set_rule_regex(body.as_path_list_name, str(new_number), rule_data.regex)
 
         # Execute batch
-        response = service.execute_batch(builder)
+        response = await run_in_threadpool(service.execute_batch, builder)
 
         return VyOSResponse(
             success=response.status == 200,
             data={"message": f"Successfully reordered {len(body.rules)} rules in AS path list {body.as_path_list_name}"},
             error=response.error if response.error else None
         )
+    except HTTPException:
+        # Includes the 409 execute_batch raises while a commit-confirm is pending.
+        raise
     except Exception as e:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")

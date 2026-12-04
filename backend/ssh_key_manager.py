@@ -19,7 +19,7 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
 
-def _get_master_key() -> bytes:
+def master_key() -> bytes:
     """Get the master key (SSH_ENCRYPTION_KEY) — the HKDF input keying material."""
     key_hex = os.getenv("SSH_ENCRYPTION_KEY")
     if not key_hex:
@@ -42,7 +42,7 @@ def _derive_instance_key(instance_id: str) -> bytes:
         salt=None,
         info=instance_id.encode("utf-8"),
     )
-    return hkdf.derive(_get_master_key())
+    return hkdf.derive(master_key())
 
 
 def encrypt_private_key_pem(private_key_pem: bytes, instance_id: str) -> Dict[str, str]:
@@ -110,4 +110,4 @@ def decrypt_private_key(
         except Exception:
             pass  # fall back to the raw master (un-migrated ciphertext)
 
-    return AESGCM(_get_master_key()).decrypt(nonce, encrypted, None)
+    return AESGCM(master_key()).decrypt(nonce, encrypted, None)

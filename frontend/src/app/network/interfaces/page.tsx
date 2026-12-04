@@ -95,6 +95,8 @@ import { DeleteEthernetModal } from "@/components/network/DeleteEthernetModal";
 import { DeleteVLANModal } from "@/components/network/DeleteVLANModal";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
+import { answeredMessage } from "@/lib/api-error";
+import { Loads, RefusedReads } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 
 type InterfaceType = "ethernet" | "vlan" | "wireguard" | "vxlan" | "tunnel" | "bonding" | "bridge" | "dummy" | "geneve" | "input" | "l2tpv3" | "loopback" | "macsec" | "pppoe" | "pseudo-ethernet" | "sstpc" | "virtual-ethernet" | "vpp" | "vti" | "wireless" | "wwan";
@@ -127,6 +129,10 @@ function InterfacesPageInner() {
   const [vxlanCapabilities, setVxlanCapabilities] = useState<VxlanCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Only the load begun last may set the lists, the error and loading.
+  const [loads] = useState(() => new Loads());
+  // The kinds whose read the backend refused this user (403): left out of the list of types.
+  const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedType, setSelectedType] = useState<InterfaceType>("ethernet");
   const [vlanSubTab, setVlanSubTab] = useState<VlanSubTab>("vif");
@@ -190,9 +196,24 @@ function InterfacesPageInner() {
   const [editingVIFC, setEditingVIFC] = useState<VIFCWithParent | null>(null);
 
   // VXLAN Modal states
-  const [isCreateVxlanModalOpen, setIsCreateVxlanModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [vxlanModalOpen, setVxlanModalOpen] = useState(false);
+  const [vxlanModalKey, setVxlanModalKey] = useState(0);
   const [editingVxlan, setEditingVxlan] = useState<VxlanInterface | null>(null);
+  const [deleteVxlanOpen, setDeleteVxlanOpen] = useState(false);
+  const [deleteVxlanKey, setDeleteVxlanKey] = useState(0);
   const [deletingVxlan, setDeletingVxlan] = useState<VxlanInterface | null>(null);
+  const openVxlanModal = (iface: VxlanInterface | null) => {
+    setEditingVxlan(iface);
+    setVxlanModalKey((key) => key + 1);
+    setVxlanModalOpen(true);
+  };
+  const openDeleteVxlan = (iface: VxlanInterface) => {
+    setDeletingVxlan(iface);
+    setDeleteVxlanKey((key) => key + 1);
+    setDeleteVxlanOpen(true);
+  };
 
   // Tunnel state
   const [tunnelInterfaces, setTunnelInterfaces] = useState<TunnelInterface[]>([]);
@@ -253,9 +274,19 @@ function InterfacesPageInner() {
   const [macsecCapabilities, setMacsecCapabilities] = useState<MacsecCapabilities | null>(null);
 
   // MACsec Modal states
-  const [isCreateMacsecModalOpen, setIsCreateMacsecModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its draft from props.
+  const [macsecModalOpen, setMacsecModalOpen] = useState(false);
+  const [macsecModalKey, setMacsecModalKey] = useState(0);
   const [editingMacsec, setEditingMacsec] = useState<MacsecInterface | null>(null);
+  const [deleteMacsecOpen, setDeleteMacsecOpen] = useState(false);
+  const [deleteMacsecKey, setDeleteMacsecKey] = useState(0);
   const [deletingMacsec, setDeletingMacsec] = useState<MacsecInterface | null>(null);
+  const openMacsecModal = (iface: MacsecInterface | null) => {
+    setEditingMacsec(iface);
+    setMacsecModalKey((key) => key + 1);
+    setMacsecModalOpen(true);
+  };
 
   // Bonding state
   const [bondingInterfaces, setBondingInterfaces] = useState<BondingInterface[]>([]);
@@ -407,100 +438,112 @@ function InterfacesPageInner() {
   };
 
   const loadData = async () => {
+    const overtaken = loads.begin();
     try {
-      setError(null);
+      const reads = new RefusedReads<InterfaceType>();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
-        ethernetService.getConfig(),
-        ethernetService.getCapabilities(),
-        wireguardService.getConfig(),
-        vxlanService.getConfig(),
-        vxlanService.getCapabilities(),
-        tunnelService.getConfig(),
-        tunnelService.getCapabilities(),
-        dummyService.getConfig(),
-        dummyService.getCapabilities(),
-        geneveService.getConfig(),
-        geneveService.getCapabilities(),
-        inputService.getConfig(),
-        inputService.getCapabilities(),
-        l2tpv3Service.getConfig(),
-        l2tpv3Service.getCapabilities(),
-        loopbackService.getConfig(),
-        loopbackService.getCapabilities(),
-        macsecService.getConfig(),
-        macsecService.getCapabilities(),
-        bondingService.getConfig(),
-        bondingService.getCapabilities(),
-        bridgeService.getConfig(),
-        bridgeService.getCapabilities(),
-        pppoeService.getConfig(),
-        pppoeService.getCapabilities(),
-        pseudoEthernetService.getConfig(),
-        pseudoEthernetService.getCapabilities(),
-        sstpcService.getConfig(),
-        sstpcService.getCapabilities(),
-        virtualEthernetService.getConfig(),
-        virtualEthernetService.getCapabilities(),
-        vppService.getConfig(),
-        vppService.getCapabilities(),
-        vtiService.getConfig(),
-        vtiService.getCapabilities(),
-        wirelessService.getConfig(),
-        wirelessService.getCapabilities(),
-        wwanService.getConfig(),
-        wwanService.getCapabilities(),
+        reads.read("ethernet", ethernetService.getConfig()),
+        reads.read("ethernet", ethernetService.getCapabilities()),
+        reads.read("wireguard", wireguardService.getConfig()),
+        reads.read("vxlan", vxlanService.getConfig()),
+        reads.read("vxlan", vxlanService.getCapabilities()),
+        reads.read("tunnel", tunnelService.getConfig()),
+        reads.read("tunnel", tunnelService.getCapabilities()),
+        reads.read("dummy", dummyService.getConfig()),
+        reads.read("dummy", dummyService.getCapabilities()),
+        reads.read("geneve", geneveService.getConfig()),
+        reads.read("geneve", geneveService.getCapabilities()),
+        reads.read("input", inputService.getConfig()),
+        reads.read("input", inputService.getCapabilities()),
+        reads.read("l2tpv3", l2tpv3Service.getConfig()),
+        reads.read("l2tpv3", l2tpv3Service.getCapabilities()),
+        reads.read("loopback", loopbackService.getConfig()),
+        reads.read("loopback", loopbackService.getCapabilities()),
+        reads.read("macsec", macsecService.getConfig()),
+        reads.read("macsec", macsecService.getCapabilities()),
+        reads.read("bonding", bondingService.getConfig()),
+        reads.read("bonding", bondingService.getCapabilities()),
+        reads.read("bridge", bridgeService.getConfig()),
+        reads.read("bridge", bridgeService.getCapabilities()),
+        reads.read("pppoe", pppoeService.getConfig()),
+        reads.read("pppoe", pppoeService.getCapabilities()),
+        reads.read("pseudo-ethernet", pseudoEthernetService.getConfig()),
+        reads.read("pseudo-ethernet", pseudoEthernetService.getCapabilities()),
+        reads.read("sstpc", sstpcService.getConfig()),
+        reads.read("sstpc", sstpcService.getCapabilities()),
+        reads.read("virtual-ethernet", virtualEthernetService.getConfig()),
+        reads.read("virtual-ethernet", virtualEthernetService.getCapabilities()),
+        reads.read("vpp", vppService.getConfig()),
+        reads.read("vpp", vppService.getCapabilities()),
+        reads.read("vti", vtiService.getConfig()),
+        reads.read("vti", vtiService.getCapabilities()),
+        reads.read("wireless", wirelessService.getConfig()),
+        reads.read("wireless", wirelessService.getCapabilities()),
+        reads.read("wwan", wwanService.getConfig()),
+        reads.read("wwan", wwanService.getCapabilities()),
       ]);
-      setInterfaces(configData.interfaces);
+      if (overtaken()) {
+        // A load begun later decides what is shown.
+        return;
+      }
+      setInterfaces(configData?.interfaces ?? []);
       setCapabilities(capabilitiesData);
-      setWireGuardInterfaces(wgData.interfaces);
-      setVxlanInterfaces(vxlanData.interfaces);
+      setWireGuardInterfaces(wgData?.interfaces ?? []);
+      setVxlanInterfaces(vxlanData?.interfaces ?? []);
       setVxlanCapabilities(vxlanCapData);
-      setTunnelInterfaces(tunnelData.interfaces);
+      setTunnelInterfaces(tunnelData?.interfaces ?? []);
       setTunnelCapabilities(tunnelCapData);
-      setDummyInterfaces(dummyData.interfaces);
+      setDummyInterfaces(dummyData?.interfaces ?? []);
       setDummyCapabilities(dummyCapData);
-      setGeneveInterfaces(geneveData.interfaces);
+      setGeneveInterfaces(geneveData?.interfaces ?? []);
       setGeneveCapabilities(geneveCapData);
-      setInputInterfaces(inputData.interfaces);
+      setInputInterfaces(inputData?.interfaces ?? []);
       setInputCapabilities(inputCapData);
-      setL2tpv3Interfaces(l2tpv3Data.interfaces);
+      setL2tpv3Interfaces(l2tpv3Data?.interfaces ?? []);
       setL2tpv3Capabilities(l2tpv3CapData);
-      setLoopbackInterfaces(loopbackData.interfaces);
+      setLoopbackInterfaces(loopbackData?.interfaces ?? []);
       setLoopbackCapabilities(loopbackCapData);
-      setMacsecInterfaces(macsecData.interfaces);
+      setMacsecInterfaces(macsecData?.interfaces ?? []);
       setMacsecCapabilities(macsecCapData);
-      setBondingInterfaces(bondingData.interfaces);
+      setBondingInterfaces(bondingData?.interfaces ?? []);
       setBondingCapabilities(bondingCapData);
-      setBridgeInterfaces(bridgeData.interfaces);
+      setBridgeInterfaces(bridgeData?.interfaces ?? []);
       setBridgeCapabilities(bridgeCapData);
-      setPppoeInterfaces(pppoeData.interfaces);
+      setPppoeInterfaces(pppoeData?.interfaces ?? []);
       setPppoeCapabilities(pppoeCapData);
-      setPseudoEthernetInterfaces(pseudoEthernetData.interfaces);
+      setPseudoEthernetInterfaces(pseudoEthernetData?.interfaces ?? []);
       setPseudoEthernetCapabilities(pseudoEthernetCapData);
-      setSstpcInterfaces(sstpcData.interfaces);
+      setSstpcInterfaces(sstpcData?.interfaces ?? []);
       setSstpcCapabilities(sstpcCapData);
-      setVirtualEthernetInterfaces(virtualEthernetData.interfaces);
+      setVirtualEthernetInterfaces(virtualEthernetData?.interfaces ?? []);
       setVirtualEthernetCapabilities(virtualEthernetCapData);
       setVppCapabilities(vppCapData);
-      if (vppCapData.supported) {
-        setVppBonding(vppData.bonding);
-        setVppBridge(vppData.bridge);
-        setVppGre(vppData.gre);
-        setVppIpip(vppData.ipip);
-        setVppLoopback(vppData.loopback);
-        setVppVxlanIfaces(vppData.vxlan);
-        setVppXconnect(vppData.xconnect);
-      }
-      setVtiInterfaces(vtiData.interfaces);
+      // Unsupported or refused: nothing of an earlier load is left in the lists.
+      const vpp = vppCapData?.supported ? vppData : null;
+      setVppBonding(vpp?.bonding ?? []);
+      setVppBridge(vpp?.bridge ?? []);
+      setVppGre(vpp?.gre ?? []);
+      setVppIpip(vpp?.ipip ?? []);
+      setVppLoopback(vpp?.loopback ?? []);
+      setVppVxlanIfaces(vpp?.vxlan ?? []);
+      setVppXconnect(vpp?.xconnect ?? []);
+      setVtiInterfaces(vtiData?.interfaces ?? []);
       setVtiCapabilities(vtiCapData);
-      setWirelessInterfaces(wirelessData.interfaces);
+      setWirelessInterfaces(wirelessData?.interfaces ?? []);
       setWirelessCapabilities(wirelessCapData);
-      setWwanInterfaces(wwanData.interfaces);
+      setWwanInterfaces(wwanData?.interfaces ?? []);
       setWwanCapabilities(wwanCapData);
+      setRefusedTypes(reads.refused);
+      // Only now: until a load succeeds, the lists in state are those of an earlier one.
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
+      if (!overtaken()) {
+        setError(answeredMessage(err, t("page.loadFailed")));
+      }
     } finally {
-      setLoading(false);
+      if (!overtaken()) {
+        setLoading(false);
+      }
     }
   };
 
@@ -510,7 +553,7 @@ function InterfacesPageInner() {
   }, []);
 
   useEffect(() => {
-    if (!interfaces.length) return;
+    if (error || !interfaces.length) return;
     let cancelled = false;
     const refreshTransceivers = async () => {
       const entries = await Promise.all(interfaces.map(async (iface) => {
@@ -528,7 +571,7 @@ function InterfacesPageInner() {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [interfaces]);
+  }, [interfaces, error]);
 
   // Extract VIF (802.1Q) sub-interfaces
   const allVifs: VLANWithParent[] = interfaces.flatMap((iface) =>
@@ -1059,6 +1102,37 @@ function InterfacesPageInner() {
     xconnect: { items: filterVppIface(vppXconnect), label: "XConnect" },
   };
 
+  // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
+  // none), so nothing that shows or uses them is rendered until a load succeeds.
+  if (error) {
+    return (
+      <AppLayout>
+        <div className="p-6">
+          <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
+            <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
+            <div className="flex-1">
+              <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
+              <p className="text-sm text-destructive/90 mt-1">{error}</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={loading}
+                onClick={() => {
+                  setLoading(true);
+                  void loadData();
+                }}
+                className="mt-3"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 mr-2 ${loading ? "animate-spin" : ""}`} />
+                {t("page.tryAgain")}
+              </Button>
+            </div>
+          </div>
+        </div>
+      </AppLayout>
+    );
+  }
+
   return (
     <AppLayout>
       <div className="flex h-full overflow-hidden">
@@ -1092,19 +1166,13 @@ function InterfacesPageInner() {
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message="" size="sm" />
               </div>
-            ) : error ? (
-              <div className="p-4">
-                <div className="flex items-center gap-2 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4" />
-                  <span>{t("page.failedToLoad")}</span>
-                </div>
-              </div>
             ) : (
               <div className="space-y-1 py-3">
                 {/* Bonding */}
                 {(canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("bonding")}
+                  hidden={refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "bonding"
@@ -1141,6 +1209,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.BRIDGE) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("bridge")}
+                  hidden={refusedTypes.has("bridge")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "bridge"
@@ -1177,6 +1246,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.DUMMY) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("dummy")}
+                  hidden={refusedTypes.has("dummy")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "dummy"
@@ -1213,6 +1283,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("ethernet")}
+                  hidden={refusedTypes.has("ethernet")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "ethernet"
@@ -1249,6 +1320,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.GENEVE) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("geneve")}
+                  hidden={refusedTypes.has("geneve")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "geneve"
@@ -1285,6 +1357,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.INPUT_IFACE) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("input")}
+                  hidden={refusedTypes.has("input")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "input"
@@ -1320,6 +1393,7 @@ function InterfacesPageInner() {
                 {/* L2TPv3 */}
                 <button
                   onClick={() => setSelectedType("l2tpv3")}
+                  hidden={refusedTypes.has("l2tpv3")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "l2tpv3"
@@ -1355,6 +1429,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.LOOPBACK) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("loopback")}
+                  hidden={refusedTypes.has("loopback")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "loopback"
@@ -1391,6 +1466,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.MACSEC) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("macsec")}
+                  hidden={refusedTypes.has("macsec")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "macsec"
@@ -1427,6 +1503,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.PPPOE) || canRead(FeatureGroup.INTERFACES)) && (
                   <button
                     onClick={() => setSelectedType("pppoe")}
+                    hidden={refusedTypes.has("pppoe")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "pppoe"
@@ -1463,6 +1540,7 @@ function InterfacesPageInner() {
                 {canRead(FeatureGroup.INTERFACES) && (
                   <button
                     onClick={() => setSelectedType("pseudo-ethernet")}
+                    hidden={refusedTypes.has("pseudo-ethernet")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "pseudo-ethernet"
@@ -1499,6 +1577,7 @@ function InterfacesPageInner() {
                 {(canRead(FeatureGroup.SSTPC) || canRead(FeatureGroup.INTERFACES)) && (
                   <button
                     onClick={() => setSelectedType("sstpc")}
+                    hidden={refusedTypes.has("sstpc")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "sstpc"
@@ -1534,6 +1613,7 @@ function InterfacesPageInner() {
                 {/* Tunnel */}
                 <button
                   onClick={() => setSelectedType("tunnel")}
+                  hidden={refusedTypes.has("tunnel")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "tunnel"
@@ -1569,6 +1649,7 @@ function InterfacesPageInner() {
                 {canRead(FeatureGroup.INTERFACES) && (
                   <button
                     onClick={() => setSelectedType("virtual-ethernet")}
+                    hidden={refusedTypes.has("virtual-ethernet")}
                     className={cn(
                       "w-full text-left rounded-lg px-3 py-3 transition-all",
                       selectedType === "virtual-ethernet"
@@ -1674,6 +1755,7 @@ function InterfacesPageInner() {
                 {/* VTI */}
                 <button
                   onClick={() => setSelectedType("vti")}
+                  hidden={refusedTypes.has("vti")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vti"
@@ -1708,6 +1790,7 @@ function InterfacesPageInner() {
                 {/* VXLAN */}
                 <button
                   onClick={() => setSelectedType("vxlan")}
+                  hidden={refusedTypes.has("vxlan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vxlan"
@@ -1744,6 +1827,7 @@ function InterfacesPageInner() {
                 {/* WireGuard */}
                 <button
                   onClick={() => setSelectedType("wireguard")}
+                  hidden={refusedTypes.has("wireguard")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wireguard"
@@ -1780,6 +1864,7 @@ function InterfacesPageInner() {
                 {/* Wireless */}
                 <button
                   onClick={() => setSelectedType("wireless")}
+                  hidden={refusedTypes.has("wireless")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wireless"
@@ -1814,6 +1899,7 @@ function InterfacesPageInner() {
                 {/* WWAN */}
                 <button
                   onClick={() => setSelectedType("wwan")}
+                  hidden={refusedTypes.has("wwan")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "wwan"
@@ -1910,7 +1996,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "wireguard") {
                     window.location.href = "/vpn/wireguard";
                   } else if (selectedType === "vxlan") {
-                    setIsCreateVxlanModalOpen(true);
+                    openVxlanModal(null);
                   } else if (selectedType === "tunnel") {
                     setIsCreateTunnelModalOpen(true);
                   } else if (selectedType === "dummy") {
@@ -1929,7 +2015,7 @@ function InterfacesPageInner() {
                       setIsCreateLoopbackModalOpen(true);
                     }
                   } else if (selectedType === "macsec") {
-                    setIsCreateMacsecModalOpen(true);
+                    openMacsecModal(null);
                   } else if (selectedType === "bonding") {
                     setIsCreateBondingModalOpen(true);
                   } else if (selectedType === "bridge") {
@@ -2082,18 +2168,6 @@ function InterfacesPageInner() {
             {loading ? (
               <div className="flex items-center justify-center py-12">
                 <LoadingSpinner message={t("page.loading")} size="sm" />
-              </div>
-            ) : error ? (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-4 flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-destructive mt-0.5" />
-                <div className="flex-1">
-                  <h3 className="font-semibold text-destructive">{t("page.failedToLoadInterfaces")}</h3>
-                  <p className="text-sm text-destructive/90 mt-1">{error}</p>
-                  <Button variant="outline" size="sm" onClick={loadData} className="mt-3">
-                    <RefreshCw className="h-3.5 w-3.5 mr-2" />
-                    {t("page.tryAgain")}
-                  </Button>
-                </div>
               </div>
             ) : selectedType === "ethernet" ? (
               /* Ethernet Table */
@@ -2329,10 +2403,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.VXLAN) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVxlan(vx)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVxlan(vx)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2821,7 +2895,7 @@ function InterfacesPageInner() {
                       </TableHeader>
                       <TableBody>
                         {filteredMacsec.map((iface) => {
-                          const securityMode = iface.security?.mka?.cak ? "MKA" : iface.security?.static?.key ? "Static" : null;
+                          const securityMode = iface.security?.static ? "Static" : iface.security?.mka ? "MKA" : null;
                           return (
                             <TableRow key={iface.name} className="group">
                               <TableCell><code className="font-semibold font-mono text-foreground">{iface.name}</code></TableCell>
@@ -2863,10 +2937,10 @@ function InterfacesPageInner() {
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                   {(canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES)) && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingMacsec(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingMacsec(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => { setDeletingMacsec(iface); setDeleteMacsecKey((key) => key + 1); setDeleteMacsecOpen(true); }}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -4188,28 +4262,20 @@ function InterfacesPageInner() {
 
       {/* VXLAN Modals */}
       <VxlanModal
-        open={isCreateVxlanModalOpen || !!editingVxlan}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateVxlanModalOpen(false);
-            setEditingVxlan(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingVxlan(null);
-          loadData();
-        }}
+        key={vxlanModalKey}
+        open={vxlanModalOpen}
+        onOpenChange={setVxlanModalOpen}
+        onSuccess={loadData}
         capabilities={vxlanCapabilities}
-        existingInterfaces={vxlanInterfaces.map((i) => i.name)}
+        others={vxlanInterfaces.filter((i) => i.name !== editingVxlan?.name)}
+        bridgeMember={!!editingVxlan && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingVxlan.name))}
         existing={editingVxlan}
       />
       <DeleteVxlanModal
-        open={!!deletingVxlan}
-        onOpenChange={(open) => !open && setDeletingVxlan(null)}
-        onSuccess={() => {
-          setDeletingVxlan(null);
-          loadData();
-        }}
+        key={deleteVxlanKey}
+        open={deleteVxlanOpen}
+        onOpenChange={setDeleteVxlanOpen}
+        onSuccess={loadData}
         interfaceData={deletingVxlan}
       />
       {/* Tunnel Modals */}
@@ -4369,28 +4435,19 @@ function InterfacesPageInner() {
       />
       {/* MACsec Modals */}
       <MacsecModal
-        open={isCreateMacsecModalOpen || !!editingMacsec}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateMacsecModalOpen(false);
-            setEditingMacsec(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingMacsec(null);
-          loadData();
-        }}
+        key={macsecModalKey}
+        open={macsecModalOpen}
+        onOpenChange={setMacsecModalOpen}
+        onSuccess={loadData}
         capabilities={macsecCapabilities}
         existingInterfaces={macsecInterfaces.map((i) => i.name)}
         existing={editingMacsec}
       />
       <DeleteMacsecModal
-        open={!!deletingMacsec}
-        onOpenChange={(open) => !open && setDeletingMacsec(null)}
-        onSuccess={() => {
-          setDeletingMacsec(null);
-          loadData();
-        }}
+        key={deleteMacsecKey}
+        open={deleteMacsecOpen}
+        onOpenChange={setDeleteMacsecOpen}
+        onSuccess={loadData}
         interfaceData={deletingMacsec}
       />
       {/* Bonding Modals */}
