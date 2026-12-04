@@ -20,13 +20,53 @@ function resolveBackendUrl(): string {
 import { ApiError } from "../types/api";
 import { recordApiError } from "../error-capture";
 import { websocketBaseUrl } from "../ws-base";
+import {
+  BASE_HEADER, ConfigRevisions, REVISION_HEADER, STAGED_HEADER, changesRouter, rewritesConfig,
+} from "./config-revisions";
+import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
 
 export class ApiClient {
   private readonly _baseUrl?: string;
+  // Which config each page's data was read from (see config-revisions.ts).
+  // Only in the browser: on the server one client serves every user.
+  private readonly revisions = typeof window !== "undefined" ? new ConfigRevisions() : null;
 
   constructor(baseUrl?: string) {
     this._baseUrl = baseUrl;
   }
+
+  /** Whether the open page shows config of this feature, or (no feature) any config: see ConfigRevisions.shows. */
+  pageShows(feature?: string): boolean {
+    return this.revisions?.shows(feature) ?? false;
+  }
+
+  private routerTurns = 0;
+
+  /** Another number once the session turned to another router (or to none): what was asked of the last one is not about this one. */
+  router = (): number => this.routerTurns;
+
+  private inBackground = 0;
+
+  /**
+   * For what stays on screen across pages (the search index, the banners): a read started inside
+   * `read` is not the open page's, so it does not make the page one that shows that config
+   * (pageShows). Only a request started before `read` returns counts: call the service method
+   * itself in it, `await apiClient.background(() => service.getConfig())`, one call each.
+   */
+  background<T>(read: () => T): T {
+    this.inBackground += 1;
+    try {
+      return read();
+    } finally {
+      this.inBackground -= 1;
+    }
+  }
+
+  /** Names the open page's current load of config: see ConfigRevisions.load. */
+  pageLoad = (): number => this.revisions?.load ?? 0;
+
+  /** Calls the listener whenever pageLoad() gives another number; returns how to stop. */
+  onPageLoad = (listener: () => void): (() => void) => this.revisions?.onLoad(listener) ?? (() => {});
 
   private get baseUrl(): string {
     return this._baseUrl ?? resolveBackendUrl();
@@ -37,6 +77,11 @@ export class ApiClient {
     options?: RequestInit
   ): Promise<T> {
     const url = `${this.baseUrl}${endpoint}`;
+    const method = (options?.method ?? "GET").toUpperCase();
+    // What this request's answer is recorded with: the page it was sent from.
+    const begun = this.revisions?.begin(window.location?.pathname ?? "") ?? 0;
+    const byPage = this.inBackground === 0;
+    const base = method === "GET" ? undefined : this.revisions?.baseFor(endpoint);
 
     try {
       const response = await fetch(url, {
@@ -44,9 +89,27 @@ export class ApiClient {
         credentials: "include", // Send cookies (including session token) with every request
         headers: {
           "Content-Type": "application/json",
+          ...(base ? { [BASE_HEADER]: base } : {}),
           ...options?.headers,
         },
       });
+
+      if (response.ok && method === "GET") {
+        this.revisions?.record(endpoint, response.headers.get(REVISION_HEADER), begun, byPage);
+      }
+      if (response.ok && changesRouter(endpoint)) {
+        this.routerTurns += 1;
+      }
+      if (response.ok && (changesRouter(endpoint) || rewritesConfig(endpoint))) {
+        this.revisions?.clear();
+      }
+      if (response.headers.get(STAGED_HEADER) === "1") {
+        noteStaged();
+      }
+      if (response.ok && typeof window !== "undefined" && mayStage(endpoint, method)) {
+        // A save is staged, not committed: the pending-changes banner fetches its list again.
+        notifyPendingChanged();
+      }
 
       if (!response.ok) {
         let errorMessage = `HTTP error! status: ${response.status}`;

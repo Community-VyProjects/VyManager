@@ -1,9 +1,16 @@
 """Batch getattr dispatch must go through resolve_batch_method."""
 
+import re
+
 import pytest
 from fastapi import HTTPException
 
-from batch_dispatch import INTERNAL_BUILDER_METHODS, resolve_batch_method
+from batch_dispatch import (
+    INTERNAL_BUILDER_METHODS,
+    call_comma_batch_op,
+    call_item_batch_op,
+    resolve_batch_method,
+)
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 
 
@@ -37,3 +44,256 @@ def test_allows_real_builder_method():
     method = resolve_batch_method(builder, "set_redistribute")
     assert callable(method)
     assert "add_set" in INTERNAL_BUILDER_METHODS
+
+
+class _CommaBuilder:
+    """Records the calls call_comma_batch_op makes."""
+
+    def __init__(self):
+        self.calls = []
+
+    def delete_all(self):
+        self.calls.append(("delete_all",))
+
+    def delete_one(self, name):
+        self.calls.append(("delete_one", name))
+
+    def set_pair(self, name, value):
+        self.calls.append(("set_pair", name, value))
+
+
+class _ItemBuilder:
+    """Records the calls call_item_batch_op makes."""
+
+    def __init__(self):
+        self.calls = []
+
+    def delete_all(self):
+        self.calls.append(("delete_all",))
+
+    def delete_item(self, item):
+        self.calls.append(("delete_item", item))
+
+    def set_leaf(self, item, value):
+        self.calls.append(("set_leaf", item, value))
+
+    def set_pair(self, item, key, value):
+        self.calls.append(("set_pair", item, key, value))
+
+
+def test_item_op_binds_the_item_and_splits_the_rest():
+    builder = _ItemBuilder()
+    call_item_batch_op(builder, "delete_item", "eth1", None)
+    call_item_batch_op(builder, "delete_item", "eth1", "")
+    call_item_batch_op(builder, "set_leaf", "eth1", "a|b")
+    call_item_batch_op(builder, "set_pair", "eth1", "k|v|w")
+    assert builder.calls == [
+        ("delete_item", "eth1"),
+        ("delete_item", "eth1"),
+        ("set_leaf", "eth1", "a|b"),
+        ("set_pair", "eth1", "k", "v|w"),
+    ]
+
+
+@pytest.mark.parametrize("value", ["mode", "  "])
+def test_item_only_op_with_a_value_is_400(value):
+    """A value on an item-only op must not run the wider op."""
+    builder = _ItemBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_item_batch_op(builder, "delete_item", "eth1", value)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == "Operation delete_item takes no value"
+    assert builder.calls == []
+
+
+@pytest.mark.parametrize("op, value, detail", [
+    ("delete_all", None, "Invalid operation: delete_all"),
+    ("delete_all", "x", "Invalid operation: delete_all"),
+    ("set_leaf", None, "Operation set_leaf requires a value"),
+    ("set_leaf", "", "Operation set_leaf requires a value"),
+    ("set_leaf", "  ", "Operation set_leaf requires a value"),
+    ("set_pair", "k", "Operation set_pair requires 2 values"),
+    ("set_pair", "k|", "Operation set_pair requires 2 values"),
+    ("set_pair", " |v", "Operation set_pair requires 2 values"),
+    ("no_such_op", "x", "Unknown operation: no_such_op"),
+    ("_private", None, "Invalid operation: _private"),
+])
+def test_item_op_bad_input_is_400(op, value, detail):
+    builder = _ItemBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_item_batch_op(builder, op, "eth1", value)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == detail
+    assert builder.calls == []
+
+
+def test_item_op_keeps_a_blank_value_when_blank_is_not_missing():
+    builder = _ItemBuilder()
+    call_item_batch_op(builder, "set_leaf", "eth1", "  ", blank_is_missing=False)
+    call_item_batch_op(builder, "set_pair", "eth1", " | ", blank_is_missing=False)
+    assert builder.calls == [
+        ("set_leaf", "eth1", "  "),
+        ("set_pair", "eth1", " ", " "),
+    ]
+
+
+@pytest.mark.parametrize("op, value, detail", [
+    ("set_leaf", None, "Operation set_leaf requires a value"),
+    ("set_leaf", "", "Operation set_leaf requires a value"),
+    ("set_pair", "k|", "Operation set_pair requires 2 values"),
+    ("set_pair", "|v", "Operation set_pair requires 2 values"),
+    ("delete_item", " ", "Operation delete_item takes no value"),
+])
+def test_item_op_without_blank_check_still_rejects_missing_parts(op, value, detail):
+    builder = _ItemBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_item_batch_op(builder, op, "eth1", value, blank_is_missing=False)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == detail
+    assert builder.calls == []
+
+
+def test_item_op_splits_on_the_given_separator():
+    builder = _ItemBuilder()
+    call_item_batch_op(builder, "set_pair", 100, "address-group:T-A:B", separator=":")
+    call_item_batch_op(builder, "set_leaf", 100, "a|b:c", separator=":")
+    assert builder.calls == [
+        ("set_pair", 100, "address-group", "T-A:B"),
+        ("set_leaf", 100, "a|b:c"),
+    ]
+    with pytest.raises(HTTPException) as ei:
+        call_item_batch_op(builder, "set_pair", 100, "k|v", separator=":")
+    assert ei.value.detail == "Operation set_pair requires 2 values"
+    with pytest.raises(HTTPException) as ei:
+        call_item_batch_op(builder, "delete_item", 100, "x", separator=":")
+    assert ei.value.detail == "Operation delete_item takes no value"
+
+
+class _BoundBuilder(_ItemBuilder):
+    """Item ops plus ops under a request-level sub-id (a pool of a rule)."""
+
+    def delete_pool(self, item, pool):
+        self.calls.append(("delete_pool", item, pool))
+
+    def set_pool_leaf(self, item, pool, value):
+        self.calls.append(("set_pool_leaf", item, pool, value))
+
+
+def test_item_op_binds_a_named_request_id():
+    builder = _BoundBuilder()
+    call_item_batch_op(builder, "delete_pool", 100, None, bound={"pool": 2})
+    call_item_batch_op(builder, "set_pool_leaf", 100, "1-65535|x", bound={"pool": 2})
+    call_item_batch_op(builder, "delete_item", 100, None, bound={"pool": None})
+    call_item_batch_op(builder, "set_leaf", 100, "v", bound={"pool": None})
+    assert builder.calls == [
+        ("delete_pool", 100, 2),
+        ("set_pool_leaf", 100, 2, "1-65535|x"),
+        ("delete_item", 100),
+        ("set_leaf", 100, "v"),
+    ]
+
+
+@pytest.mark.parametrize("op, pool, value, detail", [
+    ("delete_pool", None, None, "Operation delete_pool requires pool"),
+    ("set_pool_leaf", None, "v", "Operation set_pool_leaf requires pool"),
+    ("delete_item", 1, None, "Operation delete_item takes no pool"),
+    ("set_leaf", 1, "v", "Operation set_leaf takes no pool"),
+    ("delete_pool", 1, "address", "Operation delete_pool takes no value"),
+    ("set_pool_leaf", 1, None, "Operation set_pool_leaf requires a value"),
+    ("set_pool_leaf", 1, " ", "Operation set_pool_leaf requires a value"),
+])
+def test_item_op_bound_id_bad_input_is_400(op, pool, value, detail):
+    builder = _BoundBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_item_batch_op(builder, op, 100, value, bound={"pool": pool})
+    assert ei.value.status_code == 400
+    assert ei.value.detail == detail
+    assert builder.calls == []
+
+
+def test_comma_op_splits_into_the_parameter_count():
+    builder = _CommaBuilder()
+    call_comma_batch_op(builder, "delete_all", None)
+    call_comma_batch_op(builder, "delete_all", "")
+    call_comma_batch_op(builder, "delete_one", "a,b")
+    call_comma_batch_op(builder, "set_pair", "eth0,192.0.2.1,9")
+    assert builder.calls == [
+        ("delete_all",),
+        ("delete_all",),
+        ("delete_one", "a,b"),
+        ("set_pair", "eth0", "192.0.2.1,9"),
+    ]
+
+
+def test_comma_op_allows_an_empty_part_only_for_named_params():
+    """may_be_empty lets the named part be blank; the other parts and the whole value stay required."""
+    builder = _CommaBuilder()
+    call_comma_batch_op(builder, "set_pair", "eth0,", may_be_empty=("value",))
+    assert builder.calls == [("set_pair", "eth0", "")]
+    for value, detail in (
+        (",x", "Operation set_pair requires 2 values"),
+        ("eth0", "Operation set_pair requires 2 values"),
+        ("", "Operation set_pair requires a value"),
+        (None, "Operation set_pair requires a value"),
+    ):
+        with pytest.raises(HTTPException) as ei:
+            call_comma_batch_op(builder, "set_pair", value, may_be_empty=("value",))
+        assert ei.value.status_code == 400
+        assert ei.value.detail == detail
+    with pytest.raises(HTTPException) as ei:
+        call_comma_batch_op(builder, "delete_one", "", may_be_empty=("name",))
+    assert ei.value.detail == "Operation delete_one requires a value"
+    assert builder.calls == [("set_pair", "eth0", "")]
+
+
+def test_comma_op_name_pattern_matches_the_whole_first_argument():
+    """name_pattern checks the part the method receives, so a one-arg op cannot take "a,b"."""
+    pattern = re.compile(r"[a-z0-9]+")
+    builder = _CommaBuilder()
+    call_comma_batch_op(builder, "delete_one", "eth0", name_pattern=pattern)
+    call_comma_batch_op(builder, "set_pair", "eth0,x,y", name_pattern=pattern)
+    call_comma_batch_op(builder, "delete_all", None, name_pattern=pattern)
+    assert builder.calls == [
+        ("delete_one", "eth0"),
+        ("set_pair", "eth0", "x,y"),
+        ("delete_all",),
+    ]
+    for op, value in (
+        ("delete_one", "eth0,x"),
+        ("delete_one", "eth0\n"),
+        ("set_pair", "ETH0,x"),
+        ("set_pair", " eth0,x"),
+    ):
+        with pytest.raises(HTTPException) as ei:
+            call_comma_batch_op(builder, op, value, name_pattern=pattern)
+        assert ei.value.status_code == 400
+        assert ei.value.detail == f"Invalid name in operation '{op}'."
+    assert len(builder.calls) == 3
+
+
+def test_comma_op_zero_arg_with_a_value_is_400():
+    """A value on a zero-arg op must not run the wider op."""
+    builder = _CommaBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_comma_batch_op(builder, "delete_all", "eth0")
+    assert ei.value.status_code == 400
+    assert ei.value.detail == "Operation delete_all takes no value"
+    assert builder.calls == []
+
+
+@pytest.mark.parametrize("op, value, detail", [
+    ("delete_one", None, "Operation delete_one requires a value"),
+    ("delete_one", "", "Operation delete_one requires a value"),
+    ("set_pair", "eth0", "Operation set_pair requires 2 values"),
+    ("set_pair", "eth0,", "Operation set_pair requires 2 values"),
+    ("set_pair", ",x", "Operation set_pair requires 2 values"),
+    ("no_such_op", "x", "Unknown operation: no_such_op"),
+    ("_private", None, "Invalid operation: _private"),
+])
+def test_comma_op_bad_input_is_400(op, value, detail):
+    builder = _CommaBuilder()
+    with pytest.raises(HTTPException) as ei:
+        call_comma_batch_op(builder, op, value)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == detail
+    assert builder.calls == []

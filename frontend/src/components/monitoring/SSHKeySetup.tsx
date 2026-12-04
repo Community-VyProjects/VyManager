@@ -7,6 +7,7 @@ import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucid
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
+import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
 interface SSHKeySetupProps {
   instanceId: string;
@@ -51,20 +52,16 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       setError(null);
       const generated = await monitoringService.generateSSHKey(instanceId);
       const parsed = opensshPublicKeyParts(generated.public_key);
-      if (parsed) {
-        const result = await systemSettingsService.addSshKey(
-          effectiveUsername,
-          "vymanager",
-          parsed.type,
-          parsed.data,
-        );
-        if (!result.success) {
-          throw new Error(result.error || t("sshKey.installFailed"));
-        }
-        await monitoringService.markKeyConfigured(instanceId, true);
-      }
+      const outcome = await installGenerated(
+        parsed,
+        (key) => systemSettingsService.addSshKey(effectiveUsername, KEY_NAME, key.type, key.data),
+        () => monitoringService.markKeyConfigured(instanceId, true),
+        t("sshKey.installFailed"),
+      );
       await loadStatus();
-      onConfigured?.();
+      if (outcome.configured) {
+        onConfigured?.();
+      }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : t("sshKey.generateFailed");
       setError(message);
@@ -186,7 +183,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
 
       {/* Step 1: Generate Key */}
       {!status?.has_key && (
-        <Button onClick={handleGenerate} disabled={generating} className="w-full">
+        <Button type="button" onClick={handleGenerate} disabled={generating} className="w-full">
           {generating ? (
             <>
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -211,6 +208,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
                 {status.public_key}
               </pre>
               <Button
+                type="button"
                 variant="outline"
                 size="sm"
                 className="absolute top-2 right-2"
@@ -221,6 +219,11 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </div>
           </div>
 
+          {/* Always shown: whether a key generated here is still among the pending changes is not known to this dialog. */}
+          <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3">
+            <p className="text-sm">{t("sshKey.pendingCommit", { button: t("sshKey.markConfigured") })}</p>
+          </div>
+
           <div className="rounded-lg bg-muted/50 border p-3 space-y-2">
             <p className="text-sm font-medium">{t("sshKey.installOnVyos")}</p>
             <p className="text-xs text-muted-foreground">
@@ -228,15 +231,15 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
             </p>
             <pre className="rounded bg-background p-2 text-xs font-mono overflow-x-auto">
 {`configure
-set system login user ${effectiveUsername} authentication public-keys vymanager type ssh-ed25519
-set system login user ${effectiveUsername} authentication public-keys vymanager key ${status.public_key?.split(" ")[1] || "<KEY>"}
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} type ssh-ed25519
+set system login user ${effectiveUsername} authentication public-keys ${KEY_NAME} key ${status.public_key?.split(" ")[1] || "<KEY>"}
 commit
 save`}
             </pre>
           </div>
 
           <div className="flex gap-2">
-            <Button onClick={handleMarkConfigured} disabled={marking} className="flex-1">
+            <Button type="button" onClick={handleMarkConfigured} disabled={marking} className="flex-1">
               {marking ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -249,7 +252,7 @@ save`}
                 </>
               )}
             </Button>
-            <Button variant="outline" onClick={handleGenerate} disabled={generating}>
+            <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating}>
               <RefreshCw className="h-4 w-4" />
             </Button>
           </div>
@@ -259,7 +262,7 @@ save`}
       {/* Configured: show management options */}
       {status?.configured && (
         <div className="flex gap-2">
-          <Button variant="outline" onClick={handleGenerate} disabled={generating} className="flex-1">
+          <Button type="button" variant="outline" onClick={handleGenerate} disabled={generating} className="flex-1">
             {generating ? (
               <>
                 <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -272,7 +275,7 @@ save`}
               </>
             )}
           </Button>
-          <Button variant="destructive" onClick={handleDelete} disabled={deleting}>
+          <Button type="button" variant="destructive" onClick={handleDelete} disabled={deleting}>
             {deleting ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
@@ -288,6 +291,7 @@ save`}
           <p className="text-sm">{t("sshKey.resetHostKeyDone")}</p>
         )}
         <Button
+          type="button"
           variant="outline"
           onClick={handleResetHostKey}
           disabled={resettingHostKey}
