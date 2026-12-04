@@ -60,6 +60,11 @@ export function operationParts(operation: PendingOperation): CommandPart[] {
   });
 }
 
+/** A config path as it is written in a command: each name quoted where a command would quote it. */
+export function pathText(path: string[]): string {
+  return operationParts({ op: "set", path }).slice(1).map((part) => part.text).join(" ");
+}
+
 /** The operation as the CLI command it stands for (see operationParts), nothing left out. */
 export function operationText(operation: PendingOperation): string {
   return operationParts(operation).map((part) => part.text).join(" ");

@@ -19,7 +19,8 @@ function LongPart({ cut }: { cut: NonNullable<CommandPart["cut"]> }) {
   return (
     <>
       {cut.start}
-      <span className={cn(!whole && "sr-only")}>{cut.middle}</span>
+      {/* sr-only would fold runs of spaces and line breaks in what is copied: keep them. */}
+      <span className={cn(!whole && "sr-only whitespace-pre-wrap!")}>{cut.middle}</span>
       {!whole && <span aria-hidden="true" className="select-none">…</span>}
       {cut.end}{" "}
       <Button

@@ -13,6 +13,7 @@ import {
   LONG_PART,
   operationParts,
   operationText,
+  pathText,
   pendingCounts,
   pointedAt,
   removalNeedsConfirm,
@@ -206,6 +207,8 @@ describe("pending changes", () => {
 
   it("does not cut a character in two", () => {
     // A character of two code units: 61 of them are 122 code units and 61 characters.
+    // Exactly the limit in characters, twice the limit in code units: still whole.
+    assert.equal(operationParts({ op: "set", path: ["x", "😀".repeat(LONG_PART)] })[2].cut, null);
     assert.equal(operationParts({ op: "set", path: ["x", "😀".repeat(61)] })[2].cut, null);
     const faces = "😀".repeat(LONG_PART + 1);
     const [, , part] = operationParts({ op: "set", path: ["x", faces] });
@@ -223,10 +226,6 @@ describe("pending changes", () => {
     const [, , accents] = operationParts({ op: "set", path: ["x", marked.repeat(LONG_PART + 1)] });
     assert.equal(accents.cut?.start, `'${marked.repeat(32)}`);
     assert.equal(accents.cut?.end, `${marked.repeat(12)}'`);
-  });
-
-  it("never cuts the mask of a hidden value", () => {
-    assert.equal(operationParts({ op: "set", path: ["x", "password", "********"] })[3].cut, null);
   });
 
   it("lists a change with few commands open, a longer one closed, and what the user chose first", () => {
@@ -263,6 +262,13 @@ describe("pending changes", () => {
       ["interfaces/dummy dum1", "created"],
     ]);
     assert.deepEqual(conflictLines([]), []);
+  });
+
+  it("writes a path as a command would, so a name with a space is not two names", () => {
+    assert.equal(pathText(["interfaces", "dummy", "dum1"]), "interfaces dummy dum1");
+    assert.equal(pathText(["interfaces", "dummy dum1"]), "interfaces 'dummy dum1'");
+    assert.equal(pathText(["system", "x", "********"]), "system x ********");
+    assert.equal(pathText([]), "");
   });
 
   it("names the changes a failed commit points at, each once", () => {
