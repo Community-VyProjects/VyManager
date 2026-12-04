@@ -160,3 +160,15 @@ describe("the interfaces page after a load that failed", () => {
     assert.match(inner, /if \(error \|\| !interfaces\.length\) return;[\s\S]{0,700}\}, \[interfaces, error\]\);/);
   });
 });
+
+describe("the interfaces page sidebar header", () => {
+  const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8");
+  const header = page.slice(page.indexOf('{t("page.title")}'), page.indexOf("<Separator />"));
+
+  it("hides the total count during the initial load and tracks manual refresh state", () => {
+    assert.match(header, /\{!loading && \(\s*<p[\s\S]*?t\("page\.total"/);
+    assert.match(header, /onClick=\{handleRefresh\}[\s\S]*?disabled=\{loading \|\| refreshing\}/);
+    assert.match(header, /<RefreshCw className=\{`h-4 w-4 \$\{loading \|\| refreshing \? "animate-spin" : ""\}`\}/);
+    assert.match(page, /const handleRefresh = async \(\) => \{\s*setRefreshing\(true\);\s*try \{\s*await loadData\(\);\s*\} finally \{\s*setRefreshing\(false\);\s*\}\s*\};/);
+  });
+});
