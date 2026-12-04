@@ -72,11 +72,26 @@
     "preference": "优先级",
     "sourceAddress": "源地址",
     "sshUsername": "SSH 用户名",
-    "sshKey": "SSH 密钥"
+    "sshKey": "SSH 密钥",
+    "modalTitle": "RPKI — {vrf}",
+    "cacheNameRequired": "每个缓存服务器都需要名称。",
+    "cacheNameDuplicate": "缓存服务器 {name} 重复。",
+    "cacheNameComma": "缓存服务器名称 {name} 不能包含逗号。",
+    "portRequired": "缓存服务器 {name} 需要端口。",
+    "preferenceRequired": "缓存服务器 {name} 需要优先级。",
+    "sshIncomplete": "缓存服务器 {name} 需要同时设置 SSH 用户名和 SSH 密钥。",
+    "range": "{label} 必须在 {min} 到 {max} 之间。",
+    "cacheRange": "缓存服务器 {name}：{label} 必须在 {min} 到 {max} 之间。",
+    "enable": "启用 RPKI",
+    "enableDescription": "在 VRF {vrf} 中创建 RPKI 节点？",
+    "remove": "移除 RPKI",
+    "removeDescription": "删除 VRF {vrf} 的全部 RPKI 配置？",
+    "apply": "应用"
   },
   "schemaEditor": {
     "select": "请选择…",
-    "addListItem": "添加{label}…"
+    "addListItem": "添加{label}…",
+    "secretIsMask": "{field}：请输入密钥本身，而不是掩码。"
   },
   "entityList": {
     "deleteFailed": "删除失败",
@@ -136,9 +151,6 @@
       },
       "area": {
         "label": "区域"
-      },
-      "areaPasswordAuthenticateSnp": {
-        "label": "区域 authenticate-snp"
       },
       "areaPasswordMd5": {
         "label": "区域密码（MD5）"
@@ -310,9 +322,6 @@
       },
       "distributeListImport": {
         "label": "Distribute-list 导入"
-      },
-      "domainPasswordAuthenticateSnp": {
-        "label": "域 authenticate-snp"
       },
       "domainPasswordMd5": {
         "label": "域密码（MD5）"
@@ -831,7 +840,7 @@
         "label": "被动"
       },
       "passiveInterface": {
-        "label": "被动接口"
+        "label": "默认被动"
       },
       "password": {
         "label": "密码"
@@ -962,9 +971,6 @@
       "setOverloadBit": {
         "label": "设置过载位"
       },
-      "setOverloadBitOnStartup": {
-        "label": "启动时过载位（秒）"
-      },
       "shortcut": {
         "label": "Shortcut"
       },
@@ -1036,9 +1042,6 @@
       },
       "trafficEngineeringExport": {
         "label": "TE 导出"
-      },
-      "trafficEngineeringInterArea": {
-        "label": "TE 跨区域"
       },
       "transmitDelay": {
         "label": "发送延迟"
@@ -1129,8 +1132,10 @@
       "ipv4Multicast": "IPv4 组播",
       "ipv4Unicast": "IPv4 单播",
       "ipv4Vpn": "IPv4 VPN",
+      "ipv6Dstsrc": "IPv6 源/目的",
       "ipv6Flowspec": "IPv6 flowspec",
       "ipv6LabeledUnicast": "IPv6 labeled-unicast",
+      "ipv6Mgmt": "IPv6 管理",
       "ipv6Multicast": "IPv6 组播",
       "ipv6Unicast": "IPv6 单播",
       "ipv6Vpn": "IPv6 VPN",
@@ -1162,13 +1167,11 @@
       "rsClient": "RS 客户端",
       "rsServer": "RS 服务器",
       "secondary": "备",
-      "sendOnly": "仅发送",
       "shortcut": "Shortcut",
       "standard": "标准",
       "static": "静态",
       "stub": "Stub",
       "transition": "Transition",
-      "validate": "验证",
       "wide": "Wide"
     },
     "bgpAf": {

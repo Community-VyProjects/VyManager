@@ -5,6 +5,9 @@ import type { ConfigDiff, CommitConfirmStatus } from "@/lib/api/config";
 import type { PowerStatusResponse } from "@/lib/api/power";
 import { configService } from "@/lib/api/config";
 import { powerService } from "@/lib/api/power";
+import { notifyPendingChanged, signalsPending } from "@/lib/pending-signal";
+import { hearEvent } from "@/lib/commit-signal";
+import { apiClient } from "@/lib/api/client";
 
 // ============================================================================
 // Types
@@ -25,6 +28,7 @@ export interface BannerSSEState {
 
 interface SSEEvent {
   type: string;
+  // For "config_committed": { id }, read by committedId.
   data: {
     config_diff?: ConfigDiff | null;
     commit_confirm?: CommitConfirmStatus | null;
@@ -52,7 +56,7 @@ export function useBannerEvents(): BannerSSEState {
   // with null data, meaning "something changed, go re-fetch")
   const refreshConfigDiff = useCallback(async () => {
     try {
-      const diff = await configService.getDiff();
+      const diff = await apiClient.background(() => configService.getDiff());
       setData((prev) => ({ ...prev, configDiff: diff }));
     } catch {
       // Ignore — next SSE push or poll will catch up
@@ -61,7 +65,7 @@ export function useBannerEvents(): BannerSSEState {
 
   const refreshCommitConfirm = useCallback(async () => {
     try {
-      const cc = await configService.getCommitConfirmStatus();
+      const cc = await apiClient.background(() => configService.getCommitConfirmStatus());
       setData((prev) => ({ ...prev, commitConfirm: cc }));
     } catch {
       // Ignore
@@ -70,7 +74,7 @@ export function useBannerEvents(): BannerSSEState {
 
   const refreshPowerStatus = useCallback(async () => {
     try {
-      const ps = await powerService.getStatus();
+      const ps = await apiClient.background(() => powerService.getStatus());
       setData((prev) => ({ ...prev, powerStatus: ps }));
     } catch {
       // Ignore
@@ -99,6 +103,16 @@ export function useBannerEvents(): BannerSSEState {
 
         try {
           const parsed = JSON.parse(event.data) as SSEEvent;
+
+          // Someone staged, removed or committed changes on this router, or the stream
+          // (re)connected: the pending-changes banner fetches its list again.
+          if (signalsPending(parsed.type)) {
+            notifyPendingChanged();
+          }
+
+          // An entry reached the router's history (a commit, or a removal of pending changes):
+          // whoever shows them asks for that entry.
+          hearEvent(parsed.type, parsed.data);
 
           switch (parsed.type) {
             case "banner_state": {

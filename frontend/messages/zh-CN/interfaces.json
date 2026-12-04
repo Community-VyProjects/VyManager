@@ -3,7 +3,6 @@
     "title": "接口",
     "total": "共 {count} 个",
     "loadFailed": "加载接口数据失败",
-    "failedToLoad": "加载失败",
     "loading": "正在加载接口...",
     "failedToLoadInterfaces": "加载接口失败",
     "tryAgain": "重试"

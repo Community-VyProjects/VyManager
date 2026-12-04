@@ -9,7 +9,9 @@ on their active VyOS instance.
 from fastapi import Request, HTTPException
 from typing import Optional
 
+import candidate_state
 from org_scope import org_id_from_state, request_scoped_conn
+from rbac_permissions import is_admin as _is_admin
 from rbac_permissions import (
     FeatureGroup,
     PermissionLevel,
@@ -89,6 +91,7 @@ async def require_permission(
     async with request_scoped_conn(request) as conn:
         # Site ADMIN bypasses all permission checks
         if await is_super_admin(conn, user["id"]):
+            _note_passed(feature, level)
             return
 
         if not instance:
@@ -115,6 +118,13 @@ async def require_permission(
             status_code=403,
             detail=f"Insufficient permissions. {level_name.capitalize()} access to {feature_name} required."
         )
+    _note_passed(feature, level)
+
+
+def _note_passed(feature: FeatureGroup, level: PermissionLevel) -> None:
+    """Keep the groups a request was allowed to write: a change it stages carries them (see candidate_state)."""
+    if level == PermissionLevel.WRITE:
+        candidate_state.note_write_check(feature.value)
 
 
 async def require_read_permission(request: Request, feature: FeatureGroup) -> None:
@@ -154,6 +164,36 @@ async def require_any_read_permission(request: Request) -> None:
         raise HTTPException(
             status_code=403,
             detail="Insufficient permissions. Read access required.",
+        )
+
+
+async def require_any_write_permission(request: Request) -> None:
+    """Require WRITE on at least one feature of the active instance, and no read-only token."""
+    reject_read_only_token(request)
+    user = getattr(request.state, "user", None)
+    if not user:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    instance = getattr(request.state, "instance", None)
+    async with request_scoped_conn(request) as conn:
+        if await is_super_admin(conn, user["id"]):
+            return
+        if not instance:
+            raise HTTPException(
+                status_code=404,
+                detail="No active VyOS instance. Please connect to an instance first.",
+            )
+        permissions = await get_user_permissions(
+            conn,
+            user["id"],
+            instance["id"],
+            org_id=org_id_from_state(request),
+        )
+
+    if PermissionLevel.WRITE not in permissions.values():
+        raise HTTPException(
+            status_code=403,
+            detail="Insufficient permissions. Write access required.",
         )
 
 
@@ -279,3 +319,12 @@ def get_feature_for_router(router_prefix: str) -> Optional[FeatureGroup]:
         Feature group or None if not mapped
     """
     return ROUTER_FEATURE_MAP.get(router_prefix)
+
+
+async def caller_is_administrator(request: Request) -> bool:
+    """Whether the request's user is an administrator (``is_admin``); False for a request with no user."""
+    user = getattr(request.state, "user", None)
+    if not isinstance(user, dict) or not user.get("id"):
+        return False
+    async with request_scoped_conn(request) as conn:
+        return await _is_admin(conn, user["id"])

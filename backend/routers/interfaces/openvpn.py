@@ -302,7 +302,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
 
     service = get_session_vyos_service(http_request)
     batch = service.create_openvpn_batch()
-    return run_interface_batch(service, batch, request)
+    return await run_in_threadpool(run_interface_batch, service, batch, request)
 
 
 # ============================================================================

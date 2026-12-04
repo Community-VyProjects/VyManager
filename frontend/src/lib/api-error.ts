@@ -12,6 +12,27 @@ export function thrownMessage(err: unknown, fallback = "Command failed"): string
   return fallback;
 }
 
+/**
+ * The message the backend itself gave for a failed request, else the fallback (pass a translated one).
+ *
+ * That is the text under `detail` in the answer's JSON body, where the backend puts its messages.
+ * Everything else is English made up on the way and not shown: the client's own texts ("HTTP error!
+ * status: 500", "Network error occurred", the start of an HTML page, its shortened "Failed to
+ * connect"), and the frontend proxy's answers when the backend is down or unreadable, which come
+ * under `error`. A `detail` that is no text (a 422's list) gives the fallback as well.
+ */
+export function answeredMessage(err: unknown, fallback: string): string {
+  if (!err || typeof err !== "object") {
+    return fallback;
+  }
+  const { status, details } = err as { status?: unknown; details?: unknown };
+  if (typeof status !== "number" || !details || typeof details !== "object") {
+    return fallback;
+  }
+  const said = (details as { detail?: unknown }).detail;
+  return typeof said === "string" && said.trim() ? said : fallback;
+}
+
 export function isDisconnectError(err: unknown): boolean {
   const message = thrownMessage(err).toLowerCase();
   return (
