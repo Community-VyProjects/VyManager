@@ -517,15 +517,20 @@ def test_a_write_that_waited_for_the_router_while_the_service_was_retired_is_not
 
 
 def test_the_check_and_the_drop_that_end_a_retire_are_one_step(old):
-    """Under the lock of the requests: no service is registered between the two."""
+    """Under the lock of the requests: what is registered is looked at and dropped in one go."""
     with _lock:
         retiring = _thread(lambda: retire_marked([(ROW, old)]))
         assert _until(lambda: old.retired)
         retiring.join(0.3)
         assert retiring.is_alive() and cached_session_service(ROW) is old
+        # Another service takes the place meanwhile: the retire, which looks only now, leaves it.
+        _session_device_registry.unregister(ROW)
+        new = _session_device_registry.register(
+            ROW, VyOSDeviceConfig(hostname="b.lab", apikey="k-new", version="1.5", instance_id=ROW),
+        )
     retiring.join(5)
 
-    assert not retiring.is_alive() and cached_session_service(ROW) is None
+    assert not retiring.is_alive() and cached_session_service(ROW) is new
 
 
 def test_a_retired_service_starts_no_write(old):
