@@ -53,6 +53,7 @@ import { DeleteSiteModal } from "@/components/sites/DeleteSiteModal";
 import { InstanceModal } from "@/components/sites/InstanceModal";
 import { MoveInstanceModal } from "@/components/sites/MoveInstanceModal";
 import { DeleteInstanceModal } from "@/components/sites/DeleteInstanceModal";
+import { isSystemAdministrator } from "@/components/sites/sites-form";
 import { BackupRestoreModal } from "@/components/session/BackupRestoreModal";
 import { UserManagement } from "@/components/user-management/UserManagement";
 import { AuthenticationSettings } from "@/components/authentication/AuthenticationSettings";
@@ -423,7 +424,7 @@ export default function SitesPage() {
               </button>
 
               {/* Organizations (System Administrators only) */}
-              {(session?.user as { role?: string })?.role === "ADMIN" && (
+              {isSystemAdministrator(session?.user) && (
                 <button
                   onClick={() => setSelectedSection("organizations")}
                   className={cn(
@@ -470,7 +471,7 @@ export default function SitesPage() {
                   <p className="text-xs font-semibold text-foreground truncate">
                     {session?.user?.name || session?.user?.email || t("page.userFallback")}
                   </p>
-                  {(session?.user as { role?: string })?.role === "ADMIN" && (
+                  {isSystemAdministrator(session?.user) && (
                     <p className="text-[10px] text-muted-foreground truncate">
                       {t("page.systemAdministrator")}
                     </p>

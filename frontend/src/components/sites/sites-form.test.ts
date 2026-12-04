@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import ts from "typescript";
 import {
   SessionService,
   type Instance,
@@ -15,6 +17,7 @@ import {
   emptyInstanceDraft,
   emptySiteDraft,
   instanceDraftFrom,
+  isSystemAdministrator,
   siteDraftFrom,
   submitInstanceCreate,
   submitInstanceUpdate,
@@ -348,5 +351,79 @@ describe("commit-confirm on 1.4", () => {
     const stored = { ...storedInstance, commit_confirm_enabled: true };
     const result = await submitInstanceUpdate(stored, instanceDraftFrom(stored), service);
     assert.equal(result, null);
+  });
+});
+
+describe("the System Administrator check", () => {
+  it("reads the deployment-wide role of the signed-in user", () => {
+    assert.equal(isSystemAdministrator({ id: "u1", role: "ADMIN" }), true);
+    assert.equal(isSystemAdministrator({ id: "u1", role: "VIEWER" }), false);
+    assert.equal(isSystemAdministrator({ id: "u1" }), false);
+    assert.equal(isSystemAdministrator({ id: "u1", role: null }), false);
+    assert.equal(isSystemAdministrator({ id: "u1", role: "admin" }), false);
+  });
+
+  it("is false while no user is known", () => {
+    assert.equal(isSystemAdministrator(undefined), false);
+    assert.equal(isSystemAdministrator(null), false);
+    assert.equal(isSystemAdministrator("ADMIN"), false);
+  });
+
+  it("is the one way the sites screens ask for that role", () => {
+    for (const path of ["src/components/sites/InstanceModal.tsx", "src/app/sites/page.tsx"]) {
+      const source = readFileSync(path, "utf8");
+      assert.match(source, /isSystemAdministrator\(session\?\.user\)/, path);
+      assert.doesNotMatch(source, /session\?\.user[^\n]*\.role\b/, path);
+    }
+  });
+});
+
+describe("the SSH key setup in the instance dialog", () => {
+  // Its routes need a System Administrator (require_super_admin), whatever the user's role on the site.
+  const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+  const file = ts.createSourceFile("InstanceModal.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const shown: ts.Node[] = [];
+  let isAdmin: ts.Expression | undefined;
+  const walk = (node: ts.Node): void => {
+    if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
+      if (node.tagName.getText(file) === "SSHKeySetup") shown.push(node);
+    }
+    if (ts.isVariableDeclaration(node) && node.name.getText(file) === "isAdmin") isAdmin = node.initializer;
+    ts.forEachChild(node, walk);
+  };
+  walk(file);
+
+  // The conditions a node is rendered under: each `a ? node : …` and `a && node` around it.
+  const conditions = (node: ts.Node): string[] => {
+    const found: string[] = [];
+    for (let child = node, parent = node.parent; parent; child = parent, parent = parent.parent) {
+      if (ts.isConditionalExpression(parent) && parent.whenTrue === child) found.push(parent.condition.getText(file));
+      if (ts.isConditionalExpression(parent) && parent.whenFalse === child) found.push(`!(${parent.condition.getText(file)})`);
+      if (ts.isBinaryExpression(parent) && parent.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && parent.right === child) {
+        found.push(parent.left.getText(file));
+      }
+    }
+    return found;
+  };
+
+  it("is shown to a System Administrator only, not by the role on the site", () => {
+    assert.equal(isAdmin?.getText(file), "isEdit && isSystemAdministrator(session?.user)");
+    assert.equal(shown.length, 1);
+    assert.ok(conditions(shown[0]).includes("isAdmin"));
+  });
+
+  it("shows neither the setup nor the notice while the session is still being read", () => {
+    assert.match(source, /const \{ data: session, isPending: sessionPending \} = useSession\(\);/);
+    assert.ok(conditions(shown[0]).some((condition) => condition.split(" && ").includes("!sessionPending")));
+    let notice: ts.Node | undefined;
+    const find = (node: ts.Node): void => {
+      if (ts.isStringLiteral(node) && node.text === "instanceModal.sshKeyAdminOnly") notice = node;
+      ts.forEachChild(node, find);
+    };
+    find(file);
+    assert.ok(notice);
+    const under = conditions(notice);
+    assert.ok(under.includes("!(isAdmin)"));
+    assert.ok(under.some((condition) => condition.split(" && ").includes("!sessionPending")));
   });
 });

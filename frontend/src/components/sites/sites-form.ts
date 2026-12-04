@@ -22,6 +22,15 @@ import {
 } from "@/lib/api/session";
 
 /**
+ * Whether the signed-in user is a System Administrator: the deployment-wide
+ * `users.role`, which the backend's `require_super_admin` checks. A site's own
+ * `role` (`Site.role`) is a different thing and does not count.
+ */
+export function isSystemAdministrator(user: unknown): boolean {
+  return !!user && typeof user === "object" && (user as { role?: unknown }).role === "ADMIN";
+}
+
+/**
  * Validation failures are returned as message keys (messages/<locale>/sites.json
  * under "validation") so the modals can show them in the user's language.
  */

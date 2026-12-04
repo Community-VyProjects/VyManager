@@ -125,25 +125,28 @@ describe("the controls of the key setup", () => {
   });
 });
 
-function findVariableInitializer(root: ts.Node, name: string): ts.Expression | undefined {
-  let match: ts.Expression | undefined;
-  const walk = (node: ts.Node): void => {
-    if (match) return;
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
-      match = node.initializer;
-      return;
+// The calls made in `root`, and in every function of the component those calls name.
+function callsReachedFrom(root: ts.Node, file: ts.SourceFile): string[] {
+  const local = new Map<string, ts.Node>();
+  const declared = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer && ts.isArrowFunction(node.initializer)) {
+      local.set(node.name.text, node.initializer);
     }
-    ts.forEachChild(node, walk);
+    ts.forEachChild(node, declared);
   };
-  walk(root);
-  return match;
-}
+  declared(file);
 
-function collectCalleeNames(root: ts.Node, sourceFile: ts.SourceFile): string[] {
   const names: string[] = [];
+  const seen = new Set<ts.Node>();
   const walk = (node: ts.Node): void => {
     if (ts.isCallExpression(node)) {
-      names.push(node.expression.getText(sourceFile));
+      const name = node.expression.getText(file);
+      names.push(`${name}(${node.arguments.map((argument) => argument.getText(file)).join(", ")})`);
+      const body = local.get(name);
+      if (body && !seen.has(body)) {
+        seen.add(body);
+        walk(body);
+      }
     }
     ts.forEachChild(node, walk);
   };
@@ -151,52 +154,42 @@ function collectCalleeNames(root: ts.Node, sourceFile: ts.SourceFile): string[] 
   return names;
 }
 
-describe("preserving generate/install errors across status refresh (#1809)", () => {
+describe("a key that could not be generated or installed", () => {
   const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
   const file = ts.createSourceFile("SSHKeySetup.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let generate: ts.Node | undefined;
+  const find = (node: ts.Node): void => {
+    if (ts.isVariableDeclaration(node) && node.name.getText(file) === "handleGenerate") generate = node.initializer;
+    ts.forEachChild(node, find);
+  };
+  find(file);
+  let caught: ts.CatchClause | undefined;
+  const findCatch = (node: ts.Node): void => {
+    if (!caught && ts.isCatchClause(node)) caught = node;
+    else ts.forEachChild(node, findCatch);
+  };
+  if (generate) findCatch(generate);
 
-  it("refreshStatus updates status without clearing or overwriting error", () => {
-    const refresh = findVariableInitializer(file, "refreshStatus");
-    assert.ok(refresh, "refreshStatus helper should exist");
-    const calls = collectCalleeNames(refresh, file);
-    assert.ok(calls.includes("monitoringService.getSSHKeyStatus"));
-    assert.ok(calls.includes("setStatus"));
-    assert.equal(calls.includes("setError"), false);
+  it("keeps its error on screen while the status is read again", () => {
+    assert.ok(caught, "handleGenerate catches the failure");
+    const calls = callsReachedFrom(caught, file);
+    // The error is set once, from what was thrown, and nothing the catch goes on to call sets it again.
+    assert.deepEqual(calls.filter((call) => call.startsWith("setError(")), ["setError(message)"]);
+    assert.ok(calls.some((call) => call.startsWith("thrownMessage(err, ")));
+    // The status is still read again and shown: a key may have been generated before the install failed.
+    assert.ok(calls.includes("monitoringService.getSSHKeyStatus(instanceId)"));
+    assert.ok(calls.some((call) => call.startsWith("setStatus(")));
+    assert.ok(calls.indexOf("setError(message)") < calls.indexOf("monitoringService.getSSHKeyStatus(instanceId)"));
   });
 
-  it("handleGenerate catch formats thrown objects and refreshes status without calling loadStatus", () => {
-    const handleGenerate = findVariableInitializer(file, "handleGenerate");
-    assert.ok(handleGenerate, "handleGenerate should exist");
-    let catchBlock: ts.CatchClause | undefined;
-    const findCatch = (node: ts.Node): void => {
-      if (!catchBlock && ts.isCatchClause(node)) {
-        catchBlock = node;
-        return;
-      }
-      ts.forEachChild(node, findCatch);
+  it("is told apart from a load, which clears the error first", () => {
+    let load: ts.Node | undefined;
+    const findLoad = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && node.name.getText(file) === "loadStatus") load = node.initializer;
+      ts.forEachChild(node, findLoad);
     };
-    findCatch(handleGenerate);
-    assert.ok(catchBlock, "handleGenerate should have a catch block");
-    const calls = collectCalleeNames(catchBlock, file);
-    assert.ok(calls.includes("thrownMessage"));
-    assert.ok(calls.includes("setError"));
-    assert.ok(calls.includes("refreshStatus"));
-    assert.equal(calls.includes("loadStatus"), false);
-  });
-});
-
-describe("gating SSHKeySetup on deployment super admin (#1807)", () => {
-  const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
-  const file = ts.createSourceFile("InstanceModal.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-
-  it("uses session user role rather than site role for isAdmin", () => {
-    const calls = collectCalleeNames(file, file);
-    assert.ok(calls.includes("useSession"));
-    const isAdminInit = findVariableInitializer(file, "isAdmin");
-    assert.ok(isAdminInit, "isAdmin should be declared");
-    const expr = isAdminInit.getText(file);
-    assert.match(expr, /session\?\.user/);
-    assert.match(expr, /role\s*===\s*"ADMIN"/);
-    assert.equal(/sites\.find/.test(expr), false);
+    findLoad(file);
+    assert.ok(load);
+    assert.ok(callsReachedFrom(load, file).includes("setError(null)"));
   });
 });
