@@ -89,14 +89,12 @@ class OpenfabricService {
   // NET
   // -------------------------------------------------------------------------
 
-  // Replace the NET in one commit: delete-then-set works whether the node is
-  // single- or multi-valued, and a failed commit leaves the old NET in place.
+  // One batch. `net` is a single-value leaf, so a set replaces the old NET;
+  // an emptied field deletes it.
   async updateNet(oldNet: string | null | undefined, newNet: string): Promise<VyOSResponse> {
     if ((oldNet || "") === newNet) return { success: true };
-    const ops: BatchOperation[] = [];
-    if (oldNet) ops.push({ op: "delete_net", value: oldNet });
-    if (newNet) ops.push({ op: "set_net", value: newNet });
-    return this.batch(ops);
+    if (newNet) return this.batch([{ op: "set_net", value: newNet }]);
+    return this.batch([{ op: "delete_net", value: oldNet }]);
   }
 
   // -------------------------------------------------------------------------

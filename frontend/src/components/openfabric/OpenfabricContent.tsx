@@ -58,6 +58,7 @@ import { OpenfabricDomainModal } from "./OpenfabricDomainModal";
 import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import type { ApiError } from "@/lib/types/api";
 
 // ============================================================================
 // Main Component
@@ -141,7 +142,7 @@ export function OpenfabricContent() {
       await loadData(true);
       setNetEditing(false);
     } catch (err) {
-      setNetError(err instanceof Error ? err.message : t("content.saveNetFailed"));
+      setNetError((err as ApiError).message || t("content.saveNetFailed"));
     } finally {
       setNetSaving(false);
     }

@@ -1,7 +1,7 @@
 /**
- * Changing the OpenFabric NET is one batch (delete old + set new), so a
- * failed commit can no longer leave the router without a NET.
- * Run: npx tsx --test src/lib/api/openfabric-net-update.test.ts
+ * Changing the OpenFabric NET is one batch: `net` is a single-value leaf, so
+ * the set replaces the old NET and nothing is deleted first.
+ * Run: npm run test:openfabric-net-update
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -33,10 +33,7 @@ describe("OpenFabric updateNet", () => {
     await openfabricService.updateNet(OLD, NEW);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].endpoint, "/vyos/openfabric/batch");
-    assert.deepEqual(ops(), [
-      { op: "delete_net", value: OLD },
-      { op: "set_net", value: NEW },
-    ]);
+    assert.deepEqual(ops(), [{ op: "set_net", value: NEW }]);
   });
 
   it("sets a first NET and clears an emptied one", async () => {
