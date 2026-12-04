@@ -202,6 +202,10 @@ jobs:
         working-directory: frontend
         run: npm run test:sites-form
 
+      - name: Run host mapping form tests
+        working-directory: frontend
+        run: npm run test:host-mapping-form
+
       - name: Run DHCP server screen tests
         working-directory: frontend
         run: npm run test:dhcp-server

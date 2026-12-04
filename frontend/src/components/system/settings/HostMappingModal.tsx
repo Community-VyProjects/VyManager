@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle, MapPin, Plus, X } from "lucide-react";
 import { systemSettingsService } from "@/lib/api/system-settings";
+import { buildHostMappingCreate, hostMappingProblem, staticHostListWithDraft } from "./host-mapping-form";
 
 interface Props {
   open: boolean;
@@ -44,16 +45,18 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
     }
   }, [open]);
 
-  const handleClose = () => {
+  const close = () => {
     setError(null);
     onOpenChange(false);
   };
 
+  // Escape, a click outside and Cancel: not while a save is running.
+  const handleClose = () => {
+    if (!loading) close();
+  };
+
   const addInet = () => {
-    const ip = inetInput.trim();
-    if (ip && !inetList.includes(ip)) {
-      setInetList((prev) => [...prev, ip]);
-    }
+    setInetList(staticHostListWithDraft(inetList, inetInput));
     setInetInput("");
   };
 
@@ -62,10 +65,7 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
   };
 
   const addAlias = () => {
-    const a = aliasInput.trim();
-    if (a && !aliases.includes(a)) {
-      setAliases((prev) => [...prev, a]);
-    }
+    setAliases(staticHostListWithDraft(aliases, aliasInput));
     setAliasInput("");
   };
 
@@ -77,21 +77,25 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
     e.preventDefault();
     setError(null);
 
-    if (!hostname.trim()) {
-      setError(t("hostModal.hostnameRequired"));
+    // A value typed but not yet added with "+" or Enter still counts.
+    const draft = { hostname, inet: inetList, inetInput, aliases, aliasInput };
+    const problem = hostMappingProblem(draft);
+    if (problem) {
+      setError(t(`hostModal.${problem}`));
       return;
     }
-    if (inetList.length === 0) {
-      setError(t("hostModal.ipRequired"));
-      return;
-    }
+    const create = buildHostMappingCreate(draft);
+    setInetList(create.inet);
+    setInetInput("");
+    setAliases(create.aliases);
+    setAliasInput("");
 
     setLoading(true);
     try {
       const result = await systemSettingsService.createStaticHost(
-        hostname.trim(),
-        inetList,
-        aliases,
+        create.hostname,
+        create.inet,
+        create.aliases,
       );
 
       if (!result.success) {
@@ -99,7 +103,7 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
         return;
       }
 
-      handleClose();
+      close();
       onSuccess();
     } catch {
       setError(t("unexpectedError"));
