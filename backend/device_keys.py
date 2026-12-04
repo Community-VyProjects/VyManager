@@ -94,18 +94,27 @@ def note(instance_id: str, host: str, port: int | str | None, org_id: Optional[s
     return candidate
 
 
-def verified(instance_id: str) -> None:
-    """The row's credentials worked against the router it names: share its state."""
+def verified(instance_id: str, key: Optional[str] = None) -> None:
+    """The row's credentials worked against the router it names: share its state.
+
+    When ``key`` is given (the ``host:port`` that actually answered), only
+    promote the row if it still names that router.
+    """
     with _lock:
         candidate = _candidate_by_instance.get(instance_id)
-        if candidate is not None:
+        if candidate is not None and (key is None or candidate == key):
             _key_by_instance[instance_id] = candidate
 
 
-def rejected(instance_id: str) -> None:
-    """The router refused the row's credentials (401/403): it stops sharing the router's state."""
+def rejected(instance_id: str, key: Optional[str] = None) -> None:
+    """The router refused the row's credentials (401/403): it stops sharing the router's state.
+
+    When ``key`` is given, only un-verify if the row is currently verified on
+    that router.
+    """
     with _lock:
-        _key_by_instance.pop(instance_id, None)
+        if key is None or _key_by_instance.get(instance_id) == key:
+            _key_by_instance.pop(instance_id, None)
 
 
 def register_key(instance_id: str, key: str) -> None:

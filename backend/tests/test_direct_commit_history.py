@@ -350,17 +350,32 @@ def test_an_empty_batch_is_refused_as_before_and_is_not_history(svc):
     assert svc.noted == [] and svc.sent == []
 
 
-def test_a_row_that_names_no_router_has_no_history_to_write_to(stored, monkeypatch):
-    made = service()  # nothing has said which router this row is on
+@pytest.mark.parametrize(
+    ("instance_id", "host"),
+    [("", HOST), ("inst-stage", "")],
+    ids=["no-instance", "empty-host"],
+)
+def test_a_row_that_names_no_router_has_no_history_to_write_to(stored, monkeypatch, instance_id, host):
+    made = service(instance_id=instance_id)  # nothing says which router this service is on
+    made.config.hostname = host
     noted = []
     monkeypatch.setattr(vyos_service.config_commits, "record", lambda **entry: noted.append(entry))
-    with device_keys._lock:
-        device_keys._candidate_by_instance.pop("inst-stage", None)
     made.device.configure_multiple_op = lambda op_path=None: reply()
 
     assert made.execute_batch(batch(HOST_NAME)).status == 200
 
     assert noted == []
+
+
+def test_a_stale_service_after_the_row_moved_records_history_on_its_own_router(svc):
+    answers(svc, reply())
+    device_keys.note("inst-stage", "other.lab", 443, "org-1")
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 200
+
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [("applied", ROUTER)]
+    assert device_keys.key_for("inst-stage") == "inst-stage"
+    assert "inst-stage" not in device_keys.instances_on("other.lab:443")
 
 
 def test_a_commit_made_at_once_with_a_rollback_timer_says_when_it_runs_out(svc, monkeypatch):
