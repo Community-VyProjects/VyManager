@@ -124,3 +124,79 @@ describe("the controls of the key setup", () => {
     assert.deepEqual(tags.filter((tag) => /^(input|form)$/i.test(tag.name)), []);
   });
 });
+
+function findVariableInitializer(root: ts.Node, name: string): ts.Expression | undefined {
+  let match: ts.Expression | undefined;
+  const walk = (node: ts.Node): void => {
+    if (match) return;
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === name && node.initializer) {
+      match = node.initializer;
+      return;
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(root);
+  return match;
+}
+
+function collectCalleeNames(root: ts.Node, sourceFile: ts.SourceFile): string[] {
+  const names: string[] = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isCallExpression(node)) {
+      names.push(node.expression.getText(sourceFile));
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(root);
+  return names;
+}
+
+describe("preserving generate/install errors across status refresh (#1809)", () => {
+  const source = readFileSync("src/components/monitoring/SSHKeySetup.tsx", "utf8");
+  const file = ts.createSourceFile("SSHKeySetup.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+  it("refreshStatus updates status without clearing or overwriting error", () => {
+    const refresh = findVariableInitializer(file, "refreshStatus");
+    assert.ok(refresh, "refreshStatus helper should exist");
+    const calls = collectCalleeNames(refresh, file);
+    assert.ok(calls.includes("monitoringService.getSSHKeyStatus"));
+    assert.ok(calls.includes("setStatus"));
+    assert.equal(calls.includes("setError"), false);
+  });
+
+  it("handleGenerate catch formats thrown objects and refreshes status without calling loadStatus", () => {
+    const handleGenerate = findVariableInitializer(file, "handleGenerate");
+    assert.ok(handleGenerate, "handleGenerate should exist");
+    let catchBlock: ts.CatchClause | undefined;
+    const findCatch = (node: ts.Node): void => {
+      if (!catchBlock && ts.isCatchClause(node)) {
+        catchBlock = node;
+        return;
+      }
+      ts.forEachChild(node, findCatch);
+    };
+    findCatch(handleGenerate);
+    assert.ok(catchBlock, "handleGenerate should have a catch block");
+    const calls = collectCalleeNames(catchBlock, file);
+    assert.ok(calls.includes("thrownMessage"));
+    assert.ok(calls.includes("setError"));
+    assert.ok(calls.includes("refreshStatus"));
+    assert.equal(calls.includes("loadStatus"), false);
+  });
+});
+
+describe("gating SSHKeySetup on deployment super admin (#1807)", () => {
+  const source = readFileSync("src/components/sites/InstanceModal.tsx", "utf8");
+  const file = ts.createSourceFile("InstanceModal.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+
+  it("uses session user role rather than site role for isAdmin", () => {
+    const calls = collectCalleeNames(file, file);
+    assert.ok(calls.includes("useSession"));
+    const isAdminInit = findVariableInitializer(file, "isAdmin");
+    assert.ok(isAdminInit, "isAdmin should be declared");
+    const expr = isAdminInit.getText(file);
+    assert.match(expr, /session\?\.user/);
+    assert.match(expr, /role\s*===\s*"ADMIN"/);
+    assert.equal(/sites\.find/.test(expr), false);
+  });
+});

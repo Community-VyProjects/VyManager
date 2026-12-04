@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { AlertCircle, Check, Copy, Key, Loader2, RefreshCw, Trash2 } from "lucide-react";
 import { monitoringService, SSHKeyStatus } from "@/lib/api/monitoring";
 import { systemSettingsService } from "@/lib/api/system-settings";
+import { thrownMessage } from "@/lib/api-error";
 import { opensshPublicKeyParts } from "@/lib/ssh-public-key";
 import { KEY_NAME, installGenerated } from "./ssh-key-install";
 
@@ -27,15 +28,18 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const refreshStatus = async () => {
+    const data = await monitoringService.getSSHKeyStatus(instanceId);
+    setStatus(data);
+  };
+
   const loadStatus = async () => {
     try {
       setLoading(true);
       setError(null);
-      const data = await monitoringService.getSSHKeyStatus(instanceId);
-      setStatus(data);
+      await refreshStatus();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t("sshKey.loadFailed");
-      setError(message);
+      setError(thrownMessage(err, t("sshKey.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -63,12 +67,12 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
         onConfigured?.();
       }
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t("sshKey.generateFailed");
+      const message = thrownMessage(err, t("sshKey.generateFailed"));
       setError(message);
       try {
-        await loadStatus();
+        await refreshStatus();
       } catch {
-        /* keep generate error */
+        /* keep the generate/install error */
       }
     } finally {
       setGenerating(false);
@@ -102,8 +106,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await loadStatus();
       onConfigured?.();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t("sshKey.markFailed");
-      setError(message);
+      setError(thrownMessage(err, t("sshKey.markFailed")));
     } finally {
       setMarking(false);
     }
@@ -116,8 +119,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.deleteSSHKey(instanceId);
       await loadStatus();
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t("sshKey.deleteFailed");
-      setError(message);
+      setError(thrownMessage(err, t("sshKey.deleteFailed")));
     } finally {
       setDeleting(false);
     }
@@ -132,8 +134,7 @@ export function SSHKeySetup({ instanceId, sshUsername, onConfigured }: SSHKeySet
       await monitoringService.resetSSHHostKey(instanceId);
       setHostKeyReset(true);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : t("sshKey.resetHostKeyFailed");
-      setError(message);
+      setError(thrownMessage(err, t("sshKey.resetHostKeyFailed")));
     } finally {
       setResettingHostKey(false);
     }

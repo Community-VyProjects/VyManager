@@ -24,6 +24,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, Loader2, Server } from "lucide-react";
 import type { Instance, Site } from "@/lib/api/session";
+import { useSession } from "@/lib/auth-client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SSHKeySetup } from "@/components/monitoring/SSHKeySetup";
 import { ApiError } from "@/lib/types/api";
@@ -62,6 +63,7 @@ export function InstanceModal({
 }: InstanceModalProps) {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
+  const { data: session } = useSession();
   const isEdit = modalIsEdit(existing);
   const [draft, setDraft] = useState<InstanceDraft>(emptyInstanceDraft());
   const [loading, setLoading] = useState(false);
@@ -123,7 +125,7 @@ export function InstanceModal({
 
   const canMoveSite = isEdit && sites.length > 1;
   const isAdmin =
-    isEdit && sites.find((s) => s.id === existing.site_id)?.role === "ADMIN";
+    isEdit && (session?.user as { role?: string } | undefined)?.role === "ADMIN";
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>

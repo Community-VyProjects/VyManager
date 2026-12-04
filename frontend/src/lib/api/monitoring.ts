@@ -64,7 +64,7 @@ export interface MonitoringStartMessage {
 
 class MonitoringService {
   /**
-   * Generate a new SSH keypair for an instance. Requires site ADMIN.
+   * Generate a new SSH keypair for an instance. Requires System Administrator (ADMIN role).
    */
   async generateSSHKey(instanceId: string): Promise<SSHKeyGenerateResponse> {
     return apiClient.post<SSHKeyGenerateResponse>(
@@ -73,7 +73,7 @@ class MonitoringService {
   }
 
   /**
-   * Get SSH key status for an instance. Requires site ADMIN.
+   * Get SSH key status for an instance. Requires System Administrator (ADMIN role).
    */
   async getSSHKeyStatus(instanceId: string): Promise<SSHKeyStatus> {
     return apiClient.get<SSHKeyStatus>(
@@ -82,7 +82,7 @@ class MonitoringService {
   }
 
   /**
-   * Mark SSH key as configured on the VyOS device. Requires site ADMIN.
+   * Mark SSH key as configured on the VyOS device. Requires System Administrator (ADMIN role).
    */
   async markKeyConfigured(
     instanceId: string,
@@ -95,7 +95,7 @@ class MonitoringService {
   }
 
   /**
-   * Remove SSH key from an instance. Requires site ADMIN.
+   * Remove SSH key from an instance. Requires System Administrator (ADMIN role).
    */
   async deleteSSHKey(instanceId: string): Promise<GenericResponse> {
     return apiClient.delete<GenericResponse>(
@@ -105,7 +105,7 @@ class MonitoringService {
 
   /**
    * Forget pinned server host keys so the next connection can accept a new key.
-   * Requires site ADMIN.
+   * Requires System Administrator (ADMIN role).
    */
   async resetSSHHostKey(instanceId: string): Promise<GenericResponse> {
     return apiClient.post<GenericResponse>(
