@@ -38,9 +38,33 @@ jobs:
         working-directory: frontend
         run: npm run test:https-save
 
+      - name: Run config revision tests
+        working-directory: frontend
+        run: npm run test:config-revisions
+
+      - name: Run refused reads tests
+        working-directory: frontend
+        run: npm run test:refused-reads
+
+      - name: Run pending changes tests
+        working-directory: frontend
+        run: npm run test:pending-changes
+
+      - name: Run static routes save op tests
+        working-directory: frontend
+        run: npm run test:static-routes-save
+
       - name: Run OSPF save op tests
         working-directory: frontend
         run: npm run test:ospf-save
+
+      - name: Run OSPFv3 save op tests
+        working-directory: frontend
+        run: npm run test:ospfv3-save
+
+      - name: Run IS-IS save op tests
+        working-directory: frontend
+        run: npm run test:isis-save
 
       - name: Run power schedule tests
         working-directory: frontend
@@ -61,3 +85,115 @@ jobs:
       - name: Run VRF RPKI save op tests
         working-directory: frontend
         run: npm run test:vrf-rpki-save
+
+      - name: Run RPKI save op tests
+        working-directory: frontend
+        run: npm run test:rpki-save
+
+      - name: Run Traffic Engineering save op tests
+        working-directory: frontend
+        run: npm run test:traffic-engineering-save
+
+      - name: Run VRF schema save op tests
+        working-directory: frontend
+        run: npm run test:vrf-schema-save
+
+      - name: Run RIP save op tests
+        working-directory: frontend
+        run: npm run test:rip-save
+
+      - name: Run RIPng save op tests
+        working-directory: frontend
+        run: npm run test:ripng-save
+
+      - name: Run PIM save op tests
+        working-directory: frontend
+        run: npm run test:pim-save
+
+      - name: Run PIM6 save op tests
+        working-directory: frontend
+        run: npm run test:pim6-save
+
+      - name: Run conntrack-sync save op tests
+        working-directory: frontend
+        run: npm run test:conntrack-sync-save
+
+      - name: Run high-availability save op tests
+        working-directory: frontend
+        run: npm run test:high-availability-save
+
+      - name: Run flowtables save op tests
+        working-directory: frontend
+        run: npm run test:flowtables-save
+
+      - name: Run service monitoring save op tests
+        working-directory: frontend
+        run: npm run test:service-monitoring-save
+
+      - name: Run IPoE server save op tests
+        working-directory: frontend
+        run: npm run test:ipoe-server-save
+
+      - name: Run PPPoE server save op tests
+        working-directory: frontend
+        run: npm run test:pppoe-server-save
+
+      - name: Run container save op tests
+        working-directory: frontend
+        run: npm run test:container-save
+
+      - name: Run MACsec save op tests
+        working-directory: frontend
+        run: npm run test:macsec-save
+
+      - name: Run VXLAN save op tests
+        working-directory: frontend
+        run: npm run test:vxlan-save
+
+      - name: Run failover save op tests
+        working-directory: frontend
+        run: npm run test:failover-save
+
+      - name: Run firewall global-options save op tests
+        working-directory: frontend
+        run: npm run test:firewall-global-options-save
+
+      - name: Run policy route save op tests
+        working-directory: frontend
+        run: npm run test:route-save
+
+      - name: Run prefix-list save op tests
+        working-directory: frontend
+        run: npm run test:prefix-list-save
+
+      - name: Run access-list save op tests
+        working-directory: frontend
+        run: npm run test:access-list-save
+
+      - name: Run route-map save op tests
+        working-directory: frontend
+        run: npm run test:route-map-save
+
+      - name: Run PKI save op and dialog tests
+        working-directory: frontend
+        run: npm run test:pki-save
+
+      - name: Run policy screen tests
+        working-directory: frontend
+        run: npm run test:policies
+
+      - name: Run WireGuard form tests
+        working-directory: frontend
+        run: npm run test:wireguard-form
+
+      - name: Run site and instance form tests
+        working-directory: frontend
+        run: npm run test:sites-form
+
+      - name: Run DHCP server screen tests
+        working-directory: frontend
+        run: npm run test:dhcp-server
+
+      - name: Run broadcast relay save-op tests
+        working-directory: frontend
+        run: npm run test:broadcast-relay-save

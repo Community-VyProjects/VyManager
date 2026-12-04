@@ -81,6 +81,7 @@ def service(device, db):
 
     return SimpleNamespace(
         device=SimpleNamespace(show=show),
+        get_version=lambda: "2026.09.23-0027-rolling",
         get_full_config=lambda refresh=False: {"system": {"host-name": "r1"}},
     )
 
@@ -139,7 +140,7 @@ def sse(monkeypatch, db, service, loop_thread):
         return perm["allowed"]
 
     monkeypatch.setattr(events, "request_scoped_conn", _conn_factory(db))
-    monkeypatch.setattr(events, "get_session_vyos_service", get_service)
+    monkeypatch.setattr(events, "get_live_vyos_service", get_service)
     monkeypatch.setattr(events, "has_permission", has_permission)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": INSTANCE})))
 
@@ -237,21 +238,22 @@ def poller(monkeypatch, db, service, loop_thread):
             return registry["service"]
 
     monkeypatch.setattr(events, "_session_device_registry", Registry())
+    monkeypatch.setattr(events, "cached_session_service", lambda _iid: registry["service"])
     monkeypatch.setattr(
         events,
         "event_manager",
         SimpleNamespace(
             update_last_state=lambda _iid, kind, value: states.update({kind: value}) or True,
-            emit=lambda instance_id, kind, data: emitted.append((instance_id, kind, data)),
+            emit_to_instance=lambda instance_id, kind, data: emitted.append((instance_id, kind, data)),
         ),
     )
     import config_state
 
-    monkeypatch.setattr(config_state, "reconcile_baseline", lambda _iid, cfg: cfg)
+    monkeypatch.setattr(config_state, "shown_baseline", lambda _iid, cfg, **_read: cfg)
     app_state = SimpleNamespace(db_pool=SimpleNamespace(acquire=_conn_factory(db)))
 
     def call():
-        _run(events._poll_banner_state_for_instance(INSTANCE, app_state), loop_thread)
+        _run(events._poll_banner_state_for_device([INSTANCE], app_state), loop_thread)
         return {kind: data for _iid, kind, data in emitted}
 
     return SimpleNamespace(call=call, registry=registry, states=states)
@@ -263,7 +265,7 @@ def test_poller_wraps_config_events_and_signals_power(poller, db, device):
     sent = poller.call()
     assert set(sent) == {"config_diff", "commit_confirm", "power_status"}
     assert sent["config_diff"]["config_diff"]["has_changes"] is False
-    assert sent["commit_confirm"] == {"commit_confirm": {"active": False}}
+    assert sent["commit_confirm"] == {"commit_confirm": {"active": False, "enabled": False, "action": None}}
     # power status names and ids never go to subscribers without POWER read
     assert sent["power_status"] is None
     assert poller.states["power_status"]["scheduled"] is True
