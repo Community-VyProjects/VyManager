@@ -1,22 +1,21 @@
 """Segment Routing Protocol Router.
 
 API endpoints for managing VyOS Segment Routing (SRv6) configuration:
-locators and per-interface SRv6 packet acceptance. The configuration tree
-is identical on VyOS 1.4 and 1.5.
+locators and per-interface SRv6 packet acceptance.
 """
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.segment_routing import SegmentRoutingMapper
 from vyos_builders.segment_routing import SegmentRoutingBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -49,7 +48,15 @@ class SegmentRoutingConfig(BaseModel):
 
 class SegmentRoutingBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
-    value: Optional[str] = Field(None, description="Comma-separated arguments")
+    value: Optional[str] = Field(
+        None,
+        description=(
+            "Argument(s) for the operation. "
+            "Zero-arg methods: omit (a value is rejected). "
+            "Single-arg methods: plain string. "
+            "Multi-arg methods: comma-separated; the last argument keeps any commas."
+        ),
+    )
 
 
 class SegmentRoutingBatchRequest(BaseModel):
@@ -71,9 +78,9 @@ class VyOSResponse(BaseModel):
 async def get_segment_routing_capabilities(request: Request):
     """Return Segment Routing feature capabilities based on the device VyOS version.
 
-    version_info.modify_requires_recreate is true on VyOS 1.4, where FRR
-    rejects any modification of an existing segment-routing tree: clients
-    must delete the tree and recreate it in two separate batches to edit.
+    modify_requires_recreate is true on VyOS 1.4, which rejects any
+    modification of an existing segment-routing tree: clients must delete
+    the tree and recreate it in two separate batches to edit.
     """
     await require_read_permission(request, FeatureGroup.SEGMENT_ROUTING)
 
@@ -87,6 +94,8 @@ async def get_segment_routing_capabilities(request: Request):
             capabilities["instance_id"] = request.state.instance.get("id")
 
         return capabilities
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_segment_routing_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -105,8 +114,13 @@ async def get_segment_routing_config(http_request: Request, refresh: bool = Fals
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("segment_routing", service.get_version())
+        mapper = cast(
+            SegmentRoutingMapper,
+            CommandMapperRegistry.get_mapper("segment_routing", service.get_version()),
+        )
         return SegmentRoutingConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_segment_routing_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -127,45 +141,17 @@ async def segment_routing_batch_configure(http_request: Request, body: SegmentRo
         builder = SegmentRoutingBatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            if operation.op.startswith("_"):
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid operation: {operation.op}")
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
+            call_comma_batch_op(builder, operation.op, operation.value)
 
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is None:
-                    # Silently skipping used to make the batch report
-                    # success while applying fewer ops than requested.
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires a value")
-                method(operation.value)
-            elif len(params) == 2:
-                values = (operation.value or "").split(",", 1)
-                if len(values) != 2 or not values[0] or not values[1]:
-                    # Padding with "" built broken paths like `hmac ""`.
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires two "
-                               'comma-separated values')
-                method(values[0], values[1])
-
-        response = service.execute_batch(builder)
+        response = await run_in_threadpool(service.execute_batch, builder)
 
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "Segment Routing configuration updated"},
+            data={"message": "Segment Routing configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {str(e)}")
     except Exception:
         logger.exception("Unhandled error in segment_routing_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

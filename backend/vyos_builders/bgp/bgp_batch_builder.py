@@ -293,6 +293,9 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_parameters_bestpath_peer_type_multipath_relax(self) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_parameters_bestpath_peer_type_multipath_relax())
 
+    def delete_parameters_bestpath(self) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_parameters_bestpath_delete())
+
     # ========================================================================
     # Parameters - Confederation
     # ========================================================================
@@ -1188,6 +1191,12 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_af_maximum_paths(self, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_maximum_paths_delete(afi))
 
+    def delete_af_maximum_paths_ebgp(self, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_af_maximum_paths_ebgp_delete(afi))
+
+    def delete_af_maximum_paths_ibgp(self, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_af_maximum_paths_ibgp_delete(afi))
+
     # Redistribute
     def set_af_redistribute(self, afi: str, protocol: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_redistribute(afi, protocol))
@@ -1434,6 +1443,14 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": "as-notation" in nodes,
                     "values": self.m.as_notation_values(),
                 },
+                "bestpath_bandwidth": {
+                    "supported": True,
+                    "values": self.m.bestpath_bandwidth_values(),
+                },
+                "bestpath_med": {
+                    "supported": True,
+                    "values": self.m.bestpath_med_values(),
+                },
                 "input_queue_limit": {"supported": "input-queue-limit" in nodes},
                 "output_queue_limit": {"supported": "output-queue-limit" in nodes},
                 "update_delay": {"supported": "update-delay establish-wait" in nodes},
@@ -1443,28 +1460,24 @@ class BgpBatchBuilder(BatchBuilder):
                 "ipv6-unicast": sorted(self.m.redistribute_ipv6_protocols()),
             },
             "redistribute_table_afis": sorted(self.m.redistribute_table_afis()),
+            "maximum_paths_afis": sorted(self.m.maximum_paths_afis()),
             "address_family_types": {
-                "neighbor": [
-                    "ipv4-unicast", "ipv6-unicast",
-                    "ipv4-multicast", "ipv6-multicast",
-                    "ipv4-labeled-unicast", "ipv6-labeled-unicast",
-                    "ipv4-vpn", "ipv6-vpn",
-                    "ipv4-flowspec", "ipv6-flowspec",
-                    "l2vpn-evpn",
-                ],
-                "peer_group": [
-                    "ipv4-unicast", "ipv6-unicast",
-                    "ipv4-labeled-unicast", "ipv6-labeled-unicast",
-                    "ipv4-vpn", "ipv6-vpn",
-                    "l2vpn-evpn",
-                ],
-                "global": [
-                    "ipv4-unicast", "ipv6-unicast",
-                    "ipv4-multicast", "ipv6-multicast",
-                    "ipv4-labeled-unicast", "ipv6-labeled-unicast",
-                    "ipv4-vpn", "ipv6-vpn",
-                    "ipv4-flowspec", "ipv6-flowspec",
-                    "l2vpn-evpn",
-                ],
+                "neighbor": self.m.neighbor_address_families(),
+                "peer_group": self.m.peer_group_address_families(),
+                "global": self.m.address_families(),
+            },
+            "address_family_leaves": {
+                "neighbor": {
+                    afi: sorted(self.m.neighbor_af_leaves(afi))
+                    for afi in self.m.neighbor_address_families()
+                },
+                "peer_group": {
+                    afi: sorted(self.m.peer_group_af_leaves(afi))
+                    for afi in self.m.peer_group_address_families()
+                },
+                "global": {
+                    afi: sorted(self.m.af_leaves(afi))
+                    for afi in self.m.address_families()
+                },
             },
         }
