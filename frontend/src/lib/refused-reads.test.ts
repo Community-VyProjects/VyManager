@@ -98,12 +98,17 @@ describe("a load of the interfaces page that fails for another reason", () => {
   });
 });
 
-describe("the interfaces page after a load that failed", () => {
-  // The lists, totals and capabilities in state are then those of an earlier load, or none.
+// The interfaces page's component, without its comments.
+function interfacesPageInner(): string {
   const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-  const inner = page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+  return page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+}
+
+describe("the interfaces page after a load that failed", () => {
+  // The lists, totals and capabilities in state are then those of an earlier load, or none.
+  const inner = interfacesPageInner();
   const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <div");
 
   it("shows the error with a way to try again, and nothing of the page that shows or uses those lists", () => {
@@ -153,7 +158,7 @@ describe("the interfaces page after a load that failed", () => {
     assert.deepEqual(load.match(/\bsetLoading\([^)]*\)/g), ["setLoading(false)"]);
     // Nor does a caller: the page's one setLoading(true) is the error box's retry, checked above.
     assert.deepEqual(inner.match(/\bsetLoading\([^)]*\)/g)?.sort(), ["setLoading(false)", "setLoading(true)"]);
-    assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*\}\s*\}$/);
+    assert.match(load, /\} catch \(err\) \{\s*if \(!overtaken\(\)\) \{\s*setError\(.*\);\s*\}\s*\} finally \{\s*if \(!overtaken\(\)\) \{\s*setLoading\(false\);\s*setRefreshing\(false\);\s*\}\s*\}$/);
   });
 
   it("asks the router for no transceiver of an earlier load's interfaces", () => {
@@ -162,13 +167,21 @@ describe("the interfaces page after a load that failed", () => {
 });
 
 describe("the interfaces page sidebar header", () => {
-  const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8");
-  const header = page.slice(page.indexOf('{t("page.title")}'), page.indexOf("<Separator />"));
+  const inner = interfacesPageInner();
+  const title = inner.indexOf('{t("page.title")}');
+  const header = inner.slice(title, inner.indexOf("<Separator />", title));
 
-  it("hides the total count during the initial load and tracks manual refresh state", () => {
-    assert.match(header, /\{!loading && \(\s*<p[\s\S]*?t\("page\.total"/);
-    assert.match(header, /onClick=\{handleRefresh\}[\s\S]*?disabled=\{loading \|\| refreshing\}/);
-    assert.match(header, /<RefreshCw className=\{`h-4 w-4 \$\{loading \|\| refreshing \? "animate-spin" : ""\}`\}/);
-    assert.match(page, /const handleRefresh = async \(\) => \{\s*setRefreshing\(true\);\s*try \{\s*await loadData\(\);\s*\} finally \{\s*setRefreshing\(false\);\s*\}\s*\};/);
+  it("shows no total while the first load runs", () => {
+    assert.ok(title > 0);
+    assert.match(header, /\{!loading && \(\s*<p className="[^"]*">\s*\{t\("page\.total", \{ count: [^}]*\}\)\}\s*<\/p>\s*\)\}/);
+    // Nowhere else, so not outside that condition either.
+    assert.equal(inner.split('t("page.total"').length, 2);
+  });
+
+  it("shows a refresh as running until the load begun last has ended", () => {
+    assert.match(header, /onClick=\{\(\) => \{\s*setRefreshing\(true\);\s*void loadData\(\);\s*\}\}\s*disabled=\{loading \|\| refreshing\}/);
+    assert.match(header, /<RefreshCw className=\{`h-4 w-4 \$\{loading \|\| refreshing \? "animate-spin" : ""\}`\} \/>/);
+    // Set by the button alone; cleared by the load alone (under its overtaken() check, see above).
+    assert.deepEqual(inner.match(/\bsetRefreshing\([^)]*\)/g)?.sort(), ["setRefreshing(false)", "setRefreshing(true)"]);
   });
 });

@@ -130,7 +130,7 @@ function InterfacesPageInner() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Only the load begun last may set the lists, the error and loading.
+  // Only the load begun last may set the lists, the error, loading and refreshing.
   const [loads] = useState(() => new Loads());
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
@@ -544,16 +544,8 @@ function InterfacesPageInner() {
     } finally {
       if (!overtaken()) {
         setLoading(false);
+        setRefreshing(false);
       }
-    }
-  };
-
-  const handleRefresh = async () => {
-    setRefreshing(true);
-    try {
-      await loadData();
-    } finally {
-      setRefreshing(false);
     }
   };
 
@@ -1161,7 +1153,10 @@ function InterfacesPageInner() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={handleRefresh}
+                onClick={() => {
+                  setRefreshing(true);
+                  void loadData();
+                }}
                 disabled={loading || refreshing}
                 className="h-8 w-8"
               >
