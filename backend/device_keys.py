@@ -22,8 +22,17 @@ stored under the router the row names even if it is not verified, since the
 timer may be running there; that session names no starter row, and the
 commit's history entry goes with it. And a commit from a row that was
 verified when it was sent, or that VyOS answered while it ran, is written
-into that router's history though the row is refused or re-pointed before
-the commit ends.
+into that router's history though the row is refused before the commit ends.
+
+A row is given other connection settings, or deleted, only between writes:
+its service is retired first (``session_vyos_service.clear_session_cache``),
+which waits for a write in flight to end with everything it records, and
+then the row is dropped here (``forget``). So while a service is in use the
+row names the router that service talks to, and a retired service records
+nothing more: not that the router answered it, and no config it read. A
+request that read the row before the change is refused
+(``changed_since``), so it cannot note the old host again or build a
+service for it.
 
 A pending commit-confirm still blocks an unverified row's commits
 (``candidate_key``, and the write lock is keyed the same way): the router
@@ -41,6 +50,9 @@ _lock = threading.Lock()
 _candidate_by_instance: Dict[str, str] = {}
 _key_by_instance: Dict[str, str] = {}
 _org_by_instance: Dict[str, Optional[str]] = {}
+# How many rows were dropped (forget) so far, and the count at which each row last was.
+_changes = 0
+_changed_at: Dict[str, int] = {}
 _write_locks: Dict[str, threading.RLock] = {}
 
 
@@ -94,27 +106,22 @@ def note(instance_id: str, host: str, port: int | str | None, org_id: Optional[s
     return candidate
 
 
-def verified(instance_id: str, key: Optional[str] = None) -> None:
+def verified(instance_id: str) -> None:
     """The row's credentials worked against the router it names: share its state.
 
-    When ``key`` is given (the ``host:port`` that actually answered), only
-    promote the row if it still names that router.
+    Whoever tells this must be talking to that router with the row's present
+    settings: a service does only until it is retired (``VyOSService.retire``).
     """
     with _lock:
         candidate = _candidate_by_instance.get(instance_id)
-        if candidate is not None and (key is None or candidate == key):
+        if candidate is not None:
             _key_by_instance[instance_id] = candidate
 
 
-def rejected(instance_id: str, key: Optional[str] = None) -> None:
-    """The router refused the row's credentials (401/403): it stops sharing the router's state.
-
-    When ``key`` is given, only un-verify if the row is currently verified on
-    that router.
-    """
+def rejected(instance_id: str) -> None:
+    """The router refused the row's credentials (401/403): it stops sharing the router's state."""
     with _lock:
-        if key is None or _key_by_instance.get(instance_id) == key:
-            _key_by_instance.pop(instance_id, None)
+        _key_by_instance.pop(instance_id, None)
 
 
 def register_key(instance_id: str, key: str) -> None:
@@ -229,7 +236,30 @@ def undisturbed(mark: ReadMark) -> bool:
 
 def forget(instance_id: str) -> None:
     """Drop a row: it was deleted, or its connection settings changed."""
+    global _changes
     with _lock:
         _candidate_by_instance.pop(instance_id, None)
         _key_by_instance.pop(instance_id, None)
         _org_by_instance.pop(instance_id, None)
+        _changes += 1
+        _changed_at[instance_id] = _changes
+
+
+# The key under which a request's instance (``request.state.instance``) carries read_time().
+ROW_READ = "row_read"
+
+
+def read_time() -> int:
+    """Take this before reading an instance row from the database; see :func:`changed_since`."""
+    with _lock:
+        return _changes
+
+
+def changed_since(instance_id: str, read: int) -> bool:
+    """Whether the row was dropped (:func:`forget`) after ``read`` was taken.
+
+    A row read at that time may hold the settings from before the change, so
+    nothing may be noted or built from it.
+    """
+    with _lock:
+        return _changed_at.get(instance_id, 0) > read

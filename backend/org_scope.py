@@ -26,7 +26,7 @@ acquisition of its own.
 
 import os
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Awaitable, Callable, List, Optional
 
 import asyncpg
 from fastapi import HTTPException, Query, Request
@@ -164,6 +164,41 @@ async def _resolve_admin_org(
 
 @asynccontextmanager
 async def _handler_conn(
+    request: Request,
+    requested_org_id: Optional[str],
+) -> AsyncIterator[asyncpg.Connection]:
+    """A handler's unit of work, then what the handler left for after its commit (``after_commit``)."""
+    try:
+        async with _scoped_transaction(request, requested_org_id) as conn:
+            yield conn
+    except BaseException:
+        _take_after_commit(request)  # rolled back: what waited for the commit is dropped
+        raise
+    # Committed, and the connection is back in the pool.
+    for done in _take_after_commit(request):
+        await done()
+
+
+def after_commit(request: Request, done: Callable[[], Awaitable[None]]) -> None:
+    """Have ``done`` awaited once the handler's unit of work has committed.
+
+    For what must not happen while other requests still read the rows as they
+    were before this unit of work. Dropped when the unit of work fails.
+    """
+    waiting = getattr(request.state, "after_commit", None)
+    if waiting is None:
+        waiting = request.state.after_commit = []
+    waiting.append(done)
+
+
+def _take_after_commit(request: Request) -> List[Callable[[], Awaitable[None]]]:
+    waiting = getattr(request.state, "after_commit", None) or []
+    request.state.after_commit = None
+    return waiting
+
+
+@asynccontextmanager
+async def _scoped_transaction(
     request: Request,
     requested_org_id: Optional[str],
 ) -> AsyncIterator[asyncpg.Connection]:

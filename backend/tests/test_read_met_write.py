@@ -552,6 +552,7 @@ def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_rout
         ("saved_config.py", "seed_baseline"), ("saved_config.py", "seed_shown_baseline"),
         ("routers/config/pending.py", "_remove_between_commits"),  # changes the stored candidate only
         ("device_keys.py", "write_lock"), ("device_keys.py", "writing"),
+        ("vyos_service.py", "_router_write_lock"),  # retire() waits for a write; it writes nothing
     }
     found = set()
     for path in BACKEND.rglob("*.py"):

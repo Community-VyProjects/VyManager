@@ -13,6 +13,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 import asyncpg
 from typing import Optional
 from session_cookie import get_session_cookie, verify_session_cookie
+import device_keys
 
 
 logger = logging.getLogger(__name__)
@@ -237,6 +238,8 @@ class SessionMiddleware(BaseHTTPMiddleware):
         # Token clients (e.g. the MCP server) authenticate without a cookie and
         # select their instance explicitly per request.
         is_token_auth = getattr(request.state, "auth_method", None) == "api_token"
+        # Before the row is read: a change of its settings after this makes the row stale.
+        row_read = device_keys.read_time()
 
         try:
             async with db_pool.acquire() as conn:
@@ -296,6 +299,7 @@ class SessionMiddleware(BaseHTTPMiddleware):
                         "commit_confirm_enabled": session.get("commit_confirm_enabled") or False,
                         "commit_confirm_minutes": session.get("commit_confirm_minutes") or 5,
                         "timeout": session.get("timeout") or 10,
+                        device_keys.ROW_READ: row_read,
                     }
                     request.state.site = {
                         "id": session["site_id"],

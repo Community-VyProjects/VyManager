@@ -7,6 +7,7 @@ import commit_confirm_state
 import config_revisions
 import config_state
 import device_keys
+import session_vyos_service
 import vyos_service
 from pyvyos.core.device import VyDevice
 from pyvyos.core.rest_client import ApiResponse
@@ -19,6 +20,9 @@ def _reset_router_state() -> None:
         device_keys._org_by_instance.clear()
         device_keys._write_locks.clear()
         device_keys._writes.clear()
+        device_keys._changed_at.clear()
+        device_keys._changes = 0
+    session_vyos_service.clear_all_session_caches()
     with commit_confirm_state._lock:
         commit_confirm_state._sessions.clear()
         commit_confirm_state._known_actions.clear()

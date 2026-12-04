@@ -7,6 +7,7 @@ Handles connect/disconnect operations and instance selection.
 
 from fastapi import Depends, APIRouter, HTTPException, Query, Request, UploadFile, File, Form
 from org_scope import (
+    after_commit,
     assert_row_in_acting_org,
     org_conn_admin,
     org_conn_self,
@@ -16,7 +17,7 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import Iterable, List, Dict, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
@@ -39,6 +40,25 @@ import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/session", tags=["session"])
+
+
+def _retire_once_committed(request: Request, instance_ids: Iterable[str]) -> None:
+    """Retire the services of instances this handler changed or deleted, once that is committed.
+
+    Not before: until the commit every request still reads the old row, and
+    the old service is the right one for it. A service built from the old row
+    after an early clear would stay cached for the new one. Nothing is
+    retired when the handler or its commit fails: the rows are as they were.
+    """
+    changed = list(dict.fromkeys(instance_ids))
+
+    async def retire() -> None:
+        for instance_id in changed:
+            # Waits for a write the service has in flight, so not on the event loop.
+            await run_in_threadpool(clear_session_cache, instance_id)
+
+    after_commit(request, retire)
+
 
 _COMMIT_CONFIRM_UNSUPPORTED = "Commit-confirm needs VyOS 1.5 or later"
 
@@ -1056,10 +1076,9 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
             if result == "DELETE 0":
                 raise HTTPException(status_code=404, detail="Site not found")
 
-        # The cascade removed the site's instances: drop their services and
-        # their router registrations, as delete_instance does.
-        for instance_id in instance_ids:
-            clear_session_cache(instance_id)
+        # The cascade removed the site's instances: their services and their
+        # router registrations go once that is committed, as in delete_instance.
+        _retire_once_committed(request, instance_ids)
 
         return ApiResponse(
             success=True,
@@ -1160,7 +1179,7 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
             body.timeout,
         )
 
-        clear_session_cache(instance_id)
+        _retire_once_committed(request, [instance_id])
 
         return InstanceResponse(
             id=instance["id"],
@@ -1375,8 +1394,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 instance["sshPort"],
             )
 
-        # Invalidate cached VyOS service so changes take effect immediately
-        clear_session_cache(instance_id)
+        # The cached VyOS service is retired once the change is committed
+        _retire_once_committed(request, [instance_id])
 
         return InstanceResponse(
             id=instance["id"],
@@ -1455,7 +1474,7 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
         if result == "DELETE 0":
             raise HTTPException(status_code=404, detail="Instance not found")
 
-        clear_session_cache(instance_id)
+        _retire_once_committed(request, [instance_id])
 
         return ApiResponse(
             success=True,
@@ -1836,9 +1855,7 @@ async def restore_backup(
             if skipped:
                 skipped_counts[table] = skipped
 
-    for instance_id in set(affected_instance_ids):
-        if instance_id:
-            clear_session_cache(instance_id)
+    _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
 
     if mode == "replace":
         warnings.append(

@@ -27,6 +27,7 @@ from pyvyos.core.rest_client import ApiResponse
 import commit_confirm_state
 import config_state
 import device_keys
+import org_scope
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
 from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
 from session_vyos_service import clear_session_cache, require_session_instance
@@ -110,6 +111,12 @@ def _request(instance_id, host, org_id, user=None) -> Any:
         org={"id": org_id, "name": org_id},
         user=user,
     ))
+
+
+def _commit(request) -> None:
+    """What the handler's unit of work does once it has committed (org_scope.after_commit)."""
+    for done in org_scope._take_after_commit(request):
+        asyncio.run(done())
 
 
 def _in_request(request, work):
@@ -209,36 +216,6 @@ def test_a_revoked_key_takes_the_row_out_of_the_routers_state(monkeypatch):
 
     assert device_keys.key_for(ROW_A) == ROW_A
     assert service._cached_config is None
-
-
-def test_a_stale_service_answering_after_the_row_moved_does_not_verify_the_new_router():
-    stale = VyOSService(VyOSDeviceConfig(hostname="a.lab", apikey="k", version="1.5", instance_id=ROW_A))
-    device_keys.forget(ROW_A)
-    device_keys.note(ROW_A, "victim.lab", 443, "org-2")
-    cast(Any, stale.device).show = lambda path=None: ApiResponse(
-        status=200, request={}, result=cast(Any, "{}"), error="",
-    )
-
-    stale.get_full_config(refresh=True)
-
-    assert device_keys.key_for(ROW_A) == ROW_A
-    assert device_keys.candidate_key(ROW_A) == "victim.lab:443"
-    assert ROW_A not in device_keys.instances_on("victim.lab:443")
-
-
-def test_a_stale_refusal_from_the_old_router_does_not_unverify_the_new_router():
-    stale = VyOSService(VyOSDeviceConfig(hostname="a.lab", apikey="k", version="1.5", instance_id=ROW_A))
-    device_keys.forget(ROW_A)
-    device_keys.note(ROW_A, "b.lab", 443, "org-1")
-    device_keys.verified(ROW_A)
-    cast(Any, stale.device).show = lambda path=None: ApiResponse(
-        status=401, request={}, result={}, error="HTTP Error 401: Valid API key is required",
-    )
-
-    with pytest.raises(ValueError):
-        stale.get_full_config(refresh=True)
-
-    assert device_keys.key_for(ROW_A) == "b.lab:443"
 
 
 @pytest.mark.parametrize("reply", [
@@ -377,7 +354,7 @@ def test_the_shared_diff_treats_a_single_value_list_as_that_value():
     }
 
 
-def test_deleting_a_site_forgets_its_instances(monkeypatch):
+def test_deleting_a_site_forgets_its_instances_once_that_is_committed(monkeypatch):
     import routers.session.session as session_router
 
     class _Tx:
@@ -410,11 +387,13 @@ def test_deleting_a_site_forgets_its_instances(monkeypatch):
 
     asyncio.run(session_router.delete_site(request, "site-1", cast(Any, _Conn())))
 
+    assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
+    _commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()
 
 
-def test_a_replace_restore_forgets_every_instance_it_wiped(monkeypatch):
+def test_a_replace_restore_forgets_every_instance_it_wiped_once_that_is_committed(monkeypatch):
     """Rows the backup does not bring back are gone too."""
     import routers.session.session as session_router
 
@@ -455,13 +434,16 @@ def test_a_replace_restore_forgets_every_instance_it_wiped(monkeypatch):
     for row in (ROW_A, ROW_B):
         device_keys.note(row, "router.lab", 443, "org-2")
         device_keys.verified(row)
+    request = cast(Any, SimpleNamespace(state=SimpleNamespace()))
 
     asyncio.run(session_router.restore_backup(
-        cast(Any, SimpleNamespace(state=SimpleNamespace())),
+        request,
         file=cast(Any, SimpleNamespace(read=contents)),
         passphrase="p", mode="replace", confirm="replace", conn=cast(Any, _Conn()),
     ))
 
+    assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
+    _commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A and device_keys.key_for(ROW_B) == ROW_B
     assert device_keys.orgs_on("router.lab:443") == set()
 

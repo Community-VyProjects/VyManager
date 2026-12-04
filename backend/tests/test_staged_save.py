@@ -13,6 +13,7 @@ import config_state
 import device_keys
 import session_vyos_service
 import vyos_service
+from middleware.session import _SecureStr
 from pyvyos.core.rest_client import ApiResponse
 from tests.test_candidate_state import StoreThread, as_actor
 
@@ -499,7 +500,7 @@ def test_a_caller_that_is_not_an_http_request_does_not_stage():
 
 def session_request(**kwargs):
     made = request(**kwargs)
-    made.state.instance = {"id": "inst-stage", "host": HOST, "api_key": "k", "organization_id": "org-1"}
+    made.state.instance = {"id": "inst-stage", "host": HOST, "api_key": _SecureStr("k"), "organization_id": "org-1"}
     made.state.user = {"id": "u-alice", "name": "Alice"}
     return made
 
@@ -713,7 +714,7 @@ def app(monkeypatch, stored):
     async def session(request: Request, call_next):
         request.state.auth_method = request.headers.get("x-test-auth", "session")
         if request.headers.get("x-test-session") != "none":
-            request.state.instance = {"id": "inst-stage", "host": HOST, "api_key": "k", "organization_id": "org-1"}
+            request.state.instance = {"id": "inst-stage", "host": HOST, "api_key": _SecureStr("k"), "organization_id": "org-1"}
             request.state.user = {"id": "u-alice", "name": "Alice"}
         return await call_next(request)
 
