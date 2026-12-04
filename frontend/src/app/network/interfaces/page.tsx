@@ -128,8 +128,9 @@ function InterfacesPageInner() {
   const [vxlanInterfaces, setVxlanInterfaces] = useState<VxlanInterface[]>([]);
   const [vxlanCapabilities, setVxlanCapabilities] = useState<VxlanCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Only the load begun last may set the lists, the error and loading.
+  // Only the load begun last may set the lists, the error, loading and refreshing.
   const [loads] = useState(() => new Loads());
   // The kinds whose read the backend refused this user (403): left out of the list of types.
   const [refusedTypes, setRefusedTypes] = useState<ReadonlySet<InterfaceType>>(new Set());
@@ -543,6 +544,7 @@ function InterfacesPageInner() {
     } finally {
       if (!overtaken()) {
         setLoading(false);
+        setRefreshing(false);
       }
     }
   };
@@ -1142,18 +1144,23 @@ function InterfacesPageInner() {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-lg font-semibold text-foreground">{t("page.title")}</h2>
-                <p className="text-sm text-muted-foreground mt-1">
-                  {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
-                </p>
+                {!loading && (
+                  <p className="text-sm text-muted-foreground mt-1">
+                    {t("page.total", { count: totalInterfaces + totalVlans + totalWireGuard + totalVxlan + totalTunnel + totalDummy + totalGeneve + totalInput + totalL2tpv3 + totalLoopback + totalMacsec + totalBonding + totalBridge + totalPppoe + totalPseudoEthernet + totalSstpc + totalVirtualEthernet + totalVpp + totalVti + totalWireless + totalWwan })}
+                  </p>
+                )}
               </div>
               <Button
                 variant="outline"
                 size="icon"
-                onClick={loadData}
-                disabled={loading}
+                onClick={() => {
+                  setRefreshing(true);
+                  void loadData();
+                }}
+                disabled={loading || refreshing}
                 className="h-8 w-8"
               >
-                <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+                <RefreshCw className={`h-4 w-4 ${loading || refreshing ? "animate-spin" : ""}`} />
               </Button>
             </div>
           </div>
