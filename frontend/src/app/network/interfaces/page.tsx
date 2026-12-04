@@ -1686,9 +1686,11 @@ function InterfacesPageInner() {
                   </button>
                 )}
 
-                {/* VLAN */}
+                {/* VLAN: the VLANs of the ethernet and bonding interfaces */}
+                {(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES)) && (
                 <button
                   onClick={() => setSelectedType("vlan")}
+                  hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}
                   className={cn(
                     "w-full text-left rounded-lg px-3 py-3 transition-all",
                     selectedType === "vlan"
@@ -1719,6 +1721,7 @@ function InterfacesPageInner() {
                     </div>
                   </div>
                 </button>
+                )}
 
                 {/* VPP — only shown when capabilities confirm VyOS 1.5+ support */}
                 {(canRead(FeatureGroup.VPP) || canRead(FeatureGroup.INTERFACES)) && vppCapabilities?.supported && (

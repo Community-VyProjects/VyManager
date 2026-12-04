@@ -98,12 +98,17 @@ describe("a load of the interfaces page that fails for another reason", () => {
   });
 });
 
-describe("the interfaces page after a load that failed", () => {
-  // The lists, totals and capabilities in state are then those of an earlier load, or none.
+// The interfaces page's component, without its comments.
+function interfacesPageInner(): string {
   const page = readFileSync("src/app/network/interfaces/page.tsx", "utf8")
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/^\s*\/\/.*$/gm, "");
-  const inner = page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+  return page.slice(page.indexOf("function InterfacesPageInner"), page.indexOf("export default function"));
+}
+
+describe("the interfaces page after a load that failed", () => {
+  // The lists, totals and capabilities in state are then those of an earlier load, or none.
+  const inner = interfacesPageInner();
   const layout = inner.indexOf("\n  return (\n    <AppLayout>\n      <div");
 
   it("shows the error with a way to try again, and nothing of the page that shows or uses those lists", () => {
@@ -159,4 +164,69 @@ describe("the interfaces page after a load that failed", () => {
   it("asks the router for no transceiver of an earlier load's interfaces", () => {
     assert.match(inner, /if \(error \|\| !interfaces\.length\) return;[\s\S]{0,700}\}, \[interfaces, error\]\);/);
   });
+});
+
+describe("the interfaces page's list of types", () => {
+  // A type is offered to a user who may read it: the group its backend routes ask for, or
+  // INTERFACES, which gives every group under it. WireGuard is under VPN, so INTERFACES does
+  // not give it; L2TPv3 has no group of its own. The VLANs are read with ethernet and bonding.
+  const own = (group: string) => `(canRead(FeatureGroup.${group}) || canRead(FeatureGroup.INTERFACES))`;
+  const gates: Record<string, string> = {
+    bonding: own("BONDING"),
+    bridge: own("BRIDGE"),
+    dummy: own("DUMMY"),
+    ethernet: own("ETHERNET"),
+    geneve: own("GENEVE"),
+    input: own("INPUT_IFACE"),
+    l2tpv3: "canRead(FeatureGroup.INTERFACES)",
+    loopback: own("LOOPBACK"),
+    macsec: own("MACSEC"),
+    pppoe: own("PPPOE"),
+    "pseudo-ethernet": own("PSEUDO_ETHERNET"),
+    sstpc: own("SSTPC"),
+    tunnel: own("TUNNEL"),
+    "virtual-ethernet": own("VIRTUAL_ETHERNET"),
+    vlan: "(canRead(FeatureGroup.ETHERNET) || canRead(FeatureGroup.BONDING) || canRead(FeatureGroup.INTERFACES))",
+    vpp: `${own("VPP")} && vppCapabilities?.supported`,
+    vti: own("VTI"),
+    vxlan: own("VXLAN"),
+    wireguard: "canRead(FeatureGroup.WIREGUARD)",
+    wireless: own("WIRELESS"),
+    wwan: own("WWAN"),
+  };
+  // Hidden once the backend refused its read. VPP is read only where it is supported (the gate above).
+  const hidden: Record<string, string | null> = {
+    vlan: 'hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}',
+    vpp: null,
+  };
+
+  const inner = interfacesPageInner();
+  const title = inner.indexOf('{t("page.title")}');
+  const list = inner.slice(title, inner.indexOf("</ScrollArea>", title));
+  const picks = [...list.matchAll(/onClick=\{\(\) => setSelectedType\("([a-z0-9-]+)"\)\}/g)];
+
+  it("has one tile for every type, and no other", () => {
+    assert.ok(title > 0);
+    assert.deepEqual(picks.map((pick) => pick[1]).sort(), Object.keys(gates).sort());
+  });
+
+  for (const pick of picks) {
+    const type = pick[1];
+    it(`offers ${type} to a user who may read it, and hides it once its read was refused`, () => {
+      const at = pick.index ?? -1;
+      const button = list.lastIndexOf("<button", at);
+      assert.ok(button > 0 && list.slice(button, at).trim() === "<button", "the tile's button begins with its onClick");
+      assert.ok(
+        list.slice(0, button).trimEnd().endsWith(`{${gates[type]} && (`),
+        `the ${type} tile is under ${gates[type]}`,
+      );
+      const next = list.slice(at + pick[0].length).trimStart();
+      const expected = type in hidden ? hidden[type] : `hidden={refusedTypes.has("${type}")}`;
+      if (expected === null) {
+        assert.ok(!next.startsWith("hidden="));
+      } else {
+        assert.ok(next.startsWith(expected), `the ${type} tile has ${expected}`);
+      }
+    });
+  }
 });
