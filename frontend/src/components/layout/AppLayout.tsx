@@ -32,7 +32,14 @@ interface AppLayoutProps {
 const AppLayoutContext = createContext(false);
 
 function isPublicRoute(pathname: string) {
-  return pathname === "/login" || pathname.startsWith("/onboarding") || pathname === "/sites";
+  // The Sites area (site manager, site dashboards) has its own layout and works
+  // without an active instance.
+  return (
+    pathname === "/login" ||
+    pathname.startsWith("/onboarding") ||
+    pathname === "/sites" ||
+    pathname.startsWith("/sites/")
+  );
 }
 
 function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutProps) {

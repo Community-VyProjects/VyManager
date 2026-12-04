@@ -181,5 +181,6 @@
     "updateAvailable": "有可用更新",
     "updatesBadge": "{count} 个更新",
     "viewAll": "查看全部"
-  }
+  },
+  "siteDashboard": "站点仪表板"
 }
