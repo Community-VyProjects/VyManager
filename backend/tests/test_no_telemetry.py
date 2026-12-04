@@ -1,11 +1,12 @@
 """VyManager sends no telemetry: not from the backend, not from the frontend build or image."""
 
-import ast
 import re
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+
+from app import app
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -18,38 +19,40 @@ OFF = {
 }
 
 
-def _app_telemetry() -> dict:
-    """The `telemetry=` argument of the `FastAPI(...)` call in app.py."""
-    tree = ast.parse((ROOT / "backend/app.py").read_text())
-    calls = [
-        node
-        for node in ast.walk(tree)
-        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "FastAPI"
-    ]
-    assert len(calls) == 1
-    given = [keyword.value for keyword in calls[0].keywords if keyword.arg == "telemetry"]
-    assert len(given) == 1, "app.py passes telemetry= to FastAPI"
-    return ast.literal_eval(given[0])
-
-
 def test_the_backend_turns_every_fastapi_telemetry_signal_off():
-    assert _app_telemetry() == OFF
+    assert {key: app._telemetry[key] for key in OFF} == OFF
+    for provider in ("tracer_provider", "meter_provider", "logger_provider"):
+        assert app._telemetry[provider] is None
+    assert app._native_telemetry.enabled() is False
 
 
 def test_an_app_built_that_way_has_no_telemetry_whatever_the_environment(monkeypatch):
     monkeypatch.setenv("FASTAPI_OTEL_AUTO_CONFIGURE", "true")
     monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://collector.invalid:4318")
-    app = FastAPI(telemetry=_app_telemetry())
+    built = FastAPI(telemetry=OFF)
 
-    @app.get("/x")
+    @built.get("/x")
     def x():
         return {"ok": True}
 
-    assert app._telemetry["auto_configure"] is False
-    assert app._native_telemetry.enabled() is False
-    with TestClient(app) as client:
+    assert built._telemetry["auto_configure"] is False
+    assert built._native_telemetry.enabled() is False
+    with TestClient(built) as client:
         assert client.get("/x").json() == {"ok": True}
-    assert app._native_telemetry.enabled() is False
+    assert built._native_telemetry.enabled() is False
+
+
+def test_an_app_built_with_fastapi_defaults_answers_with_the_pinned_opentelemetry_api():
+    # The reason for the pin: on opentelemetry-api 1.46.0 this request raises a TypeError,
+    # and the tests build their apps this way.
+    built = FastAPI()
+
+    @built.get("/x")
+    def x():
+        return {"ok": True}
+
+    assert TestClient(built).get("/x").json() == {"ok": True}
+    assert built._native_telemetry.enabled() is False
 
 
 def test_no_opentelemetry_sdk_or_exporter_is_installed_or_imported():
@@ -77,3 +80,4 @@ def test_the_frontend_images_build_and_run_with_telemetry_off():
             before = stage[: first_run.start()]
             assert re.search(r"^ENV NEXT_TELEMETRY_DISABLED=1$", before, re.M), name
             assert re.search(r"^ENV CHECKPOINT_DISABLE=1$", before, re.M), name
+            assert re.search(r"^ENV NPM_CONFIG_UPDATE_NOTIFIER=false$", before, re.M), name

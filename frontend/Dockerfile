@@ -1,9 +1,10 @@
 # ---- Build Stage ----
 FROM node:24-alpine AS builder
 
-# No telemetry: Next.js and the Prisma CLI send none from the build or the running image.
+# No telemetry and no update checks: Next.js, the Prisma CLI and npm send nothing from the build or the running image.
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV CHECKPOINT_DISABLE=1
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 
 WORKDIR /app
 
@@ -38,9 +39,10 @@ FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production
-# No telemetry: Next.js and the Prisma CLI send none from the build or the running image.
+# No telemetry and no update checks: Next.js, the Prisma CLI and npm send nothing from the build or the running image.
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV CHECKPOINT_DISABLE=1
+ENV NPM_CONFIG_UPDATE_NOTIFIER=false
 
 # Install netcat for entrypoint checks
 RUN apk add --no-cache netcat-openbsd && chown node:node /app
