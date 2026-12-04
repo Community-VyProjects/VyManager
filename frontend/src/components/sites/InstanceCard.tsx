@@ -94,14 +94,14 @@ export function InstanceCard({
             />
           </div>
           <div className="min-w-0">
-            <h3 className="font-semibold text-foreground break-all">{instance.name}</h3>
+            <h3 className="font-semibold text-foreground break-words">{instance.name}</h3>
             <p className="text-sm text-muted-foreground break-all">
               {instance.host}:{instance.port}
             </p>
           </div>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
           {/* Reachability (API + creds) — shown for active instances we poll */}
           {instance.is_active && reachability && (
             <ReachabilityDot state={reachability} showLabel />
