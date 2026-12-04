@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { AlertCircle, MapPin, Plus, X } from "lucide-react";
 import { systemSettingsService } from "@/lib/api/system-settings";
-import { withPendingEntry } from "./host-mapping-form";
+import { buildHostMappingCreate, hostMappingProblem, staticHostListWithDraft } from "./host-mapping-form";
 
 interface Props {
   open: boolean;
@@ -45,16 +45,18 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
     }
   }, [open]);
 
-  const handleClose = () => {
+  const close = () => {
     setError(null);
     onOpenChange(false);
   };
 
+  // Escape, a click outside and Cancel: not while a save is running.
+  const handleClose = () => {
+    if (!loading) close();
+  };
+
   const addInet = () => {
-    const ip = inetInput.trim();
-    if (ip && !inetList.includes(ip)) {
-      setInetList((prev) => [...prev, ip]);
-    }
+    setInetList(staticHostListWithDraft(inetList, inetInput));
     setInetInput("");
   };
 
@@ -63,10 +65,7 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
   };
 
   const addAlias = () => {
-    const a = aliasInput.trim();
-    if (a && !aliases.includes(a)) {
-      setAliases((prev) => [...prev, a]);
-    }
+    setAliases(staticHostListWithDraft(aliases, aliasInput));
     setAliasInput("");
   };
 
@@ -78,34 +77,25 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
     e.preventDefault();
     setError(null);
 
-    if (!hostname.trim()) {
-      setError(t("hostModal.hostnameRequired"));
+    // A value typed but not yet added with "+" or Enter still counts.
+    const draft = { hostname, inet: inetList, inetInput, aliases, aliasInput };
+    const problem = hostMappingProblem(draft);
+    if (problem) {
+      setError(t(`hostModal.${problem}`));
       return;
     }
-    // A value typed but not yet added with "+" or Enter still counts: the user
-    // would otherwise see "IP required" (or lose the alias) with it on screen.
-    const ips = withPendingEntry(inetList, inetInput);
-    const allAliases = withPendingEntry(aliases, aliasInput);
-
-    if (ips.length === 0) {
-      setError(t("hostModal.ipRequired"));
-      return;
-    }
-    if (ips !== inetList) {
-      setInetList(ips);
-      setInetInput("");
-    }
-    if (allAliases !== aliases) {
-      setAliases(allAliases);
-      setAliasInput("");
-    }
+    const create = buildHostMappingCreate(draft);
+    setInetList(create.inet);
+    setInetInput("");
+    setAliases(create.aliases);
+    setAliasInput("");
 
     setLoading(true);
     try {
       const result = await systemSettingsService.createStaticHost(
-        hostname.trim(),
-        ips,
-        allAliases,
+        create.hostname,
+        create.inet,
+        create.aliases,
       );
 
       if (!result.success) {
@@ -113,7 +103,7 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
         return;
       }
 
-      handleClose();
+      close();
       onSuccess();
     } catch {
       setError(t("unexpectedError"));
