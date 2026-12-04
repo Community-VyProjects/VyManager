@@ -118,7 +118,8 @@ export function OrgManagement() {
     setError("");
     try {
       await orgManagementService.remove(org.id);
-      setEnforcementOff(false);
+      // The notice holds while more than one organization is left.
+      if (orgs.length - 1 < 2) setEnforcementOff(false);
       if (expandedId === org.id) setExpandedId(null);
       await load();
     } catch (e) {

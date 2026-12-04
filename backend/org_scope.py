@@ -52,10 +52,9 @@ def org_enforcement_enabled() -> bool:
 def multi_org_warning(org_count: int) -> Optional[str]:
     """Warning text when more than one organization exists without enforcement.
 
-    With ORG_ENFORCEMENT off the org boundary is inert: by-id org checks are
-    no-ops and RLS is not forced, so extra organizations do not isolate
-    anything. Creating them stays allowed so orgs can be staged before the
-    flip, but operators must be told.
+    With ORG_ENFORCEMENT off the by-id org checks are no-ops, so extra
+    organizations do not isolate anything. Creating them stays allowed so
+    orgs can be staged before the flip, but operators must be told.
     """
     if ORG_ENFORCEMENT or org_count < 2:
         return None
