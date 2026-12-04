@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ApiError } from "../types/api";
 
 // ============================================================================
 // Response / Config Types
@@ -70,7 +71,8 @@ class OpenfabricService {
   private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/openfabric/batch", { operations });
     if (!result.success) {
-      throw new Error(result.error || "OpenFabric operation failed");
+      const error: ApiError = { message: result.error || "" };
+      throw error;
     }
     return result;
   }
@@ -89,12 +91,12 @@ class OpenfabricService {
   // NET
   // -------------------------------------------------------------------------
 
-  async setNet(net: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "set_net", value: net }]);
-  }
-
-  async deleteNet(net: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_net", value: net }]);
+  // One batch. `net` is a single-value leaf, so a set replaces the old NET;
+  // an emptied field deletes it.
+  async updateNet(oldNet: string | null | undefined, newNet: string): Promise<VyOSResponse> {
+    if ((oldNet || "") === newNet) return { success: true };
+    if (newNet) return this.batch([{ op: "set_net", value: newNet }]);
+    return this.batch([{ op: "delete_net", value: oldNet }]);
   }
 
   // -------------------------------------------------------------------------

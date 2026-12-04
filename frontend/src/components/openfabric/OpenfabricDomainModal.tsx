@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, AlertCircle } from "lucide-react";
+import type { ApiError } from "@/lib/types/api";
 import {
   OpenfabricDomainConfig,
   OpenfabricCapabilities,
@@ -129,7 +130,7 @@ export function OpenfabricDomainModal({
       await onSubmit(domain);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("domainModal.saveFailed"));
+      setError((err as ApiError).message || t("domainModal.saveFailed"));
     } finally {
       setSaving(false);
     }
