@@ -24,6 +24,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, Loader2, Server } from "lucide-react";
 import type { Instance, Site } from "@/lib/api/session";
+import { useSession } from "@/lib/auth-client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { SSHKeySetup } from "@/components/monitoring/SSHKeySetup";
 import { ApiError } from "@/lib/types/api";
@@ -34,6 +35,7 @@ import {
   draftCommitConfirmEnabled,
   emptyInstanceDraft,
   instanceDraftFrom,
+  isSystemAdministrator,
   submitInstanceCreate,
   submitInstanceUpdate,
   validateInstanceCreate,
@@ -62,6 +64,7 @@ export function InstanceModal({
 }: InstanceModalProps) {
   const t = useTranslations("sites");
   const tc = useTranslations("common");
+  const { data: session, isPending: sessionPending } = useSession();
   const isEdit = modalIsEdit(existing);
   const [draft, setDraft] = useState<InstanceDraft>(emptyInstanceDraft());
   const [loading, setLoading] = useState(false);
@@ -122,8 +125,7 @@ export function InstanceModal({
   };
 
   const canMoveSite = isEdit && sites.length > 1;
-  const isAdmin =
-    isEdit && sites.find((s) => s.id === existing.site_id)?.role === "ADMIN";
+  const isAdmin = isEdit && isSystemAdministrator(session?.user);
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -478,7 +480,7 @@ export function InstanceModal({
                 </p>
               )}
 
-              {isEdit && existing && (
+              {isEdit && existing && !sessionPending && (
                 isAdmin ? (
                   <div className="border-t pt-4">
                     <p className="text-sm font-medium mb-1">{t("instanceModal.sshKey")}</p>
