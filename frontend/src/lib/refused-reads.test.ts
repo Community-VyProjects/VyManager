@@ -194,7 +194,7 @@ describe("the interfaces page's list of types", () => {
     wireless: own("WIRELESS"),
     wwan: own("WWAN"),
   };
-  // Hidden once the backend refused its read. VPP is read only where it is supported (the gate above).
+  // Hidden once the backend refused its read. A refused VPP read leaves no capabilities, so its gate above already takes the tile away.
   const hidden: Record<string, string | null> = {
     vlan: 'hidden={refusedTypes.has("ethernet") && refusedTypes.has("bonding")}',
     vpp: null,
@@ -215,18 +215,15 @@ describe("the interfaces page's list of types", () => {
     it(`offers ${type} to a user who may read it, and hides it once its read was refused`, () => {
       const at = pick.index ?? -1;
       const button = list.lastIndexOf("<button", at);
-      assert.ok(button > 0 && list.slice(button, at).trim() === "<button", "the tile's button begins with its onClick");
+      // The button's opening tag ends at the ">" on a line of its own.
+      const tag = list.slice(button, button + list.slice(button).search(/\n\s*>\n/));
+      assert.ok(button > 0 && tag.includes(pick[0]), "the tile's button is the one that picks the type");
       assert.ok(
         list.slice(0, button).trimEnd().endsWith(`{${gates[type]} && (`),
         `the ${type} tile is under ${gates[type]}`,
       );
-      const next = list.slice(at + pick[0].length).trimStart();
       const expected = type in hidden ? hidden[type] : `hidden={refusedTypes.has("${type}")}`;
-      if (expected === null) {
-        assert.ok(!next.startsWith("hidden="));
-      } else {
-        assert.ok(next.startsWith(expected), `the ${type} tile has ${expected}`);
-      }
+      assert.deepEqual(tag.match(/\bhidden=\{.*\}$/gm) ?? [], expected === null ? [] : [expected], `the ${type} tile's hidden`);
     });
   }
 });
