@@ -113,7 +113,7 @@ export function OpenfabricContent() {
         setSelectedDomain(configData.domains[0].name);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
+      setError((err as ApiError).message || t("content.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -137,9 +137,11 @@ export function OpenfabricContent() {
     try {
       setNetSaving(true);
       setNetError(null);
-      await openfabricService.updateNet(config?.net, netValue.trim());
-
-      await loadData(true);
+      const newNet = netValue.trim();
+      if (newNet !== (config?.net || "")) {
+        await openfabricService.updateNet(config?.net, newNet);
+        await loadData(true);
+      }
       setNetEditing(false);
     } catch (err) {
       setNetError((err as ApiError).message || t("content.saveNetFailed"));

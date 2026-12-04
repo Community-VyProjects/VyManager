@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import type { ApiError } from "../types/api";
 
 // ============================================================================
 // Response / Config Types
@@ -70,7 +71,8 @@ class OpenfabricService {
   private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
     const result = await apiClient.post<VyOSResponse>("/vyos/openfabric/batch", { operations });
     if (!result.success) {
-      throw new Error(result.error || "OpenFabric operation failed");
+      const error: ApiError = { message: result.error || "" };
+      throw error;
     }
     return result;
   }

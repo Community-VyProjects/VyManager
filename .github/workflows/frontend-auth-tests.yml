@@ -66,9 +66,9 @@ jobs:
         working-directory: frontend
         run: npm run test:isis-save
 
-      - name: Run OpenFabric NET update tests
+      - name: Run OpenFabric save op tests
         working-directory: frontend
-        run: npm run test:openfabric-net-update
+        run: npm run test:openfabric-save
 
       - name: Run power schedule tests
         working-directory: frontend
