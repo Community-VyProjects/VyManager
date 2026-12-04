@@ -27,10 +27,10 @@ from pyvyos.core.rest_client import ApiResponse
 import commit_confirm_state
 import config_state
 import device_keys
-import org_scope
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
 from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
 from session_vyos_service import retire_session_service, require_session_instance
+from tests.test_retired_service import run_after_commit
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 requires_db = pytest.mark.skipif(
@@ -111,12 +111,6 @@ def _request(instance_id, host, org_id, user=None) -> Any:
         org={"id": org_id, "name": org_id},
         user=user,
     ))
-
-
-def _commit(request) -> None:
-    """What the handler's unit of work does once it has committed (org_scope.after_commit)."""
-    for done in org_scope._take_after_commit(request):
-        asyncio.run(done())
 
 
 def _in_request(request, work):
@@ -388,7 +382,7 @@ def test_deleting_a_site_forgets_its_instances_once_that_is_committed(monkeypatc
     asyncio.run(session_router.delete_site(request, "site-1", cast(Any, _Conn())))
 
     assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
-    _commit(request)
+    run_after_commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()
 
@@ -443,7 +437,7 @@ def test_a_replace_restore_forgets_every_instance_it_wiped_once_that_is_committe
     ))
 
     assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
-    _commit(request)
+    run_after_commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A and device_keys.key_for(ROW_B) == ROW_B
     assert device_keys.orgs_on("router.lab:443") == set()
 

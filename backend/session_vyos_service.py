@@ -6,7 +6,8 @@ Replaces the single-device pattern with dynamic multi-instance support.
 """
 
 import threading
-from typing import Optional, Set
+import time
+from typing import Callable, Dict, Optional, Set, Tuple
 
 from fastapi import Request, HTTPException
 from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry, settings_changed
@@ -30,6 +31,11 @@ _session_device_registry = VyOSDeviceRegistry()
 _lock = threading.RLock()
 # The rows whose service a background thread is waiting to retire (see _admit).
 _retiring: Set[str] = set()
+# Per row: the registered service that a row was first seen to differ from, and when (time.monotonic()).
+_differing: Dict[str, Tuple[VyOSService, float]] = {}
+# How long rows may differ from the registered service before its retire counts as lost. A change
+# is committed and its service retired, or a row read before a change arrives, within far less.
+UNRETIRED_SECONDS = 5.0
 
 
 def require_session_instance(request: Request) -> dict:
@@ -121,7 +127,10 @@ def get_session_vyos_service(request: Request) -> VyOSService:
 
     Raises:
         HTTPException 400: If user has no active session
-        HTTPException 500: If instance details are invalid
+        HTTPException 409: If the instance's connection settings were changed
+            under this request (``settings_changed``; see ``_admit``)
+        HTTPException 500: If instance details are invalid or no service can
+            be built from them
 
     Example:
         @router.get("/interfaces")
@@ -170,11 +179,12 @@ def _admit(instance: dict) -> None:
     Raises the 409 of ``settings_changed`` when the row was read before the
     instance was last changed (``device_keys.changed_since``), when the
     registered service is being retired, and when the row differs from what
-    the registered service was built from. Such a row is the newer one,
-    since an older one was just refused, and the service should have been
-    retired when the change was committed (routers/session); as that has
-    not happened, a thread retires it now, waiting for a write it has in
-    flight, and the next request gets a service of its own.
+    the registered service was built from. Which of the two is the newer is
+    not known then: a change is committed and its service about to be
+    retired (routers/session), or the row was read before a change whose
+    service is in place already. Either is over in a moment. Only when rows
+    keep differing from the service for ``UNRETIRED_SECONDS`` was its retire
+    lost, and a thread retires it, waiting for a write it has in flight.
     """
     instance_id = instance["id"]
     read = instance.get(device_keys.ROW_READ)
@@ -186,25 +196,34 @@ def _admit(instance: dict) -> None:
     if service.retired:
         raise settings_changed()  # its unregistering is a moment away
     if not _differs(service.config, instance):
+        _differing.pop(instance_id, None)
         return
-    if instance_id not in _retiring:
+    seen = _differing.get(instance_id)
+    if seen is None or seen[0] is not service:
+        seen = _differing[instance_id] = (service, time.monotonic())
+    if time.monotonic() - seen[1] >= UNRETIRED_SECONDS and instance_id not in _retiring:
         _retiring.add(instance_id)
-        _in_background(_retire_unasked, instance_id)
+        try:
+            _in_background(lambda: _retire_unasked(instance_id, service))
+        except Exception:
+            _retiring.discard(instance_id)
+            logger.exception("Could not start retiring the VyOS service of instance %s", instance_id)
     raise settings_changed()
 
 
-def _in_background(work, instance_id: str) -> None:
-    threading.Thread(target=work, args=(instance_id,), daemon=True).start()
+def _in_background(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, daemon=True).start()
 
 
-def _retire_unasked(instance_id: str) -> None:
+def _retire_unasked(instance_id: str, service: VyOSService) -> None:
     try:
-        retire_session_service(instance_id)
+        retire_session_service(instance_id, service)
     except Exception:
         logger.exception("Could not retire the VyOS service of instance %s", instance_id)
     finally:
         with _lock:
             _retiring.discard(instance_id)
+            _differing.pop(instance_id, None)
 
 
 def _differs(built: VyOSDeviceConfig, instance: dict) -> bool:
@@ -251,7 +270,7 @@ def cached_session_service(instance_id: str) -> Optional[VyOSService]:
         return None
 
 
-def retire_session_service(instance_id: str) -> None:
+def retire_session_service(instance_id: str, only: Optional[VyOSService] = None) -> None:
     """
     Retire the instance's VyOS service and drop the row's router.
 
@@ -259,16 +278,19 @@ def retire_session_service(instance_id: str) -> None:
     committed. First every request that read the row before now is refused
     (``device_keys.row_changed``). Then the service is retired
     (``VyOSService.retire``), which waits for a write it has in flight, so
-    call this off the event loop. The service
-    stays registered until it is retired and the row is dropped
-    (``device_keys.forget``), so no request notes another router for the row
-    or builds another service while the old one still writes. The row leaves
-    its router's shared state until its new settings are verified against
-    the router.
+    call this off the event loop. The service stays registered until it is
+    retired and the row is dropped (``device_keys.forget``), so no request
+    notes another router for the row or builds another service while the old
+    one still writes. The row leaves its router's shared state until its new
+    settings are verified against the router.
+
+    With ``only``, nothing is done unless that service is the one registered.
     """
     with _lock:
-        device_keys.row_changed(instance_id)
         service = _session_device_registry.registered(instance_id)
+        if only is not None and service is not only:
+            return
+        device_keys.row_changed(instance_id)
         if service is None:
             device_keys.forget(instance_id)
             return

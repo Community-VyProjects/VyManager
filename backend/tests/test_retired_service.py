@@ -21,19 +21,21 @@ import config_commits
 import config_revisions
 import device_keys
 import org_scope
-import session_vyos_service
-import vyos_service
 from events.event_manager import event_manager
-from routers.session import session as session_router
-from tests import test_commit_confirm_version as instance_routes
 from middleware.session import SessionMiddleware
-
-cached_session_service = session_vyos_service.cached_session_service
-get_session_vyos_service = session_vyos_service.get_session_vyos_service
-require_session_instance = session_vyos_service.require_session_instance
-retire_session_service = session_vyos_service.retire_session_service
-SETTINGS_CHANGED = vyos_service.SETTINGS_CHANGED
-VyOSDeviceConfig, VyOSService = vyos_service.VyOSDeviceConfig, vyos_service.VyOSService
+from routers.session import session as session_router
+from session_vyos_service import (
+    UNRETIRED_SECONDS,
+    _differing,
+    _retire_unasked,
+    _retiring,
+    _session_device_registry,
+    cached_session_service,
+    get_session_vyos_service,
+    require_session_instance,
+    retire_session_service,
+)
+from vyos_service import SETTINGS_CHANGED, VyOSDeviceConfig, VyOSService
 
 ROW = "row-a"
 OPS = [{"op": "set", "path": ["system", "host-name", "edge"]}]
@@ -99,10 +101,20 @@ def old():
 
 @pytest.fixture
 def unasked(monkeypatch):
-    """The retires a request started because nobody had retired a changed row's service; not run."""
-    started: List[str] = []
-    monkeypatch.setattr(session_vyos_service, "_in_background", lambda work, instance_id: started.append(instance_id))
+    """The retires a request started because a changed row's service was not retired; kept, not run.
+
+    ``unasked.clock`` is the time ``_admit`` goes by: add to it to let rows differ for longer.
+    """
+    started = _Started()
+    monkeypatch.setattr("session_vyos_service._in_background", started.append)
+    monkeypatch.setattr("session_vyos_service.time.monotonic", lambda: started.clock[0])
     return started
+
+
+class _Started(list):
+    def __init__(self) -> None:
+        super().__init__()
+        self.clock = [1000.0]
 
 
 class _Held:
@@ -137,7 +149,7 @@ def _run(thread: Any, work) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_clearing_the_cache_retires_the_service_and_drops_the_row(old):
+def test_retiring_the_rows_service_unregisters_it_and_drops_the_row(old):
     retire_session_service(ROW)
 
     assert old.retired is True
@@ -246,7 +258,15 @@ def _ok() -> ApiResponse:
     return ApiResponse(status=200, request={}, result={}, error="")
 
 
-def test_retiring_waits_for_a_commit_in_flight_and_the_row_stays_on_its_router_meanwhile(old, monkeypatch):
+def _until(condition) -> bool:
+    for _ in range(500):
+        if condition():
+            return True
+        threading.Event().wait(0.01)
+    return False
+
+
+def test_retiring_waits_for_a_commit_in_flight_and_the_row_stays_on_its_router_meanwhile(old, unasked, monkeypatch):
     entries = []
     monkeypatch.setattr(config_commits, "record", lambda **entry: entries.append(entry))
     monkeypatch.setattr(event_manager, "emit", lambda *args: None)
@@ -255,10 +275,12 @@ def test_retiring_waits_for_a_commit_in_flight_and_the_row_stays_on_its_router_m
     held = _Held(_ok())
     cast(Any, old.device).configure_multiple_op = held
     commit = _thread(lambda: old.execute_batch(_Batch()).status)
-    assert held.begun.wait(5)
-    retired = _thread(lambda: retire_session_service(ROW))
+    retired = None
     try:
-        retired.join(0.3)
+        assert held.begun.wait(5)
+        retired = _thread(lambda: retire_session_service(ROW))
+        assert _until(lambda: device_keys.changed_since(ROW, before))  # the retire has begun
+        retired.join(0.2)
         assert retired.is_alive() and old.retired is False
         # The row is still the old router's while its commit runs, and stays so:
         assert device_keys.key_for(ROW) == "a.lab:443"
@@ -271,10 +293,12 @@ def test_retiring_waits_for_a_commit_in_flight_and_the_row_stays_on_its_router_m
             get_session_vyos_service(_request(_row(host="b.lab", key="k-new", read=device_keys.read_time())))
         assert _settings_changed(early) and cached_session_service(ROW) is old
         assert device_keys.candidate_key(ROW) == "a.lab:443"
+        assert unasked == []  # the retire that is waiting is the one there is
     finally:
         held.let_go.set()
         commit.join(5)
-        retired.join(5)
+        if retired is not None:
+            retired.join(5)
 
     assert commit.outcome == 200 and not retired.is_alive()
     assert [(entry["status"], entry["device_key"]) for entry in entries] == [("applied", "a.lab:443")]
@@ -284,12 +308,27 @@ def test_retiring_waits_for_a_commit_in_flight_and_the_row_stays_on_its_router_m
     assert new is not old and device_keys.candidate_key(ROW) == "b.lab:443"
 
 
+def test_retiring_waits_for_the_writes_of_the_services_own_router(old):
+    """Whatever the row names: the write the service has in flight holds its own router's lock."""
+    retired = None
+    with device_keys.router_write_lock("a.lab:443"):
+        device_keys.note(ROW, "elsewhere.lab", 443, "org-1")
+        try:
+            retired = _thread(old.retire)
+            retired.join(0.3)
+            assert retired.is_alive() and old.retired is False
+        finally:
+            device_keys.note(ROW, "a.lab", 443, "org-1")
+    retired.join(5)
+    assert old.retired is True
+
+
 def test_a_rollback_timer_armed_while_the_row_is_changed_is_the_old_routers(old, monkeypatch):
     """The commit-confirm was sent to a.lab; its session and its history entry are a.lab's."""
     entries = []
     monkeypatch.setattr(config_commits, "record", lambda **entry: entries.append(entry))
     monkeypatch.setattr(event_manager, "emit", lambda *args: None)
-    monkeypatch.setattr(vyos_service.saved_config, "read_saved_config", lambda service, running: None)
+    monkeypatch.setattr("vyos_service.saved_config.read_saved_config", lambda service, running: None)
     old.config.commit_confirm_enabled = True
     cast(Any, old.device).show = lambda path=None: _config()
 
@@ -301,17 +340,19 @@ def test_a_rollback_timer_armed_while_the_row_is_changed_is_the_old_routers(old,
             return {"success": True, "data": "", "error": None}
 
     held = _Held(_Posted())
-    monkeypatch.setattr(vyos_service._requests, "post", held)
+    monkeypatch.setattr("vyos_service._requests.post", held)
     commit = _thread(lambda: old.execute_batch(_Batch()).status)
-    assert held.begun.wait(5)
-    retired = _thread(lambda: retire_session_service(ROW))
+    retired = None
     try:
+        assert held.begun.wait(5)
+        retired = _thread(lambda: retire_session_service(ROW))
         retired.join(0.3)
         assert retired.is_alive()
     finally:
         held.let_go.set()
         commit.join(5)
-        retired.join(5)
+        if retired is not None:
+            retired.join(5)
 
     assert commit.outcome == 200 and old.retired is True
     session = commit_confirm_state._active_on("a.lab:443")
@@ -325,18 +366,42 @@ def test_retiring_waits_while_an_answer_is_being_recorded(old, monkeypatch):
     monkeypatch.setattr(commit_confirm_state, "note_router_config", held)
     _answers(old, _config('{"system": {"host-name": "a"}}'))
     read = _thread(lambda: old.get_full_config(refresh=True))
-    assert held.begun.wait(5)
-    retired = _thread(lambda: retire_session_service(ROW))
+    retired = None
     try:
+        assert held.begun.wait(5)
+        retired = _thread(lambda: retire_session_service(ROW))
         retired.join(0.3)
         assert retired.is_alive() and old.retired is False
     finally:
         held.let_go.set()
         read.join(5)
-        retired.join(5)
+        if retired is not None:
+            retired.join(5)
 
     assert read.outcome == {"system": {"host-name": "a"}}
     assert old.retired is True and not retired.is_alive()
+
+
+def test_a_retire_that_another_overtook_leaves_the_new_service_alone(old, monkeypatch):
+    """Two retires of one row: the second to end finds a new service in place, for the new settings."""
+    retire = old.retire
+
+    def overtaken():
+        retire()
+        # The other retire ends first,
+        device_keys.forget(ROW)
+        _session_device_registry.unregister(ROW)
+        # and a request with the new row gets its service.
+        made.append(get_session_vyos_service(_request(_row(host="b.lab", key="k-new", read=device_keys.read_time()))))
+
+    made: List[VyOSService] = []
+    monkeypatch.setattr(old, "retire", overtaken)
+
+    retire_session_service(ROW)
+
+    (new,) = made
+    assert cached_session_service(ROW) is new and new.retired is False
+    assert device_keys.candidate_key(ROW) == "b.lab:443"
 
 
 def test_a_retired_service_starts_no_write(old):
@@ -407,39 +472,103 @@ def test_a_request_that_read_the_row_after_the_change_gets_a_service_for_the_new
     assert device_keys.candidate_key(ROW) == "b.lab:443"
 
 
+def test_a_row_retired_while_its_request_is_admitted_gets_no_service(old, monkeypatch):
+    """Retired between the request's two checks: the lookup and the registration have their own."""
+    before = device_keys.read_time()
+    monkeypatch.setattr(config_revisions, "begin_request", lambda request: retire_session_service(ROW))
+
+    with pytest.raises(HTTPException) as refused:
+        get_session_vyos_service(_request(_row(read=before)))
+
+    assert _settings_changed(refused)
+    assert cached_session_service(ROW) is None and device_keys.candidate_key(ROW) == ROW
+
+
+DIFFERING = [{"host": "b.lab"}, {"key": "k-new"}, {"commit_confirm_enabled": True}, {"vyos_version": "1.4"}, {"timeout": 30}]
+
+
 @pytest.mark.parametrize(
-    "changed",
-    [{"host": "b.lab"}, {"key": "k-new"}, {"commit_confirm_enabled": True}, {"vyos_version": "1.4"}, {"timeout": 30}],
-    ids=["another-host", "same-host-new-key", "commit-confirm", "version", "timeout"],
+    "changed", DIFFERING, ids=["another-host", "same-host-new-key", "commit-confirm", "version", "timeout"],
 )
-def test_a_row_that_differs_from_the_service_in_use_has_it_retired_and_is_served_next_time(old, unasked, changed):
-    """The change is committed and nobody retired the old service: a request with the new row sees to it."""
-    for use in (require_session_instance, get_session_vyos_service, get_session_vyos_service):
+def test_a_row_that_differs_from_the_service_in_use_is_refused_and_the_service_stays(old, unasked, changed):
+    """A change just committed, its service about to be retired; or a row from before a change."""
+    for use in (require_session_instance, get_session_vyos_service):
         with pytest.raises(HTTPException) as refused:
             use(_request(_row(**changed, read=device_keys.read_time())))
         assert _settings_changed(refused)
-    assert unasked == [ROW]  # once, however many requests come meanwhile
+    unasked.clock[0] += UNRETIRED_SECONDS - 0.1
+
+    with pytest.raises(HTTPException):
+        get_session_vyos_service(_request(_row(**changed, read=device_keys.read_time())))
+
+    assert unasked == []  # which of the two is the newer is not known: nothing is retired for it
     assert cached_session_service(ROW) is old and old.retired is False
     # The row still names the router the service in use talks to.
     assert device_keys.candidate_key(ROW) == "a.lab:443"
-
-    session_vyos_service._retire_unasked(ROW)
-
-    assert old.retired is True and session_vyos_service._retiring == set()
-    new = get_session_vyos_service(_request(_row(**changed, read=device_keys.read_time())))
-    assert new is not old and new.retired is False
+    # And a row with the service's settings is served as before, which ends the count.
+    assert get_session_vyos_service(_request(_row(read=device_keys.read_time()))) is old
+    assert _differing == {}
 
 
-def test_the_unasked_retire_runs_on_a_thread_of_its_own(old):
+def test_rows_that_keep_differing_have_the_service_retired_as_its_retire_was_lost(old, unasked):
+    new_row = lambda: _row(host="b.lab", key="k-new", read=device_keys.read_time())  # noqa: E731
+    with pytest.raises(HTTPException):
+        get_session_vyos_service(_request(new_row()))
+    unasked.clock[0] += UNRETIRED_SECONDS
+
+    for _ in range(3):
+        with pytest.raises(HTTPException) as refused:
+            get_session_vyos_service(_request(new_row()))
+        assert _settings_changed(refused)
+
+    assert len(unasked) == 1 and _retiring == {ROW}  # once, however many requests come meanwhile
+    assert cached_session_service(ROW) is old and old.retired is False
+    unasked[0]()
+    assert old.retired is True and _retiring == set() and _differing == {}
+    new = get_session_vyos_service(_request(new_row()))
+    assert new is not old and (new.config.hostname, new.retired) == ("b.lab", False)
+
+
+def test_the_unasked_retire_is_of_the_service_that_differed_and_no_other(old):
+    retire_session_service(ROW)
+    new = get_session_vyos_service(_request(_row(host="b.lab", key="k-new", read=device_keys.read_time())))
+    changes = device_keys.read_time()
+
+    _retire_unasked(ROW, old)  # late: the service it was started for is gone already
+
+    assert cached_session_service(ROW) is new and new.retired is False
+    assert device_keys.read_time() == changes  # and no request in flight is refused for it
+
+
+def test_the_unasked_retire_does_not_run_on_the_requests_thread(old, monkeypatch):
+    monkeypatch.setattr("session_vyos_service.UNRETIRED_SECONDS", 0.0)
+    ran: List[int] = []
+    retire = old.retire
+    monkeypatch.setattr(old, "retire", lambda: (ran.append(threading.get_ident()), retire())[1])
+
     with pytest.raises(HTTPException):
         get_session_vyos_service(_request(_row(host="b.lab", read=device_keys.read_time())))
 
-    for _ in range(500):
-        if cached_session_service(ROW) is None and not session_vyos_service._retiring:
-            break
-        threading.Event().wait(0.01)
-    assert old.retired is True and cached_session_service(ROW) is None
-    assert session_vyos_service._retiring == set()
+    assert _until(lambda: cached_session_service(ROW) is None and not _retiring)
+    assert old.retired is True and ran and ran[0] != threading.get_ident()
+
+
+def test_a_retire_that_cannot_be_started_is_started_by_a_later_request(old, monkeypatch):
+    monkeypatch.setattr("session_vyos_service.UNRETIRED_SECONDS", 0.0)
+    started: List[Any] = []
+
+    def no_thread(work):
+        raise RuntimeError("can't start new thread")
+
+    monkeypatch.setattr("session_vyos_service._in_background", no_thread)
+    with pytest.raises(HTTPException) as refused:
+        get_session_vyos_service(_request(_row(host="b.lab", read=device_keys.read_time())))
+    assert _settings_changed(refused) and _retiring == set()
+
+    monkeypatch.setattr("session_vyos_service._in_background", started.append)
+    with pytest.raises(HTTPException):
+        get_session_vyos_service(_request(_row(host="b.lab", read=device_keys.read_time())))
+    assert len(started) == 1
 
 
 def test_a_service_being_retired_is_given_to_nobody(old):
@@ -464,7 +593,7 @@ def test_building_a_service_that_cannot_be_built_is_a_500(monkeypatch):
     def broken(self, config):
         raise ValueError("hostname must be at least 3 characters")
 
-    monkeypatch.setattr(vyos_service.VyOSService, "__init__", broken)
+    monkeypatch.setattr(VyOSService, "__init__", broken)
 
     with pytest.raises(HTTPException) as failed:
         get_session_vyos_service(_request(_row()))
@@ -474,26 +603,6 @@ def test_building_a_service_that_cannot_be_built_is_a_500(monkeypatch):
 
 def test_the_middleware_takes_the_read_time_before_it_reads_the_row(old):
     """A row read while its change is being committed is told from one read after it."""
-
-    class _Scope:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        def transaction(self):
-            return _Scope()
-
-        async def execute(self, query, *args):
-            return None
-
-        async def fetchval(self, query, *args):
-            return "ADMIN"
-
-    class _Pool:
-        def acquire(self):
-            return _Scope()
 
     async def resolve(self, conn, user_id, user_site_role, instance_id):
         retire_session_service(ROW)  # the row is changed while this request reads it
@@ -512,7 +621,7 @@ def test_the_middleware_takes_the_read_time_before_it_reads_the_row(old):
     middleware._token_allows_instance = lambda request, instance_id, site_id: True
     request = SimpleNamespace(
         url=SimpleNamespace(path="/vyos/ntp/config"), headers={"X-VyOS-Instance-Id": ROW},
-        app=SimpleNamespace(state=SimpleNamespace(db_pool=_Pool())),
+        app=SimpleNamespace(state=SimpleNamespace(db_pool=_Pool([]))),
         state=SimpleNamespace(user={"id": "u1"}, auth_method="api_token"),
     )
     before = device_keys.read_time()
@@ -568,6 +677,9 @@ class _Pool:
         async def execute(self, query, *args):
             return None
 
+        async def fetchval(self, query, *args):
+            return "ADMIN"
+
 
 def _admin_request(order: List[str]) -> Any:
     return SimpleNamespace(
@@ -587,18 +699,18 @@ def _handle(request: Any, order: List[str], fail: bool = False) -> None:
     asyncio.run(handler())
 
 
-def test_changed_instances_are_cleared_once_each_after_the_commit(monkeypatch):
+def test_changed_instances_are_retired_once_each_after_the_commit(monkeypatch):
     order: List[str] = []
-    monkeypatch.setattr(session_router, "retire_session_service", lambda instance_id: order.append(f"cleared {instance_id}"))
+    monkeypatch.setattr(session_router, "retire_session_service", lambda instance_id: order.append(f"retired {instance_id}"))
 
     _handle(_admin_request(order), order)
 
-    assert order == ["changed", "committed", "released", "cleared row-1", "cleared row-2"]
+    assert order == ["changed", "committed", "released", "retired row-1", "retired row-2"]
 
 
-def test_nothing_is_cleared_when_the_change_was_rolled_back(monkeypatch):
+def test_nothing_is_retired_when_the_change_was_rolled_back(monkeypatch):
     order: List[str] = []
-    monkeypatch.setattr(session_router, "retire_session_service", lambda instance_id: order.append(f"cleared {instance_id}"))
+    monkeypatch.setattr(session_router, "retire_session_service", lambda instance_id: order.append(f"retired {instance_id}"))
     request = _admin_request(order)
 
     with pytest.raises(HTTPException):
@@ -619,6 +731,38 @@ async def _nothing(request: Any) -> None:
 INSTANCE = "inst-1"  # the row the instance routes' fake connection holds
 
 
+STORED = {
+    "id": INSTANCE, "siteId": "site-1", "name": "edge", "description": None, "host": "192.0.2.1", "port": 443,
+    "protocol": "https", "verifySsl": False, "vyosVersion": "1.5", "isActive": True, "sshPort": 22,
+    "sshUsername": None, "sshKeyConfigured": False, "commitConfirmEnabled": False, "commitConfirmMinutes": 5,
+    "timeout": 10, "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+}
+COLUMN_OF = {
+    "host": "host", "port": "port", "protocol": "protocol", "verify_ssl": "verifySsl", "vyos_version": "vyosVersion",
+    "timeout": "timeout", "commit_confirm_enabled": "commitConfirmEnabled",
+    "commit_confirm_minutes": "commitConfirmMinutes", "name": "name", "description": "description",
+    "ssh_port": "sshPort", "is_active": "isActive",
+}
+
+
+class _Instances:
+    """The one stored instance row; an update answers with the row as edited."""
+
+    def __init__(self) -> None:
+        self.edit: dict = {}
+
+    async def fetchval(self, query, *args):
+        return "ADMIN" if "FROM users" in query else "org-1"
+
+    async def fetchrow(self, query, *args):
+        if query.lstrip().startswith("UPDATE"):
+            return {**STORED, **{COLUMN_OF[field]: value for field, value in self.edit.items() if field in COLUMN_OF}}
+        return {**STORED, "org_id": "org-1"}
+
+    async def execute(self, query, *args):
+        return "DELETE 1"
+
+
 @pytest.fixture
 def routes(monkeypatch):
     """The instance routes on a fake connection, with the row's service registered."""
@@ -628,50 +772,44 @@ def routes(monkeypatch):
 
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", allowed)
     monkeypatch.setattr(session_router, "forget_replaced_router_pin", allowed)
-    conn = instance_routes._Conn("1.5", False)
-    # The stored row as the update's answer has it: an edit then changes what its body names.
-    conn.stored.update(port=443, protocol="https", verifySsl=False, timeout=10, commitConfirmMinutes=5)
-    service = session_vyos_service._session_device_registry.register(
+    service = _session_device_registry.register(
         INSTANCE, VyOSDeviceConfig(hostname="192.0.2.1", apikey="k", version="1.5", instance_id=INSTANCE),
     )
     device_keys.verified(INSTANCE)
     request = cast(Any, SimpleNamespace(state=SimpleNamespace(user={"id": "admin"})))
-    return SimpleNamespace(conn=conn, service=service, request=request)
+    return SimpleNamespace(conn=_Instances(), service=service, request=request)
 
 
-def _committed(request: Any) -> None:
+def run_after_commit(request: Any) -> None:
     """What the handler's unit of work does once it has committed (org_scope.after_commit)."""
     for done in org_scope._take_after_commit(request):
         asyncio.run(done())
 
 
 def _update(routes, **fields) -> None:
+    routes.conn.edit = fields
     body = session_router.InstanceUpdateRequest(**fields)
     asyncio.run(session_router.update_instance(routes.request, INSTANCE, body, cast(Any, routes.conn)))
 
 
 @pytest.mark.parametrize(
-    "stored, fields",
+    "fields",
     [
-        ({"host": "192.0.2.9"}, {"host": "192.0.2.1"}),
-        ({"port": 8443}, {"port": 443}),
-        ({"protocol": "http"}, {"protocol": "https"}),
-        ({"verifySsl": True}, {"verify_ssl": False}),
-        ({"timeout": 30}, {"timeout": 10}),
-        ({"commitConfirmMinutes": 9}, {"commit_confirm_minutes": 5}),
-        ({}, {"api_key": "k-new"}),
+        {"host": "192.0.2.9"}, {"port": 8443}, {"protocol": "http"}, {"verify_ssl": True}, {"vyos_version": "1.4"},
+        {"timeout": 30}, {"commit_confirm_enabled": True}, {"commit_confirm_minutes": 9}, {"api_key": "k-new"},
     ],
-    ids=["host", "port", "protocol", "verify-ssl", "timeout", "commit-confirm-minutes", "api-key"],
+    ids=[
+        "host", "port", "protocol", "verify-ssl", "version", "timeout", "commit-confirm",
+        "commit-confirm-minutes", "api-key",
+    ],
 )
-def test_an_update_of_what_the_service_is_built_from_retires_it_once_committed(routes, stored, fields):
-    routes.conn.stored.update(stored)
-
+def test_an_update_of_what_the_service_is_built_from_retires_it_once_committed(routes, fields):
     _update(routes, **fields)
 
     # Not before the commit: every request still reads the old row.
     assert routes.service.retired is False and cached_session_service(INSTANCE) is routes.service
     assert device_keys.key_for(INSTANCE) == "192.0.2.1:443"
-    _committed(routes.request)
+    run_after_commit(routes.request)
     assert routes.service.retired is True and cached_session_service(INSTANCE) is None
     assert device_keys.key_for(INSTANCE) == INSTANCE
 
@@ -679,23 +817,16 @@ def test_an_update_of_what_the_service_is_built_from_retires_it_once_committed(r
 def test_an_update_of_anything_else_leaves_the_service_in_use(routes):
     _update(routes, name="edge-renamed", description="the edge", ssh_port=2222, is_active=True)
 
-    _committed(routes.request)
+    run_after_commit(routes.request)
     assert routes.service.retired is False and cached_session_service(INSTANCE) is routes.service
     assert device_keys.key_for(INSTANCE) == "192.0.2.1:443"
 
 
-def test_a_deleted_instance_has_its_service_retired_once_committed(routes):
-    class _Deleting:
-        async def fetchval(self, query, *args):
-            return "ADMIN" if "FROM users" in query else "org-1"
-
-        async def execute(self, query, *args):
-            return "DELETE 1"
-
-    asyncio.run(session_router.delete_instance(routes.request, INSTANCE, cast(Any, _Deleting())))
+def test_a_deleted_instance_has_its_service_retired_oncerun_after_commit(routes):
+    asyncio.run(session_router.delete_instance(routes.request, INSTANCE, cast(Any, routes.conn)))
 
     assert routes.service.retired is False and device_keys.key_for(INSTANCE) == "192.0.2.1:443"
-    _committed(routes.request)
+    run_after_commit(routes.request)
     assert routes.service.retired is True and cached_session_service(INSTANCE) is None
     assert device_keys.key_for(INSTANCE) == INSTANCE
 
@@ -712,7 +843,7 @@ def test_one_instance_that_cannot_be_retired_does_not_keep_the_others(monkeypatc
     request = cast(Any, SimpleNamespace(state=SimpleNamespace()))
 
     session_router._retire_once_committed(request, ["row-1", "row-2"])
-    _committed(request)
+    run_after_commit(request)
 
     assert retired == ["row-2"]
 
@@ -736,8 +867,11 @@ def test_what_waits_for_the_commit_runs_each_though_one_fails_and_though_the_req
 
     async def cancelled_after_the_commit():
         task = asyncio.ensure_future(handler())
-        while "first" not in order:
+        for _ in range(1000):
+            if "first" in order:
+                break
             await asyncio.sleep(0)
+        assert "first" in order
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task

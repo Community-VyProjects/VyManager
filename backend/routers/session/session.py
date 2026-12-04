@@ -57,7 +57,9 @@ def _retire_once_committed(request: Request, instance_ids: Iterable[str]) -> Non
                 # Waits for a write the service has in flight, so not on the event loop.
                 await run_in_threadpool(retire_session_service, instance_id)
             except Exception:
-                # The others are retired all the same; this one is by the next request for it.
+                # The others are retired all the same. A changed row's service is retired once
+                # requests have differed from it for a while (session_vyos_service._admit); a
+                # deleted row's stays registered until the backend restarts.
                 logger.exception("Could not retire the VyOS service of instance %s", instance_id)
 
     after_commit(request, retire)
