@@ -5,6 +5,10 @@ set -e
 # non-root user, so instead of update-ca-certificates (which writes to /etc)
 # build a combined bundle in a writable location and point Python at it.
 CA_DIR="/usr/local/share/ca-certificates/custom"
+if [ -d "$CA_DIR" ] && { [ ! -r "$CA_DIR" ] || [ ! -x "$CA_DIR" ]; }; then
+    echo "Custom CA directory $CA_DIR is not readable by uid $(id -u); make it world-readable (chmod 755)." >&2
+    exit 1
+fi
 if [ -d "$CA_DIR" ] && [ "$(ls -A "$CA_DIR"/*.crt 2>/dev/null)" ]; then
     echo "Importing custom CA certificates..."
     CA_BUNDLE="${TMPDIR:-/tmp}/vymanager-ca-bundle.crt"

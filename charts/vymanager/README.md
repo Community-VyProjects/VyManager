@@ -180,13 +180,20 @@ The frontend, backend and migration containers run as uid 1000. They default to
 
 Images published before this change (release `v1.0.0-beta.5` and older) start
 as root, and Kubernetes refuses them under `runAsNonRoot: true`
-(`CreateContainerConfigError`). To run one of those tags, clear the contexts for
-`frontend`, `backend` and `migrations`:
+(`CreateContainerConfigError`). To run one of those tags, turn the check off
+for all three components. Helm merges an override into the defaults, so a key
+is removed with `null`, not with `{}`:
 
 ```yaml
 frontend:
-  podSecurityContext: {}
-  securityContext: {}
+  podSecurityContext:
+    runAsNonRoot: null
+backend:
+  podSecurityContext:
+    runAsNonRoot: null
+migrations:
+  podSecurityContext:
+    runAsNonRoot: null
 ```
 
 ## Custom CA certificates
