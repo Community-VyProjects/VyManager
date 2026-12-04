@@ -24,12 +24,16 @@ dependency; the permission check path is read-only and uses one short
 acquisition of its own.
 """
 
+import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Awaitable, Callable, List, Optional
+from typing import AsyncIterator, Awaitable, Callable, List, Optional, Set
 
 import asyncpg
 from fastapi import HTTPException, Query, Request
+
+logger = logging.getLogger(__name__)
 
 
 # Master switch for organization enforcement. Off by default: the whole
@@ -174,9 +178,26 @@ async def _handler_conn(
     except BaseException:
         _take_after_commit(request)  # rolled back: what waited for the commit is dropped
         raise
-    # Committed, and the connection is back in the pool.
-    for done in _take_after_commit(request):
-        await done()
+    # Committed, and the connection is back in the pool. A request cancelled now
+    # (its client went away) has changed the rows all the same, so this goes on without it.
+    waiting = _take_after_commit(request)
+    if waiting:
+        finishing = asyncio.ensure_future(_after_commit(waiting))
+        _finishing.add(finishing)
+        finishing.add_done_callback(_finishing.discard)
+        await asyncio.shield(finishing)
+
+
+# What runs after a commit, held here so that it is not dropped with a cancelled request.
+_finishing: Set["asyncio.Future[None]"] = set()
+
+
+async def _after_commit(waiting: List[Callable[[], Awaitable[None]]]) -> None:
+    for done in waiting:
+        try:
+            await done()
+        except Exception:
+            logger.exception("What a handler left for after its commit failed")
 
 
 def after_commit(request: Request, done: Callable[[], Awaitable[None]]) -> None:

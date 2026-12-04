@@ -30,7 +30,7 @@ import device_keys
 import org_scope
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
 from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
-from session_vyos_service import clear_session_cache, require_session_instance
+from session_vyos_service import retire_session_service, require_session_instance
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 requires_db = pytest.mark.skipif(
@@ -194,7 +194,7 @@ def test_updating_or_deleting_an_instance_forgets_its_row():
     device_keys.note(ROW_A, "router.lab", 443, "org-2")
     device_keys.verified(ROW_A)
 
-    clear_session_cache(ROW_A)
+    retire_session_service(ROW_A)
 
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()

@@ -23,7 +23,7 @@ import asyncpg
 import json
 import os
 from vyos_service import VyOSService, VyOSDeviceConfig
-from session_vyos_service import clear_session_cache
+from session_vyos_service import retire_session_service
 from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
@@ -46,18 +46,28 @@ def _retire_once_committed(request: Request, instance_ids: Iterable[str]) -> Non
     """Retire the services of instances this handler changed or deleted, once that is committed.
 
     Not before: until the commit every request still reads the old row, and
-    the old service is the right one for it. A service built from the old row
-    after an early clear would stay cached for the new one. Nothing is
-    retired when the handler or its commit fails: the rows are as they were.
+    the old service is the right one for it. Nothing is retired when the
+    handler or its commit fails: the rows are as they were.
     """
     changed = list(dict.fromkeys(instance_ids))
 
     async def retire() -> None:
         for instance_id in changed:
-            # Waits for a write the service has in flight, so not on the event loop.
-            await run_in_threadpool(clear_session_cache, instance_id)
+            try:
+                # Waits for a write the service has in flight, so not on the event loop.
+                await run_in_threadpool(retire_session_service, instance_id)
+            except Exception:
+                # The others are retired all the same; this one is by the next request for it.
+                logger.exception("Could not retire the VyOS service of instance %s", instance_id)
 
     after_commit(request, retire)
+
+
+# The columns of an instance row a service is built from, with the API key.
+_SERVICE_COLUMNS = (
+    "host", "port", "protocol", "verifySsl", "vyosVersion", "timeout",
+    "commitConfirmEnabled", "commitConfirmMinutes",
+)
 
 
 _COMMIT_CONFIRM_UNSUPPORTED = "Commit-confirm needs VyOS 1.5 or later"
@@ -1179,8 +1189,6 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
             body.timeout,
         )
 
-        _retire_once_committed(request, [instance_id])
-
         return InstanceResponse(
             id=instance["id"],
             site_id=instance["siteId"],
@@ -1238,7 +1246,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
         # Verify instance exists and its site is in the caller's organization
         previous = await conn.fetchrow(
-            'SELECT i.host, i."sshPort", i."vyosVersion", i."commitConfirmEnabled", s."orgId" AS org_id'
+            'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."vyosVersion", i.timeout,'
+            ' i."commitConfirmEnabled", i."commitConfirmMinutes", s."orgId" AS org_id'
             ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
             instance_id,
         )
@@ -1394,8 +1403,11 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 instance["sshPort"],
             )
 
-        # The cached VyOS service is retired once the change is committed
-        _retire_once_committed(request, [instance_id])
+        # A change of what the VyOS service is built from retires it, once that is committed.
+        if body.api_key is not None or any(
+            previous.get(column) != instance.get(column) for column in _SERVICE_COLUMNS
+        ):
+            _retire_once_committed(request, [instance_id])
 
         return InstanceResponse(
             id=instance["id"],

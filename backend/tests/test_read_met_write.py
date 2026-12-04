@@ -552,7 +552,8 @@ def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_rout
         ("saved_config.py", "seed_baseline"), ("saved_config.py", "seed_shown_baseline"),
         ("routers/config/pending.py", "_remove_between_commits"),  # changes the stored candidate only
         ("device_keys.py", "write_lock"), ("device_keys.py", "writing"),
-        ("vyos_service.py", "_router_write_lock"),  # retire() waits for a write; it writes nothing
+        # A service is retired between writes; retiring writes nothing.
+        ("device_keys.py", "router_write_lock"), ("vyos_service.py", "retire"),
     }
     found = set()
     for path in BACKEND.rglob("*.py"):
@@ -564,7 +565,7 @@ def test_the_plain_write_lock_is_taken_only_where_nothing_is_written_to_the_rout
                 continue
             for node in ast.walk(function):
                 name = isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None))
-                if name in ("write_lock", "_write_lock_of"):
+                if name in ("write_lock", "_write_lock_of", "router_write_lock"):
                     found.add((relative.as_posix(), function.name))
 
     assert found <= only_read, found - only_read

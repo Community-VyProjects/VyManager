@@ -370,21 +370,22 @@ class VyOSService:
     def retire(self) -> None:
         """The row was given other connection settings or deleted: this service is done.
 
-        Waits for a write in flight, which ends with everything it records
-        while the row still names this service's router. From then on the
-        service starts no write and no config read, and records nothing an
-        answer still on its way says: the row's credentials are neither
-        verified nor refused by it, and no config it read is kept. The caller
-        drops the row (``device_keys.forget``) after this returns.
+        Waits for a write in flight on this service's router, which ends
+        with everything it records. From then on the service starts no write
+        and no config read, and records nothing an answer still on its way
+        says: the row's credentials are neither verified nor refused by it,
+        and no config it read is kept. The caller keeps the row naming this
+        router until this returns, and drops the row then
+        (``session_vyos_service.retire_session_service``).
         """
-        with self._router_write_lock():
+        waited = device_keys.router_write_lock(self._router()) if self.config.instance_id else _NO_LOCK
+        with waited:
             with self._recording:
                 self._retired = True
 
-    def _router_write_lock(self) -> Any:
-        if not self.config.instance_id:
-            return _NO_LOCK
-        return device_keys.write_lock(self.config.instance_id)
+    @property
+    def retired(self) -> bool:
+        return self._retired
 
     @contextlib.contextmanager
     def _unretired(self) -> Any:
@@ -936,10 +937,9 @@ class VyOSService:
         return response
 
     def router_named(self) -> Optional[str]:
-        """The router this service talks to (``host:port``), or None when that is not known.
+        """The router this service talks to (``host:port``): where a commit's history entry goes.
 
-        For a commit's history entry, asked before the commit: the request goes
-        to this router whatever the row is pointed at afterwards.
+        None for a service with no instance or no host, which has no history.
         """
         if not self.config.instance_id or not self.config.hostname:
             return None
@@ -959,8 +959,8 @@ class VyOSService:
         whether an answer that is not VyOS's own (a lost one, a proxy's) can be laid to that router.
 
         It can when the row was verified on that router before the commit (whatever
-        the row is pointed at, or refused, since), or when VyOS itself answered this
-        service while the commit ran. Otherwise nothing shows the request ever got there.
+        the router refused since), or when VyOS itself answered this service while
+        the commit ran. Otherwise nothing shows the request ever got there.
         """
         instance_id = self.config.instance_id
         before = bool(instance_id) and router is not None and device_keys.key_for(instance_id) == router
@@ -1768,6 +1768,8 @@ class VyOSService:
         confirmed or runs out.
         """
         if file and file != BOOT_CONFIG:  # pyvyos saves the boot config for a falsy file
+            if self._retired:
+                raise settings_changed()
             return self._config_file_call("save", lambda: self.device.config_file_save(file=file))
         with self._write_lock():
             self._refuse_during_commit_confirm()
@@ -1796,9 +1798,10 @@ class VyOSDeviceRegistry:
     def __init__(self):
         self._devices = {}
 
-    def register(self, name: str, config: VyOSDeviceConfig) -> None:
-        """Register a VyOS device."""
-        self._devices[name] = VyOSService(config)
+    def register(self, name: str, config: VyOSDeviceConfig) -> VyOSService:
+        """Register a VyOS device; returns its service."""
+        service = self._devices[name] = VyOSService(config)
+        return service
 
     def get(self, name: str) -> VyOSService:
         """Get a registered VyOS service by name."""
@@ -1806,10 +1809,9 @@ class VyOSDeviceRegistry:
             raise KeyError(f"Device '{name}' not found in registry")
         return self._devices[name]
 
-    def config_of(self, name: str) -> Optional[VyOSDeviceConfig]:
-        """The settings the registered service was built from, if there is one."""
-        service = self._devices.get(name)
-        return service.config if service is not None else None
+    def registered(self, name: str) -> Optional[VyOSService]:
+        """The service registered under this name, if there is one."""
+        return self._devices.get(name)
 
     def unregister(self, name: str) -> Optional[VyOSService]:
         """Unregister a device; returns its service, if it had one."""

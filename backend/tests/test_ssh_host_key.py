@@ -1074,7 +1074,6 @@ def test_update_instance_drops_the_old_router_pin(monkeypatch):
         return None
 
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", allow)
-    monkeypatch.setattr(session_router, "clear_session_cache", lambda instance_id: None)
     conn = _Conn()
     request = SimpleNamespace(state=SimpleNamespace(user={"id": "admin"}))
     body = session_router.InstanceUpdateRequest(host="10.0.0.9", ssh_port=2222)

@@ -427,4 +427,4 @@ def test_new_session_service_does_no_device_io(monkeypatch):
         service = session_vyos_service.get_session_vyos_service(request)
         assert service.config.instance_id == "inst-1411"
     finally:
-        session_vyos_service.clear_session_cache("inst-1411")
+        session_vyos_service.retire_session_service("inst-1411")

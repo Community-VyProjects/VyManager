@@ -22,7 +22,8 @@ def _reset_router_state() -> None:
         device_keys._writes.clear()
         device_keys._changed_at.clear()
         device_keys._changes = 0
-    session_vyos_service.clear_all_session_caches()
+    session_vyos_service._session_device_registry.clear()
+    session_vyos_service._retiring.clear()
     with commit_confirm_state._lock:
         commit_confirm_state._sessions.clear()
         commit_confirm_state._known_actions.clear()

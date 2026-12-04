@@ -24,13 +24,15 @@ commit's history entry goes with it. And a commit from a row that was
 verified when it was sent, or that VyOS answered while it ran, is written
 into that router's history though the row is refused before the commit ends.
 
-A row is given other connection settings, or deleted, only between writes:
-its service is retired first (``session_vyos_service.clear_session_cache``),
-which waits for a write in flight to end with everything it records, and
-then the row is dropped here (``forget``). So while a service is in use the
-row names the router that service talks to, and a retired service records
-nothing more: not that the router answered it, and no config it read. A
-request that read the row before the change is refused
+The row in the database changes whenever its settings are edited. Here the
+row goes on naming its old router until the service built for the old
+settings is retired (``session_vyos_service.retire_session_service``): that
+waits for a write in flight to end with everything it records, and only
+then is the row dropped (``forget``) and free to name another router.
+Meanwhile no request notes another router for it. So while a service is in
+use the row names the router that service talks to, and a retired service
+records nothing more: not that the router answered it, and no config it
+read. A request that read the row before it was changed is refused
 (``changed_since``), so it cannot note the old host again or build a
 service for it.
 
@@ -50,7 +52,8 @@ _lock = threading.Lock()
 _candidate_by_instance: Dict[str, str] = {}
 _key_by_instance: Dict[str, str] = {}
 _org_by_instance: Dict[str, Optional[str]] = {}
-# How many rows were dropped (forget) so far, and the count at which each row last was.
+# How many times a row was changed (row_changed) so far, and the count at which each row last was.
+# One number per row, kept until the backend stops.
 _changes = 0
 _changed_at: Dict[str, int] = {}
 _write_locks: Dict[str, threading.RLock] = {}
@@ -169,6 +172,11 @@ def write_lock(instance_id: str) -> threading.RLock:
     return _write_lock_of(candidate_key(instance_id))
 
 
+def router_write_lock(key: str) -> threading.RLock:
+    """The write lock of this router, for what waits for its writes to end and writes nothing."""
+    return _write_lock_of(key)
+
+
 def _write_lock_of(key: str) -> threading.RLock:
     with _lock:
         lock = _write_locks.get(key)
@@ -195,8 +203,7 @@ def writing(instance_id: str) -> Iterator[None]:
     own. A read that met a write says nothing about who changed what
     (:func:`undisturbed`). Reentrant like the lock.
     """
-    # The router is looked up once: the lock and the count are the same router's,
-    # also when the row is given another host meanwhile.
+    # The router is looked up once: the lock and the count are the same router's.
     key = candidate_key(instance_id)
     with _write_lock_of(key):
         with _lock:
@@ -235,12 +242,23 @@ def undisturbed(mark: ReadMark) -> bool:
 
 
 def forget(instance_id: str) -> None:
-    """Drop a row: it was deleted, or its connection settings changed."""
-    global _changes
+    """Drop a row: it was deleted, or its connection settings changed.
+
+    Counts as a write to the router the row named: a config read from there
+    before (``read_mark``) is not judged as the row's afterwards.
+    """
     with _lock:
-        _candidate_by_instance.pop(instance_id, None)
+        named = _candidate_by_instance.pop(instance_id, None)
         _key_by_instance.pop(instance_id, None)
         _org_by_instance.pop(instance_id, None)
+        if named is not None:
+            _writes_of(named).count += 1
+
+
+def row_changed(instance_id: str) -> None:
+    """The row's settings were changed, or the row was deleted: see :func:`changed_since`."""
+    global _changes
+    with _lock:
         _changes += 1
         _changed_at[instance_id] = _changes
 
@@ -256,7 +274,7 @@ def read_time() -> int:
 
 
 def changed_since(instance_id: str, read: int) -> bool:
-    """Whether the row was dropped (:func:`forget`) after ``read`` was taken.
+    """Whether the row was changed (:func:`row_changed`) after ``read`` was taken.
 
     A row read at that time may hold the settings from before the change, so
     nothing may be noted or built from it.
