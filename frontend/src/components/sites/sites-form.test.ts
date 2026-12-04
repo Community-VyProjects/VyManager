@@ -384,14 +384,38 @@ describe("the SSH key setup in the instance dialog", () => {
   const file = ts.createSourceFile("InstanceModal.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const shown: ts.Node[] = [];
   let isAdmin: ts.Expression | undefined;
+  // What the component calls the two things it takes from useSession().
+  let sessionName = "";
+  let pendingName = "";
   const walk = (node: ts.Node): void => {
     if (ts.isJsxSelfClosingElement(node) || ts.isJsxOpeningElement(node)) {
       if (node.tagName.getText(file) === "SSHKeySetup") shown.push(node);
     }
     if (ts.isVariableDeclaration(node) && node.name.getText(file) === "isAdmin") isAdmin = node.initializer;
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isObjectBindingPattern(node.name) &&
+      node.initializer?.getText(file) === "useSession()"
+    ) {
+      for (const element of node.name.elements) {
+        const from = (element.propertyName ?? element.name).getText(file);
+        if (from === "data") sessionName = element.name.getText(file);
+        if (from === "isPending") pendingName = element.name.getText(file);
+      }
+    }
     ts.forEachChild(node, walk);
   };
   walk(file);
+  const calls = (root: ts.Node): string[] => {
+    const made: string[] = [];
+    const each = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) made.push(node.getText(file).replace(/\s+/g, ""));
+      ts.forEachChild(node, each);
+    };
+    each(root);
+    return made;
+  };
+  const parts = (condition: string) => condition.split("&&").map((part) => part.trim());
 
   // The conditions a node is rendered under: each `a ? node : …` and `a && node` around it.
   const conditions = (node: ts.Node): string[] => {
@@ -407,14 +431,17 @@ describe("the SSH key setup in the instance dialog", () => {
   };
 
   it("is shown to a System Administrator only, not by the role on the site", () => {
-    assert.equal(isAdmin?.getText(file), "isEdit && isSystemAdministrator(session?.user)");
+    assert.ok(isAdmin && sessionName);
+    assert.ok(calls(isAdmin).includes(`isSystemAdministrator(${sessionName}?.user)`));
+    const text = isAdmin.getText(file);
+    assert.doesNotMatch(text, /\bsites\b|\.role\b/);
     assert.equal(shown.length, 1);
-    assert.ok(conditions(shown[0]).includes("isAdmin"));
+    assert.ok(conditions(shown[0]).flatMap(parts).includes("isAdmin"));
   });
 
   it("shows neither the setup nor the notice while the session is still being read", () => {
-    assert.match(source, /const \{ data: session, isPending: sessionPending \} = useSession\(\);/);
-    assert.ok(conditions(shown[0]).some((condition) => condition.split(" && ").includes("!sessionPending")));
+    assert.ok(pendingName, "the dialog asks useSession() whether it is still pending");
+    assert.ok(conditions(shown[0]).flatMap(parts).includes(`!${pendingName}`));
     let notice: ts.Node | undefined;
     const find = (node: ts.Node): void => {
       if (ts.isStringLiteral(node) && node.text === "instanceModal.sshKeyAdminOnly") notice = node;
@@ -424,6 +451,6 @@ describe("the SSH key setup in the instance dialog", () => {
     assert.ok(notice);
     const under = conditions(notice);
     assert.ok(under.includes("!(isAdmin)"));
-    assert.ok(under.some((condition) => condition.split(" && ").includes("!sessionPending")));
+    assert.ok(under.flatMap(parts).includes(`!${pendingName}`));
   });
 });

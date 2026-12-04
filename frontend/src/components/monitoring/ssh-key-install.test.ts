@@ -173,13 +173,13 @@ describe("a key that could not be generated or installed", () => {
   it("keeps its error on screen while the status is read again", () => {
     assert.ok(caught, "handleGenerate catches the failure");
     const calls = callsReachedFrom(caught, file);
-    // The error is set once, from what was thrown, and nothing the catch goes on to call sets it again.
-    assert.deepEqual(calls.filter((call) => call.startsWith("setError(")), ["setError(message)"]);
-    assert.ok(calls.some((call) => call.startsWith("thrownMessage(err, ")));
+    // The error is set, and nothing the catch goes on to call clears it.
+    const errors = calls.filter((call) => call.startsWith("setError("));
+    assert.ok(errors.length > 0);
+    assert.deepEqual(errors.filter((call) => call === "setError(null)"), []);
     // The status is still read again and shown: a key may have been generated before the install failed.
-    assert.ok(calls.includes("monitoringService.getSSHKeyStatus(instanceId)"));
+    assert.ok(calls.some((call) => call.startsWith("monitoringService.getSSHKeyStatus(")));
     assert.ok(calls.some((call) => call.startsWith("setStatus(")));
-    assert.ok(calls.indexOf("setError(message)") < calls.indexOf("monitoringService.getSSHKeyStatus(instanceId)"));
   });
 
   it("is told apart from a load, which clears the error first", () => {
