@@ -10,7 +10,8 @@ import { operationParts, operationText, type CommandPart } from "./pending-chang
 /**
  * A long word of a command: its start and end, and a control that shows all of it.
  * The middle is only out of view, not out of the page, so that a command that is
- * selected and copied is the whole command.
+ * selected and copied is the whole command; it is placed against its own line
+ * (`relative` there), or it would add its height to whatever box scrolls.
  */
 function LongPart({ cut }: { cut: NonNullable<CommandPart["cut"]> }) {
   const t = useTranslations("configChanges.pending");
@@ -45,7 +46,7 @@ export function OperationList({ operations, className }: { operations: PendingOp
         // Keyed by the command too: another command at this place starts with its long words shortened.
         <li
           key={`${index} ${operationText(operation)}`}
-          className="pl-4 -indent-4 whitespace-pre-wrap [overflow-wrap:anywhere]"
+          className="relative pl-4 -indent-4 whitespace-pre-wrap [overflow-wrap:anywhere]"
         >
           {operationParts(operation).map((part, at) => (
             <Fragment key={at}>

@@ -1,6 +1,6 @@
 import type { CommitConfirmStatus } from "@/lib/api/config";
 import type {
-  CommitPendingResponse, PendingAuthor, PendingChange, PendingOperation, PendingScope,
+  CommitPendingResponse, PendingAuthor, PendingChange, PendingConflict, PendingOperation, PendingScope,
 } from "@/lib/api/pending";
 
 /** What the backend puts in place of everything after a node that holds a secret. */
@@ -176,6 +176,19 @@ export function commitArmsTimer(commitConfirm: CommitConfirmStatus | null): bool
 /** Taking out staged work cannot be undone: asked first for everything but one change of one's own. */
 export function removalNeedsConfirm(change: PendingChange): boolean {
   return !change.author.mine;
+}
+
+/**
+ * The collisions of a failed commit as the lines to show: each path with its
+ * reason once, in the order reported. Every command of a change that collides
+ * at one place reports that place again.
+ */
+export function conflictLines(conflicts: PendingConflict[]): Pick<PendingConflict, "path" | "reason">[] {
+  const seen = new Set<string>();
+  return conflicts.filter((conflict) => {
+    const line = JSON.stringify([conflict.path, conflict.reason]);
+    return !seen.has(line) && Boolean(seen.add(line));
+  });
 }
 
 export type ConflictReasonKey = "conflictChanged" | "conflictRemoved" | "conflictCreated" | "conflictOther";

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import type { CommitPendingResponse, PendingAuthor, PendingChange } from "@/lib/api/pending";
 import {
   authorLabel,
+  conflictLines,
   commitArmsTimer,
   commitChoices,
   commitWaitsForConfirm,
@@ -242,6 +243,26 @@ describe("pending changes", () => {
     // A change that cannot be read shows its note, and cannot be closed over it.
     assert.equal(showsCommands({ ...change("a"), operations: null }, none), true);
     assert.equal(showsCommands({ ...change("a"), operations: null }, new Map([["a", false]])), true);
+  });
+
+  it("shows a collision once for each place and reason, in the order reported", () => {
+    const at = (id: string, path: string[], reason: string) => ({ change_id: id, author: author(), feature: "system", path, reason });
+    const lines = conflictLines([
+      at("a", ["interfaces", "dummy", "dum1"], "created"),
+      at("a", ["interfaces", "dummy", "dum1"], "created"),
+      at("b", ["interfaces", "dummy", "dum1"], "created"),
+      at("a", ["interfaces", "dummy", "dum1"], "changed"),
+      at("a", ["interfaces", "dummy", "dum1", "mtu"], "created"),
+      // One name with a space is not two names.
+      at("a", ["interfaces", "dummy dum1"], "created"),
+    ]);
+    assert.deepEqual(lines.map((line) => [line.path.join("/"), line.reason]), [
+      ["interfaces/dummy/dum1", "created"],
+      ["interfaces/dummy/dum1", "changed"],
+      ["interfaces/dummy/dum1/mtu", "created"],
+      ["interfaces/dummy dum1", "created"],
+    ]);
+    assert.deepEqual(conflictLines([]), []);
   });
 
   it("names the changes a failed commit points at, each once", () => {

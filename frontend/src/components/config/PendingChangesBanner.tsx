@@ -32,6 +32,7 @@ import {
   commitArmsTimer,
   commitChoices,
   commitWaitsForConfirm,
+  conflictLines,
   conflictReasonKey,
   failureAfter,
   pendingCounts,
@@ -294,8 +295,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                 <div role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
                   <p className="text-sm font-medium">{t("conflictsTitle")}</p>
                   <ul className="text-sm space-y-1">
-                    {conflicts.map((conflict, index) => (
-                      <li key={`${conflict.change_id}-${index}`}>
+                    {conflictLines(conflicts).map((conflict, index) => (
+                      <li key={index}>
                         <span className="font-mono text-xs">{conflict.path.join(" ")}</span>
                         {" — "}
                         {t(conflictReasonKey(conflict.reason))}
