@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  answeredMessage,
   backendIsReachable,
   isDisconnectError,
   stackRestartOrder,
@@ -21,6 +22,50 @@ describe("thrownMessage", () => {
   it("uses the caller fallback when the throw has no message", () => {
     assert.equal(thrownMessage(null, "translated"), "translated");
     assert.equal(thrownMessage({ message: "" }, "translated"), "translated");
+    assert.equal(thrownMessage({}, "translated"), "translated");
+    assert.equal(thrownMessage(new Error(""), "translated"), "translated");
+    assert.equal(thrownMessage("text", "translated"), "translated");
+    assert.equal(thrownMessage(undefined), "Command failed");
+  });
+
+  it("uses the fallback for a message that is no text", () => {
+    assert.equal(thrownMessage({ message: { a: 1 } }, "translated"), "translated");
+    assert.equal(thrownMessage({ message: ["x"] }, "translated"), "translated");
+    assert.equal(thrownMessage({ message: 42 }, "translated"), "translated");
+    assert.equal(thrownMessage({ message: null }, "translated"), "translated");
+  });
+
+  it("reads an Error's message", () => {
+    assert.equal(thrownMessage(new Error("boom"), "translated"), "boom");
+  });
+});
+
+describe("answeredMessage", () => {
+  it("gives the text the backend put under detail", () => {
+    assert.equal(
+      answeredMessage({ message: "x", status: 400, details: { detail: "Interface eth9 does not exist" } }, "translated"),
+      "Interface eth9 does not exist",
+    );
+  });
+
+  it("gives the fallback for the client's own texts and the proxy's answers", () => {
+    assert.equal(answeredMessage({ message: "HTTP error! status: 500", status: 500 }, "translated"), "translated");
+    assert.equal(answeredMessage({ message: "Network error occurred" }, "translated"), "translated");
+    assert.equal(
+      answeredMessage({ message: "x", status: 500, details: { error: "Failed to proxy request to backend" } }, "translated"),
+      "translated",
+    );
+    assert.equal(answeredMessage({ message: "x", status: 502, details: "<html>" }, "translated"), "translated");
+    assert.equal(answeredMessage({ message: "x", details: { detail: "no status" } }, "translated"), "translated");
+    assert.equal(answeredMessage(null, "translated"), "translated");
+    assert.equal(answeredMessage("text", "translated"), "translated");
+  });
+
+  it("gives the fallback for a detail that is no text or is blank", () => {
+    const list = [{ loc: ["body", "address"], msg: "Field required", type: "missing" }];
+    assert.equal(answeredMessage({ message: "x", status: 422, details: { detail: list } }, "translated"), "translated");
+    assert.equal(answeredMessage({ message: "x", status: 400, details: { detail: { code: 1 } } }, "translated"), "translated");
+    assert.equal(answeredMessage({ message: "x", status: 400, details: { detail: "  " } }, "translated"), "translated");
   });
 });
 
