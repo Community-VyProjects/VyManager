@@ -46,6 +46,10 @@ jobs:
         working-directory: frontend
         run: npm run test:refused-reads
 
+      - name: Run API error tests
+        working-directory: frontend
+        run: npm run test:api-error
+
       - name: Run pending changes tests
         working-directory: frontend
         run: npm run test:pending-changes

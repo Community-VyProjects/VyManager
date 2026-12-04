@@ -25,6 +25,58 @@ import {
 } from "./config-revisions";
 import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
 
+const ERROR_FIELDS = ["detail", "message", "error"] as const;
+const NESTED_ERROR_FIELDS = ["message", "detail", "error"] as const;
+
+function extractStringFromField(value: unknown): string | null {
+  if (typeof value === "string") {
+    return value.length > 0 ? value : null;
+  }
+  if (Array.isArray(value)) {
+    const parts: string[] = [];
+    for (const item of value) {
+      if (typeof item === "string" && item.length > 0) {
+        parts.push(item);
+      } else if (item && typeof item === "object" && "msg" in item) {
+        const msg = (item as { msg?: unknown }).msg;
+        if (typeof msg === "string" && msg.length > 0) {
+          parts.push(msg);
+        }
+      }
+    }
+    return parts.length > 0 ? parts.join("; ") : null;
+  }
+  if (value && typeof value === "object") {
+    const obj = value as Record<string, unknown>;
+    for (const key of NESTED_ERROR_FIELDS) {
+      const nested = obj[key];
+      if (typeof nested === "string" && nested.length > 0) {
+        return nested;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Guarantee a string error message from an arbitrary parsed JSON error payload.
+ * FastAPI 422 responses return `detail` as an array of `{ loc, msg, type }`,
+ * and custom error handlers can return nested objects or `null`.
+ */
+export function extractErrorMessage(errorData: unknown, fallback: string): string {
+  if (!errorData || typeof errorData !== "object" || Array.isArray(errorData)) {
+    return fallback;
+  }
+  const record = errorData as Record<string, unknown>;
+  for (const field of ERROR_FIELDS) {
+    const extracted = extractStringFromField(record[field]);
+    if (extracted) {
+      return extracted;
+    }
+  }
+  return fallback;
+}
+
 export class ApiClient {
   private readonly _baseUrl?: string;
   // Which config each page's data was read from (see config-revisions.ts).
@@ -120,17 +172,9 @@ export class ApiClient {
 
         try {
           // Try to parse as JSON
-          const errorData = JSON.parse(textBody);
+          const errorData: unknown = JSON.parse(textBody);
           errorDetails = errorData;
-
-          // Extract user-friendly error message from FastAPI response
-          if (errorData.detail) {
-            errorMessage = errorData.detail;
-          } else if (errorData.message) {
-            errorMessage = errorData.message;
-          } else if (errorData.error) {
-            errorMessage = errorData.error;
-          }
+          errorMessage = extractErrorMessage(errorData, errorMessage);
         } catch {
           // Response body is not JSON (could be HTML error page)
           if (textBody.includes("<!DOCTYPE")) {
