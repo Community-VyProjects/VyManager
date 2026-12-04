@@ -105,7 +105,7 @@
     "site": "站点",
     "sshHint": "SSH 设置用于实时监控功能。你可以在创建实例后配置 SSH 密钥。",
     "sshKey": "SSH 密钥",
-    "sshKeyAdminOnly": "管理 SSH 密钥需要站点管理员权限。",
+    "sshKeyAdminOnly": "管理 SSH 密钥需要系统管理员权限。",
     "sshKeyHint": "生成 SSH 密钥对。本设备会通过 API 安装公钥。",
     "sshPort": "SSH 端口",
     "sshUsername": "SSH 用户名",

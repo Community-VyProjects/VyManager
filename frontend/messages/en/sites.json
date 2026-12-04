@@ -105,7 +105,7 @@
     "site": "Site",
     "sshHint": "SSH settings are used for real-time monitoring features. You can configure SSH keys after creating the instance.",
     "sshKey": "SSH Key",
-    "sshKeyAdminOnly": "SSH key management requires site Admin access.",
+    "sshKeyAdminOnly": "SSH key management requires System Administrator access.",
     "sshKeyHint": "Generate an SSH keypair. This device installs the public key over the API.",
     "sshPort": "SSH Port",
     "sshUsername": "SSH Username",
