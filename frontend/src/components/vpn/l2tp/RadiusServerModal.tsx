@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -16,13 +16,20 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, Loader2, Server } from "lucide-react";
 import { l2tpService, L2TPRadiusServer } from "@/lib/api/l2tp";
-import { ApiError } from "@/lib/types/api";
+import {
+  L2TP_RADIUS_SERVER_RANGES,
+  radiusServerProblem,
+  type L2TPRadiusServerDraft,
+} from "@/lib/api/l2tp-radius-save-ops";
+import type { ApiError } from "@/lib/types/api";
 
 interface RadiusServerModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   existingServer: L2TPRadiusServer | null;
+  /** Configured server addresses; Add rejects them. */
+  configuredServers: string[];
 }
 
 export function RadiusServerModal({
@@ -30,72 +37,43 @@ export function RadiusServerModal({
   onOpenChange,
   onSuccess,
   existingServer,
+  configuredServers,
 }: RadiusServerModalProps) {
   const t = useTranslations("l2tp");
   const tc = useTranslations("common");
   const isEdit = !!existingServer;
-
-  const [address, setAddress] = useState("");
-  const [key, setKey] = useState("");
-  const [port, setPort] = useState("");
-  const [acctPort, setAcctPort] = useState("");
-  const [priority, setPriority] = useState("");
-  const [failTime, setFailTime] = useState("");
-  const [disabled, setDisabled] = useState(false);
-  const [backup, setBackup] = useState(false);
-  const [disableAccounting, setDisableAccounting] = useState(false);
-
+  // The page remounts this modal (key) on every open, so state seeds from props.
+  // The key is required, so it loads blank: blank keeps the stored one.
+  const [draft, setDraft] = useState<L2TPRadiusServerDraft>(() => ({
+    address: existingServer?.address || "",
+    key: "",
+    port: existingServer?.port || "",
+    acct_port: existingServer?.acct_port || "",
+    priority: existingServer?.priority || "",
+    fail_time: existingServer?.fail_time || "",
+    disabled: existingServer?.disabled || false,
+    backup: existingServer?.backup || false,
+    disable_accounting: existingServer?.disable_accounting || false,
+  }));
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      if (existingServer) {
-        setAddress(existingServer.address);
-        setKey("");
-        setPort(existingServer.port || "");
-        setAcctPort(existingServer.acct_port || "");
-        setPriority(existingServer.priority || "");
-        setFailTime(existingServer.fail_time || "");
-        setDisabled(existingServer.disabled || false);
-        setBackup(existingServer.backup || false);
-        setDisableAccounting(existingServer.disable_accounting || false);
-      } else {
-        setAddress("");
-        setKey("");
-        setPort("");
-        setAcctPort("");
-        setPriority("");
-        setFailTime("");
-        setDisabled(false);
-        setBackup(false);
-        setDisableAccounting(false);
-      }
-      setError(null);
-    }
-  }, [open, existingServer]);
+  const update = (patch: Partial<L2TPRadiusServerDraft>) => setDraft((current) => ({ ...current, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!loading) onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    if (!address.trim()) { setError(t("radiusServer.addressRequired")); return; }
-
+    const issue = radiusServerProblem(existingServer, draft, configuredServers);
+    if (issue) {
+      setError(t(`radiusServer.${issue.problem}`, issue.params));
+      return;
+    }
     setLoading(true);
     setError(null);
-
     try {
-      const config = {
-        key: key || undefined,
-        port: port.trim() || undefined,
-        acct_port: acctPort.trim() || undefined,
-        priority: priority.trim() || undefined,
-        fail_time: failTime.trim() || undefined,
-        disabled,
-        backup,
-        disable_accounting: disableAccounting,
-      };
-      const result = isEdit
-        ? await l2tpService.updateRadiusServer(existingServer!, config)
-        : await l2tpService.createRadiusServer(address.trim(), config);
-
+      const result = await l2tpService.saveRadiusServer(existingServer, draft);
       if (result.success) {
         onOpenChange(false);
         onSuccess();
@@ -109,9 +87,7 @@ export function RadiusServerModal({
     }
   };
 
-  const handleOpenChange = (next: boolean) => {
-    if (!loading) onOpenChange(next);
-  };
+  const { port, acctPort, priority, failTime } = L2TP_RADIUS_SERVER_RANGES;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -127,43 +103,43 @@ export function RadiusServerModal({
         <div className="space-y-4">
           <div className="space-y-2">
             <Label>{t("radiusServer.serverAddress")}</Label>
-            <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="10.0.0.100" disabled={isEdit} />
+            <Input value={draft.address} onChange={(e) => update({ address: e.target.value })} placeholder="10.0.0.100" disabled={isEdit} />
           </div>
           <div className="space-y-2">
             <Label>{t("radiusServer.sharedKey")}</Label>
-            <Input type="password" value={key} onChange={(e) => setKey(e.target.value)} placeholder={isEdit ? t("shared.keepCurrentBlank") : t("radiusServer.enterSharedKey")} />
+            <Input type="password" autoComplete="new-password" value={draft.key} onChange={(e) => update({ key: e.target.value })} placeholder={existingServer?.key ? t("shared.keepCurrentBlank") : t("radiusServer.enterSharedKey")} />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>{t("radiusServer.authPort")}</Label>
-              <Input value={port} onChange={(e) => setPort(e.target.value)} placeholder="1812" />
+              <Input type="number" min={port.min} max={port.max} value={draft.port} onChange={(e) => update({ port: e.target.value })} placeholder="1812" />
             </div>
             <div className="space-y-2">
               <Label>{t("radiusServer.accountingPort")}</Label>
-              <Input value={acctPort} onChange={(e) => setAcctPort(e.target.value)} placeholder="1813" />
+              <Input type="number" min={acctPort.min} max={acctPort.max} value={draft.acct_port} onChange={(e) => update({ acct_port: e.target.value })} placeholder="1813" />
             </div>
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label>{t("radiusServer.priority")}</Label>
-              <Input value={priority} onChange={(e) => setPriority(e.target.value)} placeholder="1" />
+              <Input type="number" min={priority.min} max={priority.max} value={draft.priority} onChange={(e) => update({ priority: e.target.value })} placeholder={`${priority.min}-${priority.max}`} />
             </div>
             <div className="space-y-2">
               <Label>{t("radiusServer.failTime")}</Label>
-              <Input value={failTime} onChange={(e) => setFailTime(e.target.value)} placeholder="60" />
+              <Input type="number" min={failTime.min} max={failTime.max} value={draft.fail_time} onChange={(e) => update({ fail_time: e.target.value })} placeholder={`${failTime.min}-${failTime.max}`} />
             </div>
           </div>
           <div className="space-y-2">
             <div className="flex items-center gap-2">
-              <Checkbox id="srv-disabled" checked={disabled} onCheckedChange={(v) => setDisabled(!!v)} />
+              <Checkbox id="srv-disabled" checked={draft.disabled} onCheckedChange={(v) => update({ disabled: !!v })} />
               <Label htmlFor="srv-disabled" className="cursor-pointer">{t("shared.disabledOption")}</Label>
             </div>
             <div className="flex items-center gap-2">
-              <Checkbox id="srv-backup" checked={backup} onCheckedChange={(v) => setBackup(!!v)} />
+              <Checkbox id="srv-backup" checked={draft.backup} onCheckedChange={(v) => update({ backup: !!v })} />
               <Label htmlFor="srv-backup" className="cursor-pointer">{t("radiusServer.backupServer")}</Label>
             </div>
             <div className="flex items-center gap-2">
-              <Checkbox id="srv-no-acct" checked={disableAccounting} onCheckedChange={(v) => setDisableAccounting(!!v)} />
+              <Checkbox id="srv-no-acct" checked={draft.disable_accounting} onCheckedChange={(v) => update({ disable_accounting: !!v })} />
               <Label htmlFor="srv-no-acct" className="cursor-pointer">{t("radiusServer.disableAccounting")}</Label>
             </div>
           </div>

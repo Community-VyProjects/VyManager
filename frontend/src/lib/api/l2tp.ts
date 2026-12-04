@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import { buildPPPOptionsOps, type L2TPPPPOptionsUpdate } from "./l2tp-ppp-save-ops";
+import { radiusServerOps, type L2TPRadiusServerDraft } from "./l2tp-radius-save-ops";
 
 // ============================================================================
 // TypeScript Interfaces
@@ -25,17 +26,6 @@ export interface L2TPRadiusServer {
   backup?: boolean;
   disable_accounting?: boolean;
 }
-
-export type L2TPRadiusServerInput = {
-  key?: string;
-  port?: string;
-  acct_port?: string;
-  priority?: string;
-  fail_time?: string;
-  disabled?: boolean;
-  backup?: boolean;
-  disable_accounting?: boolean;
-};
 
 export interface L2TPRadiusDynamicAuthor {
   server?: string | null;
@@ -473,41 +463,10 @@ class L2TPService {
   // RADIUS Server Operations
   // ==========================================================================
 
-  async createRadiusServer(address: string, config: L2TPRadiusServerInput): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "create_radius_server", value: address }];
-    if (config.key) ops.push({ op: "set_radius_server_key", value: `${address}|${config.key}` });
-    if (config.port) ops.push({ op: "set_radius_server_port", value: `${address}|${config.port}` });
-    if (config.acct_port) ops.push({ op: "set_radius_server_acct_port", value: `${address}|${config.acct_port}` });
-    if (config.priority) ops.push({ op: "set_radius_server_priority", value: `${address}|${config.priority}` });
-    if (config.fail_time) ops.push({ op: "set_radius_server_fail_time", value: `${address}|${config.fail_time}` });
-    if (config.disabled) ops.push({ op: "set_radius_server_disable", value: address });
-    if (config.backup) ops.push({ op: "set_radius_server_backup", value: address });
-    if (config.disable_accounting) ops.push({ op: "set_radius_server_disable_accounting", value: address });
-    return this.batchConfigure("l2tp", ops);
-  }
-
-  // Edit in one batch with only the changed fields. The address is the
-  // server's name and is not editable. An empty key keeps the stored one
-  // (the form never shows it).
-  async updateRadiusServer(current: L2TPRadiusServer, config: L2TPRadiusServerInput): Promise<VyOSResponse> {
-    const address = current.address;
-    const ops: BatchOperation[] = [];
-    if (config.key) ops.push({ op: "set_radius_server_key", value: `${address}|${config.key}` });
-    for (const field of ["port", "acct_port", "priority", "fail_time"] as const) {
-      const next = config[field];
-      const prev = current[field];
-      if (next && next !== prev) ops.push({ op: `set_radius_server_${field}`, value: `${address}|${next}` });
-      else if (!next && prev) ops.push({ op: `delete_radius_server_${field}`, value: address });
-    }
-    const flags = [
-      ["disabled", "disable"],
-      ["backup", "backup"],
-      ["disable_accounting", "disable_accounting"],
-    ] as const;
-    for (const [field, op] of flags) {
-      if (config[field] && !current[field]) ops.push({ op: `set_radius_server_${op}`, value: address });
-      else if (!config[field] && current[field]) ops.push({ op: `delete_radius_server_${op}`, value: address });
-    }
+  // One batch with only the changed fields; `current` null adds the server.
+  // A blank key keeps the stored one (the form never shows it).
+  async saveRadiusServer(current: L2TPRadiusServer | null, draft: L2TPRadiusServerDraft): Promise<VyOSResponse> {
+    const ops = radiusServerOps(current, draft);
     if (ops.length === 0) return { success: true };
     return this.batchConfigure("l2tp", ops);
   }
