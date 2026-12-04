@@ -389,8 +389,8 @@ export function ArchiveRestoreModal({
       })
       .catch((err: unknown) => {
         if (!token.cancelled) {
-          // apiClient throws a plain object whose message may be an object
-          // detail; thrownMessage keeps only a non-empty string.
+          // apiClient throws a plain object, not an Error; thrownMessage reads
+          // its message and gives the fallback for an empty one.
           setDiffError(thrownMessage(err, DIFF_LOAD_FAILED));
         }
       })

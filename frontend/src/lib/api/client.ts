@@ -27,43 +27,54 @@ import { mayStage, noteStaged, notifyPendingChanged } from "../pending-signal";
 
 const ERROR_FIELDS = ["detail", "message", "error"] as const;
 const NESTED_ERROR_FIELDS = ["message", "detail", "error"] as const;
+// Where FastAPI found a rejected value: the first entry of a validation item's `loc`.
+const LOC_SOURCES = new Set(["body", "query", "path", "header", "cookie"]);
+
+function nonBlank(value: unknown): string | null {
+  return typeof value === "string" && value.trim() ? value : null;
+}
+
+/** One item of a FastAPI 422 `detail` list as text: "address: Field required". */
+function validationItemText(item: unknown): string | null {
+  if (!item || typeof item !== "object") {
+    return nonBlank(item);
+  }
+  const { loc, msg } = item as { loc?: unknown; msg?: unknown };
+  const text = nonBlank(msg);
+  if (!text) {
+    return null;
+  }
+  const field = (Array.isArray(loc) ? loc : [])
+    .filter((part, index) => !(index === 0 && LOC_SOURCES.has(String(part))))
+    .filter((part) => typeof part === "string" || typeof part === "number")
+    .join(".");
+  return field ? `${field}: ${text}` : text;
+}
 
 function extractStringFromField(value: unknown): string | null {
-  if (typeof value === "string") {
-    return value.length > 0 ? value : null;
-  }
   if (Array.isArray(value)) {
-    const parts: string[] = [];
-    for (const item of value) {
-      if (typeof item === "string" && item.length > 0) {
-        parts.push(item);
-      } else if (item && typeof item === "object" && "msg" in item) {
-        const msg = (item as { msg?: unknown }).msg;
-        if (typeof msg === "string" && msg.length > 0) {
-          parts.push(msg);
-        }
-      }
-    }
-    return parts.length > 0 ? parts.join("; ") : null;
+    const parts = value.map(validationItemText).filter((part): part is string => part !== null);
+    return parts.length > 0 ? [...new Set(parts)].join("; ") : null;
   }
   if (value && typeof value === "object") {
     const obj = value as Record<string, unknown>;
     for (const key of NESTED_ERROR_FIELDS) {
-      const nested = obj[key];
-      if (typeof nested === "string" && nested.length > 0) {
+      const nested = nonBlank(obj[key]);
+      if (nested) {
         return nested;
       }
     }
+    return null;
   }
-  return null;
+  return nonBlank(value);
 }
 
 /**
- * Guarantee a string error message from an arbitrary parsed JSON error payload.
- * FastAPI 422 responses return `detail` as an array of `{ loc, msg, type }`,
- * and custom error handlers can return nested objects or `null`.
+ * A string error message from any parsed JSON error body, else the fallback.
+ * FastAPI 422 responses return `detail` as a list of `{ loc, msg, type }`,
+ * and other handlers can return nested objects or `null`.
  */
-export function extractErrorMessage(errorData: unknown, fallback: string): string {
+function extractErrorMessage(errorData: unknown, fallback: string): string {
   if (!errorData || typeof errorData !== "object" || Array.isArray(errorData)) {
     return fallback;
   }

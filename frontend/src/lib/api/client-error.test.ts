@@ -48,7 +48,7 @@ describe("ApiClient error message extraction", () => {
 
     const err = await expectApiError();
     assert.equal(typeof err.message, "string");
-    assert.equal(err.message, "Field required");
+    assert.equal(err.message, "address: Field required");
     assert.equal(err.status, 422);
     assert.deepEqual(err.details, payload);
   });
@@ -64,7 +64,50 @@ describe("ApiClient error message extraction", () => {
     nextBody = JSON.stringify(payload);
 
     const err = await expectApiError();
-    assert.equal(err.message, "First error; Second error");
+    assert.equal(err.message, "a: First error; Second error");
+  });
+
+  it("names the field of each validation item, nested ones too, and says a repeated item once", async () => {
+    nextStatus = 422;
+    nextBody = JSON.stringify({
+      detail: [
+        { loc: ["body", "address"], msg: "Field required", type: "missing" },
+        { loc: ["body", "peers", 0, "port"], msg: "Field required", type: "missing" },
+        { loc: ["query", "limit"], msg: "Input should be a valid integer", type: "int_parsing" },
+        { loc: ["body", "address"], msg: "Field required", type: "missing" },
+        { loc: ["body"], msg: "Field required", type: "missing" },
+        { msg: "No location" },
+      ],
+    });
+
+    const err = await expectApiError();
+    assert.equal(
+      err.message,
+      "address: Field required; peers.0.port: Field required; limit: Input should be a valid integer; Field required; No location",
+    );
+  });
+
+  it("falls back to the HTTP status message for a blank detail", async () => {
+    for (const payload of [{ detail: "   " }, { detail: ["  ", { loc: ["body", "a"], msg: " " }] }, { detail: { message: " " } }]) {
+      nextStatus = 400;
+      nextBody = JSON.stringify(payload);
+      const err = await expectApiError();
+      assert.equal(err.message, "HTTP error! status: 400");
+    }
+  });
+
+  it("keeps a plain string detail, message or error as it is", async () => {
+    for (const [payload, said] of [
+      [{ detail: "Interface eth9 does not exist" }, "Interface eth9 does not exist"],
+      [{ message: "From message" }, "From message"],
+      [{ error: "Failed to proxy request to backend" }, "Failed to proxy request to backend"],
+      [{ detail: { code: 1 }, error: "From error" }, "From error"],
+    ] as const) {
+      nextStatus = 400;
+      nextBody = JSON.stringify(payload);
+      const err = await expectApiError();
+      assert.equal(err.message, said);
+    }
   });
 
   it("falls back to HTTP status message on empty or non-msg 422 arrays", async () => {
