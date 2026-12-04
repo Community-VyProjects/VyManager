@@ -17,9 +17,13 @@ and a proxy's 5xx or HTML page does neither), so a row cannot see another
 organization's banner or snapshots by typing that router's address. Until
 then it keys by its own id. The router answers before VyManager records any
 state for a request, so a row is verified before it writes shared state, with
-one exception: a commit-confirm armed through a lost reply (502/504) is stored
-under the router the row names even if it is not verified, since the timer may
-be running there; that session names no starter row.
+these exceptions: a commit-confirm armed through a lost reply (502/504) is
+stored under the router the row names even if it is not verified, since the
+timer may be running there; that session names no starter row, and the
+commit's history entry goes with it. And a commit from a row that was
+verified when it was sent, or that VyOS answered while it ran, is written
+into that router's history though the row is refused or re-pointed before
+the commit ends.
 
 A pending commit-confirm still blocks an unverified row's commits
 (``candidate_key``, and the write lock is keyed the same way): the router
@@ -30,13 +34,35 @@ if it was verified when it armed it; otherwise the session names no row.
 
 import ipaddress
 import threading
-from typing import Dict, Optional, Set
+from contextlib import contextmanager
+from typing import Dict, Iterator, NamedTuple, Optional, Set
 
 _lock = threading.Lock()
 _candidate_by_instance: Dict[str, str] = {}
 _key_by_instance: Dict[str, str] = {}
 _org_by_instance: Dict[str, Optional[str]] = {}
 _write_locks: Dict[str, threading.RLock] = {}
+
+
+class _Writes:
+    """The VyManager writes to one router: how many began or ended, and the thread in one now."""
+
+    __slots__ = ("count", "writer", "depth")
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.writer: Optional[int] = None
+        self.depth = 0
+
+
+class ReadMark(NamedTuple):
+    """Taken before a read of a router's config; see :func:`read_mark`."""
+
+    writes: _Writes
+    count: int
+
+
+_writes: Dict[str, _Writes] = {}
 
 
 def device_key(host: str, port: int | str | None) -> str:
@@ -124,12 +150,72 @@ def write_lock(instance_id: str) -> threading.RLock:
     The router serializes commits anyway, so this costs no throughput; it
     makes check, commit and record one step.
     """
-    key = candidate_key(instance_id)
+    return _write_lock_of(candidate_key(instance_id))
+
+
+def _write_lock_of(key: str) -> threading.RLock:
     with _lock:
         lock = _write_locks.get(key)
         if lock is None:
             lock = _write_locks[key] = threading.RLock()
         return lock
+
+
+def _writes_of(key: str) -> _Writes:
+    """Call with ``_lock`` held."""
+    writes = _writes.get(key)
+    if writes is None:
+        writes = _writes[key] = _Writes()
+    return writes
+
+
+@contextmanager
+def writing(instance_id: str) -> Iterator[None]:
+    """Hold the router's write lock for a write: anything that changes its config.
+
+    A commit takes as long as the router needs, a minute on a large config.
+    For that whole time its config is in between: a read can return part of
+    the change, or all of it before VyManager has recorded the change as its
+    own. A read that met a write says nothing about who changed what
+    (:func:`undisturbed`). Reentrant like the lock.
+    """
+    # The router is looked up once: the lock and the count are the same router's,
+    # also when the row is given another host meanwhile.
+    key = candidate_key(instance_id)
+    with _write_lock_of(key):
+        with _lock:
+            writes = _writes_of(key)
+            if writes.depth == 0:
+                writes.count += 1
+                writes.writer = threading.get_ident()
+            writes.depth += 1
+        try:
+            yield
+        finally:
+            with _lock:
+                writes.depth -= 1
+                if writes.depth == 0:
+                    writes.count += 1
+                    writes.writer = None
+
+
+def read_mark(instance_id: str) -> ReadMark:
+    """Take this before reading the router's config, and give it to what judges the read."""
+    key = candidate_key(instance_id)
+    with _lock:
+        writes = _writes_of(key)
+        return ReadMark(writes, writes.count)
+
+
+def undisturbed(mark: ReadMark) -> bool:
+    """Whether no VyManager write to the router ran at any time since ``mark`` was taken.
+
+    The thread that is writing reads its own router undisturbed: it took the
+    mark inside its write, and nothing else writes meanwhile.
+    """
+    with _lock:
+        writes = mark.writes
+        return writes.count == mark.count and writes.writer in (None, threading.get_ident())
 
 
 def forget(instance_id: str) -> None:

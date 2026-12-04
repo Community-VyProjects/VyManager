@@ -125,7 +125,7 @@ def client(monkeypatch, holder):
         )
 
     monkeypatch.setattr(show, "require_read_permission", read)
-    monkeypatch.setattr(show, "get_session_vyos_service", service)
+    monkeypatch.setattr(show, "get_live_vyos_service", service)
 
     app = FastAPI()
 
@@ -183,7 +183,7 @@ def test_system_updates_session_400_survives(client, monkeypatch):
     def no_session(_request):
         raise HTTPException(status_code=400, detail="No active session")
 
-    monkeypatch.setattr(show, "get_session_vyos_service", no_session)
+    monkeypatch.setattr(show, "get_live_vyos_service", no_session)
     response = client.get("/vyos/show/system-updates")
     assert response.status_code == 400
     assert response.json()["detail"] == "No active session"

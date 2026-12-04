@@ -47,6 +47,8 @@ import {
 } from "@/lib/api/system-settings";
 import { useToast } from "@/hooks/useToast";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
+import { beginSave } from "@/lib/pending-signal";
+import { refusedAmong, type SaveResult } from "./save-results";
 
 interface Props {
   config: SystemConfig;
@@ -90,6 +92,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const [formatSaving, setFormatSaving] = useState(false);
 
   const handleSaveRemoteFormat = async () => {
+    const staged = beginSave();
     if (!formatEditHost) return;
     setFormatSaving(true);
     try {
@@ -101,7 +104,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         toast.error(t("saveFailed"), result.error ?? t("syslog.updateFormatFailed"));
       } else {
-        toast.success(t("syslog.formatUpdated"));
+        if (staged()) toast.staged(t("syslog.formatUpdated"));
         setFormatEditHost(null);
         onRefresh();
       }
@@ -122,6 +125,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const [markerError, setMarkerError] = useState<string | null>(null);
 
   const handleAddLocalFacility = async () => {
+    const staged = beginSave();
     setLocalSaving(true);
     setLocalError(null);
     try {
@@ -129,7 +133,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         setLocalError(result.error ?? t("syslog.setFacilityFailed"));
       } else {
-        toast.success(t("syslog.localFacilitySet"));
+        if (staged()) toast.staged(t("syslog.localFacilitySet"));
         setAddingLocal(false);
         onRefresh();
       }
@@ -141,6 +145,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   };
 
   const handleAddConsoleFacility = async () => {
+    const staged = beginSave();
     setConsoleSaving(true);
     setConsoleError(null);
     try {
@@ -148,7 +153,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         setConsoleError(result.error ?? t("syslog.setFacilityFailed"));
       } else {
-        toast.success(t("syslog.consoleFacilitySet"));
+        if (staged()) toast.staged(t("syslog.consoleFacilitySet"));
         setAddingConsole(false);
         onRefresh();
       }
@@ -160,10 +165,11 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   };
 
   const handleSaveMarker = async () => {
+    const staged = beginSave();
     setMarkerSaving(true);
     setMarkerError(null);
     try {
-      const ops: Promise<unknown>[] = [];
+      const ops: Promise<SaveResult>[] = [];
       if (markerInterval.trim()) {
         ops.push(systemSettingsService.setSyslogMarkerInterval(parseInt(markerInterval, 10)));
       } else {
@@ -172,8 +178,9 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (supports_marker_disable) {
         ops.push(systemSettingsService.setSyslogMarkerDisable(markerDisabled));
       }
-      await Promise.all(ops);
-      toast.success(t("syslog.markerSaved"));
+      const refused = refusedAmong(await Promise.all(ops));
+      if (refused) { setMarkerError(refused.error ?? t("unexpectedError")); return; }
+      if (staged()) toast.staged(t("syslog.markerSaved"));
       setEditingMarker(false);
       onRefresh();
     } catch { setMarkerError(t("unexpectedError")); }
@@ -181,6 +188,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   };
 
   const handleDeleteRemoteHost = async () => {
+    const staged = beginSave();
     if (!deleteRemoteTarget) return;
     setDeletingRemote(true);
     try {
@@ -188,7 +196,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       if (!result.success) {
         toast.error(t("deleteFailed"), result.error ?? t("syslog.removeHostFailed"));
       } else {
-        toast.success(t("syslog.hostRemoved"));
+        if (staged()) toast.staged(t("syslog.hostRemoved"));
         onRefresh();
       }
     } catch {

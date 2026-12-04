@@ -38,6 +38,18 @@ jobs:
         working-directory: frontend
         run: npm run test:https-save
 
+      - name: Run config revision tests
+        working-directory: frontend
+        run: npm run test:config-revisions
+
+      - name: Run refused reads tests
+        working-directory: frontend
+        run: npm run test:refused-reads
+
+      - name: Run pending changes tests
+        working-directory: frontend
+        run: npm run test:pending-changes
+
       - name: Run static routes save op tests
         working-directory: frontend
         run: npm run test:static-routes-save

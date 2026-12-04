@@ -17,7 +17,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from starlette.concurrency import run_in_threadpool
 
-from session_vyos_service import cached_session_service, get_session_vyos_service, _session_device_registry
+from session_vyos_service import cached_session_service, get_live_vyos_service, _session_device_registry
 from fastapi_permissions import has_permission, require_read_permission
 from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
@@ -31,6 +31,7 @@ from events.event_manager import (
 )
 import commit_confirm_state
 import device_keys
+from config_state import ReadMetWrite
 from routers.power.power import get_scheduled_power_status
 
 logger = logging.getLogger(__name__)
@@ -228,17 +229,17 @@ def _no_config_changes() -> Dict[str, Any]:
     }
 
 
-async def _config_diff_for(instance_id: str, service: Any) -> Dict[str, Any]:
-    """Diff the device config against the saved baseline (SSE push and poller)."""
+async def _config_diff_for(instance_id: str, service: Any, during_a_write: str = "raise") -> Dict[str, Any]:
+    """Diff the device config against the saved baseline (SSE push and poller).
+
+    ``during_a_write``: see ``saved_config.banner_trees``.
+    """
     from routers.config.config import deep_diff
-    from config_state import reconcile_baseline, set_saved_config
+    import saved_config
 
-    current_config = await run_in_threadpool(service.get_full_config, refresh=True)
-
-    baseline = reconcile_baseline(instance_id, current_config)
-    if baseline is None:
-        set_saved_config(instance_id, current_config)
-        return _no_config_changes()
+    current_config, baseline = await run_in_threadpool(
+        saved_config.banner_trees, service, instance_id, during_a_write=during_a_write,
+    )
 
     added, removed, modified = deep_diff(current_config, baseline)
     return {
@@ -257,8 +258,8 @@ async def _config_diff_for(instance_id: str, service: Any) -> Dict[str, Any]:
 async def _get_config_diff_state(request: Request) -> Dict[str, Any]:
     """Get config diff state without going through the HTTP endpoint."""
     try:
-        service = get_session_vyos_service(request)
-        return await _config_diff_for(request.state.instance["id"], service)
+        service = get_live_vyos_service(request)
+        return await _config_diff_for(request.state.instance["id"], service, during_a_write="known")
     except Exception:
         logger.exception("Failed to get config diff for SSE")
         return _no_config_changes()
@@ -281,7 +282,7 @@ async def _get_power_status_state(request: Request) -> Dict[str, Any]:
         status = await get_scheduled_power_status(
             lambda: request_scoped_conn(request),
             request.state.instance["id"],
-            lambda: get_session_vyos_service(request),
+            lambda: get_live_vyos_service(request),
         )
         return status.model_dump(mode="json")
     except Exception:
@@ -324,6 +325,11 @@ async def _poll_banner_state_for_device(
             config_diff_data = await _config_diff_for(iid, service)
             fresh = getattr(service, "_cached_config", None)
             reader = iid
+            break
+        except ReadMetWrite:
+            # VyManager is committing to this router: what was read may be half
+            # of it. Nothing is pushed; the write's own events and the next
+            # tick tell the pages.
             break
         except Exception:
             logger.debug("Poller: failed to get config diff through instance %s", iid)

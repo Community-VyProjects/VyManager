@@ -8,10 +8,18 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { apiClient } from "@/lib/api/client";
 import { configService, type ConfigDiff, type CommitConfirmStatus } from "@/lib/api/config";
 import { ConfigDiffModal } from "./ConfigDiffModal";
+import { discardKeepsHttpsChanges } from "./discard-kept";
 import {
   commitConfirmActionKey,
+  commitConfirmAsks,
+  commitConfirmIdentity,
+  commitConfirmMay,
+  commitConfirmOffer,
+  confirmRefused,
+  refusedAsNotYours,
   commitConfirmRebootWarns,
   commitConfirmStarter,
   commitConfirmWarnsBeforeArming,
@@ -56,6 +64,37 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
     if (commitConfirm !== null) setCc(commitConfirm);
   }, [commitConfirm]);
 
+  // Whether this user may confirm the pending one. A reply of the status route says; the stream's
+  // pushes do not, so what was learned about a timer is kept for it, and asked once when nothing says.
+  const pendingConfirm = commitConfirmIdentity(cc);
+  const [knownConfirm, setKnownConfirm] = useState<{ of: string; may: boolean | null } | null>(null);
+  if (pendingConfirm !== null && typeof cc?.can_confirm === "boolean"
+      && (knownConfirm?.of !== pendingConfirm || knownConfirm.may !== cc.can_confirm)) {
+    setKnownConfirm({ of: pendingConfirm, may: cc.can_confirm });
+  }
+  const [refusedConfirm, setRefusedConfirm] = useState<string | null>(null);
+  const asksConfirm = commitConfirmAsks(cc, knownConfirm);
+  useEffect(() => {
+    if (!asksConfirm) {
+      return;
+    }
+    let current = true;
+    apiClient
+      .background(() => configService.getCommitConfirmStatus())
+      .then((status) => {
+        // Kept under the timer the reply itself is about, which may not be the one that asked.
+        const about = commitConfirmIdentity(status);
+        if (current && about !== null) {
+          setKnownConfirm({ of: about, may: status.can_confirm ?? null });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [asksConfirm, pendingConfirm]);
+  const offer = commitConfirmOffer(canChange, commitConfirmMay(cc, knownConfirm, refusedConfirm));
+
   // Manage the per-second tick for the countdown
   useEffect(() => {
     if (cc?.active) {
@@ -87,8 +126,19 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       setCc((prev) => ({ active: false, enabled: prev?.enabled, action: prev?.action }));
       // SSE will push the updated diff shortly; the eager fetch is best
       // effort, so its failure never reads as a failed confirm or save.
-      configService.getDiff().then(setDiff).catch(() => undefined);
+      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
+      if (confirmRefused(err)) {
+        // Refused: the status says whether that was for not being theirs to confirm. Then say so in
+        // their language and stop offering it for that timer; any other refusal keeps the backend's words.
+        const notYours = refusedAsNotYours(
+          await apiClient.background(() => configService.getCommitConfirmStatus()).catch(() => null));
+        if (notYours !== null) {
+          setRefusedConfirm(notYours);
+          toast.error(t("banner.confirmFailedTitle"), t("banner.confirmNotYours"));
+          return;
+        }
+      }
       const msg = thrownMessage(err, t("banner.confirmFailed"));
       setError(msg);
       toast.error(t("banner.confirmFailedTitle"), msg);
@@ -111,7 +161,7 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
       toast.success(t("banner.savedTitle"), t("banner.savedMessage"));
       // SSE will push the updated diff shortly; the eager fetch is best
       // effort, so its failure never reads as a failed confirm or save.
-      configService.getDiff().then(setDiff).catch(() => undefined);
+      apiClient.background(() => configService.getDiff()).then(setDiff).catch(() => undefined);
     } catch (err) {
       const msg = thrownMessage(err, t("banner.saveFailed"));
       setError(msg);
@@ -211,7 +261,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
                   {error}
                 </span>
               )}
-              {canChange && (
+              {offer === "notYours" && (
+                <span className="text-xs text-white/90">{t("banner.confirmNotYours")}</span>
+              )}
+              {offer === "confirm" && (
                 <Button
                   size="sm"
                   onClick={handleConfirm}
@@ -335,8 +388,10 @@ export function UnsavedChangesBanner({ configDiff, commitConfirm }: UnsavedChang
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("banner.discardTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("banner.discardDescription")}
+            {/* One description: a second one would share its id and not be read out. */}
+            <AlertDialogDescription className="space-y-2">
+              <span className="block">{t("banner.discardDescription")}</span>
+              {discardKeepsHttpsChanges(diff) && <span className="block">{t("banner.discardKeepsHttps")}</span>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

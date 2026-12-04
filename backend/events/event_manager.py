@@ -37,6 +37,11 @@ logger = logging.getLogger(__name__)
 EVENT_CONFIG_DIFF = "config_diff"
 EVENT_COMMIT_CONFIRM = "commit_confirm"
 EVENT_POWER_STATUS = "power_status"
+# A router's pending (staged) changes changed: always a refetch signal, never the changes themselves.
+EVENT_PENDING_CHANGES = "pending_changes"
+# A commit was written to a router's history: {"id"}, the entry's. It names the entry and says
+# nothing about it: a client asks the history for it and is shown what it may see.
+EVENT_CONFIG_COMMITTED = "config_committed"
 
 
 # ============================================================================
@@ -59,7 +64,8 @@ class EventManager:
 
     One channel per instance row. emit() fans an event out to every verified
     row on the same router (device_keys), a refetch signal also to the router
-    an unverified row names; emit_to_instance() reaches one row.
+    an unverified row names; emit_to_router() does the first for a router
+    named by its key; emit_to_instance() reaches one row.
     """
 
     def __init__(self) -> None:
@@ -123,6 +129,10 @@ class EventManager:
         if data is None:
             rows = rows | device_keys.instances_on(device_keys.candidate_key(instance_id)) | {instance_id}
         self._deliver(rows, event_type, data)
+
+    def emit_to_router(self, device_key: str, event_type: str, data: Any) -> None:
+        """Push an event to the subscribers of every verified instance row on this router."""
+        self._deliver(device_keys.instances_on(device_key), event_type, data)
 
     def emit_to_instance(self, instance_id: str, event_type: str, data: Any) -> None:
         """Push an event to the subscribers of this one instance row."""

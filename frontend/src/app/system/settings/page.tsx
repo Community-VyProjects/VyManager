@@ -8,7 +8,7 @@ import { useSearchParams } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Server, Users, FileText, Shield, Map, Settings2, Network, Clock, Activity } from "lucide-react";
+import { Server, Users, FileText, Shield, Map, Settings2, Network, Clock, Activity, History } from "lucide-react";
 import {
   systemSettingsService,
   type SystemConfig,
@@ -26,6 +26,8 @@ import { LoginAuthPanel } from "@/components/system/settings/LoginAuthPanel";
 import { IpSettingsPanel } from "@/components/system/settings/IpSettingsPanel";
 import { TaskSchedulerPanel } from "@/components/system/settings/TaskSchedulerPanel";
 import { FlowAccountingPanel } from "@/components/system/settings/FlowAccountingPanel";
+import { CommitHistoryPanel } from "@/components/config/CommitHistoryPanel";
+import { historyShown, settingsTab } from "@/components/config/commit-history";
 
 function SystemSettingsPageInner() {
   const t = useTranslations("systemGeneral");
@@ -34,9 +36,10 @@ function SystemSettingsPageInner() {
   const [capabilities, setCapabilities] = useState<SystemCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const { canWrite } = usePermissions();
+  const { canRead, canWrite } = usePermissions();
 
   const isReadOnly = !canWrite(FeatureGroup.SYSTEM);
+  const showsHistory = historyShown(canRead);
   const [selectedTab, setSelectedTab] = useState("general");
 
   const load = (refresh = false) => {
@@ -96,7 +99,7 @@ function SystemSettingsPageInner() {
         )}
 
         {!loading && config && capabilities && (
-          <Tabs value={selectedTab} onValueChange={setSelectedTab} className="space-y-6">
+          <Tabs value={settingsTab(selectedTab, showsHistory)} onValueChange={setSelectedTab} className="space-y-6">
             <TabsList className="flex flex-wrap gap-1 h-auto">
               <TabsTrigger value="general" className="flex items-center gap-2">
                 <Settings2 className="h-4 w-4" />
@@ -134,6 +137,12 @@ function SystemSettingsPageInner() {
                 <Settings2 className="h-4 w-4" />
                 {t("page.tabs.advanced")}
               </TabsTrigger>
+              {showsHistory && (
+                <TabsTrigger value="history" className="flex items-center gap-2">
+                  <History className="h-4 w-4" />
+                  {t("page.tabs.history")}
+                </TabsTrigger>
+              )}
             </TabsList>
 
             <TabsContent value="general">
@@ -223,6 +232,11 @@ function SystemSettingsPageInner() {
                 onRefresh={refresh}
               />
             </TabsContent>
+            {showsHistory && (
+              <TabsContent value="history">
+                <CommitHistoryPanel />
+              </TabsContent>
+            )}
           </Tabs>
         )}
       </div>

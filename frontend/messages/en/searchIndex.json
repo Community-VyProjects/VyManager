@@ -192,7 +192,8 @@
       "conntrackTableSizes": "Conntrack table size settings",
       "conntrackTcpSettings": "Conntrack TCP timeout settings",
       "hostmap": "Host mapping configuration",
-      "advanced": "Advanced system settings"
+      "advanced": "Advanced system settings",
+      "history": "Commits sent to the router"
     },
     "containers": {
       "containersRunning": "List running containers",
@@ -534,6 +535,7 @@
     "x509Defaults": "X509 Defaults",
     "yourNetwork": "Your network",
     "zone": "Zone",
-    "zones": "Zones"
+    "zones": "Zones",
+    "commitHistory": "Commit History"
   }
 }

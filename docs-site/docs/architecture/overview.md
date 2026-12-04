@@ -53,8 +53,9 @@ PostgreSQL 16. The schema is defined once, in `frontend/prisma/schema.prisma`; t
 | `audit_logs` | Config-mutating API calls |
 | `dashboard_layouts`, `user_table_layouts`, `firewall_separators`, `scheduled_power_actions` | UI and scheduling state |
 | `oauth_providers`, `oauth_role_mappings` | External OAuth login configuration |
+| `staged_changes` | Config changes staged for a router and not committed yet, encrypted |
 
-No VyOS configuration is stored in the database. VyManager reads the running configuration from the router on demand and caches it in memory per instance; the router remains the source of truth.
+The router's configuration is not stored in the database; only changes staged for it and not committed yet are, encrypted with `SSH_ENCRYPTION_KEY`. VyManager reads the running configuration from the router on demand and caches it in memory per instance; the router remains the source of truth.
 
 ## Startup
 

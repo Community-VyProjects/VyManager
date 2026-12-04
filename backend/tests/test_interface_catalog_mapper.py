@@ -109,6 +109,7 @@ def stub(monkeypatch):
     monkeypatch.setattr(show, "require_read_permission", read)
     monkeypatch.setattr(show, "require_any_read_permission", any_read)
     monkeypatch.setattr(show, "get_session_vyos_service", service)
+    monkeypatch.setattr(show, "get_live_vyos_service", service)
     holder["permissions"] = permissions
     return holder
 
@@ -239,6 +240,7 @@ def test_session_400_survives(client, monkeypatch, route):
         raise HTTPException(status_code=400, detail="No active session")
 
     monkeypatch.setattr(show, "get_session_vyos_service", no_session)
+    monkeypatch.setattr(show, "get_live_vyos_service", no_session)
     response = client.get(route)
     assert response.status_code == 400
     assert response.json()["detail"] == "No active session"

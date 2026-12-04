@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
 import { UnsavedChangesBanner } from "../config/UnsavedChangesBanner";
+import { PendingChangesBanner } from "../config/PendingChangesBanner";
+import { CommitNotices } from "../config/CommitNotices";
 import { PowerActionBanner } from "../system/PowerActionBanner";
 import { Toaster } from "../ui/toaster";
 import { useSessionStore } from "@/store/session-store";
@@ -101,6 +103,8 @@ function AppLayoutInner({ children, allowWithoutInstance = false }: AppLayoutPro
         <main className="flex-1 flex flex-col overflow-hidden relative">
           <PowerActionBanner powerStatus={bannerEvents.data.powerStatus} />
           <UnsavedChangesBanner configDiff={bannerEvents.data.configDiff} commitConfirm={bannerEvents.data.commitConfirm} />
+          <PendingChangesBanner commitConfirm={bannerEvents.data.commitConfirm} />
+          <CommitNotices />
           <div className="flex-1 min-h-0 overflow-y-auto">
             <ErrorBoundary>{children}</ErrorBoundary>
           </div>

@@ -140,7 +140,7 @@ def sse(monkeypatch, db, service, loop_thread):
         return perm["allowed"]
 
     monkeypatch.setattr(events, "request_scoped_conn", _conn_factory(db))
-    monkeypatch.setattr(events, "get_session_vyos_service", get_service)
+    monkeypatch.setattr(events, "get_live_vyos_service", get_service)
     monkeypatch.setattr(events, "has_permission", has_permission)
     request = cast(Request, SimpleNamespace(state=SimpleNamespace(instance={"id": INSTANCE})))
 
@@ -249,7 +249,7 @@ def poller(monkeypatch, db, service, loop_thread):
     )
     import config_state
 
-    monkeypatch.setattr(config_state, "reconcile_baseline", lambda _iid, cfg: cfg)
+    monkeypatch.setattr(config_state, "shown_baseline", lambda _iid, cfg, **_read: cfg)
     app_state = SimpleNamespace(db_pool=SimpleNamespace(acquire=_conn_factory(db)))
 
     def call():
