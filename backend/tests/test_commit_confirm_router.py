@@ -211,6 +211,36 @@ def test_a_revoked_key_takes_the_row_out_of_the_routers_state(monkeypatch):
     assert service._cached_config is None
 
 
+def test_a_stale_service_answering_after_the_row_moved_does_not_verify_the_new_router():
+    stale = VyOSService(VyOSDeviceConfig(hostname="a.lab", apikey="k", version="1.5", instance_id=ROW_A))
+    device_keys.forget(ROW_A)
+    device_keys.note(ROW_A, "victim.lab", 443, "org-2")
+    cast(Any, stale.device).show = lambda path=None: ApiResponse(
+        status=200, request={}, result=cast(Any, "{}"), error="",
+    )
+
+    stale.get_full_config(refresh=True)
+
+    assert device_keys.key_for(ROW_A) == ROW_A
+    assert device_keys.candidate_key(ROW_A) == "victim.lab:443"
+    assert ROW_A not in device_keys.instances_on("victim.lab:443")
+
+
+def test_a_stale_refusal_from_the_old_router_does_not_unverify_the_new_router():
+    stale = VyOSService(VyOSDeviceConfig(hostname="a.lab", apikey="k", version="1.5", instance_id=ROW_A))
+    device_keys.forget(ROW_A)
+    device_keys.note(ROW_A, "b.lab", 443, "org-1")
+    device_keys.verified(ROW_A)
+    cast(Any, stale.device).show = lambda path=None: ApiResponse(
+        status=401, request={}, result={}, error="HTTP Error 401: Valid API key is required",
+    )
+
+    with pytest.raises(ValueError):
+        stale.get_full_config(refresh=True)
+
+    assert device_keys.key_for(ROW_A) == "b.lab:443"
+
+
 @pytest.mark.parametrize("reply", [
     ApiResponse(status=502, request={}, result={}, error="HTTP Error 502: <html>Bad Gateway</html>"),
     ApiResponse(status=504, request={}, result={}, error="HTTP Error 504: Gateway Time-out"),

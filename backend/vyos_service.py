@@ -373,12 +373,13 @@ class VyOSService:
         """
         if not self.config.instance_id:
             return
+        router = device_keys.device_key(self.config.hostname, self.config.port)
         if status in (401, 403):
-            device_keys.rejected(self.config.instance_id)
+            device_keys.rejected(self.config.instance_id, router)
             self._cached_config = None
         elif vyos_replied:
             self._vyos_answers += 1
-            device_keys.verified(self.config.instance_id)
+            device_keys.verified(self.config.instance_id, router)
 
     def _refuse_during_commit_confirm(self) -> None:
         """409 when a commit-confirm is pending on this router.
@@ -882,16 +883,14 @@ class VyOSService:
         return response
 
     def router_named(self) -> Optional[str]:
-        """The router this row names (``host:port``), verified or not; None when that is not known.
+        """The router this service talks to (``host:port``), or None when that is not known.
 
         For a commit's history entry, asked before the commit: the request goes
         to this router whatever the row is pointed at afterwards.
         """
-        instance_id = self.config.instance_id
-        if not instance_id:
+        if not self.config.instance_id or not self.config.hostname:
             return None
-        router = device_keys.candidate_key(instance_id)
-        return None if router == instance_id else router
+        return device_keys.device_key(self.config.hostname, self.config.port)
 
     # How often VyOS itself has answered this service (see _router_answered and _reached).
     _vyos_answers = 0
