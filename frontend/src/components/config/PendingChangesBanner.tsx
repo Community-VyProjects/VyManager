@@ -344,14 +344,17 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                         */}
                         <div className="md:sticky md:top-0 md:z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
                           <CollapsibleTrigger className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                            {change.operations !== null && (
-                              open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
-                            )}
-                            <span
-                              className="min-w-0 max-w-full truncate font-medium"
-                              title={who.key === "authorNamed" ? who.name : undefined}
-                            >
-                              {who.key === "authorNamed" ? who.name : t(who.key)}
+                            {/* One row whatever the name's length: the arrow stays beside the name it opens. */}
+                            <span className="flex min-w-0 max-w-full items-center gap-2">
+                              {change.operations !== null && (
+                                open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
+                              )}
+                              <span
+                                className="min-w-0 truncate font-medium"
+                                title={who.key === "authorNamed" ? who.name : undefined}
+                              >
+                                {who.key === "authorNamed" ? who.name : t(who.key)}
+                              </span>
                             </span>
                             <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
                             <span className="text-xs text-muted-foreground">
