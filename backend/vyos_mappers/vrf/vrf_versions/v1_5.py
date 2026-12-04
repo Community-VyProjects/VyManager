@@ -1,10 +1,19 @@
-"""VyOS 1.5-specific VRF mapper overrides.
+"""VRF trees and values that differ on the VyOS 1.5 template tree."""
 
-Static route version differences live on the global static-routes mapper.
-PathPrefixMapper adds ``vrf name <vrf>``. Protocol-specific 1.5 features
-live in the per-protocol base mappers.
-"""
+from typing import FrozenSet, List
+
+from ..vrf import VrfMapper
 
 
-class VrfMapperV1_5:
-    """No VRF-only static path overrides."""
+class VrfMapperV1_5(VrfMapper):
+    """VyOS 1.5 adds failover, RPKI and the DHCP servers under ``vrf name <vrf>``,
+    and drops ``connected``, ``kernel`` and ``table`` from ``ip``/``ipv6 protocol``."""
+
+    def versioned_nodes(self) -> FrozenSet[str]:
+        return frozenset(self._VERSIONED_FEATURES.values())
+
+    def ip_protocols(self) -> List[str]:
+        return ["any", "babel", "bgp", "eigrp", "isis", "ospf", "rip", "static"]
+
+    def ipv6_protocols(self) -> List[str]:
+        return ["any", "babel", "bgp", "isis", "ospfv3", "ripng", "static"]

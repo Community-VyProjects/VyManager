@@ -37,6 +37,8 @@ import {
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
 import { useToast } from "@/hooks/useToast";
+import { beginSave } from "@/lib/pending-signal";
+import { refusedAmong, type SaveResult } from "./save-results";
 
 interface Props {
   config: SystemConfig;
@@ -90,6 +92,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
   const [tacacsGlobalError, setTacacsGlobalError] = useState<string | null>(null);
 
   const handleAddRadius = async () => {
+    const staged = beginSave();
     if (!radiusServer.trim()) { setRadiusError(t("auth.serverRequired")); return; }
     setRadiusSaving(true);
     setRadiusError(null);
@@ -101,7 +104,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         radiusKey || null,
       );
       if (!result.success) { setRadiusError(result.error ?? t("auth.addServerFailed")); return; }
-      toast.success(t("auth.radiusAdded"));
+      if (staged()) toast.staged(t("auth.radiusAdded"));
       setAddingRadius(false);
       setRadiusServer(""); setRadiusPort(""); setRadiusTimeout(""); setRadiusKey("");
       onRefresh();
@@ -110,17 +113,19 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleDeleteRadius = async () => {
+    const staged = beginSave();
     if (!deleteRadiusTarget) return;
     setDeletingRadius(true);
     try {
       const result = await systemSettingsService.deleteRadiusServer(deleteRadiusTarget);
       if (!result.success) { toast.error(t("deleteFailed"), result.error ?? t("auth.deleteServerFailed")); }
-      else { toast.success(t("auth.radiusRemoved")); onRefresh(); }
+      else { if (staged()) toast.staged(t("auth.radiusRemoved")); onRefresh(); }
     } catch { toast.error(t("auth.error"), t("unexpectedError")); }
     finally { setDeletingRadius(false); setDeleteRadiusTarget(null); }
   };
 
   const handleSaveRadiusSrc = async () => {
+    const staged = beginSave();
     setRadiusSrcSaving(true);
     setRadiusSrcError(null);
     try {
@@ -128,7 +133,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         ? await systemSettingsService.setRadiusSourceAddress(radiusSrcAddr.trim())
         : await systemSettingsService.deleteRadiusSourceAddress();
       if (!result.success) { setRadiusSrcError(result.error ?? t("auth.saveFailed")); return; }
-      toast.success(t("auth.radiusSrcSaved"));
+      if (staged()) toast.staged(t("auth.radiusSrcSaved"));
       setEditingRadiusSrc(false);
       onRefresh();
     } catch { setRadiusSrcError(t("unexpectedError")); }
@@ -136,6 +141,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleAddTacacs = async () => {
+    const staged = beginSave();
     if (!tacacsServer.trim()) { setTacacsError(t("auth.serverRequired")); return; }
     setTacacsSaving(true);
     setTacacsError(null);
@@ -147,7 +153,7 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
         tacacsKey || null,
       );
       if (!result.success) { setTacacsError(result.error ?? t("auth.addServerFailed")); return; }
-      toast.success(t("auth.tacacsAdded"));
+      if (staged()) toast.staged(t("auth.tacacsAdded"));
       setAddingTacacs(false);
       setTacacsServer(""); setTacacsPort(""); setTacacsTimeout(""); setTacacsKey("");
       onRefresh();
@@ -156,21 +162,23 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleDeleteTacacs = async () => {
+    const staged = beginSave();
     if (!deleteTacacsTarget) return;
     setDeletingTacacs(true);
     try {
       const result = await systemSettingsService.deleteTacacsServer(deleteTacacsTarget);
       if (!result.success) { toast.error(t("deleteFailed"), result.error ?? t("auth.deleteServerFailed")); }
-      else { toast.success(t("auth.tacacsRemoved")); onRefresh(); }
+      else { if (staged()) toast.staged(t("auth.tacacsRemoved")); onRefresh(); }
     } catch { toast.error(t("auth.error"), t("unexpectedError")); }
     finally { setDeletingTacacs(false); setDeleteTacacsTarget(null); }
   };
 
   const handleSaveTacacsGlobal = async () => {
+    const staged = beginSave();
     setTacacsGlobalSaving(true);
     setTacacsGlobalError(null);
     try {
-      const ops: Promise<unknown>[] = [];
+      const ops: Promise<SaveResult>[] = [];
       if (tacacsSrcAddr.trim()) {
         ops.push(systemSettingsService.setTacacsSourceAddress(tacacsSrcAddr.trim()));
       } else {
@@ -181,8 +189,9 @@ export function LoginAuthPanel({ config, isReadOnly, onRefresh }: Props) {
       } else {
         ops.push(systemSettingsService.deleteTacacsTimeout());
       }
-      await Promise.all(ops);
-      toast.success(t("auth.tacacsSaved"));
+      const refused = refusedAmong(await Promise.all(ops));
+      if (refused) { setTacacsGlobalError(refused.error ?? t("unexpectedError")); return; }
+      if (staged()) toast.staged(t("auth.tacacsSaved"));
       setEditingTacacsGlobal(false);
       onRefresh();
     } catch { setTacacsGlobalError(t("unexpectedError")); }

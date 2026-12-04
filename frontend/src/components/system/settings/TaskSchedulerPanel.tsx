@@ -46,6 +46,7 @@ import {
   type TaskSchedulerTask,
 } from "@/lib/api/system-settings";
 import { useToast } from "@/hooks/useToast";
+import { beginSave } from "@/lib/pending-signal";
 
 interface Props {
   config: SystemConfig;
@@ -98,6 +99,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleSave = async () => {
+    const staged = beginSave();
     if (!formName.trim()) { setFormError(t("scheduler.nameRequired")); return; }
     setFormSaving(true);
     setFormError(null);
@@ -114,7 +116,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
           clearExecArgs: !formExecArgs,
         });
         if (!result.success) { setFormError(result.error ?? t("scheduler.updateFailed")); return; }
-        toast.success(t("scheduler.updated"));
+        if (staged()) toast.staged(t("scheduler.updated"));
       } else {
         const result = await systemSettingsService.createTask(
           formName.trim(),
@@ -124,7 +126,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
           formExecArgs || null,
         );
         if (!result.success) { setFormError(result.error ?? t("scheduler.createFailed")); return; }
-        toast.success(t("scheduler.created"));
+        if (staged()) toast.staged(t("scheduler.created"));
       }
       setTaskModalOpen(false);
       onRefresh();
@@ -133,12 +135,13 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleDelete = async () => {
+    const staged = beginSave();
     if (!deleteTarget) return;
     setDeleting(true);
     try {
       const result = await systemSettingsService.deleteTask(deleteTarget);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("scheduler.deleteFailed"));
-      else { toast.success(t("scheduler.deleted")); onRefresh(); }
+      else { if (staged()) toast.staged(t("scheduler.deleted")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeleting(false); setDeleteTarget(null); }
   };

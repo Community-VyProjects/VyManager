@@ -12,13 +12,16 @@ is dashboard_broadcaster. This module is the request endpoint.
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import List, Optional, cast
 import asyncio
 import json
 import httpx
 
 from starlette.concurrency import run_in_threadpool
-from session_vyos_service import get_session_vyos_service
+from session_vyos_service import get_live_vyos_service, get_session_vyos_service
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
+from vyos_mappers.system.updates import SystemUpdatesMapper
 from fastapi_permissions import has_permission, require_any_read_permission, require_read_permission
 from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel
@@ -93,7 +96,7 @@ async def get_hardware_sensors(request: Request):
     """Return CPU, NIC, and other temperatures from VyOS `show environment sensors`."""
     await require_read_permission(request, FeatureGroup.INTERFACES)
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         gql = await _fetch_graphql_hardware(service)
         if gql is None:
             raise HTTPException(status_code=502, detail="Unable to read hardware sensors")
@@ -129,7 +132,7 @@ async def get_firewall_statistics(request: Request):
             detail="Insufficient permissions. Read access to Firewall Policies, Zones, or Bridge required.",
         )
     try:
-        service = get_session_vyos_service(request)
+        service = get_live_vyos_service(request)
         text = await fetch_firewall_statistics_text(service)
         if text is None:
             raise HTTPException(status_code=502, detail="Unable to read firewall statistics")
@@ -163,13 +166,14 @@ async def get_firewall_statistics(request: Request):
 
 
 def _extract_show_output(response) -> str:
-    """Return the text body of a pyvyos show-command response, or ''."""
-    if response.status == 200:
-        if isinstance(response.result, dict) and "data" in response.result:
-            return response.result["data"] or ""
-        if isinstance(response.result, str):
-            return response.result
-    return ""
+    """Return the text body of a pyvyos show-command response, or ''.
+
+    pyvyos sets ``error`` on an HTTP 200 the device refused and unwraps the
+    reply's ``data`` into ``result``, a str for op commands.
+    """
+    if response.status != 200 or response.error:
+        return ""
+    return response.result if isinstance(response.result, str) else ""
 
 
 async def _fetch_graphql_hardware(service) -> Optional[dict]:
@@ -208,27 +212,28 @@ async def get_interface_counters(request: Request):
     """
     await require_read_permission(request, FeatureGroup.INTERFACES)
     try:
-        service = get_session_vyos_service(request)
-
-        # Execute 'show interface counters' command
-        response = await run_in_threadpool(
-            service.device.show, path=["interfaces", "counters"]
+        service = get_live_vyos_service(request)
+        catalog = cast(
+            InterfaceCatalogMapper,
+            CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
         )
 
-        if response.status != 200:
+        response = await run_in_threadpool(
+            service.device.show, path=catalog.get_counters_show_path()
+        )
+
+        if response.status != 200 or response.error:
+            logger.warning(
+                "'show interfaces counters' failed (status %s): %s",
+                response.status,
+                response.error,
+            )
             raise HTTPException(
                 status_code=500,
                 detail="Unable to read interface counters",
             )
 
-        # Parse the output
-        output = ""
-        if isinstance(response.result, dict) and "data" in response.result:
-            output = response.result["data"]
-        elif isinstance(response.result, str):
-            output = response.result
-
-        interfaces = parse_interface_counters(output)
+        interfaces = parse_interface_counters(_extract_show_output(response))
 
         return InterfaceCountersResponse(
             interfaces=interfaces,
@@ -237,18 +242,18 @@ async def get_interface_counters(request: Request):
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
 # ========================================================================
-# Endpoint: All Interfaces (from config)
+# Endpoint: All Interfaces (kernel list when the device has it, else config)
 # ========================================================================
 
 
 class AllInterfacesResponse(BaseModel):
-    """Response containing all interface names from config."""
+    """Response containing all interface names for the interface pickers."""
     interfaces: List[InterfaceName]
     total: int
 
@@ -316,11 +321,11 @@ async def get_all_interfaces(request: Request):
     """
     Get all interface names for use in the interface pickers.
 
-    On VyOS 1.5+ the list is sourced from ``show interfaces kernel json`` so that
-    host/container-created interfaces (e.g. tailscale, podman veth/bridges) are
-    selectable too; config descriptions/types are merged in and configured-but-
-    down interfaces are unioned back in. On VyOS 1.4 (where that command does not
-    exist) the list is built from the VyOS config tree.
+    When the device has ``show interfaces kernel json`` (the interface catalog
+    mapper lists it), the list is sourced from it so that host/container-created
+    interfaces (e.g. tailscale, podman veth/bridges) are selectable too; config
+    descriptions/types are merged in and configured-but-down interfaces are
+    unioned back in. Otherwise the list is built from the VyOS config tree.
 
     Returns:
         List of all interface names, including VLANs and sub-interfaces.
@@ -328,41 +333,39 @@ async def get_all_interfaces(request: Request):
     await require_any_read_permission(request)
     try:
         service = get_session_vyos_service(request)
+        catalog = cast(
+            InterfaceCatalogMapper,
+            CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
+        )
 
-        # Config-derived list is both the 1.4 result and the 1.5 fallback /
-        # enrichment source.
+        # Config-derived list is both the result without the kernel command
+        # and the fallback / enrichment source.
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
         config_list = _interfaces_from_config(full_config.get("interfaces", {}))
 
-        version = service.get_version() or ""
         interfaces = config_list
 
-        if "1.4" not in version:
-            # VyOS 1.5+: prefer the kernel interface list, fall back to config
-            # on any failure so the dropdowns never break.
+        if "kernel json" in catalog.versioned_nodes():
+            # Prefer the kernel interface list, fall back to config on any
+            # failure so the dropdowns never break.
             try:
                 response = await run_in_threadpool(
-                    service.device.show, path=["interfaces", "kernel", "json"]
+                    service.device.show, path=catalog.versioned_path("kernel json")
                 )
-                if response.status == 200:
-                    output = ""
-                    if isinstance(response.result, dict) and "data" in response.result:
-                        output = response.result["data"]
-                    elif isinstance(response.result, str):
-                        output = response.result
-                    if output and output.strip():
-                        config_index = {i.name: i for i in config_list}
-                        interfaces = _interfaces_from_kernel(output, config_index)
-                    else:
-                        logger.warning("Empty 'show interfaces kernel json' output; using config list")
-                else:
+                output = _extract_show_output(response)
+                if output.strip():
+                    config_index = {i.name: i for i in config_list}
+                    interfaces = _interfaces_from_kernel(output, config_index)
+                elif response.status != 200 or response.error:
                     logger.warning(
-                        "'show interfaces kernel json' failed (status %s); using config list",
+                        "'show interfaces kernel json' failed (status %s): %s; using config list",
                         response.status,
+                        response.error,
                     )
+                else:
+                    logger.warning("Empty 'show interfaces kernel json' output; using config list")
             except Exception:
-                logger.exception("Failed to parse kernel interface list; using config list")
-                interfaces = config_list
+                logger.exception("Failed to read or parse the kernel interface list; using config list")
 
         return AllInterfacesResponse(
             interfaces=interfaces,
@@ -371,7 +374,7 @@ async def get_all_interfaces(request: Request):
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
 
@@ -395,21 +398,22 @@ async def get_available_ethernet_interfaces(request: Request):
     await require_read_permission(request, FeatureGroup.ETHERNET)
     try:
         service = get_session_vyos_service(request)
+        catalog = cast(
+            InterfaceCatalogMapper,
+            CommandMapperRegistry.get_mapper("interface_catalog", service.get_version() or ""),
+        )
 
         # Operational show to list all physical ethernet ports
         response = await run_in_threadpool(
-            service.device.show, path=["interfaces", "ethernet"]
+            service.device.show, path=catalog.get_ethernet_show_path()
         )
-
-        all_eth: List[str] = []
-        if response.status == 200:
-            output = ""
-            if isinstance(response.result, dict) and "data" in response.result:
-                output = response.result["data"]
-            elif isinstance(response.result, str):
-                output = response.result
-
-            all_eth.extend(parse_show_ethernet_names(output))
+        if response.status != 200 or response.error:
+            logger.warning(
+                "'show interfaces ethernet' failed (status %s): %s",
+                response.status,
+                response.error,
+            )
+        all_eth = parse_show_ethernet_names(_extract_show_output(response))
 
         # Exclude interfaces that already have an address configured.
         # Interfaces in the config tree with no address (e.g. disabled/empty)
@@ -426,7 +430,7 @@ async def get_available_ethernet_interfaces(request: Request):
 
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception:
         logger.exception("Unhandled error")
         raise HTTPException(status_code=500, detail="Internal server error")
 
@@ -447,17 +451,34 @@ async def get_system_updates(request: Request):
     The reported URL is for display only — VyManager never fetches it.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
-    service = get_session_vyos_service(request)
+    try:
+        service = get_live_vyos_service(request)
+        mapper = cast(
+            SystemUpdatesMapper,
+            CommandMapperRegistry.get_mapper("system_updates", service.get_version() or ""),
+        )
 
-    response = await run_in_threadpool(service.device.show, path=["system", "updates"])
-    if response.status != 200:
-        # A non-200 here usually means the command is unsupported on this version
-        # or update-check is not configured — surface as "not configured", not 500.
-        return SystemUpdatesInfo(configured=False)
+        response = await run_in_threadpool(
+            service.device.show, path=mapper.get_updates_show_path()
+        )
+        # An unset update-check url is an HTTP 200 whose text has no
+        # "Current version" line, which parses as configured=False. A refused
+        # or failed reply is a device error.
+        if response.status != 200 or response.error:
+            logger.warning(
+                "'show system updates' failed (status %s): %s",
+                response.status,
+                response.error,
+            )
+            raise HTTPException(status_code=500, detail="Unable to read system updates")
 
-    return parse_system_updates(_extract_show_output(response))
+        return parse_system_updates(_extract_show_output(response))
 
-
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 # ========================================================================
@@ -501,7 +522,7 @@ async def dashboard_stream(
     That op dumps every nft ruleset, so it runs on its own task with a 15 s floor
     and only while a permitted subscriber asks for it.
     """
-    service = get_session_vyos_service(request)
+    service = get_live_vyos_service(request)
     include_wireguard = await has_permission(request, FeatureGroup.WIREGUARD, PermissionLevel.READ)
     include_vrrp = await has_permission(request, FeatureGroup.HIGH_AVAILABILITY, PermissionLevel.READ)
     include_bgp = await has_permission(request, FeatureGroup.BGP, PermissionLevel.READ)

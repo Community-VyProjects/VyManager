@@ -1,3 +1,4 @@
+import { apiClient } from "@/lib/api/client";
 import { bgpService } from "@/lib/api/bgp";
 import { ospfService } from "@/lib/api/ospf";
 import { wireguardService } from "@/lib/api/wireguard";
@@ -122,17 +123,17 @@ export const routingIndexer: SearchIndexer = {
   index: async (i18n) => {
     const [bgp, ospf, wireguard] = await Promise.all([
       safeIndex("bgp", async () => {
-        const config = await bgpService.getConfig();
+        const config = await apiClient.background(() => bgpService.getConfig());
         return buildLocalized(i18n, (l) => indexBgp(config, l));
       }),
 
       safeIndex("ospf", async () => {
-        const config = await ospfService.getConfig();
+        const config = await apiClient.background(() => ospfService.getConfig());
         return buildLocalized(i18n, (l) => indexOspf(config, l));
       }),
 
       safeIndex("wireguard", async () => {
-        const config = await wireguardService.getConfig();
+        const config = await apiClient.background(() => wireguardService.getConfig());
         return buildLocalized(i18n, (l) => indexWireguard(config, l));
       }),
     ]);

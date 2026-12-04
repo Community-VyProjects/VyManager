@@ -307,6 +307,7 @@ export const navigation: NavItem[] = [
       { id: "conntrack-tcp-settings", title: "TCP Settings", href: "/system/settings", description: "Conntrack TCP timeout settings", searchParams: { tab: "conntrack", section: "tcp-settings" } },
       { id: "hostmap", title: "Host Mapping", href: "/system/settings", description: "Host mapping configuration", searchParams: { tab: "hostmap" } },
       { id: "advanced", title: "Advanced", href: "/system/settings", description: "Advanced system settings", searchParams: { tab: "advanced" } },
+      { id: "history", title: "Commit History", href: "/system/settings", description: "Commits sent to the router", searchParams: { tab: "history" } },
     ],
   },
   { title: "Containers", href: "/system/containers", icon: Box, requiredPermission: FeatureGroup.CONTAINER, sections: [

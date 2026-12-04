@@ -1,13 +1,64 @@
-"""IPoE Server Command Mapper."""
-from typing import List, Dict, Any
+"""IPoE Server Command Mapper.
+
+Shared ``service ipoe-server`` commands for VyOS 1.4 and 1.5. The 1.5-only
+``idle-timeout`` and ``interface <x> vlan-mon`` leaves live on the 1.5
+subclass in ``ipoe_server_versions``.
+"""
+from typing import Any, Dict, FrozenSet, List
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "ipoe-server"]
 
 
 class IPoEServerMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """Shared IPoE server commands."""
+
+    # node -> path methods that only the version subclass defines
+    _VERSIONED_NODES = {
+        "idle_timeout": ("get_idle_timeout", "get_idle_timeout_delete"),
+        "vlan_mon": ("get_interface_vlan_mon",),
+    }
+
+    # ========================================================================
+    # Version allowlist
+    # ========================================================================
+
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """Version-only leaves this device has.
+
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
+        """
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError(f"ipoe-server {node} is not supported on this device")
+
+    # ========================================================================
+    # Allowed values (lab ``allowed:`` / ``val_help`` lists)
+    # ========================================================================
+
+    def auth_modes(self) -> List[str]:
+        return ["local", "radius", "noauth"]
+
+    def interface_modes(self) -> List[str]:
+        return ["l2", "l3"]
+
+    def interface_networks(self) -> List[str]:
+        return ["shared", "vlan"]
+
+    def start_session_values(self) -> List[str]:
+        return ["auto", "dhcp", "unclassified-packet"]
+
+    def log_levels(self) -> List[str]:
+        return ["0", "1", "2", "3", "4", "5"]
 
     # ========================================================================
     # Global settings
@@ -71,12 +122,15 @@ class IPoEServerMapper(BaseFeatureMapper):
     def get_log_level(self, level: str) -> List[str]:
         return BASE + ["log", "level", level]
 
-    def get_log_level_delete(self) -> List[str]:
-        return BASE + ["log", "level"]
+    def get_log_delete(self) -> List[str]:
+        return BASE + ["log"]
 
     # ========================================================================
     # Shaper
     # ========================================================================
+
+    def get_shaper(self) -> List[str]:
+        return BASE + ["shaper"]
 
     def get_shaper_fwmark(self, value: str) -> List[str]:
         return BASE + ["shaper", "fwmark", value]
@@ -84,22 +138,22 @@ class IPoEServerMapper(BaseFeatureMapper):
     def get_shaper_fwmark_delete(self) -> List[str]:
         return BASE + ["shaper", "fwmark"]
 
-    def get_shaper_delete(self) -> List[str]:
-        return BASE + ["shaper"]
-
     # ========================================================================
     # SNMP
     # ========================================================================
 
+    def get_snmp(self) -> List[str]:
+        return BASE + ["snmp"]
+
     def get_snmp_master_agent(self) -> List[str]:
         return BASE + ["snmp", "master-agent"]
-
-    def get_snmp_delete(self) -> List[str]:
-        return BASE + ["snmp"]
 
     # ========================================================================
     # Extended scripts
     # ========================================================================
+
+    def get_extended_scripts(self) -> List[str]:
+        return BASE + ["extended-scripts"]
 
     def get_extended_scripts_on_change(self, script: str) -> List[str]:
         return BASE + ["extended-scripts", "on-change", script]
@@ -129,6 +183,9 @@ class IPoEServerMapper(BaseFeatureMapper):
     # Limits
     # ========================================================================
 
+    def get_limits(self) -> List[str]:
+        return BASE + ["limits"]
+
     def get_limits_burst(self, value: str) -> List[str]:
         return BASE + ["limits", "burst", value]
 
@@ -146,9 +203,6 @@ class IPoEServerMapper(BaseFeatureMapper):
 
     def get_limits_timeout_delete(self) -> List[str]:
         return BASE + ["limits", "timeout"]
-
-    def get_limits_delete(self) -> List[str]:
-        return BASE + ["limits"]
 
     # ========================================================================
     # Authentication - mode
@@ -196,6 +250,9 @@ class IPoEServerMapper(BaseFeatureMapper):
 
     def get_auth_mac_rate_limit_upload_delete(self, iface: str, mac: str) -> List[str]:
         return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit", "upload"]
+
+    def get_auth_mac_rate_limit_delete(self, iface: str, mac: str) -> List[str]:
+        return BASE + ["authentication", "interface", iface, "mac", mac, "rate-limit"]
 
     # ========================================================================
     # Authentication - RADIUS servers
@@ -311,6 +368,9 @@ class IPoEServerMapper(BaseFeatureMapper):
 
     def get_radius_dynamic_author_key_delete(self) -> List[str]:
         return BASE + ["authentication", "radius", "dynamic-author", "key"]
+
+    def get_radius_dynamic_author_delete(self) -> List[str]:
+        return BASE + ["authentication", "radius", "dynamic-author"]
 
     def get_radius_rate_limit_enable(self) -> List[str]:
         return BASE + ["authentication", "radius", "rate-limit", "enable"]
@@ -435,9 +495,6 @@ class IPoEServerMapper(BaseFeatureMapper):
     def get_interface_vlan_all_delete(self, iface: str) -> List[str]:
         return BASE + ["interface", iface, "vlan"]
 
-    def get_interface_vlan_mon(self, iface: str) -> List[str]:
-        return BASE + ["interface", iface, "vlan-mon"]
-
     def get_interface_lua_username(self, iface: str, func: str) -> List[str]:
         return BASE + ["interface", iface, "lua-username", func]
 
@@ -471,196 +528,6 @@ class IPoEServerMapper(BaseFeatureMapper):
     # ========================================================================
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
-        cfg = full_config.get("service", {}).get("ipoe-server", {})
-        if not cfg:
-            return {
-                "configured": False,
-                "description": None,
-                "default_pool": None,
-                "default_ipv6_pool": None,
-                "gateway_addresses": [],
-                "name_servers": [],
-                "max_concurrent_sessions": None,
-                "thread_count": None,
-                "lua_file": None,
-                "log": {},
-                "shaper": {},
-                "snmp": {},
-                "extended_scripts": {},
-                "limits": {},
-                "authentication": {},
-                "client_ip_pools": {},
-                "client_ipv6_pools": {},
-                "interfaces": {},
-            }
+        from .config_parse import parse_config as parse_ipoe_server_config
 
-        return {
-            "configured": True,
-            "description": cfg.get("description"),
-            "default_pool": cfg.get("default-pool"),
-            "default_ipv6_pool": cfg.get("default-ipv6-pool"),
-            "gateway_addresses": self._normalize_to_list(cfg.get("gateway-address")),
-            "name_servers": self._normalize_to_list(cfg.get("name-server")),
-            "max_concurrent_sessions": cfg.get("max-concurrent-sessions"),
-            "thread_count": cfg.get("thread-count"),
-            "lua_file": cfg.get("lua-file"),
-            "log": self._parse_log(cfg.get("log", {})),
-            "shaper": self._parse_shaper(cfg.get("shaper", {})),
-            "snmp": self._parse_snmp(cfg.get("snmp", {})),
-            "extended_scripts": self._parse_extended_scripts(cfg.get("extended-scripts", {})),
-            "limits": self._parse_limits(cfg.get("limits", {})),
-            "authentication": self._parse_authentication(cfg.get("authentication", {})),
-            "client_ip_pools": self._parse_client_ip_pools(cfg.get("client-ip-pool", {})),
-            "client_ipv6_pools": self._parse_client_ipv6_pools(cfg.get("client-ipv6-pool", {})),
-            "interfaces": self._parse_interfaces(cfg.get("interface", {})),
-        }
-
-    def _normalize_to_list(self, value: Any) -> List[str]:
-        if value is None:
-            return []
-        if isinstance(value, list):
-            return value
-        return [value]
-
-    def _parse_log(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return {"level": cfg.get("level")}
-
-    def _parse_shaper(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return {"fwmark": cfg.get("fwmark")}
-
-    def _parse_snmp(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return {"master_agent": "master-agent" in cfg}
-
-    def _parse_extended_scripts(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "on_change": cfg.get("on-change"),
-            "on_down": cfg.get("on-down"),
-            "on_pre_up": cfg.get("on-pre-up"),
-            "on_up": cfg.get("on-up"),
-        }
-
-    def _parse_limits(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "burst": cfg.get("burst"),
-            "connection_limit": cfg.get("connection-limit"),
-            "timeout": cfg.get("timeout"),
-        }
-
-    def _parse_authentication(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        return {
-            "mode": cfg.get("mode"),
-            "interfaces": self._parse_auth_interfaces(cfg.get("interface", {})),
-            "radius": self._parse_radius(cfg.get("radius", {})),
-        }
-
-    def _parse_auth_interfaces(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        result = {}
-        for iface, iface_cfg in cfg.items():
-            macs = {}
-            for mac, mac_cfg in iface_cfg.get("mac", {}).items():
-                rate_limit = mac_cfg.get("rate-limit", {})
-                macs[mac] = {
-                    "mac": mac,
-                    "ip_address": mac_cfg.get("ip-address"),
-                    "vlan": mac_cfg.get("vlan"),
-                    "rate_limit": {
-                        "download": rate_limit.get("download"),
-                        "upload": rate_limit.get("upload"),
-                    },
-                }
-            result[iface] = {"interface": iface, "macs": macs}
-        return result
-
-    def _parse_radius(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        servers = {}
-        for addr, srv_cfg in cfg.get("server", {}).items():
-            servers[addr] = {
-                "address": addr,
-                "key": "***" if srv_cfg.get("key") else None,
-                "port": srv_cfg.get("port"),
-                "acct_port": srv_cfg.get("acct-port"),
-                "priority": srv_cfg.get("priority"),
-                "fail_time": srv_cfg.get("fail-time"),
-                "disabled": "disable" in srv_cfg,
-                "backup": "backup" in srv_cfg,
-                "disable_accounting": "disable-accounting" in srv_cfg,
-            }
-
-        dae = cfg.get("dynamic-author", {})
-        rate_limit = cfg.get("rate-limit", {})
-
-        return {
-            "servers": servers,
-            "source_address": cfg.get("source-address"),
-            "timeout": cfg.get("timeout"),
-            "max_try": cfg.get("max-try"),
-            "nas_identifier": cfg.get("nas-identifier"),
-            "nas_ip_address": cfg.get("nas-ip-address"),
-            "accounting_interim_interval": cfg.get("accounting-interim-interval"),
-            "acct_interim_jitter": cfg.get("acct-interim-jitter"),
-            "acct_timeout": cfg.get("acct-timeout"),
-            "preallocate_vif": "preallocate-vif" in cfg,
-            "dynamic_author": {
-                "server": dae.get("server"),
-                "port": dae.get("port"),
-                "key": "***" if dae.get("key") else None,
-            },
-            "rate_limit": {
-                "enable": "enable" in rate_limit,
-                "attribute": rate_limit.get("attribute"),
-                "vendor": rate_limit.get("vendor"),
-                "multiplier": rate_limit.get("multiplier"),
-            },
-        }
-
-    def _parse_client_ip_pools(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        pools = {}
-        for name, pool_cfg in cfg.items():
-            pools[name] = {
-                "name": name,
-                "ranges": self._normalize_to_list(pool_cfg.get("range")),
-                "next_pool": pool_cfg.get("next-pool"),
-            }
-        return pools
-
-    def _parse_client_ipv6_pools(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        pools = {}
-        for name, pool_cfg in cfg.items():
-            prefixes = {}
-            for prefix, pfx_cfg in pool_cfg.get("prefix", {}).items():
-                prefixes[prefix] = {
-                    "prefix": prefix,
-                    "mask": pfx_cfg.get("mask"),
-                }
-            delegates = {}
-            for prefix, del_cfg in pool_cfg.get("delegate", {}).items():
-                delegates[prefix] = {
-                    "prefix": prefix,
-                    "delegation_prefix": del_cfg.get("delegation-prefix"),
-                }
-            pools[name] = {
-                "name": name,
-                "prefixes": prefixes,
-                "delegates": delegates,
-            }
-        return pools
-
-    def _parse_interfaces(self, cfg: Dict[str, Any]) -> Dict[str, Any]:
-        interfaces = {}
-        for iface, iface_cfg in cfg.items():
-            ext_dhcp = iface_cfg.get("external-dhcp", {})
-            interfaces[iface] = {
-                "interface": iface,
-                "mode": iface_cfg.get("mode"),
-                "network": iface_cfg.get("network"),
-                "start_session": iface_cfg.get("start-session"),
-                "client_subnet": iface_cfg.get("client-subnet"),
-                "vlans": self._normalize_to_list(iface_cfg.get("vlan")),
-                "vlan_mon": "vlan-mon" in iface_cfg,
-                "lua_username": iface_cfg.get("lua-username"),
-                "external_dhcp": {
-                    "dhcp_relay": ext_dhcp.get("dhcp-relay"),
-                    "giaddr": ext_dhcp.get("giaddr"),
-                } if ext_dhcp else None,
-            }
-        return interfaces
+        return parse_ipoe_server_config(self, full_config)

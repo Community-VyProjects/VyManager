@@ -76,6 +76,8 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
+import { beginSave } from "@/lib/pending-signal";
+import { refusedAmong, type SaveResult } from "./save-results";
 
 interface Props {
   config: SystemConfig;
@@ -318,6 +320,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveIgnoreRule = async () => {
+    const staged = beginSave();
     setIgnSaving(true); setIgnError(null);
     try {
       const result = await systemSettingsService.createIgnoreRule(
@@ -332,7 +335,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         },
       );
       if (!result.success) { setIgnError(result.error ?? t("createRuleFailed")); return; }
-      toast.success(t("ignore.created"));
+      if (staged()) toast.staged(t("ignore.created"));
       setIgnoreModalOpen(false);
       onRefresh();
     } catch { setIgnError(t("unexpectedError")); }
@@ -340,6 +343,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleDeleteIgnoreRule = async () => {
+    const staged = beginSave();
     if (!deleteIgnoreTarget) return;
     setDeletingIgnore(true);
     try {
@@ -349,7 +353,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         config.conntrack_ignore ?? [],
       );
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("deleteRuleFailed"));
-      else { toast.success(t("ignore.deleted")); onRefresh(); }
+      else { if (staged()) toast.staged(t("ignore.deleted")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingIgnore(false); setDeleteIgnoreTarget(null); }
   };
@@ -370,6 +374,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveCtRule = async () => {
+    const staged = beginSave();
     setCtSaving(true); setCtError(null);
     const tcpStates: Record<string, number> = {};
     if (ctTcpEstablished) tcpStates["established"] = parseInt(ctTcpEstablished, 10);
@@ -392,7 +397,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         },
       );
       if (!result.success) { setCtError(result.error ?? t("createRuleFailed")); return; }
-      toast.success(t("custom.created"));
+      if (staged()) toast.staged(t("custom.created"));
       setCtModalOpen(false);
       onRefresh();
     } catch { setCtError(t("unexpectedError")); }
@@ -400,6 +405,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleDeleteCtRule = async () => {
+    const staged = beginSave();
     if (!deleteCtTarget) return;
     setDeletingCt(true);
     try {
@@ -409,18 +415,19 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         config.conntrack_timeout_custom ?? [],
       );
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("deleteRuleFailed"));
-      else { toast.success(t("custom.deleted")); onRefresh(); }
+      else { if (staged()) toast.staged(t("custom.deleted")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingCt(false); setDeleteCtTarget(null); }
   };
 
   const handleAddLogEvent = async () => {
+    const staged = beginSave();
     setLogEventSaving(true);
     setLogEventError(null);
     try {
       const result = await systemSettingsService.addConntrackLogEvent(logEvent, logProtocol);
       if (!result.success) { setLogEventError(result.error ?? t("log.addFailed")); return; }
-      toast.success(t("log.added"));
+      if (staged()) toast.staged(t("log.added"));
       setAddingLogEvent(false);
       onRefresh();
     } catch { setLogEventError(t("unexpectedError")); }
@@ -428,12 +435,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleDeleteLogEntry = async () => {
+    const staged = beginSave();
     if (!deleteLogEntry) return;
     setDeletingLogEntry(true);
     try {
       const result = await systemSettingsService.deleteConntrackLogEvent(deleteLogEntry.event, deleteLogEntry.protocol);
       if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("log.removeFailed"));
-      else { toast.success(t("log.removed")); onRefresh(); }
+      else { if (staged()) toast.staged(t("log.removed")); onRefresh(); }
     } catch { toast.error(t("error"), t("unexpectedError")); }
     finally { setDeletingLogEntry(false); setDeleteLogEntry(null); }
   };
@@ -454,10 +462,11 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveGlobalTimeouts = async () => {
+    const staged = beginSave();
     setGtSaving(true);
     setGtError(null);
     try {
-      const ops: Promise<unknown>[] = [];
+      const ops: Promise<SaveResult>[] = [];
       if (gtIcmp) ops.push(systemSettingsService.setConntrackGlobalIcmpTimeout(parseInt(gtIcmp, 10)));
       if (gtOther) ops.push(systemSettingsService.setConntrackGlobalOtherTimeout(parseInt(gtOther, 10)));
       const tcpStates: [string, string][] = [
@@ -470,8 +479,9 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       }
       if (gtUdpOther) ops.push(systemSettingsService.setConntrackGlobalUdpTimeout("other", parseInt(gtUdpOther, 10)));
       if (gtUdpStream) ops.push(systemSettingsService.setConntrackGlobalUdpTimeout("stream", parseInt(gtUdpStream, 10)));
-      await Promise.all(ops);
-      toast.success(t("global.saved"));
+      const refused = refusedAmong(await Promise.all(ops));
+      if (refused) { setGtError(refused.error ?? t("unexpectedError")); return; }
+      if (staged()) toast.staged(t("global.saved"));
       setEditingGlobalTimeouts(false);
       onRefresh();
     } catch { setGtError(t("unexpectedError")); }
@@ -479,6 +489,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleModuleToggle = async (module: string, enabled: boolean) => {
+    const staged = beginSave();
     if (isReadOnly) return;
     setTogglingModule(module);
     try {
@@ -488,7 +499,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (!result.success) {
         toast.error(t("modules.failed"), result.error ?? t("modules.updateFailed"));
       } else {
-        toast.success(enabled ? t("modules.enabledToast", { module }) : t("modules.disabledToast", { module }));
+        if (staged()) toast.staged(enabled ? t("modules.enabledToast", { module }) : t("modules.disabledToast", { module }));
         onRefresh();
       }
     } catch {
@@ -499,6 +510,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveSizes = async () => {
+    const staged = beginSave();
     setSizesSaving(true);
     setSizesError(null);
     try {
@@ -510,7 +522,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (!result.success) {
         setSizesError(result.error ?? t("sizes.saveFailed"));
       } else {
-        toast.success(t("sizes.saved"));
+        if (staged()) toast.staged(t("sizes.saved"));
         setEditingSizes(false);
         onRefresh();
       }
@@ -522,6 +534,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveTcp = async () => {
+    const staged = beginSave();
     setTcpSaving(true);
     setTcpError(null);
     try {
@@ -533,7 +546,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       if (!result.success) {
         setTcpError(result.error ?? t("tcp.saveFailed"));
       } else {
-        toast.success(t("tcp.saved"));
+        if (staged()) toast.staged(t("tcp.saved"));
         setEditingTcp(false);
         onRefresh();
       }
@@ -567,6 +580,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveIgnoreReorder = async () => {
+    const staged = beginSave();
     setSavingIgnoreReorder(true);
     try {
       const byVersion: Record<string, ConntrackIgnoreRule[]> = {};
@@ -574,12 +588,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         if (!byVersion[r.ip_version]) byVersion[r.ip_version] = [];
         byVersion[r.ip_version].push(r);
       }
-      await Promise.all(
+      const refused = refusedAmong(await Promise.all(
         Object.entries(byVersion).map(([ver, rules]) =>
           systemSettingsService.reorderIgnoreRules(ver, rules),
         ),
-      );
-      toast.success(t("orderSaved"));
+      ));
+      if (refused) { toast.error(t("error"), refused.error ?? t("orderSaveFailed")); return; }
+      if (staged()) toast.staged(t("orderSaved"));
       setHasIgnoreReorderChanges(false);
       onRefresh();
     } catch {
@@ -590,6 +605,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
 
   const handleSaveCtReorder = async () => {
+    const staged = beginSave();
     setSavingCtReorder(true);
     try {
       const byVersion: Record<string, ConntrackTimeoutCustomRule[]> = {};
@@ -597,12 +613,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         if (!byVersion[r.ip_version]) byVersion[r.ip_version] = [];
         byVersion[r.ip_version].push(r);
       }
-      await Promise.all(
+      const refused = refusedAmong(await Promise.all(
         Object.entries(byVersion).map(([ver, rules]) =>
           systemSettingsService.reorderTimeoutCustomRules(ver, rules),
         ),
-      );
-      toast.success(t("orderSaved"));
+      ));
+      if (refused) { toast.error(t("error"), refused.error ?? t("orderSaveFailed")); return; }
+      if (staged()) toast.staged(t("orderSaved"));
       setHasCtReorderChanges(false);
       onRefresh();
     } catch {

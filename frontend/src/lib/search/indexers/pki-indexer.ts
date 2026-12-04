@@ -1,3 +1,4 @@
+import { apiClient } from "@/lib/api/client";
 import { pkiService } from "@/lib/api/pki";
 import { ShieldCheck } from "lucide-react";
 import { buildHref, buildLocalized, createSearchResult, safeIndex } from "../utils";
@@ -53,7 +54,7 @@ export const pkiIndexer: SearchIndexer = {
   id: "pki",
   index: async (i18n) =>
     safeIndex("pki", async () => {
-      const config = await pkiService.getConfig();
+      const config = await apiClient.background(() => pkiService.getConfig());
       return buildLocalized(i18n, (l) => indexPki(config, l));
     }),
 };

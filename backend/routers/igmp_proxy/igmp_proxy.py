@@ -164,13 +164,16 @@ async def igmp_proxy_batch_configure(http_request: Request, body: IgmpProxyBatch
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})
 
-        response = service.execute_batch(builder)
+        response = await run_in_threadpool(service.execute_batch, builder)
 
         return VyOSResponse(
             success=response.status == 200,
             data={"message": "IGMP proxy configuration updated"},
             error=response.error if response.error else None,
         )
+    except HTTPException:
+        # Includes the 409 execute_batch raises while a commit-confirm is pending.
+        raise
     except AttributeError as e:
         raise HTTPException(status_code=400, detail=f"Unknown operation: {str(e)}")
     except Exception as e:
