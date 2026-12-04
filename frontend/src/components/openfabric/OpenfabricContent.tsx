@@ -58,6 +58,7 @@ import { OpenfabricDomainModal } from "./OpenfabricDomainModal";
 import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import type { ApiError } from "@/lib/types/api";
 
 // ============================================================================
 // Main Component
@@ -112,7 +113,7 @@ export function OpenfabricContent() {
         setSelectedDomain(configData.domains[0].name);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
+      setError((err as ApiError).message || t("content.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -137,19 +138,13 @@ export function OpenfabricContent() {
       setNetSaving(true);
       setNetError(null);
       const newNet = netValue.trim();
-      const oldNet = config?.net;
-
-      if (oldNet && oldNet !== newNet) {
-        await openfabricService.deleteNet(oldNet);
+      if (newNet !== (config?.net || "")) {
+        await openfabricService.updateNet(config?.net, newNet);
+        await loadData(true);
       }
-      if (newNet) {
-        await openfabricService.setNet(newNet);
-      }
-
-      await loadData(true);
       setNetEditing(false);
     } catch (err) {
-      setNetError(err instanceof Error ? err.message : t("content.saveNetFailed"));
+      setNetError((err as ApiError).message || t("content.saveNetFailed"));
     } finally {
       setNetSaving(false);
     }

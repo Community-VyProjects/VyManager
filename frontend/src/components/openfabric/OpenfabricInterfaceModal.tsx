@@ -23,6 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Loader2, AlertCircle } from "lucide-react";
+import type { ApiError } from "@/lib/types/api";
 import {
   OpenfabricInterfaceConfig,
   OpenfabricCapabilities,
@@ -135,7 +136,7 @@ export function OpenfabricInterfaceModal({
       await onSubmit(iface);
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("interfaceModal.saveFailed"));
+      setError((err as ApiError).message || t("interfaceModal.saveFailed"));
     } finally {
       setSaving(false);
     }

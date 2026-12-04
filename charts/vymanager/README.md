@@ -167,8 +167,34 @@ Requests and limits can be set independently for every pod-producing component:
 - `migrations.resources`
 - `tests.resources` (pod created only by `helm test`)
 
-Application and database resources are empty by default because appropriate
+Frontend, backend and migrations default to modest CPU and memory requests
+and no limits. Database resources are empty by default because appropriate
 values depend on cluster policy and workload size.
+
+## Security context
+
+The frontend, backend and migration containers run as uid 1000. They default to
+`runAsNonRoot: true`, the `RuntimeDefault` seccomp profile,
+`allowPrivilegeEscalation: false` and all capabilities dropped. Override
+`<component>.podSecurityContext` and `<component>.securityContext` to change it.
+
+Images published before this change (release `v1.0.0-beta.5` and older) start
+as root, and Kubernetes refuses them under `runAsNonRoot: true`
+(`CreateContainerConfigError`). To run one of those tags, turn the check off
+for all three components. Helm merges an override into the defaults, so a key
+is removed with `null`, not with `{}`:
+
+```yaml
+frontend:
+  podSecurityContext:
+    runAsNonRoot: null
+backend:
+  podSecurityContext:
+    runAsNonRoot: null
+migrations:
+  podSecurityContext:
+    runAsNonRoot: null
+```
 
 ## Custom CA certificates
 

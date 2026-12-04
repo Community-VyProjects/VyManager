@@ -26,6 +26,7 @@
     "loadFailed": "加载组织失败",
     "loadMembersFailed": "加载成员失败",
     "createFailed": "创建组织失败",
+    "enforcementOffWarning": "已存在多个组织，但组织强制隔离（ORG_ENFORCEMENT）未启用，因此它们之间并未相互隔离。",
     "deleteConfirm": "删除组织“{name}”？此操作无法撤销。",
     "deleteFailed": "删除组织失败",
     "addMemberFailed": "添加成员失败",

@@ -183,7 +183,7 @@ cp /path/to/my-ca.crt ./certs/
 docker compose restart backend
 ```
 
-The backend entrypoint imports every PEM-encoded `.crt` file from that directory on startup and points Python's HTTP clients at the system trust store. Files must start with `-----BEGIN CERTIFICATE-----`.
+The backend entrypoint reads every PEM-encoded `.crt` file from that directory on startup, appends them to a copy of the system CA bundle, and points Python's HTTP clients at that copy. Files must start with `-----BEGIN CERTIFICATE-----` and be readable by the container user (uid 1000): `chmod 755 certs && chmod 644 certs/*.crt`.
 
 ## Managing the deployment
 
