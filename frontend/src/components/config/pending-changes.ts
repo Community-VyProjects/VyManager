@@ -1,22 +1,88 @@
 import type { CommitConfirmStatus } from "@/lib/api/config";
 import type {
-  CommitPendingResponse, PendingAuthor, PendingChange, PendingOperation, PendingScope,
+  CommitPendingResponse, PendingAuthor, PendingChange, PendingConflict, PendingOperation, PendingScope,
 } from "@/lib/api/pending";
 
 /** What the backend puts in place of everything after a node that holds a secret. */
 export const MASK = "********";
 
+/** A word of a command with more characters than this is shown shortened until the user asks for all of it. */
+export const LONG_PART = 120;
+/** How much of a shortened word stays in view: its start and its end, in characters. */
+const KEPT_START = 32;
+const KEPT_END = 12;
+/** A change with more commands than this is listed closed. */
+export const FEW_COMMANDS = 8;
+
+const CHARACTERS = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/** One word of a command as it is printed. */
+export interface CommandPart {
+  text: string;
+  /**
+   * A long word in the three pieces that make up `text`; the middle is the piece left out of
+   * view at first. Null for a word shown whole. `length` is how many characters the value holds.
+   */
+  cut: { start: string; middle: string; end: string; length: number } | null;
+}
+
 /**
- * The operation as the CLI command it stands for. A part made of anything but
- * plain characters is put in single quotes as it is (a backslash stays one
- * backslash); a single quote inside is written the shell's way (`'\''`).
- * The mask of a hidden value is no value and stays bare.
+ * The operation as the words of the CLI command it stands for, the op first.
+ * A part made of anything but plain characters is put in single quotes as it
+ * is (a backslash stays one backslash); a single quote inside is written the
+ * shell's way (`'\''`). The mask of a hidden value is no value and stays bare.
+ * A long part (a certificate, a key) also comes in pieces, cut between whole
+ * characters of the value, never inside one or inside a written quote.
  */
+export function operationParts(operation: PendingOperation): CommandPart[] {
+  return [operation.op, ...operation.path].map((part, index) => {
+    const plain = index === 0 || part === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(part);
+    const quote = plain ? "" : "'";
+    const written = (value: string) => (plain ? value : value.replace(/'/g, "'\\''"));
+    const text = `${quote}${written(part)}${quote}`;
+    // The op is a word of ours; a value of up to LONG_PART code units has no more characters than that.
+    if (index === 0 || part.length <= LONG_PART) {
+      return { text, cut: null };
+    }
+    const characters = Array.from(CHARACTERS.segment(part), (piece) => piece.segment);
+    if (characters.length <= LONG_PART) {
+      return { text, cut: null };
+    }
+    return {
+      text,
+      cut: {
+        start: quote + written(characters.slice(0, KEPT_START).join("")),
+        middle: written(characters.slice(KEPT_START, -KEPT_END).join("")),
+        end: written(characters.slice(-KEPT_END).join("")) + quote,
+        length: characters.length,
+      },
+    };
+  });
+}
+
+/** A config path as it is written in a command: each name quoted where a command would quote it. */
+export function pathText(path: string[]): string {
+  return operationParts({ op: "set", path }).slice(1).map((part) => part.text).join(" ");
+}
+
+/** The operation as the CLI command it stands for (see operationParts), nothing left out. */
 export function operationText(operation: PendingOperation): string {
-  const parts = operation.path.map((part) =>
-    part === MASK || /^[A-Za-z0-9_.\/:@%+,=-]+$/.test(part) ? part : `'${part.replace(/'/g, "'\\''")}'`,
-  );
-  return [operation.op, ...parts].join(" ");
+  return operationParts(operation).map((part) => part.text).join(" ");
+}
+
+/**
+ * Whether a change is listed with its commands showing: what the user chose
+ * for it, and a change with few commands until then. A change that cannot be
+ * read has a note in their place, which always shows.
+ */
+export function showsCommands(change: PendingChange, chosen: ReadonlyMap<string, boolean>): boolean {
+  return change.operations === null || (chosen.get(change.id) ?? change.operations.length <= FEW_COMMANDS);
+}
+
+/** The pending changes a failed commit's report points at: the one its error is about, and those that collide. */
+export function pointedAt(result: CommitPendingResponse): string[] {
+  const ids = result.conflicts.map((conflict) => conflict.change_id);
+  return [...new Set(result.change_id ? [result.change_id, ...ids] : ids)];
 }
 
 /**
@@ -115,6 +181,19 @@ export function commitArmsTimer(commitConfirm: CommitConfirmStatus | null): bool
 /** Taking out staged work cannot be undone: asked first for everything but one change of one's own. */
 export function removalNeedsConfirm(change: PendingChange): boolean {
   return !change.author.mine;
+}
+
+/**
+ * The collisions of a failed commit as the lines to show: each path with its
+ * reason once, in the order reported. Every command of a change that collides
+ * at one place reports that place again.
+ */
+export function conflictLines(conflicts: PendingConflict[]): Pick<PendingConflict, "path" | "reason">[] {
+  const seen = new Set<string>();
+  return conflicts.filter((conflict) => {
+    const line = JSON.stringify([conflict.path, conflict.reason]);
+    return !seen.has(line) && Boolean(seen.add(line));
+  });
 }
 
 export type ConflictReasonKey = "conflictChanged" | "conflictRemoved" | "conflictCreated" | "conflictOther";

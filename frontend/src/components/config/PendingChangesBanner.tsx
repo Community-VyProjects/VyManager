@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
-import { GitCommitHorizontal, ListChecks, Loader2, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronRight, GitCommitHorizontal, ListChecks, Loader2, Trash2 } from "lucide-react";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
@@ -10,8 +10,8 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { apiClient } from "@/lib/api/client";
 import type { CommitConfirmStatus } from "@/lib/api/config";
@@ -32,13 +32,17 @@ import {
   commitArmsTimer,
   commitChoices,
   commitWaitsForConfirm,
+  conflictLines,
   conflictReasonKey,
   failureAfter,
-  operationText,
+  pathText,
   pendingCounts,
+  pointedAt,
   removalNeedsConfirm,
   sameChanges,
+  showsCommands,
 } from "./pending-changes";
+import { OperationList } from "./OperationList";
 
 interface PendingChangesBannerProps {
   commitConfirm: CommitConfirmStatus | null;
@@ -67,6 +71,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   // What the question was about and how many changes it named, kept while its dialog closes
   // (it still shows its text then, and the list has moved on).
   const [asked, setAsked] = useState<{ what: "discard" | PendingChange; count: number }>({ what: "discard", count: 0 });
+  // The changes the user opened or closed in the review, by id (see showsCommands).
+  const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
   // The changes this user took out in this dialog since a commit failed (see failureAfter).
   const removedHere = useRef(new Set<string>());
   const shown = useRef<PendingChange[]>([]);
@@ -119,6 +125,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     setReviewing(false);
     setFailed(null);
     setError(null);
+    setChosen(new Map());
     if (pageIsStale.current) {
       window.location.reload();
     }
@@ -176,6 +183,14 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       await load();
       const about = failureAfter(result, sent, shown.current, removedHere.current);
       setFailed(about ? { scope, result: about } : null);
+      if (about) {
+        // The changes the report points at are opened, and stay open when the report goes.
+        setChosen((was) => {
+          const now = new Map(was);
+          pointedAt(about).forEach((id) => now.set(id, true));
+          return now;
+        });
+      }
       if (!about) {
         setError(t("listChanged"));
       }
@@ -201,7 +216,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const armsTimer = commitArmsTimer(commitConfirm);
   const conflicts = failed?.result.conflicts ?? [];
   const askedCount = asking !== null && busy === null ? counts.mine : asked.count;
-  const blamed = failed?.result.change_id ?? null;
+  const marked = new Set(failed ? pointedAt(failed.result) : []);
 
   const commitButton = (scope: PendingScope, onBanner: boolean) => (
     <Button
@@ -254,112 +269,130 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       )}
 
       <Dialog open={reviewing} onOpenChange={(open) => { if (!open) closeReview(); }}>
-        <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
-          <DialogHeader>
+        <DialogContent className="sm:max-w-3xl max-h-[85vh] flex flex-col overflow-y-auto">
+          <DialogHeader className="shrink-0">
             <DialogTitle>{t("reviewTitle")}</DialogTitle>
             <DialogDescription>{t("reviewDescription")}</DialogDescription>
           </DialogHeader>
 
-          {error && (
-            <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          )}
-          {failed && conflicts.length === 0 && (
-            <div role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2">
-              <p className="text-sm font-medium text-destructive">{t("commitFailed")}</p>
-              <p className="text-sm whitespace-pre-wrap">{failed.result.error}</p>
-              {failed.result.left_on_router.length > 0 && (
-                <div>
-                  <p className="text-sm font-medium">{t("leftOnRouter")}</p>
-                  <pre className="text-xs font-mono whitespace-pre-wrap">
-                    {failed.result.left_on_router.map(operationText).join("\n")}
-                  </pre>
+          {(error || failed) && (
+            <div className="shrink-0 max-h-[35vh] overflow-y-auto space-y-4">
+              {error && (
+                <p role="alert" className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+              )}
+              {failed && conflicts.length === 0 && (
+                <div role="alert" className="rounded border border-destructive/40 bg-destructive/10 p-3 space-y-2">
+                  <p className="text-sm font-medium text-destructive">{t("commitFailed")}</p>
+                  <p className="text-sm whitespace-pre-wrap">{failed.result.error}</p>
+                  {failed.result.left_on_router.length > 0 && (
+                    <div>
+                      <p className="text-sm font-medium">{t("leftOnRouter")}</p>
+                      <OperationList operations={failed.result.left_on_router} />
+                    </div>
+                  )}
+                </div>
+              )}
+              {failed && conflicts.length > 0 && (
+                <div role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
+                  <p className="text-sm font-medium">{t("conflictsTitle")}</p>
+                  <ul className="text-sm space-y-1">
+                    {conflictLines(conflicts).map((conflict, index) => (
+                      <li key={index}>
+                        <span className="font-mono text-xs">{pathText(conflict.path)}</span>
+                        {" — "}
+                        {t(conflictReasonKey(conflict.reason))}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="text-sm">{t("conflictsHelp")}</p>
+                  <Button
+                    size="sm"
+                    variant="destructive"
+                    onClick={() => commit(failed.scope, failed.result.conflicts_token ?? "")}
+                    disabled={busy !== null || waits}
+                  >
+                    {busy === failed.scope && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+                    {t("commitAnyway")}
+                  </Button>
                 </div>
               )}
             </div>
           )}
-          {failed && conflicts.length > 0 && (
-            <div role="alert" className="rounded border border-amber-500/40 bg-amber-500/10 p-3 space-y-2">
-              <p className="text-sm font-medium">{t("conflictsTitle")}</p>
-              <ul className="text-sm space-y-1">
-                {conflicts.map((conflict, index) => (
-                  <li key={`${conflict.change_id}-${index}`}>
-                    <span className="font-mono text-xs">{conflict.path.join(" ")}</span>
-                    {" — "}
-                    {t(conflictReasonKey(conflict.reason))}
-                  </li>
-                ))}
-              </ul>
-              <p className="text-sm">{t("conflictsHelp")}</p>
-              <Button
-                size="sm"
-                variant="destructive"
-                onClick={() => commit(failed.scope, failed.result.conflicts_token ?? "")}
-                disabled={busy !== null || waits}
-              >
-                {busy === failed.scope && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-                {t("commitAnyway")}
-              </Button>
-            </div>
-          )}
 
-          <ScrollArea className="max-h-[50vh] pr-3">
+          {/* Never smaller than a few lines: a window too short for all of it scrolls the dialog instead. */}
+          <div className="flex-1 min-h-32 overflow-y-auto md:scroll-pt-24 pr-3">
             {changes.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("none")}</p>
             ) : (
               <ul className="space-y-3">
                 {changes.map((change) => {
                   const who = authorLabel(change.author);
-                  const collides = conflicts.some((conflict) => conflict.change_id === change.id);
+                  const open = showsCommands(change, chosen);
                   return (
-                    <li
+                    <Collapsible
+                      asChild
                       key={change.id}
-                      className={cn(
-                        "rounded border p-3",
-                        (collides || blamed === change.id) && "border-destructive/60 bg-destructive/5",
-                      )}
+                      open={open}
+                      onOpenChange={(now) => setChosen((was) => new Map(was).set(change.id, now))}
+                      disabled={change.operations === null}
                     >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="flex flex-wrap items-center gap-2 text-sm">
-                          <span className="font-medium">
-                            {who.key === "authorNamed" ? who.name : t(who.key)}
-                          </span>
-                          <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
-                          <span className="text-xs text-muted-foreground">
-                            {new Date(change.created_at).toLocaleString()}
-                          </span>
-                          {!change.for_this_version && <Badge variant="destructive">{t("otherVersion")}</Badge>}
+                      <li className={cn("rounded border p-3", marked.has(change.id) && "border-destructive/60 bg-destructive/5")}>
+                        {/*
+                          Stays in view while its commands scroll: which change this is, and the way to close it.
+                          Only on a window wide enough that the line takes two rows at most; the list's scroll
+                          padding (md:scroll-pt-24) is taller than that, so a focused control is not left under it.
+                        */}
+                        <div className="md:sticky md:top-0 md:z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
+                          <CollapsibleTrigger className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                            {change.operations !== null && (
+                              open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
+                            )}
+                            <span className="font-medium">
+                              {who.key === "authorNamed" ? who.name : t(who.key)}
+                            </span>
+                            <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
+                            <span className="text-xs text-muted-foreground">
+                              {new Date(change.created_at).toLocaleString()}
+                            </span>
+                            {change.operations !== null && (
+                              <span className="text-xs text-muted-foreground">
+                                {t("commandCount", { count: change.operations.length })}
+                              </span>
+                            )}
+                            {!change.for_this_version && <Badge variant="destructive">{t("otherVersion")}</Badge>}
+                          </CollapsibleTrigger>
+                          {change.can_remove && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => (removalNeedsConfirm(change) ? ask(change) : takeOut(change))}
+                              disabled={busy !== null}
+                              aria-label={t("remove")}
+                              title={t("remove")}
+                            >
+                              {busy === change.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                            </Button>
+                          )}
                         </div>
-                        {change.can_remove && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => (removalNeedsConfirm(change) ? ask(change) : takeOut(change))}
-                            disabled={busy !== null}
-                            aria-label={t("remove")}
-                            title={t("remove")}
-                          >
-                            {busy === change.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                          </Button>
-                        )}
-                      </div>
-                      {change.operations === null ? (
-                        <p className="mt-2 text-sm text-destructive">{t("unreadable")}</p>
-                      ) : (
-                        <pre className="mt-2 text-xs font-mono whitespace-pre-wrap break-all">
-                          {change.operations.map(operationText).join("\n")}
-                        </pre>
-                      )}
-                    </li>
+                        <CollapsibleContent className="mt-3">
+                          {change.operations === null ? (
+                            <p className="text-sm text-destructive">{t("unreadable")}</p>
+                          ) : (
+                            <OperationList operations={change.operations} />
+                          )}
+                        </CollapsibleContent>
+                      </li>
+                    </Collapsible>
                   );
                 })}
               </ul>
             )}
-          </ScrollArea>
+          </div>
 
-          {waits && <p className="text-sm text-muted-foreground">{t("waitsForConfirm")}</p>}
-          {armsTimer && <p className="text-sm text-muted-foreground">{t("armsTimer")}</p>}
+          {waits && <p className="shrink-0 text-sm text-muted-foreground">{t("waitsForConfirm")}</p>}
+          {armsTimer && <p className="shrink-0 text-sm text-muted-foreground">{t("armsTimer")}</p>}
 
-          <DialogFooter className="gap-2 sm:justify-between">
+          <DialogFooter className="shrink-0 gap-2 sm:justify-between">
             <div>
               {counts.mine > 0 && (
                 <Button variant="outline" size="sm" onClick={() => ask("discard")} disabled={busy !== null}>
@@ -368,7 +401,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                 </Button>
               )}
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               <Button variant="ghost" size="sm" onClick={closeReview} disabled={busy !== null}>
                 {tc("close")}
               </Button>
