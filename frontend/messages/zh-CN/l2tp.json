@@ -238,7 +238,15 @@
     "backupServer": "备用服务器",
     "disableAccounting": "禁用计费",
     "adding": "正在添加...",
-    "addServer": "添加服务器"
+    "addServer": "添加服务器",
+    "addressHasPipe": "服务器地址不能包含 |",
+    "addressExists": "服务器 {address} 已存在",
+    "keyRequired": "共享密钥为必填项",
+    "keyIsMask": "请输入实际密钥，而不是掩码",
+    "portRange": "认证端口必须介于 {min} 和 {max} 之间",
+    "acctPortRange": "计费端口必须介于 {min} 和 {max} 之间",
+    "priorityRange": "优先级必须介于 {min} 和 {max} 之间",
+    "failTimeRange": "失效时间必须介于 {min} 和 {max} 之间"
   },
   "user": {
     "usernameRequired": "用户名为必填项",

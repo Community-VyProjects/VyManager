@@ -26,6 +26,7 @@
     "loadFailed": "Failed to load organizations",
     "loadMembersFailed": "Failed to load members",
     "createFailed": "Failed to create organization",
+    "enforcementOffWarning": "More than one organization exists, but organization enforcement (ORG_ENFORCEMENT) is off, so they are not isolated from each other.",
     "deleteConfirm": "Delete organization \"{name}\"? This cannot be undone.",
     "deleteFailed": "Failed to delete organization",
     "addMemberFailed": "Failed to add member",

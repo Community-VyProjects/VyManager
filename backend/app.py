@@ -17,6 +17,7 @@ from middleware.auth import AuthenticationMiddleware
 from middleware.session import SessionMiddleware
 from middleware.audit import AuditMiddleware
 from fastapi_permissions import get_user_feature_permissions
+from org_scope import startup_multi_org_warning
 from trusted_origins import DEFAULT_FRONTEND_URL
 
 # Import routers
@@ -242,6 +243,12 @@ async def lifespan(app: FastAPI):
                 print("  ✓ Appliance instance seeded")
             except Exception as seed_err:
                 print(f"  ✗ Appliance seed failed: {seed_err}")
+        try:
+            warning = await startup_multi_org_warning(db_pool)
+            if warning:
+                print(f"  ⚠ {warning}")
+        except Exception as org_err:
+            print(f"  ⚠ Organization count check failed: {org_err}")
     except Exception as e:
         print(f"  ✗ Failed to create database connection pool: {e}")
         print("  ⚠ API will start but authentication will fail")

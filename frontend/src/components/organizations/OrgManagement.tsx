@@ -38,6 +38,8 @@ export function OrgManagement() {
   const [users, setUsers] = useState<UserListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  // The last create was flagged by the backend: its organizations are not isolated.
+  const [enforcementOff, setEnforcementOff] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState("");
@@ -98,7 +100,8 @@ export function OrgManagement() {
     setBusy(true);
     setError("");
     try {
-      await orgManagementService.create(newName.trim(), newDesc.trim() || undefined);
+      const created = await orgManagementService.create(newName.trim(), newDesc.trim() || undefined);
+      setEnforcementOff(created.warning?.code === "org_enforcement_off");
       setCreateOpen(false);
       setNewName("");
       setNewDesc("");
@@ -115,6 +118,8 @@ export function OrgManagement() {
     setError("");
     try {
       await orgManagementService.remove(org.id);
+      // The notice holds while more than one organization is left.
+      if (orgs.length - 1 < 2) setEnforcementOff(false);
       if (expandedId === org.id) setExpandedId(null);
       await load();
     } catch (e) {
@@ -175,6 +180,12 @@ export function OrgManagement() {
       {error && (
         <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
           {error}
+        </div>
+      )}
+
+      {enforcementOff && (
+        <div className="rounded-lg border border-amber-500/20 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
+          {t("orgs.enforcementOffWarning")}
         </div>
       )}
 

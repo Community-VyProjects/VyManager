@@ -49,6 +49,22 @@ def org_enforcement_enabled() -> bool:
     return ORG_ENFORCEMENT
 
 
+def multi_org_warning(org_count: int) -> Optional[str]:
+    """Warning text when more than one organization exists without enforcement.
+
+    With ORG_ENFORCEMENT off the by-id org checks are no-ops, so extra
+    organizations do not isolate anything. Creating them stays allowed so
+    orgs can be staged before the flip, but operators must be told.
+    """
+    if ORG_ENFORCEMENT or org_count < 2:
+        return None
+    return (
+        f"{org_count} organizations exist but ORG_ENFORCEMENT is off, so they "
+        "are not isolated from each other. See the 'Enabling enforcement' runbook: "
+        "https://docs.vyprojects.org/architecture/organizations#enabling-enforcement-operator-runbook"
+    )
+
+
 def _require_pool(request: Request) -> asyncpg.Pool:
     pool = getattr(request.app.state, "db_pool", None)
     if pool is None:
@@ -77,6 +93,18 @@ async def org_scoped_conn(
                 "true" if is_system_admin else "false",
             )
             yield conn
+
+
+async def startup_multi_org_warning(pool: asyncpg.Pool) -> Optional[str]:
+    """multi_org_warning for the organizations that exist at startup.
+
+    Counts as system admin: with RLS forced before the flip, a plain
+    connection sees no organizations and the warning would stay silent.
+    """
+    if ORG_ENFORCEMENT:
+        return None
+    async with org_scoped_conn(pool, None, True) as conn:
+        return multi_org_warning(await conn.fetchval("SELECT COUNT(*) FROM organizations"))
 
 
 def org_id_from_state(request: Request) -> Optional[str]:

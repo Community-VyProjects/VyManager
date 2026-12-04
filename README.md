@@ -324,7 +324,7 @@ If your VyOS routers use certificates signed by a private CA, you can add your C
    ```
 
 > [!NOTE]  
-> All `.crt` files in that directory will be automatically imported on startup.
+> All `.crt` files in that directory will be automatically imported on startup. The backend runs as uid 1000, so the directory and the files must be readable by it (`chmod 755 certs && chmod 644 certs/*.crt`).
 
 ---
 

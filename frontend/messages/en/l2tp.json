@@ -238,7 +238,15 @@
     "backupServer": "Backup Server",
     "disableAccounting": "Disable Accounting",
     "adding": "Adding...",
-    "addServer": "Add Server"
+    "addServer": "Add Server",
+    "addressHasPipe": "Server address cannot contain |",
+    "addressExists": "Server {address} already exists",
+    "keyRequired": "A shared key is required",
+    "keyIsMask": "Enter the actual key, not the mask",
+    "portRange": "Auth port must be between {min} and {max}",
+    "acctPortRange": "Accounting port must be between {min} and {max}",
+    "priorityRange": "Priority must be between {min} and {max}",
+    "failTimeRange": "Fail time must be between {min} and {max}"
   },
   "user": {
     "usernameRequired": "Username is required",
