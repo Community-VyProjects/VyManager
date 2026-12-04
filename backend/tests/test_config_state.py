@@ -9,7 +9,7 @@ still break the banner:
 
 - the merged baseline itself
 - ``deep_diff(current, baseline)``, which is what the banner renders
-- ``_build_discard_operations`` on that diff, which is what Discard executes
+- ``_discard_operations`` on the same diff keyed by path, which is what Discard executes
 
 and every baseline must stay JSON serializable, since ``/vyos/config/diff``
 serializes values taken straight out of it.
@@ -27,7 +27,7 @@ from config_state import (
     set_managed_config,
     set_saved_config,
 )
-from routers.config.config import _build_discard_operations, deep_diff
+from routers.config.config import _diff_by_path, _discard_operations, deep_diff
 
 
 @pytest.fixture
@@ -45,8 +45,7 @@ def reconcile(instance_id, saved, managed, current):
     set_managed_config(instance_id, managed)
     baseline = reconcile_baseline(instance_id, current)
     assert baseline is not None
-    added, removed, modified = deep_diff(current, baseline)
-    return baseline, (added, removed, modified), _build_discard_operations(added, removed, modified)
+    return baseline, deep_diff(current, baseline), _discard_operations(*_diff_by_path(current, baseline))
 
 
 # ---------------------------------------------------------------------------

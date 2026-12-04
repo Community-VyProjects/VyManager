@@ -13,6 +13,8 @@ from typing import List, Optional
 import httpx
 from starlette.concurrency import run_in_threadpool
 
+import candidate_state
+import config_revisions
 from bgp_status import bgp_configured, bgp_gql_fields, build_bgp_status
 from firewall_statistics import (
     FIREWALL_STATS_INTEREST,
@@ -826,6 +828,11 @@ class DeviceDataBroadcaster:
     # ------------------------------------------------------------------
 
     async def _run(self) -> None:
+        # The task starts inside whichever request subscribed first and would
+        # inherit its staging marker: the dashboard shows the router itself.
+        # Nor are its reads that request's (config_revisions).
+        candidate_state.staging_feature.set(None)
+        config_revisions.outside_request()
         cycle = 0
         try:
             while self._subscribers:

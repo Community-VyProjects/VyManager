@@ -15,7 +15,8 @@
       "ipSettings": "IP Settings",
       "scheduler": "Scheduler",
       "flowAccounting": "Flow Accounting",
-      "advanced": "Advanced"
+      "advanced": "Advanced",
+      "history": "Commit History"
     }
   },
   "general": {

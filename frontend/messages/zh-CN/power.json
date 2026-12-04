@@ -12,11 +12,18 @@
     "poweroffScheduled": "已计划系统关机",
     "inCountdown": "{countdown} 后 • ",
     "scheduledBy": "由 {name} 计划",
-    "cancelling": "正在取消..."
+    "cancelling": "正在取消...",
+    "cancelReboot": "取消重启",
+    "cancelPoweroff": "取消关机",
+    "cancelRebootTitle": "取消已计划的重启？",
+    "cancelPoweroffTitle": "取消已计划的关机？",
+    "cancelFailed": "取消计划操作失败"
   },
   "modal": {
     "enterTime": "请输入时间（HH:MM）",
+    "invalidTime": "请按 HH:MM 输入时间（00:00 至 23:59）",
     "enterMinutes": "请输入分钟数",
+    "invalidMinutes": "请输入 1 至 9999999 之间的整数分钟数",
     "timeLabel": "时间（HH:MM）",
     "timeHint": "24 小时制。小时：00-23（例如 19:30，00:00 表示午夜）",
     "minutesLabel": "分钟",

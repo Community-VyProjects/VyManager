@@ -1,7 +1,6 @@
 """Conntrack-Sync Service Router.
 
 API endpoints for managing VyOS Connection Tracking Synchronization configuration.
-The template structure is identical between VyOS 1.4 and 1.5.
 
 Endpoints:
   GET  /vyos/conntrack-sync/capabilities  — version-aware feature flags
@@ -12,15 +11,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.conntrack_sync.conntrack_sync import ConntrackSyncMapper
 from vyos_builders.conntrack_sync import ConntrackSyncBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +48,7 @@ class ConntrackSyncFailoverMechanism(BaseModel):
 
 class ConntrackSyncConfig(BaseModel):
     """Full conntrack-sync service configuration."""
+    configured: bool = False
     accept_protocols: List[str] = []
     disable_external_cache: bool = False
     disable_syslog: bool = False
@@ -59,8 +59,10 @@ class ConntrackSyncConfig(BaseModel):
     interfaces: List[ConntrackSyncInterface] = []
     listen_addresses: List[str] = []
     mcast_group: Optional[str] = None
+    purge_timeout: Optional[int] = None
     startup_resync: bool = False
     sync_queue_size: Optional[int] = None
+    vrrp_sync_groups: List[str] = []
 
 
 class ConntrackSyncBatchOperation(BaseModel):
@@ -101,6 +103,8 @@ async def get_conntrack_sync_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_conntrack_sync_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -118,8 +122,13 @@ async def get_conntrack_sync_config(http_request: Request, refresh: bool = False
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("conntrack_sync", service.get_version())
+        mapper = cast(
+            ConntrackSyncMapper,
+            CommandMapperRegistry.get_mapper("conntrack_sync", service.get_version()),
+        )
         return ConntrackSyncConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_conntrack_sync_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -140,35 +149,23 @@ async def conntrack_sync_batch_configure(
         service = get_session_vyos_service(http_request)
         builder = ConntrackSyncBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
+        # The mapper raises ValueError for a leaf this version does not have.
+        # Catch it only around this loop: execute_batch raises ValueError for
+        # an empty batch, and that stays a 500.
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
 
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
-
-        response = service.execute_batch(builder)
+        response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "Conntrack-Sync configuration updated"},
+            data={"message": "Conntrack-Sync configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in conntrack_sync_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

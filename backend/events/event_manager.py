@@ -9,13 +9,24 @@ Two update paths:
   1. Immediate — mutation endpoints call emit() after changes.
   2. Background — a poller detects external changes (e.g. CLI edits)
      and emits only when state actually differs from the last push.
+
+Subscriber queues are asyncio queues owned by the event loop that created
+them. emit() is also called from threadpool workers (VyOSService.execute_batch
+runs under run_in_threadpool), and asyncio queues are not thread-safe: a put
+from a worker thread does not wake the SSE generator waiting in queue.get().
+So each put is handed to the queue's own loop with call_soon_threadsafe when
+emit() runs anywhere else, and a lock guards the channel table, which the
+loop and the workers both read.
 """
 
 import asyncio
 import json
 import logging
+import threading
 from dataclasses import dataclass, field
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict
+
+import device_keys
 
 logger = logging.getLogger(__name__)
 
@@ -26,6 +37,11 @@ logger = logging.getLogger(__name__)
 EVENT_CONFIG_DIFF = "config_diff"
 EVENT_COMMIT_CONFIRM = "commit_confirm"
 EVENT_POWER_STATUS = "power_status"
+# A router's pending (staged) changes changed: always a refetch signal, never the changes themselves.
+EVENT_PENDING_CHANGES = "pending_changes"
+# A commit was written to a router's history: {"id"}, the entry's. It names the entry and says
+# nothing about it: a client asks the history for it and is shown what it may see.
+EVENT_CONFIG_COMMITTED = "config_committed"
 
 
 # ============================================================================
@@ -34,8 +50,11 @@ EVENT_POWER_STATUS = "power_status"
 
 @dataclass
 class _InstanceChannel:
-    """Holds the subscribers and last-known state for one VyOS instance."""
-    subscribers: Set[asyncio.Queue] = field(default_factory=set)
+    """Holds the subscribers and last-known state for one VyOS instance.
+
+    Each subscriber queue maps to the event loop that owns it.
+    """
+    subscribers: Dict[asyncio.Queue, asyncio.AbstractEventLoop] = field(default_factory=dict)
     last_state: Dict[str, Any] = field(default_factory=dict)
 
 
@@ -43,36 +62,47 @@ class EventManager:
     """
     Central pub/sub hub for banner SSE events.
 
-    Keyed by instance_id so each VyOS device has its own channel.
+    One channel per instance row. emit() fans an event out to every verified
+    row on the same router (device_keys), a refetch signal also to the router
+    an unverified row names; emit_to_router() does the first for a router
+    named by its key; emit_to_instance() reaches one row.
     """
 
     def __init__(self) -> None:
         self._channels: Dict[str, _InstanceChannel] = {}
-        self._poller_task: Optional[asyncio.Task] = None
-        self._poll_interval: int = 10  # seconds
+        # Guards _channels: subscribe/unsubscribe run on the loop, emit may
+        # run on a threadpool worker.
+        self._lock = threading.Lock()
 
     # ------------------------------------------------------------------
     # Subscribe / unsubscribe
     # ------------------------------------------------------------------
 
     def subscribe(self, instance_id: str) -> asyncio.Queue:
-        """Add a new subscriber for an instance, returning its queue."""
-        channel = self._channels.setdefault(instance_id, _InstanceChannel())
+        """Add a new subscriber for an instance, returning its queue.
+
+        Called from the SSE route on the event loop that will read the queue.
+        """
+        loop = asyncio.get_running_loop()
         queue: asyncio.Queue = asyncio.Queue()
-        channel.subscribers.add(queue)
-        logger.info("SSE subscriber added for instance %s (total: %d)",
-                     instance_id, len(channel.subscribers))
+        with self._lock:
+            channel = self._channels.setdefault(instance_id, _InstanceChannel())
+            channel.subscribers[queue] = loop
+            total = len(channel.subscribers)
+        logger.info("SSE subscriber added for instance %s (total: %d)", instance_id, total)
         return queue
 
     def unsubscribe(self, instance_id: str, queue: asyncio.Queue) -> None:
         """Remove a subscriber queue."""
-        channel = self._channels.get(instance_id)
-        if channel:
-            channel.subscribers.discard(queue)
-            logger.info("SSE subscriber removed for instance %s (total: %d)",
-                         instance_id, len(channel.subscribers))
+        with self._lock:
+            channel = self._channels.get(instance_id)
+            if not channel:
+                return
+            channel.subscribers.pop(queue, None)
+            total = len(channel.subscribers)
             if not channel.subscribers:
                 del self._channels[instance_id]
+        logger.info("SSE subscriber removed for instance %s (total: %d)", instance_id, total)
 
     # ------------------------------------------------------------------
     # Emit events
@@ -82,55 +112,57 @@ class EventManager:
         """
         Push an event to all subscribers of an instance.
 
-        Called from mutation endpoints for instant updates and from the
-        background poller when external changes are detected.
+        Called from mutation endpoints for instant updates (on the loop or
+        from a threadpool worker) and from the background poller when
+        external changes are detected.
+
+        Router events reach every instance row that points at the same router
+        (see ``device_keys``), so a second site or organization on that router
+        sees the change too. Use :meth:`emit_to_instance` for one row only.
+
+        A refetch signal (``data`` None) carries nothing, so it also reaches
+        this row and the rows on the router it names when it is not verified
+        (a commit that went there before any read verified it): each row
+        refetches what it may see. Data reaches only the verified rows.
         """
-        channel = self._channels.get(instance_id)
-        if not channel or not channel.subscribers:
+        rows = device_keys.instances_on(device_keys.key_for(instance_id))
+        if data is None:
+            rows = rows | device_keys.instances_on(device_keys.candidate_key(instance_id)) | {instance_id}
+        self._deliver(rows, event_type, data)
+
+    def emit_to_router(self, device_key: str, event_type: str, data: Any) -> None:
+        """Push an event to the subscribers of every verified instance row on this router."""
+        self._deliver(device_keys.instances_on(device_key), event_type, data)
+
+    def emit_to_instance(self, instance_id: str, event_type: str, data: Any) -> None:
+        """Push an event to the subscribers of this one instance row."""
+        self._deliver({instance_id}, event_type, data)
+
+    def _deliver(self, instance_ids: Any, event_type: str, data: Any) -> None:
+        with self._lock:
+            targets = [
+                item
+                for iid in instance_ids
+                for item in (self._channels[iid].subscribers.items() if iid in self._channels else ())
+            ]
+        if not targets:
             return
 
         payload = json.dumps({"type": event_type, "data": data})
+        try:
+            running = asyncio.get_running_loop()
+        except RuntimeError:
+            running = None
 
-        dead_queues: list[asyncio.Queue] = []
-        for queue in channel.subscribers:
-            try:
+        for queue, loop in targets:
+            if loop is running:
                 queue.put_nowait(payload)
-            except asyncio.QueueFull:
-                dead_queues.append(queue)
-
-        for q in dead_queues:
-            channel.subscribers.discard(q)
-
-    def emit_all_banner_state(
-        self,
-        instance_id: str,
-        config_diff: Any,
-        commit_confirm: Any,
-        power_status: Any,
-    ) -> None:
-        """Emit a combined banner_state event with all three payloads."""
-        channel = self._channels.get(instance_id)
-        if not channel or not channel.subscribers:
-            return
-
-        payload = json.dumps({
-            "type": "banner_state",
-            "data": {
-                "config_diff": config_diff,
-                "commit_confirm": commit_confirm,
-                "power_status": power_status,
-            },
-        })
-
-        dead_queues: list[asyncio.Queue] = []
-        for queue in channel.subscribers:
+                continue
             try:
-                queue.put_nowait(payload)
-            except asyncio.QueueFull:
-                dead_queues.append(queue)
-
-        for q in dead_queues:
-            channel.subscribers.discard(q)
+                loop.call_soon_threadsafe(queue.put_nowait, payload)
+            except RuntimeError:
+                # That queue's loop is closed (shutdown); no stream is left to wake.
+                logger.debug("Dropped %s event: event loop closed", event_type)
 
     # ------------------------------------------------------------------
     # Background poller
@@ -141,30 +173,24 @@ class EventManager:
         Update cached state for an instance.
         Returns True if the value changed (i.e. an event should be emitted).
         """
-        channel = self._channels.get(instance_id)
-        if not channel:
-            return False
-
-        old = channel.last_state.get(key)
         serialized_new = json.dumps(value, sort_keys=True, default=str)
-        serialized_old = json.dumps(old, sort_keys=True, default=str) if old is not None else None
+        with self._lock:
+            channel = self._channels.get(instance_id)
+            if not channel:
+                return False
 
-        if serialized_new != serialized_old:
-            channel.last_state[key] = value
-            return True
-        return False
+            old = channel.last_state.get(key)
+            serialized_old = json.dumps(old, sort_keys=True, default=str) if old is not None else None
+
+            if serialized_new != serialized_old:
+                channel.last_state[key] = value
+                return True
+            return False
 
     def get_subscribed_instance_ids(self) -> list[str]:
         """Return instance IDs that have at least one subscriber."""
-        return [iid for iid, ch in self._channels.items() if ch.subscribers]
-
-    # ------------------------------------------------------------------
-    # Lifecycle
-    # ------------------------------------------------------------------
-
-    def has_subscribers(self, instance_id: str) -> bool:
-        channel = self._channels.get(instance_id)
-        return bool(channel and channel.subscribers)
+        with self._lock:
+            return [iid for iid, ch in self._channels.items() if ch.subscribers]
 
 
 # Singleton
