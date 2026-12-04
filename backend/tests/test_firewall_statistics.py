@@ -277,7 +277,7 @@ def test_stats_endpoint_filters_zones_only_response(monkeypatch):
         return LAB_SAMPLE
 
     monkeypatch.setattr("routers.show.has_permission", allow_zones)
-    monkeypatch.setattr("routers.show.get_session_vyos_service", lambda request: Service())
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: Service())
     monkeypatch.setattr("routers.show.fetch_firewall_statistics_text", fake_fetch)
 
     async def scenario():
@@ -338,7 +338,7 @@ def test_dashboard_stream_filters_each_subscriber(monkeypatch):
             self._seen += 1
             return self._seen > 1
 
-    monkeypatch.setattr("routers.show.get_session_vyos_service", lambda request: SimpleNamespace(config=SimpleNamespace(instance_id="inst")))
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: SimpleNamespace(config=SimpleNamespace(instance_id="inst")))
     monkeypatch.setattr("routers.show.has_permission", allow_zones)
     monkeypatch.setattr("routers.show._get_broadcaster", fake_broadcaster)
 
@@ -392,7 +392,7 @@ def test_dashboard_stream_drops_interest_and_events_without_permission(monkeypat
             self._seen += 1
             return self._seen > 1
 
-    monkeypatch.setattr("routers.show.get_session_vyos_service", lambda request: SimpleNamespace(config=SimpleNamespace(instance_id="inst")))
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: SimpleNamespace(config=SimpleNamespace(instance_id="inst")))
     monkeypatch.setattr("routers.show.has_permission", deny)
     monkeypatch.setattr("routers.show._get_broadcaster", fake_broadcaster)
 

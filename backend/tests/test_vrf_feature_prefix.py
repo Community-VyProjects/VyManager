@@ -86,6 +86,20 @@ def test_failover_route_calls_global_builder(monkeypatch):
     ]
 
 
+def test_failover_1_5_only_ops_run_the_global_gate_under_the_vrf_prefix():
+    """dhcp-interface and target vrf go through the global builder's allowlist gate."""
+    builder = VrfBatchBuilder("1.5")
+    builder.set_vrf_failover_route_dhcp_interface("blue", "10.1.0.0/24,eth2")
+    builder.set_vrf_failover_route_next_hop_check_target_vrf(
+        "blue", "10.1.0.0/24,192.0.2.1,203.0.113.5,red"
+    )
+    route = ["vrf", "name", "blue", "protocols", "failover", "route", "10.1.0.0/24"]
+    assert [op["path"] for op in builder.get_operations()] == [
+        route + ["dhcp-interface", "eth2"],
+        route + ["next-hop", "192.0.2.1", "check", "target", "203.0.113.5", "vrf", "red"],
+    ]
+
+
 def test_dhcp_disable_calls_global_builder(monkeypatch):
     called = {}
     real = DHCPServerBatchBuilder.set_global_disable
@@ -155,7 +169,7 @@ def test_static_bfd_source_follows_version():
         "blue", "10.0.0.0/24,192.0.2.1,192.0.2.2"
     )
     assert old.get_operations()[-1]["path"][:3] == ["vrf", "name", "blue"]
-    assert old.get_operations()[-1]["path"][-3:] == ["source", "192.0.2.2", "profile"]
+    assert old.get_operations()[-1]["path"][-2:] == ["source", "192.0.2.2"]
     new = VrfBatchBuilder("1.5")
     new.set_vrf_static_route_next_hop_bfd_multi_hop_source(
         "blue", "10.0.0.0/24,192.0.2.1,192.0.2.2"
@@ -173,9 +187,10 @@ def test_static_root_set_is_not_an_op():
     ]
 
 
-def test_ipv4_segments_set_is_a_noop_on_1_4():
+def test_ipv4_segments_set_is_rejected_on_1_4():
     builder = VrfBatchBuilder("1.4")
-    builder.set_vrf_static_route_next_hop_segments("blue", "10.0.0.0/24,192.0.2.1,1")
+    with pytest.raises(ValueError, match="route segments is not supported"):
+        builder.set_vrf_static_route_next_hop_segments("blue", "10.0.0.0/24,192.0.2.1,1")
     assert builder.get_operations() == []
 
 
@@ -190,13 +205,21 @@ def test_ui_schema_feature_ops_resolve():
     import re
 
     root = Path(__file__).resolve().parents[2] / "frontend" / "src"
+    sources = [
+        p.read_text()
+        for p in list((root / "components" / "vrf").rglob("*.ts"))
+        + list((root / "components" / "vrf").rglob("*.tsx"))
+        + [root / "lib" / "api" / "vrf.ts"]
+        # VRF static routes emit `${verb}_vrf_static_${node}...` from the shared module.
+        + [root / "lib" / "api" / "static-routes-save-ops.ts"]
+    ]
+    # An op written with its verb ("delete_vrf_static") must resolve as is;
+    # a verbless name is a leaf the screen both sets and deletes.
+    exact = set()
     ops = set()
-    for path in list((root / "components" / "vrf").rglob("*.ts")) + list(
-        (root / "components" / "vrf").rglob("*.tsx")
-    ):
-        ops.update(re.findall(r"vrf_(?:static|failover|dhcpv6|dhcp)[a-z0-9_]*", path.read_text()))
-    api = (root / "lib" / "api" / "vrf.ts").read_text()
-    ops.update(re.findall(r"vrf_(?:static|failover|dhcpv6|dhcp)[a-z0-9_]*", api))
+    for text in sources:
+        exact.update(re.findall(r"(?:set|delete)_vrf_(?:static|failover|dhcpv6|dhcp)[a-z0-9_]*", text))
+        ops.update(re.findall(r"(?<!set_)(?<!delete_)vrf_(?:static|failover|dhcpv6|dhcp)[a-z0-9_]*", text))
     # FailoverRouteModal builds `vrf_failover_route_${kind}` plus these leaves.
     for kind in ("next_hop", "dhcp_interface"):
         ops.add(f"vrf_failover_route_{kind}")
@@ -215,6 +238,11 @@ def test_ui_schema_feature_ops_resolve():
             ops.add(f"vrf_failover_route_{kind}_{leaf}")
     builder = VrfBatchBuilder("1.5")
     missing = []
+    for op in sorted(exact):
+        try:
+            getattr(builder, op)
+        except AttributeError:
+            missing.append(op)
     for op in sorted(ops):
         if op.endswith("_"):
             continue
@@ -358,21 +386,25 @@ def test_dhcpv6_lease_time_uses_the_global_builder(monkeypatch):
     assert builder.get_operations()[-1]["path"][-3:] == ["lease-time", "default", "3600"]
 
 
-def test_ipv4_segments_delete_is_a_noop_on_1_4():
+def test_ipv4_segments_delete_is_rejected_on_1_4():
     builder = VrfBatchBuilder("1.4")
-    builder.delete_vrf_static_route_next_hop_segments("blue", "10.0.0.0/24,192.0.2.1")
-    builder.delete_vrf_static_route_interface_segments("blue", "10.0.0.0/24,eth0")
-    builder.set_vrf_static_route_interface_segments("blue", "10.0.0.0/24,eth0,1")
+    for op, value in (
+        ("delete_vrf_static_route_next_hop_segments", "10.0.0.0/24,192.0.2.1"),
+        ("delete_vrf_static_route_interface_segments", "10.0.0.0/24,eth0"),
+        ("set_vrf_static_route_interface_segments", "10.0.0.0/24,eth0,1"),
+    ):
+        with pytest.raises(ValueError, match="route segments is not supported"):
+            getattr(builder, op)("blue", value)
     assert builder.get_operations() == []
 
 
 def test_bfd_source_delete_follows_version():
     old = VrfBatchBuilder("1.4")
-    old.delete_vrf_static_route_next_hop_bfd_multi_hop_source("blue", "10.0.0.0/24,192.0.2.1")
-    assert old.get_operations()[-1]["path"][-1] == "source"
+    old.delete_vrf_static_route_next_hop_bfd_multi_hop_source("blue", "10.0.0.0/24,192.0.2.1,192.0.2.9")
+    assert old.get_operations()[-1]["path"][-2:] == ["source", "192.0.2.9"]
     new = VrfBatchBuilder("1.5")
-    new.delete_vrf_static_route_next_hop_bfd_multi_hop_source("blue", "10.0.0.0/24,192.0.2.1")
-    assert new.get_operations()[-1]["path"][-1] == "source-address"
+    new.delete_vrf_static_route_next_hop_bfd_multi_hop_source("blue", "10.0.0.0/24,192.0.2.1,192.0.2.9")
+    assert new.get_operations()[-1]["path"][-2:] == ["source-address", "192.0.2.9"]
 
 
 def test_route6_bfd_source_follows_version():
@@ -382,21 +414,21 @@ def test_route6_bfd_source_follows_version():
     )
     assert old.get_operations()[-1]["path"] == [
         "vrf", "name", "blue", "protocols", "static", "route6", "2001:db8::/64",
-        "next-hop", "2001:db8::1", "bfd", "multi-hop", "source", "2001:db8::2", "profile",
+        "next-hop", "2001:db8::1", "bfd", "multi-hop", "source", "2001:db8::2",
     ]
     old.delete_vrf_static_route6_next_hop_bfd_multi_hop_source(
-        "blue", "2001:db8::/64,2001:db8::1"
+        "blue", "2001:db8::/64,2001:db8::1,2001:db8::2"
     )
-    assert old.get_operations()[-1]["path"][-1] == "source"
+    assert old.get_operations()[-1]["path"][-2:] == ["source", "2001:db8::2"]
     new = VrfBatchBuilder("1.5")
     new.set_vrf_static_route6_next_hop_bfd_multi_hop_source(
         "blue", "2001:db8::/64,2001:db8::1,2001:db8::2"
     )
     assert new.get_operations()[-1]["path"][-2:] == ["source-address", "2001:db8::2"]
     new.delete_vrf_static_route6_next_hop_bfd_multi_hop_source(
-        "blue", "2001:db8::/64,2001:db8::1"
+        "blue", "2001:db8::/64,2001:db8::1,2001:db8::2"
     )
-    assert new.get_operations()[-1]["path"][-1] == "source-address"
+    assert new.get_operations()[-1]["path"][-2:] == ["source-address", "2001:db8::2"]
 
 
 def test_dhcpv6_static_mapping_uses_the_global_builder(monkeypatch):

@@ -1,3 +1,4 @@
+import { apiClient } from "@/lib/api/client";
 import { configSources } from "../config-sources";
 import { walkConfig } from "../config-walker";
 import { buildLocalized, safeIndex } from "../utils";
@@ -9,7 +10,7 @@ export const configRegistryIndexer: SearchIndexer = {
     const chunks = await Promise.all(
       configSources.map((source) =>
         safeIndex(source.id, async () => {
-          const data = await source.fetch();
+          const data = await apiClient.background(() => source.fetch());
           return buildLocalized(i18n, (l) =>
             walkConfig(
               data,

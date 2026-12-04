@@ -4,12 +4,6 @@ import { apiClient } from "./client";
 // TypeScript Interfaces
 // ============================================================================
 
-export interface ConfigSnapshot {
-  config: Record<string, unknown>;
-  timestamp?: string | null;
-  saved: boolean;
-}
-
 export interface ConfigDiff {
   has_changes: boolean;
   added: Record<string, unknown>;
@@ -30,11 +24,25 @@ export interface SaveConfigResponse {
 
 export interface CommitConfirmStatus {
   active: boolean;
-  instance_id?: string | null;
+  /** This instance arms a commit-confirm on every save (and the router supports it). */
+  enabled?: boolean;
   confirm_time_minutes?: number | null;
+  /** The router's commit-confirm action; null when not known yet. */
   action?: string | null;
+  started_at?: string | null;
   seconds_remaining?: number | null;
   expires_at?: string | null;
+  /** Left out when another organization's instance row shares the router. */
+  started_by_name?: string | null;
+  /** A starter was recorded (the name may still be withheld). */
+  started_by_known?: boolean;
+  /** Unsaved changes were already live when the timer was armed. */
+  unsaved_before?: boolean;
+  /**
+   * Whether this user may confirm the pending one (its starter, or an administrator). Only
+   * the status route says: the banner stream sends one status to everyone and leaves it out.
+   */
+  can_confirm?: boolean | null;
 }
 
 // ============================================================================
@@ -42,13 +50,6 @@ export interface CommitConfirmStatus {
 // ============================================================================
 
 class ConfigService {
-  /**
-   * Get the last saved configuration snapshot
-   */
-  async getSnapshot(): Promise<ConfigSnapshot> {
-    return apiClient.get<ConfigSnapshot>("/vyos/config/snapshot");
-  }
-
   /**
    * Get configuration differences between current and saved state
    */
@@ -85,7 +86,7 @@ class ConfigService {
   }
 
   /**
-   * Confirm an active commit-confirm, stopping the rollback timer and saving to disk
+   * Confirm an active commit-confirm, stopping the rollback timer. Does not save to disk.
    */
   async confirmCommit(): Promise<SaveConfigResponse> {
     return apiClient.post<SaveConfigResponse>("/vyos/config/commit-confirm/confirm");

@@ -29,7 +29,8 @@ GATED_HANDLERS = {
         "as_path_list_batch_configure": "require_write_permission",
         "reorder_as_path_list_rules": "require_write_permission",
     },
-    "policy_list.py": {
+    "policy_list/policy_list.py": {
+        "get_capabilities": "require_read_permission",
         "get_config": "require_read_permission",
         "batch_configure": "require_write_permission",
         "reorder_rules": "require_write_permission",
@@ -46,21 +47,55 @@ GATED_HANDLERS = {
     },
     # the siblings the fix was copied from — keep them honest too
     "access_list/access_list.py": {
+        "get_access_list_capabilities": "require_read_permission",
+        "get_access_list_config": "require_read_permission",
         "access_list_batch_configure": "require_write_permission",
         "reorder_access_list_rules": "require_write_permission",
     },
-    "prefix_list/prefix_list.py": {},
+    "prefix_list/prefix_list.py": {
+        "get_prefix_list_capabilities": "require_read_permission",
+        "get_prefix_list_config": "require_read_permission",
+        "prefix_list_batch_configure": "require_write_permission",
+        "reorder_prefix_list_rules": "require_write_permission",
+    },
 }
 
-# router file → handlers that dispatch getattr(builder, operation.op)
+# router files whose batch handlers dispatch a client-supplied op name
+# through resolve_batch_method, call_comma_batch_op or call_item_batch_op
 DYNAMIC_DISPATCH_FILES = [
     "local_route/local_route.py",
     "as_path_list/as_path_list.py",
-    "policy_list.py",
+    "policy_list/policy_list.py",
     "route/route.py",
+    "prefix_list/prefix_list.py",
     "route_map/route_map.py",
     "access_list/access_list.py",
     "bgp/bgp.py",
+    "babel/babel.py",
+    "conntrack_sync/conntrack_sync.py",
+    "isis/isis.py",
+    "webproxy/webproxy.py",
+    "https/https.py",
+    "bfd/bfd.py",
+    "ospf/ospf.py",
+    "rip/rip.py",
+    "segment_routing/segment_routing.py",
+    "static_routes/static_routes.py",
+    "suricata/suricata.py",
+    "ipoe_server/ipoe_server.py",
+    "l2tp/l2tp.py",
+    "nat66/nat66.py",
+    "nat64/nat64.py",
+    "event_handler/event_handler.py",
+    "container/container.py",
+    "console_server/console_server.py",
+    "tftp_server/tftp_server.py",
+    "broadcast_relay/broadcast_relay.py",
+    "nhrp/nhrp.py",
+    "rpki/rpki.py",
+    "service_monitoring/service_monitoring.py",
+    "ntp/ntp.py",
+    "firewall/zones.py",
 ]
 
 
@@ -98,11 +133,19 @@ def test_handlers_call_their_permission_check(rel_path):
 
 @pytest.mark.parametrize("rel_path", DYNAMIC_DISPATCH_FILES)
 def test_batch_dispatch_guards_operation_names(rel_path):
-    source = (ROUTERS_DIR / rel_path).read_text()
-    assert "resolve_batch_method" in source, (
-        f"{rel_path}: getattr(builder, operation.op) dispatch must use "
-        "resolve_batch_method"
+    tree = ast.parse((ROUTERS_DIR / rel_path).read_text())
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    names = {getattr(call.func, "id", None) or getattr(call.func, "attr", None) for call in calls}
+    # The call_*_batch_op helpers resolve the name through resolve_batch_method.
+    assert names & {"resolve_batch_method", "call_comma_batch_op", "call_item_batch_op"}, (
+        f"{rel_path}: batch dispatch must call resolve_batch_method, "
+        "call_comma_batch_op or call_item_batch_op"
     )
-    assert "method = getattr(builder, operation.op)\n" not in source, (
-        f"{rel_path}: unguarded getattr dispatch on a client-supplied name"
-    )
+    for call in calls:
+        if getattr(call.func, "id", None) != "getattr" or len(call.args) < 2:
+            continue
+        name_arg = call.args[1]
+        assert not (isinstance(name_arg, ast.Attribute) and name_arg.attr == "op"), (
+            f"{rel_path}:{call.lineno}: unguarded getattr dispatch on a "
+            "client-supplied name"
+        )

@@ -17,15 +17,17 @@ from vyos_builders.failover.failover_batch_builder import FailoverBatchBuilder
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
+from vyos_builders.rpki.rpki_batch_builder import RpkiBatchBuilder
 from vyos_builders.static_routes.static_routes_batch_builder import StaticRoutesBatchBuilder
-from vyos_builders.vrf.feature_modes import DIRECT, DROP, FLIP
+from vyos_builders.vrf.feature_modes import DIRECT, DROP
 from vyos_mappers.feature_leaves import (
     DhcpExtraLeaves,
     Dhcpv6ExtraLeaves,
     FailoverExtraLeaves,
+    RpkiExtraLeaves,
     StaticExtraLeaves,
 )
-from vyos_mappers.path_prefix import PathPrefixMapper, require_feature_version
+from vyos_mappers.path_prefix import PathPrefixMapper
 
 # Longest name first so "ospfv3" is not parsed as "ospf" and "dhcpv6" is not "dhcp".
 PROTOCOL_BUILDERS = {
@@ -41,6 +43,7 @@ FEATURE_BUILDERS = {
     "dhcp": DHCPServerBatchBuilder,
     "static": StaticRoutesBatchBuilder,
     "failover": FailoverBatchBuilder,
+    "rpki": RpkiBatchBuilder,
 }
 _ALL_BUILDERS = {**FEATURE_BUILDERS, **PROTOCOL_BUILDERS}
 _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
@@ -57,6 +60,10 @@ def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[s
     mapper = owner.mappers.get(f"vrf_{proto}")
     if mapper is None:
         return False
+    if _versioned_path_node(mapper, proto, suffix) is not None:
+        # Exists so dispatch reaches require_node and a version without the
+        # node gets its ValueError, not an unknown-op error.
+        return True
     return any(
         hasattr(mapper, candidate)
         for candidate in (
@@ -65,6 +72,35 @@ def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[s
             f"get_{proto}_{suffix}_delete",
         )
     )
+
+
+def _mapper_getter_names(verb: str, proto: str, suffix: str) -> Tuple[str, ...]:
+    """VRF mapper path methods an op may resolve to, in lookup order.
+
+    A delete also takes the set path (its value dropped); a set never takes
+    a delete path.
+    """
+    if verb == "delete":
+        return (
+            f"get_{proto}_{suffix}_delete",
+            f"get_{suffix}_delete",
+            f"get_{proto}_{suffix}",
+            f"get_{suffix}",
+        )
+    return (f"get_{proto}_{suffix}", f"get_{suffix}")
+
+
+def _versioned_path_node(mapper: Any, proto: str, suffix: str) -> Optional[str]:
+    """Version-only node the VRF mapper path of this op sits under, if any.
+
+    A VRF protocol mapper with version-only paths lists them behind
+    ``path_node``; the other VRF protocol mappers have none.
+    """
+    path_node = getattr(mapper, "path_node", None)
+    if path_node is None:
+        return None
+    # The same set-path names _mapper_path looks up.
+    return path_node(f"get_{proto}_{suffix}") or path_node(f"get_{suffix}")
 
 
 def parse_vrf_protocol_op(name: str) -> Optional[Tuple[str, str, Optional[str]]]:
@@ -87,22 +123,27 @@ class ArityError(ValueError):
     """Packed value does not match the global builder method's arity."""
 
 
+def _split_value(value: Optional[str], count: int) -> List[str]:
+    """Split a packed value into ``count`` parts; none may be empty.
+
+    The VRF builder names the op in front of the message.
+    """
+    if not value:
+        raise ArityError("requires a value")
+    parts = [value] if count == 1 else value.split(",", count - 1)
+    if len(parts) != count:
+        raise ArityError(f"expects {count} comma-separated value(s), got {len(parts)}")
+    if not all(parts):
+        raise ArityError("has an empty comma-separated value")
+    return parts
+
+
 def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) -> None:
     params = [p for p in inspect.signature(method).parameters if p != "self"]
     if not params:
         method()
         return
-    if value is None:
-        raise ArityError(f"{method.__name__} requires a value")
-    if len(params) == 1:
-        method(value)
-        return
-    parts = value.split(",", len(params) - 1)
-    if len(parts) != len(params):
-        raise ArityError(
-            f"{method.__name__} expects {len(params)} comma-separated value(s), got {len(parts)}"
-        )
-    method(*parts)
+    method(*_split_value(value, len(params)))
 
 
 def _mapper_path(
@@ -113,32 +154,20 @@ def _mapper_path(
     value: Optional[str],
     verb: str,
 ) -> Optional[List[str]]:
-    if verb == "delete":
-        candidates = (
-            f"get_{proto}_{suffix}_delete",
-            f"get_{suffix}_delete",
-            f"get_{proto}_{suffix}",
-            f"get_{suffix}",
-        )
-    else:
-        candidates = (
-            f"get_{proto}_{suffix}",
-            f"get_{suffix}",
-        )
-    for candidate in candidates:
+    for candidate in _mapper_getter_names(verb, proto, suffix):
         getter = getattr(mapper, candidate, None)
         if getter is None:
             continue
         params = [p for p in inspect.signature(getter).parameters if p != "self"]
         extra = max(len(params) - 1, 0)
         if extra == 0:
+            if value:
+                continue
             return getter(vrf_name)
-        if value is None:
+        if not value:
             continue
-        if extra == 1:
-            return getter(vrf_name, value)
-        parts = value.split(",", extra - 1)
-        if len(parts) != extra:
+        parts = [value] if extra == 1 else value.split(",", extra - 1)
+        if len(parts) != extra or not all(parts):
             continue
         return getter(vrf_name, *parts)
     if verb == "delete":
@@ -153,7 +182,12 @@ def _parent_node_delete_path(
     vrf_name: str,
     value: Optional[str],
 ) -> Optional[List[str]]:
-    """UI number/select clear omits the leaf. Drop the last SET-path element."""
+    """UI number/select clear omits the leaf. Drop the last SET-path element.
+
+    Only when the omitted argument is the leaf value (the getter's last
+    parameter is ``value``). An omitted level, family or protocol is a node
+    name: dropping it would widen the delete to its parent.
+    """
     getter = getattr(mapper, f"get_{proto}_{suffix}", None) or getattr(
         mapper, f"get_{suffix}", None
     )
@@ -161,23 +195,25 @@ def _parent_node_delete_path(
         return None
     params = [p for p in inspect.signature(getter).parameters if p != "self"]
     extra = max(len(params) - 1, 0)
-    if extra < 1:
+    if extra < 1 or params[-1] != "value":
         return None
     dummy = "_"
     try:
         if extra == 1:
             path = getter(vrf_name, dummy)
         else:
-            if value is None:
+            if not value:
                 return None
             need = extra - 1
             tokens = [value] if need == 1 else value.split(",", need - 1)
-            if len(tokens) != need:
+            if len(tokens) != need or not all(tokens):
                 return None
             path = getter(vrf_name, *tokens, dummy)
     except TypeError:
         return None
-    if not path:
+    if not path or path[-1] != dummy:
+        # The omitted value is not the last element (a level in the middle
+        # of the path), so dropping it would send the dummy to the device.
         return None
     return path[:-1]
 
@@ -219,6 +255,7 @@ _LEAF_CLASSES = {
     "failover": FailoverExtraLeaves,
     "dhcp": DhcpExtraLeaves,
     "dhcpv6": Dhcpv6ExtraLeaves,
+    "rpki": RpkiExtraLeaves,
 }
 
 
@@ -242,6 +279,9 @@ def _feature_mapper_cls(proto: str):
     if proto == "static":
         from vyos_mappers.static_routes.static_routes import StaticRoutesMapper
         return StaticRoutesMapper
+    if proto == "rpki":
+        from vyos_mappers.rpki.rpki import RpkiMapper
+        return RpkiMapper
     from vyos_mappers.failover.failover import FailoverMapper
     return FailoverMapper
 
@@ -292,17 +332,7 @@ def _emit_leaf(
     if raw is None:
         return False
     params = [p for p in inspect.signature(raw).parameters if p != "self"]
-    if not params:
-        args: tuple = ()
-    else:
-        if value is None:
-            raise ArityError(f"{gname} requires a value")
-        parts = [value] if len(params) == 1 else value.split(",", len(params) - 1)
-        if len(parts) != len(params):
-            raise ArityError(
-                f"{gname} expects {len(params)} comma-separated value(s), got {len(parts)}"
-            )
-        args = tuple(parts)
+    args = tuple(_split_value(value, len(params))) if params else ()
     wrapped = inner.mappers[inner.mapper_key] if getattr(inner, "mappers", None) else inner.m
     if not hasattr(wrapped, gname):
         wrapped = PathPrefixMapper(_LEAF_CLASSES[proto](), ["vrf", "name", vrf_name])
@@ -317,25 +347,12 @@ def _emit_leaf(
 def _drop_set_leaf(inner: Any, proto: str, suffix: str, value: Optional[str]) -> None:
     method = getattr(inner, f"set_{_alias(proto, suffix)}")
     params = [p for p in inspect.signature(method).parameters if p != "self"]
-    tokens = [] if value is None else value.split(",")
-    if len(tokens) + 1 != len(params):
-        raise ArityError(
-            f"set_{_alias(proto, suffix)} expects {len(params) - 1} comma-separated value(s), got {len(tokens)}"
-        )
+    tokens = _split_value(value, len(params) - 1) if len(params) > 1 else []
     method(*tokens, "_")
     ops = inner.get_operations()
     inner._operations.clear()
     for op in ops:
         inner.add_delete(op["path"][:-1])
-
-
-def _flip_set(inner: Any, proto: str, suffix: str, value: Optional[str]) -> None:
-    method = getattr(inner, f"set_{_alias(proto, suffix)}")
-    _call_with_packed_value(method, value)
-    ops = list(inner.get_operations())
-    inner._operations.clear()
-    for op in ops:
-        inner.add_delete(list(op["path"]))
 
 
 def _run_feature_op(
@@ -346,15 +363,12 @@ def _run_feature_op(
     vrf_name: str,
     value: Optional[str],
 ) -> Any:
-    require_feature_version(proto, owner.version)
+    owner.mappers["vrf"].require_feature(proto)
     inner = FEATURE_BUILDERS[proto](owner.version)
     _install_prefix(inner, ["vrf", "name", vrf_name])
     key = _mode_key(proto, verb, suffix)
     if suffix and key in DIRECT:
         _call_aliased(inner, verb, proto, suffix, value)
-        return _queue(owner, inner)
-    if suffix and key in FLIP:
-        _flip_set(inner, proto, suffix, value)
         return _queue(owner, inner)
     if suffix and key in DROP:
         _drop_set_leaf(inner, proto, suffix, value)
@@ -365,7 +379,7 @@ def _run_feature_op(
             _call_with_packed_value(method, value)
             return _queue(owner, inner)
     if not _emit_leaf(inner, proto, verb, suffix, vrf_name, value):
-        return owner
+        raise AttributeError(f"{verb}_vrf_{proto}" + (f"_{suffix}" if suffix else ""))
     return _queue(owner, inner)
 
 
@@ -378,6 +392,10 @@ def run_vrf_protocol_op(
     value: Optional[str] = None,
 ) -> Any:
     """Queue one VRF-prefixed feature op onto ``owner``."""
+    if value == "":
+        # A blank value would end the path in '' or, on the delete
+        # fallthrough below, widen it to the parent node.
+        raise ArityError("requires a value")
     if proto in FEATURE_BUILDERS:
         return _run_feature_op(owner, verb, proto, suffix, vrf_name, value)
 
@@ -389,6 +407,8 @@ def run_vrf_protocol_op(
     inner = PROTOCOL_BUILDERS[proto](owner.version)
     inner_name = f"{verb}_{suffix}"
     method = getattr(inner, inner_name, None)
+    # The op exists but its packed value fits no path.
+    misfit = False
     if method is not None:
         try:
             _call_with_packed_value(method, value)
@@ -397,6 +417,7 @@ def run_vrf_protocol_op(
                 raise
             # A delete that does not fit the global method's arity (usually
             # the leaf value is omitted) falls through to the mapper path.
+            misfit = True
         else:
             for op in inner.get_operations():
                 path = op.get("path") or []
@@ -405,8 +426,15 @@ def run_vrf_protocol_op(
 
     mapper = owner.mappers.get(f"vrf_{proto}")
     if mapper is not None:
+        node = _versioned_path_node(mapper, proto, suffix)
+        if node is not None:
+            mapper.require_node(node)
         path = _mapper_path(mapper, proto, suffix, vrf_name, value, verb)
         if path is not None:
             return owner.add_set(path) if verb == "set" else owner.add_delete(path)
+        if any(hasattr(mapper, candidate) for candidate in _mapper_getter_names(verb, proto, suffix)):
+            misfit = True
 
+    if misfit:
+        raise ArityError("has the wrong number of comma-separated values")
     raise AttributeError(inner_name)
