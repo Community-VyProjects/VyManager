@@ -23,7 +23,7 @@ import asyncpg
 import json
 import os
 from vyos_service import VyOSService, VyOSDeviceConfig
-from session_vyos_service import retire_session_services
+from session_vyos_service import mark_changed, retire_marked
 from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
@@ -49,11 +49,14 @@ def _retire_once_committed(request: Request, instance_ids: Iterable[str]) -> Non
     the old service is the right one for it. Nothing is retired when the
     handler or its commit fails: the rows are as they were.
     """
-    changed = list(dict.fromkeys(instance_ids))
+    changed = list(instance_ids)
 
     async def retire() -> None:
-        # Waits for the writes the services have in flight, so not on the event loop.
-        await run_in_threadpool(retire_session_services, changed)
+        # At once, before anything is waited for: a service built from the new rows later is not
+        # among these. Their writes in flight are waited for, so that part is not on the event loop.
+        marked = mark_changed(changed)
+        if marked:
+            await run_in_threadpool(retire_marked, marked)
 
     after_commit(request, retire)
 

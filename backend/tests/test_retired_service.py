@@ -568,6 +568,37 @@ def test_the_unasked_retire_is_of_the_service_that_differed_and_no_other(old):
     assert device_keys.read_time() == changes  # and no request in flight is refused for it
 
 
+def test_an_unasked_retire_that_failed_is_tried_again_when_rows_have_differed_that_long_again(old, unasked, monkeypatch):
+    def differing():
+        with pytest.raises(HTTPException):
+            get_session_vyos_service(_request(_row(host="b.lab", read=device_keys.read_time())))
+
+    def broken():
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(old, "retire", broken)
+    differing()
+    unasked.clock[0] += UNRETIRED_SECONDS
+    differing()
+    unasked.pop()()
+
+    differing()
+    assert unasked == [] and _retiring == set()
+    unasked.clock[0] += UNRETIRED_SECONDS
+    differing()
+    assert len(unasked) == 1
+
+
+def test_an_unasked_retire_leaves_the_count_of_another_service(old, unasked):
+    with pytest.raises(HTTPException):
+        get_session_vyos_service(_request(_row(host="b.lab", read=device_keys.read_time())))
+    seen = dict(_differing)
+
+    _retire_unasked(ROW, VyOSService(VyOSDeviceConfig(hostname="z.lab", apikey="k", version="1.5")))
+
+    assert _differing == seen and seen
+
+
 def test_the_unasked_retire_does_not_run_on_the_requests_thread(old, monkeypatch):
     monkeypatch.setattr("session_vyos_service.UNRETIRED_SECONDS", 0.0)
     ran: List[int] = []
@@ -727,22 +758,28 @@ def _handle(request: Any, order: List[str], fail: bool = False) -> None:
     asyncio.run(handler())
 
 
-def test_changed_instances_are_retired_once_each_after_the_commit(monkeypatch):
+def _marking(monkeypatch, order: List[str]) -> None:
+    def mark(instance_ids):
+        order.append("marked " + " ".join(instance_ids))
+        return list(instance_ids)
+
+    monkeypatch.setattr(session_router, "mark_changed", mark)
+    monkeypatch.setattr(session_router, "retire_marked", lambda marked: order.append("retired " + " ".join(marked)))
+
+
+def test_changed_instances_are_retired_together_after_the_commit(monkeypatch):
     order: List[str] = []
-    monkeypatch.setattr(
-        session_router, "retire_session_services", lambda ids: order.extend(f"retired {instance_id}" for instance_id in ids),
-    )
+    _marking(monkeypatch, order)
 
     _handle(_admin_request(order), order)
 
-    assert order == ["changed", "committed", "released", "retired row-1", "retired row-2"]
+    # All the rows in one go, the moment the change is committed; the waiting comes after.
+    assert order == ["changed", "committed", "released", "marked row-1 row-2 row-1", "retired row-1 row-2 row-1"]
 
 
 def test_nothing_is_retired_when_the_change_was_rolled_back(monkeypatch):
     order: List[str] = []
-    monkeypatch.setattr(
-        session_router, "retire_session_services", lambda ids: order.extend(f"retired {instance_id}" for instance_id in ids),
-    )
+    _marking(monkeypatch, order)
     request = _admin_request(order)
 
     with pytest.raises(HTTPException):
@@ -877,10 +914,34 @@ def test_one_instance_that_cannot_be_retired_does_not_keep_the_others(old, monke
 
     monkeypatch.setattr(_other("row-0"), "retire", broken)
 
+    before = device_keys.read_time()
+
     retire_session_services(["row-0", ROW, ROW])
 
     assert old.retired is True and cached_session_service(ROW) is None
+    assert device_keys.read_time() == before + 2  # each row once
     assert cached_session_service("row-0") is not None  # and that one stays as it was
+
+
+def test_the_services_to_retire_are_taken_before_a_thread_is_waited_for(old, monkeypatch):
+    """However late the retire gets a thread, a service built from the new row meanwhile is not its."""
+    made: List[Any] = []
+
+    async def late(work, *args):
+        retire_session_service(ROW, only=old)  # rows differed for long enough (_admit)
+        read = device_keys.read_time()
+        made.append((get_session_vyos_service(_request(_row(host="b.lab", key="k-new", read=read))), read))
+        return work(*args)
+
+    monkeypatch.setattr(session_router, "run_in_threadpool", late)
+    request = cast(Any, SimpleNamespace(state=SimpleNamespace()))
+
+    session_router._retire_once_committed(request, [ROW])
+    run_after_commit(request)
+
+    ((new, read),) = made
+    assert old.retired is True and cached_session_service(ROW) is new and new.retired is False
+    assert get_session_vyos_service(_request(_row(host="b.lab", key="k-new", read=read))) is new
 
 
 def test_a_service_that_took_the_place_while_another_instance_was_waited_for_is_left_alone(old, monkeypatch):

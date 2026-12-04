@@ -227,7 +227,9 @@ def _retire_unasked(instance_id: str, service: VyOSService) -> None:
     finally:
         with _lock:
             _retiring.discard(instance_id)
-            _differing.pop(instance_id, None)
+            # A retire that failed is tried again only when rows have differed that long again.
+            if _differing.get(instance_id, (None, 0.0))[0] is service:
+                del _differing[instance_id]
 
 
 def _differs(built: VyOSDeviceConfig, instance: dict) -> bool:
@@ -279,20 +281,26 @@ def retire_session_services(instance_ids: Iterable[str], only: Optional[VyOSServ
     Retire the VyOS services of these instances and drop the rows' routers.
 
     For rows whose settings were changed or that were deleted, once that is
-    committed. First, for all of them at once, every request that read the
-    row before now is refused (``device_keys.row_changed``) and the service
-    registered now, the one from before the change, is taken. Then each is
-    retired in turn (``VyOSService.retire``), which waits for a write it has
-    in flight, so call this off the event loop. A service stays registered
-    until it is retired and its row is dropped (``device_keys.forget``), so
-    no request notes another router for the row or builds another service
-    while the old one still writes; and a service that took its place while
-    this waited (see ``_admit``) is left alone. The row leaves its router's
-    shared state until its new settings are verified against the router.
+    committed: ``mark_changed`` and then ``retire_marked``, which waits for
+    the writes in flight, so call this off the event loop.
 
     With ``only``, nothing is done for a row unless that service is the one registered.
     """
-    waiting: List[Tuple[str, VyOSService]] = []
+    retire_marked(mark_changed(instance_ids, only))
+
+
+def mark_changed(instance_ids: Iterable[str], only: Optional[VyOSService] = None) -> List[Tuple[str, VyOSService]]:
+    """
+    Refuse the requests that read these rows before now, and take the services to retire.
+
+    The first step of a retire, for all the rows at once and without waiting
+    for anything, so that it can be taken the moment the change is committed:
+    every request that read a row before now is refused
+    (``device_keys.row_changed``), and the service registered now, the one
+    from before the change, is the one ``retire_marked`` retires. A row with
+    no service is dropped here (``device_keys.forget``).
+    """
+    marked: List[Tuple[str, VyOSService]] = []
     with _lock:
         for instance_id in dict.fromkeys(instance_ids):
             service = _session_device_registry.registered(instance_id)
@@ -302,8 +310,23 @@ def retire_session_services(instance_ids: Iterable[str], only: Optional[VyOSServ
             if service is None:
                 _drop(instance_id)
             else:
-                waiting.append((instance_id, service))
-    for instance_id, service in waiting:
+                marked.append((instance_id, service))
+    return marked
+
+
+def retire_marked(marked: List[Tuple[str, VyOSService]]) -> None:
+    """
+    Retire the services ``mark_changed`` took, each in turn, and drop their rows.
+
+    ``VyOSService.retire`` waits for a write the service has in flight, so
+    call this off the event loop. A service stays registered until it is
+    retired and its row is dropped (``device_keys.forget``), so no request
+    notes another router for the row or builds another service while the old
+    one still writes; and a service that took its place while this waited
+    (see ``_admit``) is left alone. The row leaves its router's shared state
+    until its new settings are verified against the router.
+    """
+    for instance_id, service in marked:
         try:
             service.retire()
         except Exception:
