@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,203 +13,193 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
 import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
-import { snmpService, SNMPv3View, SNMPv3ViewOid } from "@/lib/api/snmp";
-import { SNMPMultiValueField } from "./SNMPMultiValueField";
+import { snmpService, SNMPv3View } from "@/lib/api/snmp";
+import {
+  normalizeV3ViewDraft,
+  snmpV3ViewDraft,
+  snmpV3ViewProblem,
+  snmpV3ViewSaveOps,
+  type SNMPv3ViewDraft,
+  type SNMPv3ViewOidDraft,
+} from "@/lib/api/snmp-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 
-interface SNMPv3ViewModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  existing: SNMPv3View | null;
+  /** null for Add. */
+  entry: SNMPv3View | null;
+  /** The configured view names (Add rejects a taken one). */
   existingNames: string[];
   onSuccess: () => void;
 }
 
-interface EditableOid {
-  oid: string;
-  mask: string;
-  exclude: string[];
-}
+const BLANK_ROW: SNMPv3ViewOidDraft = { oid: "", mask: "", exclude: [] };
 
-function toEditable(oids: SNMPv3ViewOid[]): EditableOid[] {
-  return oids.map((o) => ({ oid: o.oid, mask: o.mask ?? "", exclude: o.exclude }));
-}
-
-export function SNMPv3ViewModal({
-  open,
-  onOpenChange,
-  existing,
-  existingNames,
-  onSuccess,
-}: SNMPv3ViewModalProps) {
+export function SNMPv3ViewModal({ open, onOpenChange, entry, existingNames, onSuccess }: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
-  const isEdit = existing !== null;
-  const [name, setName] = useState(existing?.name ?? "");
-  const [oids, setOids] = useState<EditableOid[]>(
-    existing ? toEditable(existing.oids) : []
-  );
-
-  const [submitting, setSubmitting] = useState(false);
+  const isEdit = entry !== null;
+  // A view needs at least one OID: Add starts with one row.
+  const [draft, setDraft] = useState<SNMPv3ViewDraft>(() => {
+    const initial = snmpV3ViewDraft(entry);
+    return entry ? initial : { ...initial, oids: [{ ...BLANK_ROW }] };
+  });
+  // A stable React key per row (never reused), so a removed row's inputs do not
+  // pass their own typed text to the row that takes its place.
+  const nextRowId = useRef(0);
+  const [rowIds, setRowIds] = useState<number[]>(() => draft.oids.map(() => nextRowId.current++));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const updateOid = (index: number, patch: Partial<EditableOid>) => {
-    setOids((prev) => prev.map((o, i) => (i === index ? { ...o, ...patch } : o)));
+  const update = (patch: Partial<SNMPv3ViewDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const updateRow = (index: number, patch: Partial<SNMPv3ViewOidDraft>) => {
+    setDraft((prev) => ({ ...prev, oids: prev.oids.map((row, i) => (i === index ? { ...row, ...patch } : row)) }));
+    setError(null);
+  };
+
+  const addRow = () => {
+    const id = nextRowId.current++;
+    setDraft((prev) => ({ ...prev, oids: [...prev.oids, { ...BLANK_ROW }] }));
+    setRowIds((prev) => [...prev, id]);
+    setError(null);
+  };
+
+  const removeRow = (index: number) => {
+    setDraft((prev) => ({ ...prev, oids: prev.oids.filter((_, i) => i !== index) }));
+    setRowIds((prev) => prev.filter((_, i) => i !== index));
+    setError(null);
+  };
+
+  const problem = snmpV3ViewProblem(entry, draft, existingNames);
+  const hasChanges = snmpV3ViewSaveOps(entry, normalizeV3ViewDraft(draft)).length > 0;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const n = name.trim();
-    if (!n) {
-      setError(t("view.nameRequired"));
-      return;
-    }
-    if (!isEdit && existingNames.includes(n)) {
-      setError(t("view.exists", { name: n }));
-      return;
-    }
-    const cleaned = oids
-      .map((o) => ({ ...o, oid: o.oid.trim() }))
-      .filter((o) => o.oid !== "");
-    const keys = cleaned.map((o) => o.oid);
-    if (new Set(keys).size !== keys.length) {
-      setError(t("view.duplicateOid"));
-      return;
-    }
-
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await snmpService.saveV3View(existing, {
-        name: n,
-        oids: cleaned.map((o) => ({
-          oid: o.oid,
-          mask: o.mask.trim() || null,
-          exclude: o.exclude,
-        })),
-      });
+      await snmpService.saveV3View(entry, normalizeV3ViewDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, t("view.saveFailed")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("view.editTitle") : t("view.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("view.description")}
-          </DialogDescription>
+          <DialogDescription>{t("view.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 py-1">
-            <div className="space-y-1.5">
-              <Label htmlFor="view-name">{t("view.name")}</Label>
-              <Input
-                id="view-name"
-                placeholder={t("view.namePlaceholder")}
-                value={name}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  setError(null);
-                }}
-                disabled={isEdit}
-                className={isEdit ? "font-mono bg-muted" : "font-mono"}
-              />
+        <div className="space-y-5 py-1">
+          <div className="space-y-1.5">
+            <Label htmlFor="view-name">{t("view.name")}</Label>
+            <Input
+              id="view-name"
+              placeholder={t("view.namePlaceholder")}
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
+              disabled={isEdit}
+              className={isEdit ? "font-mono bg-muted" : "font-mono"}
+            />
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-sm font-medium">{t("content.oidSubtrees")}</span>
+              <Button type="button" size="sm" variant="outline" onClick={addRow}>
+                <Plus className="h-4 w-4 mr-1" />
+                {t("view.addOid")}
+              </Button>
             </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">{t("content.oidSubtrees")}</Label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() =>
-                    setOids((prev) => [...prev, { oid: "", mask: "", exclude: [] }])
-                  }
-                >
-                  <Plus className="h-4 w-4 mr-1" />
-                  {t("view.addOid")}
-                </Button>
-              </div>
-
-              {oids.length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  {t("view.noOids")}
-                </p>
-              ) : (
-                oids.map((oid, index) => (
-                  <div
-                    key={index}
-                    className="space-y-3 rounded-md border border-border p-3"
-                  >
-                    <div className="flex items-end gap-2">
-                      <div className="flex-1 space-y-1.5">
-                        <Label className="text-xs font-medium">OID</Label>
-                        <Input
-                          placeholder={t("view.oidPlaceholder")}
-                          value={oid.oid}
-                          onChange={(e) => updateOid(index, { oid: e.target.value })}
-                          className="font-mono"
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-9 w-9 text-destructive hover:text-destructive"
-                        onClick={() =>
-                          setOids((prev) => prev.filter((_, i) => i !== index))
-                        }
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <Label className="text-xs font-medium">{t("view.mask")}</Label>
+            {draft.oids.map((row, index) => {
+              const rowId = rowIds[index];
+              return (
+                <div key={rowId} className="space-y-3 rounded-md border border-border p-3">
+                  <div className="flex items-end gap-2">
+                    <div className="flex-1 space-y-1.5">
+                      <Label htmlFor={`view-oid-${rowId}`} className="text-xs font-medium">
+                        {t("view.oid")}
+                      </Label>
                       <Input
-                        placeholder={t("view.maskPlaceholder")}
-                        value={oid.mask}
-                        onChange={(e) => updateOid(index, { mask: e.target.value })}
+                        id={`view-oid-${rowId}`}
+                        placeholder={t("view.oidPlaceholder")}
+                        value={row.oid}
+                        onChange={(e) => updateRow(index, { oid: e.target.value })}
                         className="font-mono"
                       />
                     </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-9 w-9 text-destructive hover:text-destructive"
+                      aria-label={t("view.removeOid")}
+                      title={t("view.removeOid")}
+                      onClick={() => removeRow(index)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
 
-                    <SNMPMultiValueField
-                      label={t("view.excludedOids")}
-                      description={t("view.excludedOidsHelp")}
-                      placeholder={t("view.excludedPlaceholder")}
-                      values={oid.exclude}
-                      onChange={(vals) => updateOid(index, { exclude: vals })}
+                  <div className="space-y-1.5">
+                    <Label htmlFor={`view-mask-${rowId}`} className="text-xs font-medium">
+                      {t("view.mask")}
+                    </Label>
+                    <Input
+                      id={`view-mask-${rowId}`}
+                      placeholder={t("view.maskPlaceholder")}
+                      value={row.mask}
+                      onChange={(e) => updateRow(index, { mask: e.target.value })}
+                      className="font-mono"
                     />
                   </div>
-                ))
-              )}
-            </div>
-          </div>
-        </ScrollArea>
 
-        {error && (
+                  <MultiValueInput
+                    label={t("view.excludedOids")}
+                    values={row.exclude}
+                    onChange={(exclude) => updateRow(index, { exclude })}
+                    placeholder={t("view.excludedPlaceholder")}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {(problem || error) && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
+            <span className="whitespace-pre-wrap">
+              {problem ? t(`view.errors.${problem.key}`, problem.values) : error}
+            </span>
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>
