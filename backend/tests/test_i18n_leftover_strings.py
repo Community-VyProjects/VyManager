@@ -49,11 +49,13 @@ def test_webproxy_day_displays_use_catalog_keys():
 
 def test_relay_policy_token_stays_english():
     text = RELAY.read_text()
-    assert '<span className="font-mono">{p.label}</span>' in text
+    # The policy tokens come from capabilities and are shown as sent to VyOS.
+    assert "names={policy.options || []}" in text
+    assert "<NamedListSelect" in text
+    assert "RELAY_AGENTS_POLICIES" not in text
     assert "t(`modal.policyLabels." not in text
-    assert 't(`modal.policies.${p.value}`)' in text
-    assert '{ value: "append", label: "Append" }' in text
-    assert en_message(REPO, "dhcpRelay.json", "modal.policies.append") == "Append own relay options to packet"
+    assert "t(`modal.policies." not in text
+    assert en_message(REPO, "dhcpRelay.json", "modal.defaultValue") == "{value} (default)"
     try:
         en_message(REPO, "dhcpRelay.json", "modal.policyLabels.append")
     except KeyError:

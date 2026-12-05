@@ -22,6 +22,7 @@
   "operationFailed": "操作失败",
   "optional": "可选",
   "refresh": "刷新",
+  "removeValue": "移除 {value}",
   "retry": "重试",
   "save": "保存",
   "saving": "正在保存...",

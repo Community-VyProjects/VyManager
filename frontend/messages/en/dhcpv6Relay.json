@@ -4,6 +4,7 @@
   "content": {
     "loadFailed": "Failed to load DHCPv6 relay configuration",
     "statusFailed": "Failed to update service status",
+    "deleteFailed": "Failed to delete the DHCPv6 relay service",
     "unconfigured": "Unconfigured",
     "active": "Active",
     "title": "DHCPv6 Relay",
@@ -19,37 +20,41 @@
     "configureRelay": "Configure DHCPv6 Relay",
     "serviceStatus": "Service Status",
     "maxHopCount": "Max Hop Count",
-    "defaultTen": "Default (10)",
     "listenInterfaces": "Listen Interfaces",
     "upstreamInterfaces": "Upstream Interfaces",
     "globalOptions": "Global Options",
     "interfaceIdOption": "Interface-ID Option",
     "noServerAddresses": "No server addresses"
   },
+  "confirm": {
+    "disableTitle": "Disable DHCPv6 relay?",
+    "disableDescription": "Client DHCPv6 requests will no longer be forwarded. The configuration is kept.",
+    "enableTitle": "Enable DHCPv6 relay?",
+    "enableDescription": "The relay starts forwarding client DHCPv6 requests with the stored configuration.",
+    "deleteTitle": "Delete DHCPv6 relay?",
+    "deleteDescription": "This removes the whole DHCPv6 relay service: listen and upstream interfaces and global options."
+  },
   "modal": {
     "errors": {
-      "invalidIpv6": "\"{addr}\" is not a valid IPv6 address",
-      "duplicateAddress": "{addr} is already listed for {iface}",
-      "upstreamRequired": "At least one upstream interface is required to forward DHCPv6 requests",
-      "hopCountRange": "Max hop count must be an integer between 1 and 255",
       "listenInvalid": "Listen interface {iface}: \"{addr}\" is not a valid IPv6 address",
       "upstreamInvalid": "Upstream interface {iface}: \"{addr}\" is not a valid IPv6 address",
-      "configFailed": "Configuration failed"
+      "duplicateAddress": "{addr} is already listed for {iface}",
+      "hopCountRange": "Max hop count must be an integer between {min} and {max}",
+      "listenRequired": "At least one listen interface is required",
+      "upstreamRequired": "At least one upstream interface is required to forward DHCPv6 requests",
+      "upstreamAddressRequired": "Upstream interface {iface} needs at least one server address",
+      "updateFailed": "Failed to save the DHCPv6 relay configuration"
     },
     "editTitle": "Edit DHCPv6 Relay Configuration",
     "editDescription": "Modify the DHCPv6 relay service settings.",
     "createDescription": "Set up the DHCPv6 relay agent to forward client requests to a centralized server.",
     "disableService": "Disable DHCPv6 Relay service",
-    "optionalSuffix": "(optional)",
-    "listenHelp": "Interfaces the relay agent listens on for client DHCPv6 requests. Optionally specify the IPv6 source address to listen on for each interface.",
-    "ipv6AddressOptional": "IPv6 address (optional)",
-    "upstreamHelp": "Interfaces used to forward DHCPv6 requests to the server. Add one or more server IPv6 addresses per interface.",
-    "serverIpv6Address": "Server IPv6 address",
+    "examplePlaceholder": "e.g. {example}",
+    "listenAddress": "Listen address on {iface}",
+    "serverIpv6Address": "Server IPv6 addresses",
+    "selectListenInterface": "Select listen interface to add",
     "selectUpstreamInterface": "Select upstream interface to add",
-    "globalOptionsHelp": "Advanced tuning — leave blank to use defaults.",
-    "hopCountHelp": "Discard relay packets that have reached this hop count (1–255).",
     "useInterfaceIdOption": "Use Interface-ID Option",
-    "interfaceIdHelp": "Add an interface-ID option to relayed packets identifying the interface on which the client request was received.",
     "saveConfiguration": "Save Configuration"
   }
 }

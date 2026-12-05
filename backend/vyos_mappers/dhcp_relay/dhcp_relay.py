@@ -1,20 +1,30 @@
-"""DHCP Relay Service Command Mapper."""
-from typing import List
+"""DHCP Relay Service Command Mapper.
+
+service dhcp-relay is the same on VyOS 1.4 and 1.5. One class holds the commands.
+"""
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dhcp-relay"]
 
+# relay-options relay-agents-packets `allowed:` on both labs.
+RELAY_AGENTS_PACKETS_VALUES = ["append", "replace", "forward", "discard"]
+
 
 class DHCPRelayMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """Mapper for service dhcp-relay. Identical on VyOS 1.4 and 1.5."""
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_dhcp_relay_config
+
+        return parse_dhcp_relay_config(self, full_config)
 
     # ========================================================================
     # Global service paths
     # ========================================================================
 
     def get_dhcp_relay_delete(self) -> List[str]:
-        return BASE
+        return BASE[:]
 
     def get_global_disable(self) -> List[str]:
         return BASE + ["disable"]
@@ -26,25 +36,16 @@ class DHCPRelayMapper(BaseFeatureMapper):
     def get_interface(self, interface: str) -> List[str]:
         return BASE + ["interface", interface]
 
-    def get_interface_delete(self, interface: str) -> List[str]:
-        return BASE + ["interface", interface]
-
     def get_interfaces_delete(self) -> List[str]:
         return BASE + ["interface"]
 
     def get_listen_interface(self, interface: str) -> List[str]:
         return BASE + ["listen-interface", interface]
 
-    def get_listen_interface_delete(self, interface: str) -> List[str]:
-        return BASE + ["listen-interface", interface]
-
     def get_listen_interfaces_delete(self) -> List[str]:
         return BASE + ["listen-interface"]
 
     def get_upstream_interface(self, interface: str) -> List[str]:
-        return BASE + ["upstream-interface", interface]
-
-    def get_upstream_interface_delete(self, interface: str) -> List[str]:
         return BASE + ["upstream-interface", interface]
 
     def get_upstream_interfaces_delete(self) -> List[str]:
@@ -57,15 +58,15 @@ class DHCPRelayMapper(BaseFeatureMapper):
     def get_server(self, address: str) -> List[str]:
         return BASE + ["server", address]
 
-    def get_server_delete(self, address: str) -> List[str]:
-        return BASE + ["server", address]
-
     def get_servers_delete(self) -> List[str]:
         return BASE + ["server"]
 
     # ========================================================================
-    # Relay options paths
+    # Relay options paths (single-value leaves)
     # ========================================================================
+
+    def get_relay_options_delete(self) -> List[str]:
+        return BASE + ["relay-options"]
 
     def get_hop_count(self, value: str) -> List[str]:
         return BASE + ["relay-options", "hop-count", value]
@@ -84,3 +85,7 @@ class DHCPRelayMapper(BaseFeatureMapper):
 
     def get_relay_agents_packets_delete(self) -> List[str]:
         return BASE + ["relay-options", "relay-agents-packets"]
+
+    def relay_agents_packets_values(self) -> List[str]:
+        """The relay-agents-packets policies the lab `allowed:` line lists."""
+        return list(RELAY_AGENTS_PACKETS_VALUES)

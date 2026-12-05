@@ -1,7 +1,10 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import { dhcpv6RelayDeleteOps, dhcpv6RelayDisableOps, dhcpv6RelaySaveOps } from "./dhcpv6-relay-save-ops";
 
 export interface DHCPv6ListenInterface {
   interface: string;
+  /** One address per listen interface (a set replaces it). */
   address: string | null;
 }
 
@@ -10,7 +13,8 @@ export interface DHCPv6UpstreamInterface {
   addresses: string[];
 }
 
-export interface DHCPv6RelayConfig {
+/** What the modal saves. */
+export interface DHCPv6RelaySettings {
   disabled: boolean;
   max_hop_count: number | null;
   use_interface_id_option: boolean;
@@ -18,19 +22,35 @@ export interface DHCPv6RelayConfig {
   upstream_interfaces: DHCPv6UpstreamInterface[];
 }
 
+export interface DHCPv6RelayConfig extends DHCPv6RelaySettings {
+  /** `service dhcpv6-relay` exists (a bare node counts). */
+  configured: boolean;
+}
+
+/** A type alias (not an interface) so it passes as ICU message values. */
+export type NumericRange = {
+  min: number;
+  max: number;
+};
+
+interface FeatureFlag {
+  supported: boolean;
+  description: string;
+}
+
 export interface DHCPv6RelayCapabilities {
   version: string;
   features: {
-    dhcpv6_relay: { supported: boolean; description: string };
-    disable: { supported: boolean; description: string };
-    max_hop_count: { supported: boolean; description: string; min: number; max: number; default: number };
-    use_interface_id_option: { supported: boolean; description: string };
-    listen_interface: { supported: boolean; description: string };
-    listen_interface_address: { supported: boolean; description: string };
-    upstream_interface: { supported: boolean; description: string };
-    upstream_interface_address: { supported: boolean; description: string };
+    dhcpv6_relay: FeatureFlag;
+    disable: FeatureFlag;
+    /** The lab `numeric --range` bounds and the value the lab uses when unset. */
+    max_hop_count: FeatureFlag & { range: NumericRange; default: number };
+    use_interface_id_option: FeatureFlag;
+    listen_interface: FeatureFlag;
+    listen_interface_address: FeatureFlag;
+    upstream_interface: FeatureFlag;
+    upstream_interface_address: FeatureFlag;
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
 }
 
 export interface VyOSResponse {
@@ -44,6 +64,8 @@ export interface BatchOperation {
   value?: string | null;
 }
 
+const NO_CHANGES: VyOSResponse = { success: true };
+
 class DHCPv6RelayService {
   async getCapabilities(): Promise<DHCPv6RelayCapabilities> {
     return apiClient.get<DHCPv6RelayCapabilities>("/vyos/dhcpv6-relay/capabilities");
@@ -55,41 +77,28 @@ class DHCPv6RelayService {
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/dhcpv6-relay/batch", { operations });
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/dhcpv6-relay/batch", { operations });
+    if (!result.success) {
+      const error: ApiError = { message: result.error || "" };
+      throw error;
+    }
+    return result;
+  }
+
+  async updateConfig(original: DHCPv6RelayConfig, updated: DHCPv6RelaySettings): Promise<VyOSResponse> {
+    return this.batchConfigure(dhcpv6RelaySaveOps(original, updated));
   }
 
   async setDisabled(disabled: boolean): Promise<VyOSResponse> {
-    const op = disabled ? "set_disable" : "delete_disable";
-    return this.batch([{ op }]);
+    return this.batchConfigure(dhcpv6RelayDisableOps(disabled));
   }
 
-  async configure(config: DHCPv6RelayConfig): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "delete_dhcpv6_relay" }];
-
-    if (config.disabled) {
-      ops.push({ op: "set_disable" });
-    }
-    if (config.use_interface_id_option) {
-      ops.push({ op: "set_use_interface_id_option" });
-    }
-    if (config.max_hop_count != null) {
-      ops.push({ op: "set_max_hop_count", value: String(config.max_hop_count) });
-    }
-    for (const li of config.listen_interfaces) {
-      ops.push({ op: "set_listen_interface", value: li.interface });
-      if (li.address) {
-        ops.push({ op: "set_listen_interface_address", value: `${li.interface},${li.address}` });
-      }
-    }
-    for (const ui of config.upstream_interfaces) {
-      ops.push({ op: "set_upstream_interface", value: ui.interface });
-      for (const addr of ui.addresses) {
-        ops.push({ op: "set_upstream_interface_address", value: `${ui.interface},${addr}` });
-      }
-    }
-
-    return this.batch(ops);
+  /** `delete service dhcpv6-relay`. */
+  async deleteRelay(): Promise<VyOSResponse> {
+    return this.batchConfigure(dhcpv6RelayDeleteOps());
   }
 }
 

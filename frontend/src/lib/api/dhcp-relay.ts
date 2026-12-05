@@ -1,34 +1,65 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import { dhcpRelayDeleteOps, dhcpRelayDisableOps, dhcpRelaySaveOps } from "./dhcp-relay-save-ops";
 
-export interface DHCPRelayOptions {
+export interface DHCPRelayOptionValues {
   hop_count: number | null;
   max_size: number | null;
   relay_agents_packets: string | null;
 }
 
-export interface DHCPRelayConfig {
+export interface DHCPRelayOptions extends DHCPRelayOptionValues {
+  /** `relay-options` exists (a bare node left after its last leaf counts). */
+  configured: boolean;
+}
+
+/** What the modal saves. */
+export interface DHCPRelaySettings {
   disabled: boolean;
+  /** Broadcast `interface` (multi). */
   interfaces: string[];
   listen_interfaces: string[];
   upstream_interfaces: string[];
   servers: string[];
+  relay_options: DHCPRelayOptionValues;
+}
+
+export interface DHCPRelayConfig extends DHCPRelaySettings {
+  /** `service dhcp-relay` exists (a bare node counts). */
+  configured: boolean;
   relay_options: DHCPRelayOptions;
+}
+
+/** A type alias (not an interface) so it passes as ICU message values. */
+export type NumericRange = {
+  min: number;
+  max: number;
+};
+
+interface FeatureFlag {
+  supported: boolean;
+  description: string;
+}
+
+/** A numeric leaf: the lab `numeric --range` bounds and the value the lab uses when unset. */
+export interface DHCPRelayNumericFeature extends FeatureFlag {
+  range: NumericRange;
+  default: number;
 }
 
 export interface DHCPRelayCapabilities {
   version: string;
   features: {
-    dhcp_relay: { supported: boolean; description: string };
-    disable: { supported: boolean; description: string };
-    interface: { supported: boolean; description: string };
-    listen_interface: { supported: boolean; description: string };
-    upstream_interface: { supported: boolean; description: string };
-    server: { supported: boolean; description: string };
-    hop_count: { supported: boolean; description: string; min: number; max: number; default: number };
-    max_size: { supported: boolean; description: string; min: number; max: number; default: number };
-    relay_agents_packets: { supported: boolean; description: string; options: string[]; default: string };
+    dhcp_relay: FeatureFlag;
+    disable: FeatureFlag;
+    interface: FeatureFlag;
+    listen_interface: FeatureFlag;
+    upstream_interface: FeatureFlag;
+    server: FeatureFlag;
+    hop_count: DHCPRelayNumericFeature;
+    max_size: DHCPRelayNumericFeature;
+    relay_agents_packets: FeatureFlag & { options: string[]; default: string };
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
 }
 
 export interface VyOSResponse {
@@ -42,6 +73,8 @@ export interface BatchOperation {
   value?: string | null;
 }
 
+const NO_CHANGES: VyOSResponse = { success: true };
+
 class DHCPRelayService {
   async getCapabilities(): Promise<DHCPRelayCapabilities> {
     return apiClient.get<DHCPRelayCapabilities>("/vyos/dhcp-relay/capabilities");
@@ -53,44 +86,28 @@ class DHCPRelayService {
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
-    return apiClient.post<VyOSResponse>("/vyos/dhcp-relay/batch", { operations });
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/dhcp-relay/batch", { operations });
+    if (!result.success) {
+      const error: ApiError = { message: result.error || "" };
+      throw error;
+    }
+    return result;
+  }
+
+  async updateConfig(original: DHCPRelayConfig, updated: DHCPRelaySettings): Promise<VyOSResponse> {
+    return this.batchConfigure(dhcpRelaySaveOps(original, updated));
   }
 
   async setDisabled(disabled: boolean): Promise<VyOSResponse> {
-    const op = disabled ? "set_disable" : "delete_disable";
-    return this.batch([{ op }]);
+    return this.batchConfigure(dhcpRelayDisableOps(disabled));
   }
 
-  async configure(config: DHCPRelayConfig): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "delete_dhcp_relay" }];
-
-    for (const server of config.servers) {
-      ops.push({ op: "set_server", value: server });
-    }
-    for (const iface of config.interfaces) {
-      ops.push({ op: "set_interface", value: iface });
-    }
-    for (const iface of config.listen_interfaces) {
-      ops.push({ op: "set_listen_interface", value: iface });
-    }
-    for (const iface of config.upstream_interfaces) {
-      ops.push({ op: "set_upstream_interface", value: iface });
-    }
-    if (config.relay_options.hop_count != null) {
-      ops.push({ op: "set_hop_count", value: String(config.relay_options.hop_count) });
-    }
-    if (config.relay_options.max_size != null) {
-      ops.push({ op: "set_max_size", value: String(config.relay_options.max_size) });
-    }
-    if (config.relay_options.relay_agents_packets != null) {
-      ops.push({ op: "set_relay_agents_packets", value: config.relay_options.relay_agents_packets });
-    }
-    if (config.disabled) {
-      ops.push({ op: "set_disable" });
-    }
-
-    return this.batch(ops);
+  /** `delete service dhcp-relay`. */
+  async deleteRelay(): Promise<VyOSResponse> {
+    return this.batchConfigure(dhcpRelayDeleteOps());
   }
 }
 

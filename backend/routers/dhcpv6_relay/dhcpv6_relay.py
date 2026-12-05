@@ -1,10 +1,10 @@
 """DHCPv6 Relay Service Router.
 
 API endpoints for managing VyOS DHCPv6 Relay configuration.
-The template structure is identical between VyOS 1.4 and 1.5.
+service dhcpv6-relay is the same on VyOS 1.4 and 1.5.
 
 Endpoints:
-  GET  /vyos/dhcpv6-relay/capabilities  — version-aware feature flags
+  GET  /vyos/dhcpv6-relay/capabilities  — feature flags and ranges
   GET  /vyos/dhcpv6-relay/config        — normalized relay configuration
   POST /vyos/dhcpv6-relay/batch         — atomic set/delete operations
 """
@@ -12,15 +12,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
-from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dhcpv6_relay import DHCPv6RelayMapper
 from vyos_builders.dhcpv6_relay import DHCPv6RelayBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,8 @@ class DHCPv6UpstreamInterface(BaseModel):
 
 
 class DHCPv6RelayConfig(BaseModel):
+    """Full DHCPv6 relay service configuration."""
+    configured: bool = False  # service dhcpv6-relay exists (a bare node counts)
     disabled: bool = False
     max_hop_count: Optional[int] = None
     use_interface_id_option: bool = False
@@ -55,9 +57,8 @@ class DHCPv6RelayBatchOperation(BaseModel):
     value: Optional[str] = Field(
         None,
         description=(
-            "Argument(s) for the operation. "
-            "Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated (e.g., 'eth0,2001:db8::1')."
+            "Argument(s) for the operation: one value, or 'interface,address' "
+            "for a two-argument op; none for a zero-arg op."
         ),
     )
 
@@ -78,7 +79,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_dhcpv6_relay_capabilities(request: Request):
-    """Return DHCPv6 relay feature capabilities based on the VyOS version."""
+    """Return DHCPv6 relay feature capabilities."""
     await require_read_permission(request, FeatureGroup.DHCPV6_RELAY)
     try:
         service = get_session_vyos_service(request)
@@ -88,6 +89,8 @@ async def get_dhcpv6_relay_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dhcpv6_relay_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -106,8 +109,10 @@ async def get_dhcpv6_relay_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("dhcpv6_relay", version)
+        mapper = cast(DHCPv6RelayMapper, CommandMapperRegistry.get_mapper("dhcpv6_relay", version))
         return DHCPv6RelayConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dhcpv6_relay_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -129,35 +134,22 @@ async def dhcpv6_relay_batch_configure(
         builder = DHCPv6RelayBatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+            # Each comma part is trimmed, so a blank part counts as missing (400).
+            value = (
+                ",".join(part.strip() for part in operation.value.split(","))
+                if operation.value
+                else operation.value
+            )
+            call_comma_batch_op(builder, operation.op, value)
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "DHCPv6 Relay configuration updated"},
+            data={"message": "DHCPv6 Relay configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in dhcpv6_relay_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")
-
