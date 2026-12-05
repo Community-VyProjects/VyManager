@@ -1,7 +1,9 @@
 """The staged changes of each router, in the ``staged_changes`` table.
 
-One row is one save: the operations a page sent, each with the observation it
-was staged against (``conflicts.observe``). The rows of a router, in ``seq``
+One row is one save: the operations of a page's save that change something
+(``net.without_no_ops``), each with the observation it was staged against
+(``conflicts.observe``). A later save by the same author can cut a row down
+again (``reseal_change``, ``replace_operations``). The rows of a router, in ``seq``
 order, are its candidate. They are keyed by the router (``device_keys``), so
 every verified instance row on it shares them.
 

@@ -363,7 +363,7 @@ class VyOSService:
         self._cached_config: Optional[Dict[str, Any]] = None
         # (live config object, its revision)
         self._revision: Optional[tuple] = None
-        # (live config object, ids of the staged changes, live with them applied)
+        # (live config object, the staged change objects, live with them applied)
         self._candidate_view: Optional[tuple] = None
         # Held while an answer of the router is recorded under the row, and by retire().
         self._recording = threading.RLock()
