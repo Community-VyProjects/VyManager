@@ -246,6 +246,8 @@ export interface IsisCapabilities {
     interface_fast_reroute: IsisFeature;
     srv6: IsisFeature;
     te_export: IsisFeature;
+    /** Router-level ldp-sync: off below a VRF. */
+    ldp_sync: IsisFeature;
   };
   lsp_refresh_interval: { min: number; max: number };
   /** FRR defaults of the LSP timers (the same on both versions). */

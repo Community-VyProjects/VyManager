@@ -391,7 +391,8 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
                     )
                 method(*parts)
         except ValueError as e:
-            # A leaf this version lacks, or a packed value with the wrong arity.
+            # A leaf this version lacks, a set FRR refuses below a VRF, or a
+            # packed value with the wrong arity.
             raise HTTPException(status_code=400, detail=str(e))
         except AttributeError as e:
             # A packed protocol op whose value names no mapper path.

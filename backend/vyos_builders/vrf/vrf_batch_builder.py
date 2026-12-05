@@ -14,10 +14,10 @@ from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
 from vyos_mappers.vrf import VrfBgpMapper, VrfMapper
 from .vrf_protocol import (
-    PROTOCOL_BUILDERS,
     ArityError,
     parse_vrf_protocol_op,
     run_vrf_protocol_op,
+    vrf_protocol_capabilities,
     vrf_protocol_op_exists,
 )
 from vyos_builders.base import BatchBuilder
@@ -297,6 +297,6 @@ class VrfBatchBuilder(BatchBuilder):
                 },
             },
             # VRF IS-IS ops run the global IS-IS builder, so the VRF tab reads
-            # that builder's capabilities.
-            "isis": PROTOCOL_BUILDERS["isis"](self.version).get_capabilities(),
+            # that builder's capabilities as they hold below a VRF.
+            "isis": vrf_protocol_capabilities("isis", self.version),
         }

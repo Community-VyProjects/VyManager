@@ -22,7 +22,7 @@ import {
   type IsisSpfDelayForm,
   type IsisTimersForm,
 } from "@/lib/api/isis-save-ops";
-import { isisLspRefreshRange } from "@/lib/isis-feature-flags";
+import { isisLdpSyncSupported, isisLspRefreshRange } from "@/lib/isis-feature-flags";
 import { IsisSectionCard } from "./IsisSectionCard";
 import { useIsisSection } from "./useIsisSection";
 
@@ -48,6 +48,7 @@ export function IsisTimersCard({
   const section = useIsisSection<IsisTimersForm>(t("page.saveTimersFailed"));
   const shown = section.form ?? isisTimersForm(global);
   const lspRefresh = isisLspRefreshRange(capabilities);
+  const ldpSync = isisLdpSyncSupported(capabilities?.features);
   const defaults = capabilities?.lsp_timer_defaults;
   const defaultText = (value: number | undefined) =>
     value === undefined ? tc("default") : t("fields.defaultValue", { value: String(value) });
@@ -99,28 +100,32 @@ export function IsisTimersCard({
             />
           </div>
         ))}
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="isis-ldp-sync"
-            checked={shown.ldp_sync}
-            disabled={!section.editing}
-            onCheckedChange={(c) => section.update({ ldp_sync: c === true })}
-          />
-          <Label htmlFor="isis-ldp-sync" className="text-sm">{t("advanced.ldpSync")}</Label>
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="isis-timer-ldp_sync_holddown" className="text-sm">{t("fields.ldpSyncHolddown")}</Label>
-          <Input
-            id="isis-timer-ldp_sync_holddown"
-            type="number"
-            value={shown.ldp_sync_holddown}
-            disabled={!section.editing || !shown.ldp_sync}
-            onChange={(e) => section.update({ ldp_sync_holddown: e.target.value })}
-            placeholder={tc("notSet")}
-            min={ISIS_LDP_SYNC_HOLDDOWN.min}
-            max={ISIS_LDP_SYNC_HOLDDOWN.max}
-          />
-        </div>
+        {ldpSync && (
+          <>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="isis-ldp-sync"
+                checked={shown.ldp_sync}
+                disabled={!section.editing}
+                onCheckedChange={(c) => section.update({ ldp_sync: c === true })}
+              />
+              <Label htmlFor="isis-ldp-sync" className="text-sm">{t("advanced.ldpSync")}</Label>
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="isis-timer-ldp_sync_holddown" className="text-sm">{t("fields.ldpSyncHolddown")}</Label>
+              <Input
+                id="isis-timer-ldp_sync_holddown"
+                type="number"
+                value={shown.ldp_sync_holddown}
+                disabled={!section.editing || !shown.ldp_sync}
+                onChange={(e) => section.update({ ldp_sync_holddown: e.target.value })}
+                placeholder={tc("notSet")}
+                min={ISIS_LDP_SYNC_HOLDDOWN.min}
+                max={ISIS_LDP_SYNC_HOLDDOWN.max}
+              />
+            </div>
+          </>
+        )}
       </div>
     </IsisSectionCard>
   );

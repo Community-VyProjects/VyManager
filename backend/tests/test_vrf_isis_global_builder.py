@@ -37,6 +37,9 @@ SAMPLES = {
 }
 #: Version-only nodes (``IsisMapper._VERSIONED_NODES``) by op-name fragment.
 GATED = ("interface_lfa", "interface_ti_lfa", "interface_remote_lfa", "sr_srv6", "te_export")
+#: FRR on both labs: "LDP-Sync only runs on Default VRF". The deletes and the
+#: interface ldp-sync leaves commit below a VRF.
+DEFAULT_VRF_ONLY = ["set_ldp_sync", "set_ldp_sync_holddown"]
 
 
 def _ops():
@@ -69,12 +72,16 @@ def _run_vrf(version: str, name: str, args):
 def test_the_global_builder_has_ops():
     # The parametrized cases below are not vacuous.
     assert len(OPS) > 200
+    assert len(SHARED_OPS) == len(OPS) - len(DEFAULT_VRF_ONLY)
     assert {"set_net", "delete_isis", "set_redistribute_ipv4", "delete_sr_srv6"} <= {name for name, _ in OPS}
 
 
+SHARED_OPS = [(name, args) for name, args in OPS if name not in DEFAULT_VRF_ONLY]
+
+
 @pytest.mark.parametrize("version", VERSIONS)
-@pytest.mark.parametrize("name, args", OPS, ids=[name for name, _ in OPS])
-def test_every_global_op_runs_under_the_vrf(version, name, args):
+@pytest.mark.parametrize("name, args", SHARED_OPS, ids=[name for name, _ in SHARED_OPS])
+def test_every_other_global_op_runs_under_the_vrf(version, name, args):
     """Same paths with ``vrf name <vrf>`` in front; the same rejection otherwise."""
     reference = IsisBatchBuilder(version)
     try:
@@ -103,8 +110,29 @@ def test_gated_ops_follow_the_labs(version):
             _run_vrf(version, name, args)
         except ValueError:
             rejected.append(name)
-    expected = sorted(gated + ["set_domain_password_md5"]) if version == "1.4" else []
-    assert sorted(rejected) == expected
+    expected = gated + ["set_domain_password_md5"] if version == "1.4" else []
+    assert sorted(rejected) == sorted(expected + DEFAULT_VRF_ONLY)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_router_level_ldp_sync_is_refused_below_a_vrf(version):
+    for name, args in (("set_ldp_sync", []), ("set_ldp_sync_holddown", ["10"])):
+        with pytest.raises(ValueError, match="^isis ldp-sync is not supported in a VRF$") as error:
+            _run_vrf(version, name, args)
+        assert not isinstance(error.value, ArityError)
+        # The global tree takes it.
+        getattr(IsisBatchBuilder(version), name)(*args)
+    base = PREFIX + ["protocols", "isis"]
+    assert _run_vrf(version, "delete_ldp_sync", []) == [{"op": "delete", "path": base + ["ldp-sync"]}]
+    assert _run_vrf(version, "delete_ldp_sync_holddown", []) == [
+        {"op": "delete", "path": base + ["ldp-sync", "holddown"]},
+    ]
+    assert _run_vrf(version, "set_interface_ldp_sync_holddown", ["eth1", "10"]) == [
+        {"op": "set", "path": base + ["interface", "eth1", "ldp-sync", "holddown", "10"]},
+    ]
+    assert _run_vrf(version, "set_interface_ldp_sync_disable", ["eth1"]) == [
+        {"op": "set", "path": base + ["interface", "eth1", "ldp-sync", "disable"]},
+    ]
 
 
 def test_gate_reads_the_global_mapper_not_the_version(monkeypatch):
@@ -183,7 +211,11 @@ def test_there_is_no_vrf_isis_mapper():
 @pytest.mark.parametrize("version", VERSIONS)
 def test_capabilities_carry_the_global_isis_capabilities(version):
     capabilities = VrfBatchBuilder(version).get_capabilities()
-    assert capabilities["isis"] == IsisBatchBuilder(version).get_capabilities()
+    expected = IsisBatchBuilder(version).get_capabilities()
+    # The one difference below a VRF.
+    assert expected["features"]["ldp_sync"]["supported"] is True
+    expected["features"]["ldp_sync"]["supported"] = False
+    assert capabilities["isis"] == expected
     # One flag per leaf: the VRF tab reads the IS-IS section, not a second copy.
     assert not [key for key in capabilities["features"] if key.startswith("isis_")]
     assert capabilities["features"]["isis"]["supported"] is True

@@ -59,6 +59,12 @@ class IsisBatchBuilder(BatchBuilder):
                     "supported": _TE_EXPORT in nodes,
                     "description": "Traffic Engineering Database export",
                 },
+                # Both labs commit it here; FRR refuses it below a VRF, where
+                # vrf_protocol.DEFAULT_VRF_ONLY turns this flag off.
+                "ldp_sync": {
+                    "supported": True,
+                    "description": "Router-level LDP-IGP synchronization",
+                },
             },
             "lsp_refresh_interval": {"min": lsp_refresh_min, "max": lsp_refresh_max},
             "lsp_timer_defaults": self.m.lsp_timer_defaults(),

@@ -8,7 +8,7 @@ Version differences stay on the feature mapper.
 from __future__ import annotations
 
 import inspect
-from typing import Any, Callable, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.dhcp_server.dhcp_server_batch_builder import DHCPServerBatchBuilder
@@ -46,7 +46,30 @@ FEATURE_BUILDERS = {
     "rpki": RpkiBatchBuilder,
 }
 _ALL_BUILDERS = {**FEATURE_BUILDERS, **PROTOCOL_BUILDERS}
+# Global builder sets FRR refuses below a VRF: per protocol, the capability
+# flag that hides them and their op suffixes. IS-IS on both labs: "LDP-Sync
+# only runs on Default VRF" (the interface ldp-sync leaves do commit). The
+# deletes stay, since the node is in the VRF template tree.
+DEFAULT_VRF_ONLY: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "isis": {"ldp_sync": ("ldp_sync", "ldp_sync_holddown")},
+}
 _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
+
+
+def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
+    """The global builder's capabilities as they hold below a VRF."""
+    capabilities = PROTOCOL_BUILDERS[proto](version).get_capabilities()
+    for flag in DEFAULT_VRF_ONLY.get(proto, {}):
+        capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
+    return capabilities
+
+
+def _require_vrf_support(verb: str, proto: str, suffix: str) -> None:
+    if verb != "set":
+        return
+    for flag, suffixes in DEFAULT_VRF_ONLY.get(proto, {}).items():
+        if suffix in suffixes:
+            raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
 
 
 def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:
@@ -404,6 +427,7 @@ def run_vrf_protocol_op(
         path = prefix + ["protocols", proto]
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)
 
+    _require_vrf_support(verb, proto, suffix)
     inner = PROTOCOL_BUILDERS[proto](owner.version)
     inner_name = f"{verb}_{suffix}"
     method = getattr(inner, inner_name, None)

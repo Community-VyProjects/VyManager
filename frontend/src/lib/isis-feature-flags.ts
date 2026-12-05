@@ -8,6 +8,7 @@ export interface IsisFeatureFlags {
   interface_fast_reroute: IsisFeatureLeaf;
   srv6: IsisFeatureLeaf;
   te_export: IsisFeatureLeaf;
+  ldp_sync: IsisFeatureLeaf;
 }
 
 /** Interface LFA, remote LFA and TI-LFA (``interface <if> fast-reroute``). */
@@ -22,6 +23,11 @@ export function isisSrv6Supported(features: IsisFeatureFlags | undefined): boole
 
 export function isisTeExportSupported(features: IsisFeatureFlags | undefined): boolean {
   return features?.te_export?.supported === true;
+}
+
+/** Router-level ``ldp-sync``; FRR refuses it below a VRF. */
+export function isisLdpSyncSupported(features: IsisFeatureFlags | undefined): boolean {
+  return features?.ldp_sync?.supported === true;
 }
 
 /** Range used before capabilities load: the one both releases accept. */

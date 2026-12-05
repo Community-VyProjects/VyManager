@@ -229,6 +229,18 @@ def test_1_5_isis_leaf_on_1_4_is_400(client, operation, node):
     assert client.executed == []
 
 
+@pytest.mark.parametrize("operation", [
+    {"op": "set_vrf_isis_ldp_sync", "value": "T-V"},
+    {"op": "set_vrf_isis_ldp_sync_holddown", "value": "T-V,10"},
+])
+def test_isis_router_level_ldp_sync_is_400(client, operation):
+    # FRR on both labs: "LDP-Sync only runs on Default VRF".
+    resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "isis ldp-sync is not supported in a VRF"
+    assert client.executed == []
+
+
 @pytest.mark.parametrize("operation, detail", [
     ({"op": "set_vrf_bgp_peer_group_solo", "value": "T-V,PG"}, "peer-group solo is not supported on this device"),
     ({"op": "delete_vrf_bgp_af_redistribute_metric", "value": "T-V,ipv4-unicast,nhrp"},
