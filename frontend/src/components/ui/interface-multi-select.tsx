@@ -16,6 +16,8 @@ export interface InterfaceMultiSelectProps {
    * `InterfaceSelect` fetches the full list itself.
    */
   interfaces?: InterfaceName[];
+  /** Optional predicate applied on top of hiding the selected values. */
+  filter?: (iface: InterfaceName) => boolean;
   placeholder?: string;
   disabled?: boolean;
   id?: string;
@@ -32,6 +34,7 @@ export function InterfaceMultiSelect({
   values,
   onChange,
   interfaces,
+  filter,
   placeholder,
   disabled,
   id,
@@ -47,7 +50,7 @@ export function InterfaceMultiSelect({
           if (v && !values.includes(v)) onChange([...values, v]);
         }}
         interfaces={interfaces}
-        filter={(iface) => !values.includes(iface.name)}
+        filter={(iface) => !values.includes(iface.name) && (!filter || filter(iface))}
         placeholder={placeholder ?? tc("addInterface")}
         disabled={disabled}
         className={className}

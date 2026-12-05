@@ -1,10 +1,20 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import {
   Network,
   RefreshCw,
@@ -13,26 +23,22 @@ import {
   Ban,
   Loader2,
   AlertTriangle,
+  AlertCircle,
   Server,
   ArrowDownToLine,
   ArrowUpFromLine,
   Radio,
   Settings2,
+  Trash2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { dhcpRelayService, DHCPRelayConfig } from "@/lib/api/dhcp-relay";
+import { dhcpRelayService, DHCPRelayCapabilities, DHCPRelayConfig } from "@/lib/api/dhcp-relay";
+import { thrownMessage } from "@/lib/api-error";
 import { DHCPRelayModal } from "./DHCPRelayModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
-function isConfigured(config: DHCPRelayConfig): boolean {
-  return (
-    config.servers.length > 0 ||
-    config.interfaces.length > 0 ||
-    config.listen_interfaces.length > 0 ||
-    config.upstream_interfaces.length > 0
-  );
-}
+type ConfirmKind = "disable" | "enable" | "delete";
 
 export function DHCPRelayContent() {
   const t = useTranslations("dhcpRelay");
@@ -41,39 +47,88 @@ export function DHCPRelayContent() {
   const hasWritePermission = canWrite(FeatureGroup.DHCP_RELAY);
 
   const [config, setConfig] = useState<DHCPRelayConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<DHCPRelayCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [disableLoading, setDisableLoading] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await dhcpRelayService.getConfig(refresh);
-      setConfig(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  // The pending action outlives the close so the dialog text does not flip while it animates out.
+  const [confirmKind, setConfirmKind] = useState<ConfirmKind>("disable");
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [confirmSaving, setConfirmSaving] = useState(false);
+  const [confirmError, setConfirmError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [caps, cfg] = await Promise.all([
+          dhcpRelayService.getCapabilities(),
+          dhcpRelayService.getConfig(refresh),
+        ]);
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        setError(thrownMessage(err, t("content.loadFailed")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
-  const handleToggleDisable = async () => {
-    if (!config || !hasWritePermission) return;
-    setDisableLoading(true);
-    setError(null);
-    const result = await dhcpRelayService.setDisabled(!config.disabled);
-    if (!result.success) {
-      setError(result.error ?? t("content.statusFailed"));
-    } else {
-      await loadData(true);
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing || confirmSaving;
+
+  const openModal = () => {
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
+
+  const openConfirm = (kind: ConfirmKind) => {
+    setConfirmKind(kind);
+    setConfirmError(null);
+    setConfirmOpen(true);
+  };
+
+  const handleConfirmOpenChange = (next: boolean) => {
+    if (!next && confirmSaving) return;
+    setConfirmOpen(next);
+  };
+
+  const handleConfirm = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWritePermission) return;
+    setConfirmSaving(true);
+    setConfirmError(null);
+    try {
+      if (confirmKind === "delete") await dhcpRelayService.deleteRelay();
+      else await dhcpRelayService.setDisabled(confirmKind === "disable");
+      setConfirmOpen(false);
+      void reload();
+    } catch (err) {
+      setConfirmError(
+        thrownMessage(err, confirmKind === "delete" ? t("content.deleteFailed") : t("content.statusFailed")),
+      );
+    } finally {
+      setConfirmSaving(false);
     }
-    setDisableLoading(false);
   };
 
   if (loading) {
@@ -84,22 +139,31 @@ export function DHCPRelayContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
-  const configured = config ? isConfigured(config) : false;
+  const configured = config.configured;
+  const options = config.relay_options;
+  const hasOptions = options.hop_count !== null || options.max_size !== null || options.relay_agents_packets !== null;
+  const toggleKind: ConfirmKind = config.disabled ? "enable" : "disable";
+  const confirmApply =
+    confirmKind === "delete"
+      ? tc("delete")
+      : confirmKind === "disable"
+        ? t("content.disableService")
+        : t("content.enableService");
 
   const statusBadge = !configured ? (
     <Badge variant="secondary" className="bg-muted text-muted-foreground">{t("content.unconfigured")}</Badge>
-  ) : config?.disabled ? (
+  ) : config.disabled ? (
     <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400">{tc("disabled")}</Badge>
   ) : (
     <Badge variant="secondary" className="bg-green-500/10 text-green-600 dark:text-green-500">{t("content.active")}</Badge>
@@ -132,30 +196,41 @@ export function DHCPRelayContent() {
             <div className="flex items-center gap-2">
               {hasWritePermission && configured && (
                 <Button
-                  variant={config?.disabled ? "default" : "outline"}
+                  variant={config.disabled ? "default" : "outline"}
                   size="sm"
-                  onClick={handleToggleDisable}
-                  disabled={disableLoading}
+                  onClick={() => openConfirm(toggleKind)}
+                  disabled={writeBusy}
                 >
-                  {disableLoading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                  {config?.disabled ? t("content.enableService") : t("content.disableService")}
+                  {config.disabled ? t("content.enableService") : t("content.disableService")}
                 </Button>
               )}
               {hasWritePermission && (
-                <Button size="sm" onClick={() => setModalOpen(true)}>
+                <Button size="sm" onClick={openModal} disabled={writeBusy}>
                   <Pencil className="h-4 w-4 mr-2" />
                   {configured ? t("content.editConfiguration") : t("content.configure")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWritePermission && configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openConfirm("delete")}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {tc("delete")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
           {/* Disabled warning banner */}
-          {configured && config?.disabled && (
+          {configured && config.disabled && (
             <div className="mb-4 flex items-center gap-3 p-3 rounded-md bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400">
               <AlertTriangle className="h-4 w-4 shrink-0" />
               <span className="text-sm font-medium">
@@ -166,8 +241,8 @@ export function DHCPRelayContent() {
                   variant="outline"
                   size="sm"
                   className="ml-auto border-amber-500/30 hover:bg-amber-500/10"
-                  onClick={handleToggleDisable}
-                  disabled={disableLoading}
+                  onClick={() => openConfirm("enable")}
+                  disabled={writeBusy}
                 >
                   {t("content.reenable")}
                 </Button>
@@ -175,10 +250,11 @@ export function DHCPRelayContent() {
             </div>
           )}
 
-          {/* Inline error (e.g. toggle failure) */}
-          {error && config && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 border border-destructive/20 text-destructive text-sm whitespace-pre-wrap font-mono">
-              {error}
+          {/* Refresh error while a loaded config is shown */}
+          {error && (
+            <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="whitespace-pre-wrap">{error}</span>
             </div>
           )}
         </div>
@@ -197,7 +273,7 @@ export function DHCPRelayContent() {
                   {t("content.emptyDescription")}
                 </p>
                 {hasWritePermission && (
-                  <Button onClick={() => setModalOpen(true)}>
+                  <Button onClick={openModal} disabled={writeBusy}>
                     <Pencil className="h-4 w-4 mr-2" />
                     {t("content.configureRelay")}
                   </Button>
@@ -209,30 +285,30 @@ export function DHCPRelayContent() {
               {/* Stat cards */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                 <StatCard
-                  icon={config?.disabled
+                  icon={config.disabled
                     ? <Ban className="h-4 w-4 text-amber-500" />
                     : <CheckCircle2 className="h-4 w-4 text-green-500" />}
-                  iconBg={config?.disabled ? "bg-amber-500/10" : "bg-green-500/10"}
+                  iconBg={config.disabled ? "bg-amber-500/10" : "bg-green-500/10"}
                   label={t("content.serviceStatus")}
-                  value={config?.disabled ? tc("disabled") : t("content.active")}
+                  value={config.disabled ? tc("disabled") : t("content.active")}
                 />
                 <StatCard
                   icon={<Server className="h-4 w-4 text-primary" />}
                   iconBg="bg-primary/10"
                   label={t("content.dhcpServers")}
-                  value={String(config?.servers.length ?? 0)}
+                  value={String(config.servers.length)}
                 />
                 <StatCard
                   icon={<ArrowDownToLine className="h-4 w-4 text-primary" />}
                   iconBg="bg-primary/10"
                   label={t("content.listenInterfaces")}
-                  value={String(config?.listen_interfaces.length ?? 0)}
+                  value={String(config.listen_interfaces.length)}
                 />
                 <StatCard
                   icon={<ArrowUpFromLine className="h-4 w-4 text-primary" />}
                   iconBg="bg-primary/10"
                   label={t("content.upstreamInterfaces")}
-                  value={String(config?.upstream_interfaces.length ?? 0)}
+                  value={String(config.upstream_interfaces.length)}
                 />
               </div>
 
@@ -240,12 +316,11 @@ export function DHCPRelayContent() {
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                 {/* Left column */}
                 <div className="space-y-4">
-                  {/* DHCP Servers */}
                   <DetailCard
                     title={t("content.dhcpServers")}
                     icon={<Server className="h-4 w-4 text-muted-foreground" />}
                   >
-                    {config && config.servers.length > 0 ? (
+                    {config.servers.length > 0 ? (
                       <div className="flex flex-wrap gap-2">
                         {config.servers.map((s) => (
                           <Badge key={s} variant="secondary" className="font-mono">{s}</Badge>
@@ -256,33 +331,28 @@ export function DHCPRelayContent() {
                     )}
                   </DetailCard>
 
-                  {/* Relay Options */}
                   <DetailCard
                     title={t("content.relayOptions")}
                     icon={<Settings2 className="h-4 w-4 text-muted-foreground" />}
                   >
-                    {config && (
-                      config.relay_options.hop_count != null ||
-                      config.relay_options.max_size != null ||
-                      config.relay_options.relay_agents_packets != null
-                    ) ? (
+                    {hasOptions ? (
                       <dl className="space-y-2 text-sm">
-                        {config.relay_options.hop_count != null && (
+                        {options.hop_count !== null && (
                           <div className="flex justify-between">
                             <dt className="text-muted-foreground">{t("content.hopCount")}</dt>
-                            <dd className="font-mono font-medium">{config.relay_options.hop_count}</dd>
+                            <dd className="font-mono font-medium">{options.hop_count}</dd>
                           </div>
                         )}
-                        {config.relay_options.max_size != null && (
+                        {options.max_size !== null && (
                           <div className="flex justify-between">
                             <dt className="text-muted-foreground">{t("content.maxPacketSize")}</dt>
-                            <dd className="font-mono font-medium">{t("content.bytes", { value: String(config.relay_options.max_size) })}</dd>
+                            <dd className="font-mono font-medium">{t("content.bytes", { value: String(options.max_size) })}</dd>
                           </div>
                         )}
-                        {config.relay_options.relay_agents_packets != null && (
+                        {options.relay_agents_packets !== null && (
                           <div className="flex justify-between">
                             <dt className="text-muted-foreground">{t("content.relayAgentsPolicy")}</dt>
-                            <dd className="font-mono font-medium capitalize">{config.relay_options.relay_agents_packets}</dd>
+                            <dd className="font-mono font-medium">{options.relay_agents_packets}</dd>
                           </div>
                         )}
                       </dl>
@@ -294,7 +364,7 @@ export function DHCPRelayContent() {
 
                 {/* Right column */}
                 <div className="space-y-4">
-                  {config && config.listen_interfaces.length > 0 && (
+                  {config.listen_interfaces.length > 0 && (
                     <DetailCard
                       title={t("content.listenInterfaces")}
                       icon={<ArrowDownToLine className="h-4 w-4 text-muted-foreground" />}
@@ -307,7 +377,7 @@ export function DHCPRelayContent() {
                     </DetailCard>
                   )}
 
-                  {config && config.upstream_interfaces.length > 0 && (
+                  {config.upstream_interfaces.length > 0 && (
                     <DetailCard
                       title={t("content.upstreamInterfaces")}
                       icon={<ArrowUpFromLine className="h-4 w-4 text-muted-foreground" />}
@@ -320,7 +390,7 @@ export function DHCPRelayContent() {
                     </DetailCard>
                   )}
 
-                  {config && config.interfaces.length > 0 && (
+                  {config.interfaces.length > 0 && (
                     <DetailCard
                       title={t("content.broadcastInterfaces")}
                       icon={<Radio className="h-4 w-4 text-muted-foreground" />}
@@ -340,11 +410,45 @@ export function DHCPRelayContent() {
       </div>
 
       <DHCPRelayModal
+        key={modalKey}
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
-        onSuccess={() => loadData(true)}
+        onOpenChange={setModalOpen}
         config={config}
+        capabilities={capabilities}
+        onSuccess={() => void reload()}
       />
+
+      <AlertDialog open={confirmOpen} onOpenChange={handleConfirmOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t(`confirm.${confirmKind}Title`)}</AlertDialogTitle>
+            <AlertDialogDescription>{t(`confirm.${confirmKind}Description`)}</AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {confirmError && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-sm text-destructive whitespace-pre-wrap">{confirmError}</p>
+            </div>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={confirmSaving}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleConfirm}
+              disabled={confirmSaving}
+              className={
+                confirmKind === "delete"
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : undefined
+              }
+            >
+              {confirmSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {confirmApply}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

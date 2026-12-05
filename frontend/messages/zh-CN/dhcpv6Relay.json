@@ -4,6 +4,7 @@
   "content": {
     "loadFailed": "加载 DHCPv6 中继配置失败",
     "statusFailed": "更新服务状态失败",
+    "deleteFailed": "删除 DHCPv6 中继服务失败",
     "unconfigured": "未配置",
     "active": "活动",
     "title": "DHCPv6 中继",
@@ -19,37 +20,42 @@
     "configureRelay": "配置 DHCPv6 中继",
     "serviceStatus": "服务状态",
     "maxHopCount": "最大跳数",
-    "defaultTen": "默认（10）",
     "listenInterfaces": "监听接口",
     "upstreamInterfaces": "上游接口",
     "globalOptions": "全局选项",
     "interfaceIdOption": "Interface-ID 选项",
     "noServerAddresses": "无服务器地址"
   },
+  "confirm": {
+    "disableTitle": "禁用 DHCPv6 中继？",
+    "disableDescription": "将不再转发客户端 DHCPv6 请求。配置会保留。",
+    "enableTitle": "启用 DHCPv6 中继？",
+    "enableDescription": "中继将使用已保存的配置开始转发客户端 DHCPv6 请求。",
+    "deleteTitle": "删除 DHCPv6 中继？",
+    "deleteDescription": "这将删除整个 DHCPv6 中继服务：监听接口、上游接口和全局选项。"
+  },
   "modal": {
     "errors": {
-      "invalidIpv6": "“{addr}”不是有效的 IPv6 地址",
-      "duplicateAddress": "{addr} 已在 {iface} 的列表中",
-      "upstreamRequired": "至少需要一个上游接口来转发 DHCPv6 请求",
-      "hopCountRange": "最大跳数必须是 1 到 255 之间的整数",
       "listenInvalid": "监听接口 {iface}：“{addr}”不是有效的 IPv6 地址",
       "upstreamInvalid": "上游接口 {iface}：“{addr}”不是有效的 IPv6 地址",
-      "configFailed": "配置失败"
+      "duplicateAddress": "{addr} 已在 {iface} 的列表中",
+      "hopCountRange": "最大跳数必须是 {min} 到 {max} 之间的整数",
+      "listenRequired": "至少需要一个监听接口",
+      "upstreamRequired": "至少需要一个上游接口来转发 DHCPv6 请求",
+      "upstreamAddressRequired": "上游接口 {iface} 至少需要一个服务器地址",
+      "updateFailed": "保存 DHCPv6 中继配置失败"
     },
     "editTitle": "编辑 DHCPv6 中继配置",
     "editDescription": "修改 DHCPv6 中继服务设置。",
     "createDescription": "设置 DHCPv6 中继代理，将客户端请求转发到集中式服务器。",
     "disableService": "禁用 DHCPv6 中继服务",
-    "optionalSuffix": "（可选）",
-    "listenHelp": "中继代理监听客户端 DHCPv6 请求的接口。可以为每个接口指定要监听的 IPv6 源地址。",
-    "ipv6AddressOptional": "IPv6 地址（可选）",
-    "upstreamHelp": "用于将 DHCPv6 请求转发到服务器的接口。每个接口可添加一个或多个服务器 IPv6 地址。",
+    "examplePlaceholder": "例如 {example}",
+    "listenAddress": "{iface} 上的监听地址",
     "serverIpv6Address": "服务器 IPv6 地址",
+    "selectListenInterface": "选择要添加的监听接口",
     "selectUpstreamInterface": "选择要添加的上游接口",
-    "globalOptionsHelp": "高级调优——留空则使用默认值。",
-    "hopCountHelp": "丢弃达到此跳数的中继数据包（1–255）。",
+    "removeInterface": "移除 {iface}",
     "useInterfaceIdOption": "使用 Interface-ID 选项",
-    "interfaceIdHelp": "在中继的数据包中添加 interface-ID 选项，用于标识接收客户端请求的接口。",
     "saveConfiguration": "保存配置"
   }
 }
