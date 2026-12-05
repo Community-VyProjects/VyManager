@@ -18,8 +18,9 @@ Config tree:
         interface          (iface name, required for interface mode)
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.ndp_proxy import NdpProxyMapper
 from vyos_builders.base import BatchBuilder
 
 
@@ -28,11 +29,18 @@ class NdpProxyBatchBuilder(BatchBuilder):
 
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("ndp_proxy", version)
+        self.m = cast(
+            NdpProxyMapper,
+            CommandMapperRegistry.get_mapper("ndp_proxy", version),
+        )
 
     # ========================================================================
     # Global Operations
     # ========================================================================
+
+    def delete_ndp_proxy(self) -> "NdpProxyBatchBuilder":
+        """Delete service ndp-proxy, bare node included."""
+        return self.add_delete(self.m.get_ndp_proxy_path())
 
     def set_route_refresh(self, value: str) -> "NdpProxyBatchBuilder":
         return self.add_set(self.m.get_route_refresh(value))
@@ -107,26 +115,35 @@ class NdpProxyBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
+        # Ranges and defaults are the lab node.def val_help/help on both versions.
         return {
             "version": self.version,
             "features": {
                 "ndp_proxy": {"supported": True, "description": "NDP Proxy configuration"},
-                "route_refresh": {"supported": True, "description": "IPv6 route refresh interval (10000-120000 ms)"},
+                "route_refresh": {
+                    "supported": True,
+                    "description": "IPv6 route refresh interval in ms",
+                    "range": {"min": 10000, "max": 120000},
+                    "default": 30000,
+                },
                 "interface": {"supported": True, "description": "Listener interface configuration"},
                 "interface_disable": {"supported": True, "description": "Disable an interface instance"},
                 "interface_enable_router_bit": {"supported": True, "description": "Enable router bit in Neighbor Advertisement messages"},
-                "interface_timeout": {"supported": True, "description": "NA response timeout (500-120000 ms)"},
-                "interface_ttl": {"supported": True, "description": "Proxy entry cache TTL (10000-120000 ms)"},
+                "interface_timeout": {
+                    "supported": True,
+                    "description": "NA response timeout in ms",
+                    "range": {"min": 500, "max": 120000},
+                    "default": 500,
+                },
+                "interface_ttl": {
+                    "supported": True,
+                    "description": "Proxy entry cache TTL in ms",
+                    "range": {"min": 10000, "max": 120000},
+                    "default": 30000,
+                },
                 "prefix": {"supported": True, "description": "IPv6 prefix/address for NDP proxy"},
                 "prefix_disable": {"supported": True, "description": "Disable a prefix instance"},
                 "prefix_mode": {"supported": True, "description": "Proxy mode: static, auto, or interface"},
                 "prefix_interface": {"supported": True, "description": "Forwarding interface (required for interface mode)"},
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }

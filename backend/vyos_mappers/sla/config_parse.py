@@ -1,8 +1,7 @@
 """Read-model for SLA config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. Version keys come from the mapper (MergedMapper), not from
-hardcoded 1.4/1.5 branches here.
+the tree. The tree is the same on VyOS 1.4 and 1.5.
 """
 
 from typing import Any, Dict, Optional
@@ -41,20 +40,30 @@ def _parse_twamp_server(sla_raw: dict) -> Dict[str, Any]:
     return {"enabled": True, "port": _parse_port(twamp_raw)}
 
 
-def _empty() -> Dict[str, Any]:
+def _empty(configured: bool) -> Dict[str, Any]:
     return {
+        "configured": configured,
         "owamp_server": _disabled_server(),
         "twamp_server": _disabled_server(),
     }
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/sla/config payload."""
-    sla_raw = full_config.get("service", {}).get("sla", {})
-    if not sla_raw:
-        return _empty()
+    """Normalise full VyOS config into the GET /vyos/sla/config payload.
+
+    ``configured`` is key membership of ``service sla``: removing the last
+    server leaves the bare node on the device, and only the service delete
+    removes it.
+    """
+    service = full_config.get("service", {})
+    if not isinstance(service, dict) or "sla" not in service:
+        return _empty(False)
+    sla_raw = service["sla"]
+    if not isinstance(sla_raw, dict):
+        return _empty(True)
 
     return {
+        "configured": True,
         "owamp_server": _parse_owamp_server(sla_raw),
         "twamp_server": _parse_twamp_server(sla_raw),
     }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Network,
   RefreshCw,
   Pencil,
@@ -22,23 +32,23 @@ import {
   ChevronDown,
   ChevronRight,
   AlertTriangle,
+  AlertCircle,
+  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   ndpProxyService,
+  NdpProxyCapabilities,
   NdpProxyConfig,
   NdpProxyInterface,
 } from "@/lib/api/ndp-proxy";
+import { prefixDraft } from "@/lib/api/ndp-proxy-save-ops";
+import type { ApiError } from "@/lib/types/api";
 import { NdpProxyGlobalModal } from "./NdpProxyGlobalModal";
 import { NdpProxyInterfaceModal } from "./NdpProxyInterfaceModal";
 import { DeleteNdpProxyInterfaceModal } from "./DeleteNdpProxyInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-
-function formatMs(value: number | null, defaultLabel: string): string {
-  if (value === null) return defaultLabel;
-  return `${value} ms`;
-}
 
 export function NdpProxyContent() {
   const t = useTranslations("ndpProxy");
@@ -47,7 +57,9 @@ export function NdpProxyContent() {
   const hasWrite = canWrite(FeatureGroup.NDP_PROXY);
 
   const [config, setConfig] = useState<NdpProxyConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<NdpProxyCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedInterface, setExpandedInterface] = useState<string | null>(null);
 
@@ -56,24 +68,71 @@ export function NdpProxyContent() {
   const [editingInterface, setEditingInterface] = useState<NdpProxyInterface | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<NdpProxyInterface | null>(null);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const cfg = await ndpProxyService.getConfig(refresh);
-      setConfig(cfg);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("content.loadFailed")
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeSaving, setRemoveSaving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [caps, cfg] = await Promise.all([
+          ndpProxyService.getCapabilities(),
+          ndpProxyService.getConfig(refresh),
+        ]);
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        setError((err as ApiError).message || t("content.loadFailed"));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
+
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing || removeSaving;
+
+  const openRemove = () => {
+    setRemoveError(null);
+    setRemoveOpen(true);
+  };
+
+  const handleRemoveOpenChange = (next: boolean) => {
+    if (!next && removeSaving) return;
+    setRemoveOpen(next);
+  };
+
+  const handleRemove = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWrite) return;
+    setRemoveSaving(true);
+    setRemoveError(null);
+    try {
+      await ndpProxyService.deleteService();
+      setRemoveOpen(false);
+      void reload();
+    } catch (err) {
+      setRemoveError((err as ApiError).message || t("remove.failed"));
+    } finally {
+      setRemoveSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -83,20 +142,30 @@ export function NdpProxyContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
-  const totalPrefixes = config?.interfaces.reduce((sum, i) => sum + i.prefixes.length, 0) ?? 0;
-  const disabledInterfaces = config?.interfaces.filter((i) => i.disabled).length ?? 0;
-  const existingNames = config?.interfaces.map((i) => i.name) ?? [];
+  const features = capabilities.features;
+  const totalPrefixes = config.interfaces.reduce((sum, i) => sum + i.prefixes.length, 0);
+  const disabledInterfaces = config.interfaces.filter((i) => i.disabled).length;
+  const existingNames = config.interfaces.map((i) => i.name);
+  const msValue = (value: number | null, fallback: number) =>
+    value !== null
+      ? t("content.msValue", { value })
+      : t("content.defaultValue", { value: t("content.msValue", { value: fallback }) });
+
+  const openInterfaceModal = (iface: NdpProxyInterface | null) => {
+    setEditingInterface(iface);
+    setInterfaceModalOpen(true);
+  };
 
   return (
     <>
@@ -111,6 +180,12 @@ export function NdpProxyContent() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
+                  <Badge
+                    variant={config.configured ? "default" : "secondary"}
+                    className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
+                  >
+                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                  </Badge>
                   {!hasWrite && (
                     <Badge variant="secondary">{tc("readOnly")}</Badge>
                   )}
@@ -123,19 +198,31 @@ export function NdpProxyContent() {
 
             <div className="flex items-center gap-2">
               {hasWrite && (
-                <Button size="sm" onClick={() => setGlobalModalOpen(true)}>
+                <Button size="sm" onClick={() => setGlobalModalOpen(true)} disabled={writeBusy}>
                   <Pencil className="h-4 w-4 mr-2" />
                   {t("content.editSettings")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWrite && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={openRemove}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.removeService")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
-          {error && config && (
+          {error && (
             <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
               <span className="whitespace-pre-wrap">{error}</span>
@@ -151,7 +238,7 @@ export function NdpProxyContent() {
               icon={<Network className="h-4 w-4 text-primary" />}
               iconBg="bg-primary/10"
               label={t("content.totalInterfaces")}
-              value={String(config?.interfaces.length ?? 0)}
+              value={String(config.interfaces.length)}
             />
             <StatCard
               icon={<Network className="h-4 w-4 text-primary" />}
@@ -179,9 +266,7 @@ export function NdpProxyContent() {
               <div className="flex items-center gap-4 text-sm">
                 <span className="text-muted-foreground">{t("content.routeRefresh")}</span>
                 <span className="font-mono">
-                  {config?.route_refresh !== null && config?.route_refresh !== undefined
-                    ? `${config.route_refresh} ms`
-                    : t("content.routeRefreshDefault")}
+                  {msValue(config.route_refresh, features.route_refresh.default)}
                 </span>
               </div>
             </CardContent>
@@ -199,10 +284,8 @@ export function NdpProxyContent() {
                   <Button
                     size="sm"
                     variant="outline"
-                    onClick={() => {
-                      setEditingInterface(null);
-                      setInterfaceModalOpen(true);
-                    }}
+                    onClick={() => openInterfaceModal(null)}
+                    disabled={writeBusy}
                   >
                     <Plus className="h-4 w-4 mr-1" />
                     {tc("addInterface")}
@@ -211,7 +294,7 @@ export function NdpProxyContent() {
               </div>
             </CardHeader>
             <CardContent className="px-4 pb-4">
-              {config && config.interfaces.length > 0 ? (
+              {config.interfaces.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
@@ -219,16 +302,15 @@ export function NdpProxyContent() {
                       <TableHead>{t("content.colInterface")}</TableHead>
                       <TableHead>{tc("status")}</TableHead>
                       <TableHead>{t("content.colTimeout")}</TableHead>
-                      <TableHead>TTL</TableHead>
+                      <TableHead>{t("content.colTtl")}</TableHead>
                       <TableHead>{t("content.colPrefixes")}</TableHead>
                       {hasWrite && <TableHead className="w-[80px]" />}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {config.interfaces.map((iface) => (
-                      <>
+                      <Fragment key={iface.name}>
                         <TableRow
-                          key={iface.name}
                           className="cursor-pointer"
                           onClick={() =>
                             setExpandedInterface(
@@ -246,7 +328,7 @@ export function NdpProxyContent() {
                           <TableCell className="font-mono font-medium">
                             {iface.name}
                             {iface.enable_router_bit && (
-                              <Badge variant="secondary" className="ml-2 text-xs">R</Badge>
+                              <Badge variant="secondary" className="ml-2 text-xs">{t("content.routerBitBadge")}</Badge>
                             )}
                           </TableCell>
                           <TableCell>
@@ -262,10 +344,10 @@ export function NdpProxyContent() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground font-mono">
-                            {formatMs(iface.timeout, t("content.defaultValue", { value: "500" }))}
+                            {msValue(iface.timeout, features.interface_timeout.default)}
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground font-mono">
-                            {formatMs(iface.ttl, t("content.defaultValue", { value: "30000" }))}
+                            {msValue(iface.ttl, features.interface_ttl.default)}
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
                             {iface.prefixes.length}
@@ -277,10 +359,8 @@ export function NdpProxyContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7"
-                                  onClick={() => {
-                                    setEditingInterface(iface);
-                                    setInterfaceModalOpen(true);
-                                  }}
+                                  onClick={() => openInterfaceModal(iface)}
+                                  disabled={writeBusy}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -289,6 +369,7 @@ export function NdpProxyContent() {
                                   size="icon"
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   onClick={() => setDeleteTarget(iface)}
+                                  disabled={writeBusy}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -299,7 +380,7 @@ export function NdpProxyContent() {
 
                         {/* Expanded prefix rows */}
                         {expandedInterface === iface.name && iface.prefixes.length > 0 && (
-                          <TableRow key={`${iface.name}-prefixes`}>
+                          <TableRow>
                             <TableCell colSpan={hasWrite ? 7 : 6} className="bg-muted/30 py-2 px-4">
                               <Table>
                                 <TableHeader>
@@ -329,7 +410,7 @@ export function NdpProxyContent() {
                                       </TableCell>
                                       <TableCell className="py-1.5">
                                         <Badge variant="secondary" className="text-xs">
-                                          {prefix.mode ?? tc("shown.static")}
+                                          {tc(`shown.${prefixDraft(prefix).mode}`)}
                                         </Badge>
                                       </TableCell>
                                       <TableCell className="font-mono text-sm text-muted-foreground py-1.5">
@@ -344,13 +425,13 @@ export function NdpProxyContent() {
                         )}
 
                         {expandedInterface === iface.name && iface.prefixes.length === 0 && (
-                          <TableRow key={`${iface.name}-empty`}>
+                          <TableRow>
                             <TableCell colSpan={hasWrite ? 7 : 6} className="bg-muted/30 py-3 px-4 text-sm text-muted-foreground text-center">
                               {t("content.noPrefixes")}
                             </TableCell>
                           </TableRow>
                         )}
-                      </>
+                      </Fragment>
                     ))}
                   </TableBody>
                 </Table>
@@ -368,10 +449,8 @@ export function NdpProxyContent() {
                       size="sm"
                       variant="outline"
                       className="mt-4"
-                      onClick={() => {
-                        setEditingInterface(null);
-                        setInterfaceModalOpen(true);
-                      }}
+                      onClick={() => openInterfaceModal(null)}
+                      disabled={writeBusy}
                     >
                       <Plus className="h-4 w-4 mr-1" />
                       {tc("addInterface")}
@@ -384,12 +463,13 @@ export function NdpProxyContent() {
         </div>
       </div>
 
-      {config && globalModalOpen && (
+      {globalModalOpen && (
         <NdpProxyGlobalModal
           open={globalModalOpen}
           onOpenChange={setGlobalModalOpen}
           config={config}
-          onSuccess={() => loadData(true)}
+          routeRefresh={features.route_refresh}
+          onSuccess={() => void reload()}
         />
       )}
 
@@ -399,7 +479,9 @@ export function NdpProxyContent() {
           onOpenChange={setInterfaceModalOpen}
           existing={editingInterface}
           existingNames={existingNames}
-          onSuccess={() => loadData(true)}
+          timeout={features.interface_timeout}
+          ttl={features.interface_ttl}
+          onSuccess={() => void reload()}
         />
       )}
 
@@ -409,9 +491,37 @@ export function NdpProxyContent() {
           onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
           interfaceName={deleteTarget.name}
           prefixCount={deleteTarget.prefixes.length}
-          onSuccess={() => loadData(true)}
+          onSuccess={() => void reload()}
         />
       )}
+
+      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("remove.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {removeError && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-sm text-destructive whitespace-pre-wrap">{removeError}</p>
+            </div>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleRemove}
+              disabled={removeSaving}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("remove.apply")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }

@@ -2,18 +2,23 @@
   "content": {
     "loadFailed": "Failed to load NDP proxy configuration",
     "title": "NDP Proxy",
+    "configured": "Configured",
+    "unconfigured": "Unconfigured",
     "subtitle": "Neighbor Discovery Protocol Proxy — forward NDP between interfaces",
     "editSettings": "Edit Settings",
+    "removeService": "Remove NDP Proxy",
     "totalInterfaces": "Total Interfaces",
     "totalPrefixes": "Total Prefixes",
     "disabledInterfaces": "Disabled Interfaces",
     "globalSettings": "Global Settings",
     "routeRefresh": "Route Refresh Interval",
-    "routeRefreshDefault": "30000 ms (default)",
     "interfaces": "Interfaces",
     "colInterface": "Interface",
     "colTimeout": "Timeout",
+    "colTtl": "TTL",
     "colPrefixes": "Prefixes",
+    "routerBitBadge": "R",
+    "msValue": "{value} ms",
     "defaultValue": "{value} (default)",
     "colPrefix": "Prefix",
     "colMode": "Mode",
@@ -22,6 +27,12 @@
     "emptyTitle": "No interfaces configured",
     "emptyHint": "Add a listener interface to start proxying NDP"
   },
+  "remove": {
+    "title": "Remove NDP Proxy",
+    "description": "Delete service ndp-proxy, its global settings, and every interface under it?",
+    "apply": "Apply",
+    "failed": "Failed to remove the NDP proxy"
+  },
   "delete": {
     "title": "Remove NDP Proxy Interface",
     "description": "Remove NDP proxy configuration for <mono>{name}</mono>?",
@@ -29,22 +40,19 @@
     "remove": "Remove"
   },
   "global": {
-    "wholeNumber": "Must be a whole number",
-    "outOfRange": "Value must be between 10000 and 120000 ms",
+    "outOfRange": "Route refresh must be a whole number between {min} and {max} ms",
     "title": "Edit Global Settings",
     "description": "Configure global NDP proxy service settings",
-    "routeRefresh": "Route Refresh Interval (ms)",
-    "routeRefreshPlaceholder": "30000 (default)",
-    "routeRefreshHint": "How often to refresh IPv6 routes. Leave empty to use the default (30000 ms). Valid range: 10000–120000 ms."
+    "routeRefresh": "Route Refresh Interval (ms)"
   },
   "validation": {
     "prefixRequired": "Prefix is required",
     "prefixInvalid": "Enter a valid IPv6 prefix or address (e.g. 2001:db8::/64)",
-    "prefixDuplicate": "This prefix is already in the list",
-    "fwdInterfaceRequired": "Forwarding interface is required for interface mode",
+    "prefixDuplicate": "Prefix {prefix} is already in the list",
+    "fwdInterfaceRequired": "Prefix {prefix} needs a forwarding interface in interface mode",
     "interfaceExists": "Interface \"{name}\" is already configured",
-    "timeoutRange": "Timeout must be between 500 and 120000 ms",
-    "ttlRange": "TTL must be between 10000 and 120000 ms",
+    "timeoutRange": "Timeout must be a whole number between {min} and {max} ms",
+    "ttlRange": "TTL must be a whole number between {min} and {max} ms",
     "prefixFormOpen": "Save or cancel the open prefix form before submitting"
   },
   "modal": {
@@ -54,10 +62,7 @@
     "disableInterface": "Disable this interface",
     "routerBit": "Enable router bit in Neighbor Advertisement",
     "timeout": "Timeout (ms)",
-    "timeoutPlaceholder": "500 (default)",
-    "timeoutHint": "NA response timeout. Valid range: 500–120000 ms. Leave empty for default.",
-    "ttlPlaceholder": "30000 (default)",
-    "ttlHint": "Proxy entry cache TTL. Valid range: 10000–120000 ms. Leave empty for default.",
+    "ttl": "TTL (ms)",
     "prefixes": "Prefixes",
     "addPrefix": "Add Prefix",
     "noPrefixes": "No prefixes configured. Add at least one prefix for this interface to proxy.",

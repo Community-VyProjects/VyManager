@@ -1,11 +1,15 @@
 {
   "content": {
+    "title": "SLA",
+    "configured": "已配置",
+    "unconfigured": "未配置",
     "portCustom": "{port}（自定义）",
     "portDefault": "{port}（默认）",
     "port": "端口",
     "loadFailed": "加载 SLA 配置失败",
     "subtitle": "SLA 监测 — OWAMP 和 TWAMP 测量服务器",
     "editSettings": "编辑设置",
+    "removeService": "移除 SLA",
     "enabledCount": "{count, plural, =0 {未启用任何测量服务器} other {已启用 # 个测量服务器}}",
     "owampServer": "OWAMP 服务器",
     "owampDescription": "测量端点之间的单向网络时延、抖动和丢包。用于非对称路径分析和 SLA 验证。",
@@ -14,16 +18,19 @@
     "owampFullName": "单向主动测量协议",
     "twampFullName": "双向主动测量协议"
   },
+  "remove": {
+    "title": "移除 SLA",
+    "description": "要删除 service sla 及其下的两个测量服务器吗？",
+    "apply": "应用",
+    "failed": "移除 SLA 服务失败"
+  },
   "settings": {
-    "portRange": "端口必须是 1 到 65535 之间的数字",
+    "portRange": "端口必须是 {min} 到 {max} 之间的整数",
     "title": "SLA 设置",
     "description": "配置 OWAMP 和 TWAMP 测量服务器设置",
     "enableOwamp": "启用 OWAMP 服务器",
-    "owampHint": "One-Way Active Measurement Protocol — 测量单向时延和丢包",
     "port": "端口",
     "portPlaceholder": "{port}（默认）",
-    "portHint": "留空则使用默认端口 ({port})",
-    "enableTwamp": "启用 TWAMP 服务器",
-    "twampHint": "Two-Way Active Measurement Protocol — 测量往返时延和丢包"
+    "enableTwamp": "启用 TWAMP 服务器"
   }
 }

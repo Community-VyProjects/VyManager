@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { ndpProxyService } from "@/lib/api/ndp-proxy";
+import type { ApiError } from "@/lib/types/api";
 
 interface DeleteNdpProxyInterfaceModalProps {
   open: boolean;
@@ -35,6 +36,11 @@ export function DeleteNdpProxyInterfaceModal({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && deleting) return;
+    onOpenChange(next);
+  };
+
   const handleDelete = async () => {
     setDeleting(true);
     setError(null);
@@ -43,13 +49,14 @@ export function DeleteNdpProxyInterfaceModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError((err as ApiError).message || tc("operationFailed"));
+    } finally {
       setDeleting(false);
     }
   };
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
