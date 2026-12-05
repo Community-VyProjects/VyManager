@@ -7,7 +7,7 @@ import type {
   NumericRange,
 } from "./dhcp-relay";
 import { isIPv4Address } from "./bgp-ranges";
-import { parseWhole } from "./ndp-proxy-save-ops";
+import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */
 export const DHCP_RELAY_LOOPBACK = "lo";
@@ -83,10 +83,6 @@ export type DHCPRelayProblem =
   | { key: "listenUpstreamPair"; values: Record<string, never> }
   | { key: "broadcastExclusive"; values: Record<string, never> };
 
-function outOfRange(value: number | null, range: NumericRange): boolean {
-  return value !== null && (Number.isNaN(value) || value < range.min || value > range.max);
-}
-
 /**
  * The first reason the lab would reject this save, or null. An unchanged save
  * sends nothing, so it is never blocked. Address, duplicate and range checks
@@ -108,10 +104,10 @@ export function dhcpRelayProblem(
     seen.add(addr);
   }
   const { hop_count, max_size } = capabilities.features;
-  if (outOfRange(updated.relay_options.hop_count, hop_count.range)) {
+  if (outOfRange(draft.hopCount, hop_count.range)) {
     return { key: "hopCountRange", values: hop_count.range };
   }
-  if (outOfRange(updated.relay_options.max_size, max_size.range)) {
+  if (outOfRange(draft.maxSize, max_size.range)) {
     return { key: "maxSizeRange", values: max_size.range };
   }
 

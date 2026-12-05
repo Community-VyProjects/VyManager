@@ -26,7 +26,8 @@ export function parseWhole(value: string): number | null {
   return /^\d+$/.test(trimmed) ? Number(trimmed) : NaN;
 }
 
-function outOfRange(value: string, range: NumericRange): boolean {
+/** A typed whole number outside the range (blank is unset and never out of range). */
+export function outOfRange(value: string, range: NumericRange): boolean {
   const n = parseWhole(value);
   return n !== null && (Number.isNaN(n) || n < range.min || n > range.max);
 }

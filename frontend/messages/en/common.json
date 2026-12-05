@@ -22,6 +22,7 @@
   "operationFailed": "Operation failed",
   "optional": "Optional",
   "refresh": "Refresh",
+  "removeValue": "Remove {value}",
   "retry": "Retry",
   "save": "Save",
   "saving": "Saving...",

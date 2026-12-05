@@ -134,8 +134,12 @@ async def dhcpv6_relay_batch_configure(
         builder = DHCPv6RelayBatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            # A blank value counts as missing; a value is sent trimmed.
-            value = operation.value.strip() if operation.value else operation.value
+            # Each comma part is trimmed, so a blank part counts as missing (400).
+            value = (
+                ",".join(part.strip() for part in operation.value.split(","))
+                if operation.value
+                else operation.value
+            )
             call_comma_batch_op(builder, operation.op, value)
 
         response = await run_in_threadpool(service.execute_batch, builder)

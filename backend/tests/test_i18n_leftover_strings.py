@@ -55,7 +55,7 @@ def test_relay_policy_token_stays_english():
     assert "RELAY_AGENTS_POLICIES" not in text
     assert "t(`modal.policyLabels." not in text
     assert "t(`modal.policies." not in text
-    assert en_message(REPO, "dhcpRelay.json", "modal.defaultOption") == "Default ({value})"
+    assert en_message(REPO, "dhcpRelay.json", "modal.defaultValue") == "{value} (default)"
     try:
         en_message(REPO, "dhcpRelay.json", "modal.policyLabels.append")
     except KeyError:

@@ -7,8 +7,8 @@ import type {
   DHCPv6UpstreamInterface,
   NumericRange,
 } from "./dhcpv6-relay";
-import { ipv6Key, isIpv6Address } from "./pim6-save-ops";
-import { parseWhole } from "./ndp-proxy-save-ops";
+import { ipv6Key, isIpv6Address, keyed } from "./pim6-save-ops";
+import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
@@ -108,10 +108,7 @@ export function dhcpv6RelayProblem(
     }
   }
   const range = capabilities.features.max_hop_count.range;
-  const hops = updated.max_hop_count;
-  if (hops !== null && (Number.isNaN(hops) || hops < range.min || hops > range.max)) {
-    return { key: "hopCountRange", values: range };
-  }
+  if (outOfRange(draft.maxHopCount, range)) return { key: "hopCountRange", values: range };
 
   if (updated.disabled) return null;
   if (updated.upstream_interfaces.length === 0) return { key: "upstreamRequired", values: {} };
@@ -132,13 +129,6 @@ function pair(iface: string, addr: string): string {
 function flag(ops: BatchOperation[], set: string, del: string, before: boolean, after: boolean): void {
   if (after && !before) ops.push({ op: set });
   else if (!after && before) ops.push({ op: del });
-}
-
-/** Map of compare key to the first text seen for it. */
-function keyedAddresses(addresses: readonly string[]): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const addr of addresses) if (!map.has(ipv6Key(addr))) map.set(ipv6Key(addr), addr);
-  return map;
 }
 
 function listenOps(
@@ -185,8 +175,8 @@ function upstreamOps(
   for (const row of after) {
     const old = stored.get(row.interface);
     if (!old) ops.push({ op: "set_upstream_interface", value: row.interface });
-    const had = keyedAddresses(old?.addresses ?? []);
-    const has = keyedAddresses(row.addresses);
+    const had = keyed(old?.addresses ?? []);
+    const has = keyed(row.addresses);
     if (had.size > 0 && has.size === 0) {
       ops.push({ op: "delete_upstream_interface_addresses", value: row.interface });
     } else {

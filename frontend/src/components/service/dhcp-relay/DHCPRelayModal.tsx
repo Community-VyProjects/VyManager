@@ -178,7 +178,7 @@ export function DHCPRelayModal({ open, onOpenChange, config, capabilities, onSuc
                 value={draft.relayAgentsPackets}
                 names={policy.options || []}
                 onValueChange={(relayAgentsPackets) => update({ relayAgentsPackets })}
-                noneLabel={t("modal.defaultOption", { value: policy.default })}
+                noneLabel={t("modal.defaultValue", { value: policy.default })}
               />
             </div>
           </div>

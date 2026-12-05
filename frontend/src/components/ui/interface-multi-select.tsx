@@ -63,6 +63,7 @@ export function InterfaceMultiSelect({
               <button
                 type="button"
                 disabled={disabled}
+                aria-label={tc("removeValue", { value: val })}
                 onClick={() => onChange(values.filter((v) => v !== val))}
                 className="ml-1 rounded-sm hover:bg-muted-foreground/20 p-0.5"
               >

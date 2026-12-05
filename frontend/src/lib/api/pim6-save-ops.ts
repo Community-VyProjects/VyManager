@@ -88,7 +88,7 @@ export function ipv6Key(value: Scalar): string {
 }
 
 /** Map of compare key to the first text seen for it, for blank-free IPv6 lists. */
-function keyed(values: Scalar[]): Map<string, string> {
+export function keyed(values: Scalar[]): Map<string, string> {
   const map = new Map<string, string>();
   for (const value of values) {
     const text = pimText(value);

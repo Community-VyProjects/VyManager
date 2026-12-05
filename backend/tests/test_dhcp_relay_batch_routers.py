@@ -179,12 +179,21 @@ def test_batch_missing_value_is_400(client, feature):
 
 
 @pytest.mark.parametrize("feature", [V6], ids=["dhcpv6-relay"], indirect=True)
-@pytest.mark.parametrize("value", ["eth0", "eth0,", ",2001:db8::1"])
+@pytest.mark.parametrize("value", ["eth0", "eth0,", ",2001:db8::1", "eth0, ", " ,2001:db8::1"])
 def test_v6_short_two_arg_value_is_400(client, feature, value):
     resp = _post(client, feature, [{"op": "set_upstream_interface_address", "value": value}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "Operation set_upstream_interface_address requires 2 values"
     assert client.executed == []
+
+
+@pytest.mark.parametrize("feature", [V6], ids=["dhcpv6-relay"], indirect=True)
+def test_v6_two_arg_parts_are_trimmed(client, feature):
+    resp = _post(client, feature, [{"op": "set_listen_interface_address", "value": " eth0 , 2001:db8::1 "}])
+    assert resp.status_code == 200, resp.text
+    assert client.executed == [[
+        {"op": "set", "path": V6.root + ["listen-interface", "eth0", "address", "2001:db8::1"]},
+    ]]
 
 
 def test_batch_value_on_zero_arg_op_is_400(client, feature):

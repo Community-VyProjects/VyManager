@@ -54,7 +54,6 @@
     "disableService": "Disable DHCP Relay service",
     "examplePlaceholder": "e.g. {example}",
     "defaultValue": "{value} (default)",
-    "defaultOption": "Default ({value})",
     "saveConfiguration": "Save Configuration",
     "selectInterface": "Select interface to add"
   }

@@ -54,7 +54,6 @@
     "disableService": "禁用 DHCP 中继服务",
     "examplePlaceholder": "例如 {example}",
     "defaultValue": "{value}（默认）",
-    "defaultOption": "默认（{value}）",
     "saveConfiguration": "保存配置",
     "selectInterface": "选择要添加的接口"
   }
