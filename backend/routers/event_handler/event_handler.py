@@ -3,7 +3,7 @@
 API endpoints for managing VyOS event handler configuration.
 
 Endpoints:
-  GET  /vyos/event-handler/capabilities  — version-aware feature flags
+  GET  /vyos/event-handler/capabilities  — feature flags
   GET  /vyos/event-handler/config        — normalized event handler configuration
   POST /vyos/event-handler/batch         — atomic set/delete operations
 """
