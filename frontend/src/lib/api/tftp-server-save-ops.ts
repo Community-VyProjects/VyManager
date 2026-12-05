@@ -4,7 +4,7 @@ import type {
   TFTPServerConfig,
   TFTPServerListenAddress,
 } from "./tftp-server";
-import { isIPv4Address } from "./bgp-ranges";
+import { canonicalAddress, isIPAddress } from "./bgp-ranges";
 
 export interface TFTPServerPortRange {
   min: number;
@@ -60,21 +60,6 @@ function integer(value: string): number | null {
   return /^\d{1,9}$/.test(trimmed) ? Number(trimmed) : null;
 }
 
-function isIPv6Address(value: string): boolean {
-  if (!value.includes(":") || /[[\]/%\s]/.test(value)) return false;
-  try {
-    new URL(`http://[${value}]/`);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** The lab `listen-address` validator takes an IPv4 or an IPv6 address. */
-export function isListenAddress(value: string): boolean {
-  return isIPv4Address(value) || isIPv6Address(value);
-}
-
 /** The one normalizer the save check and the emit both read for the settings. */
 export function normalizeGeneralDraft(draft: TFTPServerGeneralDraft): TFTPServerGeneral {
   const port = integer(draft.port);
@@ -115,17 +100,21 @@ export type TFTPServerListenProblem =
   | { key: "addressInvalid"; values: Record<string, never> }
   | { key: "addressExists"; values: { address: string } };
 
-/** `existingAddresses` are the configured listen addresses; pass them only on create. */
+/**
+ * The lab `listen-address` validator takes an IPv4 or an IPv6 address.
+ * `existingAddresses` are the configured listen addresses; pass them only on
+ * create. Another spelling of a stored IPv6 address counts as that address.
+ */
 export function listenProblem(
   draft: TFTPServerListenDraft,
   existingAddresses: readonly string[] = [],
 ): TFTPServerListenProblem | null {
   const listen = normalizeListenDraft(draft);
   if (!listen.address) return { key: "addressRequired", values: {} };
-  if (!isListenAddress(listen.address)) return { key: "addressInvalid", values: {} };
-  if (existingAddresses.includes(listen.address)) {
-    return { key: "addressExists", values: { address: listen.address } };
-  }
+  if (!isIPAddress(listen.address)) return { key: "addressInvalid", values: {} };
+  const canonical = canonicalAddress(listen.address);
+  const stored = existingAddresses.find((address) => canonicalAddress(address) === canonical);
+  if (stored !== undefined) return { key: "addressExists", values: { address: stored } };
   return null;
 }
 

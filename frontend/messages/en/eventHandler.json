@@ -7,7 +7,7 @@
     "subtitle": "systemd-journal event triggers",
     "addEvent": "Add Event",
     "removeService": "Remove Event Handler",
-    "emptyTitle": "No event handlers configured",
+    "emptyTitle": "No events configured",
     "emptyHint": "Add an event to trigger scripts on matching log entries.",
     "colPattern": "Filter Pattern",
     "colSyslogId": "Syslog ID",
@@ -16,8 +16,8 @@
     "varCount": "{count, plural, one {# var} other {# vars}}"
   },
   "delete": {
-    "title": "Delete Event Handler",
-    "description": "Remove event handler <mono>{name}</mono>? This action cannot be undone.",
+    "title": "Delete Event",
+    "description": "Remove event <mono>{name}</mono>? This action cannot be undone.",
     "failed": "Failed to delete the event"
   },
   "remove": {
@@ -30,6 +30,7 @@
     "envNameRequired": "Environment variable name is required.",
     "envNameInvalid": "Environment variable \"{name}\" cannot contain spaces or commas.",
     "envExists": "Environment variable \"{name}\" already exists.",
+    "envPending": "Add or clear the environment variable you are typing before saving.",
     "nameRequired": "Name is required.",
     "nameInvalid": "Name cannot contain spaces or commas.",
     "nameExists": "Event \"{name}\" already exists.",

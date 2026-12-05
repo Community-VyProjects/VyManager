@@ -167,6 +167,8 @@ export function TFTPServerContent() {
   }
 
   const writeBusy = refreshing || removeSaving;
+  // Verify keeps the last listen address; the service delete removes it.
+  const canDeleteListen = tftpCanDeleteListen(config);
 
   return (
     <>
@@ -344,8 +346,9 @@ export function TFTPServerContent() {
                                     size="icon"
                                     className="h-7 w-7 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
+                                    title={canDeleteListen ? undefined : t("delete.lastAddress")}
                                     onClick={() => setDeleteTarget(a.address)}
-                                    disabled={writeBusy}
+                                    disabled={writeBusy || !canDeleteListen}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
@@ -391,7 +394,6 @@ export function TFTPServerContent() {
             if (!o) setDeleteTarget(null);
           }}
           address={deleteTarget}
-          canDelete={tftpCanDeleteListen(config)}
           onSuccess={() => void refresh()}
         />
       )}

@@ -1,7 +1,7 @@
 """Golden (method, args, expected_path) cases for EventHandlerBatchBuilder.
 
-Paths checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5 (100.64.64.5).
-Every valueless set_* leaf has a matching delete_*.
+service event-handler is the same on VyOS 1.4 (100.64.64.4) and 1.5
+(100.64.64.5); every row runs on both.
 """
 
 import inspect

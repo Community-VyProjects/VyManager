@@ -75,7 +75,11 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
   };
 
   const handleSubmit = async () => {
-    const problem = eventProblem(draft, isEdit ? [] : existingNames);
+    if (newEnvName.trim() || newEnvValue) {
+      setError(t("modal.envPending"));
+      return;
+    }
+    const problem = eventProblem(draft, isEdit ? null : existingNames);
     if (problem) {
       setError(t(`modal.${problem.key}`, problem.values));
       return;
@@ -215,7 +219,10 @@ export function EventHandlerEventModal({ open, onOpenChange, event, existingName
                     />
                     <Input
                       value={newEnvValue}
-                      onChange={(e) => setNewEnvValue(e.target.value)}
+                      onChange={(e) => {
+                        setNewEnvValue(e.target.value);
+                        setError(null);
+                      }}
                       placeholder={t("modal.valuePlaceholder")}
                       disabled={loading}
                       className="font-mono flex-1"

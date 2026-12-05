@@ -7,7 +7,7 @@
     "subtitle": "基于 systemd-journal 的事件触发器",
     "addEvent": "添加事件",
     "removeService": "移除事件处理",
-    "emptyTitle": "尚未配置事件处理",
+    "emptyTitle": "尚未配置事件",
     "emptyHint": "添加事件，在日志条目匹配时触发脚本。",
     "colPattern": "匹配模式",
     "colSyslogId": "Syslog ID",
@@ -16,8 +16,8 @@
     "varCount": "{count} 个变量"
   },
   "delete": {
-    "title": "删除事件处理",
-    "description": "要移除事件处理 <mono>{name}</mono> 吗？此操作无法撤销。",
+    "title": "删除事件",
+    "description": "要移除事件 <mono>{name}</mono> 吗？此操作无法撤销。",
     "failed": "删除事件失败"
   },
   "remove": {
@@ -30,6 +30,7 @@
     "envNameRequired": "环境变量名称为必填项。",
     "envNameInvalid": "环境变量“{name}”不能包含空格或逗号。",
     "envExists": "环境变量“{name}”已存在。",
+    "envPending": "保存前请先添加或清空正在输入的环境变量。",
     "nameRequired": "名称为必填项。",
     "nameInvalid": "名称不能包含空格或逗号。",
     "nameExists": "事件“{name}”已存在。",

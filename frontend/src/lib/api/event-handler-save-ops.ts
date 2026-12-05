@@ -74,27 +74,26 @@ export type EventProblem =
   | { key: "nameInvalid"; values: Record<string, never> }
   | { key: "nameExists"; values: { name: string } }
   | { key: "patternRequired"; values: Record<string, never> }
-  | { key: "pathRequired"; values: Record<string, never> }
-  | EnvVarProblem;
+  | { key: "pathRequired"; values: Record<string, never> };
 
 /**
  * The first reason the lab would reject this event, or null. Lab verify (both
  * versions): an event needs both `filter pattern` and `script path`.
- * `existingNames` are the configured events; pass them only on create.
+ * `existingNames` are the configured events on create; null on edit, where the
+ * stored name is kept (the lab tag is free text) unless a comma would split
+ * every op's first part. Variables are checked by `envVarProblem` when added.
  */
-export function eventProblem(draft: EventDraft, existingNames: readonly string[] = []): EventProblem | null {
+export function eventProblem(draft: EventDraft, existingNames: readonly string[] | null): EventProblem | null {
   const event = normalizeEventDraft(draft);
-  if (!event.name) return { key: "nameRequired", values: {} };
-  if (badName(event.name)) return { key: "nameInvalid", values: {} };
-  if (existingNames.includes(event.name)) return { key: "nameExists", values: { name: event.name } };
+  if (existingNames === null) {
+    if (event.name.includes(",")) return { key: "nameInvalid", values: {} };
+  } else {
+    if (!event.name) return { key: "nameRequired", values: {} };
+    if (badName(event.name)) return { key: "nameInvalid", values: {} };
+    if (existingNames.includes(event.name)) return { key: "nameExists", values: { name: event.name } };
+  }
   if (!event.filter.pattern) return { key: "patternRequired", values: {} };
   if (!event.script.path) return { key: "pathRequired", values: {} };
-  const seen: EventEnvironmentVar[] = [];
-  for (const env of event.script.environment) {
-    const problem = envVarProblem(seen, env.name);
-    if (problem) return problem;
-    seen.push(env);
-  }
   return null;
 }
 

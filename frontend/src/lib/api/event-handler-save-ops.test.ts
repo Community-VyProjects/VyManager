@@ -124,17 +124,19 @@ describe("save check", () => {
     assert.equal(key({ name: " T-new " }, ["wan-down"]), null);
   });
 
+  it("keeps a stored free-text name on edit, refusing only a comma the batch would split", () => {
+    assert.equal(eventProblem(draft({ name: "has space" }), null), null);
+    assert.equal(eventProblem(draft({ name: "a,b" }), null)?.key, "nameInvalid");
+  });
+
   it("requires the filter pattern and the script path verify requires", () => {
     assert.equal(key({ pattern: " " }), "patternRequired");
     assert.equal(key({ path: "" }), "pathRequired");
+    assert.equal(eventProblem(draft({ path: " " }), null)?.key, "pathRequired");
   });
 
-  it("rejects a bad or duplicate variable name", () => {
-    assert.equal(key({ environment: [{ name: "a,b", value: "1" }] }), "envNameInvalid");
-    assert.equal(
-      key({ environment: [{ name: "A", value: "1" }, { name: " A ", value: "2" }] }),
-      "envExists",
-    );
+  it("does not block a save on a stored variable whose name the add check would refuse", () => {
+    assert.equal(eventProblem(draft({ environment: [{ name: "has space", value: "1" }] }), null), null);
   });
 
   it("checks a new variable against the list it joins", () => {

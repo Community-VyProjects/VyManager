@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import {
   generalDraftFromConfig,
   generalProblem,
-  isListenAddress,
   listenDraftFrom,
   listenProblem,
   normalizeGeneralDraft,
@@ -135,11 +134,14 @@ describe("listen addresses", () => {
     assert.equal(key("fe80::1%eth0"), "addressInvalid");
     assert.equal(key("1.2.3.4/24"), "addressInvalid");
     assert.equal(key(" 192.0.2.1 "), "addressExists");
+    assert.deepEqual(listenProblem({ address: "2001:DB8:0::1", vrf: "" }, existing), {
+      key: "addressExists",
+      values: { address: "2001:db8::1" },
+    });
     assert.equal(key("192.0.2.2"), null);
     assert.equal(key("2001:db8::2"), null);
-    assert.equal(isListenAddress("::"), true);
-    assert.equal(isListenAddress("::ffff:192.0.2.1"), true);
-    assert.equal(isListenAddress("gggg::1"), false);
+    assert.equal(key("::"), null);
+    assert.equal(key("gggg::1"), "addressInvalid");
   });
 
   it("keeps the last address, which verify requires", () => {
