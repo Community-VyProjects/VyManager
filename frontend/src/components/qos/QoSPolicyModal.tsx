@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -15,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -23,424 +21,427 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Loader2, Plus, Trash2 } from "lucide-react";
+import { qosService, type QoSCapabilities, type QoSPolicy } from "@/lib/api/qos";
 import {
-  qosService,
-  QoSCapabilities,
-  QoSPolicy,
-  PolicyDraft,
-  ClassDraft,
-  policyToDraft,
-  emptyClassDraft,
-} from "@/lib/api/qos";
-import { POLICY_TYPE_META, POLICY_TYPE_ORDER, PRECEDENCE_FIELDS } from "@/lib/qos-schema";
-import { QoSFieldForm, useQoSSchemaText } from "./QoSFieldForm";
+  QOS_CAKE,
+  QOS_RANDOM_DETECT,
+  qosClassDraft,
+  qosNextId,
+  qosPolicyDraft,
+  qosPolicyHasChanges,
+  qosPolicyProblem,
+  type QoSClassDraft,
+  type QoSPolicyDraft,
+} from "@/lib/api/qos-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { qosOrderedLeaves } from "./qos-form";
+import { QoSErrorLine, QoSFieldForm, useQoSText, withLeaf } from "./QoSFieldForm";
 import { QoSClassEditor } from "./QoSClassEditor";
 
 interface QoSPolicyModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   capabilities: QoSCapabilities;
+  /** null for Add. */
   existing: QoSPolicy | null;
-  existingNames: string[];
-  availableMatchGroups: string[];
+  /** Every configured policy (names are unique across all types). */
+  policies: QoSPolicy[];
+  /** Configured traffic-match-group names (1.5 class match-group). */
+  groupNames: string[];
   onSuccess: () => void;
 }
 
-function freshDraft(type: string): PolicyDraft {
-  return { type, name: "", values: {}, flags: [], classes: [], default: null, precedences: [] };
-}
-
-const FI_NONE = "__none__";
+/** Item labels of a nested valueless leaf picked as one Select (cake ack-filter). */
+const FLAG_OPTION_KEYS: Record<string, "ackFilterMode" | "ackAggressive"> = {
+  "ack-filter": "ackFilterMode",
+  "ack-filter/aggressive": "ackAggressive",
+};
 
 export function QoSPolicyModal({
   open,
   onOpenChange,
-  capabilities,
+  capabilities: caps,
   existing,
-  existingNames,
-  availableMatchGroups,
+  policies,
+  groupNames,
   onSuccess,
 }: QoSPolicyModalProps) {
   const t = useTranslations("qos");
   const tc = useTranslations("common");
-  const st = useQoSSchemaText();
+  const { leafLabel, typeLabel, problemText } = useQoSText();
   const isEdit = existing !== null;
-  const [draft, setDraft] = useState<PolicyDraft>(
-    existing ? policyToDraft(existing) : freshDraft(POLICY_TYPE_ORDER[0])
-  );
-  const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState<QoSPolicyDraft>(() => qosPolicyDraft(existing, caps.values.policy_types[0] ?? ""));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const meta = POLICY_TYPE_META[draft.type];
-  const dscpNames = capabilities.features.enums.dscp_names;
-  const flowIsoModes = capabilities.features.enums.flow_isolation_modes;
-  const matchGroupSupported = capabilities.features.match_group.supported;
+  const type = draft.type;
+  const problem = qosPolicyProblem(existing, draft, caps, policies);
+  const hasChanges = qosPolicyHasChanges(existing, draft, caps);
+  const stored = existing ? qosPolicyDraft(existing) : null;
 
-  const setValue = (key: string, value: string) => {
-    setDraft((d) => {
-      const values = { ...d.values };
-      if (value === "") delete values[key];
-      else values[key] = value;
-      return { ...d, values };
-    });
+  const update = (fn: (d: QoSPolicyDraft) => QoSPolicyDraft) => {
+    setDraft(fn);
+    setError(null);
   };
 
-  // Flow isolation (cake) ---------------------------------------------------
-  // Mode is the leaf `flow-isolation/<mode>`; NAT is the sibling leaf
-  // `flow-isolation-nat` (no slash, so it never matches the mode prefix).
-  const currentMode = draft.flags.find((fl) => fl.startsWith("flow-isolation/"));
-  const modeValue = currentMode ? currentMode.split("/")[1] : "";
-  const natOn = draft.flags.includes("flow-isolation-nat");
-  const ackFilter = draft.flags.includes("ack-filter/aggressive")
-    ? "aggressive"
-    : draft.flags.includes("ack-filter")
-      ? "filter"
-      : "";
-  const noSplitGso = draft.flags.includes("no-split-gso");
-  const showAckFilter = capabilities.features.cake_ack_filter?.supported ?? false;
-  const showNoSplitGso = capabilities.features.cake_no_split_gso?.supported ?? false;
-
-  const setMode = (mode: string) => {
-    setDraft((d) => {
-      const flags = d.flags.filter((fl) => !fl.startsWith("flow-isolation/"));
-      if (mode) flags.push(`flow-isolation/${mode}`);
-      return { ...d, flags };
-    });
-  };
-  const setNat = (on: boolean) => {
-    setDraft((d) => {
-      const flags = d.flags.filter((fl) => fl !== "flow-isolation-nat");
-      if (on) flags.push("flow-isolation-nat");
-      return { ...d, flags };
-    });
-  };
-  const setAckFilter = (mode: string) => {
-    setDraft((d) => {
-      const flags = d.flags.filter((fl) => fl !== "ack-filter" && fl !== "ack-filter/aggressive");
-      if (mode === "aggressive") flags.push("ack-filter/aggressive");
-      else if (mode === "filter") flags.push("ack-filter");
-      return { ...d, flags };
-    });
-  };
-  const setNoSplitGso = (on: boolean) => {
-    setDraft((d) => {
-      const flags = d.flags.filter((fl) => fl !== "no-split-gso");
-      if (on) flags.push("no-split-gso");
-      return { ...d, flags };
-    });
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const name = draft.name.trim();
-    if (!name) {
-      setError(t("policyModal.nameRequired"));
-      return;
-    }
-    if (!isEdit && existingNames.includes(name)) {
-      setError(t("policyModal.exists", { type: st(meta.label), name }));
-      return;
-    }
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await qosService.savePolicy(isEdit, { ...draft, name });
+      await qosService.savePolicy(existing, draft, caps);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, t("errors.savePolicy")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
+  // ------------------------------------------------------------ policy flags
+  const policyFlags = caps.leaves.policy_flags[type] ?? [];
+  const flagRoots = policyFlags.filter((flag) => !flag.includes("/"));
+  const setFlagTree = (tree: string[], value: string) =>
+    update((d) => ({ ...d, flags: [...d.flags.filter((f) => !tree.includes(f)), ...(value ? [value] : [])] }));
+
+  // ---------------------------------------------------------- flow isolation
+  // 1.4 can load several modes; they show as one item until another is picked.
+  const loadedModes = draft.flowIsolationModes.join(" + ");
+
+  // ------------------------------------------------------------- precedences
+  const precedenceRange = caps.leaves.precedence_id;
+  const addPrecedence = () =>
+    update((d) => ({
+      ...d,
+      precedences: [
+        ...d.precedences,
+        {
+          id: qosNextId(precedenceRange, [
+            ...d.precedences.map((p) => p.id.trim()),
+            ...(stored?.precedences.map((p) => p.id) ?? []),
+          ]),
+          values: {},
+        },
+      ],
+    }));
+
+  // ----------------------------------------------------------------- classes
+  const classTable = caps.leaves.class[type];
+  const defaultTable = caps.leaves.default[type];
+  const classRange = caps.leaves.class_id[type];
+  const addClass = () =>
+    update((d) => ({
+      ...d,
+      classes: [
+        ...d.classes,
+        qosClassDraft(
+          null,
+          classRange
+            ? qosNextId(classRange, [...d.classes.map((c) => c.id.trim()), ...(stored?.classes.map((c) => c.id) ?? [])])
+            : "",
+        ),
+      ],
+    }));
+  const setClass = (index: number, cls: QoSClassDraft) =>
+    update((d) => ({ ...d, classes: d.classes.map((c, i) => (i === index ? cls : c)) }));
+
+  const policyTable = caps.leaves.policy[type] ?? {};
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? t("policyModal.editTitle", { type: st(meta.label) }) : t("addPolicy")}</DialogTitle>
-          <DialogDescription>{st(meta.description)}</DialogDescription>
+          <DialogTitle>
+            {isEdit ? t("policyModal.editTitle", { type: typeLabel(existing.type), name: existing.name }) : t("addPolicy")}
+          </DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[68vh] pr-4">
-          <div className="space-y-5 py-1">
-            {/* Type + name */}
+        <div className="space-y-5 py-1">
+          {!isEdit && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-sm font-medium">{t("type")}</Label>
+                <Label htmlFor="qos-policy-type">{t("type")}</Label>
                 <Select
-                  value={draft.type}
-                  onValueChange={(type) => setDraft(freshDraft(type))}
-                  disabled={isEdit}
+                  value={type}
+                  onValueChange={(next) => update((d) => ({ ...qosPolicyDraft(null, next), name: d.name }))}
+                  disabled={saving}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="qos-policy-type">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    {POLICY_TYPE_ORDER.map((type) => (
-                      <SelectItem key={type} value={type}>{st(POLICY_TYPE_META[type].label)}</SelectItem>
+                    {caps.values.policy_types.map((value) => (
+                      <SelectItem key={value} value={value}>
+                        {typeLabel(value)}
+                      </SelectItem>
                     ))}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="qos-policy-name" className="text-sm font-medium">{tc("name")}</Label>
+                <Label htmlFor="qos-policy-name">{tc("name")}</Label>
                 <Input
                   id="qos-policy-name"
                   placeholder={t("example", { value: "wan-shaper" })}
                   value={draft.name}
-                  onChange={(e) => {
-                    setDraft((d) => ({ ...d, name: e.target.value }));
-                    setError(null);
-                  }}
-                  disabled={isEdit}
-                  className={isEdit ? "font-mono bg-muted" : "font-mono"}
+                  onChange={(e) => update((d) => ({ ...d, name: e.target.value }))}
+                  className="font-mono"
+                  disabled={saving}
                 />
               </div>
             </div>
+          )}
 
-            {/* Policy-level fields */}
-            {meta.policyFields.length > 0 && (
-              <>
-                <Separator />
-                <QoSFieldForm
-                  fields={meta.policyFields}
-                  values={draft.values}
-                  onChange={setValue}
-                  dscpNames={dscpNames}
-                  idPrefix="qos-policy"
+          {Object.keys(policyTable).length > 0 && (
+            <QoSFieldForm
+              leaves={qosOrderedLeaves(policyTable)}
+              table={policyTable}
+              values={draft.values}
+              onChange={(leaf, value) => update((d) => ({ ...d, values: withLeaf(d.values, leaf, value) }))}
+              capabilities={caps}
+              idPrefix="qos-policy"
+              disabled={saving}
+            />
+          )}
+
+          {(type === QOS_CAKE || flagRoots.length > 0) && <Separator />}
+
+          {type === QOS_CAKE && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+              <div className="space-y-1">
+                <Label htmlFor="qos-policy-flow-isolation" className="text-xs font-medium">
+                  {t("policyModal.flowIsolation")}
+                </Label>
+                <NamedListSelect
+                  id="qos-policy-flow-isolation"
+                  value={loadedModes}
+                  names={caps.values.flow_isolation_modes}
+                  onValueChange={(next) =>
+                    update((d) => ({
+                      ...d,
+                      flowIsolationModes: next === loadedModes ? d.flowIsolationModes : next ? [next] : [],
+                    }))
+                  }
+                  noneLabel={tc("default")}
+                  disabled={saving}
                 />
-              </>
-            )}
+              </div>
+              <div className="flex items-center gap-2 sm:pt-6">
+                <Checkbox
+                  id="qos-policy-flow-isolation-nat"
+                  checked={draft.flowIsolationNat}
+                  onCheckedChange={(on) => update((d) => ({ ...d, flowIsolationNat: !!on }))}
+                  disabled={saving}
+                />
+                <Label htmlFor="qos-policy-flow-isolation-nat" className="text-xs cursor-pointer">
+                  {t("policyModal.natLookup")}
+                </Label>
+              </div>
+            </div>
+          )}
 
-            {/* Flow isolation (cake) */}
-            {meta.flowIsolation && (
-              <>
-                <Separator />
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">{t("policyModal.flowIsolation")}</Label>
-                  <Select value={modeValue === "" ? FI_NONE : modeValue} onValueChange={(v) => setMode(v === FI_NONE ? "" : v)}>
-                    <SelectTrigger>
-                      <SelectValue placeholder={tc("default")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={FI_NONE}>{tc("default")}</SelectItem>
-                      {flowIsoModes.map((m) => (
-                        <SelectItem key={m} value={m}>{m}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <div className="flex items-center gap-2 pt-1">
-                    <Checkbox id="cake-nat" checked={natOn} onCheckedChange={(c) => setNat(!!c)} />
-                    <Label htmlFor="cake-nat" className="text-xs cursor-pointer">
-                      {t("policyModal.natLookup")}
-                    </Label>
-                  </div>
-                  {showAckFilter && (
-                    <div className="space-y-1.5 pt-2">
-                      <Label className="text-sm font-medium">{t("policyModal.ackFilter")}</Label>
-                      <Select value={ackFilter === "" ? FI_NONE : ackFilter} onValueChange={(v) => setAckFilter(v === FI_NONE ? "" : v)}>
-                        <SelectTrigger>
-                          <SelectValue placeholder={t("policyModal.ackOff")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value={FI_NONE}>{t("policyModal.ackOff")}</SelectItem>
-                          <SelectItem value="filter">{t("policyModal.ackFilterMode")}</SelectItem>
-                          <SelectItem value="aggressive">{t("policyModal.ackAggressive")}</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                  {showNoSplitGso && (
-                    <div className="flex items-center gap-2 pt-2">
-                      <Checkbox id="cake-no-split-gso" checked={noSplitGso} onCheckedChange={(c) => setNoSplitGso(!!c)} />
-                      <Label htmlFor="cake-no-split-gso" className="text-xs cursor-pointer">
-                        {t("policyModal.noSplitGso")}
+          {flagRoots.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-3">
+              {flagRoots.map((root) => {
+                const tree = policyFlags.filter((f) => f === root || f.startsWith(`${root}/`));
+                const id = `qos-policy-flag-${root}`;
+                if (tree.length > 1) {
+                  const current = [...tree].reverse().find((f) => draft.flags.includes(f)) ?? "";
+                  const labels = Object.fromEntries(
+                    tree.map((f) => [f, FLAG_OPTION_KEYS[f] ? t(`policyModal.${FLAG_OPTION_KEYS[f]}`) : f]),
+                  );
+                  return (
+                    <div key={root} className="space-y-1">
+                      <Label htmlFor={id} className="text-xs font-medium">
+                        {leafLabel(root)}
                       </Label>
+                      <NamedListSelect
+                        id={id}
+                        value={current}
+                        names={tree}
+                        labels={labels}
+                        onValueChange={(next) => setFlagTree(tree, next)}
+                        noneLabel={t("policyModal.ackOff")}
+                        disabled={saving}
+                      />
                     </div>
-                  )}
-                </div>
-              </>
-            )}
-
-            {/* Precedence (random-detect) */}
-            {meta.precedence && (
-              <>
-                <Separator />
-                <PrecedenceSection draft={draft} setDraft={setDraft} dscpNames={dscpNames} />
-              </>
-            )}
-
-            {/* Classes */}
-            {meta.hasClasses && (
-              <>
-                <Separator />
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-sm font-medium">{t("classes")}</Label>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setDraft((d) => ({ ...d, classes: [...d.classes, emptyClassDraft("")] }))}
-                    >
-                      <Plus className="h-4 w-4 mr-1" />
-                      {t("policyModal.addClass")}
-                    </Button>
-                  </div>
-                  {draft.classes.map((cls, i) => (
-                    <QoSClassEditor
-                      key={i}
-                      draft={cls}
-                      fields={meta.classFields}
-                      isDefault={false}
-                      classIdHelp={meta.classIdHelp}
-                      dscpNames={dscpNames}
-                      matchGroupSupported={matchGroupSupported}
-                      availableMatchGroups={availableMatchGroups}
-                      idPrefix={`qos-class-${i}`}
-                      onChange={(c: ClassDraft) =>
-                        setDraft((d) => ({ ...d, classes: d.classes.map((x, idx) => (idx === i ? c : x)) }))
-                      }
-                      onRemove={() => setDraft((d) => ({ ...d, classes: d.classes.filter((_, idx) => idx !== i) }))}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
-
-            {/* Default */}
-            {meta.hasDefault && (
-              <>
-                <Separator />
-                <div className="space-y-2">
-                  <div className="flex items-center gap-2">
+                  );
+                }
+                return (
+                  <div key={root} className="flex items-center gap-2 sm:pt-6">
                     <Checkbox
-                      id="qos-default-enabled"
-                      checked={draft.default !== null}
-                      onCheckedChange={(c) =>
-                        setDraft((d) => ({ ...d, default: c ? emptyClassDraft("default") : null }))
-                      }
+                      id={id}
+                      checked={draft.flags.includes(root)}
+                      onCheckedChange={(on) => setFlagTree(tree, on ? root : "")}
+                      disabled={saving}
                     />
-                    <Label htmlFor="qos-default-enabled" className="text-sm font-medium cursor-pointer">
-                      {t("policyModal.configureDefaultClass")}
+                    <Label htmlFor={id} className="text-xs cursor-pointer">
+                      {leafLabel(root)}
                     </Label>
                   </div>
-                  {draft.default && (
-                    <QoSClassEditor
-                      draft={draft.default}
-                      fields={meta.classFields}
-                      isDefault
-                      dscpNames={dscpNames}
-                      matchGroupSupported={matchGroupSupported}
-                      availableMatchGroups={availableMatchGroups}
-                      idPrefix="qos-default"
-                      onChange={(c: ClassDraft) => setDraft((d) => ({ ...d, default: c }))}
-                    />
-                  )}
-                </div>
-              </>
-            )}
-          </div>
-        </ScrollArea>
+                );
+              })}
+            </div>
+          )}
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+          {type === QOS_RANDOM_DETECT && (
+            <>
+              <Separator />
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">{t("policyModal.ipPrecedence")}</p>
+                  <Button type="button" size="sm" variant="outline" onClick={addPrecedence} disabled={saving}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    {t("policyModal.addPrecedence")}
+                  </Button>
+                </div>
+                {draft.precedences.map((p, i) => (
+                  <div key={i} className="space-y-3 rounded-md border border-border p-3">
+                    <div className="flex items-end justify-between gap-2">
+                      <div className="flex-1 space-y-1">
+                        <Label htmlFor={`qos-prec-${i}`} className="text-xs font-medium">
+                          {t("policyModal.precedence")}
+                        </Label>
+                        <Input
+                          id={`qos-prec-${i}`}
+                          type="number"
+                          inputMode="numeric"
+                          min={precedenceRange.min}
+                          max={precedenceRange.max}
+                          placeholder={t("placeholders.range", { min: precedenceRange.min, max: precedenceRange.max })}
+                          value={p.id}
+                          onChange={(e) =>
+                            update((d) => ({
+                              ...d,
+                              precedences: d.precedences.map((x, idx) => (idx === i ? { ...x, id: e.target.value } : x)),
+                            }))
+                          }
+                          className="font-mono max-w-[120px]"
+                          disabled={saving}
+                        />
+                      </div>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="h-9 w-9 text-destructive hover:text-destructive"
+                        onClick={() => update((d) => ({ ...d, precedences: d.precedences.filter((_, idx) => idx !== i) }))}
+                        disabled={saving}
+                        aria-label={tc("removeValue", { value: p.id || t("policyModal.precedence") })}
+                        title={tc("removeValue", { value: p.id || t("policyModal.precedence") })}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <QoSFieldForm
+                      leaves={qosOrderedLeaves(caps.leaves.precedence)}
+                      table={caps.leaves.precedence}
+                      values={p.values}
+                      onChange={(leaf, value) =>
+                        update((d) => ({
+                          ...d,
+                          precedences: d.precedences.map((x, idx) =>
+                            idx === i ? { ...x, values: withLeaf(x.values, leaf, value) } : x,
+                          ),
+                        }))
+                      }
+                      capabilities={caps}
+                      idPrefix={`qos-prec-${i}`}
+                      disabled={saving}
+                    />
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {classTable && (
+            <>
+              <Separator />
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <p className="text-sm font-medium">{t("classes")}</p>
+                  <Button type="button" size="sm" variant="outline" onClick={addClass} disabled={saving}>
+                    <Plus className="h-4 w-4 mr-1" />
+                    {t("policyModal.addClass")}
+                  </Button>
+                </div>
+                {draft.classes.map((cls, i) => (
+                  <QoSClassEditor
+                    key={i}
+                    draft={cls}
+                    onChange={(next) => setClass(i, next)}
+                    onRemove={() => update((d) => ({ ...d, classes: d.classes.filter((_, idx) => idx !== i) }))}
+                    isDefault={false}
+                    table={classTable}
+                    idRange={classRange}
+                    capabilities={caps}
+                    groupNames={groupNames}
+                    idPrefix={`qos-class-${i}`}
+                    disabled={saving}
+                  />
+                ))}
+              </div>
+            </>
+          )}
+
+          {defaultTable && (
+            <>
+              <Separator />
+              <div className="space-y-2">
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="qos-default-enabled"
+                    checked={draft.default !== null}
+                    onCheckedChange={(on) =>
+                      update((d) => ({
+                        ...d,
+                        default: on ? (stored?.default ?? qosClassDraft(null, "default")) : null,
+                      }))
+                    }
+                    disabled={saving}
+                  />
+                  <Label htmlFor="qos-default-enabled" className="text-sm font-medium cursor-pointer">
+                    {t("policyModal.configureDefaultClass")}
+                  </Label>
+                </div>
+                {draft.default && (
+                  <QoSClassEditor
+                    draft={draft.default}
+                    onChange={(next) => update((d) => ({ ...d, default: next }))}
+                    isDefault
+                    table={defaultTable}
+                    capabilities={caps}
+                    groupNames={groupNames}
+                    idPrefix="qos-default"
+                    disabled={saving}
+                  />
+                )}
+              </div>
+            </>
+          )}
+        </div>
+
+        <QoSErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : t("create")}
           </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-// --------------------------------------------------------------- precedence
-
-function PrecedenceSection({
-  draft,
-  setDraft,
-  dscpNames,
-}: {
-  draft: PolicyDraft;
-  setDraft: React.Dispatch<React.SetStateAction<PolicyDraft>>;
-  dscpNames: string[];
-}) {
-  const t = useTranslations("qos");
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <Label className="text-sm font-medium">{t("policyModal.ipPrecedence")}</Label>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => setDraft((d) => ({ ...d, precedences: [...d.precedences, { precedence: "", values: {} }] }))}
-        >
-          <Plus className="h-4 w-4 mr-1" />
-          {t("policyModal.addPrecedence")}
-        </Button>
-      </div>
-      {draft.precedences.map((pr, i) => (
-        <div key={i} className="space-y-3 rounded-md border border-border p-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex-1 space-y-1">
-              <Label htmlFor={`qos-prec-${i}`} className="text-xs font-medium">{t("policyModal.precedence")}</Label>
-              <Input
-                id={`qos-prec-${i}`}
-                type="number"
-                min={0}
-                max={7}
-                value={pr.precedence}
-                onChange={(e) =>
-                  setDraft((d) => ({
-                    ...d,
-                    precedences: d.precedences.map((x, idx) => (idx === i ? { ...x, precedence: e.target.value } : x)),
-                  }))
-                }
-                className="font-mono max-w-[120px]"
-              />
-            </div>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="h-9 w-9 text-destructive hover:text-destructive"
-              onClick={() => setDraft((d) => ({ ...d, precedences: d.precedences.filter((_, idx) => idx !== i) }))}
-            >
-              <Trash2 className="h-4 w-4" />
-            </Button>
-          </div>
-          <QoSFieldForm
-            fields={PRECEDENCE_FIELDS}
-            values={pr.values}
-            dscpNames={dscpNames}
-            idPrefix={`qos-prec-${i}`}
-            onChange={(key, value) =>
-              setDraft((d) => ({
-                ...d,
-                precedences: d.precedences.map((x, idx) => {
-                  if (idx !== i) return x;
-                  const values = { ...x.values };
-                  if (value === "") delete values[key];
-                  else values[key] = value;
-                  return { ...x, values };
-                }),
-              }))
-            }
-          />
-        </div>
-      ))}
-    </div>
   );
 }

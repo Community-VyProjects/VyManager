@@ -48,16 +48,16 @@ class QoSMapperV1_5(QoSMapper):
     # ========================================================================
 
     def get_cake_flow_isolation_nat(self, name: str) -> List[str]:
-        return BASE + ["policy", "cake", name, "flow-isolation-nat"]
+        return self.get_policy("cake", name) + ["flow-isolation-nat"]
 
     def get_class_match_group(self, ptype: str, name: str, cls: str, group: str) -> List[str]:
         if cls == "default":
             raise ValueError("The qos default class has no match-group")
-        return self.get_class(ptype, name, cls) + ["match-group", group]
+        return self.get_class(ptype, name, cls) + ["match-group", self._object_name(group)]
 
     # ------------------------------------------------- traffic match group
     def get_tmg(self, group: str) -> List[str]:
-        return BASE + ["traffic-match-group", group]
+        return BASE + ["traffic-match-group", self._object_name(group)]
 
     def get_tmg_description(self, group: str, description: str) -> List[str]:
         return self.get_tmg_description_delete(group) + [description]
@@ -66,10 +66,10 @@ class QoSMapperV1_5(QoSMapper):
         return self.get_tmg(group) + ["description"]
 
     def get_tmg_match_group(self, group: str, ref: str) -> List[str]:
-        return self.get_tmg(group) + ["match-group", ref]
+        return self.get_tmg(group) + ["match-group", self._object_name(ref)]
 
     def get_tmg_match(self, group: str, rule: str) -> List[str]:
-        return self.get_tmg(group) + ["match", rule]
+        return self.get_tmg(group) + ["match", self._object_name(rule)]
 
     def get_tmg_match_field(self, group: str, rule: str, leaf: str, value: str) -> List[str]:
         return self.get_tmg_match(group, rule) + self._leaf(self.tmg_match_leaves(), leaf, "match") + [value]

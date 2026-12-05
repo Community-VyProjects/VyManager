@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,45 +14,48 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import {
-  Gauge,
-  RefreshCw,
-  Pencil,
-  Trash2,
-  Plus,
-  AlertTriangle,
-  Network,
-  Layers,
-  Filter,
-} from "lucide-react";
+import { AlertTriangle, Filter, Gauge, Layers, Network, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   qosService,
-  QoSConfig,
-  QoSCapabilities,
-  QoSPolicy,
-  QoSInterface,
-  QoSTrafficMatchGroup,
+  type QoSCapabilities,
+  type QoSConfig,
+  type QoSInterface,
+  type QoSPolicy,
+  type QoSTrafficMatchGroup,
 } from "@/lib/api/qos";
-import { POLICY_TYPE_META } from "@/lib/qos-schema";
+import { qosPolicyBindings } from "@/lib/api/qos-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { QoSPolicyModal } from "./QoSPolicyModal";
 import { QoSInterfaceModal } from "./QoSInterfaceModal";
 import { QoSTrafficMatchGroupModal } from "./QoSTrafficMatchGroupModal";
 import { QoSConfirmDeleteModal } from "./QoSConfirmDeleteModal";
-import { useQoSSchemaText } from "./QoSFieldForm";
+import { useQoSText } from "./QoSFieldForm";
 
-interface DeleteTarget {
-  title: string;
-  itemName: string;
-  description?: string;
-  onConfirm: () => Promise<void>;
-}
+type Tab = "policies" | "interfaces" | "tmg";
 
-function typeLabel(type: string): string {
-  return POLICY_TYPE_META[type]?.label ?? type;
-}
+/** The open modal and what it edits (null for Add); kept after close so the text does not flip while it animates out. */
+type ModalState =
+  | { kind: "none" }
+  | { kind: "policy"; entry: QoSPolicy | null }
+  | { kind: "binding"; entry: QoSInterface | null }
+  | { kind: "tmg"; entry: QoSTrafficMatchGroup | null };
+
+/** What the page-level confirm removes. */
+type DeleteTarget =
+  | { kind: "policy"; policy: QoSPolicy }
+  | { kind: "binding"; name: string }
+  | { kind: "tmg"; name: string }
+  | { kind: "qos" };
+
+const DELETE_FAILED = {
+  policy: "errors.deletePolicy",
+  binding: "errors.deleteBinding",
+  tmg: "errors.deleteGroup",
+  qos: "errors.deleteQos",
+} as const;
 
 function Dash() {
   return <span className="text-muted-foreground">—</span>;
@@ -61,42 +64,105 @@ function Dash() {
 export function QoSContent() {
   const t = useTranslations("qos");
   const tc = useTranslations("common");
-  const st = useQoSSchemaText();
+  const { typeLabel } = useQoSText();
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.QOS);
 
   const [config, setConfig] = useState<QoSConfig | null>(null);
   const [capabilities, setCapabilities] = useState<QoSCapabilities | null>(null);
+  // Capabilities depend only on the device version: fetched once, reused by every reload.
+  const capabilitiesRef = useRef<QoSCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("policies");
 
-  const [policyModal, setPolicyModal] = useState<{ open: boolean; edit: QoSPolicy | null }>({ open: false, edit: null });
-  const [ifaceModal, setIfaceModal] = useState<{ open: boolean; edit: QoSInterface | null }>({ open: false, edit: null });
-  const [tmgModal, setTmgModal] = useState<{ open: boolean; edit: QoSTrafficMatchGroup | null }>({ open: false, edit: null });
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [modal, setModal] = useState<ModalState>({ kind: "none" });
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
 
-  const loadData = useCallback(async (refreshData = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [cfg, caps] = await Promise.all([
-        qosService.getConfig(refreshData),
-        capabilities ? Promise.resolve(capabilities) : qosService.getCapabilities(),
-      ]);
-      setConfig(cfg);
-      setCapabilities(caps);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("failedToLoad"));
-    } finally {
-      setLoading(false);
-    }
-    // capabilities fetched once; intentionally excluded from deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "qos" });
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [caps, cfg] = await Promise.all([
+          capabilitiesRef.current ?? qosService.getCapabilities(),
+          qosService.getConfig(refresh),
+        ]);
+        capabilitiesRef.current = caps;
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        setError(thrownMessage(err, t("errors.load")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
+
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing || deleteSaving;
+
+  const openModal = (next: ModalState) => {
+    setModal(next);
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
+
+  const openDelete = (target: DeleteTarget) => {
+    setDeleteTarget(target);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const runDelete = (target: DeleteTarget, interfaces: QoSInterface[]) => {
+    switch (target.kind) {
+      case "policy":
+        return qosService.deletePolicy(target.policy, interfaces);
+      case "binding":
+        return qosService.deleteBinding(target.name);
+      case "tmg":
+        return qosService.deleteTmg(target.name);
+      case "qos":
+        return qosService.deleteQos();
+    }
+  };
+
+  const handleDelete = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWrite || !config) return;
+    setDeleteSaving(true);
+    setDeleteError(null);
+    try {
+      await runDelete(deleteTarget, config.interfaces);
+      setDeleteOpen(false);
+      void reload();
+    } catch (err) {
+      setDeleteError(thrownMessage(err, t(DELETE_FAILED[deleteTarget.kind])));
+    } finally {
+      setDeleteSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -106,24 +172,103 @@ export function QoSContent() {
     );
   }
 
-  if (error && (!config || !capabilities)) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
+        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <Button variant="outline" onClick={retry}>
+          {tc("retry")}
+        </Button>
       </div>
     );
   }
 
-  if (!config || !capabilities) return null;
+  const tmgSupported = capabilities.features.traffic_match_group;
+  const activeTab: Tab = tab === "tmg" && !tmgSupported ? "policies" : tab;
+  const onSaved = () => void reload();
+  const groupNames = config.traffic_match_groups.map((g) => g.name);
 
-  const refresh = () => loadData(true);
-  const tmgSupported = capabilities.features.traffic_match_group.supported;
+  const item = (chunks: ReactNode) => <span className="font-mono font-medium text-foreground">{chunks}</span>;
+  const deleteTitles: Record<DeleteTarget["kind"], string> = {
+    policy: t("delete.policyTitle"),
+    binding: t("delete.bindingTitle"),
+    tmg: t("delete.groupTitle"),
+    qos: t("delete.qosTitle"),
+  };
+  const deleteText = (target: DeleteTarget): ReactNode => {
+    switch (target.kind) {
+      case "policy": {
+        const bound = qosPolicyBindings(target.policy.name, config.interfaces).map((i) => i.name);
+        return (
+          <>
+            <span className="block">{t.rich("delete.policyConfirm", { name: target.policy.name, item })}</span>
+            {bound.length > 0 && (
+              <span className="block mt-2">{t("delete.policyBound", { interfaces: bound.join(", ") })}</span>
+            )}
+          </>
+        );
+      }
+      case "binding":
+        return t.rich("delete.bindingConfirm", { name: target.name, item });
+      case "tmg":
+        return t.rich("delete.groupConfirm", { name: target.name, item });
+      case "qos":
+        return t("delete.qosConfirm");
+    }
+  };
+
+  const rowActions = (name: string, onEdit: () => void, onDelete: () => void) =>
+    hasWrite ? (
+      <TableCell className="text-right">
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            aria-label={t("rowActions.edit", { name })}
+            title={t("rowActions.edit", { name })}
+            onClick={onEdit}
+            disabled={writeBusy}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-destructive hover:text-destructive"
+            aria-label={t("rowActions.delete", { name })}
+            title={t("rowActions.delete", { name })}
+            onClick={onDelete}
+            disabled={writeBusy}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </TableCell>
+    ) : null;
+
+  const actionsHead = hasWrite ? <TableHead className="w-[90px] text-right">{tc("actions")}</TableHead> : null;
+
+  const sectionHeader = (icon: ReactNode, title: string, addLabel: string, onAdd: () => void) => (
+    <CardHeader className="pb-2 pt-4 px-4">
+      <div className="flex items-center justify-between">
+        <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
+          {icon}
+          {title}
+        </CardTitle>
+        {hasWrite && (
+          <Button size="sm" variant="outline" onClick={onAdd} disabled={writeBusy}>
+            <Plus className="h-4 w-4 mr-1" />
+            {addLabel}
+          </Button>
+        )}
+      </div>
+    </CardHeader>
+  );
 
   return (
     <>
       <div className="flex flex-col h-full">
-        {/* Header */}
         <div className="p-6 pb-4 border-b border-border">
           <div className="flex items-center justify-between mb-2">
             <div className="flex items-center gap-3">
@@ -132,18 +277,30 @@ export function QoSContent() {
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h1 className="text-2xl font-bold text-foreground">QoS</h1>
+                  <h1 className="text-2xl font-bold text-foreground">{t("title")}</h1>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  {t("subtitle")}
-                </p>
+                <p className="text-sm text-muted-foreground mt-0.5">{t("subtitle")}</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={refresh}>
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("refresh")}
-            </Button>
+            <div className="flex items-center gap-2">
+              {hasWrite && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openDelete({ kind: "qos" })}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("deleteQos")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+                {tc("refresh")}
+              </Button>
+            </div>
           </div>
 
           {error && (
@@ -154,9 +311,8 @@ export function QoSContent() {
           )}
         </div>
 
-        {/* Body */}
         <div className="flex-1 p-6 pt-4 overflow-auto">
-          <Tabs defaultValue="policies" className="w-full">
+          <Tabs value={activeTab} onValueChange={(value) => setTab(value as Tab)} className="w-full">
             <TabsList>
               <TabsTrigger value="policies">
                 {t("policies")}
@@ -169,33 +325,21 @@ export function QoSContent() {
               {tmgSupported && (
                 <TabsTrigger value="tmg">
                   {t("matchGroups")}
-                  {config.traffic_match_groups.length > 0 && <Badge variant="secondary" className="ml-2">{config.traffic_match_groups.length}</Badge>}
+                  {config.traffic_match_groups.length > 0 && (
+                    <Badge variant="secondary" className="ml-2">{config.traffic_match_groups.length}</Badge>
+                  )}
                 </TabsTrigger>
               )}
             </TabsList>
 
-            {/* Policies */}
             <TabsContent value="policies" className="mt-4">
               <Card>
-                <CardHeader className="pb-2 pt-4 px-4">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
-                      <Layers className="h-4 w-4" />
-                      {t("policies")}
-                    </CardTitle>
-                    {hasWrite && (
-                      <Button size="sm" variant="outline" onClick={() => setPolicyModal({ open: true, edit: null })}>
-                        <Plus className="h-4 w-4 mr-1" />
-                        {t("addPolicy")}
-                      </Button>
-                    )}
-                  </div>
-                </CardHeader>
+                {sectionHeader(<Layers className="h-4 w-4" />, t("policies"), t("addPolicy"), () =>
+                  openModal({ kind: "policy", entry: null }),
+                )}
                 <CardContent className="px-4 pb-4">
                   {config.policies.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-4 text-center">
-                      {t("content.noPolicies")}
-                    </p>
+                    <p className="text-sm text-muted-foreground py-4 text-center">{t("content.noPolicies")}</p>
                   ) : (
                     <Table>
                       <TableHeader>
@@ -205,40 +349,23 @@ export function QoSContent() {
                           <TableHead>{t("content.bandwidth")}</TableHead>
                           <TableHead>{t("classes")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
-                          {hasWrite && <TableHead className="w-[80px]" />}
+                          {actionsHead}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
                         {config.policies.map((p) => (
                           <TableRow key={`${p.type}/${p.name}`}>
                             <TableCell className="font-mono font-medium">{p.name}</TableCell>
-                            <TableCell><Badge variant="secondary">{st(typeLabel(p.type))}</Badge></TableCell>
-                            <TableCell>{p.bandwidth ?? <Dash />}</TableCell>
+                            <TableCell>
+                              <Badge variant="secondary">{typeLabel(p.type)}</Badge>
+                            </TableCell>
+                            <TableCell className="font-mono">{p.bandwidth ?? <Dash />}</TableCell>
                             <TableCell>{p.classes.length > 0 ? p.classes.length : <Dash />}</TableCell>
                             <TableCell className="max-w-[200px] truncate">{p.description ?? <Dash />}</TableCell>
-                            {hasWrite && (
-                              <TableCell>
-                                <div className="flex items-center gap-1">
-                                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setPolicyModal({ open: true, edit: p })}>
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive hover:text-destructive"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        title: t("content.removePolicy"),
-                                        itemName: p.name,
-                                        description: `(${st(typeLabel(p.type))})`,
-                                        onConfirm: () => qosService.deletePolicy(p.type, p.name).then(() => {}),
-                                      })
-                                    }
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              </TableCell>
+                            {rowActions(
+                              p.name,
+                              () => openModal({ kind: "policy", entry: p }),
+                              () => openDelete({ kind: "policy", policy: p }),
                             )}
                           </TableRow>
                         ))}
@@ -249,28 +376,14 @@ export function QoSContent() {
               </Card>
             </TabsContent>
 
-            {/* Interfaces */}
             <TabsContent value="interfaces" className="mt-4">
               <Card>
-                <CardHeader className="pb-2 pt-4 px-4">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
-                      <Network className="h-4 w-4" />
-                      {t("content.interfaceBindings")}
-                    </CardTitle>
-                    {hasWrite && (
-                      <Button size="sm" variant="outline" onClick={() => setIfaceModal({ open: true, edit: null })}>
-                        <Plus className="h-4 w-4 mr-1" />
-                        {t("content.addBinding")}
-                      </Button>
-                    )}
-                  </div>
-                </CardHeader>
+                {sectionHeader(<Network className="h-4 w-4" />, t("content.interfaceBindings"), t("content.addBinding"), () =>
+                  openModal({ kind: "binding", entry: null }),
+                )}
                 <CardContent className="px-4 pb-4">
                   {config.interfaces.length === 0 ? (
-                    <p className="text-sm text-muted-foreground py-4 text-center">
-                      {t("content.noInterfaces")}
-                    </p>
+                    <p className="text-sm text-muted-foreground py-4 text-center">{t("content.noInterfaces")}</p>
                   ) : (
                     <Table>
                       <TableHeader>
@@ -278,7 +391,7 @@ export function QoSContent() {
                           <TableHead>{t("interface")}</TableHead>
                           <TableHead>{t("content.egress")}</TableHead>
                           <TableHead>{t("content.ingress")}</TableHead>
-                          {hasWrite && <TableHead className="w-[80px]" />}
+                          {actionsHead}
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -287,28 +400,10 @@ export function QoSContent() {
                             <TableCell className="font-mono font-medium">{i.name}</TableCell>
                             <TableCell className="font-mono">{i.egress ?? <Dash />}</TableCell>
                             <TableCell className="font-mono">{i.ingress ?? <Dash />}</TableCell>
-                            {hasWrite && (
-                              <TableCell>
-                                <div className="flex items-center gap-1">
-                                  <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setIfaceModal({ open: true, edit: i })}>
-                                    <Pencil className="h-3.5 w-3.5" />
-                                  </Button>
-                                  <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-7 w-7 text-destructive hover:text-destructive"
-                                    onClick={() =>
-                                      setDeleteTarget({
-                                        title: t("content.removeBinding"),
-                                        itemName: i.name,
-                                        onConfirm: () => qosService.deleteInterface(i.name).then(() => {}),
-                                      })
-                                    }
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </Button>
-                                </div>
-                              </TableCell>
+                            {rowActions(
+                              i.name,
+                              () => openModal({ kind: "binding", entry: i }),
+                              () => openDelete({ kind: "binding", name: i.name }),
                             )}
                           </TableRow>
                         ))}
@@ -319,29 +414,15 @@ export function QoSContent() {
               </Card>
             </TabsContent>
 
-            {/* Traffic match groups */}
             {tmgSupported && (
               <TabsContent value="tmg" className="mt-4">
                 <Card>
-                  <CardHeader className="pb-2 pt-4 px-4">
-                    <div className="flex items-center justify-between">
-                      <CardTitle className="text-sm font-medium flex items-center gap-2 text-muted-foreground">
-                        <Filter className="h-4 w-4" />
-                        {t("content.trafficMatchGroups")}
-                      </CardTitle>
-                      {hasWrite && (
-                        <Button size="sm" variant="outline" onClick={() => setTmgModal({ open: true, edit: null })}>
-                          <Plus className="h-4 w-4 mr-1" />
-                          {t("content.addGroup")}
-                        </Button>
-                      )}
-                    </div>
-                  </CardHeader>
+                  {sectionHeader(<Filter className="h-4 w-4" />, t("content.trafficMatchGroups"), t("content.addGroup"), () =>
+                    openModal({ kind: "tmg", entry: null }),
+                  )}
                   <CardContent className="px-4 pb-4">
                     {config.traffic_match_groups.length === 0 ? (
-                      <p className="text-sm text-muted-foreground py-4 text-center">
-                        {t("content.noTmgs")}
-                      </p>
+                      <p className="text-sm text-muted-foreground py-4 text-center">{t("content.noTmgs")}</p>
                     ) : (
                       <Table>
                         <TableHeader>
@@ -349,7 +430,7 @@ export function QoSContent() {
                             <TableHead>{tc("name")}</TableHead>
                             <TableHead>{t("matchRules")}</TableHead>
                             <TableHead>{tc("description")}</TableHead>
-                            {hasWrite && <TableHead className="w-[80px]" />}
+                            {actionsHead}
                           </TableRow>
                         </TableHeader>
                         <TableBody>
@@ -358,28 +439,10 @@ export function QoSContent() {
                               <TableCell className="font-mono font-medium">{g.name}</TableCell>
                               <TableCell>{g.matches.length > 0 ? g.matches.length : <Dash />}</TableCell>
                               <TableCell className="max-w-[200px] truncate">{g.description ?? <Dash />}</TableCell>
-                              {hasWrite && (
-                                <TableCell>
-                                  <div className="flex items-center gap-1">
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setTmgModal({ open: true, edit: g })}>
-                                      <Pencil className="h-3.5 w-3.5" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-7 w-7 text-destructive hover:text-destructive"
-                                      onClick={() =>
-                                        setDeleteTarget({
-                                          title: t("content.removeTmg"),
-                                          itemName: g.name,
-                                          onConfirm: () => qosService.deleteTmg(g.name).then(() => {}),
-                                        })
-                                      }
-                                    >
-                                      <Trash2 className="h-3.5 w-3.5" />
-                                    </Button>
-                                  </div>
-                                </TableCell>
+                              {rowActions(
+                                g.name,
+                                () => openModal({ kind: "tmg", entry: g }),
+                                () => openDelete({ kind: "tmg", name: g.name }),
                               )}
                             </TableRow>
                           ))}
@@ -394,52 +457,52 @@ export function QoSContent() {
         </div>
       </div>
 
-      {/* Modals */}
-      {policyModal.open && (
+      {modal.kind === "policy" && (
         <QoSPolicyModal
-          open={policyModal.open}
-          onOpenChange={(o) => setPolicyModal((p) => ({ ...p, open: o }))}
+          key={`policy-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
           capabilities={capabilities}
-          existing={policyModal.edit}
-          existingNames={config.policies.filter((p) => !policyModal.edit || p.type === policyModal.edit.type).map((p) => p.name)}
-          availableMatchGroups={config.traffic_match_groups.map((g) => g.name)}
-          onSuccess={refresh}
-        />
-      )}
-      {ifaceModal.open && (
-        <QoSInterfaceModal
-          open={ifaceModal.open}
-          onOpenChange={(o) => setIfaceModal((p) => ({ ...p, open: o }))}
-          existing={ifaceModal.edit}
-          existingNames={config.interfaces.map((i) => i.name)}
+          existing={modal.entry}
           policies={config.policies}
-          onSuccess={refresh}
+          groupNames={groupNames}
+          onSuccess={onSaved}
         />
       )}
-      {tmgModal.open && (
-        <QoSTrafficMatchGroupModal
-          open={tmgModal.open}
-          onOpenChange={(o) => setTmgModal((p) => ({ ...p, open: o }))}
+      {modal.kind === "binding" && (
+        <QoSInterfaceModal
+          key={`binding-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
           capabilities={capabilities}
-          existing={tmgModal.edit}
-          existingNames={config.traffic_match_groups.map((g) => g.name)}
-          availableMatchGroups={config.traffic_match_groups
-            .map((g) => g.name)
-            .filter((n) => n !== tmgModal.edit?.name)}
-          onSuccess={refresh}
+          existing={modal.entry}
+          boundNames={config.interfaces.map((i) => i.name)}
+          policies={config.policies}
+          onSuccess={onSaved}
         />
       )}
-      {deleteTarget && (
-        <QoSConfirmDeleteModal
-          open={!!deleteTarget}
-          onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}
-          title={deleteTarget.title}
-          itemName={deleteTarget.itemName}
-          description={deleteTarget.description}
-          onConfirm={deleteTarget.onConfirm}
-          onSuccess={refresh}
+      {modal.kind === "tmg" && (
+        <QoSTrafficMatchGroupModal
+          key={`tmg-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          capabilities={capabilities}
+          existing={modal.entry}
+          groups={config.traffic_match_groups}
+          onSuccess={onSaved}
         />
       )}
+      <QoSConfirmDeleteModal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title={deleteTitles[deleteTarget.kind]}
+        actionLabel={deleteTarget.kind === "binding" ? tc("remove") : tc("delete")}
+        saving={deleteSaving}
+        error={deleteError}
+        onConfirm={handleDelete}
+      >
+        {deleteText(deleteTarget)}
+      </QoSConfirmDeleteModal>
     </>
   );
 }

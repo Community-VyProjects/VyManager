@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -14,158 +13,160 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2, Plus } from "lucide-react";
+import { Loader2, Plus } from "lucide-react";
+import { qosService, type QoSCapabilities, type QoSTrafficMatchGroup } from "@/lib/api/qos";
 import {
-  qosService,
-  QoSCapabilities,
-  QoSTrafficMatchGroup,
-  TmgDraft,
-  tmgToDraft,
-  emptyMatchDraft,
-} from "@/lib/api/qos";
+  qosMatchDraft,
+  qosTmgDraft,
+  qosTmgHasChanges,
+  qosTmgProblem,
+  type QoSTmgDraft,
+} from "@/lib/api/qos-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 import { QoSMatchRuleEditor } from "./QoSMatchRuleEditor";
 import { MatchGroupSelect } from "./MatchGroupSelect";
+import { QoSErrorLine, useQoSText } from "./QoSFieldForm";
 
 interface QoSTrafficMatchGroupModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   capabilities: QoSCapabilities;
+  /** null for Add. */
   existing: QoSTrafficMatchGroup | null;
-  existingNames: string[];
-  availableMatchGroups: string[];
+  /** Every configured traffic-match-group. */
+  groups: QoSTrafficMatchGroup[];
   onSuccess: () => void;
 }
 
 export function QoSTrafficMatchGroupModal({
   open,
   onOpenChange,
-  capabilities,
+  capabilities: caps,
   existing,
-  existingNames,
-  availableMatchGroups,
+  groups,
   onSuccess,
 }: QoSTrafficMatchGroupModalProps) {
   const t = useTranslations("qos");
   const tc = useTranslations("common");
+  const { problemText } = useQoSText();
   const isEdit = existing !== null;
-  const [draft, setDraft] = useState<TmgDraft>(
-    existing ? tmgToDraft(existing) : { name: "", description: "", matchGroups: [], matches: [] }
-  );
-  const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState<QoSTmgDraft>(() => qosTmgDraft(existing));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const dscpNames = capabilities.features.enums.dscp_names;
+  const problem = qosTmgProblem(existing, draft, caps, groups);
+  const hasChanges = qosTmgHasChanges(existing, draft, caps);
+  // A group never references itself.
+  const self = existing?.name ?? draft.name.trim();
+  const groupNames = groups.map((g) => g.name).filter((name) => name !== self);
+
+  const update = (fn: (d: QoSTmgDraft) => QoSTmgDraft) => {
+    setDraft(fn);
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    const name = draft.name.trim();
-    if (!name) {
-      setError(t("tmgModal.nameRequired"));
-      return;
-    }
-    if (!isEdit && existingNames.includes(name)) {
-      setError(t("tmgModal.exists", { name }));
-      return;
-    }
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await qosService.saveTmg(isEdit, { ...draft, name });
+      await qosService.saveTmg(existing, draft, caps);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, t("errors.saveGroup")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("tmgModal.editTitle") : t("tmgModal.addTitle")}</DialogTitle>
-          <DialogDescription>{t("tmgModal.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[68vh] pr-4">
-          <div className="space-y-5 py-1">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="tmg-name" className="text-sm font-medium">{tc("name")}</Label>
-                <Input
-                  id="tmg-name"
-                  placeholder={t("example", { value: "voip" })}
-                  value={draft.name}
-                  onChange={(e) => {
-                    setDraft((d) => ({ ...d, name: e.target.value }));
-                    setError(null);
-                  }}
-                  disabled={isEdit}
-                  className={isEdit ? "font-mono bg-muted" : "font-mono"}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="tmg-desc" className="text-sm font-medium">{tc("description")}</Label>
-                <Input
-                  id="tmg-desc"
-                  value={draft.description}
-                  onChange={(e) => setDraft((d) => ({ ...d, description: e.target.value }))}
-                />
-              </div>
+        <div className="space-y-5 py-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="qos-tmg-name">{tc("name")}</Label>
+              <Input
+                id="qos-tmg-name"
+                placeholder={t("example", { value: "voip" })}
+                value={isEdit ? existing.name : draft.name}
+                onChange={(e) => update((d) => ({ ...d, name: e.target.value }))}
+                disabled={isEdit || saving}
+                className="font-mono"
+              />
             </div>
-
-            <Separator />
-
-            <MatchGroupSelect
-              label={t("tmgModal.nestedMatchGroups")}
-              available={availableMatchGroups}
-              selected={draft.matchGroups}
-              onChange={(matchGroups) => setDraft((d) => ({ ...d, matchGroups }))}
-            />
-
-            <Separator />
-
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">{t("matchRules")}</Label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => setDraft((d) => ({ ...d, matches: [...d.matches, emptyMatchDraft("")] }))}
-                >
-                  <Plus className="h-4 w-4 mr-1" />
-                  {t("addMatch")}
-                </Button>
-              </div>
-              {draft.matches.map((m, i) => (
-                <QoSMatchRuleEditor
-                  key={i}
-                  rule={m}
-                  dscpNames={dscpNames}
-                  idPrefix={`tmg-m${i}`}
-                  onChange={(r) => setDraft((d) => ({ ...d, matches: d.matches.map((x, idx) => (idx === i ? r : x)) }))}
-                  onRemove={() => setDraft((d) => ({ ...d, matches: d.matches.filter((_, idx) => idx !== i) }))}
-                />
-              ))}
+            <div className="space-y-1.5">
+              <Label htmlFor="qos-tmg-description">{tc("description")}</Label>
+              <Input
+                id="qos-tmg-description"
+                value={draft.description}
+                onChange={(e) => update((d) => ({ ...d, description: e.target.value }))}
+                disabled={saving}
+              />
             </div>
           </div>
-        </ScrollArea>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
+          <Separator />
+
+          <MatchGroupSelect
+            id="qos-tmg-match-groups"
+            label={t("tmgModal.nestedMatchGroups")}
+            names={groupNames}
+            selected={draft.matchGroups}
+            onChange={(matchGroups) => update((d) => ({ ...d, matchGroups }))}
+            disabled={saving}
+          />
+
+          <Separator />
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <p className="text-sm font-medium">{t("matchRules")}</p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => update((d) => ({ ...d, matches: [...d.matches, qosMatchDraft(null)] }))}
+                disabled={saving}
+              >
+                <Plus className="h-4 w-4 mr-1" />
+                {t("addMatch")}
+              </Button>
+            </div>
+            {draft.matches.map((m, i) => (
+              <QoSMatchRuleEditor
+                key={i}
+                rule={m}
+                onChange={(rule) => update((d) => ({ ...d, matches: d.matches.map((x, idx) => (idx === i ? rule : x)) }))}
+                onRemove={() => update((d) => ({ ...d, matches: d.matches.filter((_, idx) => idx !== i) }))}
+                table={caps.leaves.tmg_match}
+                flags={caps.leaves.tmg_match_flags}
+                capabilities={caps}
+                idPrefix={`qos-tmg-m${i}`}
+                disabled={saving}
+              />
+            ))}
           </div>
-        )}
+        </div>
+
+        <QoSErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : t("create")}
           </Button>
         </DialogFooter>

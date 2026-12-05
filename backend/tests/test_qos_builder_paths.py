@@ -183,6 +183,37 @@ def test_v15_leaf_outside_the_lab_tables_raises(method, args):
         _ops("1.5-rolling-202512010000", method, args)
 
 
+@pytest.mark.parametrize("method, args", [
+    ("set_policy", ("shaper", "-SH1")),
+    ("set_policy", ("shaper", "_SH1")),
+    ("set_policy", ("shaper", "SH 1")),
+    ("set_policy", ("shaper", "SH1,x")),
+    ("set_policy", ("shaper", "SÉ1")),
+    ("set_policy", ("shaper", "SH1\n")),
+    ("set_interface_egress", ("eth1", "-SH1")),
+    ("set_interface_ingress", ("eth1", "")),
+    ("set_cake_flow_isolation_nat", ("-CK1",)),
+    ("set_precedence", ("R D", "3")),
+    ("set_class_match", ("shaper", "SH1", "10", "-M1")),
+    ("set_class_match", ("shaper", "SH1", "10", "")),
+])
+@pytest.mark.parametrize("version", ["1.4.3", "1.5-rolling-202512010000"])
+def test_names_outside_the_lab_rule_raise(version, method, args):
+    with pytest.raises(ValueError, match="Invalid qos"):
+        _ops(version, method, args)
+
+
+@pytest.mark.parametrize("method, args", [
+    ("set_tmg", ("-TG1",)),
+    ("set_tmg_match", ("TG1", "-M1")),
+    ("set_tmg_match_group", ("TG1", "-TG2")),
+    ("set_class_match_group", ("shaper", "SH1", "10", "-TG1")),
+])
+def test_v15_names_outside_the_lab_rule_raise(method, args):
+    with pytest.raises(ValueError, match="Invalid qos"):
+        _ops("1.5-rolling-202512010000", method, args)
+
+
 def test_class_container_delete_is_the_curve():
     assert _ops("1.4.3", "delete_class_field", ("shaper-hfsc", "H1", "default", "upperlimit")) == [
         ("delete", Q + ["policy", "shaper-hfsc", "H1", "default", "upperlimit"])

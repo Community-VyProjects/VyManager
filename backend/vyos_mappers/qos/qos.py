@@ -19,12 +19,16 @@ the 1.5 ranges live on the subclass in ``qos_versions``.
 """
 
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+import re
 
 from ..base import BaseFeatureMapper
 
 BASE = ["qos"]
 
 U32_MAX = 4294967295
+
+# Lab regex for policy names; [[:alnum:]] in the validator's C locale is ASCII.
+_POLICY_NAME = re.compile(r"[A-Za-z0-9][-_A-Za-z0-9]*")
 
 # Leaf name -> (min, max) for a numeric leaf, or None for a text/enum leaf.
 LeafTable = Dict[str, Optional[Tuple[int, int]]]
@@ -407,6 +411,20 @@ class QoSMapper(BaseFeatureMapper):
         if ptype not in POLICY_TYPES:
             raise ValueError(f"Unknown qos policy type: {ptype}")
 
+    @staticmethod
+    def _policy_name(name: str) -> str:
+        """Lab regex for a policy name (``[[:alnum:]][-_[:alnum:]]*``)."""
+        if not _POLICY_NAME.fullmatch(name):
+            raise ValueError(f"Invalid qos policy name: {name}")
+        return name
+
+    @staticmethod
+    def _object_name(name: str) -> str:
+        """Lab rule for match and traffic-match-group names: no leading hyphen."""
+        if not name or name.startswith("-"):
+            raise ValueError(f"Invalid qos match name: {name}")
+        return name
+
     def _class_table(self, ptype: str, cls: str) -> LeafTable:
         if ptype not in _CLASS_ID_RANGES:
             raise ValueError(f"qos policy {ptype} has no classes")
@@ -445,13 +463,13 @@ class QoSMapper(BaseFeatureMapper):
         return BASE + ["interface", ifname]
 
     def get_interface_ingress(self, ifname: str, policy: str) -> List[str]:
-        return BASE + ["interface", ifname, "ingress", policy]
+        return BASE + ["interface", ifname, "ingress", self._policy_name(policy)]
 
     def get_interface_ingress_delete(self, ifname: str) -> List[str]:
         return BASE + ["interface", ifname, "ingress"]
 
     def get_interface_egress(self, ifname: str, policy: str) -> List[str]:
-        return BASE + ["interface", ifname, "egress", policy]
+        return BASE + ["interface", ifname, "egress", self._policy_name(policy)]
 
     def get_interface_egress_delete(self, ifname: str) -> List[str]:
         return BASE + ["interface", ifname, "egress"]
@@ -462,7 +480,7 @@ class QoSMapper(BaseFeatureMapper):
 
     def get_policy(self, ptype: str, name: str) -> List[str]:
         self._require_type(ptype)
-        return BASE + ["policy", ptype, name]
+        return BASE + ["policy", ptype, self._policy_name(name)]
 
     def get_policy_field(self, ptype: str, name: str, leaf: str, value: str) -> List[str]:
         return self.get_policy_field_delete(ptype, name, leaf) + [value]
@@ -482,17 +500,17 @@ class QoSMapper(BaseFeatureMapper):
         return self.get_cake_flow_isolation_delete(name) + [mode]
 
     def get_cake_flow_isolation_delete(self, name: str) -> List[str]:
-        return BASE + ["policy", "cake", name, "flow-isolation"]
+        return self.get_policy("cake", name) + ["flow-isolation"]
 
     def get_cake_flow_isolation_nat(self, name: str) -> List[str]:
-        return BASE + ["policy", "cake", name, "flow-isolation", "nat"]
+        return self.get_policy("cake", name) + ["flow-isolation", "nat"]
 
     # ------------------------------------------------ random-detect precedence
     def get_precedence(self, name: str, precedence: str) -> List[str]:
         lo, hi = self.precedence_id_range()
         if not precedence.isascii() or not precedence.isdigit() or not lo <= int(precedence) <= hi:
             raise ValueError(f"qos precedence must be {lo}-{hi}")
-        return BASE + ["policy", "random-detect", name, "precedence", precedence]
+        return self.get_policy("random-detect", name) + ["precedence", precedence]
 
     def get_precedence_field(self, name: str, precedence: str, leaf: str, value: str) -> List[str]:
         return self.get_precedence_field_delete(name, precedence, leaf) + [value]
@@ -507,7 +525,7 @@ class QoSMapper(BaseFeatureMapper):
 
     def get_class(self, ptype: str, name: str, cls: str) -> List[str]:
         self._class_table(ptype, cls)
-        base = BASE + ["policy", ptype, name]
+        base = self.get_policy(ptype, name)
         if cls == "default":
             return base + ["default"]
         return base + ["class", cls]
@@ -524,7 +542,7 @@ class QoSMapper(BaseFeatureMapper):
     def get_class_match(self, ptype: str, name: str, cls: str, rule: str) -> List[str]:
         if cls == "default":
             raise ValueError("The qos default class has no match")
-        return self.get_class(ptype, name, cls) + ["match", rule]
+        return self.get_class(ptype, name, cls) + ["match", self._object_name(rule)]
 
     def get_class_match_field(
         self, ptype: str, name: str, cls: str, rule: str, leaf: str, value: str

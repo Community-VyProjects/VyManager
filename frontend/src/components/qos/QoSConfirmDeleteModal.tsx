@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertDialog,
@@ -12,79 +12,56 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { QoSErrorLine } from "./QoSFieldForm";
 
 interface QoSConfirmDeleteModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   title: string;
-  itemName: string;
-  description?: string;
-  onConfirm: () => Promise<void>;
-  onSuccess: () => void;
+  /** The question, and any line about what else the delete removes. */
+  children: ReactNode;
+  actionLabel: string;
+  /** The delete is running: the dialog cannot close and the buttons are disabled. */
+  saving: boolean;
+  /** The device error of the last attempt (the dialog stays open). */
+  error: string | null;
+  onConfirm: (event: MouseEvent) => void;
 }
 
-/** Reusable confirmation dialog for deleting any QoS entity. */
+/** The page-level confirm for every QoS delete; the page runs the delete and keeps it open on failure. */
 export function QoSConfirmDeleteModal({
   open,
   onOpenChange,
   title,
-  itemName,
-  description,
+  children,
+  actionLabel,
+  saving,
+  error,
   onConfirm,
-  onSuccess,
 }: QoSConfirmDeleteModalProps) {
-  const t = useTranslations("qos");
   const tc = useTranslations("common");
-  const [deleting, setDeleting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const handleDelete = async () => {
-    setDeleting(true);
-    setError(null);
-    try {
-      await onConfirm();
-      onSuccess();
-      onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
-      setDeleting(false);
-    }
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
-
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
-          <AlertDialogDescription>
-            {t.rich("confirmDelete.body", {
-              name: itemName,
-              description: description ? ` ${description}` : "",
-              item: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
-            })}
-          </AlertDialogDescription>
+          <AlertDialogDescription>{children}</AlertDialogDescription>
         </AlertDialogHeader>
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
-
+        <QoSErrorLine message={error} />
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={saving}>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction
-            onClick={(e) => {
-              e.preventDefault();
-              handleDelete();
-            }}
-            disabled={deleting}
+            onClick={onConfirm}
+            disabled={saving}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            {deleting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-            {t("remove")}
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+            {actionLabel}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
