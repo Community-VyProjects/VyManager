@@ -22,8 +22,7 @@
     "title": "移除监听地址",
     "description": "要从 TFTP 服务器中移除监听地址 <mono>{address}</mono> 吗？此操作无法撤销。",
     "remove": "移除",
-    "failed": "移除监听地址失败",
-    "lastAddress": "TFTP 服务器至少需要一个监听地址。请改为移除 TFTP 服务器。"
+    "failed": "移除监听地址失败"
   },
   "remove": {
     "title": "移除 TFTP 服务器",

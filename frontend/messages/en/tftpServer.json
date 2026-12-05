@@ -22,8 +22,7 @@
     "title": "Remove Listen Address",
     "description": "Remove listen address <mono>{address}</mono> from the TFTP server? This cannot be undone.",
     "remove": "Remove",
-    "failed": "Failed to remove the listen address",
-    "lastAddress": "The TFTP server needs at least one listen address. Remove the TFTP server instead."
+    "failed": "Failed to remove the listen address"
   },
   "remove": {
     "title": "Remove TFTP Server",

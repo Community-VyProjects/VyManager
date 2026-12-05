@@ -346,7 +346,6 @@ export function TFTPServerContent() {
                                     size="icon"
                                     className="h-7 w-7 text-destructive hover:text-destructive"
                                     aria-label={tc("delete")}
-                                    title={canDeleteListen ? undefined : t("delete.lastAddress")}
                                     onClick={() => setDeleteTarget(a.address)}
                                     disabled={writeBusy || !canDeleteListen}
                                   >
