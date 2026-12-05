@@ -4,31 +4,39 @@ MPLS Batch Builder
 Generates VyOS set/delete operations for the MPLS protocol and its
 LDP (Label Distribution Protocol) sub-configuration.
 
-Both VyOS 1.4 and 1.5 share identical MPLS/LDP template structure,
-so all capabilities are available on both versions.
+protocols mpls has the same leaves on VyOS 1.4 and 1.5; the allowed values
+come from the mapper.
 
-Multi-argument batch operations encode compound values as "arg1,arg2"
-(comma-separated), matching the project's standard batch dispatch pattern.
+Multi-argument builder methods receive their arguments comma-separated from
+the router (e.g. set_ldp_neighbor_password -> "192.0.2.1,secret"). The last
+argument keeps any further commas, so a password with a comma is preserved.
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.mpls import MplsMapper
 from vyos_builders.base import BatchBuilder
+
+# val_help on both labs. ttl-security also allows `disable`, but that value
+# fails at apply on both labs (the FRR template reads it as a dict), so the
+# screen offers only a hop count.
+MAXIMUM_TTL_RANGE = {"min": 1, "max": 255}
+TIMER_RANGE = {"min": 1, "max": 65535}
+SESSION_HOLDTIME_RANGE = {"min": 15, "max": 65535}
+TTL_SECURITY_HOPS_RANGE = {"min": 1, "max": 254}
+ACCESS_LIST_RANGE = {"min": 1, "max": 2699}
 
 
 class MplsBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("mpls", version)
+        self.m = cast(MplsMapper, CommandMapperRegistry.get_mapper("mpls", version))
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
@@ -69,9 +77,12 @@ class MplsBatchBuilder(BatchBuilder):
                     "description": "MPLS parameters (maximum TTL, TTL propagation)",
                 },
             },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
+            "ranges": {
+                "maximum_ttl": dict(MAXIMUM_TTL_RANGE),
+                "hello_timer": dict(TIMER_RANGE),
+                "session_holdtime": dict(SESSION_HOLDTIME_RANGE),
+                "ttl_security_hops": dict(TTL_SECURITY_HOPS_RANGE),
+                "access_list": dict(ACCESS_LIST_RANGE),
             },
         }
 
@@ -102,7 +113,7 @@ class MplsBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_parameters_maximum_ttl_path(val))
 
     def delete_parameters_maximum_ttl(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "parameters", "maximum-ttl"])
+        return self.add_delete(self.m.get_parameters_maximum_ttl_delete_path())
 
     def set_parameters_no_propagate_ttl(self) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_parameters_no_propagate_ttl_path())
@@ -124,7 +135,7 @@ class MplsBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_ldp_router_id_path(router_id))
 
     def delete_ldp_router_id(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "router-id"])
+        return self.add_delete(self.m.get_ldp_router_id_delete_path())
 
     # -----------------------------------------------------------------------
     # LDP — Interfaces
@@ -160,19 +171,19 @@ class MplsBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_ldp_neighbor_password_path(address, password))
 
     def delete_ldp_neighbor_password(self, address: str) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "neighbor", address, "password"])
+        return self.add_delete(self.m.get_ldp_neighbor_password_delete_path(address))
 
     def set_ldp_neighbor_session_holdtime(self, address: str, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_neighbor_session_holdtime_path(address, val))
 
     def delete_ldp_neighbor_session_holdtime(self, address: str) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "neighbor", address, "session-holdtime"])
+        return self.add_delete(self.m.get_ldp_neighbor_session_holdtime_delete_path(address))
 
     def set_ldp_neighbor_ttl_security(self, address: str, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_neighbor_ttl_security_path(address, val))
 
     def delete_ldp_neighbor_ttl_security(self, address: str) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "neighbor", address, "ttl-security"])
+        return self.add_delete(self.m.get_ldp_neighbor_ttl_security_delete_path(address))
 
     # -----------------------------------------------------------------------
     # LDP — Discovery
@@ -185,49 +196,49 @@ class MplsBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_ldp_discovery_hello_ipv4_holdtime_path(val))
 
     def delete_ldp_discovery_hello_ipv4_holdtime(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "hello-ipv4-holdtime"])
+        return self.add_delete(self.m.get_ldp_discovery_hello_ipv4_holdtime_delete_path())
 
     def set_ldp_discovery_hello_ipv4_interval(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_hello_ipv4_interval_path(val))
 
     def delete_ldp_discovery_hello_ipv4_interval(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "hello-ipv4-interval"])
+        return self.add_delete(self.m.get_ldp_discovery_hello_ipv4_interval_delete_path())
 
     def set_ldp_discovery_hello_ipv6_holdtime(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_hello_ipv6_holdtime_path(val))
 
     def delete_ldp_discovery_hello_ipv6_holdtime(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "hello-ipv6-holdtime"])
+        return self.add_delete(self.m.get_ldp_discovery_hello_ipv6_holdtime_delete_path())
 
     def set_ldp_discovery_hello_ipv6_interval(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_hello_ipv6_interval_path(val))
 
     def delete_ldp_discovery_hello_ipv6_interval(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "hello-ipv6-interval"])
+        return self.add_delete(self.m.get_ldp_discovery_hello_ipv6_interval_delete_path())
 
     def set_ldp_discovery_session_ipv4_holdtime(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_session_ipv4_holdtime_path(val))
 
     def delete_ldp_discovery_session_ipv4_holdtime(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "session-ipv4-holdtime"])
+        return self.add_delete(self.m.get_ldp_discovery_session_ipv4_holdtime_delete_path())
 
     def set_ldp_discovery_session_ipv6_holdtime(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_session_ipv6_holdtime_path(val))
 
     def delete_ldp_discovery_session_ipv6_holdtime(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "session-ipv6-holdtime"])
+        return self.add_delete(self.m.get_ldp_discovery_session_ipv6_holdtime_delete_path())
 
     def set_ldp_discovery_transport_ipv4_address(self, addr: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_transport_ipv4_address_path(addr))
 
     def delete_ldp_discovery_transport_ipv4_address(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "transport-ipv4-address"])
+        return self.add_delete(self.m.get_ldp_discovery_transport_ipv4_address_delete_path())
 
     def set_ldp_discovery_transport_ipv6_address(self, addr: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_discovery_transport_ipv6_address_path(addr))
 
     def delete_ldp_discovery_transport_ipv6_address(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "discovery", "transport-ipv6-address"])
+        return self.add_delete(self.m.get_ldp_discovery_transport_ipv6_address_delete_path())
 
     # -----------------------------------------------------------------------
     # LDP — Allocation
@@ -239,11 +250,17 @@ class MplsBatchBuilder(BatchBuilder):
     def set_ldp_allocation_ipv4_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_allocation_ipv4_access_list_path(acl))
 
+    def delete_ldp_allocation_ipv4_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_allocation_ipv4_access_list_delete_path())
+
     def delete_ldp_allocation_ipv4(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_allocation_ipv4_path())
 
     def set_ldp_allocation_ipv6_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_allocation_ipv6_access_list_path(acl))
+
+    def delete_ldp_allocation_ipv6_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_allocation_ipv6_access_list_delete_path())
 
     def delete_ldp_allocation_ipv6(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_allocation_ipv6_path())
@@ -255,20 +272,32 @@ class MplsBatchBuilder(BatchBuilder):
     def delete_ldp_export(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_export_path())
 
+    def delete_ldp_export_ipv4(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv4_path())
+
     def set_ldp_export_ipv4_explicit_null(self) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_export_ipv4_explicit_null_path())
 
     def delete_ldp_export_ipv4_explicit_null(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_export_ipv4_explicit_null_path())
 
+    def delete_ldp_export_ipv4_filter(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv4_filter_path())
+
     def set_ldp_export_ipv4_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_export_ipv4_filter_access_list_path(acl))
 
-    def delete_ldp_export_ipv4_filter(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_export_ipv4_path())
+    def delete_ldp_export_ipv4_filter_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv4_filter_access_list_delete_path())
 
     def set_ldp_export_ipv4_neighbor_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_export_ipv4_neighbor_access_list_path(acl))
+
+    def delete_ldp_export_ipv4_neighbor_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv4_neighbor_access_list_delete_path())
+
+    def delete_ldp_export_ipv6(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv6_path())
 
     def set_ldp_export_ipv6_explicit_null(self) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_export_ipv6_explicit_null_path())
@@ -276,14 +305,20 @@ class MplsBatchBuilder(BatchBuilder):
     def delete_ldp_export_ipv6_explicit_null(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_export_ipv6_explicit_null_path())
 
+    def delete_ldp_export_ipv6_filter(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv6_filter_path())
+
     def set_ldp_export_ipv6_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_export_ipv6_filter_access_list_path(acl))
 
-    def delete_ldp_export_ipv6_filter(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_export_ipv6_path())
+    def delete_ldp_export_ipv6_filter_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv6_filter_access_list_delete_path())
 
     def set_ldp_export_ipv6_neighbor_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_export_ipv6_neighbor_access_list_path(acl))
+
+    def delete_ldp_export_ipv6_neighbor_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_export_ipv6_neighbor_access_list_delete_path())
 
     # -----------------------------------------------------------------------
     # LDP — Import
@@ -292,23 +327,48 @@ class MplsBatchBuilder(BatchBuilder):
     def delete_ldp_import(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_import_path())
 
+    def delete_ldp_import_ipv4(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv4_path())
+
+    def delete_ldp_import_ipv4_filter(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv4_filter_path())
+
     def set_ldp_import_ipv4_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_import_ipv4_filter_access_list_path(acl))
 
-    def delete_ldp_import_ipv4(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_import_ipv4_path())
+    def delete_ldp_import_ipv4_filter_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv4_filter_access_list_delete_path())
 
     def set_ldp_import_ipv4_neighbor_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_import_ipv4_neighbor_access_list_path(acl))
 
-    def set_ldp_import_ipv6_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
-        return self.add_set(self.m.get_ldp_import_ipv6_filter_access_list_path(acl))
+    def delete_ldp_import_ipv4_neighbor_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv4_neighbor_access_list_delete_path())
 
     def delete_ldp_import_ipv6(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_import_ipv6_path())
 
+    def delete_ldp_import_ipv6_filter(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv6_filter_path())
+
+    def set_ldp_import_ipv6_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
+        return self.add_set(self.m.get_ldp_import_ipv6_filter_access_list_path(acl))
+
+    def delete_ldp_import_ipv6_filter_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv6_filter_access_list_delete_path())
+
     def set_ldp_import_ipv6_neighbor_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_import_ipv6_neighbor_access_list_path(acl))
+
+    def delete_ldp_import_ipv6_neighbor_access_list(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_import_ipv6_neighbor_access_list_delete_path())
+
+    # -----------------------------------------------------------------------
+    # LDP — Targeted Neighbors
+    # -----------------------------------------------------------------------
+
+    def delete_ldp_targeted_neighbor(self) -> "MplsBatchBuilder":
+        return self.add_delete(self.m.get_ldp_targeted_neighbor_path())
 
     # -----------------------------------------------------------------------
     # LDP — Targeted Neighbors IPv4
@@ -330,13 +390,13 @@ class MplsBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_ldp_targeted_neighbor_ipv4_hello_holdtime_path(val))
 
     def delete_ldp_targeted_neighbor_ipv4_hello_holdtime(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "targeted-neighbor", "ipv4", "hello-holdtime"])
+        return self.add_delete(self.m.get_ldp_targeted_neighbor_ipv4_hello_holdtime_delete_path())
 
     def set_ldp_targeted_neighbor_ipv4_hello_interval(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_targeted_neighbor_ipv4_hello_interval_path(val))
 
     def delete_ldp_targeted_neighbor_ipv4_hello_interval(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "targeted-neighbor", "ipv4", "hello-interval"])
+        return self.add_delete(self.m.get_ldp_targeted_neighbor_ipv4_hello_interval_delete_path())
 
     def delete_ldp_targeted_neighbor_ipv4(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_targeted_neighbor_ipv4_path())
@@ -361,13 +421,13 @@ class MplsBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_ldp_targeted_neighbor_ipv6_hello_holdtime_path(val))
 
     def delete_ldp_targeted_neighbor_ipv6_hello_holdtime(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "targeted-neighbor", "ipv6", "hello-holdtime"])
+        return self.add_delete(self.m.get_ldp_targeted_neighbor_ipv6_hello_holdtime_delete_path())
 
     def set_ldp_targeted_neighbor_ipv6_hello_interval(self, val: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_targeted_neighbor_ipv6_hello_interval_path(val))
 
     def delete_ldp_targeted_neighbor_ipv6_hello_interval(self) -> "MplsBatchBuilder":
-        return self.add_delete(["protocols", "mpls", "ldp", "targeted-neighbor", "ipv6", "hello-interval"])
+        return self.add_delete(self.m.get_ldp_targeted_neighbor_ipv6_hello_interval_delete_path())
 
     def delete_ldp_targeted_neighbor_ipv6(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_targeted_neighbor_ipv6_path())

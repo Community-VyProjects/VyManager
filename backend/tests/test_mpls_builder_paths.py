@@ -1,9 +1,8 @@
 """Golden (method, args, op, expected_path) cases for MplsBatchBuilder.
 
-Every path checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5
-(100.64.64.5), and every set value accepted by configure-mode set on both
-(then discarded). Generated for issue #980; edit the table directly if the
-mapper changes.
+Every set and delete was committed on VyOS 1.4.3 (100.64.64.4) and 1.5
+rolling (100.64.64.5), with a dummy interface for the LDP interface rows.
+Edit the table directly if the mapper changes.
 """
 
 import pytest
@@ -24,7 +23,9 @@ COMMON_CASES = [
     ('delete_ldp', (), 'delete', ['protocols', 'mpls', 'ldp']),
     ('delete_ldp_allocation', (), 'delete', ['protocols', 'mpls', 'ldp', 'allocation']),
     ('delete_ldp_allocation_ipv4', (), 'delete', ['protocols', 'mpls', 'ldp', 'allocation', 'ipv4']),
+    ('delete_ldp_allocation_ipv4_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'allocation', 'ipv4', 'access-list']),
     ('delete_ldp_allocation_ipv6', (), 'delete', ['protocols', 'mpls', 'ldp', 'allocation', 'ipv6']),
+    ('delete_ldp_allocation_ipv6_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'allocation', 'ipv6', 'access-list6']),
     ('delete_ldp_discovery', (), 'delete', ['protocols', 'mpls', 'ldp', 'discovery']),
     ('delete_ldp_discovery_hello_ipv4_holdtime', (), 'delete', ['protocols', 'mpls', 'ldp', 'discovery', 'hello-ipv4-holdtime']),
     ('delete_ldp_discovery_hello_ipv4_interval', (), 'delete', ['protocols', 'mpls', 'ldp', 'discovery', 'hello-ipv4-interval']),
@@ -35,13 +36,25 @@ COMMON_CASES = [
     ('delete_ldp_discovery_transport_ipv4_address', (), 'delete', ['protocols', 'mpls', 'ldp', 'discovery', 'transport-ipv4-address']),
     ('delete_ldp_discovery_transport_ipv6_address', (), 'delete', ['protocols', 'mpls', 'ldp', 'discovery', 'transport-ipv6-address']),
     ('delete_ldp_export', (), 'delete', ['protocols', 'mpls', 'ldp', 'export']),
+    ('delete_ldp_export_ipv4', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv4']),
     ('delete_ldp_export_ipv4_explicit_null', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv4', 'explicit-null']),
-    ('delete_ldp_export_ipv4_filter', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv4']),
+    ('delete_ldp_export_ipv4_filter', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv4', 'export-filter']),
+    ('delete_ldp_export_ipv4_filter_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv4', 'export-filter', 'filter-access-list']),
+    ('delete_ldp_export_ipv4_neighbor_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv4', 'export-filter', 'neighbor-access-list']),
+    ('delete_ldp_export_ipv6', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv6']),
     ('delete_ldp_export_ipv6_explicit_null', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv6', 'explicit-null']),
-    ('delete_ldp_export_ipv6_filter', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv6']),
+    ('delete_ldp_export_ipv6_filter', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv6', 'export-filter']),
+    ('delete_ldp_export_ipv6_filter_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv6', 'export-filter', 'filter-access-list6']),
+    ('delete_ldp_export_ipv6_neighbor_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'export', 'ipv6', 'export-filter', 'neighbor-access-list6']),
     ('delete_ldp_import', (), 'delete', ['protocols', 'mpls', 'ldp', 'import']),
     ('delete_ldp_import_ipv4', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv4']),
+    ('delete_ldp_import_ipv4_filter', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv4', 'import-filter']),
+    ('delete_ldp_import_ipv4_filter_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv4', 'import-filter', 'filter-access-list']),
+    ('delete_ldp_import_ipv4_neighbor_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv4', 'import-filter', 'neighbor-access-list']),
     ('delete_ldp_import_ipv6', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv6']),
+    ('delete_ldp_import_ipv6_filter', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv6', 'import-filter']),
+    ('delete_ldp_import_ipv6_filter_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv6', 'import-filter', 'filter-access-list6']),
+    ('delete_ldp_import_ipv6_neighbor_access_list', (), 'delete', ['protocols', 'mpls', 'ldp', 'import', 'ipv6', 'import-filter', 'neighbor-access-list6']),
     ('delete_ldp_interface', ('eth1',), 'delete', ['protocols', 'mpls', 'ldp', 'interface', 'eth1']),
     ('delete_ldp_interface_disable_hello', ('eth1',), 'delete', ['protocols', 'mpls', 'ldp', 'interface', 'eth1', 'disable-establish-hello']),
     ('delete_ldp_neighbor', ('192.0.2.1',), 'delete', ['protocols', 'mpls', 'ldp', 'neighbor', '192.0.2.1']),
@@ -53,6 +66,7 @@ COMMON_CASES = [
     ('delete_ldp_parameters_ordered_control', (), 'delete', ['protocols', 'mpls', 'ldp', 'parameters', 'ordered-control']),
     ('delete_ldp_parameters_transport_prefer_ipv4', (), 'delete', ['protocols', 'mpls', 'ldp', 'parameters', 'transport-prefer-ipv4']),
     ('delete_ldp_router_id', (), 'delete', ['protocols', 'mpls', 'ldp', 'router-id']),
+    ('delete_ldp_targeted_neighbor', (), 'delete', ['protocols', 'mpls', 'ldp', 'targeted-neighbor']),
     ('delete_ldp_targeted_neighbor_ipv4', (), 'delete', ['protocols', 'mpls', 'ldp', 'targeted-neighbor', 'ipv4']),
     ('delete_ldp_targeted_neighbor_ipv4_address', ('192.0.2.1',), 'delete', ['protocols', 'mpls', 'ldp', 'targeted-neighbor', 'ipv4', 'address', '192.0.2.1']),
     ('delete_ldp_targeted_neighbor_ipv4_enable', (), 'delete', ['protocols', 'mpls', 'ldp', 'targeted-neighbor', 'ipv4', 'enable']),

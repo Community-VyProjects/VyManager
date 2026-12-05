@@ -80,7 +80,6 @@ from .isis.isis_versions import get_isis_mapper
 from .openfabric import OpenfabricMapper
 from .openfabric.openfabric_versions import get_openfabric_mapper
 from .mpls import MplsMapper
-from .mpls.mpls_versions import get_mpls_mapper
 from .ipsec import IPSecMapper
 from .ipsec.ipsec_versions import get_ipsec_mapper
 from .l2tp import L2TPMapper
@@ -263,8 +262,8 @@ CommandMapperRegistry.register_feature("load_balancing", get_load_balancing_mapp
 CommandMapperRegistry.register_feature("isis", get_isis_mapper)
 # OpenFabric uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("openfabric", get_openfabric_mapper)
-# MPLS uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("mpls", get_mpls_mapper)
+# MPLS uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("mpls", MplsMapper)
 # IPSec uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ipsec", get_ipsec_mapper)
 # L2TP uses factory for version-specific mappers
