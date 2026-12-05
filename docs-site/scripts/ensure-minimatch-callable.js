@@ -226,7 +226,7 @@ function assertNotAmplified(Minimatch, pkgDir, version) {
     return;
   }
   throw new Error(
-    `${pkgDir} minimatch ${version} still amplifies glob parts (${amplified.set && amplified.set.length})`,
+    `${pkgDir} minimatch ${version} does not refuse the '**/..' split (${amplified.set && amplified.set.length} patterns)`,
   );
 }
 

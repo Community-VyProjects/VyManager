@@ -203,13 +203,13 @@ test("a build that refuses the '**/..' split with the too many patterns RangeErr
   assertNotAmplified(Minimatch, "pkg", "11.0.10");
 });
 
-test("a build that expands the '**/..' split fails", () => {
+test("a build that expands or caps the '**/..' split fails", () => {
   class Minimatch {
     constructor() {
       this.set = Array(64).fill([]);
     }
   }
-  assert.throws(() => assertNotAmplified(Minimatch, "pkg", "11.0.0"), /still amplifies glob parts \(64\)/);
+  assert.throws(() => assertNotAmplified(Minimatch, "pkg", "11.0.0"), /does not refuse the .* split \(64 patterns\)/);
 });
 
 test("an unrelated error from the '**/..' split is rethrown", () => {
