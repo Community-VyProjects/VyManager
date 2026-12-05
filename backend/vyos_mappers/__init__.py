@@ -310,7 +310,7 @@ CommandMapperRegistry.register_feature("console_server", ConsoleServerMapper)
 CommandMapperRegistry.register_feature("dhcpv6_server", get_dhcpv6_server_mapper)
 # DNS Forwarding uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("dns_forwarding", get_dns_forwarding_mapper)
-# DNS Dynamic uses factory for version-specific mappers
+# DNS Dynamic: shared class on 1.4, subclass on 1.5 (protocol list and password length differ)
 CommandMapperRegistry.register_feature("dns_dynamic", get_dns_dynamic_mapper)
 # Web Proxy uses the shared class (no version differences)
 CommandMapperRegistry.register_feature("webproxy", WebProxyMapper)

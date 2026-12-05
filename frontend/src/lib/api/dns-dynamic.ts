@@ -1,26 +1,35 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import {
+  dnsDynamicDeleteEntryOps,
+  dnsDynamicDeleteOps,
+  dnsDynamicEntrySaveOps,
+  dnsDynamicGlobalSaveOps,
+} from "./dns-dynamic-save-ops";
 
 export interface DynamicAddressConfig {
-  interface?: string | null;
-  web_url?: string | null;
-  web_skip?: string | null;
+  interface: string | null;
+  web_url: string | null;
+  web_skip: string | null;
 }
 
 export interface DynamicNameEntry {
   name: string;
-  protocol?: string | null;
-  server?: string | null;
-  username?: string | null;
-  password?: string | null;
+  protocol: string | null;
+  server: string | null;
+  username: string | null;
+  /** `"***"` when a password is stored; the secret itself is never returned. */
+  password: string | null;
+  /** `host-name` (multi). */
   hostnames: string[];
-  ip_version?: string | null;
+  ip_version: string | null;
   address: DynamicAddressConfig;
-  description?: string | null;
-  ttl?: number | null;
-  key?: string | null;
-  expiry_time?: number | null;
-  wait_time?: number | null;
-  zone?: string | null;
+  description: string | null;
+  ttl: number | null;
+  key: string | null;
+  expiry_time: number | null;
+  wait_time: number | null;
+  zone: string | null;
 }
 
 export interface DynamicDnsHostStatus {
@@ -36,20 +45,40 @@ export interface DynamicDnsStatus {
   hosts: DynamicDnsHostStatus[];
 }
 
-export interface DNSDynamicConfig {
-  interval?: number | null;
-  vrf?: string | null;
+/** What the global settings modal saves. */
+export interface DNSDynamicGlobalSettings {
+  interval: number | null;
+  vrf: string | null;
+}
+
+export interface DNSDynamicConfig extends DNSDynamicGlobalSettings {
+  /** `service dns dynamic` exists (a bare node counts). */
+  configured: boolean;
+  /** Sorted by name. */
   entries: DynamicNameEntry[];
 }
 
+/** A type alias (not an interface) so it passes as ICU message values. */
+export type NumericRange = {
+  min: number;
+  max: number;
+};
+
 export interface DNSDynamicCapabilities {
   version: string;
-  features: {
-    interval: { supported: boolean; description: string; default: number; min: number; max: number };
-    vrf: { supported: boolean; description: string };
-    name: { supported: boolean; description: string; fields: Record<string, string> };
+  /** The lab `numeric --range` bounds. */
+  ranges: {
+    interval: NumericRange & { default: number };
+    ttl: NumericRange;
+    expiry_time: NumericRange;
+    wait_time: NumericRange;
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
+  /** The lab `allowed:` values for this version. */
+  values: {
+    protocols: string[];
+    ip_versions: string[];
+    password_max_length: number;
+  };
 }
 
 export interface BatchOperation {
@@ -62,6 +91,8 @@ export interface VyOSResponse {
   data?: Record<string, unknown> | null;
   error?: string | null;
 }
+
+const NO_CHANGES: VyOSResponse = { success: true };
 
 class DNSDynamicService {
   async getCapabilities(): Promise<DNSDynamicCapabilities> {
@@ -78,57 +109,33 @@ class DNSDynamicService {
     return apiClient.get<DynamicDnsStatus>("/vyos/dns-dynamic/status");
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/dns-dynamic/batch", {
-      operations,
-    });
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/dns-dynamic/batch", { operations });
     if (!result.success) {
-      throw new Error(result.error || "Operation failed");
+      const error: ApiError = { message: result.error || "" };
+      throw error;
     }
     return result;
   }
 
-  async saveGlobalSettings(interval: number | null, vrf: string | null): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    ops.push({ op: "delete_interval" });
-    if (interval != null) ops.push({ op: "set_interval", value: String(interval) });
-    ops.push({ op: "delete_vrf" });
-    if (vrf) ops.push({ op: "set_vrf", value: vrf });
-    return this.batch(ops);
+  async saveGlobal(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): Promise<VyOSResponse> {
+    return this.batchConfigure(dnsDynamicGlobalSaveOps(original, updated));
   }
 
-  async saveEntry(name: string, fields: Omit<DynamicNameEntry, "name">): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "delete_name", value: name }];
-
-    if (fields.protocol) ops.push({ op: "set_name_protocol", value: `${name},${fields.protocol}` });
-    if (fields.server) ops.push({ op: "set_name_server", value: `${name},${fields.server}` });
-    if (fields.username) ops.push({ op: "set_name_username", value: `${name},${fields.username}` });
-    if (fields.password) ops.push({ op: "set_name_password", value: `${name},${fields.password}` });
-    for (const h of fields.hostnames) {
-      ops.push({ op: "set_name_hostname", value: `${name},${h}` });
-    }
-    if (fields.ip_version) ops.push({ op: "set_name_ip_version", value: `${name},${fields.ip_version}` });
-    if (fields.address.interface) {
-      ops.push({ op: "set_name_address_interface", value: `${name},${fields.address.interface}` });
-    }
-    if (fields.address.web_url) {
-      ops.push({ op: "set_name_address_web_url", value: `${name},${fields.address.web_url}` });
-    }
-    if (fields.address.web_skip) {
-      ops.push({ op: "set_name_address_web_skip", value: `${name},${fields.address.web_skip}` });
-    }
-    if (fields.description) ops.push({ op: "set_name_description", value: `${name},${fields.description}` });
-    if (fields.ttl != null) ops.push({ op: "set_name_ttl", value: `${name},${fields.ttl}` });
-    if (fields.key) ops.push({ op: "set_name_key", value: `${name},${fields.key}` });
-    if (fields.expiry_time != null) ops.push({ op: "set_name_expiry_time", value: `${name},${fields.expiry_time}` });
-    if (fields.wait_time != null) ops.push({ op: "set_name_wait_time", value: `${name},${fields.wait_time}` });
-    if (fields.zone) ops.push({ op: "set_name_zone", value: `${name},${fields.zone}` });
-
-    return this.batch(ops);
+  /** `original` is null for a new entry. */
+  async saveEntry(original: DynamicNameEntry | null, updated: DynamicNameEntry): Promise<VyOSResponse> {
+    return this.batchConfigure(dnsDynamicEntrySaveOps(original, updated));
   }
 
   async deleteEntry(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_name", value: name }]);
+    return this.batchConfigure(dnsDynamicDeleteEntryOps(name));
+  }
+
+  /** `delete service dns dynamic`. */
+  async deleteService(): Promise<VyOSResponse> {
+    return this.batchConfigure(dnsDynamicDeleteOps());
   }
 }
 

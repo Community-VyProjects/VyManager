@@ -1,0 +1,377 @@
+import type {
+  BatchOperation,
+  DNSDynamicCapabilities,
+  DNSDynamicConfig,
+  DNSDynamicGlobalSettings,
+  DynamicNameEntry,
+  NumericRange,
+} from "./dns-dynamic";
+import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
+
+/** What GET /config returns for a stored password. Never sent back. */
+export const MASKED_SECRET = "***";
+
+/** The protocol that takes a key file instead of a password (lab verify). */
+export const NSUPDATE = "nsupdate";
+
+/** `ip-version` when unset (the lab default; not written to the config). */
+export const IP_VERSION_DEFAULT = "ipv4";
+
+/** `name <tag>` regex on both labs. */
+const NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
+
+export type AddressSource = "interface" | "web";
+
+function text(value: string | null | undefined): string {
+  return (value ?? "").trim();
+}
+
+function orNull(value: string): string | null {
+  return value === "" ? null : value;
+}
+
+/** The entry name as the check and the emit both read it. */
+export function entryName(raw: string): string {
+  return text(raw);
+}
+
+// ---------------------------------------------------------------------------
+// Drafts (the modals' raw field values) and the one normalizer each
+// ---------------------------------------------------------------------------
+
+export interface DNSDynamicGlobalDraft {
+  interval: string;
+  vrf: string;
+}
+
+export function dnsDynamicGlobalDraft(config: DNSDynamicConfig): DNSDynamicGlobalDraft {
+  return {
+    interval: config.interval !== null ? String(config.interval) : "",
+    vrf: config.vrf ?? "",
+  };
+}
+
+export function normalizeGlobalDraft(draft: DNSDynamicGlobalDraft): DNSDynamicGlobalSettings {
+  return { interval: parseWhole(draft.interval), vrf: orNull(text(draft.vrf)) };
+}
+
+export interface DNSDynamicEntryDraft {
+  name: string;
+  protocol: string;
+  server: string;
+  username: string;
+  /** The mask when a password is stored and untouched. */
+  password: string;
+  hostnames: string[];
+  /** "" is unset (the lab default). */
+  ipVersion: string;
+  addressSource: AddressSource;
+  addressInterface: string;
+  webUrl: string;
+  webSkip: string;
+  description: string;
+  ttl: string;
+  key: string;
+  expiryTime: string;
+  waitTime: string;
+  zone: string;
+}
+
+function numberText(value: number | null | undefined): string {
+  return value === null || value === undefined ? "" : String(value);
+}
+
+export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamicEntryDraft {
+  const address = entry?.address;
+  // Both sources stored at once is not a lab state the screen makes; the URL wins, as before.
+  const web = !!address?.web_url;
+  return {
+    name: entry?.name ?? "",
+    protocol: entry?.protocol ?? "",
+    server: entry?.server ?? "",
+    username: entry?.username ?? "",
+    password: entry?.password ? MASKED_SECRET : "",
+    hostnames: [...(entry?.hostnames ?? [])],
+    ipVersion: entry?.ip_version ?? "",
+    addressSource: web ? "web" : "interface",
+    addressInterface: address?.interface ?? "",
+    webUrl: address?.web_url ?? "",
+    webSkip: address?.web_skip ?? "",
+    description: entry?.description ?? "",
+    ttl: numberText(entry?.ttl),
+    key: entry?.key ?? "",
+    expiryTime: numberText(entry?.expiry_time),
+    waitTime: numberText(entry?.wait_time),
+    zone: entry?.zone ?? "",
+  };
+}
+
+/**
+ * What the save check and the emit both read: trimmed non-secret fields with
+ * blanks as unset, host-names trimmed and de-duplicated, whole numbers (blank
+ * is unset, anything else that is not digits is NaN), only the chosen address
+ * source, and no password under nsupdate (the lab rejects it there). The
+ * password is not trimmed; a blank one is unset and the mask means "keep".
+ */
+export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEntry {
+  const protocol = orNull(text(draft.protocol));
+  const web = draft.addressSource === "web";
+  const password = protocol === NSUPDATE || text(draft.password) === "" ? null : draft.password;
+  return {
+    name: entryName(draft.name),
+    protocol,
+    server: orNull(text(draft.server)),
+    username: orNull(text(draft.username)),
+    password,
+    hostnames: [...new Set(draft.hostnames.map(text).filter(Boolean))],
+    ip_version: orNull(text(draft.ipVersion)),
+    address: {
+      interface: web ? null : orNull(text(draft.addressInterface)),
+      web_url: web ? orNull(text(draft.webUrl)) : null,
+      web_skip: web ? orNull(text(draft.webSkip)) : null,
+    },
+    description: orNull(text(draft.description)),
+    ttl: parseWhole(draft.ttl),
+    key: orNull(text(draft.key)),
+    expiry_time: parseWhole(draft.expiryTime),
+    wait_time: parseWhole(draft.waitTime),
+    zone: orNull(text(draft.zone)),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Save checks
+// ---------------------------------------------------------------------------
+
+export type DNSDynamicGlobalProblem = { key: "intervalRange"; values: NumericRange };
+
+export function dnsDynamicGlobalProblem(
+  draft: DNSDynamicGlobalDraft,
+  capabilities: Pick<DNSDynamicCapabilities, "ranges">,
+): DNSDynamicGlobalProblem | null {
+  const { min, max } = capabilities.ranges.interval;
+  if (outOfRange(draft.interval, { min, max })) return { key: "intervalRange", values: { min, max } };
+  return null;
+}
+
+type NoValues = Record<string, never>;
+
+export type DNSDynamicEntryProblem =
+  | { key: "nameRequired"; values: NoValues }
+  | { key: "nameInvalid"; values: NoValues }
+  | { key: "nameExists"; values: { name: string } }
+  | { key: "protocolRequired"; values: NoValues }
+  | { key: "hostnameRequired"; values: NoValues }
+  | { key: "addressRequired"; values: NoValues }
+  | { key: "passwordRequired"; values: NoValues }
+  | { key: "passwordMasked"; values: NoValues }
+  | { key: "passwordTooLong"; values: { max: number } }
+  | { key: "serverRequired"; values: NoValues }
+  | { key: "keyRequired"; values: NoValues }
+  | { key: "ttlRange"; values: NumericRange }
+  | { key: "expiryTimeRange"; values: NumericRange }
+  | { key: "waitTimeRange"; values: NumericRange }
+  | { key: "expiryBeforeWait"; values: NoValues };
+
+/**
+ * The first reason the lab would reject this entry, or null. An untouched
+ * edit (or an Add with nothing typed) sends nothing and is never blocked.
+ * `existingNames` are the configured entries (for Add).
+ */
+export function dnsDynamicEntryProblem(
+  original: DynamicNameEntry | null,
+  draft: DNSDynamicEntryDraft,
+  existingNames: readonly string[],
+  capabilities: Pick<DNSDynamicCapabilities, "ranges" | "values">,
+): DNSDynamicEntryProblem | null {
+  const updated = normalizeEntryDraft(draft);
+  // A blank name emits nothing, so diff the leaves under a stand-in name to tell an empty Add.
+  const leaves = dnsDynamicEntrySaveOps(original, { ...updated, name: updated.name || "_" });
+  if (leaves.length === 0 && (original !== null || updated.name === "")) return null;
+
+  if (!updated.name) return { key: "nameRequired", values: {} };
+  if (!NAME_PATTERN.test(updated.name)) return { key: "nameInvalid", values: {} };
+  if (original === null && existingNames.includes(updated.name)) {
+    return { key: "nameExists", values: { name: updated.name } };
+  }
+  if (!updated.protocol) return { key: "protocolRequired", values: {} };
+  if (updated.hostnames.length === 0) return { key: "hostnameRequired", values: {} };
+  if (!updated.address.interface && !updated.address.web_url) return { key: "addressRequired", values: {} };
+
+  const nsupdate = updated.protocol === NSUPDATE;
+  if (!nsupdate) {
+    const stored = original?.password === MASKED_SECRET && original.protocol !== NSUPDATE;
+    if (updated.password === null) return { key: "passwordRequired", values: {} };
+    if (updated.password === MASKED_SECRET && !stored) return { key: "passwordMasked", values: {} };
+    const max = capabilities.values.password_max_length;
+    if (updated.password !== MASKED_SECRET && updated.password.length > max) {
+      return { key: "passwordTooLong", values: { max } };
+    }
+  } else {
+    if (!updated.server) return { key: "serverRequired", values: {} };
+    if (!updated.key) return { key: "keyRequired", values: {} };
+  }
+
+  const { ttl, expiry_time, wait_time } = capabilities.ranges;
+  if (outOfRange(draft.ttl, ttl)) return { key: "ttlRange", values: { min: ttl.min, max: ttl.max } };
+  if (outOfRange(draft.expiryTime, expiry_time)) {
+    return { key: "expiryTimeRange", values: { min: expiry_time.min, max: expiry_time.max } };
+  }
+  if (outOfRange(draft.waitTime, wait_time)) {
+    return { key: "waitTimeRange", values: { min: wait_time.min, max: wait_time.max } };
+  }
+  if (updated.expiry_time !== null && updated.wait_time !== null && updated.expiry_time < updated.wait_time) {
+    return { key: "expiryBeforeWait", values: {} };
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Emits
+// ---------------------------------------------------------------------------
+
+/**
+ * A single-value leaf: a set replaces the stored value, a cleared leaf is
+ * deleted (only when one is stored). `target` is the op's leading argument
+ * (the entry name), or null for a global leaf.
+ */
+function leaf(
+  ops: BatchOperation[],
+  setOp: string,
+  deleteOp: string,
+  target: string | null,
+  before: string | null,
+  after: string | null,
+): void {
+  if (before === after) return;
+  if (after !== null) ops.push({ op: setOp, value: target === null ? after : `${target},${after}` });
+  else if (target === null) ops.push({ op: deleteOp });
+  else ops.push({ op: deleteOp, value: target });
+}
+
+/** A `multi:` leaf: removed values deleted one by one (bulk when emptied), added values set. */
+function listOps(
+  ops: BatchOperation[],
+  setOp: string,
+  deleteOp: string,
+  deleteAllOp: string,
+  target: string,
+  before: readonly string[],
+  after: readonly string[],
+): void {
+  const kept = new Set(after);
+  const had = new Set(before);
+  if (before.length > 0 && after.length === 0) {
+    ops.push({ op: deleteAllOp, value: target });
+  } else {
+    for (const value of before) if (!kept.has(value)) ops.push({ op: deleteOp, value: `${target},${value}` });
+  }
+  for (const value of after) if (!had.has(value)) ops.push({ op: setOp, value: `${target},${value}` });
+}
+
+function num(value: number | null | undefined): string | null {
+  return value === null || value === undefined ? null : String(value);
+}
+
+type LeafKey =
+  | "protocol"
+  | "server"
+  | "username"
+  | "ip_version"
+  | "address_interface"
+  | "address_web_url"
+  | "address_web_skip"
+  | "description"
+  | "ttl"
+  | "key"
+  | "expiry_time"
+  | "wait_time"
+  | "zone";
+
+/** Builder ops per single-value entry leaf, in emit order. */
+const ENTRY_LEAVES: [LeafKey, (entry: DynamicNameEntry) => string | null][] = [
+  ["protocol", (e) => e.protocol ?? null],
+  ["server", (e) => e.server ?? null],
+  ["username", (e) => e.username ?? null],
+  ["ip_version", (e) => e.ip_version ?? null],
+  ["address_interface", (e) => e.address.interface ?? null],
+  ["address_web_url", (e) => e.address.web_url ?? null],
+  ["address_web_skip", (e) => e.address.web_skip ?? null],
+  ["description", (e) => e.description ?? null],
+  ["ttl", (e) => num(e.ttl)],
+  ["key", (e) => e.key ?? null],
+  ["expiry_time", (e) => num(e.expiry_time)],
+  ["wait_time", (e) => num(e.wait_time)],
+  ["zone", (e) => e.zone ?? null],
+];
+
+const EMPTY_ENTRY: Omit<DynamicNameEntry, "name"> = {
+  protocol: null,
+  server: null,
+  username: null,
+  password: null,
+  hostnames: [],
+  ip_version: null,
+  address: { interface: null, web_url: null, web_skip: null },
+  description: null,
+  ttl: null,
+  key: null,
+  expiry_time: null,
+  wait_time: null,
+  zone: null,
+};
+
+/**
+ * password: the loaded mask unchanged sends nothing, cleared deletes, new
+ * text sets. Leaving for nsupdate nulls it in the normalizer, so a stored
+ * (masked) password is deleted then.
+ */
+function passwordOps(ops: BatchOperation[], name: string, before: string | null, after: string | null): void {
+  if (after === MASKED_SECRET) return;
+  if (after !== null) ops.push({ op: "set_name_password", value: `${name},${after}` });
+  else if (before !== null) ops.push({ op: "delete_name_password", value: name });
+}
+
+/**
+ * Every op that turns the stored entry (null for Add) into the saved one;
+ * empty when nothing changed. One batch of leaf diffs: the entry is never
+ * deleted and re-set.
+ */
+export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, updated: DynamicNameEntry): BatchOperation[] {
+  const ops: BatchOperation[] = [];
+  const name = updated.name;
+  if (!name) return ops;
+  const before: DynamicNameEntry = original ?? { name, ...EMPTY_ENTRY };
+  for (const [key, read] of ENTRY_LEAVES) {
+    leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
+  }
+  passwordOps(ops, name, before.password ?? null, updated.password ?? null);
+  listOps(
+    ops,
+    "set_name_hostname",
+    "delete_name_hostname",
+    "delete_name_hostnames",
+    name,
+    before.hostnames,
+    updated.hostnames,
+  );
+  return ops;
+}
+
+/** interval and vrf: set when changed, deleted when cleared. */
+export function dnsDynamicGlobalSaveOps(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): BatchOperation[] {
+  const ops: BatchOperation[] = [];
+  leaf(ops, "set_interval", "delete_interval", null, num(original.interval), num(updated.interval));
+  leaf(ops, "set_vrf", "delete_vrf", null, original.vrf ?? null, updated.vrf);
+  return ops;
+}
+
+/** `delete service dns dynamic name <name>`. */
+export function dnsDynamicDeleteEntryOps(name: string): BatchOperation[] {
+  return [{ op: "delete_name", value: name }];
+}
+
+/** `delete service dns dynamic`, bare node included. */
+export function dnsDynamicDeleteOps(): BatchOperation[] {
+  return [{ op: "delete_dynamic" }];
+}

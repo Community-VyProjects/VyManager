@@ -20,42 +20,60 @@
     "resolvedIp": "已解析 IP",
     "statusUnavailable": "不可用",
     "deleteTitle": "删除 DDNS 条目",
-    "deleteConfirm": "确定移除 DDNS 条目 <mono>{name}</mono> 吗？"
+    "deleteConfirm": "确定移除 DDNS 条目 <mono>{name}</mono> 吗？",
+    "deleteServiceTitle": "删除动态 DNS",
+    "deleteServiceConfirm": "确定移除整个动态 DNS 服务（包括所有条目和全局设置）吗？",
+    "deleteFailed": "删除失败"
   },
   "entry": {
     "addTitle": "添加 DDNS 条目",
     "editTitle": "编辑 DDNS 条目",
     "description": "配置动态 DNS 更新条目。",
-    "nameRequired": "名称为必填项",
     "tabBasic": "基本",
     "tabAddress": "地址",
     "tabOptions": "选项",
-    "nameCannotChange": "名称创建后无法更改。",
     "serverOptional": "服务器（可选）",
     "username": "用户名",
-    "usernamePlaceholder": "用户名",
     "password": "密码",
-    "passwordPlaceholder": "密码",
     "selectPlaceholder": "请选择...",
-    "both": "两者",
     "source": "来源",
     "interface": "接口",
     "webUrl": "Web URL",
     "skipWords": "跳过的文字（可选）",
     "skipWordsPlaceholder": "响应中需要跳过的文字",
     "ttl": "TTL（秒）",
-    "expiryTime": "过期时间（天）",
+    "expiryTime": "过期时间（秒）",
     "waitTime": "等待时间（秒）",
     "keyFile": "密钥文件路径（可选）",
     "zone": "DNS 区域（可选）",
-    "adding": "正在添加..."
+    "adding": "正在添加...",
+    "errors": {
+      "nameRequired": "名称为必填项",
+      "nameInvalid": "名称只能包含字母、数字、连字符和下划线",
+      "nameExists": "名为 {name} 的条目已存在",
+      "protocolRequired": "请选择服务提供商",
+      "hostnameRequired": "请至少添加一个主机名",
+      "addressRequired": "请选择接口或输入 Web URL",
+      "passwordRequired": "此服务提供商需要密码",
+      "passwordMasked": "请输入密码本身，而不是掩码",
+      "passwordTooLong": "密码最多 {max} 个字符",
+      "serverRequired": "nsupdate 需要服务器",
+      "keyRequired": "nsupdate 需要密钥文件",
+      "ttlRange": "TTL 必须在 {min} 到 {max} 之间",
+      "expiryTimeRange": "过期时间必须在 {min} 到 {max} 秒之间",
+      "waitTimeRange": "等待时间必须在 {min} 到 {max} 秒之间",
+      "expiryBeforeWait": "过期时间不能小于等待时间",
+      "saveFailed": "保存 DDNS 条目失败"
+    }
   },
   "global": {
     "title": "全局 DDNS 设置",
     "description": "配置动态 DNS 服务的全局设置。",
-    "intervalRange": "更新间隔必须在 60 到 3600 秒之间",
     "interval": "更新间隔（秒）",
-    "intervalHelp": "检查 IP 变化的频率（60–3600 秒）。",
-    "vrfOptional": "VRF（可选）"
+    "vrfOptional": "VRF（可选）",
+    "errors": {
+      "intervalRange": "更新间隔必须在 {min} 到 {max} 秒之间",
+      "saveFailed": "保存全局设置失败"
+    }
   }
 }

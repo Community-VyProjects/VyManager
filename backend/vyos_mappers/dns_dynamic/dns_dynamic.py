@@ -1,20 +1,86 @@
-"""DNS Dynamic Service Command Mapper."""
-from typing import List
+"""DNS Dynamic Service Command Mapper.
+
+service dns dynamic has the same leaves on VyOS 1.4 and 1.5. This class holds
+the commands and the 1.4 values; the 1.5 subclass overrides the values that
+differ (the protocol list and the password length).
+"""
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "dns", "dynamic"]
 
+# `name <tag> protocol` allowed: completion output on the 1.4 lab.
+PROTOCOL_VALUES = [
+    "1984",
+    "changeip",
+    "cloudflare",
+    "digitalocean",
+    "dinahosting",
+    "dnsexit2",
+    "dnsmadeeasy",
+    "domeneshop",
+    "dondominio",
+    "dslreports1",
+    "duckdns",
+    "dyndns1",
+    "dyndns2",
+    "easydns",
+    "enom",
+    "freedns",
+    "freemyip",
+    "gandi",
+    "godaddy",
+    "googledomains",
+    "hetzner",
+    "infomaniak",
+    "keysystems",
+    "mythicdyn",
+    "namecheap",
+    "nfsn",
+    "njalla",
+    "noip",
+    "nsupdate",
+    "ovh",
+    "regfishde",
+    "sitelutions",
+    "woima",
+    "yandex",
+    "zoneedit1",
+]
+
+# `name <tag> ip-version` allowed: on both labs.
+IP_VERSION_VALUES = ["ipv4", "ipv6", "both"]
+
 
 class DNSDynamicMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """Mapper for service dns dynamic (VyOS 1.4 values)."""
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_dns_dynamic_config
+
+        return parse_dns_dynamic_config(self, full_config)
+
+    # ========================================================================
+    # Allowed values
+    # ========================================================================
+
+    def protocol_values(self) -> List[str]:
+        """The protocols the lab `allowed:` completion lists."""
+        return list(PROTOCOL_VALUES)
+
+    def ip_version_values(self) -> List[str]:
+        return list(IP_VERSION_VALUES)
+
+    def password_max_length(self) -> int:
+        """`name <tag> password` length limit."""
+        return 128
 
     # ========================================================================
     # Global settings
     # ========================================================================
 
     def get_dynamic_delete(self) -> List[str]:
-        return BASE
+        return BASE[:]
 
     def get_interval(self, value: str) -> List[str]:
         return BASE + ["interval", value]
@@ -31,9 +97,6 @@ class DNSDynamicMapper(BaseFeatureMapper):
     # ========================================================================
     # Named Dynamic DNS entries (tagged: name/<name>/...)
     # ========================================================================
-
-    def get_name(self, name: str) -> List[str]:
-        return BASE + ["name", name]
 
     def get_name_delete(self, name: str) -> List[str]:
         return BASE + ["name", name]
@@ -63,9 +126,7 @@ class DNSDynamicMapper(BaseFeatureMapper):
         return BASE + ["name", name, "password"]
 
     def get_name_hostname(self, name: str, hostname: str) -> List[str]:
-        return BASE + ["name", name, "host-name", hostname]
-
-    def get_name_hostname_delete(self, name: str, hostname: str) -> List[str]:
+        """One `host-name` value (multi); the set and the per-value delete share it."""
         return BASE + ["name", name, "host-name", hostname]
 
     def get_name_hostnames_delete(self, name: str) -> List[str]:

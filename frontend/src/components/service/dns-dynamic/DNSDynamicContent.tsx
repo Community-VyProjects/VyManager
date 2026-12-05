@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -32,19 +32,26 @@ import {
   Settings2,
   Loader2,
   Globe,
+  AlertCircle,
+  AlertTriangle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   dnsDynamicService,
+  DNSDynamicCapabilities,
   DNSDynamicConfig,
   DynamicNameEntry,
   DynamicDnsHostStatus,
 } from "@/lib/api/dns-dynamic";
+import { thrownMessage } from "@/lib/api-error";
 import { resolvedAddresses } from "@/lib/dns-dynamic-status";
 import { DNSDynamicGlobalModal } from "./DNSDynamicGlobalModal";
 import { DNSDynamicEntryModal } from "./DNSDynamicEntryModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+/** What the page-level confirm deletes: one entry by name, or the whole service. */
+type DeleteTarget = { kind: "entry"; name: string } | { kind: "service" };
 
 export function DNSDynamicContent() {
   const t = useTranslations("dnsDynamic");
@@ -53,31 +60,45 @@ export function DNSDynamicContent() {
   const hasWritePermission = canWrite(FeatureGroup.DNS_DYNAMIC);
 
   const [config, setConfig] = useState<DNSDynamicConfig | null>(null);
+  const [capabilities, setCapabilities] = useState<DNSDynamicCapabilities | null>(null);
   const [hosts, setHosts] = useState<DynamicDnsHostStatus[]>([]);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [statusPending, setStatusPending] = useState(true);
   const statusSeen = useRef(false);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [globalModalOpen, setGlobalModalOpen] = useState(false);
   const [entryModalOpen, setEntryModalOpen] = useState(false);
   const [editingEntry, setEditingEntry] = useState<DynamicNameEntry | null>(null);
-  const [deletingEntry, setDeletingEntry] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await dnsDynamicService.getConfig(refresh);
-      setConfig(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  // The target outlives the close so the dialog text does not flip while it animates out.
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "service" });
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [caps, cfg] = await Promise.all([
+          dnsDynamicService.getCapabilities(),
+          dnsDynamicService.getConfig(refresh),
+        ]);
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        setError(thrownMessage(err, t("content.loadFailed")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   const loadStatus = useCallback(async () => {
     try {
@@ -97,20 +118,60 @@ export function DNSDynamicContent() {
   }, []);
 
   useEffect(() => {
-    loadData();
-    loadStatus();
+    void loadData(false);
+    void loadStatus();
   }, [loadData, loadStatus]);
 
-  const withAction = async (fn: () => Promise<void>) => {
-    setActionLoading(true);
-    setError(null);
+  const reload = () => {
+    setRefreshing(true);
+    void loadStatus();
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+    void loadStatus();
+  };
+
+  const writeBusy = refreshing || deleteSaving;
+
+  const openEntry = (entry: DynamicNameEntry | null) => {
+    setEditingEntry(entry);
+    setModalKey((key) => key + 1);
+    setEntryModalOpen(true);
+  };
+
+  const openGlobal = () => {
+    setModalKey((key) => key + 1);
+    setGlobalModalOpen(true);
+  };
+
+  const openDelete = (target: DeleteTarget) => {
+    setDeleteTarget(target);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const handleDeleteOpenChange = (next: boolean) => {
+    if (!next && deleteSaving) return;
+    setDeleteOpen(next);
+  };
+
+  const handleDelete = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWritePermission) return;
+    setDeleteSaving(true);
+    setDeleteError(null);
     try {
-      await fn();
-      await Promise.all([loadData(true), loadStatus()]);
+      if (deleteTarget.kind === "entry") await dnsDynamicService.deleteEntry(deleteTarget.name);
+      else await dnsDynamicService.deleteService();
+      setDeleteOpen(false);
+      void reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setDeleteError(thrownMessage(err, t("content.deleteFailed")));
     } finally {
-      setActionLoading(false);
+      setDeleteSaving(false);
     }
   };
 
@@ -158,17 +219,17 @@ export function DNSDynamicContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => { loadData(); loadStatus(); }}>{tc("retry")}</Button>
+        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
   }
 
-  const entries = config?.entries ?? [];
-  const isConfigured = entries.length > 0;
+  const entries = config.entries;
+  const configured = config.configured;
 
   return (
     <>
@@ -184,8 +245,8 @@ export function DNSDynamicContent() {
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
                   {!hasWritePermission && <Badge variant="secondary">{tc("readOnly")}</Badge>}
-                  <Badge variant={isConfigured ? "default" : "secondary"} className={isConfigured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}>
-                    {isConfigured ? t("content.configured") : t("content.unconfigured")}
+                  <Badge variant={configured ? "default" : "secondary"} className={configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}>
+                    {configured ? t("content.configured") : t("content.unconfigured")}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">
@@ -196,39 +257,57 @@ export function DNSDynamicContent() {
             <div className="flex items-center gap-2">
               {hasWritePermission && (
                 <>
-                  <Button variant="outline" size="sm" onClick={() => setGlobalModalOpen(true)}>
+                  <Button variant="outline" size="sm" onClick={openGlobal} disabled={writeBusy}>
                     <Settings2 className="h-4 w-4 mr-2" />
                     {t("content.globalSettings")}
                   </Button>
-                  <Button size="sm" onClick={() => { setEditingEntry(null); setEntryModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openEntry(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("addEntry")}
                   </Button>
                 </>
               )}
-              <Button variant="outline" size="sm" onClick={() => { loadData(true); loadStatus(); }}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWritePermission && configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openDelete({ kind: "service" })}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {tc("delete")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
+          {/* Refresh error while a loaded config is shown */}
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-              {error}
+            <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
+              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
+              <span className="whitespace-pre-wrap">{error}</span>
             </div>
           )}
 
           {/* Global settings card */}
-          {(config?.interval != null || config?.vrf) && (
+          {(config.interval !== null || config.vrf) && (
             <Card>
               <CardContent className="p-4">
                 <div className="flex items-center gap-6 text-sm">
                   <div>
                     <span className="text-muted-foreground">{t("content.checkInterval")}</span>
-                    <span className="font-mono">{config.interval ? `${config.interval}s` : t("defaultValue", { value: "300s" })}</span>
+                    <span className="font-mono">
+                      {config.interval !== null
+                        ? `${config.interval}s`
+                        : t("defaultValue", { value: `${capabilities.ranges.interval.default}s` })}
+                    </span>
                   </div>
-                  {config?.vrf && (
+                  {config.vrf && (
                     <div>
                       <span className="text-muted-foreground">{t("content.vrf")}</span>
                       <span className="font-mono">{config.vrf}</span>
@@ -249,7 +328,7 @@ export function DNSDynamicContent() {
                 <p className="text-sm text-muted-foreground mb-2">{t("content.empty")}</p>
                 <p className="text-xs text-muted-foreground mb-4">{t("content.emptyHelp")}</p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingEntry(null); setEntryModalOpen(true); }}>
+                  <Button size="sm" onClick={() => openEntry(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />{t("addEntry")}
                   </Button>
                 )}
@@ -305,7 +384,10 @@ export function DNSDynamicContent() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
-                                onClick={() => { setEditingEntry(e); setEntryModalOpen(true); }}
+                                aria-label={tc("edit")}
+                                title={tc("edit")}
+                                onClick={() => openEntry(e)}
+                                disabled={writeBusy}
                               >
                                 <Pencil className="h-4 w-4" />
                               </Button>
@@ -313,7 +395,10 @@ export function DNSDynamicContent() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
-                                onClick={() => setDeletingEntry(e.name)}
+                                aria-label={tc("delete")}
+                                title={tc("delete")}
+                                onClick={() => openDelete({ kind: "entry", name: e.name })}
+                                disabled={writeBusy}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -332,43 +417,56 @@ export function DNSDynamicContent() {
 
       {/* Modals */}
       <DNSDynamicGlobalModal
+        key={`global-${modalKey}`}
         open={globalModalOpen}
         onOpenChange={setGlobalModalOpen}
-        interval={config?.interval ?? null}
-        vrf={config?.vrf ?? null}
-        onSubmit={async (interval, vrf) => {
-          await dnsDynamicService.saveGlobalSettings(interval, vrf);
-          await Promise.all([loadData(true), loadStatus()]);
-        }}
+        config={config}
+        capabilities={capabilities}
+        onSuccess={() => void reload()}
       />
 
       <DNSDynamicEntryModal
+        key={`entry-${modalKey}`}
         open={entryModalOpen}
-        onOpenChange={(open) => { setEntryModalOpen(open); if (!open) setEditingEntry(null); }}
+        onOpenChange={setEntryModalOpen}
         entry={editingEntry}
-        onSubmit={async (name, fields) => {
-          await dnsDynamicService.saveEntry(name, fields);
-          await Promise.all([loadData(true), loadStatus()]);
-        }}
+        existingNames={entries.map((entry) => entry.name)}
+        capabilities={capabilities}
+        onSuccess={() => void reload()}
       />
 
-      <AlertDialog open={!!deletingEntry} onOpenChange={(open) => { if (!open) setDeletingEntry(null); }}>
+      <AlertDialog open={deleteOpen} onOpenChange={handleDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.deleteTitle")}</AlertDialogTitle>
+            <AlertDialogTitle>
+              {deleteTarget.kind === "entry" ? t("content.deleteTitle") : t("content.deleteServiceTitle")}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {t.rich("content.deleteConfirm", { name: deletingEntry ?? "", mono: (chunks) => <span className="font-mono">{chunks}</span> })}
+              {deleteTarget.kind === "entry"
+                ? t.rich("content.deleteConfirm", {
+                    name: deleteTarget.name,
+                    mono: (chunks) => <span className="font-mono">{chunks}</span>,
+                  })
+                : t("content.deleteServiceConfirm")}
             </AlertDialogDescription>
           </AlertDialogHeader>
+
+          {deleteError && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-sm text-destructive whitespace-pre-wrap">{deleteError}</p>
+            </div>
+          )}
+
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={deleteSaving}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() => withAction(async () => {
-                await dnsDynamicService.deleteEntry(deletingEntry!);
-                setDeletingEntry(null);
-              })}
+              onClick={handleDelete}
+              disabled={deleteSaving}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : tc("delete")}
+              {deleteSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {tc("delete")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

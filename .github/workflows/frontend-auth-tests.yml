@@ -245,3 +245,7 @@ jobs:
       - name: Run DHCPv6 relay save-op tests
         working-directory: frontend
         run: npm run test:dhcpv6-relay-save
+
+      - name: Run Dynamic DNS save-op tests
+        working-directory: frontend
+        run: npm run test:dns-dynamic-save

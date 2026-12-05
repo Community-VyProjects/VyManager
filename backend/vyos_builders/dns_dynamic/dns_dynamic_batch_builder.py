@@ -9,7 +9,7 @@ Structure:
     interval <60-3600>         # Update check interval (default: 300)
     vrf <name>                 # VRF instance
     name <name>                # Named DDNS entry (tagged)
-      protocol <protocol>      # ddclient protocol (e.g. dyndns2, cloudflare)
+      protocol <protocol>      # ddclient protocol (allowed values from the mapper)
       server <hostname>        # DDNS service server
       username <user>          # Authentication username
       password <pass>          # Authentication password
@@ -23,70 +23,49 @@ Structure:
       description <text>
       ttl <seconds>
       key <keyfile>
-      expiry-time <days>
+      expiry-time <seconds>
       wait-time <seconds>
       zone <zone>
 
-The template structure is identical between VyOS 1.4 and 1.5.
+The leaves are the same on VyOS 1.4 and 1.5; the protocol list and the
+password length differ and come from the mapper.
 """
 
-from typing import Dict, Any
+from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dns_dynamic import DNSDynamicMapper
 from vyos_builders.base import BatchBuilder
+
+# val_help on both labs
+INTERVAL_RANGE = {"min": 60, "max": 3600}
+TTL_RANGE = {"min": 0, "max": 2147483647}
+EXPIRY_TIME_RANGE = {"min": 300, "max": 2160000}
+WAIT_TIME_RANGE = {"min": 60, "max": 86400}
+INTERVAL_DEFAULT = 300
 
 
 class DNSDynamicBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("dns_dynamic", version)
+        self.m = cast(DNSDynamicMapper, CommandMapperRegistry.get_mapper("dns_dynamic", version))
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
-            "features": {
-                "interval": {
-                    "supported": True,
-                    "description": "Check interval in seconds (default: 300)",
-                    "default": 300,
-                    "min": 60,
-                    "max": 3600,
-                },
-                "vrf": {
-                    "supported": True,
-                    "description": "VRF instance name",
-                },
-                "name": {
-                    "supported": True,
-                    "description": "Named Dynamic DNS entry",
-                    "fields": {
-                        "protocol": "ddclient protocol (e.g. dyndns2, cloudflare, namecheap)",
-                        "server": "DDNS service hostname",
-                        "username": "Authentication username",
-                        "password": "Authentication password",
-                        "host_name": "Hostname(s) to update (multi-value)",
-                        "ip_version": "IP version: ipv4, ipv6, or both (default: ipv4)",
-                        "address_interface": "Interface to get IP address from",
-                        "address_web_url": "Web URL to get IP address from",
-                        "address_web_skip": "Words to skip in web response",
-                        "description": "Entry description",
-                        "ttl": "DNS TTL in seconds",
-                        "key": "Key file path",
-                        "expiry_time": "Expiry time in days",
-                        "wait_time": "Wait time between updates in seconds",
-                        "zone": "DNS zone",
-                    },
-                },
+            "ranges": {
+                "interval": {**INTERVAL_RANGE, "default": INTERVAL_DEFAULT},
+                "ttl": dict(TTL_RANGE),
+                "expiry_time": dict(EXPIRY_TIME_RANGE),
+                "wait_time": dict(WAIT_TIME_RANGE),
             },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
+            "values": {
+                "protocols": self.m.protocol_values(),
+                "ip_versions": self.m.ip_version_values(),
+                "password_max_length": self.m.password_max_length(),
             },
         }
 
@@ -144,7 +123,7 @@ class DNSDynamicBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_name_hostname(name, hostname))
 
     def delete_name_hostname(self, name: str, hostname: str) -> "DNSDynamicBatchBuilder":
-        return self.add_delete(self.m.get_name_hostname_delete(name, hostname))
+        return self.add_delete(self.m.get_name_hostname(name, hostname))
 
     def delete_name_hostnames(self, name: str) -> "DNSDynamicBatchBuilder":
         return self.add_delete(self.m.get_name_hostnames_delete(name))
