@@ -149,12 +149,12 @@ function problem(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEnt
 /** The ops of a save the check allows. */
 function save(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryDraft>): BatchOperation[] {
   const ops = dnsDynamicEntrySaveOps(original, normalizeEntryDraft(draft(original, patch)));
-  if (ops.length > 0 && original !== null) assert.equal(problem(original, patch), null);
+  if (ops.length > 0) assert.equal(problem(original, patch), null);
   return seen(ops);
 }
 
 /** The ops of a save the check blocks with `key`. */
-function blockedSave(original: DynamicNameEntry, patch: Partial<DNSDynamicEntryDraft>, key: string): BatchOperation[] {
+function blockedSave(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryDraft>, key: string): BatchOperation[] {
   assert.equal(problem(original, patch)?.key, key);
   const ops = dnsDynamicEntrySaveOps(original, normalizeEntryDraft(draft(original, patch)));
   for (const op of ops) blockedEmitted.add(op.op);
@@ -360,7 +360,7 @@ describe("entry save", () => {
   });
 
   it("never emits the mask", () => {
-    const ops = save(null, { ...FULL, password: MASKED_SECRET });
+    const ops = blockedSave(null, { ...FULL, password: MASKED_SECRET }, "passwordMasked");
     assert.ok(ops.every((op) => !(op.value ?? "").includes(MASKED_SECRET)));
   });
 });
