@@ -23,11 +23,16 @@ from dns_dynamic_status import DynamicDnsStatusResponse, fetch_dynamic_dns_statu
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import logging
+import re
 from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/dns-dynamic", tags=["dns-dynamic"])
+
+# Lab `name` regex (both versions). Every op's first argument is an entry name,
+# an interval or a VRF name, and each matches it.
+NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9]+")
 
 
 # ============================================================================
@@ -37,6 +42,7 @@ router = APIRouter(prefix="/vyos/dns-dynamic", tags=["dns-dynamic"])
 
 class DynamicAddressConfig(BaseModel):
     interface: Optional[str] = None
+    web: bool = False  # `address web` exists (a bare node counts)
     web_url: Optional[str] = None
     web_skip: Optional[str] = None
 
@@ -166,7 +172,7 @@ async def dns_dynamic_batch_configure(
 
         for operation in body.operations:
             # Not stripped: a password or description may hold spaces.
-            call_comma_batch_op(builder, operation.op, operation.value)
+            call_comma_batch_op(builder, operation.op, operation.value, name_pattern=NAME_PATTERN)
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

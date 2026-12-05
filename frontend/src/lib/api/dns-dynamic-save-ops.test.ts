@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   MASKED_SECRET,
+  USERNAME_MAX_LENGTH,
   dnsDynamicDeleteEntryOps,
   dnsDynamicDeleteOps,
   dnsDynamicEntryDraft,
@@ -57,6 +58,8 @@ const ALL_OPS = [
   "delete_name_ip_version",
   "set_name_address_interface",
   "delete_name_address_interface",
+  "set_name_address_web",
+  "delete_name_address_web",
   "set_name_address_web_url",
   "delete_name_address_web_url",
   "set_name_address_web_skip",
@@ -78,12 +81,15 @@ const ALL_OPS = [
 /**
  * Not emitted from any save the check lets through: it requires a protocol and
  * at least one host-name, so clearing the protocol or emptying the host-name
- * list is blocked before the batch. The emit still produces both ops (tested
- * below next to the check that blocks them).
+ * list is blocked before the batch. The emit still produces both ops; the
+ * coverage test checks they come only from `blockedSave`.
  */
 const UNREACHABLE = ["delete_name_protocol", "delete_name_hostnames"];
 
+/** Ops from saves the check allows (or deletes, which have no check). */
 const emitted = new Set<string>();
+/** Ops from saves the check blocks. */
+const blockedEmitted = new Set<string>();
 function seen(ops: BatchOperation[]): BatchOperation[] {
   for (const op of ops) emitted.add(op.op);
   return ops;
@@ -97,7 +103,7 @@ const STORED: DynamicNameEntry = {
   password: MASKED_SECRET,
   hostnames: ["a.example", "b.example"],
   ip_version: "both",
-  address: { interface: "lo", web_url: null, web_skip: null },
+  address: { interface: "lo", web: false, web_url: null, web_skip: null },
   description: "home wan",
   ttl: 300,
   key: null,
@@ -109,7 +115,14 @@ const STORED: DynamicNameEntry = {
 const WEB: DynamicNameEntry = {
   ...STORED,
   name: "web",
-  address: { interface: null, web_url: "https://checkip.example", web_skip: "Current IP:" },
+  address: { interface: null, web: true, web_url: "https://checkip.example", web_skip: "Current IP:" },
+};
+
+/** A bare `address web` (ddclient's default lookup). */
+const BARE_WEB: DynamicNameEntry = {
+  ...STORED,
+  name: "bare",
+  address: { interface: null, web: true, web_url: null, web_skip: null },
 };
 
 const NSU: DynamicNameEntry = {
@@ -129,12 +142,23 @@ function draft(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntry
   return { ...dnsDynamicEntryDraft(original), ...patch };
 }
 
-function save(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryDraft>): BatchOperation[] {
-  return seen(dnsDynamicEntrySaveOps(original, normalizeEntryDraft(draft(original, patch))));
-}
-
 function problem(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryDraft>, names = ["home", "web", "nsu"]) {
   return dnsDynamicEntryProblem(original, draft(original, patch), names, CAPS);
+}
+
+/** The ops of a save the check allows. */
+function save(original: DynamicNameEntry | null, patch: Partial<DNSDynamicEntryDraft>): BatchOperation[] {
+  const ops = dnsDynamicEntrySaveOps(original, normalizeEntryDraft(draft(original, patch)));
+  if (ops.length > 0 && original !== null) assert.equal(problem(original, patch), null);
+  return seen(ops);
+}
+
+/** The ops of a save the check blocks with `key`. */
+function blockedSave(original: DynamicNameEntry, patch: Partial<DNSDynamicEntryDraft>, key: string): BatchOperation[] {
+  assert.equal(problem(original, patch)?.key, key);
+  const ops = dnsDynamicEntrySaveOps(original, normalizeEntryDraft(draft(original, patch)));
+  for (const op of ops) blockedEmitted.add(op.op);
+  return ops;
 }
 
 function saveGlobal(original: DNSDynamicConfig, patch: Partial<DNSDynamicGlobalDraft>): BatchOperation[] {
@@ -161,7 +185,7 @@ const FULL: Partial<DNSDynamicEntryDraft> = {
 
 describe("entry save", () => {
   it("emits nothing for an untouched edit", () => {
-    for (const entry of [STORED, WEB, NSU]) assert.deepEqual(save(entry, {}), []);
+    for (const entry of [STORED, WEB, NSU, BARE_WEB]) assert.deepEqual(save(entry, {}), []);
   });
 
   it("creates an entry with only sets, trimmed, password kept verbatim", () => {
@@ -213,13 +237,15 @@ describe("entry save", () => {
   });
 
   it("emits the bulk host-name delete for an emptied list (blocked by the check)", () => {
-    assert.deepEqual(save(STORED, { hostnames: [] }), [{ op: "delete_name_hostnames", value: "home" }]);
-    assert.deepEqual(problem(STORED, { hostnames: [] }), { key: "hostnameRequired", values: {} });
+    assert.deepEqual(blockedSave(STORED, { hostnames: [] }, "hostnameRequired"), [
+      { op: "delete_name_hostnames", value: "home" },
+    ]);
   });
 
   it("emits the protocol delete for a cleared protocol (blocked by the check)", () => {
-    assert.deepEqual(save(STORED, { protocol: "" }), [{ op: "delete_name_protocol", value: "home" }]);
-    assert.deepEqual(problem(STORED, { protocol: "" }), { key: "protocolRequired", values: {} });
+    assert.deepEqual(blockedSave(STORED, { protocol: "" }, "protocolRequired"), [
+      { op: "delete_name_protocol", value: "home" },
+    ]);
   });
 
   it("deletes each cleared leaf and replaces changed ones (lab batch)", () => {
@@ -258,30 +284,66 @@ describe("entry save", () => {
     ]);
   });
 
-  it("switching the address source back deletes only the web leaves present", () => {
-    assert.deepEqual(save(WEB, { addressSource: "interface", addressInterface: "eth1" }), [
-      { op: "set_name_address_interface", value: "web,eth1" },
+  it("web to interface deletes the whole web node, never the url and skip leaves (lab commit)", () => {
+    const toInterface = { addressSource: "interface" as const, addressInterface: "lo" };
+    assert.deepEqual(save(WEB, toInterface), [
+      { op: "delete_name_address_web", value: "web" },
+      { op: "set_name_address_interface", value: "web,lo" },
+    ]);
+    assert.deepEqual(save(BARE_WEB, toInterface), [
+      { op: "delete_name_address_web", value: "bare" },
+      { op: "set_name_address_interface", value: "bare,lo" },
+    ]);
+  });
+
+  it("interface to web deletes the interface and sets the url, or a bare node", () => {
+    assert.deepEqual(save(STORED, { addressSource: "web", webUrl: "http://checkip.dyndns.org" }), [
+      { op: "delete_name_address_interface", value: "home" },
+      { op: "set_name_address_web_url", value: "home,http://checkip.dyndns.org" },
+    ]);
+    assert.deepEqual(save(STORED, { addressSource: "web" }), [
+      { op: "delete_name_address_interface", value: "home" },
+      { op: "set_name_address_web", value: "home" },
+    ]);
+  });
+
+  it("creates a bare web entry", () => {
+    assert.deepEqual(
+      save(null, { name: "b", protocol: "cloudflare", password: "tok", hostnames: ["b.example"], addressSource: "web" }),
+      [
+        { op: "set_name_protocol", value: "b,cloudflare" },
+        { op: "set_name_address_web", value: "b" },
+        { op: "set_name_password", value: "b,tok" },
+        { op: "set_name_hostname", value: "b,b.example" },
+      ],
+    );
+  });
+
+  it("bare web to url and back are leaf diffs", () => {
+    assert.deepEqual(save(BARE_WEB, { webUrl: "http://checkip.dyndns.org", webSkip: "IP:" }), [
+      { op: "set_name_address_web_url", value: "bare,http://checkip.dyndns.org" },
+      { op: "set_name_address_web_skip", value: "bare,IP:" },
+    ]);
+    assert.deepEqual(save(WEB, { webUrl: "", webSkip: "" }), [
       { op: "delete_name_address_web_url", value: "web" },
       { op: "delete_name_address_web_skip", value: "web" },
-    ]);
-    const noSkip: DynamicNameEntry = { ...WEB, address: { ...WEB.address, web_skip: null } };
-    assert.deepEqual(save(noSkip, { addressSource: "interface", addressInterface: "eth1" }), [
-      { op: "set_name_address_interface", value: "web,eth1" },
-      { op: "delete_name_address_web_url", value: "web" },
     ]);
     assert.deepEqual(save(WEB, { webSkip: "" }), [{ op: "delete_name_address_web_skip", value: "web" }]);
   });
 
   it("deletes the zone and key when cleared", () => {
-    assert.deepEqual(save(NSU, { zone: "", key: "" }), [
-      { op: "delete_name_key", value: "nsu" },
-      { op: "delete_name_zone", value: "nsu" },
+    assert.deepEqual(save(NSU, { zone: "" }), [{ op: "delete_name_zone", value: "nsu" }]);
+    assert.deepEqual(save({ ...STORED, key: "/config/auth/k" }, { key: "" }), [
+      { op: "delete_name_key", value: "home" },
     ]);
+    assert.deepEqual(blockedSave(NSU, { key: "" }, "keyRequired"), [{ op: "delete_name_key", value: "nsu" }]);
   });
 
   it("keeps a masked password, deletes a cleared one, sets new text", () => {
     assert.deepEqual(save(STORED, { password: MASKED_SECRET }), []);
-    assert.deepEqual(save(STORED, { password: "" }), [{ op: "delete_name_password", value: "home" }]);
+    assert.deepEqual(blockedSave(STORED, { password: "" }, "passwordRequired"), [
+      { op: "delete_name_password", value: "home" },
+    ]);
     assert.deepEqual(save(STORED, { password: "new pw" }), [{ op: "set_name_password", value: "home,new pw" }]);
   });
 
@@ -357,10 +419,31 @@ describe("entry save check", () => {
     assert.deepEqual(problem(null, { ...FULL, protocol: "" }), { key: "protocolRequired", values: {} });
     assert.deepEqual(problem(null, { ...FULL, hostnames: [" "] }), { key: "hostnameRequired", values: {} });
     assert.deepEqual(problem(null, { ...FULL, addressInterface: "" }), { key: "addressRequired", values: {} });
-    assert.deepEqual(problem(null, { ...FULL, addressSource: "web", webUrl: "", webSkip: "x" }), {
-      key: "addressRequired",
+    assert.equal(problem(null, { ...FULL, addressSource: "web", webUrl: "", webSkip: "" }), null);
+  });
+
+  it("rejects skip words without a url", () => {
+    assert.deepEqual(problem(null, { ...FULL, addressSource: "web", webUrl: " ", webSkip: "x" }), {
+      key: "skipNeedsUrl",
       values: {},
     });
+    assert.deepEqual(problem(WEB, { webUrl: "" }), { key: "skipNeedsUrl", values: {} });
+    assert.deepEqual(problem(BARE_WEB, { webSkip: "IP:" }), { key: "skipNeedsUrl", values: {} });
+  });
+
+  it("checks the username is ASCII and at most 128 characters", () => {
+    assert.deepEqual(problem(STORED, { username: "usér" }), { key: "usernameNotAscii", values: {} });
+    assert.deepEqual(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH + 1) }), {
+      key: "usernameTooLong",
+      values: { max: 128 },
+    });
+    assert.equal(problem(STORED, { username: "u".repeat(USERNAME_MAX_LENGTH) }), null);
+  });
+
+  it("checks a typed password is ASCII", () => {
+    assert.deepEqual(problem(STORED, { password: "pässword" }), { key: "passwordNotAscii", values: {} });
+    assert.deepEqual(problem(null, { ...FULL, password: "密码" }), { key: "passwordNotAscii", values: {} });
+    assert.equal(problem(STORED, { password: "p@ss w,rd!" }), null);
   });
 
   it("requires a password outside nsupdate unless one is stored", () => {
@@ -468,9 +551,14 @@ describe("client", () => {
 // Runs last: top-level suites run in file order.
 describe("op coverage", () => {
   it("emits every builder op from some save or delete path above", () => {
-    const missing = ALL_OPS.filter((op) => !emitted.has(op));
-    const unknown = [...emitted].filter((op) => !ALL_OPS.includes(op));
+    const missing = ALL_OPS.filter((op) => !emitted.has(op) && !blockedEmitted.has(op));
+    const unknown = [...emitted, ...blockedEmitted].filter((op) => !ALL_OPS.includes(op));
     assert.deepEqual({ missing, unknown }, { missing: [], unknown: [] });
-    assert.deepEqual(UNREACHABLE.filter((op) => !ALL_OPS.includes(op)), []);
+  });
+
+  it("emits only the unreachable ops from saves the check blocks", () => {
+    const onlyBlocked = ALL_OPS.filter((op) => !emitted.has(op));
+    assert.deepEqual(onlyBlocked.sort(), [...UNREACHABLE].sort());
+    assert.ok(UNREACHABLE.every((op) => blockedEmitted.has(op)));
   });
 });

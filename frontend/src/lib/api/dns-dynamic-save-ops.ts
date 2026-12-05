@@ -20,6 +20,12 @@ export const IP_VERSION_DEFAULT = "ipv4";
 /** `name <tag>` regex on both labs. */
 const NAME_PATTERN = /^[-_a-zA-Z0-9]+$/;
 
+/** `username` is `[[:ascii:]]{1,128}` on both labs. */
+export const USERNAME_MAX_LENGTH = 128;
+
+/** `[[:ascii:]]`: the lab regex for `username` and `password`. */
+const ASCII_PATTERN = /^[\x00-\x7F]*$/;
+
 export type AddressSource = "interface" | "web";
 
 function text(value: string | null | undefined): string {
@@ -28,11 +34,6 @@ function text(value: string | null | undefined): string {
 
 function orNull(value: string): string | null {
   return value === "" ? null : value;
-}
-
-/** The entry name as the check and the emit both read it. */
-export function entryName(raw: string): string {
-  return text(raw);
 }
 
 // ---------------------------------------------------------------------------
@@ -83,8 +84,8 @@ function numberText(value: number | null | undefined): string {
 
 export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamicEntryDraft {
   const address = entry?.address;
-  // Both sources stored at once is not a lab state the screen makes; the URL wins, as before.
-  const web = !!address?.web_url;
+  // A bare `address web` (no url) is web. Both sources at once fails the lab verify; web wins.
+  const web = !!address?.web;
   return {
     name: entry?.name ?? "",
     protocol: entry?.protocol ?? "",
@@ -110,7 +111,7 @@ export function dnsDynamicEntryDraft(entry: DynamicNameEntry | null): DNSDynamic
  * What the save check and the emit both read: trimmed non-secret fields with
  * blanks as unset, host-names trimmed and de-duplicated, whole numbers (blank
  * is unset, anything else that is not digits is NaN), only the chosen address
- * source, and no password under nsupdate (the lab rejects it there). The
+ * source (web with no URL is a bare `address web`), and no password under nsupdate (the lab rejects it there). The
  * password is not trimmed; a blank one is unset and the mask means "keep".
  */
 export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEntry {
@@ -118,7 +119,7 @@ export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEnt
   const web = draft.addressSource === "web";
   const password = protocol === NSUPDATE || text(draft.password) === "" ? null : draft.password;
   return {
-    name: entryName(draft.name),
+    name: text(draft.name),
     protocol,
     server: orNull(text(draft.server)),
     username: orNull(text(draft.username)),
@@ -127,6 +128,7 @@ export function normalizeEntryDraft(draft: DNSDynamicEntryDraft): DynamicNameEnt
     ip_version: orNull(text(draft.ipVersion)),
     address: {
       interface: web ? null : orNull(text(draft.addressInterface)),
+      web,
       web_url: web ? orNull(text(draft.webUrl)) : null,
       web_skip: web ? orNull(text(draft.webSkip)) : null,
     },
@@ -163,8 +165,12 @@ export type DNSDynamicEntryProblem =
   | { key: "protocolRequired"; values: NoValues }
   | { key: "hostnameRequired"; values: NoValues }
   | { key: "addressRequired"; values: NoValues }
+  | { key: "skipNeedsUrl"; values: NoValues }
+  | { key: "usernameNotAscii"; values: NoValues }
+  | { key: "usernameTooLong"; values: { max: number } }
   | { key: "passwordRequired"; values: NoValues }
   | { key: "passwordMasked"; values: NoValues }
+  | { key: "passwordNotAscii"; values: NoValues }
   | { key: "passwordTooLong"; values: { max: number } }
   | { key: "serverRequired"; values: NoValues }
   | { key: "keyRequired"; values: NoValues }
@@ -196,7 +202,15 @@ export function dnsDynamicEntryProblem(
   }
   if (!updated.protocol) return { key: "protocolRequired", values: {} };
   if (updated.hostnames.length === 0) return { key: "hostnameRequired", values: {} };
-  if (!updated.address.interface && !updated.address.web_url) return { key: "addressRequired", values: {} };
+  // A web source with no URL is a bare `address web` (ddclient's default lookup).
+  if (!updated.address.web && !updated.address.interface) return { key: "addressRequired", values: {} };
+  if (updated.address.web_skip && !updated.address.web_url) return { key: "skipNeedsUrl", values: {} };
+  if (updated.username !== null) {
+    if (!ASCII_PATTERN.test(updated.username)) return { key: "usernameNotAscii", values: {} };
+    if (updated.username.length > USERNAME_MAX_LENGTH) {
+      return { key: "usernameTooLong", values: { max: USERNAME_MAX_LENGTH } };
+    }
+  }
 
   const nsupdate = updated.protocol === NSUPDATE;
   if (!nsupdate) {
@@ -204,8 +218,9 @@ export function dnsDynamicEntryProblem(
     if (updated.password === null) return { key: "passwordRequired", values: {} };
     if (updated.password === MASKED_SECRET && !stored) return { key: "passwordMasked", values: {} };
     const max = capabilities.values.password_max_length;
-    if (updated.password !== MASKED_SECRET && updated.password.length > max) {
-      return { key: "passwordTooLong", values: { max } };
+    if (updated.password !== MASKED_SECRET) {
+      if (!ASCII_PATTERN.test(updated.password)) return { key: "passwordNotAscii", values: {} };
+      if (updated.password.length > max) return { key: "passwordTooLong", values: { max } };
     }
   } else {
     if (!updated.server) return { key: "serverRequired", values: {} };
@@ -278,9 +293,6 @@ type LeafKey =
   | "server"
   | "username"
   | "ip_version"
-  | "address_interface"
-  | "address_web_url"
-  | "address_web_skip"
   | "description"
   | "ttl"
   | "key"
@@ -288,15 +300,18 @@ type LeafKey =
   | "wait_time"
   | "zone";
 
-/** Builder ops per single-value entry leaf, in emit order. */
-const ENTRY_LEAVES: [LeafKey, (entry: DynamicNameEntry) => string | null][] = [
+type Leaves = [LeafKey, (entry: DynamicNameEntry) => string | null][];
+
+/** Builder ops per single-value entry leaf emitted before the address ops, in order. */
+const LEAVES_BEFORE_ADDRESS: Leaves = [
   ["protocol", (e) => e.protocol ?? null],
   ["server", (e) => e.server ?? null],
   ["username", (e) => e.username ?? null],
   ["ip_version", (e) => e.ip_version ?? null],
-  ["address_interface", (e) => e.address.interface ?? null],
-  ["address_web_url", (e) => e.address.web_url ?? null],
-  ["address_web_skip", (e) => e.address.web_skip ?? null],
+];
+
+/** The single-value entry leaves emitted after the address ops, in order. */
+const LEAVES_AFTER_ADDRESS: Leaves = [
   ["description", (e) => e.description ?? null],
   ["ttl", (e) => num(e.ttl)],
   ["key", (e) => e.key ?? null],
@@ -312,7 +327,7 @@ const EMPTY_ENTRY: Omit<DynamicNameEntry, "name"> = {
   password: null,
   hostnames: [],
   ip_version: null,
-  address: { interface: null, web_url: null, web_skip: null },
+  address: { interface: null, web: false, web_url: null, web_skip: null },
   description: null,
   ttl: null,
   key: null,
@@ -320,6 +335,36 @@ const EMPTY_ENTRY: Omit<DynamicNameEntry, "name"> = {
   wait_time: null,
   zone: null,
 };
+
+/**
+ * `address`: one source at a time (lab verify). Going to web deletes the
+ * interface; a new web node is set by its URL (and skip), or bare when there
+ * is no URL. Going to interface deletes the whole `address web` node:
+ * deleting url and skip leaves an empty node behind and the commit fails with
+ * both sources set. Within web, url and skip are leaf diffs; deleting the url
+ * leaves a valid bare node.
+ */
+function addressOps(ops: BatchOperation[], name: string, before: DynamicNameEntry, after: DynamicNameEntry): void {
+  const was = before.address;
+  const now = after.address;
+  if (now.web) {
+    if (was.interface) ops.push({ op: "delete_name_address_interface", value: name });
+    if (!was.web) {
+      if (now.web_url) {
+        ops.push({ op: "set_name_address_web_url", value: `${name},${now.web_url}` });
+        if (now.web_skip) ops.push({ op: "set_name_address_web_skip", value: `${name},${now.web_skip}` });
+      } else {
+        ops.push({ op: "set_name_address_web", value: name });
+      }
+      return;
+    }
+    leaf(ops, "set_name_address_web_url", "delete_name_address_web_url", name, was.web_url, now.web_url);
+    leaf(ops, "set_name_address_web_skip", "delete_name_address_web_skip", name, was.web_skip, now.web_skip);
+    return;
+  }
+  if (was.web) ops.push({ op: "delete_name_address_web", value: name });
+  leaf(ops, "set_name_address_interface", "delete_name_address_interface", name, was.interface, now.interface);
+}
 
 /**
  * password: the loaded mask unchanged sends nothing, cleared deletes, new
@@ -342,7 +387,11 @@ export function dnsDynamicEntrySaveOps(original: DynamicNameEntry | null, update
   const name = updated.name;
   if (!name) return ops;
   const before: DynamicNameEntry = original ?? { name, ...EMPTY_ENTRY };
-  for (const [key, read] of ENTRY_LEAVES) {
+  for (const [key, read] of LEAVES_BEFORE_ADDRESS) {
+    leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
+  }
+  addressOps(ops, name, before, updated);
+  for (const [key, read] of LEAVES_AFTER_ADDRESS) {
     leaf(ops, `set_name_${key}`, `delete_name_${key}`, name, read(before), read(updated));
   }
   passwordOps(ops, name, before.password ?? null, updated.password ?? null);

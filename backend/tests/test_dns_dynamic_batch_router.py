@@ -100,6 +100,8 @@ def test_batch_splits_onto_builder_paths(client, commit, version):
         {"op": "delete_name_hostname", "value": "home,a.example"},
         {"op": "set_name_hostname", "value": "home,b.example"},
         {"op": "delete_name_address_interface", "value": "home"},
+        {"op": "delete_name_address_web", "value": "home"},
+        {"op": "set_name_address_web", "value": "home"},
         {"op": "set_name_address_web_url", "value": "home,https://checkip.example/?a=1,2"},
         {"op": "delete_name_expiry_time", "value": "home"},
         {"op": "delete_dynamic"},
@@ -119,6 +121,8 @@ def test_batch_splits_onto_builder_paths(client, commit, version):
         {"op": "delete", "path": NAME + ["host-name", "a.example"]},
         {"op": "set", "path": NAME + ["host-name", "b.example"]},
         {"op": "delete", "path": NAME + ["address", "interface"]},
+        {"op": "delete", "path": NAME + ["address", "web"]},
+        {"op": "set", "path": NAME + ["address", "web"]},
         {"op": "set", "path": NAME + ["address", "web", "url", "https://checkip.example/?a=1,2"]},
         {"op": "delete", "path": NAME + ["expiry-time"]},
         {"op": "delete", "path": ROOT},
@@ -137,6 +141,30 @@ def test_batch_missing_value_is_400(client, operation):
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"Operation {operation['op']} requires a value"
     assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("delete_name", " "),
+    ("set_name_hostname", " ,a.example.com"),
+    ("set_name_protocol", " home,dyndns2"),
+    ("set_name_description", "home.x,desc"),
+    ("set_interval", "12 0"),
+    ("set_vrf", "red,blue"),
+])
+def test_batch_first_part_must_match_the_lab_name_regex(client, op, value):
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Invalid name in operation '{op}'."
+    assert client.executed == []
+
+
+def test_batch_interval_and_vrf_pass_the_name_regex(client):
+    resp = _post(client, [{"op": "set_interval", "value": "120"}, {"op": "set_vrf", "value": "default"}])
+    assert resp.status_code == 200, resp.text
+    assert client.executed == [[
+        {"op": "set", "path": ROOT + ["interval", "120"]},
+        {"op": "set", "path": ROOT + ["vrf", "default"]},
+    ]]
 
 
 @pytest.mark.parametrize("op, value", [

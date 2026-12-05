@@ -9,6 +9,8 @@ import {
 
 export interface DynamicAddressConfig {
   interface: string | null;
+  /** `address web` exists (a bare node counts: ddclient's default lookup). */
+  web: boolean;
   web_url: string | null;
   web_skip: string | null;
 }

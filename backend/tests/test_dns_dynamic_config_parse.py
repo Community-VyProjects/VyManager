@@ -14,6 +14,8 @@ def _tree():
                     "vrf": "default",
                     "name": {
                         "zeta": None,
+                        "bare": {"address": {"web": {}}},
+                        "nullweb": {"address": {"web": None}},
                         "beta": {"host-name": ["z.example", "m.example"], "ttl": "0"},
                         "alpha": {
                             "protocol": "dyndns2",
@@ -59,7 +61,7 @@ def test_entries_intervals_and_address():
     assert parsed["configured"] is True
     assert parsed["interval"] == 300
     assert parsed["vrf"] == "default"
-    assert [entry["name"] for entry in parsed["entries"]] == ["alpha", "beta", "zeta"]
+    assert [entry["name"] for entry in parsed["entries"]] == ["alpha", "bare", "beta", "nullweb", "zeta"]
     alpha = parsed["entries"][0]
     assert alpha == {
         "name": "alpha",
@@ -71,6 +73,7 @@ def test_entries_intervals_and_address():
         "ip_version": "both",
         "address": {
             "interface": "lo",
+            "web": True,
             "web_url": "https://checkip.example",
             "web_skip": "Current IP",
         },
@@ -81,15 +84,18 @@ def test_entries_intervals_and_address():
         "wait_time": 120,
         "zone": "example.com",
     }
-    beta = parsed["entries"][1]
+    beta = parsed["entries"][2]
     assert beta["hostnames"] == ["m.example", "z.example"]
     assert beta["ttl"] == 0
     assert beta["password"] is None
     assert beta["address"]["interface"] is None
-    zeta = parsed["entries"][2]
+    zeta = parsed["entries"][4]
     assert zeta["password"] is None
     assert zeta["hostnames"] == []
-    assert zeta["address"] == {"interface": None, "web_url": None, "web_skip": None}
+    assert zeta["address"] == {"interface": None, "web": False, "web_url": None, "web_skip": None}
+    assert beta["address"]["web"] is False
+    for bare in (parsed["entries"][1], parsed["entries"][3]):
+        assert bare["address"] == {"interface": None, "web": True, "web_url": None, "web_skip": None}
     assert get_dns_dynamic_mapper("1.4").parse_config(_tree()) == parsed
 
 
@@ -125,3 +131,15 @@ def test_full_sample_through_the_router_models():
         model = DNSDynamicConfig(**parsed)
         assert model.model_dump() == parsed
     assert DNSDynamicConfig(**get_dns_dynamic_mapper("1.4").parse_config({})).model_dump() == _empty(False)
+
+
+def test_bare_web_entry_through_the_router_models():
+    """A bare `address web` (ddclient's default lookup) is web=True with no URL."""
+    for bare in ({}, None):
+        tree = {"service": {"dns": {"dynamic": {"name": {"t": {"address": {"web": bare}}}}}}}
+        model = DNSDynamicConfig(**get_dns_dynamic_mapper("1.5").parse_config(tree))
+        address = model.entries[0].address
+        assert address.web is True
+        assert address.web_url is None
+        assert address.web_skip is None
+        assert address.interface is None

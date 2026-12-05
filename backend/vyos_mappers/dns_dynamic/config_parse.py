@@ -43,6 +43,8 @@ def _parse_entry(name: str, attrs: Any) -> Dict[str, Any]:
     addr_raw = attrs.get("address")
     if not isinstance(addr_raw, dict):
         addr_raw = {}
+    # A bare `address web` parses as {} or None: membership, not truthiness.
+    has_web = "web" in addr_raw
     web_raw = addr_raw.get("web")
     if not isinstance(web_raw, dict):
         web_raw = {}
@@ -56,6 +58,7 @@ def _parse_entry(name: str, attrs: Any) -> Dict[str, Any]:
         "ip_version": attrs.get("ip-version"),
         "address": {
             "interface": addr_raw.get("interface"),
+            "web": has_web,
             "web_url": web_raw.get("url"),
             "web_skip": web_raw.get("skip"),
         },

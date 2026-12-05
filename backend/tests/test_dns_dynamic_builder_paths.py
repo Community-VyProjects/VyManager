@@ -36,6 +36,8 @@ CASES = [
     ("delete_name_ip_version", ("home",), "delete", NAME + ["ip-version"]),
     ("set_name_address_interface", ("home", "lo"), "set", NAME + ["address", "interface", "lo"]),
     ("delete_name_address_interface", ("home",), "delete", NAME + ["address", "interface"]),
+    ("set_name_address_web", ("home",), "set", NAME + ["address", "web"]),
+    ("delete_name_address_web", ("home",), "delete", NAME + ["address", "web"]),
     (
         "set_name_address_web_url",
         ("home", "https://checkip.example"),

@@ -67,6 +67,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
   const problem = dnsDynamicEntryProblem(entry, draft, existingNames, capabilities);
   const hasChanges = dnsDynamicEntrySaveOps(entry, normalizeEntryDraft(draft)).length > 0;
   const nsupdate = draft.protocol.trim() === NSUPDATE;
+  const ipVersionLabels: Record<string, string> = { ipv4: "IPv4", ipv6: "IPv6", both: t("entry.both") };
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -155,7 +156,6 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                       autoComplete="new-password"
                       value={draft.password}
                       onChange={(e) => update({ password: e.target.value })}
-                      maxLength={values.password_max_length}
                     />
                   </div>
                 )}
@@ -172,7 +172,8 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                     value={draft.ipVersion}
                     names={values.ip_versions}
                     onValueChange={(ipVersion) => update({ ipVersion })}
-                    noneLabel={t("defaultValue", { value: IP_VERSION_DEFAULT })}
+                    labels={ipVersionLabels}
+                    noneLabel={t("defaultValue", { value: ipVersionLabels[IP_VERSION_DEFAULT] })}
                   />
                 </div>
               </div>
@@ -214,7 +215,7 @@ export function DNSDynamicEntryModal({ open, onOpenChange, entry, existingNames,
                         id="ddns-weburl"
                         value={draft.webUrl}
                         onChange={(e) => update({ webUrl: e.target.value })}
-                        placeholder={t("example", { value: "https://checkip.dyndns.org" })}
+                        placeholder={t("example", { value: "http://checkip.dyndns.org" })}
                         className="font-mono"
                       />
                     </div>

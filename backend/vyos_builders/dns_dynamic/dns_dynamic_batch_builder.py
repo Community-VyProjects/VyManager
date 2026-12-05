@@ -17,7 +17,7 @@ Structure:
       ip-version ipv4|ipv6|both
       address
         interface <iface>      # Get IP from interface
-        web
+        web                    # Get IP from a web service (bare: ddclient default)
           url <url>            # Get IP from web service
           skip <words>         # Skip words in web response
       description <text>
@@ -139,6 +139,14 @@ class DNSDynamicBatchBuilder(BatchBuilder):
 
     def delete_name_address_interface(self, name: str) -> "DNSDynamicBatchBuilder":
         return self.add_delete(self.m.get_name_address_interface_delete(name))
+
+    def set_name_address_web(self, name: str) -> "DNSDynamicBatchBuilder":
+        """Bare `address web`: ddclient uses its default web lookup."""
+        return self.add_set(self.m.get_name_address_web(name))
+
+    def delete_name_address_web(self, name: str) -> "DNSDynamicBatchBuilder":
+        """The whole `address web` node; deleting url and skip leaves the node behind."""
+        return self.add_delete(self.m.get_name_address_web(name))
 
     def set_name_address_web_url(self, name: str, url: str) -> "DNSDynamicBatchBuilder":
         return self.add_set(self.m.get_name_address_web_url(name, url))

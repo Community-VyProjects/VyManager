@@ -144,6 +144,10 @@ class DNSDynamicMapper(BaseFeatureMapper):
     def get_name_address_interface_delete(self, name: str) -> List[str]:
         return BASE + ["name", name, "address", "interface"]
 
+    def get_name_address_web(self, name: str) -> List[str]:
+        """The `address web` node: set bare (ddclient's default lookup) or deleted whole."""
+        return BASE + ["name", name, "address", "web"]
+
     def get_name_address_web_url(self, name: str, url: str) -> List[str]:
         return BASE + ["name", name, "address", "web", "url", url]
 
