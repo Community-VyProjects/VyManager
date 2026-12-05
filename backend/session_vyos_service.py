@@ -5,10 +5,12 @@ Provides VyOS service instances based on the user's active session.
 Replaces the single-device pattern with dynamic multi-instance support.
 """
 
-from typing import Optional
+import threading
+import time
+from typing import Callable, Dict, Iterable, List, Optional, Set, Tuple
 
 from fastapi import Request, HTTPException
-from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry
+from vyos_service import VyOSService, VyOSDeviceConfig, VyOSDeviceRegistry, settings_changed
 import appliance_mode
 import candidate_state
 import commit_confirm_state
@@ -22,6 +24,18 @@ logger = logging.getLogger(__name__)
 # Global registry for session-based VyOS services
 # Key format: "instance_id"
 _session_device_registry = VyOSDeviceRegistry()
+
+# Held while a request's row is checked against the registered service and noted, while a
+# service is registered, and while one is looked up to be retired: each of these sees the
+# others done or not begun. Never held while waiting for a router.
+_lock = threading.RLock()
+# The rows whose service a background thread is waiting to retire (see _admit).
+_retiring: Set[str] = set()
+# Per row: the registered service that a row was first seen to differ from, and when (time.monotonic()).
+_differing: Dict[str, Tuple[VyOSService, float]] = {}
+# How long rows may differ from the registered service before its retire counts as lost: a
+# change is committed and its service retired within far less, unless a write is in flight.
+UNRETIRED_SECONDS = 5.0
 
 
 def require_session_instance(request: Request) -> dict:
@@ -39,6 +53,10 @@ def require_session_instance(request: Request) -> dict:
     are, an API token's only when it sends ``X-VyManager-Stage: 1``. It also
     starts noting which config the request reads and takes the revision its
     page was built from (``config_revisions``).
+
+    Raises the 409 of ``settings_changed`` for a request whose row is no
+    longer the row's settings, or whose settings cannot be served yet (see
+    ``_admit``): the row's router is noted from neither.
     """
     instance = getattr(request.state, "instance", None)
     if not instance:
@@ -52,8 +70,10 @@ def require_session_instance(request: Request) -> dict:
         )
     org = getattr(request.state, "org", None)
     org_id = org.get("id") if isinstance(org, dict) else None
-    if instance.get("host"):
-        device_keys.note(instance["id"], instance["host"], instance.get("port"), org_id)
+    with _lock:
+        _admit(instance)
+        if instance.get("host"):
+            device_keys.note(instance["id"], instance["host"], instance.get("port"), org_id)
     user = getattr(request.state, "user", None)
     if isinstance(user, dict):
         commit_confirm_state.current_actor.set(commit_confirm_state.Actor(
@@ -107,7 +127,10 @@ def get_session_vyos_service(request: Request) -> VyOSService:
 
     Raises:
         HTTPException 400: If user has no active session
-        HTTPException 500: If instance details are invalid
+        HTTPException 409: If the instance's connection settings were changed
+            under this request (``settings_changed``; see ``_admit``)
+        HTTPException 500: If instance details are invalid or no service can
+            be built from them
 
     Example:
         @router.get("/interfaces")
@@ -129,50 +152,120 @@ def get_session_vyos_service(request: Request) -> VyOSService:
 
     instance_id = instance["id"]
 
-    # Check if we already have a service for this instance
     try:
-        service = _session_device_registry.get(instance_id)
-        return service
-    except KeyError:
-        pass  # Service doesn't exist yet, create it
-
-    # Create new VyOS service for this instance
-    try:
-        version = instance.get("vyos_version") or "1.5"
-        protocol = instance.get("protocol") or "https"
-        verify_raw = instance.get("verify_ssl")
-        if isinstance(verify_raw, bool):
-            verify = verify_raw
-        elif isinstance(verify_raw, str):
-            verify = verify_raw.lower() in {"1", "true", "t", "yes", "y"}
-        else:
-            verify = False
-
-        config = VyOSDeviceConfig(
-            hostname=instance["host"],
-            apikey=instance["api_key"].value,  # unwrap _SecureStr to get the actual key
-            version=version,
-            protocol=protocol,
-            port=instance.get("port", 443),
-            verify=verify,
-            timeout=instance.get("timeout") or 10,
-            commit_confirm_enabled=instance.get("commit_confirm_enabled") or False,
-            commit_confirm_minutes=instance.get("commit_confirm_minutes") or 5,
-            instance_id=instance_id,
-        )
-
-        # Register the service. Config is not pre-fetched here: this lookup
-        # runs on the event loop, and the first get_full_config call (offloaded
-        # by the routers) fills the cache.
-        _session_device_registry.register(instance_id, config)
-        return _session_device_registry.get(instance_id)
-
+        with _lock:
+            # Again, with the lookup: a retire on another thread comes before both or after both.
+            _admit(instance)
+            service = cached_session_service(instance_id)
+            if service is None:
+                # Config is not pre-fetched here: this lookup runs on the event
+                # loop, and the first get_full_config call (offloaded by the
+                # routers) fills the cache.
+                service = _session_device_registry.register(instance_id, _device_config(instance))
+            return service
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Failed to create VyOS service for instance %s", instance.get("id", "unknown"))
         raise HTTPException(
             status_code=500,
             detail="Internal server error"
         )
+
+
+def _admit(instance: dict) -> None:
+    """Refuse a request whose row is not what its instance is now; call with ``_lock`` held.
+
+    Raises the 409 of ``settings_changed`` when the row was read before the
+    instance was last changed (``device_keys.changed_since``), when the
+    registered service is being retired, and when the row differs from what
+    the registered service was built from: a change is committed and the
+    service's retire is a moment away (routers/session), or waits for a
+    write in flight. Only when rows keep differing from the service for
+    ``UNRETIRED_SECONDS`` is its retire taken to be lost, and a thread
+    retires that service, waiting for a write it has in flight.
+    """
+    instance_id = instance["id"]
+    read = instance.get(device_keys.ROW_READ)
+    if read is not None and device_keys.changed_since(instance_id, read):
+        raise settings_changed()
+    service = _session_device_registry.registered(instance_id)
+    if service is None:
+        _differing.pop(instance_id, None)
+        return
+    if service.retired:
+        raise settings_changed()  # its unregistering is a moment away
+    if not _differs(service.config, instance):
+        _differing.pop(instance_id, None)
+        return
+    seen = _differing.get(instance_id)
+    if seen is None or seen[0] is not service:
+        seen = _differing[instance_id] = (service, _clock())
+    if _clock() - seen[1] >= UNRETIRED_SECONDS and instance_id not in _retiring:
+        _retiring.add(instance_id)
+        try:
+            _in_background(lambda: _retire_unasked(instance_id, service))
+        except Exception:
+            _retiring.discard(instance_id)
+            logger.exception("Could not start retiring the VyOS service of instance %s", instance_id)
+    raise settings_changed()
+
+
+def _clock() -> float:
+    return time.monotonic()
+
+
+def _in_background(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, daemon=True).start()
+
+
+def _retire_unasked(instance_id: str, service: VyOSService) -> None:
+    try:
+        retire_session_service(instance_id, service)
+    except Exception:
+        logger.exception("Could not retire the VyOS service of instance %s", instance_id)
+    finally:
+        with _lock:
+            _retiring.discard(instance_id)
+            # A retire that failed is tried again only when rows have differed that long again.
+            if _differing.get(instance_id, (None, 0.0))[0] is service:
+                del _differing[instance_id]
+
+
+def _differs(built: VyOSDeviceConfig, instance: dict) -> bool:
+    """Whether a row's connection settings are other than the ones a service was built from.
+
+    A row that cannot make a service (get_session_vyos_service answers it
+    with a 500) is compared by the router it names alone.
+    """
+    try:
+        return vars(built) != vars(_device_config(instance))
+    except (KeyError, AttributeError):
+        named = device_keys.device_key(instance.get("host") or "", instance.get("port"))
+        return device_keys.device_key(built.hostname, built.port) != named
+
+
+def _device_config(instance: dict) -> VyOSDeviceConfig:
+    """The connection settings of an instance row, as a service takes them."""
+    verify_raw = instance.get("verify_ssl")
+    if isinstance(verify_raw, bool):
+        verify = verify_raw
+    elif isinstance(verify_raw, str):
+        verify = verify_raw.lower() in {"1", "true", "t", "yes", "y"}
+    else:
+        verify = False
+    return VyOSDeviceConfig(
+        hostname=instance["host"],
+        apikey=instance["api_key"].value,  # unwrap _SecureStr to get the actual key
+        version=instance.get("vyos_version") or "1.5",
+        protocol=instance.get("protocol") or "https",
+        port=instance.get("port", 443),
+        verify=verify,
+        timeout=instance.get("timeout") or 10,
+        commit_confirm_enabled=instance.get("commit_confirm_enabled") or False,
+        commit_confirm_minutes=instance.get("commit_confirm_minutes") or 5,
+        instance_id=instance["id"],
+    )
 
 
 def cached_session_service(instance_id: str) -> Optional[VyOSService]:
@@ -183,22 +276,70 @@ def cached_session_service(instance_id: str) -> Optional[VyOSService]:
         return None
 
 
-def clear_session_cache(instance_id: str) -> None:
+def mark_changed(instance_ids: Iterable[str], only: Optional[VyOSService] = None) -> List[Tuple[str, VyOSService]]:
     """
-    Clear cached VyOS service for a specific instance.
+    Refuse the requests that read these rows before now, and take the services to retire.
 
-    Useful when instance credentials change or to force reconnection. The
-    row also leaves its router's shared state until its new settings are
-    verified against the router (device_keys).
+    The first step of a retire, for all the rows at once and without waiting
+    for anything, so that it can be taken the moment the change is committed:
+    every request that read a row before now is refused
+    (``device_keys.row_changed``), and the service registered now, the one
+    from before the change, is the one ``retire_marked`` retires. A row with
+    no service is dropped here (``device_keys.forget``).
     """
-    _session_device_registry.unregister(instance_id)
+    marked: List[Tuple[str, VyOSService]] = []
+    with _lock:
+        for instance_id in dict.fromkeys(instance_ids):
+            service = _session_device_registry.registered(instance_id)
+            if only is not None and service is not only:
+                continue
+            device_keys.row_changed(instance_id)
+            if service is None:
+                _drop(instance_id)
+            else:
+                marked.append((instance_id, service))
+    return marked
+
+
+def retire_marked(marked: List[Tuple[str, VyOSService]]) -> None:
+    """
+    Retire the services ``mark_changed`` took, each in turn, and drop their rows.
+
+    ``VyOSService.retire`` waits for a write the service has in flight, so
+    call this off the event loop. A service stays registered until it is
+    retired and its row is dropped (``device_keys.forget``), so no request
+    notes another router for the row or builds another service while the old
+    one still writes; and a service that took its place while this waited
+    (see ``_admit``) is left alone. The row leaves its router's shared state
+    until its new settings are verified against the router.
+    """
+    for instance_id, service in marked:
+        try:
+            service.retire()
+        except Exception:
+            # The others are retired all the same. A changed row's service is retired once rows
+            # have differed from it for a while (_admit); a deleted row's stays until a restart.
+            logger.exception("Could not retire the VyOS service of instance %s", instance_id)
+            continue
+        with _lock:
+            if _session_device_registry.registered(instance_id) is service:
+                _drop(instance_id)
+
+
+def retire_session_service(instance_id: str, only: Optional[VyOSService] = None) -> None:
+    """
+    Retire the instance's VyOS service and drop the row's router.
+
+    ``mark_changed`` and then ``retire_marked``, which waits for a write in
+    flight, so call this off the event loop. For a service whose retire
+    after the change was lost (``_admit``): with ``only``, nothing is done
+    unless that service is the one registered.
+    """
+    retire_marked(mark_changed([instance_id], only))
+
+
+def _drop(instance_id: str) -> None:
+    """Call with ``_lock`` held."""
     device_keys.forget(instance_id)
-
-
-def clear_all_session_caches() -> None:
-    """
-    Clear all cached VyOS services.
-
-    Useful for cleanup or testing.
-    """
-    _session_device_registry.clear()
+    _session_device_registry.unregister(instance_id)
+    _differing.pop(instance_id, None)

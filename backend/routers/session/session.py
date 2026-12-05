@@ -7,6 +7,7 @@ Handles connect/disconnect operations and instance selection.
 
 from fastapi import Depends, APIRouter, HTTPException, Query, Request, UploadFile, File, Form
 from org_scope import (
+    after_commit,
     assert_row_in_acting_org,
     org_conn_admin,
     org_conn_self,
@@ -16,13 +17,13 @@ from org_scope import (
 from starlette.concurrency import run_in_threadpool
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import Iterable, List, Dict, Optional, Any
 from datetime import datetime, timedelta, timezone
 import asyncpg
 import json
 import os
 from vyos_service import VyOSService, VyOSDeviceConfig
-from session_vyos_service import clear_session_cache
+from session_vyos_service import mark_changed, retire_marked
 from utils.ssh import forget_replaced_router_pin
 from session_cookie import get_session_cookie, verify_session_cookie
 import appliance_mode
@@ -39,6 +40,33 @@ import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/session", tags=["session"])
+
+
+def _retire_once_committed(request: Request, instance_ids: Iterable[str]) -> None:
+    """Retire the services of instances this handler changed or deleted, once that is committed.
+
+    Not before: until the commit every request still reads the old row, and
+    the old service is the right one for it. Nothing is retired when the
+    handler or its commit fails: the rows are as they were.
+    """
+    changed = list(instance_ids)
+
+    async def retire() -> None:
+        # At once, before anything is waited for: a service built from the new rows later is not
+        # among these. Their writes in flight are waited for, so that part is not on the event loop.
+        marked = mark_changed(changed)
+        if marked:
+            await run_in_threadpool(retire_marked, marked)
+
+    after_commit(request, retire)
+
+
+# The columns of an instance row a service is built from, with the API key.
+_SERVICE_COLUMNS = (
+    "host", "port", "protocol", "verifySsl", "vyosVersion", "timeout",
+    "commitConfirmEnabled", "commitConfirmMinutes",
+)
+
 
 _COMMIT_CONFIRM_UNSUPPORTED = "Commit-confirm needs VyOS 1.5 or later"
 
@@ -1056,10 +1084,9 @@ async def delete_site(request: Request, site_id: str, conn: asyncpg.Connection =
             if result == "DELETE 0":
                 raise HTTPException(status_code=404, detail="Site not found")
 
-        # The cascade removed the site's instances: drop their services and
-        # their router registrations, as delete_instance does.
-        for instance_id in instance_ids:
-            clear_session_cache(instance_id)
+        # The cascade removed the site's instances: their services and their
+        # router registrations go once that is committed, as in delete_instance.
+        _retire_once_committed(request, instance_ids)
 
         return ApiResponse(
             success=True,
@@ -1160,8 +1187,6 @@ async def create_instance(request: Request, body: InstanceCreateRequest, conn: a
             body.timeout,
         )
 
-        clear_session_cache(instance_id)
-
         return InstanceResponse(
             id=instance["id"],
             site_id=instance["siteId"],
@@ -1219,7 +1244,8 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
 
         # Verify instance exists and its site is in the caller's organization
         previous = await conn.fetchrow(
-            'SELECT i.host, i."sshPort", i."vyosVersion", i."commitConfirmEnabled", s."orgId" AS org_id'
+            'SELECT i.host, i.port, i.protocol, i."verifySsl", i."sshPort", i."vyosVersion", i.timeout,'
+            ' i."commitConfirmEnabled", i."commitConfirmMinutes", s."orgId" AS org_id'
             ' FROM instances i JOIN sites s ON i."siteId" = s.id WHERE i.id = $1',
             instance_id,
         )
@@ -1375,8 +1401,11 @@ async def update_instance(request: Request, instance_id: str, body: InstanceUpda
                 instance["sshPort"],
             )
 
-        # Invalidate cached VyOS service so changes take effect immediately
-        clear_session_cache(instance_id)
+        # A change of what the VyOS service is built from retires it, once that is committed.
+        if body.api_key is not None or any(
+            previous.get(column) != instance.get(column) for column in _SERVICE_COLUMNS
+        ):
+            _retire_once_committed(request, [instance_id])
 
         return InstanceResponse(
             id=instance["id"],
@@ -1455,7 +1484,7 @@ async def delete_instance(request: Request, instance_id: str, conn: asyncpg.Conn
         if result == "DELETE 0":
             raise HTTPException(status_code=404, detail="Instance not found")
 
-        clear_session_cache(instance_id)
+        _retire_once_committed(request, [instance_id])
 
         return ApiResponse(
             success=True,
@@ -1836,9 +1865,7 @@ async def restore_backup(
             if skipped:
                 skipped_counts[table] = skipped
 
-    for instance_id in set(affected_instance_ids):
-        if instance_id:
-            clear_session_cache(instance_id)
+    _retire_once_committed(request, (instance_id for instance_id in affected_instance_ids if instance_id))
 
     if mode == "replace":
         warnings.append(

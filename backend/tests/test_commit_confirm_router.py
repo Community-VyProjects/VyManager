@@ -29,7 +29,8 @@ import config_state
 import device_keys
 from events.event_manager import EVENT_COMMIT_CONFIRM, EventManager, event_manager
 from routers.config.config import CommitConfirmStatusResponse, _discard_unsaved, _save_boot_config
-from session_vyos_service import clear_session_cache, require_session_instance
+from session_vyos_service import require_session_instance, retire_session_service
+from tests.test_retired_service import run_after_commit
 from vyos_service import VyOSDeviceConfig, VyOSService
 
 requires_db = pytest.mark.skipif(
@@ -187,7 +188,7 @@ def test_updating_or_deleting_an_instance_forgets_its_row():
     device_keys.note(ROW_A, "router.lab", 443, "org-2")
     device_keys.verified(ROW_A)
 
-    clear_session_cache(ROW_A)
+    retire_session_service(ROW_A)
 
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()
@@ -347,7 +348,7 @@ def test_the_shared_diff_treats_a_single_value_list_as_that_value():
     }
 
 
-def test_deleting_a_site_forgets_its_instances(monkeypatch):
+def test_deleting_a_site_forgets_its_instances_once_that_is_committed(monkeypatch):
     import routers.session.session as session_router
 
     class _Tx:
@@ -380,11 +381,13 @@ def test_deleting_a_site_forgets_its_instances(monkeypatch):
 
     asyncio.run(session_router.delete_site(request, "site-1", cast(Any, _Conn())))
 
+    assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
+    run_after_commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A
     assert device_keys.orgs_on("router.lab:443") == set()
 
 
-def test_a_replace_restore_forgets_every_instance_it_wiped(monkeypatch):
+def test_a_replace_restore_forgets_every_instance_it_wiped_once_that_is_committed(monkeypatch):
     """Rows the backup does not bring back are gone too."""
     import routers.session.session as session_router
 
@@ -425,13 +428,16 @@ def test_a_replace_restore_forgets_every_instance_it_wiped(monkeypatch):
     for row in (ROW_A, ROW_B):
         device_keys.note(row, "router.lab", 443, "org-2")
         device_keys.verified(row)
+    request = cast(Any, SimpleNamespace(state=SimpleNamespace()))
 
     asyncio.run(session_router.restore_backup(
-        cast(Any, SimpleNamespace(state=SimpleNamespace())),
+        request,
         file=cast(Any, SimpleNamespace(read=contents)),
         passphrase="p", mode="replace", confirm="replace", conn=cast(Any, _Conn()),
     ))
 
+    assert device_keys.key_for(ROW_A) == "router.lab:443"  # not before the commit
+    run_after_commit(request)
     assert device_keys.key_for(ROW_A) == ROW_A and device_keys.key_for(ROW_B) == ROW_B
     assert device_keys.orgs_on("router.lab:443") == set()
 

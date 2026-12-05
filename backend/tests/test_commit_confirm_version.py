@@ -288,7 +288,6 @@ def _session_stubs(monkeypatch):
         return None
 
     monkeypatch.setattr(session_router, "assert_row_in_acting_org", _same_org)
-    monkeypatch.setattr(session_router, "clear_session_cache", lambda instance_id: None)
 
     async def _no_pin_change(*args, **kwargs):
         return None

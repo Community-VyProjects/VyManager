@@ -8,6 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 import requests
+from fastapi import HTTPException
 from pyvyos.core.rest_client import ApiResponse
 
 import candidate_state
@@ -350,17 +351,37 @@ def test_an_empty_batch_is_refused_as_before_and_is_not_history(svc):
     assert svc.noted == [] and svc.sent == []
 
 
-def test_a_row_that_names_no_router_has_no_history_to_write_to(stored, monkeypatch):
-    made = service()  # nothing has said which router this row is on
+def test_a_service_with_no_instance_has_no_history_to_write_to(stored, monkeypatch):
+    made = service(instance_id="")  # nothing says whose router this is
     noted = []
     monkeypatch.setattr(vyos_service.config_commits, "record", lambda **entry: noted.append(entry))
-    with device_keys._lock:
-        device_keys._candidate_by_instance.pop("inst-stage", None)
     made.device.configure_multiple_op = lambda op_path=None: reply()
 
     assert made.execute_batch(batch(HOST_NAME)).status == 200
 
     assert noted == []
+
+
+def test_a_retired_service_commits_nothing_and_writes_no_history(svc):
+    """The row was given other settings (or deleted): its old service is done."""
+    answers(svc, reply())
+    svc.retire()
+    device_keys.forget("inst-stage")
+
+    with pytest.raises(HTTPException) as refused:
+        svc.execute_batch(batch(HOST_NAME))
+
+    assert (refused.value.status_code, refused.value.detail) == (409, vyos_service.SETTINGS_CHANGED)
+    assert svc.sent == [] and svc.noted == []
+
+
+def test_a_commit_is_written_into_the_history_of_the_router_it_was_sent_to(svc):
+    answers(svc, reply())
+    device_keys.note("inst-stage", "other.lab", 443, "org-1")
+
+    assert svc.execute_batch(batch(HOST_NAME)).status == 200
+
+    assert [(entry["status"], entry["device_key"]) for entry in svc.noted] == [("applied", ROUTER)]
 
 
 def test_a_commit_made_at_once_with_a_rollback_timer_says_when_it_runs_out(svc, monkeypatch):

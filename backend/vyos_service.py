@@ -195,6 +195,16 @@ def _transport_failure(exc: Exception, endpoint: str) -> ApiResponse:
 
 _NO_LOCK = contextlib.nullcontext()
 
+# What a request is told when the instance's connection settings were changed under it.
+SETTINGS_CHANGED = "This instance's connection settings were changed. Try again."
+
+
+def settings_changed() -> Exception:
+    """The 409 for a request that came with the instance as it was before its settings changed."""
+    from fastapi import HTTPException
+
+    return HTTPException(status_code=409, detail=SETTINGS_CHANGED)
+
 # Added to a staged save's operations to have the router check them without
 # committing: every set and delete before it is checked (path, value, range),
 # then this one fails and the router drops the lot. It always answers with
@@ -352,14 +362,52 @@ class VyOSService:
         self._revision: Optional[tuple] = None
         # (live config object, ids of the staged changes, live with them applied)
         self._candidate_view: Optional[tuple] = None
+        # Held while an answer of the router is recorded under the row, and by retire().
+        self._recording = threading.RLock()
         if device_config.instance_id:
             device_keys.note(device_config.instance_id, device_config.hostname, device_config.port)
 
+    def retire(self) -> None:
+        """The row was given other connection settings or deleted: this service is done.
+
+        Waits for a write in flight on this service's router, which ends
+        with everything it records. From then on the service starts no write
+        and no config read, and records nothing an answer still on its way
+        says: the row's credentials are neither verified nor refused by it,
+        and no config it read is kept. The caller keeps the row naming this
+        router until this returns, and drops the row then
+        (``session_vyos_service.retire_marked``).
+        """
+        waited = device_keys.router_write_lock(self._router()) if self.config.instance_id else _NO_LOCK
+        with waited:
+            with self._recording:
+                self._retired = True
+
+    @property
+    def retired(self) -> bool:
+        return self._retired
+
+    @contextlib.contextmanager
+    def _unretired(self) -> Any:
+        """Held while what the router answered is recorded under the row; refused once retired."""
+        with self._recording:
+            if self._retired:
+                raise settings_changed()
+            yield
+
+    @contextlib.contextmanager
     def _write_lock(self) -> Any:
-        """The router's write lock, held for a write (see device_keys.writing); a no-op lock without an instance."""
+        """The router's write lock, held for a write (see device_keys.writing); a no-op lock without an instance.
+
+        A retired service is refused here, under the lock, so it writes nothing.
+        """
         if not self.config.instance_id:
-            return _NO_LOCK
-        return device_keys.writing(self.config.instance_id)
+            yield
+            return
+        with device_keys.writing(self.config.instance_id):
+            if self._retired:
+                raise settings_changed()
+            yield
 
     def _router_answered(self, status: int, vyos_replied: bool) -> None:
         """What the router's answer says about this row's credentials.
@@ -370,15 +418,22 @@ class VyOSService:
         answered (``vyos_replied``: its JSON reply, or a parsed config read):
         a proxy's 5xx or HTML page, or a failed read, proves nothing about the
         key, so it neither verifies nor un-verifies the row.
+
+        An answer that reaches a retired service says nothing about the row,
+        which has other settings by now or is gone.
         """
         if not self.config.instance_id:
             return
-        if status in (401, 403):
-            device_keys.rejected(self.config.instance_id)
-            self._cached_config = None
-        elif vyos_replied:
-            self._vyos_answers += 1
-            device_keys.verified(self.config.instance_id)
+        with self._recording:
+            if status in (401, 403):
+                self._cached_config = None
+            if self._retired:
+                return
+            if status in (401, 403):
+                device_keys.rejected(self.config.instance_id)
+            elif vyos_replied:
+                self._vyos_answers += 1
+                device_keys.verified(self.config.instance_id)
 
     def _refuse_during_commit_confirm(self) -> None:
         """409 when a commit-confirm is pending on this router.
@@ -599,7 +654,7 @@ class VyOSService:
         set: nothing was committed and no commit-confirm timer was armed, so
         sending the batch again is safe.
         """
-        router = device_keys.device_key(self.config.hostname, self.config.port)
+        router = self._router()
 
         def paced() -> ApiResponse:
             with _rejected_lock:
@@ -882,27 +937,30 @@ class VyOSService:
         return response
 
     def router_named(self) -> Optional[str]:
-        """The router this row names (``host:port``), verified or not; None when that is not known.
+        """The router this service talks to (``host:port``): where a commit's history entry goes.
 
-        For a commit's history entry, asked before the commit: the request goes
-        to this router whatever the row is pointed at afterwards.
+        None for a service with no instance or no host, which has no history.
         """
-        instance_id = self.config.instance_id
-        if not instance_id:
+        if not self.config.instance_id or not self.config.hostname:
             return None
-        router = device_keys.candidate_key(instance_id)
-        return None if router == instance_id else router
+        return self._router()
+
+    def _router(self) -> str:
+        """The key of the router this service's requests go to."""
+        return device_keys.device_key(self.config.hostname, self.config.port)
 
     # How often VyOS itself has answered this service (see _router_answered and _reached).
     _vyos_answers = 0
+    # Set by retire().
+    _retired = False
 
     def _reached(self, router: Optional[str]) -> Callable[[], bool]:
         """Asked before a commit, with router_named(); the function it gives says, after the commit,
         whether an answer that is not VyOS's own (a lost one, a proxy's) can be laid to that router.
 
         It can when the row was verified on that router before the commit (whatever
-        the row is pointed at, or refused, since), or when VyOS itself answered this
-        service while the commit ran. Otherwise nothing shows the request ever got there.
+        the router refused since), or when VyOS itself answered this service while
+        the commit ran. Otherwise nothing shows the request ever got there.
         """
         instance_id = self.config.instance_id
         before = bool(instance_id) and router is not None and device_keys.key_for(instance_id) == router
@@ -1576,7 +1634,8 @@ class VyOSService:
         if not (staging or in_request) or not self.config.instance_id:
             return live  # no request behind this read (the poller, a background task)
         if in_request:
-            self._note_revision(live, self.config.instance_id)
+            with self._unretired():
+                self._note_revision(live, self.config.instance_id)
         if not staging:
             return live
         return self._with_candidate(live, self.config.instance_id)
@@ -1646,6 +1705,8 @@ class VyOSService:
             >>> config = service.get_full_config()
             >>> ethernet_config = config.get("interfaces", {}).get("ethernet", {})
         """
+        if self._retired:
+            raise settings_changed()
         # Return cached config if available and not forcing refresh. Read the
         # attribute once: the poller and a refused key drop it from other
         # threads, so a second read could see None.
@@ -1673,11 +1734,13 @@ class VyOSService:
             raise ValueError(f"Failed to parse configuration JSON: {e}")
         if not isinstance(parsed, dict):
             raise ValueError("Failed to parse configuration JSON: not an object")
-        self._cached_config = parsed
-        # Only a parsed config read proves the key works on this router.
-        self._router_answered(response.status, True)
-        if self.config.instance_id:
-            commit_confirm_state.note_router_config(self.config.instance_id, parsed)
+        # Not for a service retired while the router answered: the row is another router's now.
+        with self._unretired():
+            self._cached_config = parsed
+            # Only a parsed config read proves the key works on this router.
+            self._router_answered(response.status, True)
+            if self.config.instance_id:
+                commit_confirm_state.note_router_config(self.config.instance_id, parsed)
 
         # This read's own result, whatever another thread did to the cache since.
         return parsed
@@ -1705,6 +1768,8 @@ class VyOSService:
         confirmed or runs out.
         """
         if file and file != BOOT_CONFIG:  # pyvyos saves the boot config for a falsy file
+            if self._retired:
+                raise settings_changed()
             return self._config_file_call("save", lambda: self.device.config_file_save(file=file))
         with self._write_lock():
             self._refuse_during_commit_confirm()
@@ -1733,15 +1798,20 @@ class VyOSDeviceRegistry:
     def __init__(self):
         self._devices = {}
 
-    def register(self, name: str, config: VyOSDeviceConfig) -> None:
-        """Register a VyOS device."""
-        self._devices[name] = VyOSService(config)
+    def register(self, name: str, config: VyOSDeviceConfig) -> VyOSService:
+        """Register a VyOS device; returns its service."""
+        service = self._devices[name] = VyOSService(config)
+        return service
 
     def get(self, name: str) -> VyOSService:
         """Get a registered VyOS service by name."""
         if name not in self._devices:
             raise KeyError(f"Device '{name}' not found in registry")
         return self._devices[name]
+
+    def registered(self, name: str) -> Optional[VyOSService]:
+        """The service registered under this name, if there is one."""
+        return self._devices.get(name)
 
     def unregister(self, name: str) -> None:
         """Unregister a device."""

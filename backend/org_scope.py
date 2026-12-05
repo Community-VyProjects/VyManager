@@ -24,12 +24,16 @@ dependency; the permission check path is read-only and uses one short
 acquisition of its own.
 """
 
+import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
-from typing import AsyncIterator, Optional
+from typing import AsyncIterator, Awaitable, Callable, List, Optional, Set
 
 import asyncpg
 from fastapi import HTTPException, Query, Request
+
+logger = logging.getLogger(__name__)
 
 
 # Master switch for organization enforcement. Off by default: the whole
@@ -164,6 +168,58 @@ async def _resolve_admin_org(
 
 @asynccontextmanager
 async def _handler_conn(
+    request: Request,
+    requested_org_id: Optional[str],
+) -> AsyncIterator[asyncpg.Connection]:
+    """A handler's unit of work, then what the handler left for after its commit (``after_commit``)."""
+    try:
+        async with _scoped_transaction(request, requested_org_id) as conn:
+            yield conn
+    except BaseException:
+        _take_after_commit(request)  # rolled back: what waited for the commit is dropped
+        raise
+    # Committed, and the connection is back in the pool. A request cancelled now
+    # (its client went away) has changed the rows all the same, so this goes on without it.
+    waiting = _take_after_commit(request)
+    if waiting:
+        finishing = asyncio.ensure_future(_after_commit(waiting))
+        _finishing.add(finishing)
+        finishing.add_done_callback(_finishing.discard)
+        await asyncio.shield(finishing)
+
+
+# What runs after a commit, held here so that it is not dropped with a cancelled request.
+_finishing: Set["asyncio.Future[None]"] = set()
+
+
+async def _after_commit(waiting: List[Callable[[], Awaitable[None]]]) -> None:
+    for done in waiting:
+        try:
+            await done()
+        except Exception:
+            logger.exception("What a handler left for after its commit failed")
+
+
+def after_commit(request: Request, done: Callable[[], Awaitable[None]]) -> None:
+    """Have ``done`` awaited once the handler's unit of work has committed.
+
+    For what must not happen while other requests still read the rows as they
+    were before this unit of work. Dropped when the unit of work fails.
+    """
+    waiting = getattr(request.state, "after_commit", None)
+    if waiting is None:
+        waiting = request.state.after_commit = []
+    waiting.append(done)
+
+
+def _take_after_commit(request: Request) -> List[Callable[[], Awaitable[None]]]:
+    waiting = getattr(request.state, "after_commit", None) or []
+    request.state.after_commit = None
+    return waiting
+
+
+@asynccontextmanager
+async def _scoped_transaction(
     request: Request,
     requested_org_id: Optional[str],
 ) -> AsyncIterator[asyncpg.Connection]:
