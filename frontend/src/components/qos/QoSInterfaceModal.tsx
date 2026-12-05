@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -13,145 +12,137 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { qosService, QoSInterface, QoSPolicy } from "@/lib/api/qos";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { Loader2 } from "lucide-react";
+import { qosService, type QoSCapabilities, type QoSInterface, type QoSPolicy } from "@/lib/api/qos";
+import {
+  qosBindingDraft,
+  qosBindingHasChanges,
+  qosBindingProblem,
+  type QoSBindingDraft,
+} from "@/lib/api/qos-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useQoSText } from "./QoSFieldForm";
 
 interface QoSInterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  capabilities: QoSCapabilities;
+  /** null for Add. */
   existing: QoSInterface | null;
-  existingNames: string[];
+  /** Interfaces that already have a binding (Add does not offer them). */
+  boundNames: string[];
   policies: QoSPolicy[];
   onSuccess: () => void;
 }
 
-const NONE = "__none__";
-
 export function QoSInterfaceModal({
   open,
   onOpenChange,
+  capabilities: caps,
   existing,
-  existingNames,
+  boundNames,
   policies,
   onSuccess,
 }: QoSInterfaceModalProps) {
   const t = useTranslations("qos");
   const tc = useTranslations("common");
+  const { problemText } = useQoSText();
   const isEdit = existing !== null;
-  const [name, setName] = useState(existing?.name ?? "");
-  const [ingress, setIngress] = useState(existing?.ingress ?? "");
-  const [egress, setEgress] = useState(existing?.egress ?? "");
-
-  const [submitting, setSubmitting] = useState(false);
+  const [draft, setDraft] = useState<QoSBindingDraft>(() => qosBindingDraft(existing));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Ingress accepts only limiter policies; egress accepts all others.
-  const ingressPolicies = policies.filter((p) => p.type === "limiter").map((p) => p.name);
-  const egressPolicies = policies.filter((p) => p.type !== "limiter").map((p) => p.name);
+  // `qos interface <if> ingress` takes only the ingress types (limiter); egress takes the others.
+  const namesOf = (types: string[]) => policies.filter((p) => types.includes(p.type)).map((p) => p.name);
+  const ingressNames = namesOf(caps.values.ingress_policy_types);
+  const egressNames = namesOf(caps.values.egress_policy_types);
+
+  const problem = qosBindingProblem(existing, draft);
+  const hasChanges = qosBindingHasChanges(existing, draft);
+
+  const update = (patch: Partial<QoSBindingDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
 
   const handleSubmit = async () => {
-    const ifname = name.trim();
-    if (!ifname) {
-      setError(t("interfaceModal.interfaceRequired"));
-      return;
-    }
-    if (!ingress.trim() && !egress.trim()) {
-      setError(t("interfaceModal.policyRequired"));
-      return;
-    }
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await qosService.saveInterface(isEdit, { name: ifname, ingress, egress });
+      await qosService.saveBinding(existing, draft);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, t("errors.saveBinding")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}</DialogTitle>
-          <DialogDescription>{t("interfaceModal.description")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-1">
           <div className="space-y-1.5">
-            <Label>{t("interface")}</Label>
+            <Label htmlFor="qos-binding-interface">{t("fields.interface")}</Label>
             {isEdit ? (
-              <Input value={name} disabled className="font-mono bg-muted" />
+              <Input id="qos-binding-interface" value={existing.name} disabled className="font-mono" />
             ) : (
               <InterfaceSelect
-                value={name}
-                onValueChange={setName}
-                filter={(i) => !existingNames.includes(i.name)}
+                id="qos-binding-interface"
+                value={draft.name}
+                onValueChange={(name) => update({ name })}
+                filter={(iface) => !boundNames.includes(iface.name)}
+                placeholder={tc("selectInterface")}
+                disabled={saving}
               />
             )}
           </div>
 
           <div className="space-y-1.5">
-            <Label>{t("interfaceModal.egressPolicy")}</Label>
-            <Select value={egress === "" ? NONE : egress} onValueChange={(v) => setEgress(v === NONE ? "" : v)}>
-              <SelectTrigger>
-                <SelectValue placeholder={t("interfaceModal.egressPlaceholder")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>{tc("none")}</SelectItem>
-                {egressPolicies.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    <span className="font-mono">{p}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] text-muted-foreground">{t("interfaceModal.egressHelp")}</p>
+            <Label htmlFor="qos-binding-egress">{t("interfaceModal.egressPolicy")}</Label>
+            <NamedListSelect
+              id="qos-binding-egress"
+              value={draft.egress}
+              names={egressNames}
+              onValueChange={(egress) => update({ egress })}
+              disabled={saving}
+            />
           </div>
 
           <div className="space-y-1.5">
-            <Label>{t("interfaceModal.ingressPolicy")}</Label>
-            <Select value={ingress === "" ? NONE : ingress} onValueChange={(v) => setIngress(v === NONE ? "" : v)}>
-              <SelectTrigger>
-                <SelectValue placeholder={t("interfaceModal.ingressPlaceholder")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE}>{tc("none")}</SelectItem>
-                {ingressPolicies.map((p) => (
-                  <SelectItem key={p} value={p}>
-                    <span className="font-mono">{p}</span>
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <p className="text-[11px] text-muted-foreground">{t("interfaceModal.ingressHelp")}</p>
+            <Label htmlFor="qos-binding-ingress">{t("interfaceModal.ingressPolicy")}</Label>
+            <NamedListSelect
+              id="qos-binding-ingress"
+              value={draft.ingress}
+              names={ingressNames}
+              onValueChange={(ingress) => update({ ingress })}
+              disabled={saving}
+            />
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>

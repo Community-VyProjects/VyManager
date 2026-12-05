@@ -1,7 +1,20 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import {
+  qosBindingSaveOps,
+  qosDeleteBindingOps,
+  qosDeleteOps,
+  qosDeletePolicyOps,
+  qosDeleteTmgOps,
+  qosPolicySaveOps,
+  qosTmgSaveOps,
+  type QoSBindingDraft,
+  type QoSPolicyDraft,
+  type QoSTmgDraft,
+} from "./qos-save-ops";
 
 // ============================================================================
-// Backend config types (mirror routers/qos/qos.py)
+// Config types (mirror routers/qos/qos.py)
 // ============================================================================
 
 export interface QoSMatchAddr {
@@ -96,8 +109,10 @@ export interface QoSPolicy {
   reordering: string | null;
   burst: string | null;
   latency: string | null;
-  flow_isolation: string | null;
+  /** cake: one mode on 1.5; 1.4 can hold several. */
+  flow_isolation_modes: string[];
   flow_isolation_nat: boolean;
+  /** cake (1.5): null, "filter" or "aggressive". */
   ack_filter: string | null;
   no_split_gso: boolean;
   classes: QoSClass[];
@@ -119,36 +134,63 @@ export interface QoSTrafficMatchGroup {
 }
 
 export interface QoSConfig {
+  /** `qos` exists (a bare node counts). */
+  configured: boolean;
   interfaces: QoSInterface[];
   policies: QoSPolicy[];
   traffic_match_groups: QoSTrafficMatchGroup[];
 }
 
+/** A type alias (not an interface) so it passes as ICU message values. */
+export type NumericRange = {
+  min: number;
+  max: number;
+};
+
+/** Leaf name ("/"-joined) -> range of a numeric leaf, or null for a text/enum leaf. */
+export type QoSLeafTable = Record<string, NumericRange | null>;
+
+/** Mirrors QoSBatchBuilder.get_capabilities(). */
 export interface QoSCapabilities {
   version: string;
   features: {
-    qos: { supported: boolean; description: string };
-    policy_types: string[];
-    traffic_match_group: { supported: boolean; description: string };
-    match_group: { supported: boolean; description: string };
-    shaper_hfsc: { supported: boolean };
-    cake_ack_filter: { supported: boolean; description: string };
-    cake_no_split_gso: { supported: boolean; description: string };
-    enums: {
-      queue_types: string[];
-      exceed_actions: string[];
-      flow_isolation_modes: string[];
-      dscp_names: string[];
-      ether_protocols: string[];
-      bandwidth_suffixes: string[];
-    };
+    traffic_match_group: boolean;
+    class_match_group: boolean;
+    /** 1.5: `flow-isolation` holds one mode; 1.4: each mode is its own child. */
+    cake_flow_isolation_single: boolean;
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
+  values: {
+    policy_types: string[];
+    ingress_policy_types: string[];
+    egress_policy_types: string[];
+    flow_isolation_modes: string[];
+    queue_types: string[];
+    exceed_actions: string[];
+    dscp_names: string[];
+    ether_protocols: string[];
+    ip_protocols: string[];
+  };
+  leaves: {
+    policy: Record<string, QoSLeafTable>;
+    policy_flags: Record<string, string[]>;
+    class: Record<string, QoSLeafTable>;
+    default: Record<string, QoSLeafTable>;
+    class_id: Record<string, NumericRange>;
+    precedence_id: NumericRange;
+    precedence: QoSLeafTable;
+    match: QoSLeafTable;
+    match_flags: string[];
+    tmg_match: QoSLeafTable;
+    tmg_match_flags: string[];
+  };
+  instance_name?: string;
+  instance_id?: string;
 }
 
+/** A zero-argument op (`delete_qos`) carries no value. */
 export interface BatchOperation {
   op: string;
-  value?: string | null;
+  value?: string;
 }
 
 // ----- Live statistics (mirror routers/qos/qos.py, from `show qos shaper detail`) -----
@@ -216,190 +258,10 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
-// ============================================================================
-// Editing drafts (flat field maps make serialization trivial)
-// ============================================================================
-
-export interface MatchDraft {
-  name: string;
-  values: Record<string, string>; // field path -> value, e.g. "ip/destination/port"
-  flags: string[]; // valueless leaves, e.g. "ip/tcp/syn"
-}
-
-export interface ClassDraft {
-  classId: string; // class id, or "default"
-  values: Record<string, string>;
-  matchGroups: string[];
-  matches: MatchDraft[];
-}
-
-export interface PrecedenceDraft {
-  precedence: string;
-  values: Record<string, string>;
-}
-
-export interface PolicyDraft {
-  type: string;
-  name: string;
-  values: Record<string, string>;
-  flags: string[]; // e.g. "flow-isolation/host", "flow-isolation-nat"
-  classes: ClassDraft[];
-  default: ClassDraft | null;
-  precedences: PrecedenceDraft[];
-}
-
-export interface TmgDraft {
-  name: string;
-  description: string;
-  matchGroups: string[];
-  matches: MatchDraft[];
-}
+const NO_CHANGES: VyOSResponse = { success: true };
 
 // ============================================================================
-// Backend -> draft converters (seed editor state from existing config)
-// ============================================================================
-
-function matchToDraft(m: QoSMatchRule): MatchDraft {
-  const values: Record<string, string> = {};
-  const flags: string[] = [];
-  if (m.description) values["description"] = m.description;
-  if (m.interface) values["interface"] = m.interface;
-  if (m.mark) values["mark"] = m.mark;
-  if (m.vif) values["vif"] = m.vif;
-  if (m.ether) {
-    if (m.ether.destination) values["ether/destination"] = m.ether.destination;
-    if (m.ether.source) values["ether/source"] = m.ether.source;
-    if (m.ether.protocol) values["ether/protocol"] = m.ether.protocol;
-  }
-  (["ip", "ipv6"] as const).forEach((proto) => {
-    const a = m[proto];
-    if (!a) return;
-    if (a.destination_address) values[`${proto}/destination/address`] = a.destination_address;
-    if (a.destination_port) values[`${proto}/destination/port`] = a.destination_port;
-    if (a.source_address) values[`${proto}/source/address`] = a.source_address;
-    if (a.source_port) values[`${proto}/source/port`] = a.source_port;
-    if (a.dscp) values[`${proto}/dscp`] = a.dscp;
-    if (a.max_length) values[`${proto}/max-length`] = a.max_length;
-    if (a.protocol) values[`${proto}/protocol`] = a.protocol;
-    if (a.tcp_ack) flags.push(`${proto}/tcp/ack`);
-    if (a.tcp_syn) flags.push(`${proto}/tcp/syn`);
-  });
-  return { name: m.name, values, flags };
-}
-
-const CLASS_SCALAR_KEYS: Array<[keyof QoSClass, string]> = [
-  ["description", "description"],
-  ["average_packet", "average-packet"],
-  ["bandwidth", "bandwidth"],
-  ["burst", "burst"],
-  ["ceiling", "ceiling"],
-  ["codel_quantum", "codel-quantum"],
-  ["exceed", "exceed"],
-  ["flows", "flows"],
-  ["interval", "interval"],
-  ["mark_probability", "mark-probability"],
-  ["maximum_threshold", "maximum-threshold"],
-  ["minimum_threshold", "minimum-threshold"],
-  ["mtu", "mtu"],
-  ["not_exceed", "not-exceed"],
-  ["priority", "priority"],
-  ["quantum", "quantum"],
-  ["queue_limit", "queue-limit"],
-  ["queue_type", "queue-type"],
-  ["set_dscp", "set-dscp"],
-  ["target", "target"],
-];
-
-function classToDraft(c: QoSClass): ClassDraft {
-  const values: Record<string, string> = {};
-  for (const [field, key] of CLASS_SCALAR_KEYS) {
-    const v = c[field];
-    if (typeof v === "string" && v !== "") values[key] = v;
-  }
-  (["linkshare", "realtime", "upperlimit"] as const).forEach((curve) => {
-    const sc = c[curve];
-    if (!sc) return;
-    if (sc.d) values[`${curve}/d`] = sc.d;
-    if (sc.m1) values[`${curve}/m1`] = sc.m1;
-    if (sc.m2) values[`${curve}/m2`] = sc.m2;
-  });
-  return {
-    classId: c.class_id,
-    values,
-    matchGroups: [...c.match_groups],
-    matches: c.matches.map(matchToDraft),
-  };
-}
-
-const POLICY_SCALAR_KEYS: Array<[keyof QoSPolicy, string]> = [
-  ["description", "description"],
-  ["bandwidth", "bandwidth"],
-  ["rtt", "rtt"],
-  ["queue_limit", "queue-limit"],
-  ["hash_interval", "hash-interval"],
-  ["codel_quantum", "codel-quantum"],
-  ["flows", "flows"],
-  ["interval", "interval"],
-  ["target", "target"],
-  ["corruption", "corruption"],
-  ["delay", "delay"],
-  ["duplicate", "duplicate"],
-  ["loss", "loss"],
-  ["reordering", "reordering"],
-  ["burst", "burst"],
-  ["latency", "latency"],
-];
-
-export function policyToDraft(p: QoSPolicy): PolicyDraft {
-  const values: Record<string, string> = {};
-  for (const [field, key] of POLICY_SCALAR_KEYS) {
-    const v = p[field];
-    if (typeof v === "string" && v !== "") values[key] = v;
-  }
-  const flags: string[] = [];
-  if (p.flow_isolation) flags.push(`flow-isolation/${p.flow_isolation}`);
-  if (p.flow_isolation_nat) flags.push("flow-isolation-nat");
-  if (p.ack_filter === "aggressive") flags.push("ack-filter/aggressive");
-  else if (p.ack_filter) flags.push("ack-filter");
-  if (p.no_split_gso) flags.push("no-split-gso");
-  return {
-    type: p.type,
-    name: p.name,
-    values,
-    flags,
-    classes: p.classes.map(classToDraft),
-    default: p.default ? classToDraft(p.default) : null,
-    precedences: p.precedences.map((pr) => {
-      const v: Record<string, string> = {};
-      if (pr.average_packet) v["average-packet"] = pr.average_packet;
-      if (pr.mark_probability) v["mark-probability"] = pr.mark_probability;
-      if (pr.maximum_threshold) v["maximum-threshold"] = pr.maximum_threshold;
-      if (pr.minimum_threshold) v["minimum-threshold"] = pr.minimum_threshold;
-      if (pr.queue_limit) v["queue-limit"] = pr.queue_limit;
-      return { precedence: pr.precedence, values: v };
-    }),
-  };
-}
-
-export function tmgToDraft(g: QoSTrafficMatchGroup): TmgDraft {
-  return {
-    name: g.name,
-    description: g.description ?? "",
-    matchGroups: [...g.match_groups],
-    matches: g.matches.map(matchToDraft),
-  };
-}
-
-export function emptyMatchDraft(name: string): MatchDraft {
-  return { name, values: {}, flags: [] };
-}
-
-export function emptyClassDraft(classId: string): ClassDraft {
-  return { classId, values: {}, matchGroups: [], matches: [] };
-}
-
-// ============================================================================
-// Service
+// Service. Every save is a diff of (original, updated) from qos-save-ops.
 // ============================================================================
 
 class QoSService {
@@ -411,113 +273,52 @@ class QoSService {
     return apiClient.get<QoSConfig>("/vyos/qos/config", { refresh: refresh.toString() });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/qos/batch", { operations });
-    if (!result.success) throw new Error(result.error || "Operation failed");
+    if (!result.success) {
+      const error: ApiError = { message: result.error || "" };
+      throw error;
+    }
     return result;
   }
 
-  // ------------------------------------------------------------ interfaces
-  async saveInterface(
-    isEdit: boolean,
-    binding: { name: string; ingress: string; egress: string }
+  /** `original` is null for a new policy. */
+  async savePolicy(original: QoSPolicy | null, updated: QoSPolicyDraft, caps: QoSCapabilities): Promise<VyOSResponse> {
+    return this.batchConfigure(qosPolicySaveOps(original, updated, caps));
+  }
+
+  /** Deletes the policy and, in the same commit, the bindings that name it. */
+  async deletePolicy(policy: QoSPolicy, interfaces: QoSInterface[]): Promise<VyOSResponse> {
+    return this.batchConfigure(qosDeletePolicyOps(policy, interfaces));
+  }
+
+  /** `original` is null for a new binding. */
+  async saveBinding(original: QoSInterface | null, updated: QoSBindingDraft): Promise<VyOSResponse> {
+    return this.batchConfigure(qosBindingSaveOps(original, updated));
+  }
+
+  async deleteBinding(name: string): Promise<VyOSResponse> {
+    return this.batchConfigure(qosDeleteBindingOps(name));
+  }
+
+  /** `original` is null for a new traffic-match-group. */
+  async saveTmg(
+    original: QoSTrafficMatchGroup | null,
+    updated: QoSTmgDraft,
+    caps: QoSCapabilities,
   ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = binding.name.trim();
-    if (isEdit) ops.push({ op: "delete_interface", value: name });
-    if (binding.ingress.trim()) ops.push({ op: "set_interface_ingress", value: `${name},${binding.ingress.trim()}` });
-    if (binding.egress.trim()) ops.push({ op: "set_interface_egress", value: `${name},${binding.egress.trim()}` });
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
-  }
-
-  async deleteInterface(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_interface", value: name }]);
-  }
-
-  // -------------------------------------------------------------- policies
-  async savePolicy(isEdit: boolean, draft: PolicyDraft): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const { type, name } = draft;
-    if (isEdit) ops.push({ op: "delete_policy", value: `${type},${name}` });
-    this.serializePolicy(ops, draft);
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
-  }
-
-  async deletePolicy(type: string, name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_policy", value: `${type},${name}` }]);
-  }
-
-  // -------------------------------------------------- traffic match groups
-  async saveTmg(isEdit: boolean, draft: TmgDraft): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const g = draft.name.trim();
-    if (isEdit) ops.push({ op: "delete_tmg", value: g });
-    ops.push({ op: "set_tmg", value: g });
-    if (draft.description.trim()) ops.push({ op: "set_tmg_field", value: `${g},description,${draft.description.trim()}` });
-    for (const ref of draft.matchGroups) ops.push({ op: "set_tmg_match_group", value: `${g},${ref}` });
-    for (const m of draft.matches) this.serializeTmgMatch(ops, g, m);
-    return this.batch(ops);
+    return this.batchConfigure(qosTmgSaveOps(original, updated, caps));
   }
 
   async deleteTmg(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_tmg", value: name }]);
+    return this.batchConfigure(qosDeleteTmgOps(name));
   }
 
-  // ----------------------------------------------------------- serializers
-  private serializePolicy(ops: BatchOperation[], draft: PolicyDraft): void {
-    const { type, name } = draft;
-    ops.push({ op: "set_policy", value: `${type},${name}` });
-    for (const [field, value] of Object.entries(draft.values)) {
-      if (value !== "") ops.push({ op: "set_policy_field", value: `${type},${name},${field},${value}` });
-    }
-    for (const flag of draft.flags) {
-      ops.push({ op: "set_policy_flag", value: `${type},${name},${flag}` });
-    }
-    for (const pr of draft.precedences) {
-      const base = `precedence/${pr.precedence}`;
-      const entries = Object.entries(pr.values).filter(([, v]) => v !== "");
-      if (entries.length === 0) {
-        ops.push({ op: "set_policy_flag", value: `${type},${name},${base}` });
-      } else {
-        for (const [field, value] of entries) {
-          ops.push({ op: "set_policy_field", value: `${type},${name},${base}/${field},${value}` });
-        }
-      }
-    }
-    for (const cls of draft.classes) this.serializeClass(ops, type, name, cls);
-    if (draft.default) this.serializeClass(ops, type, name, draft.default);
-  }
-
-  private serializeClass(ops: BatchOperation[], type: string, name: string, cls: ClassDraft): void {
-    const id = cls.classId;
-    ops.push({ op: "set_class", value: `${type},${name},${id}` });
-    for (const [field, value] of Object.entries(cls.values)) {
-      if (value !== "") ops.push({ op: "set_class_field", value: `${type},${name},${id},${field},${value}` });
-    }
-    for (const ref of cls.matchGroups) {
-      ops.push({ op: "set_class_match_group", value: `${type},${name},${id},${ref}` });
-    }
-    for (const m of cls.matches) {
-      ops.push({ op: "set_class_match", value: `${type},${name},${id},${m.name}` });
-      for (const [field, value] of Object.entries(m.values)) {
-        if (value !== "") ops.push({ op: "set_class_match_field", value: `${type},${name},${id},${m.name},${field},${value}` });
-      }
-      for (const flag of m.flags) {
-        ops.push({ op: "set_class_match_flag", value: `${type},${name},${id},${m.name},${flag}` });
-      }
-    }
-  }
-
-  private serializeTmgMatch(ops: BatchOperation[], group: string, m: MatchDraft): void {
-    ops.push({ op: "set_tmg_match", value: `${group},${m.name}` });
-    for (const [field, value] of Object.entries(m.values)) {
-      if (value !== "") ops.push({ op: "set_tmg_match_field", value: `${group},${m.name},${field},${value}` });
-    }
-    for (const flag of m.flags) {
-      ops.push({ op: "set_tmg_match_flag", value: `${group},${m.name},${flag}` });
-    }
+  /** `delete qos`, bare node included. */
+  async deleteQos(): Promise<VyOSResponse> {
+    return this.batchConfigure(qosDeleteOps());
   }
 }
 

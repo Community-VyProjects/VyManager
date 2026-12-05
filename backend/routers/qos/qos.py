@@ -1,13 +1,11 @@
 """QoS (Quality of Service) Router.
 
 API endpoints for managing VyOS QoS configuration (config tree root: ``qos``).
-
-Version differences (surfaced via capabilities):
-  - ``traffic-match-group`` and per-class ``match-group`` are 1.5 only.
-  - ``shaper-hfsc`` exists on both 1.4 and 1.5.
+Version differences (1.5-only nodes, the cake flow-isolation shape, ranges)
+come from the mapper through capabilities.
 
 Endpoints:
-  GET  /vyos/qos/capabilities  — version-aware feature flags + shared enums
+  GET  /vyos/qos/capabilities  — feature flags, value lists and leaf tables
   GET  /vyos/qos/config        — normalized QoS configuration
   POST /vyos/qos/batch         — atomic set/delete operations
 """
@@ -15,16 +13,16 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.qos import QoSBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
 import json
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.qos.qos import QoSMapper
 
 logger = logging.getLogger(__name__)
 
@@ -138,8 +136,8 @@ class QoSPolicy(BaseModel):
     reordering: Optional[str] = None
     burst: Optional[str] = None
     latency: Optional[str] = None
-    # cake flow isolation
-    flow_isolation: Optional[str] = None
+    # cake flow isolation: one mode on 1.5; 1.4 can hold several
+    flow_isolation_modes: List[str] = []
     flow_isolation_nat: bool = False
     ack_filter: Optional[str] = None
     no_split_gso: bool = False
@@ -164,6 +162,7 @@ class QoSTrafficMatchGroup(BaseModel):
 
 
 class QoSConfig(BaseModel):
+    configured: bool = False
     interfaces: List[QoSInterface] = []
     policies: List[QoSPolicy] = []
     traffic_match_groups: List[QoSTrafficMatchGroup] = []
@@ -217,8 +216,8 @@ class QoSInterfaceStats(BaseModel):
 # ----- CAKE statistics (parsed from `show qos cake interface <if>`) -----
 #
 # CAKE is a single qdisc (no per-config-class breakdown); its "classes" are
-# diffserv tins (e.g. Bulk / Best Effort / Voice). The API returns the raw
-# `tc -s qdisc show dev <if>` text dump, which we parse below.
+# diffserv tins (e.g. Bulk / Best Effort / Voice). ShowCakeQos returns the
+# `tc -j -s qdisc` JSON for the interface, mapped below.
 
 
 class QoSCakeTin(BaseModel):
@@ -275,6 +274,8 @@ async def get_qos_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_qos_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -292,8 +293,10 @@ async def get_qos_config(http_request: Request, refresh: bool = False):
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("qos", service.get_version())
+        mapper = cast(QoSMapper, CommandMapperRegistry.get_mapper("qos", service.get_version()))
         return QoSConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_qos_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -312,37 +315,21 @@ async def qos_batch_configure(http_request: Request, body: QoSBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = QoSBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as e:
+            # A leaf or node this device lacks (mapper allowlist).
+            raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "QoS configuration updated"},
+            data={"message": "QoS configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in qos_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

@@ -1,8 +1,9 @@
 """Read-model for QoS config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. traffic-match-group is a 1.5-only node; the router parser reads
-it on every version.
+the tree. A 1.4 tree never holds the 1.5-only nodes, so one walk serves both
+versions; cake ``flow-isolation`` is read in either shape (1.4 valueless
+children including ``nat``, 1.5 one value plus ``flow-isolation-nat``).
 """
 
 from typing import Any, Dict, List, Optional
@@ -177,11 +178,18 @@ def parse_policy(ptype: str, name: str, raw) -> Dict[str, Any]:
         "latency": raw.get("latency"),
     }
 
-    # `flow-isolation` is a leaf node holding a single mode value (e.g.
-    # "src-host"); `flow-isolation-nat` is a separate valueless sibling.
+    # 1.5: `flow-isolation` holds one mode and `flow-isolation-nat` is a
+    # valueless sibling. 1.4: every mode and `nat` are valueless children of
+    # `flow-isolation`, and several modes can be set at once.
     fi = raw.get("flow-isolation")
-    policy["flow_isolation"] = fi if isinstance(fi, str) and fi in FLOW_ISOLATION_MODES else None
-    policy["flow_isolation_nat"] = "flow-isolation-nat" in raw
+    if isinstance(fi, dict):
+        modes = [mode for mode in FLOW_ISOLATION_MODES if mode in fi]
+        nat = "nat" in fi
+    else:
+        modes = [fi] if isinstance(fi, str) and fi in FLOW_ISOLATION_MODES else []
+        nat = "flow-isolation-nat" in raw
+    policy["flow_isolation_modes"] = modes
+    policy["flow_isolation_nat"] = nat
     ack = raw.get("ack-filter")
     if "ack-filter" not in raw:
         policy["ack_filter"] = None
@@ -192,9 +200,10 @@ def parse_policy(ptype: str, name: str, raw) -> Dict[str, Any]:
     policy["no_split_gso"] = "no-split-gso" in raw
 
     classes_raw = _as_dict(raw.get("class"))
+    # Class ids are numbers: sort 2 before 10.
     policy["classes"] = sorted(
         (parse_class(cid, cfg) for cid, cfg in classes_raw.items()),
-        key=lambda c: c["class_id"],
+        key=lambda c: (len(c["class_id"]), c["class_id"]),
     )
     policy["default"] = (
         parse_class("default", raw.get("default")) if "default" in raw else None
@@ -230,20 +239,15 @@ def parse_traffic_match_groups(qos_raw: dict) -> List[Dict[str, Any]]:
     return result
 
 
-def _empty_qos() -> Dict[str, Any]:
-    return {
-        "interfaces": [],
-        "policies": [],
-        "traffic_match_groups": [],
-    }
-
-
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/qos/config payload."""
-    qos_raw = full_config.get("qos", {})
-    if not qos_raw or not isinstance(qos_raw, dict):
-        return _empty_qos()
+    """Normalise full VyOS config into the GET /vyos/qos/config payload.
+
+    ``configured`` is key membership: a bare ``qos {}`` left by deleting its
+    last child still exists and still needs the page-level delete.
+    """
+    qos_raw = _as_dict(full_config.get("qos"))
     return {
+        "configured": "qos" in full_config,
         "interfaces": parse_interfaces(qos_raw),
         "policies": parse_policies(qos_raw),
         "traffic_match_groups": parse_traffic_match_groups(qos_raw),
