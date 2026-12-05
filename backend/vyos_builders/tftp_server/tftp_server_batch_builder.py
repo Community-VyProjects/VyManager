@@ -9,24 +9,25 @@ Version differences:
   1.4 and 1.5 share identical TFTP server config paths — no version-specific overrides.
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.tftp_server import TFTPServerMapper
 from vyos_builders.base import BatchBuilder
 
 
 class TFTPServerBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("tftp_server", version)
+        self.m = cast(
+            TFTPServerMapper,
+            CommandMapperRegistry.get_mapper("tftp_server", version),
+        )
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
@@ -46,15 +47,13 @@ class TFTPServerBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "UDP port the server listens on",
                     "default": "69",
+                    "min": 1,
+                    "max": 65535,
                 },
                 "listen_address": {
                     "supported": True,
                     "description": "Local IP addresses to listen on, optionally per-VRF",
                 },
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }
 

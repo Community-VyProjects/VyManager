@@ -122,7 +122,6 @@ from .dns_dynamic import DNSDynamicMapper
 from .dns_dynamic.dns_dynamic_versions import get_dns_dynamic_mapper
 from .webproxy import WebProxyMapper
 from .event_handler import EventHandlerMapper
-from .event_handler.event_handler_versions import get_event_handler_mapper
 from .https import HTTPSMapper
 from .https.https_versions import get_https_mapper
 from .ipoe_server import IPoEServerMapper
@@ -140,7 +139,6 @@ from .snmp.snmp_versions import get_snmp_mapper
 from .ssh import SSHMapper
 from .ssh.ssh_versions import get_ssh_mapper
 from .tftp_server import TFTPServerMapper
-from .tftp_server.tftp_server_versions import get_tftp_server_mapper
 from .qos import QoSMapper
 from .qos.qos_versions import get_qos_mapper
 from .service_monitoring import ServiceMonitoringMapper
@@ -320,7 +318,8 @@ CommandMapperRegistry.register_feature("dns_forwarding", get_dns_forwarding_mapp
 CommandMapperRegistry.register_feature("dns_dynamic", get_dns_dynamic_mapper)
 # Web Proxy uses the shared class (no version differences)
 CommandMapperRegistry.register_feature("webproxy", WebProxyMapper)
-CommandMapperRegistry.register_feature("event_handler", get_event_handler_mapper)
+# Event handler uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("event_handler", EventHandlerMapper)
 # HTTPS uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("https", get_https_mapper)
 # IPoE Server uses factory for version-specific mappers
@@ -337,8 +336,8 @@ CommandMapperRegistry.register_feature("ntp", get_ntp_mapper)
 CommandMapperRegistry.register_feature("snmp", get_snmp_mapper)
 # SSH uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ssh", get_ssh_mapper)
-# TFTP server uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("tftp_server", get_tftp_server_mapper)
+# TFTP server uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("tftp_server", TFTPServerMapper)
 # QoS uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("qos", get_qos_mapper)
 # Service Monitoring uses factory for version-specific mappers

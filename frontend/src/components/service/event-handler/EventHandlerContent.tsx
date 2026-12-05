@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -24,14 +24,16 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { RefreshCw, Plus, Pencil, Trash2, Loader2, Zap } from "lucide-react";
+import { RefreshCw, Plus, Pencil, Trash2, Loader2, Zap, AlertCircle } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   eventHandlerService,
   EventHandlerConfig,
   EventHandlerEntry,
 } from "@/lib/api/event-handler";
+import type { ApiError } from "@/lib/types/api";
 import { EventHandlerEventModal } from "./EventHandlerEventModal";
+import { DeleteEventModal } from "./DeleteEventModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -43,40 +45,91 @@ export function EventHandlerContent() {
 
   const [config, setConfig] = useState<EventHandlerConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const [eventModalOpen, setEventModalOpen] = useState(false);
+  const [eventModalKey, setEventModalKey] = useState(0);
   const [editingEvent, setEditingEvent] = useState<EventHandlerEntry | null>(null);
-  const [deletingEvent, setDeletingEvent] = useState<string | null>(null);
-  const [actionLoading, setActionLoading] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deletingName, setDeletingName] = useState("");
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const data = await eventHandlerService.getConfig(refresh);
-      setConfig(data);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [t]);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeSaving, setRemoveSaving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const data = await eventHandlerService.getConfig(refresh);
+        setConfig(data);
+        setError(null);
+      } catch (err) {
+        setError((err as ApiError).message || t("content.loadFailed"));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
-  const withAction = async (fn: () => Promise<void>) => {
-    setActionLoading(true);
-    setError(null);
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing || removeSaving;
+
+  const openEventModal = (event: EventHandlerEntry | null) => {
+    setEditingEvent(event);
+    setEventModalKey((key) => key + 1);
+    setEventModalOpen(true);
+  };
+
+  const handleSubmitEvent = async (event: EventHandlerEntry) => {
+    if (editingEvent) await eventHandlerService.updateEvent(editingEvent, event);
+    else await eventHandlerService.createEvent(event);
+    void reload();
+  };
+
+  const handleDeleteEvent = async () => {
+    await eventHandlerService.deleteEvent(deletingName);
+    void reload();
+  };
+
+  const openRemove = () => {
+    setRemoveError(null);
+    setRemoveOpen(true);
+  };
+
+  const handleRemoveOpenChange = (next: boolean) => {
+    if (!next && removeSaving) return;
+    setRemoveOpen(next);
+  };
+
+  const handleRemove = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWritePermission) return;
+    setRemoveSaving(true);
+    setRemoveError(null);
     try {
-      await fn();
-      await loadData(true);
+      await eventHandlerService.deleteService();
+      setRemoveOpen(false);
+      void reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setRemoveError((err as ApiError).message || t("remove.failed"));
     } finally {
-      setActionLoading(false);
+      setRemoveSaving(false);
     }
   };
 
@@ -88,17 +141,16 @@ export function EventHandlerContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>{tc("retry")}</Button>
+        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <Button variant="outline" onClick={retry}>{tc("retry")}</Button>
       </div>
     );
   }
 
-  const events = config?.events ?? [];
-  const isConfigured = events.length > 0;
+  const events = config.events;
 
   return (
     <>
@@ -115,10 +167,10 @@ export function EventHandlerContent() {
                   <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
                   {!hasWritePermission && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                   <Badge
-                    variant={isConfigured ? "default" : "secondary"}
-                    className={isConfigured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
+                    variant={config.configured ? "default" : "secondary"}
+                    className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
                   >
-                    {isConfigured ? t("content.configured") : t("content.unconfigured")}
+                    {config.configured ? t("content.configured") : t("content.unconfigured")}
                   </Badge>
                 </div>
                 <p className="text-sm text-muted-foreground mt-0.5">
@@ -128,16 +180,25 @@ export function EventHandlerContent() {
             </div>
             <div className="flex items-center gap-2">
               {hasWritePermission && (
-                <Button
-                  size="sm"
-                  onClick={() => { setEditingEvent(null); setEventModalOpen(true); }}
-                >
+                <Button size="sm" onClick={() => openEventModal(null)} disabled={writeBusy}>
                   <Plus className="h-4 w-4 mr-2" />
                   {t("content.addEvent")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWritePermission && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={openRemove}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.removeService")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
@@ -161,10 +222,7 @@ export function EventHandlerContent() {
                   {t("content.emptyHint")}
                 </p>
                 {hasWritePermission && (
-                  <Button
-                    size="sm"
-                    onClick={() => { setEditingEvent(null); setEventModalOpen(true); }}
-                  >
+                  <Button size="sm" onClick={() => openEventModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("content.addEvent")}
                   </Button>
@@ -218,7 +276,9 @@ export function EventHandlerContent() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
-                                onClick={() => { setEditingEvent(ev); setEventModalOpen(true); }}
+                                aria-label={tc("edit")}
+                                onClick={() => openEventModal(ev)}
+                                disabled={writeBusy}
                               >
                                 <Pencil className="h-4 w-4" />
                               </Button>
@@ -226,7 +286,12 @@ export function EventHandlerContent() {
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
-                                onClick={() => setDeletingEvent(ev.name)}
+                                aria-label={tc("delete")}
+                                onClick={() => {
+                                  setDeletingName(ev.name);
+                                  setDeleteOpen(true);
+                                }}
+                                disabled={writeBusy}
                               >
                                 <Trash2 className="h-4 w-4" />
                               </Button>
@@ -243,40 +308,45 @@ export function EventHandlerContent() {
         </div>
       </div>
 
-      {/* Event modal */}
       <EventHandlerEventModal
+        key={eventModalKey}
         open={eventModalOpen}
-        onOpenChange={(open) => { setEventModalOpen(open); if (!open) setEditingEvent(null); }}
+        onOpenChange={setEventModalOpen}
         event={editingEvent}
-        onSubmit={async (name, fields) => {
-          await eventHandlerService.saveEvent(name, fields);
-          await loadData(true);
-        }}
+        existingNames={events.map((ev) => ev.name)}
+        onSubmit={handleSubmitEvent}
       />
 
-      {/* Delete confirmation */}
-      <AlertDialog open={!!deletingEvent} onOpenChange={(open) => { if (!open) setDeletingEvent(null); }}>
+      <DeleteEventModal
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        name={deletingName}
+        onConfirm={handleDeleteEvent}
+      />
+
+      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("delete.description", {
-                name: deletingEvent ?? "",
-                mono: (chunks) => <span className="font-mono">{chunks}</span>,
-              })}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("remove.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
           </AlertDialogHeader>
+
+          {removeError && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-sm text-destructive whitespace-pre-wrap">{removeError}</p>
+            </div>
+          )}
+
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={() =>
-                withAction(async () => {
-                  await eventHandlerService.deleteEvent(deletingEvent!);
-                  setDeletingEvent(null);
-                })
-              }
+              onClick={handleRemove}
+              disabled={removeSaving}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {actionLoading ? <Loader2 className="h-4 w-4 animate-spin" /> : tc("delete")}
+              {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("remove.apply")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

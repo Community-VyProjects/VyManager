@@ -221,3 +221,11 @@ jobs:
       - name: Run broadcast relay save-op tests
         working-directory: frontend
         run: npm run test:broadcast-relay-save
+
+      - name: Run event handler save-op tests
+        working-directory: frontend
+        run: npm run test:event-handler-save
+
+      - name: Run TFTP server save-op tests
+        working-directory: frontend
+        run: npm run test:tftp-server-save

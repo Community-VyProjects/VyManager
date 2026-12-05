@@ -127,7 +127,7 @@ def test_device_calls_run_off_the_event_loop(client):
 def test_config_returns_the_parse(client):
     resp = client.http.get("/vyos/event-handler/config")
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"events": [{
+    assert resp.json() == {"configured": True, "events": [{
         "name": "T-ev",
         "filter": {"pattern": "T-x", "syslog_identifier": None},
         "script": {

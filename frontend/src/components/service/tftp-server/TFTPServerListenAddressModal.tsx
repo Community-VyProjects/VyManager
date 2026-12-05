@@ -16,19 +16,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { tftpServerService, TFTPServerListenAddress } from "@/lib/api/tftp-server";
+import {
+  listenDraftFrom,
+  listenProblem,
+  normalizeListenDraft,
+  type TFTPServerListenDraft,
+} from "@/lib/api/tftp-server-save-ops";
+import type { ApiError } from "@/lib/types/api";
 
 interface TFTPServerListenAddressModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The stored listen address to edit, or null to add one. */
   existing: TFTPServerListenAddress | null;
   existingAddresses: string[];
   onSuccess: () => void;
-}
-
-function isValidIP(value: string): boolean {
-  const ipv4 = /^(\d{1,3}\.){3}\d{1,3}$/;
-  const ipv6 = /^[0-9a-fA-F:]+$/;
-  return ipv4.test(value) || ipv6.test(value);
 }
 
 export function TFTPServerListenAddressModal({
@@ -41,41 +43,42 @@ export function TFTPServerListenAddressModal({
   const t = useTranslations("tftpServer");
   const tc = useTranslations("common");
   const isEdit = existing !== null;
-  const [address, setAddress] = useState(existing?.address ?? "");
-  const [vrf, setVrf] = useState(existing?.vrf ?? "");
+  const [draft, setDraft] = useState<TFTPServerListenDraft>(() => listenDraftFrom(existing));
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const update = (patch: Partial<TFTPServerListenDraft>) => {
+    setDraft((current) => ({ ...current, ...patch }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    const addr = address.trim();
-    if (!addr) {
-      setError(t("listen.addressRequired"));
-      return;
-    }
-    if (!isValidIP(addr)) {
-      setError(t("listen.addressInvalid"));
-      return;
-    }
-    if (!isEdit && existingAddresses.includes(addr)) {
-      setError(t("listen.addressExists", { address: addr }));
+    const problem = listenProblem(draft, isEdit ? [] : existingAddresses);
+    if (problem) {
+      setError(t(`listen.${problem.key}`, problem.values));
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await tftpServerService.saveListenAddress(existing, { address: addr, vrf });
+      await tftpServerService.saveListenAddress(existing, normalizeListenDraft(draft));
       onSuccess();
       onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+    } catch (err: unknown) {
+      setError((err as ApiError).message || tc("operationFailed"));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("listen.editTitle") : t("listen.addTitle")}</DialogTitle>
@@ -90,12 +93,9 @@ export function TFTPServerListenAddressModal({
             <Input
               id="tftp-listen-address"
               placeholder={t("listen.ipAddressPlaceholder")}
-              value={address}
-              onChange={(e) => {
-                setAddress(e.target.value);
-                setError(null);
-              }}
-              disabled={isEdit}
+              value={draft.address}
+              onChange={(e) => update({ address: e.target.value })}
+              disabled={isEdit || submitting}
               className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>
@@ -103,13 +103,11 @@ export function TFTPServerListenAddressModal({
             <Label htmlFor="tftp-listen-vrf">VRF</Label>
             <VrfSelect
               id="tftp-listen-vrf"
-              value={vrf}
-              onValueChange={setVrf}
+              value={draft.vrf}
+              onValueChange={(vrf) => update({ vrf })}
+              disabled={submitting}
               className="font-mono"
             />
-            <p className="text-xs text-muted-foreground">
-              {t("listen.vrfHint")}
-            </p>
           </div>
         </div>
 
@@ -121,7 +119,7 @@ export function TFTPServerListenAddressModal({
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={submitting}>
