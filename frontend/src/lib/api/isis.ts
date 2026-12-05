@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ApiError } from "../types/api";
+import type { IsisFeatureFlags } from "../isis-feature-flags";
 import {
   isisCreateInterfaceOps,
   isisDefaultInfoOps,
@@ -242,13 +243,8 @@ export interface IsisLspTimerDefaults {
 
 export interface IsisCapabilities {
   version: string;
-  features: {
-    interface_fast_reroute: IsisFeature;
-    srv6: IsisFeature;
-    te_export: IsisFeature;
-    /** Router-level ldp-sync: off below a VRF. */
-    ldp_sync: IsisFeature;
-  };
+  /** One entry per gate of isis-feature-flags.ts (``ldp_sync`` is off below a VRF). */
+  features: Record<keyof IsisFeatureFlags, IsisFeature>;
   lsp_refresh_interval: { min: number; max: number };
   /** FRR defaults of the LSP timers (the same on both versions). */
   lsp_timer_defaults: IsisLspTimerDefaults;

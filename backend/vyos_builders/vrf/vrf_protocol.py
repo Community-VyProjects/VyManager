@@ -337,7 +337,7 @@ def _queue(owner: Any, inner: Any) -> Any:
 
 def _call_aliased(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
     method = getattr(inner, f"{verb}_{_alias(proto, suffix)}")
-    _call_with_packed_value(method, value)
+    _call_with_packed_value(method, value, strict=True)
 
 
 def _emit_leaf(
@@ -360,6 +360,8 @@ def _emit_leaf(
     if raw is None:
         return False
     params = [p for p in inspect.signature(raw).parameters if p != "self"]
+    if not params and value is not None:
+        raise ArityError("takes no value")
     args = tuple(_split_value(value, len(params))) if params else ()
     wrapped = inner.mappers[inner.mapper_key] if getattr(inner, "mappers", None) else inner.m
     if not hasattr(wrapped, gname):
@@ -404,7 +406,7 @@ def _run_feature_op(
     if suffix:
         method = getattr(inner, f"{verb}_{_alias(proto, suffix)}", None)
         if method is not None:
-            _call_with_packed_value(method, value)
+            _call_with_packed_value(method, value, strict=True)
             return _queue(owner, inner)
     if not _emit_leaf(inner, proto, verb, suffix, vrf_name, value):
         raise AttributeError(f"{verb}_vrf_{proto}" + (f"_{suffix}" if suffix else ""))

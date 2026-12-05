@@ -181,6 +181,18 @@ def test_bgp_l2vpn_evpn_toggle_still_takes_the_address_family():
     ("delete_vrf_ospf_distance_ospf", "has the wrong number of comma-separated values"),
     ("delete_vrf_ospf_graceful_restart", "has the wrong number of comma-separated values"),
     ("delete_vrf_ospfv3_distance_ospfv3", "has the wrong number of comma-separated values"),
+    # Static and service features: the root, a builder op, and a leaf path.
+    ("delete_vrf_static", "takes no value"),
+    ("delete_vrf_dhcp", "takes no value"),
+    ("delete_vrf_dhcpv6", "takes no value"),
+    ("delete_vrf_failover", "takes no value"),
+    ("delete_vrf_rpki", "takes no value"),
+    ("set_vrf_rpki", "takes no value"),
+    ("set_vrf_dhcp_disable", "takes no value"),
+    ("delete_vrf_dhcp_ha_mode", "takes no value"),
+    ("delete_vrf_dhcpv6_preference", "takes no value"),
+    ("delete_vrf_rpki_expire_interval", "takes no value"),
+    ("delete_vrf_dhcp_dynamic_dns_update_dns_server", "takes no value"),
 ])
 def test_value_on_a_valueless_op_is_not_dropped(name, message):
     """Dropping it would delete or set the whole node instead of the leaf asked for."""

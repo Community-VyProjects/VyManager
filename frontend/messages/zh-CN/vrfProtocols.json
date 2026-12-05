@@ -445,6 +445,9 @@
       "ldpSyncHolddown": {
         "label": "LDP 同步抑制时间"
       },
+      "lease": {
+        "label": "租期"
+      },
       "leaseTimeDefault": {
         "label": "默认"
       },
@@ -1105,6 +1108,7 @@
       "group": {
         "label": "接口",
         "plural": "接口",
+        "add": "添加接口…",
         "empty": "未配置接口。"
       }
     },
@@ -1156,6 +1160,7 @@
       "group": {
         "label": "接口",
         "plural": "接口",
+        "add": "添加接口…",
         "empty": "未配置接口。"
       }
     },

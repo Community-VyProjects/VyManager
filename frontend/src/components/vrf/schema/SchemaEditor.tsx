@@ -167,12 +167,7 @@ export function SchemaEditor({
           <div className="space-y-6">
             {visibleSections.map((section) => (
               <div key={section.title} className="space-y-3">
-                <div>
-                  <h4 className="text-sm font-semibold">{st.section(section)}</h4>
-                  {section.description && (
-                    <p className="text-xs text-muted-foreground">{st.sectionDescription(section)}</p>
-                  )}
-                </div>
+                <h4 className="text-sm font-semibold">{st.section(section)}</h4>
                 <div className="grid grid-cols-2 gap-4">
                   {section.fields.map((field) => (
                     <FieldControl
@@ -227,10 +222,9 @@ function FieldControl({
   const t = useTranslations("vrfProtocols");
   const st = useSchemaText();
   const label = st.field(scope, field);
-  const help = st.fieldHelp(scope, field);
 
   if (field.type === "list") {
-    return <ListField field={field} label={label} value={(value as string[]) || []} disabled={disabled} onChange={onChange} />;
+    return <ListField label={label} value={(value as string[]) || []} disabled={disabled} onChange={onChange} />;
   }
 
   if (field.type === "text" && field.interface) {
@@ -243,7 +237,6 @@ function FieldControl({
           onValueChange={onChange}
           noneOption={{ label: "—", value: "" }}
         />
-        {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
       </div>
     );
   }
@@ -285,7 +278,6 @@ function FieldControl({
             ))}
           </SelectContent>
         </Select>
-        {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
       </div>
     );
   }
@@ -300,19 +292,16 @@ function FieldControl({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       />
-      {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
     </div>
   );
 }
 
 function ListField({
-  field,
   label,
   value,
   disabled,
   onChange,
 }: {
-  field: FieldSpec;
   label: string;
   value: string[];
   disabled: boolean;

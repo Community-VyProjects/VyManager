@@ -21,13 +21,12 @@ export interface FieldSpec {
   type: FieldType;
   /** Keys into the feature raw_config to read the current value/presence. */
   path: string[];
-  /** Fixed args inserted after the context and before the value (e.g. ["level-1"]). */
+  /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
   args?: string[];
   /** For `list` fields: the delete op clears the whole leaf (no per-value delete), so save = clear + re-add. */
   listClearAll?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
-  help?: string;
   /** Capability flag (capabilities.features[capability].supported) gating the field. */
   capability?: string;
   /** Only render this field when the current entity id is one of these values. */
@@ -38,7 +37,6 @@ export interface FieldSpec {
 
 export interface SectionSpec {
   title: string;
-  description?: string;
   fields: FieldSpec[];
 }
 

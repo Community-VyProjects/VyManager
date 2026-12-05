@@ -9,7 +9,7 @@
 //   schema.options.<value>         select / fixed-id option labels
 //   schema.<scope>.group.*         entity-list texts (label, plural, add, ...)
 // where <scope> is the protocol ("bgp", "ospf", ...) for global settings, or
-// derived from an entity group's createOp + args (e.g. "bgpNeighbor").
+// derived from an entity group's createOp (e.g. "bgpNeighbor").
 
 import { EntityGroupSpec, FieldSpec, SectionSpec } from "./types";
 

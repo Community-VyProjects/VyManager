@@ -246,6 +246,8 @@ def test_isis_router_level_ldp_sync_is_400(client, operation):
     ("delete_vrf_isis", "T-V,net"),
     ("set_vrf_isis_te_export", "T-V,extra"),
     ("delete_vrf_ospf", "T-V,area"),
+    ("delete_vrf_static", "T-V,x"),
+    ("delete_vrf_rpki_expire_interval", "T-V,x"),
     ("set_bind_to_all", "T-V"),
     ("delete_bind_to_all", "T-V"),
 ])

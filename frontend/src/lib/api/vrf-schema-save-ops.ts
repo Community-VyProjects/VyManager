@@ -34,7 +34,7 @@ export function isSecretField(f: SchemaField): boolean {
 }
 
 // Unique state key per field: fields can share an `op` but differ by `args`
-// (e.g. level-1 vs level-2 metric, or per-option generic setters).
+// (the per-option generic DHCP setters).
 export function schemaFieldKey(f: SchemaField): string {
   return f.args && f.args.length ? `${f.op}::${f.args.join(",")}` : f.op;
 }

@@ -445,6 +445,9 @@
       "ldpSyncHolddown": {
         "label": "LDP sync holddown"
       },
+      "lease": {
+        "label": "Lease"
+      },
       "leaseTimeDefault": {
         "label": "Default"
       },
@@ -997,8 +1000,8 @@
     "dhcpClientClass": {
       "group": {
         "label": "Client Class",
-        "plural": "Client Classs",
-        "empty": "No client classs configured."
+        "plural": "Client Classes",
+        "empty": "No client classes configured."
       }
     },
     "dhcpSharedNetwork": {
@@ -1047,8 +1050,8 @@
     "dhcpv6SubnetPdPrefix": {
       "group": {
         "label": "Delegated Prefix",
-        "plural": "Delegated Prefixs",
-        "empty": "No delegated prefixs configured."
+        "plural": "Delegated Prefixes",
+        "empty": "No delegated prefixes configured."
       }
     },
     "dhcpv6SubnetRange": {
@@ -1105,6 +1108,7 @@
       "group": {
         "label": "Interface",
         "plural": "Interfaces",
+        "add": "Add Interface…",
         "empty": "No interfaces configured."
       }
     },
@@ -1134,8 +1138,8 @@
     "ospfSummaryAddress": {
       "group": {
         "label": "Summary Address",
-        "plural": "Summary Addresss",
-        "empty": "No summary addresss configured."
+        "plural": "Summary Addresses",
+        "empty": "No summary addresses configured."
       }
     },
     "ospfv3Area": {
@@ -1156,6 +1160,7 @@
       "group": {
         "label": "Interface",
         "plural": "Interfaces",
+        "add": "Add Interface…",
         "empty": "No interfaces configured."
       }
     },
