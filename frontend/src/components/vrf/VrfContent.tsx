@@ -38,7 +38,7 @@ interface VrfContentProps {
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   canWrite: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
   onVrfDeleted: () => void;
 }
 
@@ -225,7 +225,7 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   IS-IS
-                  {vrf.isis?.configured && (
+                  {vrf.isis.configured && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
                       {t("on")}
                     </Badge>

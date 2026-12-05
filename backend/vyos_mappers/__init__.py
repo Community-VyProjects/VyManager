@@ -64,9 +64,8 @@ from .ospf import OspfMapper
 from .ospf.ospf_versions import get_ospf_mapper
 from .ospfv3 import Ospfv3Mapper
 from .vrf import VrfMapper
-from .vrf import VrfOspfMapper, VrfOspfv3Mapper, VrfIsisMapper, VrfBgpMapper
+from .vrf import VrfOspfMapper, VrfOspfv3Mapper, VrfBgpMapper
 from .vrf.vrf_versions import get_vrf_mapper
-from .vrf.vrf_isis_versions import get_vrf_isis_mapper
 from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
 from .system.performance_versions import get_system_performance_mapper
 from .system.system_mapper import SystemMapper
@@ -253,8 +252,8 @@ CommandMapperRegistry.register_feature("vrf", get_vrf_mapper)
 # VRF sub-mappers. OSPF takes version so redistribute nhrp can raise on 1.4.
 CommandMapperRegistry.register_feature("vrf_ospf", VrfOspfMapper)
 CommandMapperRegistry.register_feature("vrf_ospfv3", lambda v: VrfOspfv3Mapper())
-# VRF IS-IS and BGP use factories for version-specific mappers
-CommandMapperRegistry.register_feature("vrf_isis", get_vrf_isis_mapper)
+# VRF BGP uses a factory for version-specific mappers. VRF IS-IS has no
+# mapper: its ops run the global IS-IS builder.
 CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)
 CommandMapperRegistry.register_feature("system_performance", get_system_performance_mapper)
 # System general mapper (hostname, login, syslog, conntrack, etc.)
@@ -392,7 +391,6 @@ __all__ = [
     "VrfMapper",
     "VrfOspfMapper",
     "VrfOspfv3Mapper",
-    "VrfIsisMapper",
     "VrfBgpMapper",
     "HighAvailabilityMapper",
     "IsisMapper",

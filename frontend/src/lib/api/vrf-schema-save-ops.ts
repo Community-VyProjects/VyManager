@@ -10,12 +10,6 @@ export const MASKED_SECRET = "***";
 export const SECRET_OPS: ReadonlySet<string> = new Set([
   "vrf_bgp_neighbor_password",
   "vrf_bgp_peer_group_password",
-  "vrf_isis_area_password_md5",
-  "vrf_isis_area_password_plaintext_password",
-  "vrf_isis_domain_password_md5",
-  "vrf_isis_domain_password_plaintext_password",
-  "vrf_isis_interface_password_md5",
-  "vrf_isis_interface_password_plaintext_password",
   "vrf_ospf_interface_authentication_plaintext_password",
   "vrf_ospf_interface_authentication_md5_key_id_md5_key",
   "vrf_ospf_area_virtual_link_authentication_plaintext_password",
@@ -40,7 +34,7 @@ export function isSecretField(f: SchemaField): boolean {
 }
 
 // Unique state key per field: fields can share an `op` but differ by `args`
-// (e.g. level-1 vs level-2 metric, or per-option generic setters).
+// (the per-option generic DHCP setters).
 export function schemaFieldKey(f: SchemaField): string {
   return f.args && f.args.length ? `${f.op}::${f.args.join(",")}` : f.op;
 }

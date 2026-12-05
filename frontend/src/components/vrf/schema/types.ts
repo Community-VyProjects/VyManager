@@ -12,7 +12,7 @@ export interface SelectOption {
 }
 
 export interface FieldSpec {
-  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_isis_net". */
+  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_ospf_router_id". */
   op: string;
   /** Override the delete op (when set/delete don't share a base, e.g. shared deletes). */
   delOp?: string;
@@ -21,25 +21,22 @@ export interface FieldSpec {
   type: FieldType;
   /** Keys into the feature raw_config to read the current value/presence. */
   path: string[];
-  /** Fixed args inserted after the context and before the value (e.g. ["level-1"]). */
+  /** Fixed args inserted after the context and before the value (e.g. ["name-server"] for a DHCP option). */
   args?: string[];
   /** For `list` fields: the delete op clears the whole leaf (no per-value delete), so save = clear + re-add. */
   listClearAll?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
-  placeholder?: string;
-  help?: string;
   /** Capability flag (capabilities.features[capability].supported) gating the field. */
   capability?: string;
   /** Only render this field when the current entity id is one of these values. */
   entityIds?: string[];
-  /** The value is a router interface name: `text` renders a picker, `list` a multi-picker. */
+  /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
 }
 
 export interface SectionSpec {
   title: string;
-  description?: string;
   fields: FieldSpec[];
 }
 
@@ -64,10 +61,6 @@ export interface EntityGroupSpec {
   fixedIds?: SelectOption[];
   /** Entity ids are router interface names; the add control is an interface picker. */
   interfaceIds?: boolean;
-  /** Fixed args that address this group (e.g. ["ipv4"] for redistribute IPv4), inserted before the entity id. */
-  args?: string[];
   /** Optional nested entity groups (e.g. area → range + virtual-link). */
   children?: EntityGroupSpec[];
-  /** Capability gate for the whole group. */
-  capability?: string;
 }

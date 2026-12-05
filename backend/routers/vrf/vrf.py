@@ -15,15 +15,17 @@ Includes full protocol subtree management:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_builders.vrf import VrfBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import inspect
 import logging
 from batch_dispatch import resolve_batch_method
+from routers.isis.isis import IsisConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
 
@@ -141,10 +143,11 @@ class VrfFailoverConfig(BaseModel):
 
 
 # ============================================================================
-# Pydantic Models — Protocol Summaries (for OSPF, OSPFv3, ISIS, BGP)
+# Pydantic Models — Protocol Summaries (for OSPF, OSPFv3, BGP)
 # These are intentionally kept as summary-level models. The full config
 # is returned as raw dicts to avoid enormous model definitions for deeply
 # nested protocol configs. The batch API handles detailed operations.
+# IS-IS returns the global IS-IS read model: the VRF tree is the same tree.
 # ============================================================================
 
 
@@ -169,13 +172,10 @@ class VrfOspfv3Summary(BaseModel):
 
 
 class VrfIsisSummary(BaseModel):
-    """IS-IS summary within a VRF."""
-    configured: bool = False
-    net: Optional[str] = None
-    interfaces: List[str] = []
-    redistribute_ipv4: List[str] = []
-    redistribute_ipv6: List[str] = []
+    """IS-IS within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: IsisConfig
 
 
 class VrfBgpNetwork(BaseModel):
@@ -275,7 +275,7 @@ class VrfInstance(BaseModel):
     failover: Optional[VrfFailoverConfig] = None
     ospf: Optional[VrfOspfSummary] = None
     ospfv3: Optional[VrfOspfv3Summary] = None
-    isis: Optional[VrfIsisSummary] = None
+    isis: VrfIsisSummary
     bgp: Optional[VrfBgpSummary] = None
     dhcp: Optional[VrfDhcpConfig] = None
     dhcpv6: Optional[VrfDhcpv6Config] = None
@@ -345,7 +345,7 @@ async def get_vrf_config(http_request: Request, refresh: bool = False):
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("vrf", service.get_version())
+        mapper = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", service.get_version()))
         return VrfConfig(**mapper.parse_config(full_config))
     except HTTPException:
         raise
@@ -377,6 +377,11 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
                 required = sum(1 for p in params.values() if p.default is inspect.Parameter.empty)
 
                 if count == 0:
+                    if operation.value:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Operation {operation.op} takes no value",
+                        )
                     method()
                     continue
                 if not operation.value:
@@ -392,7 +397,8 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
                     )
                 method(*parts)
         except ValueError as e:
-            # A leaf this version lacks, or a packed value with the wrong arity.
+            # A leaf this version lacks, a set FRR refuses below a VRF, or a
+            # packed value with the wrong arity.
             raise HTTPException(status_code=400, detail=str(e))
         except AttributeError as e:
             # A packed protocol op whose value names no mapper path.

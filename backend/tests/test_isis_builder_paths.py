@@ -336,7 +336,10 @@ def test_isis_capabilities_read_mapper_allowlists():
     }
     assert v14["lsp_timer_checks"] is False
     assert v15["lsp_timer_checks"] is True
-    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export"}
+    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync"}
+    # The global tree commits router-level ldp-sync on both labs.
+    assert v14["features"]["ldp_sync"]["supported"] is True
+    assert v15["features"]["ldp_sync"]["supported"] is True
     assert "babel" in v14["redistribute_protocols"]["ipv4"]
     assert "nhrp" not in v14["redistribute_protocols"]["ipv4"]
     assert "nhrp" in v15["redistribute_protocols"]["ipv4"]

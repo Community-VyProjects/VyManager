@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
@@ -168,12 +167,7 @@ export function SchemaEditor({
           <div className="space-y-6">
             {visibleSections.map((section) => (
               <div key={section.title} className="space-y-3">
-                <div>
-                  <h4 className="text-sm font-semibold">{st.section(section)}</h4>
-                  {section.description && (
-                    <p className="text-xs text-muted-foreground">{st.sectionDescription(section)}</p>
-                  )}
-                </div>
+                <h4 className="text-sm font-semibold">{st.section(section)}</h4>
                 <div className="grid grid-cols-2 gap-4">
                   {section.fields.map((field) => (
                     <FieldControl
@@ -228,19 +222,9 @@ function FieldControl({
   const t = useTranslations("vrfProtocols");
   const st = useSchemaText();
   const label = st.field(scope, field);
-  const help = st.fieldHelp(scope, field);
-
-  if (field.type === "list" && field.interface) {
-    return (
-      <div className="space-y-1.5 col-span-2">
-        <Label className="text-xs">{label}</Label>
-        <InterfaceMultiSelect values={(value as string[]) || []} disabled={disabled} onChange={onChange} />
-      </div>
-    );
-  }
 
   if (field.type === "list") {
-    return <ListField field={field} label={label} value={(value as string[]) || []} disabled={disabled} onChange={onChange} />;
+    return <ListField label={label} value={(value as string[]) || []} disabled={disabled} onChange={onChange} />;
   }
 
   if (field.type === "text" && field.interface) {
@@ -253,7 +237,6 @@ function FieldControl({
           onValueChange={onChange}
           noneOption={{ label: "—", value: "" }}
         />
-        {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
       </div>
     );
   }
@@ -284,7 +267,7 @@ function FieldControl({
           onValueChange={(v) => onChange(v === NONE_SENTINEL ? "" : v)}
         >
           <SelectTrigger>
-            <SelectValue placeholder={field.placeholder || t("schemaEditor.select")} />
+            <SelectValue placeholder={t("schemaEditor.select")} />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE_SENTINEL}>—</SelectItem>
@@ -295,7 +278,6 @@ function FieldControl({
             ))}
           </SelectContent>
         </Select>
-        {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
       </div>
     );
   }
@@ -307,23 +289,19 @@ function FieldControl({
         type={isSecretField(field) ? "password" : field.type === "number" ? "number" : "text"}
         autoComplete={isSecretField(field) ? "new-password" : undefined}
         value={(value as string) || ""}
-        placeholder={field.placeholder}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       />
-      {help && <p className="text-[11px] text-muted-foreground">{help}</p>}
     </div>
   );
 }
 
 function ListField({
-  field,
   label,
   value,
   disabled,
   onChange,
 }: {
-  field: FieldSpec;
   label: string;
   value: string[];
   disabled: boolean;
@@ -359,7 +337,6 @@ function ListField({
           className="h-8"
           value={draft}
           placeholder={
-            field.placeholder ||
             t("schemaEditor.addListItem", {
               // Lower-casing only suits English labels.
               label: locale.startsWith("en") ? label.toLowerCase() : label,

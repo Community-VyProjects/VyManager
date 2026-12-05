@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ApiError } from "../types/api";
+import type { IsisFeatureFlags } from "../isis-feature-flags";
 import {
   isisCreateInterfaceOps,
   isisDefaultInfoOps,
@@ -242,11 +243,8 @@ export interface IsisLspTimerDefaults {
 
 export interface IsisCapabilities {
   version: string;
-  features: {
-    interface_fast_reroute: IsisFeature;
-    srv6: IsisFeature;
-    te_export: IsisFeature;
-  };
+  /** One entry per gate of isis-feature-flags.ts (``ldp_sync`` is off below a VRF). */
+  features: Record<keyof IsisFeatureFlags, IsisFeature>;
   lsp_refresh_interval: { min: number; max: number };
   /** FRR defaults of the LSP timers (the same on both versions). */
   lsp_timer_defaults: IsisLspTimerDefaults;
@@ -271,11 +269,26 @@ export interface IsisCapabilities {
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
-class IsisService {
+/** Posts one non-empty batch and returns the commit result. */
+type IsisBatchSender = (operations: BatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: IsisBatchSender = (operations) =>
+  apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type IsisWriteService = Omit<IsisService, "getConfig" | "getCapabilities">;
+
+export class IsisService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.isis). */
+  constructor(private readonly send: IsisBatchSender = sendGlobalBatch) {}
+
   /** Skips an empty batch; a rejected commit throws the device error. */
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
+    const result = await this.send(operations);
     if (!result.success) {
       const error: ApiError = { message: result.error || "" };
       throw error;

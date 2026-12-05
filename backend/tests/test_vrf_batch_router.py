@@ -216,14 +216,47 @@ def test_1_5_static_leaf_on_1_4_is_400(client):
 
 
 @pytest.mark.parametrize("operation, node", [
-    ({"op": "set_vrf_isis_interface_fr_ti_lfa_level", "value": "T-V,eth0,level-1"}, "interface fast-reroute"),
-    ({"op": "delete_vrf_isis_segment_routing_srv6_locator", "value": "T-V,T-LOC"}, "segment-routing srv6"),
-    ({"op": "set_vrf_isis_traffic_engineering_export", "value": "T-V"}, "traffic-engineering export"),
+    ({"op": "set_vrf_isis_interface_ti_lfa_level1", "value": "T-V,eth0"}, "interface fast-reroute"),
+    ({"op": "delete_vrf_isis_sr_srv6_locator", "value": "T-V"}, "segment-routing srv6"),
+    ({"op": "set_vrf_isis_te_export", "value": "T-V"}, "traffic-engineering export"),
+    ({"op": "set_vrf_isis_redistribute_ipv4", "value": "T-V,nhrp,level-1"}, "redistribute nhrp"),
+    ({"op": "set_vrf_isis_domain_password_md5", "value": "T-V,T-SECRET"}, "domain-password md5"),
 ])
-def test_1_5_isis_leaf_on_1_4_is_400(client, operation, node):
+def test_isis_leaf_1_4_cannot_commit_is_400(client, operation, node):
     resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"{node} is not supported on this device"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_vrf_isis_ldp_sync", "value": "T-V"},
+    {"op": "set_vrf_isis_ldp_sync_holddown", "value": "T-V,10"},
+])
+def test_isis_router_level_ldp_sync_is_400(client, operation):
+    # FRR on both labs: "LDP-Sync only runs on Default VRF".
+    resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "isis ldp-sync is not supported in a VRF"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("delete_vrf_isis_spf_delay_ietf", "T-V,init-delay"),
+    ("delete_vrf_isis", "T-V,net"),
+    ("set_vrf_isis_te_export", "T-V,extra"),
+    ("delete_vrf_ospf", "T-V,area"),
+    ("delete_vrf_static", "T-V,x"),
+    ("delete_vrf_rpki_expire_interval", "T-V,x"),
+    ("set_bind_to_all", "T-V"),
+    ("delete_bind_to_all", "T-V"),
+])
+def test_value_on_a_valueless_op_is_400(client, commit, op, value):
+    """The global routes refuse it too; dropping the value would widen the op."""
+    commit["version"] = "1.5"
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no value"
     assert client.executed == []
 
 

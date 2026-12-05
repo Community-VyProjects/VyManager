@@ -6,6 +6,7 @@
  */
 
 import { apiClient } from "./client";
+import { IsisService, type BatchOperation, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
 import type { StaticRoute } from "./static-routes";
 import {
   deleteStaticRouteOps,
@@ -126,7 +127,7 @@ export interface VrfFailoverConfig {
 }
 
 // ============================================================================
-// Protocol Summary Types (OSPF, OSPFv3, ISIS, BGP)
+// Protocol Summary Types (OSPF, OSPFv3, BGP) and the IS-IS read model
 // ============================================================================
 
 export interface VrfOspfSummary {
@@ -147,13 +148,12 @@ export interface VrfOspfv3Summary {
   raw_config: Record<string, unknown> | null;
 }
 
+/** Always present: an unconfigured VRF has `configured` false and the empty read model. */
 export interface VrfIsisSummary {
   configured: boolean;
-  net: string | null;
-  interfaces: string[];
-  redistribute_ipv4: string[];
-  redistribute_ipv6: string[];
   raw_config: Record<string, unknown> | null;
+  /** The global IS-IS read model of `vrf name <vrf> protocols isis`. */
+  config: IsisConfig;
 }
 
 export interface VrfBgpNetwork {
@@ -241,7 +241,7 @@ export interface VrfInstance {
   failover: VrfFailoverConfig | null;
   ospf: VrfOspfSummary | null;
   ospfv3: VrfOspfv3Summary | null;
-  isis: VrfIsisSummary | null;
+  isis: VrfIsisSummary;
   bgp: VrfBgpSummary | null;
   dhcp: VrfDhcpConfig | null;
   dhcpv6: VrfDhcpv6Config | null;
@@ -287,11 +287,11 @@ export interface VrfCapabilities {
     static_route_dhcp_interface_multi: VrfFeatureFlag;
     ospf_retransmit_window: VrfFeatureFlag;
     ospf_redistribute_nhrp: VrfFeatureFlag;
-    isis_fast_reroute: VrfFeatureFlag;
-    isis_redistribute_nhrp: VrfFeatureFlag;
     bgp_redistribute_nhrp: VrfFeatureFlag;
     l2vpn_evpn_control_flags: VrfFeatureFlag;
   };
+  /** VRF IS-IS runs the global IS-IS builder: these are its capabilities. */
+  isis: IsisCapabilities;
   instance_name?: string;
   instance_id?: string;
 }
@@ -328,6 +328,21 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
+/**
+ * A global IS-IS op as the VRF batch op: `set_net` is `set_vrf_isis_net`
+ * with the VRF in front of the value, and `delete_isis` (the protocol node)
+ * is `delete_vrf_isis`.
+ */
+export function vrfIsisOperation(vrfName: string, operation: BatchOperation): VrfBatchOperation {
+  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
+  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
+  const suffix = operation.op.slice(verb.length + 1);
+  return {
+    op: suffix === "isis" ? `${verb}_vrf_isis` : `${verb}_vrf_isis_${suffix}`,
+    value: operation.value == null ? vrfName : `${vrfName},${operation.value}`,
+  };
+}
+
 // ============================================================================
 // API Service
 // ============================================================================
@@ -351,7 +366,9 @@ class VrfService {
     const result = await apiClient.post<VyOSResponse>("/vyos/vrf/batch", {
       operations,
     });
-    await this.refreshConfig();
+    // The commit result stands when the cache refresh fails: the page
+    // re-reads the device after every save.
+    await this.refreshConfig().catch(() => undefined);
     return result;
   }
 
@@ -546,6 +563,21 @@ class VrfService {
 
   async deleteRpki(vrfName: string): Promise<VyOSResponse> {
     return this.batchConfigure(deleteVrfRpkiOps(vrfName));
+  }
+
+  // ==========================================================================
+  // IS-IS
+  // ==========================================================================
+
+  /**
+   * The IS-IS service of one VRF. `vrf name <vrf> protocols isis` is the
+   * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
+   */
+  isis(vrfName: string): IsisWriteService {
+    return new IsisService((operations) =>
+      this.batchConfigure(operations.map((operation) => vrfIsisOperation(vrfName, operation))),
+    );
   }
 }
 

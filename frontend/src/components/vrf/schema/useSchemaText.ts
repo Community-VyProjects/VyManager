@@ -28,19 +28,7 @@ export function useSchemaText() {
         f.label
       );
     },
-    fieldHelp: (scope: string | undefined, f: FieldSpec): string | undefined => {
-      if (!f.help) return undefined;
-      const seg = fieldSegment(f);
-      return lookup(
-        [...(scope ? [`schema.${scope}.${seg}.help`] : []), `schema.fields.${seg}.help`],
-        f.help
-      );
-    },
     section: (s: SectionSpec): string => lookup([`schema.sections.${sectionSegment(s)}`], s.title),
-    sectionDescription: (s: SectionSpec): string | undefined =>
-      s.description
-        ? lookup([`schema.sectionDescriptions.${sectionSegment(s)}`], s.description)
-        : undefined,
     // Options whose label is the raw config value are shown as-is.
     option: (o: SelectOption): string =>
       o.label === o.value ? o.label : lookup([`schema.options.${optionSegment(o.value)}`], o.label),

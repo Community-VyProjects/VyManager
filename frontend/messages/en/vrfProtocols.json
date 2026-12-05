@@ -34,11 +34,10 @@
     "configure": "Configure OSPFv3"
   },
   "isis": {
-    "settingsTitle": "IS-IS Settings — {vrf}",
     "rawTitle": "IS-IS Raw Configuration — {vrf}",
-    "configure": "Configure IS-IS",
-    "ipv4Redistribute": "IPv4 Redistribute",
-    "ipv6Redistribute": "IPv6 Redistribute"
+    "overviewDescription": "IS-IS protocol settings of VRF {vrf}",
+    "settingsTitle": "Settings",
+    "deleteDescription": "Delete the whole IS-IS configuration of VRF {vrf}?"
   },
   "dhcp": {
     "settingsTitle": "DHCP Server Settings — {vrf}",
@@ -101,15 +100,6 @@
   },
   "schema": {
     "fields": {
-      "absoluteExplicitNull": {
-        "label": "Absolute explicit-null"
-      },
-      "absoluteNoPhpFlag": {
-        "label": "Absolute no-php-flag"
-      },
-      "absoluteValue": {
-        "label": "Absolute value"
-      },
       "addpathTxAll": {
         "label": "Addpath tx all"
       },
@@ -124,12 +114,6 @@
       },
       "advertiseDefaultGw": {
         "label": "Advertise default gateway"
-      },
-      "advertiseHighMetrics": {
-        "label": "Advertise high metrics"
-      },
-      "advertisePassiveOnly": {
-        "label": "Advertise passive only"
       },
       "advertisePip": {
         "label": "Advertise PIP"
@@ -146,17 +130,8 @@
       "allowasInNumber": {
         "label": "Allowas-in number"
       },
-      "always": {
-        "label": "Always"
-      },
       "area": {
         "label": "Area"
-      },
-      "areaPasswordMd5": {
-        "label": "Area password (MD5)"
-      },
-      "areaPasswordPlaintextPassword": {
-        "label": "Area password (plaintext)"
       },
       "areaType": {
         "label": "Area type"
@@ -245,9 +220,6 @@
       "capabilitySoftwareVersion": {
         "label": "Capability software-version"
       },
-      "circuitType": {
-        "label": "Circuit type"
-      },
       "clientClass": {
         "label": "Client class"
       },
@@ -274,9 +246,6 @@
       },
       "defaultOriginateRouteMap": {
         "label": "Default originate route-map"
-      },
-      "defaultRouter": {
-        "label": "Default router"
       },
       "delegatedLength": {
         "label": "Delegated length"
@@ -323,20 +292,11 @@
       "distributeListImport": {
         "label": "Distribute-list import"
       },
-      "domainPasswordMd5": {
-        "label": "Domain password (MD5)"
-      },
-      "domainPasswordPlaintextPassword": {
-        "label": "Domain password (plaintext)"
-      },
       "duid": {
         "label": "DUID"
       },
       "dynamicDnsUpdateConflictResolution": {
         "label": "conflict-resolution"
-      },
-      "dynamicDnsUpdateEnable": {
-        "label": "Enable"
       },
       "dynamicDnsUpdateGeneratedPrefix": {
         "label": "generated-prefix"
@@ -368,9 +328,6 @@
       "dynamicDnsUpdateUpdateOnRenew": {
         "label": "update-on-renew"
       },
-      "dynamicHostname": {
-        "label": "Dynamic hostname"
-      },
       "ebgpMultihop": {
         "label": "eBGP multihop"
       },
@@ -388,72 +345,6 @@
       },
       "exportVpn": {
         "label": "Export VPN"
-      },
-      "fastRerouteLfaLevel1Enable": {
-        "label": "LFA level-1 enable"
-      },
-      "fastRerouteLfaLevel1ExcludeInterface": {
-        "label": "LFA level-1 exclude interfaces"
-      },
-      "fastRerouteLfaLevel2Enable": {
-        "label": "LFA level-2 enable"
-      },
-      "fastRerouteLfaLevel2ExcludeInterface": {
-        "label": "LFA level-2 exclude interfaces"
-      },
-      "fastRerouteLfaLocalLoadSharingDisableLevel1": {
-        "label": "Load-sharing disable L1"
-      },
-      "fastRerouteLfaLocalLoadSharingDisableLevel2": {
-        "label": "Load-sharing disable L2"
-      },
-      "fastRerouteLfaLocalPriorityLimitCriticalLevel1": {
-        "label": "Priority-limit critical L1"
-      },
-      "fastRerouteLfaLocalPriorityLimitCriticalLevel2": {
-        "label": "Priority-limit critical L2"
-      },
-      "fastRerouteLfaLocalPriorityLimitHighLevel1": {
-        "label": "Priority-limit high L1"
-      },
-      "fastRerouteLfaLocalPriorityLimitHighLevel2": {
-        "label": "Priority-limit high L2"
-      },
-      "fastRerouteLfaLocalPriorityLimitMediumLevel1": {
-        "label": "Priority-limit medium L1"
-      },
-      "fastRerouteLfaLocalPriorityLimitMediumLevel2": {
-        "label": "Priority-limit medium L2"
-      },
-      "fastRerouteRemoteLfaLevel1MaximumMetric": {
-        "label": "Remote-LFA level-1 max-metric"
-      },
-      "fastRerouteRemoteLfaLevel1TunnelMplsLdp": {
-        "label": "Remote-LFA level-1 mpls-ldp tunnel"
-      },
-      "fastRerouteRemoteLfaLevel2MaximumMetric": {
-        "label": "Remote-LFA level-2 max-metric"
-      },
-      "fastRerouteRemoteLfaLevel2TunnelMplsLdp": {
-        "label": "Remote-LFA level-2 mpls-ldp tunnel"
-      },
-      "fastRerouteTiLfaLevel1": {
-        "label": "TI-LFA level-1"
-      },
-      "fastRerouteTiLfaLevel1NodeProtection": {
-        "label": "TI-LFA level-1 node-protection"
-      },
-      "fastRerouteTiLfaLevel1NodeProtectionLinkFallback": {
-        "label": "TI-LFA level-1 link-fallback"
-      },
-      "fastRerouteTiLfaLevel2": {
-        "label": "TI-LFA level-2"
-      },
-      "fastRerouteTiLfaLevel2NodeProtection": {
-        "label": "TI-LFA level-2 node-protection"
-      },
-      "fastRerouteTiLfaLevel2NodeProtectionLinkFallback": {
-        "label": "TI-LFA level-2 link-fallback"
       },
       "filterListExport": {
         "label": "Filter-list export"
@@ -487,9 +378,6 @@
       },
       "helloMultiplier": {
         "label": "Hello multiplier"
-      },
-      "helloPadding": {
-        "label": "Hello padding"
       },
       "highAvailabilityCaCertificate": {
         "label": "CA certificate"
@@ -530,15 +418,6 @@
       "importVrf": {
         "label": "Import VRF"
       },
-      "indexExplicitNull": {
-        "label": "Index explicit-null"
-      },
-      "indexNoPhpFlag": {
-        "label": "Index no-php-flag"
-      },
-      "indexValue": {
-        "label": "Index value"
-      },
       "instanceId": {
         "label": "Instance ID"
       },
@@ -566,14 +445,8 @@
       "ldpSyncHolddown": {
         "label": "LDP sync holddown"
       },
-      "leaseDefault": {
-        "label": "Default"
-      },
-      "leaseMax": {
-        "label": "Maximum"
-      },
-      "leaseMin": {
-        "label": "Minimum"
+      "lease": {
+        "label": "Lease"
       },
       "leaseTimeDefault": {
         "label": "Default"
@@ -584,27 +457,6 @@
       "leaseTimeMinimum": {
         "label": "Minimum"
       },
-      "level": {
-        "label": "Level"
-      },
-      "level1": {
-        "label": "Enable level-1"
-      },
-      "level1Metric": {
-        "label": "level-1 metric"
-      },
-      "level1RouteMap": {
-        "label": "level-1 route-map"
-      },
-      "level2": {
-        "label": "Enable level-2"
-      },
-      "level2Metric": {
-        "label": "level-2 metric"
-      },
-      "level2RouteMap": {
-        "label": "level-2 route-map"
-      },
       "localAs": {
         "label": "Local AS"
       },
@@ -614,20 +466,8 @@
       "logAdjacencyChanges": {
         "label": "Log adjacency changes"
       },
-      "lspGenInterval": {
-        "label": "LSP gen interval"
-      },
-      "lspMtu": {
-        "label": "LSP MTU"
-      },
-      "lspRefreshInterval": {
-        "label": "LSP refresh interval"
-      },
       "mac": {
         "label": "MAC address"
-      },
-      "maxLspLifetime": {
-        "label": "Max LSP lifetime"
       },
       "maximumPaths": {
         "label": "Maximum paths"
@@ -650,17 +490,11 @@
       "metric": {
         "label": "Metric"
       },
-      "metricStyle": {
-        "label": "Metric style"
-      },
       "metricType": {
         "label": "Metric type"
       },
       "mtuIgnore": {
         "label": "MTU ignore"
-      },
-      "net": {
-        "label": "NET"
       },
       "network": {
         "label": "Network"
@@ -676,9 +510,6 @@
       },
       "noAdvertise": {
         "label": "No advertise"
-      },
-      "noThreeWayHandshake": {
-        "label": "No 3-way handshake"
       },
       "notAdvertise": {
         "label": "Not advertise"
@@ -845,12 +676,6 @@
       "password": {
         "label": "Password"
       },
-      "passwordMd5": {
-        "label": "Password MD5"
-      },
-      "passwordPlaintextPassword": {
-        "label": "Password plaintext"
-      },
       "peerGroup": {
         "label": "Peer group"
       },
@@ -880,12 +705,6 @@
       },
       "priority": {
         "label": "Priority"
-      },
-      "psnpInterval": {
-        "label": "PSNP interval"
-      },
-      "purgeOriginator": {
-        "label": "Purge originator"
       },
       "rdVpnExport": {
         "label": "RD VPN export"
@@ -956,21 +775,6 @@
       "segmentRoutingLocalBlockLowLabelValue": {
         "label": "Local block low"
       },
-      "segmentRoutingMaximumLabelDepth": {
-        "label": "SR max label depth"
-      },
-      "segmentRoutingSrv6Interface": {
-        "label": "SRv6 interface"
-      },
-      "segmentRoutingSrv6Locator": {
-        "label": "SRv6 locator"
-      },
-      "setAttachedBit": {
-        "label": "Set attached bit"
-      },
-      "setOverloadBit": {
-        "label": "Set overload bit"
-      },
       "shortcut": {
         "label": "Shortcut"
       },
@@ -982,24 +786,6 @@
       },
       "solo": {
         "label": "Solo"
-      },
-      "spfDelayIetfHolddown": {
-        "label": "Holddown"
-      },
-      "spfDelayIetfInitDelay": {
-        "label": "Init delay"
-      },
-      "spfDelayIetfLongDelay": {
-        "label": "Long delay"
-      },
-      "spfDelayIetfShortDelay": {
-        "label": "Short delay"
-      },
-      "spfDelayIetfTimeToLearn": {
-        "label": "Time to learn"
-      },
-      "spfInterval": {
-        "label": "SPF interval"
       },
       "start": {
         "label": "Start"
@@ -1031,18 +817,6 @@
       "timersKeepalive": {
         "label": "Keepalive timer"
       },
-      "topology": {
-        "label": "Topology"
-      },
-      "trafficEngineeringAddress": {
-        "label": "TE router address"
-      },
-      "trafficEngineeringEnable": {
-        "label": "TE enable"
-      },
-      "trafficEngineeringExport": {
-        "label": "TE export"
-      },
       "transmitDelay": {
         "label": "Transmit delay"
       },
@@ -1060,27 +834,21 @@
       }
     },
     "sections": {
-      "absolute": "Absolute",
       "area": "Area",
       "authentication": "Authentication",
       "behaviour": "Behaviour",
       "bestPathBehaviour": "Best path & behaviour",
-      "bfdLdpSyncPassword": "BFD / LDP-sync / Password",
       "capabilitiesFlags": "Capabilities & flags",
       "clientClass": "Client Class",
       "dynamicDnsUpdate": "Dynamic DNS update",
-      "fastReroute": "Fast Reroute",
-      "fastRerouteLfa": "Fast Reroute LFA",
       "flagsBfd": "Flags & BFD",
       "general": "General",
       "gracefulRestart": "Graceful restart",
       "gracefulRestartLdpSync": "Graceful restart & LDP sync",
       "highAvailability": "High availability",
-      "index": "Index",
       "l2vpnEvpn": "L2VPN EVPN",
       "lease": "Lease",
       "leaseTime": "Lease time",
-      "levels": "Levels",
       "mapping": "Mapping",
       "md5Key": "MD5 Key",
       "neighbor": "Neighbor",
@@ -1088,9 +856,7 @@
       "nssa": "NSSA",
       "nssaStub": "NSSA / Stub",
       "options": "Options",
-      "originate": "Originate",
       "parameters": "Parameters",
-      "passwords": "Passwords",
       "pathsDistance": "Paths & distance",
       "policy": "Policy",
       "prefixDelegation": "Prefix Delegation",
@@ -1101,14 +867,11 @@
       "server": "Server",
       "session": "Session",
       "settings": "Settings",
-      "spfDelayIetf": "SPF delay (IETF)",
       "stub": "Stub",
       "subnet": "Subnet",
       "summaryAddress": "Summary Address",
       "timers": "Timers",
       "timersBfd": "Timers & BFD",
-      "timersLsp": "Timers & LSP",
-      "trafficEngineeringSegmentRouting": "Traffic engineering & Segment routing",
       "vpn": "VPN"
     },
     "options": {
@@ -1128,27 +891,20 @@
       "ibm": "IBM",
       "ipv4Flowspec": "IPv4 flowspec",
       "ipv4LabeledUnicast": "IPv4 labeled-unicast",
-      "ipv4Mgmt": "IPv4 mgmt",
       "ipv4Multicast": "IPv4 multicast",
       "ipv4Unicast": "IPv4 unicast",
       "ipv4Vpn": "IPv4 VPN",
-      "ipv6Dstsrc": "IPv6 dst-src",
       "ipv6Flowspec": "IPv6 flowspec",
       "ipv6LabeledUnicast": "IPv6 labeled-unicast",
-      "ipv6Mgmt": "IPv6 mgmt",
       "ipv6Multicast": "IPv6 multicast",
       "ipv6Unicast": "IPv6 unicast",
       "ipv6Vpn": "IPv6 VPN",
       "isis": "IS-IS",
       "kernel": "Kernel",
       "l2vpnEvpn": "L2VPN EVPN",
-      "level1": "Level 1",
-      "level12": "Level 1-2",
-      "level2": "Level 2",
       "md5": "MD5",
       "n1": "Type 1",
       "n2": "Type 2",
-      "narrow": "Narrow",
       "never": "Never",
       "nhrp": "NHRP",
       "nonBroadcast": "Non-broadcast",
@@ -1170,9 +926,7 @@
       "shortcut": "Shortcut",
       "standard": "Standard",
       "static": "Static",
-      "stub": "Stub",
-      "transition": "Transition",
-      "wide": "Wide"
+      "stub": "Stub"
     },
     "bgpAf": {
       "group": {
@@ -1243,8 +997,8 @@
     "dhcpClientClass": {
       "group": {
         "label": "Client Class",
-        "plural": "Client Classs",
-        "empty": "No client classs configured."
+        "plural": "Client Classes",
+        "empty": "No client classes configured."
       }
     },
     "dhcpSharedNetwork": {
@@ -1293,8 +1047,8 @@
     "dhcpv6SubnetPdPrefix": {
       "group": {
         "label": "Delegated Prefix",
-        "plural": "Delegated Prefixs",
-        "empty": "No delegated prefixs configured."
+        "plural": "Delegated Prefixes",
+        "empty": "No delegated prefixes configured."
       }
     },
     "dhcpv6SubnetRange": {
@@ -1310,74 +1064,6 @@
         "label": "Static Mapping",
         "plural": "Static Mappings",
         "empty": "No static mappings configured."
-      }
-    },
-    "isisDefaultInformationOriginateIpv4": {
-      "group": {
-        "label": "Default-Info IPv4 Level",
-        "plural": "Default-Info IPv4 Levels",
-        "empty": "No default-info ipv4 levels configured.",
-        "add": "Add Default-Info IPv4 Level…"
-      }
-    },
-    "isisDefaultInformationOriginateIpv6": {
-      "group": {
-        "label": "Default-Info IPv6 Level",
-        "plural": "Default-Info IPv6 Levels",
-        "empty": "No default-info ipv6 levels configured.",
-        "add": "Add Default-Info IPv6 Level…"
-      }
-    },
-    "isisFrLfaLocalTiebreaker": {
-      "group": {
-        "label": "LFA Tiebreaker",
-        "plural": "LFA Tiebreakers",
-        "empty": "No lfa tiebreakers configured.",
-        "add": "Add LFA Tiebreaker…"
-      }
-    },
-    "isisFrLfaLocalTiebreakerIndex": {
-      "group": {
-        "label": "Index",
-        "plural": "Indexs",
-        "empty": "No indexs configured."
-      }
-    },
-    "isisFrLfaRemotePrefixList": {
-      "group": {
-        "label": "LFA Remote Prefix-List",
-        "plural": "LFA Remote Prefix-Lists",
-        "empty": "No lfa remote prefix-lists configured."
-      }
-    },
-    "isisInterface": {
-      "group": {
-        "label": "Interface",
-        "plural": "Interfaces",
-        "empty": "No interfaces configured."
-      }
-    },
-    "isisRedistributeIpv4": {
-      "group": {
-        "label": "Redistribute IPv4",
-        "plural": "Redistribute IPv4s",
-        "empty": "No redistribute ipv4s configured.",
-        "add": "Add Redistribute IPv4…"
-      }
-    },
-    "isisRedistributeIpv6": {
-      "group": {
-        "label": "Redistribute IPv6",
-        "plural": "Redistribute IPv6s",
-        "empty": "No redistribute ipv6s configured.",
-        "add": "Add Redistribute IPv6…"
-      }
-    },
-    "isisSegmentRoutingPrefix": {
-      "group": {
-        "label": "SR Prefix",
-        "plural": "SR Prefixs",
-        "empty": "No sr prefixs configured."
       }
     },
     "ospf": {
@@ -1419,6 +1105,7 @@
       "group": {
         "label": "Interface",
         "plural": "Interfaces",
+        "add": "Add Interface…",
         "empty": "No interfaces configured."
       }
     },
@@ -1448,8 +1135,8 @@
     "ospfSummaryAddress": {
       "group": {
         "label": "Summary Address",
-        "plural": "Summary Addresss",
-        "empty": "No summary addresss configured."
+        "plural": "Summary Addresses",
+        "empty": "No summary addresses configured."
       }
     },
     "ospfv3Area": {
@@ -1470,6 +1157,7 @@
       "group": {
         "label": "Interface",
         "plural": "Interfaces",
+        "add": "Add Interface…",
         "empty": "No interfaces configured."
       }
     },
