@@ -55,8 +55,6 @@ def test_private_mapper_helpers_are_not_ops():
         getattr(vrf, "set_vrf_bgp_base")
     with pytest.raises(AttributeError):
         getattr(vrf, "set_vrf_bgp_REDIST")
-    with pytest.raises(AttributeError):
-        getattr(vrf, "set_vrf_isis_fr_lfa")
 
 
 def test_ui_schema_protocol_ops_resolve():
@@ -70,7 +68,7 @@ def test_ui_schema_protocol_ops_resolve():
         text = path.read_text()
         # A delOp is only ever sent as delete_<op>; every other op name is
         # sent as set_ and (clearing the field or entity) delete_.
-        for del_prefix, op in re.findall(r"(delOp:\s*\")?(vrf_(?:bgp|ospf|ospfv3|isis)[a-z0-9_]*)", text):
+        for del_prefix, op in re.findall(r"(delOp:\s*\")?(vrf_(?:bgp|ospf|ospfv3)[a-z0-9_]*)", text):
             (del_ops if del_prefix else ops).add(op)
     builder = VrfBatchBuilder("1.5")
     missing = []
@@ -111,16 +109,6 @@ def test_valued_leaf_deletes_use_parent_node():
             "delete_vrf_ospf_area_type_nssa_translate",
             "0",
             ["vrf", "name", "blue", "protocols", "ospf", "area", "0", "area-type", "nssa", "translate"],
-        ),
-        (
-            "delete_vrf_isis_segment_routing_prefix_index_value",
-            "2001:db8::/64",
-            ["vrf", "name", "blue", "protocols", "isis", "segment-routing", "prefix", "2001:db8::/64", "index", "value"],
-        ),
-        (
-            "delete_vrf_isis_segment_routing_prefix_absolute_value",
-            "2001:db8::/64",
-            ["vrf", "name", "blue", "protocols", "isis", "segment-routing", "prefix", "2001:db8::/64", "absolute", "value"],
         ),
     ]
     for method, entity, path in cases:
@@ -176,51 +164,23 @@ def test_parent_node_delete_when_leaf_omitted():
 
 def test_vrf_isis_lfa_tagged_nodes_round_trip():
     """Entity ids are the tagged names, not dummy _."""
-    vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_isis_fr_lfa_local_tiebreaker("blue", "downstream")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "local", "tiebreaker", "downstream",
+    lfa = ["vrf", "name", "blue", "protocols", "isis", "fast-reroute", "lfa"]
+    cases = [
+        ("set_vrf_isis_frr_lfa_tiebreaker_index", "downstream,1,level-2",
+         lfa + ["local", "tiebreaker", "downstream", "index", "1", "level-2"]),
+        ("delete_vrf_isis_frr_lfa_tiebreaker_index_all_levels", "downstream,1",
+         lfa + ["local", "tiebreaker", "downstream", "index", "1"]),
+        ("set_vrf_isis_frr_lfa_remote_prefix_list_all_levels", "FOO", lfa + ["remote", "prefix-list", "FOO"]),
+        ("set_vrf_isis_frr_lfa_remote_prefix_list", "FOO,level-2", lfa + ["remote", "prefix-list", "FOO", "level-2"]),
+        ("delete_vrf_isis_frr_lfa_remote_prefix_list_all_levels", "FOO", lfa + ["remote", "prefix-list", "FOO"]),
     ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_isis_fr_lfa_local_tiebreaker_index("blue", "downstream,1")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "local", "tiebreaker", "downstream", "index", "1",
-    ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_isis_fr_lfa_local_tiebreaker_index_level("blue", "downstream,1,level-2")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "local", "tiebreaker", "downstream", "index", "1", "level-2",
-    ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.delete_vrf_isis_fr_lfa_local_tiebreaker_index("blue", "downstream,1")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "local", "tiebreaker", "downstream", "index", "1",
-    ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_isis_fr_lfa_remote_prefix_list("blue", "FOO")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "remote", "prefix-list", "FOO",
-    ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_isis_fr_lfa_remote_prefix_list_level("blue", "FOO,level-2")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "remote", "prefix-list", "FOO", "level-2",
-    ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.delete_vrf_isis_fr_lfa_remote_prefix_list("blue", "FOO")
-    assert vrf.get_operations()[-1]["path"] == [
-        "vrf", "name", "blue", "protocols", "isis",
-        "fast-reroute", "lfa", "remote", "prefix-list", "FOO",
-    ]
+    for method, value, path in cases:
+        vrf = VrfBatchBuilder("1.5")
+        getattr(vrf, method)("blue", value)
+        assert vrf.get_operations() == [{"op": method.split("_", 1)[0], "path": path}], method
     # A missing index is a node name, not the leaf value: a 400, never a
     # widened delete of every index (or a dummy `_` on the device).
     vrf = VrfBatchBuilder("1.5")
     with pytest.raises(ArityError):
-        vrf.delete_vrf_isis_fr_lfa_local_tiebreaker_index("blue", "downstream")
+        vrf.delete_vrf_isis_frr_lfa_tiebreaker_index_all_levels("blue", "downstream")
     assert vrf.get_operations() == []

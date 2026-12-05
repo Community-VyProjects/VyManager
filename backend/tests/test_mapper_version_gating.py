@@ -24,7 +24,6 @@ from vyos_mappers.isis.isis_versions import get_isis_mapper
 from vyos_mappers.ospf.ospf_versions import get_ospf_mapper
 from vyos_mappers.vrf.vrf_bgp import VrfBgpMapper
 from vyos_mappers.vrf.vrf_bgp_versions import get_vrf_bgp_mapper
-from vyos_mappers.vrf.vrf_isis import VrfIsisMapper
 
 
 def test_isis_v14_rejects_ti_lfa_instead_of_silent_noop():
@@ -61,9 +60,9 @@ def test_mappers_14_reject_redistribute_nhrp():
         isis.get_redistribute_path("ipv4", "nhrp", "level-1")
     with pytest.raises(ValueError, match="not supported"):
         isis.get_redistribute_path("ipv6", "nhrp", "level-1")
-    vrf_isis = VrfIsisMapper("1.4")
+    # VRF IS-IS ops run the global IS-IS builder.
     with pytest.raises(ValueError, match="not supported"):
-        vrf_isis.get_isis_redistribute_level("blue", "ipv4", "nhrp", "level-1")
+        vrf_builder.set_vrf_isis_redistribute_ipv4("blue", "nhrp,level-1")
 
 
 def test_mappers_14_delete_redistribute_nhrp():
@@ -75,8 +74,9 @@ def test_mappers_14_delete_redistribute_nhrp():
         VrfBatchBuilder("1.4").delete_vrf_ospf_redistribute("blue", "nhrp")
     isis = get_isis_mapper("1.4")
     assert isis.get_redistribute_delete_path("ipv4", "nhrp", "level-1")[-2:] == ["nhrp", "level-1"]
-    vrf_isis = VrfIsisMapper("1.4")
-    assert vrf_isis.get_isis_redistribute_delete("blue", "ipv4", "nhrp")[-1] == "nhrp"
+    vrf_isis = VrfBatchBuilder("1.4")
+    vrf_isis.delete_vrf_isis_redistribute_ipv4_protocol("blue", "nhrp")
+    assert vrf_isis.get_operations()[-1]["path"][-1] == "nhrp"
 
 
 def test_ospf_14_rejects_redistribute_nhrp():

@@ -216,9 +216,11 @@ def test_1_5_static_leaf_on_1_4_is_400(client):
 
 
 @pytest.mark.parametrize("operation, node", [
-    ({"op": "set_vrf_isis_interface_fr_ti_lfa_level", "value": "T-V,eth0,level-1"}, "interface fast-reroute"),
-    ({"op": "delete_vrf_isis_segment_routing_srv6_locator", "value": "T-V,T-LOC"}, "segment-routing srv6"),
-    ({"op": "set_vrf_isis_traffic_engineering_export", "value": "T-V"}, "traffic-engineering export"),
+    ({"op": "set_vrf_isis_interface_ti_lfa_level1", "value": "T-V,eth0"}, "interface fast-reroute"),
+    ({"op": "delete_vrf_isis_sr_srv6_locator", "value": "T-V"}, "segment-routing srv6"),
+    ({"op": "set_vrf_isis_te_export", "value": "T-V"}, "traffic-engineering export"),
+    ({"op": "set_vrf_isis_redistribute_ipv4", "value": "T-V,nhrp,level-1"}, "redistribute nhrp"),
+    ({"op": "set_vrf_isis_domain_password_md5", "value": "T-V,T-SECRET"}, "domain-password md5"),
 ])
 def test_1_5_isis_leaf_on_1_4_is_400(client, operation, node):
     resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])

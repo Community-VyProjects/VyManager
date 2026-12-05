@@ -3,7 +3,6 @@ import { describe, it } from "node:test";
 import * as bgpEntities from "@/components/vrf/schema/bgpEntities";
 import * as dhcpEntities from "@/components/vrf/schema/dhcpEntities";
 import * as dhcpv6Entities from "@/components/vrf/schema/dhcpv6Entities";
-import * as isisEntities from "@/components/vrf/schema/isisEntities";
 import * as ospfEntities from "@/components/vrf/schema/ospfEntities";
 import * as ospfv3Entities from "@/components/vrf/schema/ospfv3Entities";
 import * as schemas from "@/components/vrf/schema/schemas";
@@ -83,28 +82,29 @@ describe("VRF schema secret fields", () => {
 });
 
 describe("VRF schema op order and list compare", () => {
-  const MD5: FieldSpec = {
-    op: "vrf_isis_interface_password_md5",
-    delOp: "vrf_isis_interface_password",
-    label: "Password MD5",
+  const EXPORT: FieldSpec = {
+    op: "vrf_bgp_neighbor_af_route_map_export",
+    delOp: "vrf_bgp_neighbor_af_route_map",
+    label: "Route-map export",
     type: "text",
-    path: ["password", "md5"],
+    path: ["route-map", "export"],
   };
-  const PLAIN: FieldSpec = {
-    op: "vrf_isis_interface_password_plaintext_password",
-    delOp: "vrf_isis_interface_password",
-    label: "Password plaintext",
+  const IMPORT: FieldSpec = {
+    op: "vrf_bgp_neighbor_af_route_map_import",
+    delOp: "vrf_bgp_neighbor_af_route_map",
+    label: "Route-map import",
     type: "text",
-    path: ["password", "plaintext-password"],
+    path: ["route-map", "import"],
   };
 
   it("runs a shared parent delete before the new set", () => {
-    const raw = { password: { "plaintext-password": MASKED_SECRET } };
-    const { problem, ops } = save([MD5, PLAIN], raw, { [MD5.op]: "newkey", [PLAIN.op]: "" }, ["BLUE", "eth1"]);
+    const raw = { "route-map": { import: "T-IN" } };
+    const target = ["BLUE", "192.0.2.2", "ipv4-unicast"];
+    const { problem, ops } = save([EXPORT, IMPORT], raw, { [EXPORT.op]: "T-OUT", [IMPORT.op]: "" }, target);
     assert.equal(problem, null);
     assert.deepEqual(ops, [
-      { op: "delete_vrf_isis_interface_password", value: "BLUE,eth1" },
-      { op: "set_vrf_isis_interface_password_md5", value: "BLUE,eth1,newkey" },
+      { op: "delete_vrf_bgp_neighbor_af_route_map", value: "BLUE,192.0.2.2,ipv4-unicast" },
+      { op: "set_vrf_bgp_neighbor_af_route_map_export", value: "BLUE,192.0.2.2,ipv4-unicast,T-OUT" },
     ]);
   });
 
@@ -146,7 +146,7 @@ function groupFields(group: EntityGroupSpec): FieldSpec[] {
 
 function allFields(): FieldSpec[] {
   const out: FieldSpec[] = [];
-  for (const mod of [bgpEntities, dhcpEntities, dhcpv6Entities, isisEntities, ospfEntities, ospfv3Entities, schemas]) {
+  for (const mod of [bgpEntities, dhcpEntities, dhcpv6Entities, ospfEntities, ospfv3Entities, schemas]) {
     for (const value of Object.values(mod) as unknown[]) {
       if (Array.isArray(value)) out.push(...sectionFields(value as SectionSpec[]));
       else if (value && typeof value === "object" && "schema" in value) out.push(...groupFields(value as EntityGroupSpec));

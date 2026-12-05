@@ -24,6 +24,7 @@ from rbac_permissions import FeatureGroup
 import inspect
 import logging
 from batch_dispatch import resolve_batch_method
+from routers.isis.isis import IsisConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
 
@@ -141,10 +142,11 @@ class VrfFailoverConfig(BaseModel):
 
 
 # ============================================================================
-# Pydantic Models — Protocol Summaries (for OSPF, OSPFv3, ISIS, BGP)
+# Pydantic Models — Protocol Summaries (for OSPF, OSPFv3, BGP)
 # These are intentionally kept as summary-level models. The full config
 # is returned as raw dicts to avoid enormous model definitions for deeply
 # nested protocol configs. The batch API handles detailed operations.
+# IS-IS returns the global IS-IS read model: the VRF tree is the same tree.
 # ============================================================================
 
 
@@ -169,13 +171,10 @@ class VrfOspfv3Summary(BaseModel):
 
 
 class VrfIsisSummary(BaseModel):
-    """IS-IS summary within a VRF."""
-    configured: bool = False
-    net: Optional[str] = None
-    interfaces: List[str] = []
-    redistribute_ipv4: List[str] = []
-    redistribute_ipv6: List[str] = []
+    """IS-IS within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: IsisConfig
 
 
 class VrfBgpNetwork(BaseModel):
@@ -275,7 +274,7 @@ class VrfInstance(BaseModel):
     failover: Optional[VrfFailoverConfig] = None
     ospf: Optional[VrfOspfSummary] = None
     ospfv3: Optional[VrfOspfv3Summary] = None
-    isis: Optional[VrfIsisSummary] = None
+    isis: VrfIsisSummary
     bgp: Optional[VrfBgpSummary] = None
     dhcp: Optional[VrfDhcpConfig] = None
     dhcpv6: Optional[VrfDhcpv6Config] = None

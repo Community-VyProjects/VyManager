@@ -271,11 +271,20 @@ export interface IsisCapabilities {
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
-class IsisService {
+/** Posts one non-empty batch and returns the commit result. */
+export type IsisBatchSender = (operations: BatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: IsisBatchSender = (operations) =>
+  apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
+
+export class IsisService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.isis). */
+  constructor(private readonly send: IsisBatchSender = sendGlobalBatch) {}
+
   /** Skips an empty batch; a rejected commit throws the device error. */
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
+    const result = await this.send(operations);
     if (!result.success) {
       const error: ApiError = { message: result.error || "" };
       throw error;

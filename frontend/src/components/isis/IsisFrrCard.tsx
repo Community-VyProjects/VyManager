@@ -16,7 +16,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { isisService, type IsisCapabilities, type IsisFrrGlobal } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisFrrGlobal, IsisService } from "@/lib/api/isis";
 import {
   ISIS_SPLIT_LEVELS,
   ISIS_TIEBREAKER_INDEX,
@@ -35,6 +35,8 @@ interface IsisFrrCardProps {
   frr: IsisFrrGlobal;
   capabilities: IsisCapabilities;
   prefixListNames: string[];
+  /** Sends each change: the global service, or one VRF's. */
+  service: IsisService;
   canEdit: boolean;
   /** Blocks every change (IS-IS not configured yet); checked again before each confirm. */
   setupProblem: IsisProblem | null;
@@ -52,6 +54,7 @@ export function IsisFrrCard({
   frr,
   capabilities,
   prefixListNames,
+  service,
   canEdit,
   setupProblem,
   onConfirm,
@@ -168,7 +171,7 @@ export function IsisFrrCard({
                     null,
                     t(v === true ? "confirm.loadSharingDisable" : "confirm.loadSharingEnable", { level: levelText(level) }),
                     t("confirm.apply"),
-                    () => isisService.setFrrLoadSharingDisable(frr, level, v === true),
+                    () => service.setFrrLoadSharingDisable(frr, level, v === true),
                   )
                 }
               />
@@ -187,7 +190,7 @@ export function IsisFrrCard({
                   null,
                   t("confirm.removePriorityLimit", { name: e.priority, level: bareLevelText(e.level) }),
                   t("delete.remove"),
-                  () => isisService.removeFrrPriorityLimit(frr.lfa_priority_limit, e),
+                  () => service.removeFrrPriorityLimit(frr.lfa_priority_limit, e),
                   true,
                 ))}
               </span>
@@ -220,7 +223,7 @@ export function IsisFrrCard({
                   isisPriorityLimitProblem(frr.lfa_priority_limit, plLevelShown),
                   t("confirm.addPriorityLimit", { name: plPriority, level: plLevelShown }),
                   t("confirm.apply"),
-                  () => isisService.addFrrPriorityLimit(plPriority, plLevelShown),
+                  () => service.addFrrPriorityLimit(plPriority, plLevelShown),
                 )}
               >
                 <Plus className="h-3.5 w-3.5 mr-1" />
@@ -240,7 +243,7 @@ export function IsisFrrCard({
                   null,
                   t("confirm.removeTiebreaker", { name: e.tb_type, index: e.index, level: bareLevelText(e.level) }),
                   t("delete.remove"),
-                  () => isisService.removeFrrTiebreaker(frr.lfa_tiebreaker, e),
+                  () => service.removeFrrTiebreaker(frr.lfa_tiebreaker, e),
                   true,
                 ))}
               </span>
@@ -287,7 +290,7 @@ export function IsisFrrCard({
                     isisTiebreakerProblem(frr.lfa_tiebreaker, tbType, tbIndex, tbLevel),
                     t("confirm.addTiebreaker", { name: tbType, index, level: tbLevel }),
                     t("confirm.apply"),
-                    () => isisService.addFrrTiebreaker(tbType, index, tbLevel),
+                    () => service.addFrrTiebreaker(tbType, index, tbLevel),
                   );
                 }}
               >
@@ -308,7 +311,7 @@ export function IsisFrrCard({
                   null,
                   t("confirm.removeRemotePrefixList", { name: e.prefix_list, level: levelText(e.level) }),
                   t("delete.remove"),
-                  () => isisService.removeFrrRemotePrefixList(frr.lfa_remote_prefix_list, e),
+                  () => service.removeFrrRemotePrefixList(frr.lfa_remote_prefix_list, e),
                   true,
                 ))}
               </span>
@@ -340,7 +343,7 @@ export function IsisFrrCard({
                     isisRemotePrefixListProblem(frr.lfa_remote_prefix_list, rplNameShown, level),
                     t("confirm.addRemotePrefixList", { name: rplNameShown, level: levelText(level) }),
                     t("confirm.apply"),
-                    () => isisService.addFrrRemotePrefixList(rplNameShown, level),
+                    () => service.addFrrRemotePrefixList(rplNameShown, level),
                   );
                 }}
               >

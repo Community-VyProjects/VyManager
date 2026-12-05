@@ -172,7 +172,7 @@ def test_parse_instance_subtrees_and_int_coercion():
     assert inst["ospf"]["redistribute"] == ["connected"]
     assert inst["bgp"]["system_as"] == 65000
     assert inst["bgp"]["address_families"][0]["networks"][0]["backdoor"] is True
-    assert inst["isis"]["net"] == "49.0001.1921.6800.1001.00"
+    assert inst["isis"]["config"]["global_config"]["net"] == "49.0001.1921.6800.1001.00"
     assert inst["rpki"] is None
     assert inst["failover"] is None
     assert inst["ospfv3"] is None
@@ -384,8 +384,11 @@ def test_bare_protocol_and_service_roots_are_present():
         assert inst["dhcpv6"]["shared_networks"] == []
     absent = {"vrf": {"name": {"BLUE": {"protocols": {}, "service": {}}}}}
     inst = get_vrf_mapper("1.5").parse_config(absent)["instances"][0]
-    for key in ("ospf", "ospfv3", "isis", "bgp", "failover", "dhcp", "dhcpv6"):
+    for key in ("ospf", "ospfv3", "bgp", "failover", "dhcp", "dhcpv6"):
         assert inst[key] is None, key
+    # IS-IS keeps one shape: the screen needs the empty read model to add the first interface.
+    assert inst["isis"]["configured"] is False
+    assert inst["isis"]["raw_config"] is None
 
 
 def test_bare_vrf_dhcp_server_is_configured():

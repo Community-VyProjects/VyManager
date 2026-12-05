@@ -12,8 +12,9 @@ from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
-from vyos_mappers.vrf import VrfBgpMapper, VrfIsisMapper, VrfMapper
+from vyos_mappers.vrf import VrfBgpMapper, VrfMapper
 from .vrf_protocol import (
+    PROTOCOL_BUILDERS,
     ArityError,
     parse_vrf_protocol_op,
     run_vrf_protocol_op,
@@ -33,7 +34,6 @@ class VrfBatchBuilder(BatchBuilder):
                 "vrf",
                 "vrf_ospf",
                 "vrf_ospfv3",
-                "vrf_isis",
                 "vrf_bgp",
                 "static_routes",
                 "ospf",
@@ -197,7 +197,6 @@ class VrfBatchBuilder(BatchBuilder):
         # VRF OSPF ops run the global OSPF builder, so its allowlist decides.
         ospf = cast(OspfMapper, self.mappers["ospf"])
         ospf_nodes = ospf.versioned_nodes()
-        vrf_isis = cast(VrfIsisMapper, self.mappers["vrf_isis"])
         vrf_bgp = cast(VrfBgpMapper, self.mappers["vrf_bgp"])
 
         return {
@@ -288,19 +287,6 @@ class VrfBatchBuilder(BatchBuilder):
                     "supported": "nhrp" in ospf.redistribute_protocols(),
                     "description": "OSPF redistribute NHRP (VyOS 1.5+ only)",
                 },
-                "isis_fast_reroute": {
-                    # The screen gates these three nodes on this one flag.
-                    "supported": {
-                        "interface fast-reroute",
-                        "segment-routing srv6",
-                        "traffic-engineering export",
-                    } <= vrf_isis.versioned_nodes(),
-                    "description": "IS-IS interface fast-reroute, SRv6 and TE export",
-                },
-                "isis_redistribute_nhrp": {
-                    "supported": "nhrp" in vrf_isis.redistribute_ipv4_protocols(),
-                    "description": "IS-IS redistribute NHRP",
-                },
                 "bgp_redistribute_nhrp": {
                     "supported": "nhrp" in vrf_bgp.redistribute_ipv4_protocols(),
                     "description": "BGP redistribute NHRP (VyOS 1.5+ only)",
@@ -310,4 +296,7 @@ class VrfBatchBuilder(BatchBuilder):
                     "description": "BGP L2VPN EVPN address-family control flags",
                 },
             },
+            # VRF IS-IS ops run the global IS-IS builder, so the VRF tab reads
+            # that builder's capabilities.
+            "isis": PROTOCOL_BUILDERS["isis"](self.version).get_capabilities(),
         }

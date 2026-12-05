@@ -4,8 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTranslations } from "next-intl";
-import type { IsisCapabilities, IsisGlobalConfig, IsisSpfDelayIetf } from "@/lib/api/isis";
-import { isisService } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisGlobalConfig, IsisService, IsisSpfDelayIetf } from "@/lib/api/isis";
 import {
   ISIS_LDP_SYNC_HOLDDOWN,
   ISIS_LSP_GEN_INTERVAL,
@@ -28,6 +27,8 @@ import { IsisSectionCard } from "./IsisSectionCard";
 import { useIsisSection } from "./useIsisSection";
 
 interface CardProps {
+  /** Sends the save: the global service, or one VRF's. */
+  service: IsisService;
   canEdit: boolean;
   /** Blocks the save (IS-IS not configured yet); the page also passes canEdit false then. */
   setupProblem: IsisProblem | null;
@@ -37,6 +38,7 @@ interface CardProps {
 export function IsisTimersCard({
   global,
   capabilities,
+  service,
   canEdit,
   setupProblem,
   onSaved,
@@ -76,7 +78,7 @@ export function IsisTimersCard({
         const form = section.form;
         const problem = setupProblem ?? isisTimersProblem(form, lspRefresh, capabilities);
         void section.save(problem, async () => {
-          await isisService.updateTimers(global, form);
+          await service.updateTimers(global, form);
           await onSaved();
         });
       }}
@@ -126,6 +128,7 @@ export function IsisTimersCard({
 
 export function IsisSpfDelayCard({
   spfDelay,
+  service,
   canEdit,
   setupProblem,
   onSaved,
@@ -148,7 +151,7 @@ export function IsisSpfDelayCard({
         if (!section.form) return;
         const form = section.form;
         void section.save(setupProblem ?? isisSpfDelayProblem(form), async () => {
-          await isisService.updateSpfDelay(spfDelay, form);
+          await service.updateSpfDelay(spfDelay, form);
           await onSaved();
         });
       }}

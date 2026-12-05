@@ -10,12 +10,6 @@ export const MASKED_SECRET = "***";
 export const SECRET_OPS: ReadonlySet<string> = new Set([
   "vrf_bgp_neighbor_password",
   "vrf_bgp_peer_group_password",
-  "vrf_isis_area_password_md5",
-  "vrf_isis_area_password_plaintext_password",
-  "vrf_isis_domain_password_md5",
-  "vrf_isis_domain_password_plaintext_password",
-  "vrf_isis_interface_password_md5",
-  "vrf_isis_interface_password_plaintext_password",
   "vrf_ospf_interface_authentication_plaintext_password",
   "vrf_ospf_interface_authentication_md5_key_id_md5_key",
   "vrf_ospf_area_virtual_link_authentication_plaintext_password",
