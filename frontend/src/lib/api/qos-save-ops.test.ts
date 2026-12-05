@@ -1067,13 +1067,20 @@ describe("traffic match groups", () => {
     assert.equal(p({ name: "g", description: "", matchGroups: [], matches: [{ name: "m", values: { vif: "4096" }, flags: [] }] }), "leafRange");
   });
 
-  it("a stored comma group name blocks every edit, not its delete", () => {
+  it("a stored comma group name blocks every edit but the description clear, not its delete", () => {
     const stored = tmgOf({ name: "a,b", description: "x", matchGroups: [], matches: [{ name: "m", values: { mark: "1" }, flags: [] }] });
     const groups = [stored];
     assert.equal(qosTmgProblem(stored, qosTmgDraft(stored), CAPS15, groups), null);
+    const cleared = qosTmgDraft(stored);
+    cleared.description = "";
+    assert.deepEqual(record(saveTmg(stored, cleared)), [op("delete_tmg_description", "a,b")]);
+    assert.equal(qosTmgProblem(stored, cleared, CAPS15, groups), null);
     const edits: ((d: QoSTmgDraft) => void)[] = [
       (d) => (d.description = "y"),
-      (d) => (d.description = ""),
+      (d) => {
+        d.description = "";
+        d.matchGroups = ["other"];
+      },
       (d) => (d.matchGroups = ["other"]),
       (d) => (d.matches = []),
       (d) => (d.matches = [...d.matches, { name: "n", values: {}, flags: [] }]),

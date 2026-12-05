@@ -14,7 +14,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { AlertTriangle, Filter, Gauge, Layers, Network, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { Filter, Gauge, Layers, Network, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   qosService,
@@ -304,9 +305,8 @@ export function QoSContent() {
           </div>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>

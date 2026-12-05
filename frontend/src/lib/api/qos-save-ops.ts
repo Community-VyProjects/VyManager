@@ -948,9 +948,9 @@ export function qosTmgProblem(
   } else {
     const ops = qosTmgSaveOps(original, draft, caps);
     if (ops.length === 0) return null;
-    // Every edit op but delete_tmg carries the group first, where a comma (`a,b`, which the lab
-    // accepts) would split it and write under another group. Deleting such a group still works.
-    if (!qosRuleNameValid(original.name) && ops.some((o) => o.op !== "delete_tmg")) {
+    // Every edit op but the description delete carries the group first, where a comma (`a,b`, which
+    // the lab accepts) would split it and write under another group. Deleting the group still works.
+    if (!qosRuleNameValid(original.name) && ops.some((o) => o.op !== "delete_tmg_description")) {
       return problem("groupNameInvalid", [], { name: original.name });
     }
   }
