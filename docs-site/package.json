@@ -69,7 +69,8 @@
     "http-cache-semantics": "4.3.0",
     "follow-redirects": "1.16.2",
     "joi": "17.13.9",
-    "minimatch": "11.0.4",
+    "minimatch": "11.0.10",
+    "websocket-driver": "0.8.3",
     "deepmerge": "$deepmerge"
   },
   "resolutions": {
@@ -86,7 +87,8 @@
     "http-cache-semantics": "4.3.0",
     "follow-redirects": "1.16.2",
     "joi": "17.13.9",
-    "minimatch": "11.0.4",
+    "minimatch": "11.0.10",
+    "websocket-driver": "0.8.3",
     "deepmerge": "file:./stubs/deepmerge"
   }
 }

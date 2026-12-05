@@ -26,7 +26,7 @@ const {
   findMinimatchDirs,
 } = require("./ensure-minimatch-callable.js");
 
-test("a package-lock that nests minimatch below 11.0.1 fails", () => {
+test("a package-lock that nests minimatch below 11.0.10 fails", () => {
   withTemp("mm-plock-", (dir) => {
     const lock = path.join(dir, "package-lock.json");
     fs.writeFileSync(
@@ -43,14 +43,25 @@ test("a package-lock that nests minimatch below 11.0.1 fails", () => {
   });
 });
 
-test("a package-lock that resolves only minimatch 11.0.4 passes", () => {
+test("a package-lock that resolves minimatch 11.0.9 fails", () => {
+  withTemp("mm-plock-floor-", (dir) => {
+    const lock = path.join(dir, "package-lock.json");
+    fs.writeFileSync(
+      lock,
+      JSON.stringify({ packages: { "node_modules/minimatch": { version: "11.0.9" } } }),
+    );
+    assert.throws(() => assertLockfile(lock), /resolves minimatch 11\.0\.9/);
+  });
+});
+
+test("a package-lock that resolves only minimatch 11.0.10 passes", () => {
   withTemp("mm-plock-ok-", (dir) => {
     const lock = path.join(dir, "package-lock.json");
     fs.writeFileSync(
       lock,
       JSON.stringify({
         packages: {
-          "node_modules/minimatch": { version: "11.0.4" },
+          "node_modules/minimatch": { version: "11.0.10" },
           "node_modules/@types/minimatch": { version: "5.1.2" },
         },
       }),
@@ -73,10 +84,10 @@ test("a package-lock with no minimatch package does not count as resolved", () =
 test("yarn resolver ignores @types/minimatch tarballs", () => {
   const text = [
     'resolved "https://registry.npmjs.org/@types/minimatch/-/minimatch-5.1.2.tgz"',
-    'resolved "https://registry.npmjs.org/minimatch/-/minimatch-11.0.4.tgz"',
-    'resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.4.tgz"',
+    'resolved "https://registry.npmjs.org/minimatch/-/minimatch-11.0.10.tgz"',
+    'resolved "https://registry.yarnpkg.com/minimatch/-/minimatch-11.0.10.tgz"',
   ].join("\n");
-  assert.deepEqual(yarnMinimatchVersions(text), ["11.0.4", "11.0.4"]);
+  assert.deepEqual(yarnMinimatchVersions(text), ["11.0.10", "11.0.10"]);
 });
 
 test("a yarn lockfile that only names @types/minimatch does not count as resolved", () => {
@@ -108,7 +119,7 @@ test("findMinimatchDirs ignores a directory that is not the minimatch package", 
     fs.writeFileSync(path.join(types, "package.json"), JSON.stringify({ name: "@types/minimatch", version: "5.1.2" }));
     const real = path.join(dir, "minimatch");
     fs.mkdirSync(real);
-    fs.writeFileSync(path.join(real, "package.json"), JSON.stringify({ name: "minimatch", version: "11.0.4" }));
+    fs.writeFileSync(path.join(real, "package.json"), JSON.stringify({ name: "minimatch", version: "11.0.10" }));
     const found = findMinimatchDirs(dir);
     assert.deepEqual(found, [real]);
   });
@@ -139,7 +150,7 @@ test("the CJS and ESM patches restore the callable default", () => {
   fs.writeFileSync(path.join(pkg, "dist", "esm", "package.json"), "{\"type\":\"module\"}\n");
   fs.writeFileSync(
     path.join(pkg, "package.json"),
-    JSON.stringify({ name: "minimatch", version: "11.0.4", type: "module" }),
+    JSON.stringify({ name: "minimatch", version: "11.0.10", type: "module" }),
   );
   fs.writeFileSync(
     path.join(pkg, "dist", "commonjs", "index.js"),
