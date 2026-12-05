@@ -13,92 +13,88 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { snmpService, SNMPv3Group, SNMPCapabilities } from "@/lib/api/snmp";
+import { snmpService, SNMPCapabilities, SNMPv3Group } from "@/lib/api/snmp";
+import {
+  normalizeV3GroupDraft,
+  snmpV3GroupDraft,
+  snmpV3GroupProblem,
+  snmpV3GroupSaveOps,
+  type SNMPv3GroupDraft,
+} from "@/lib/api/snmp-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 
-interface SNMPv3GroupModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  existing: SNMPv3Group | null;
+  /** null for Add. */
+  entry: SNMPv3Group | null;
+  /** The configured group names (Add rejects a taken one). */
   existingNames: string[];
+  /** The configured view names (a group needs an existing view). */
   viewNames: string[];
   capabilities: SNMPCapabilities;
   onSuccess: () => void;
 }
 
-const DEFAULT = "__default__";
-
-const SECLEVEL_LABELS: Record<string, "group.seclevelNoauth" | "group.seclevelAuth" | "group.seclevelPriv"> = {
-  noauth: "group.seclevelNoauth",
-  auth: "group.seclevelAuth",
-  priv: "group.seclevelPriv",
-};
-
 export function SNMPv3GroupModal({
   open,
   onOpenChange,
-  existing,
+  entry,
   existingNames,
   viewNames,
   capabilities,
   onSuccess,
-}: SNMPv3GroupModalProps) {
+}: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
-  const isEdit = existing !== null;
+  const isEdit = entry !== null;
   const v3 = capabilities.features.v3;
-
-  const [name, setName] = useState(existing?.name ?? "");
-  const [mode, setMode] = useState(existing?.mode ?? DEFAULT);
-  const [seclevel, setSeclevel] = useState(existing?.seclevel ?? DEFAULT);
-  const [view, setView] = useState(existing?.view ?? "");
-
-  const [submitting, setSubmitting] = useState(false);
+  const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
+  const seclevelLabels: Record<string, string> = {
+    noauth: t("values.noauth"),
+    auth: t("values.auth"),
+    priv: t("values.priv"),
+  };
+  const [draft, setDraft] = useState<SNMPv3GroupDraft>(() => snmpV3GroupDraft(entry));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const update = (patch: Partial<SNMPv3GroupDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const problem = snmpV3GroupProblem(entry, draft, existingNames);
+  const hasChanges = snmpV3GroupSaveOps(entry, normalizeV3GroupDraft(draft)).length > 0;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    const n = name.trim();
-    if (!n) {
-      setError(t("group.nameRequired"));
-      return;
-    }
-    if (!isEdit && existingNames.includes(n)) {
-      setError(t("group.exists", { name: n }));
-      return;
-    }
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await snmpService.saveV3Group(existing, {
-        name: n,
-        mode: mode === DEFAULT ? "" : mode,
-        seclevel: seclevel === DEFAULT ? "" : seclevel,
-        view: view.trim(),
-      });
+      await snmpService.saveV3Group(entry, normalizeV3GroupDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, t("group.saveFailed")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("group.editTitle") : t("group.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("group.description")}
-          </DialogDescription>
+          <DialogDescription>{t("group.description")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-1">
@@ -107,96 +103,66 @@ export function SNMPv3GroupModal({
             <Input
               id="group-name"
               placeholder={t("group.namePlaceholder")}
-              value={name}
-              onChange={(e) => {
-                setName(e.target.value);
-                setError(null);
-              }}
+              value={draft.name}
+              onChange={(e) => update({ name: e.target.value })}
               disabled={isEdit}
               className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">{t("group.accessMode")}</Label>
-            <Select value={mode} onValueChange={setMode}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={DEFAULT}>{t("group.defaultReadOnly")}</SelectItem>
-                {v3.mode_values.map((m) => (
-                  <SelectItem key={m} value={m}>
-                    {m === "ro" ? t("community.readOnlyRo") : t("community.readWriteRw")}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="group-mode">{t("group.accessMode")}</Label>
+            <NamedListSelect
+              id="group-mode"
+              value={draft.mode}
+              names={v3.mode_values || []}
+              labels={accessLabels}
+              onValueChange={(mode) => update({ mode })}
+              noneLabel={t("general.defaultValue", { value: accessLabels[v3.default_mode] ?? v3.default_mode })}
+            />
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">{t("content.securityLevel")}</Label>
-            <Select value={seclevel} onValueChange={setSeclevel}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={DEFAULT}>{t("group.defaultSeclevel")}</SelectItem>
-                {v3.seclevel_values.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {SECLEVEL_LABELS[s] ? t(SECLEVEL_LABELS[s]) : s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="group-seclevel">{t("content.securityLevel")}</Label>
+            <NamedListSelect
+              id="group-seclevel"
+              value={draft.seclevel}
+              names={v3.seclevel_values || []}
+              labels={seclevelLabels}
+              onValueChange={(seclevel) => update({ seclevel })}
+              noneLabel={t("general.defaultValue", {
+                value: seclevelLabels[v3.default_seclevel] ?? v3.default_seclevel,
+              })}
+            />
           </div>
 
           <div className="space-y-1.5">
-            <Label className="text-sm font-medium">{t("content.view")}</Label>
-            {viewNames.length > 0 ? (
-              <Select
-                value={view === "" ? DEFAULT : view}
-                onValueChange={(v) => setView(v === DEFAULT ? "" : v)}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder={t("group.selectView")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={DEFAULT}>{tc("none")}</SelectItem>
-                  {viewNames.map((vn) => (
-                    <SelectItem key={vn} value={vn}>
-                      {vn}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            ) : (
-              <Input
-                placeholder={t("group.viewNamePlaceholder")}
-                value={view}
-                onChange={(e) => setView(e.target.value)}
-                className="font-mono"
-              />
-            )}
-            <p className="text-xs text-muted-foreground">
-              {t("group.viewHelp")}
-            </p>
+            <Label htmlFor="group-view">{t("content.view")}</Label>
+            <NamedListSelect
+              id="group-view"
+              value={draft.view}
+              names={viewNames}
+              onValueChange={(view) => update({ view })}
+              noneLabel={t("group.selectView")}
+            />
           </div>
         </div>
 
-        {error && (
+        {(problem || error) && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
+            <span className="whitespace-pre-wrap">
+              {problem ? t(`group.errors.${problem.key}`, problem.values) : error}
+            </span>
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>

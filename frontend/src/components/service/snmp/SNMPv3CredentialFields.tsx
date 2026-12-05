@@ -3,144 +3,120 @@
 import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  SNMPv3Auth,
-  SNMPv3Privacy,
-  SNMPv3CredentialUpdate,
-} from "@/lib/api/snmp";
+  SECRET_MODES,
+  type CredentialDraft,
+  type SecretDraft,
+  type SecretMode,
+} from "@/lib/api/snmp-save-ops";
 
-interface SNMPv3CredentialFieldsProps {
-  /** "Authentication" or "Privacy" — drives labels. */
-  title: string;
-  description: string;
-  /** Allowed protocol/type values (e.g. ["md5","sha"] or ["des","aes"]). */
-  typeOptions: string[];
-  enabled: boolean;
-  onEnabledChange: (enabled: boolean) => void;
-  value: SNMPv3CredentialUpdate;
-  onChange: (value: SNMPv3CredentialUpdate) => void;
-  /** The persisted credential, used to indicate an existing password on edit. */
-  original: SNMPv3Auth | SNMPv3Privacy | null;
-  idPrefix: string;
+interface SecretFieldProps {
+  id: string;
+  label: string;
+  value: SecretDraft;
+  onChange: (value: SecretDraft) => void;
+  /** A password is stored: blank keeps it. */
+  stored: boolean;
+  /** `v3.password_min_length` from capabilities. */
+  minLength: number;
 }
 
+/** One SNMPv3 password: plaintext or encrypted (hex key), never shown back. */
+export function SNMPSecretField({ id, label, value, onChange, stored, minLength }: SecretFieldProps) {
+  const t = useTranslations("snmp");
+  const modeLabels: Record<SecretMode, string> = {
+    plaintext: t("credential.plaintext"),
+    encrypted: t("credential.encrypted"),
+  };
+  const placeholder = stored
+    ? t("credential.keepCurrent")
+    : value.mode === "plaintext"
+      ? t("credential.passwordPlaceholder", { min: minLength })
+      : t("credential.hexKeyPlaceholder");
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-4">
+        <Label htmlFor={id}>{label}</Label>
+        <RadioGroup
+          value={value.mode}
+          onValueChange={(mode) => onChange({ ...value, mode: mode as SecretMode })}
+          className="flex gap-4"
+          aria-label={t("credential.passwordFormat")}
+        >
+          {SECRET_MODES.map((mode) => (
+            <div key={mode} className="flex items-center gap-1.5">
+              <RadioGroupItem value={mode} id={`${id}-${mode}`} />
+              <Label htmlFor={`${id}-${mode}`} className="font-normal cursor-pointer text-xs">
+                {modeLabels[mode]}
+              </Label>
+            </div>
+          ))}
+        </RadioGroup>
+      </div>
+      <Input
+        id={id}
+        type="password"
+        autoComplete="new-password"
+        value={value.value}
+        onChange={(e) => onChange({ ...value, value: e.target.value })}
+        placeholder={placeholder}
+        className={value.mode === "encrypted" ? "font-mono" : ""}
+      />
+    </div>
+  );
+}
+
+interface CredentialFieldsProps {
+  idPrefix: string;
+  title: string;
+  /** The capability value list for `type`. */
+  types: string[];
+  /** The lab default shown for an unset `type`. */
+  defaultType: string;
+  value: CredentialDraft;
+  onChange: (value: CredentialDraft) => void;
+  /** A password is stored: blank keeps it. */
+  stored: boolean;
+  minLength: number;
+}
+
+/** `auth` or `privacy` of an SNMPv3 user or trap target: the type and one password. */
 export function SNMPv3CredentialFields({
+  idPrefix,
   title,
-  description,
-  typeOptions,
-  enabled,
-  onEnabledChange,
+  types,
+  defaultType,
   value,
   onChange,
-  original,
-  idPrefix,
-}: SNMPv3CredentialFieldsProps) {
+  stored,
+  minLength,
+}: CredentialFieldsProps) {
   const t = useTranslations("snmp");
-  const tc = useTranslations("common");
-  const hasExistingPassword = !!(
-    original?.encrypted_password || original?.plaintext_password
-  );
-
+  const labels = Object.fromEntries(types.map((type) => [type, type.toUpperCase()]));
   return (
-    <div className="space-y-3 rounded-md border border-border p-3">
-      <div className="flex items-start gap-3">
-        <Checkbox
-          id={`${idPrefix}-enabled`}
-          checked={enabled}
-          onCheckedChange={(c) => onEnabledChange(!!c)}
+    <fieldset className="space-y-3 rounded-md border border-border p-3">
+      <legend className="px-1 text-sm font-medium">{title}</legend>
+      <div className="space-y-1.5">
+        <Label htmlFor={`${idPrefix}-type`}>{t("content.type")}</Label>
+        <NamedListSelect
+          id={`${idPrefix}-type`}
+          value={value.type}
+          names={types}
+          labels={labels}
+          onValueChange={(type) => onChange({ ...value, type })}
+          noneLabel={t("general.defaultValue", { value: defaultType.toUpperCase() })}
         />
-        <Label htmlFor={`${idPrefix}-enabled`} className="cursor-pointer leading-tight">
-          <span className="font-medium">{title}</span>
-          <span className="block text-xs text-muted-foreground mt-0.5">
-            {description}
-          </span>
-        </Label>
       </div>
-
-      {enabled && (
-        <div className="space-y-3 pl-7">
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">{t("content.protocol")}</Label>
-            <Select
-              value={value.type}
-              onValueChange={(v) => onChange({ ...value, type: v })}
-            >
-              <SelectTrigger>
-                <SelectValue placeholder={tc("default")} />
-              </SelectTrigger>
-              <SelectContent>
-                {typeOptions.map((opt) => (
-                  <SelectItem key={opt} value={opt}>
-                    {opt.toUpperCase()}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label className="text-xs font-medium">{t("credential.passwordFormat")}</Label>
-            <Select
-              value={value.passwordMode}
-              onValueChange={(v) =>
-                onChange({ ...value, passwordMode: v as "plaintext" | "encrypted" })
-              }
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="plaintext">
-                  <span className="font-medium">{t("credential.plaintext")}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {t("credential.plaintextHelp")}
-                  </span>
-                </SelectItem>
-                <SelectItem value="encrypted">
-                  <span className="font-medium">{t("credential.encrypted")}</span>
-                  <span className="block text-xs text-muted-foreground">
-                    {t("credential.encryptedHelp")}
-                  </span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor={`${idPrefix}-password`} className="text-xs font-medium">
-              {value.passwordMode === "plaintext" ? t("credential.password") : t("credential.encryptedKey")}
-            </Label>
-            <Input
-              id={`${idPrefix}-password`}
-              type={value.passwordMode === "plaintext" ? "password" : "text"}
-              autoComplete="new-password"
-              placeholder={
-                hasExistingPassword
-                  ? t("credential.keepCurrentKey")
-                  : value.passwordMode === "plaintext"
-                    ? t("credential.passwordPlaceholder")
-                    : t("credential.hexKeyPlaceholder")
-              }
-              value={value.password}
-              onChange={(e) => onChange({ ...value, password: e.target.value })}
-              className={value.passwordMode === "encrypted" ? "font-mono" : ""}
-            />
-            {hasExistingPassword && (
-              <p className="text-xs text-muted-foreground">
-                {t("credential.keyConfigured")}
-              </p>
-            )}
-          </div>
-        </div>
-      )}
-    </div>
+      <SNMPSecretField
+        id={`${idPrefix}-password`}
+        label={value.secret.mode === "plaintext" ? t("credential.password") : t("credential.encryptedKey")}
+        value={value.secret}
+        onChange={(secret) => onChange({ ...value, secret })}
+        stored={stored}
+        minLength={minLength}
+      />
+    </fieldset>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type MouseEvent, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -15,11 +15,22 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Network,
   RefreshCw,
   Pencil,
   Trash2,
   Plus,
+  AlertCircle,
   AlertTriangle,
   Users,
   Layers,
@@ -28,6 +39,7 @@ import {
   Radio,
   Terminal,
   Globe,
+  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -43,6 +55,8 @@ import {
   SNMPv3View,
   SNMPv3TrapTarget,
 } from "@/lib/api/snmp";
+import { MASKED_SECRET } from "@/lib/api/snmp-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SNMPGeneralSettingsModal } from "./SNMPGeneralSettingsModal";
@@ -54,14 +68,27 @@ import { SNMPv3UserModal } from "./SNMPv3UserModal";
 import { SNMPv3GroupModal } from "./SNMPv3GroupModal";
 import { SNMPv3ViewModal } from "./SNMPv3ViewModal";
 import { SNMPv3TrapTargetModal } from "./SNMPv3TrapTargetModal";
-import { SNMPConfirmDeleteModal } from "./SNMPConfirmDeleteModal";
 
-interface DeleteTarget {
-  title: string;
-  itemName: string;
-  description?: string;
-  onConfirm: () => Promise<void>;
-}
+type Tab = "general" | "communities" | "traps" | "v3" | "extensions";
+
+/** The open modal and what it edits (null for Add); kept after close so the text does not flip while it animates out. */
+type ModalState =
+  | { kind: "none" }
+  | { kind: "general" }
+  | { kind: "listen"; entry: SNMPListenAddress | null }
+  | { kind: "community"; entry: SNMPCommunity | null }
+  | { kind: "trap"; entry: SNMPTrapTarget | null }
+  | { kind: "extension"; entry: SNMPScriptExtension | null }
+  | { kind: "user"; entry: SNMPv3User | null }
+  | { kind: "group"; entry: SNMPv3Group | null }
+  | { kind: "view"; entry: SNMPv3View | null }
+  | { kind: "v3Trap"; entry: SNMPv3TrapTarget | null };
+
+/** What the page-level confirm removes. */
+type DeleteTarget =
+  | { kind: "listen" | "community" | "trap" | "extension" | "user" | "group" | "view" | "v3Trap"; name: string }
+  | { kind: "v3" }
+  | { kind: "service" };
 
 function Dash() {
   return <span className="text-muted-foreground">—</span>;
@@ -76,42 +103,109 @@ export function SNMPContent() {
   const [config, setConfig] = useState<SNMPConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SNMPCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<Tab>("general");
 
-  // Modal state
-  const [generalOpen, setGeneralOpen] = useState(false);
-  const [listenModal, setListenModal] = useState<{ open: boolean; edit: SNMPListenAddress | null }>({ open: false, edit: null });
-  const [communityModal, setCommunityModal] = useState<{ open: boolean; edit: SNMPCommunity | null }>({ open: false, edit: null });
-  const [trapModal, setTrapModal] = useState<{ open: boolean; edit: SNMPTrapTarget | null }>({ open: false, edit: null });
-  const [extModal, setExtModal] = useState<{ open: boolean; edit: SNMPScriptExtension | null }>({ open: false, edit: null });
-  const [userModal, setUserModal] = useState<{ open: boolean; edit: SNMPv3User | null }>({ open: false, edit: null });
-  const [groupModal, setGroupModal] = useState<{ open: boolean; edit: SNMPv3Group | null }>({ open: false, edit: null });
-  const [viewModal, setViewModal] = useState<{ open: boolean; edit: SNMPv3View | null }>({ open: false, edit: null });
-  const [v3TrapModal, setV3TrapModal] = useState<{ open: boolean; edit: SNMPv3TrapTarget | null }>({ open: false, edit: null });
-  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [modal, setModal] = useState<ModalState>({ kind: "none" });
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [cfg, caps] = await Promise.all([
-        snmpService.getConfig(refresh),
-        capabilities ? Promise.resolve(capabilities) : snmpService.getCapabilities(),
-      ]);
-      setConfig(cfg);
-      setCapabilities(caps);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-    // capabilities intentionally excluded — only fetched once
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>({ kind: "service" });
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteSaving, setDeleteSaving] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [caps, cfg] = await Promise.all([snmpService.getCapabilities(), snmpService.getConfig(refresh)]);
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        setError(thrownMessage(err, t("content.loadFailed")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
+
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing || deleteSaving;
+
+  const openModal = (next: ModalState) => {
+    setModal(next);
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
+
+  const openDelete = (target: DeleteTarget) => {
+    setDeleteTarget(target);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
+
+  const handleDeleteOpenChange = (next: boolean) => {
+    if (!next && deleteSaving) return;
+    setDeleteOpen(next);
+  };
+
+  const runDelete = (target: DeleteTarget, cfg: SNMPConfig) => {
+    switch (target.kind) {
+      case "listen":
+        return snmpService.deleteListenAddress(target.name);
+      case "community":
+        return snmpService.deleteCommunity(target.name);
+      case "trap":
+        return snmpService.deleteTrapTarget(target.name);
+      case "extension":
+        return snmpService.deleteScriptExtension(target.name, cfg.script_extensions);
+      case "user":
+        return snmpService.deleteV3User(target.name);
+      case "group":
+        return snmpService.deleteV3Group(target.name);
+      case "view":
+        return snmpService.deleteV3View(target.name);
+      case "v3Trap":
+        return snmpService.deleteV3TrapTarget(target.name);
+      case "v3":
+        return snmpService.deleteV3();
+      case "service":
+        return snmpService.deleteService();
+    }
+  };
+
+  const handleDelete = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWrite || !config) return;
+    setDeleteSaving(true);
+    setDeleteError(null);
+    try {
+      await runDelete(deleteTarget, config);
+      setDeleteOpen(false);
+      void reload();
+    } catch (err) {
+      setDeleteError(thrownMessage(err, t("delete.failed")));
+    } finally {
+      setDeleteSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -121,31 +215,74 @@ export function SNMPContent() {
     );
   }
 
-  if (error && (!config || !capabilities)) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
-  if (!config || !capabilities) return null;
-
   const v3 = config.v3;
   const groupNames = v3.groups.map((g) => g.name);
   const viewNames = v3.views.map((v) => v.name);
   const userNames = v3.users.map((u) => u.name);
-  const v3Configured =
-    !!v3.engineid ||
-    v3.users.length > 0 ||
-    v3.groups.length > 0 ||
-    v3.views.length > 0 ||
-    v3.trap_targets.length > 0;
+  const onSaved = () => void reload();
+  const accessLabels: Record<string, string> = { ro: t("values.ro"), rw: t("values.rw") };
+  const seclevelLabels: Record<string, string> = {
+    noauth: t("values.noauth"),
+    auth: t("values.auth"),
+    priv: t("values.priv"),
+  };
+  const typeLabels: Record<string, string> = { inform: t("values.inform"), trap: t("values.trap") };
 
-  const refresh = () => loadData(true);
+  const deleteTitles: Record<DeleteTarget["kind"], string> = {
+    listen: t("delete.listenTitle"),
+    community: t("delete.communityTitle"),
+    trap: t("delete.trapTitle"),
+    extension: t("delete.extensionTitle"),
+    user: t("delete.userTitle"),
+    group: t("delete.groupTitle"),
+    view: t("delete.viewTitle"),
+    v3Trap: t("delete.v3TrapTitle"),
+    v3: t("delete.v3Title"),
+    service: t("delete.serviceTitle"),
+  };
+
+  const rowActions = (onEdit: () => void, onDelete: () => void) =>
+    hasWrite ? (
+      <TableCell className="text-right">
+        <div className="flex items-center justify-end gap-1">
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7"
+            aria-label={tc("edit")}
+            title={tc("edit")}
+            onClick={onEdit}
+            disabled={writeBusy}
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 text-destructive hover:text-destructive"
+            aria-label={tc("delete")}
+            title={tc("delete")}
+            onClick={onDelete}
+            disabled={writeBusy}
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+          </Button>
+        </div>
+      </TableCell>
+    ) : null;
+
+  const actionsHead = hasWrite ? <TableHead className="w-[90px] text-right">{tc("actions")}</TableHead> : null;
 
   return (
     <>
@@ -161,22 +298,38 @@ export function SNMPContent() {
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl font-bold text-foreground">SNMP</h1>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+                  <Badge
+                    variant={config.configured ? "default" : "secondary"}
+                    className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
+                  >
+                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                  </Badge>
                 </div>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  {t("content.subtitle")}
-                </p>
+                <p className="text-sm text-muted-foreground mt-0.5">{t("content.subtitle")}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
               {hasWrite && (
-                <Button size="sm" onClick={() => setGeneralOpen(true)}>
+                <Button size="sm" onClick={() => openModal({ kind: "general" })} disabled={writeBusy}>
                   <Pencil className="h-4 w-4 mr-2" />
                   {t("content.generalSettings")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={refresh}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWrite && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openDelete({ kind: "service" })}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.deleteService")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
@@ -192,7 +345,7 @@ export function SNMPContent() {
 
         {/* Body */}
         <div className="flex-1 p-6 pt-4 overflow-auto">
-          <Tabs defaultValue="general" className="w-full">
+          <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)} className="w-full">
             <TabsList>
               <TabsTrigger value="general">{t("content.tabs.general")}</TabsTrigger>
               <TabsTrigger value="communities">
@@ -209,7 +362,7 @@ export function SNMPContent() {
               </TabsTrigger>
               <TabsTrigger value="v3">
                 SNMPv3
-                {v3Configured && <Badge variant="secondary" className="ml-2">{t("content.active")}</Badge>}
+                {v3.configured && <Badge variant="secondary" className="ml-2">{t("content.active")}</Badge>}
               </TabsTrigger>
               <TabsTrigger value="extensions">
                 {t("content.tabs.extensions")}
@@ -239,13 +392,17 @@ export function SNMPContent() {
                     />
                     <Field label={t("content.trapSource")} value={config.trap_source} mono />
                     <Field label="VRF" value={config.vrf} mono />
-                    <Field label={t("content.engineId")} value={config.v3.engineid} mono />
+                    <Field label={t("content.engineId")} value={v3.engineid} mono />
                     <Field label={t("content.maxIfMibInterfaces")} value={config.mib_interface_max} />
                   </dl>
 
                   <div className="mt-4 space-y-3">
                     <BadgeRow label={t("content.enabledOids")} values={config.oid_enable} empty={tc("none")} />
-                    <BadgeRow label={t("content.ifMibPrefixes")} values={config.mib_interfaces} empty={t("content.allInterfaces")} />
+                    <BadgeRow
+                      label={t("content.ifMibPrefixes")}
+                      values={config.mib_interfaces}
+                      empty={t("content.allInterfaces")}
+                    />
                     <BadgeRow label={t("content.smuxPeers")} values={config.smux_peers} empty={tc("none")} />
                   </div>
                 </CardContent>
@@ -256,16 +413,16 @@ export function SNMPContent() {
                 title={t("content.listenAddresses")}
                 count={config.listen_addresses.length}
                 hasWrite={hasWrite}
-                onAdd={() => setListenModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "listen", entry: null })}
                 emptyText={t("content.listenAddressesEmpty")}
-                isEmpty={config.listen_addresses.length === 0}
               >
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{t("content.address")}</TableHead>
                       <TableHead>{t("content.port")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -273,17 +430,9 @@ export function SNMPContent() {
                       <TableRow key={a.address}>
                         <TableCell className="font-mono font-medium">{a.address}</TableCell>
                         <TableCell>{a.port ?? <Dash />}</TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setListenModal({ open: true, edit: a })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeListenAddress"),
-                                itemName: a.address,
-                                onConfirm: () => snmpService.deleteListenAddress(a.address).then(() => {}),
-                              })
-                            }
-                          />
+                        {rowActions(
+                          () => openModal({ kind: "listen", entry: a }),
+                          () => openDelete({ kind: "listen", name: a.address }),
                         )}
                       </TableRow>
                     ))}
@@ -299,9 +448,9 @@ export function SNMPContent() {
                 title={t("content.communitiesTitle")}
                 count={config.communities.length}
                 hasWrite={hasWrite}
-                onAdd={() => setCommunityModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "community", entry: null })}
                 emptyText={t("content.communitiesEmpty")}
-                isEmpty={config.communities.length === 0}
               >
                 <Table>
                   <TableHeader>
@@ -310,36 +459,27 @@ export function SNMPContent() {
                       <TableHead>{t("content.authorization")}</TableHead>
                       <TableHead>{t("content.clients")}</TableHead>
                       <TableHead>{t("content.networks")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {config.communities.map((c) => (
-                      <TableRow key={c.name}>
-                        <TableCell className="font-mono font-medium">{c.name}</TableCell>
-                        <TableCell>
-                          <Badge variant="secondary">
-                            {(c.authorization ?? capabilities.features.community.default_authorization) === "rw"
-                              ? t("content.readWrite")
-                              : t("content.readOnlyAuth")}
-                          </Badge>
-                        </TableCell>
-                        <TableCell>{c.clients.length > 0 ? c.clients.length : <Dash />}</TableCell>
-                        <TableCell>{c.networks.length > 0 ? c.networks.length : <Dash />}</TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setCommunityModal({ open: true, edit: c })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeCommunity"),
-                                itemName: c.name,
-                                onConfirm: () => snmpService.deleteCommunity(c.name).then(() => {}),
-                              })
-                            }
-                          />
-                        )}
-                      </TableRow>
-                    ))}
+                    {config.communities.map((c) => {
+                      const authorization = c.authorization ?? capabilities.features.community.default_authorization;
+                      return (
+                        <TableRow key={c.name}>
+                          <TableCell className="font-mono font-medium">{c.name}</TableCell>
+                          <TableCell>
+                            <Badge variant="secondary">{accessLabels[authorization] ?? authorization}</Badge>
+                          </TableCell>
+                          <TableCell>{c.clients.length > 0 ? c.clients.length : <Dash />}</TableCell>
+                          <TableCell>{c.networks.length > 0 ? c.networks.length : <Dash />}</TableCell>
+                          {rowActions(
+                            () => openModal({ kind: "community", entry: c }),
+                            () => openDelete({ kind: "community", name: c.name }),
+                          )}
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               </SectionCard>
@@ -352,9 +492,9 @@ export function SNMPContent() {
                 title={t("content.trapTargetsV2Title")}
                 count={config.trap_targets.length}
                 hasWrite={hasWrite}
-                onAdd={() => setTrapModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "trap", entry: null })}
                 emptyText={t("content.trapTargetsEmpty")}
-                isEmpty={config.trap_targets.length === 0}
               >
                 <Table>
                   <TableHeader>
@@ -362,26 +502,24 @@ export function SNMPContent() {
                       <TableHead>{t("content.address")}</TableHead>
                       <TableHead>{t("content.community")}</TableHead>
                       <TableHead>{t("content.port")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {config.trap_targets.map((tt) => (
                       <TableRow key={tt.address}>
                         <TableCell className="font-mono font-medium">{tt.address}</TableCell>
-                        <TableCell className="font-mono">{tt.community ?? <Dash />}</TableCell>
+                        <TableCell>
+                          {tt.community === MASKED_SECRET ? (
+                            <Badge variant="secondary">{t("content.secretStored")}</Badge>
+                          ) : (
+                            <Dash />
+                          )}
+                        </TableCell>
                         <TableCell>{tt.port ?? <Dash />}</TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setTrapModal({ open: true, edit: tt })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeTrapTarget"),
-                                itemName: tt.address,
-                                onConfirm: () => snmpService.deleteTrapTarget(tt.address).then(() => {}),
-                              })
-                            }
-                          />
+                        {rowActions(
+                          () => openModal({ kind: "trap", entry: tt }),
+                          () => openDelete({ kind: "trap", name: tt.address }),
                         )}
                       </TableRow>
                     ))}
@@ -392,15 +530,29 @@ export function SNMPContent() {
 
             {/* ---------------------------------------------------- SNMPv3 */}
             <TabsContent value="v3" className="space-y-6 mt-4">
-              {/* Users */}
+              {hasWrite && v3.configured && (
+                <div className="flex justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="text-destructive hover:text-destructive"
+                    onClick={() => openDelete({ kind: "v3" })}
+                    disabled={writeBusy}
+                  >
+                    <Trash2 className="h-4 w-4 mr-2" />
+                    {t("content.removeV3")}
+                  </Button>
+                </div>
+              )}
+
               <SectionCard
                 icon={<Users className="h-4 w-4" />}
                 title={t("content.users")}
                 count={v3.users.length}
                 hasWrite={hasWrite}
-                onAdd={() => setUserModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "user", entry: null })}
                 emptyText={t("content.usersEmpty")}
-                isEmpty={v3.users.length === 0}
               >
                 <Table>
                   <TableHeader>
@@ -410,7 +562,7 @@ export function SNMPContent() {
                       <TableHead>{t("content.mode")}</TableHead>
                       <TableHead>{t("content.auth")}</TableHead>
                       <TableHead>{t("content.privacy")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -418,20 +570,16 @@ export function SNMPContent() {
                       <TableRow key={u.name}>
                         <TableCell className="font-mono font-medium">{u.name}</TableCell>
                         <TableCell className="font-mono">{u.group ?? <Dash />}</TableCell>
-                        <TableCell>{u.mode ? u.mode.toUpperCase() : <Dash />}</TableCell>
-                        <TableCell><CredBadge type={u.auth?.type} /></TableCell>
-                        <TableCell><CredBadge type={u.privacy?.type} /></TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setUserModal({ open: true, edit: u })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeUser"),
-                                itemName: u.name,
-                                onConfirm: () => snmpService.deleteV3User(u.name).then(() => {}),
-                              })
-                            }
-                          />
+                        <TableCell>{u.mode ? (accessLabels[u.mode] ?? u.mode) : <Dash />}</TableCell>
+                        <TableCell>
+                          <CredBadge type={u.auth?.type} />
+                        </TableCell>
+                        <TableCell>
+                          <CredBadge type={u.privacy?.type} />
+                        </TableCell>
+                        {rowActions(
+                          () => openModal({ kind: "user", entry: u }),
+                          () => openDelete({ kind: "user", name: u.name }),
                         )}
                       </TableRow>
                     ))}
@@ -439,15 +587,14 @@ export function SNMPContent() {
                 </Table>
               </SectionCard>
 
-              {/* Groups */}
               <SectionCard
                 icon={<Layers className="h-4 w-4" />}
                 title={t("content.groups")}
                 count={v3.groups.length}
                 hasWrite={hasWrite}
-                onAdd={() => setGroupModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "group", entry: null })}
                 emptyText={t("content.groupsEmpty")}
-                isEmpty={v3.groups.length === 0}
               >
                 <Table>
                   <TableHeader>
@@ -456,27 +603,19 @@ export function SNMPContent() {
                       <TableHead>{t("content.mode")}</TableHead>
                       <TableHead>{t("content.securityLevel")}</TableHead>
                       <TableHead>{t("content.view")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {v3.groups.map((g) => (
                       <TableRow key={g.name}>
                         <TableCell className="font-mono font-medium">{g.name}</TableCell>
-                        <TableCell>{g.mode ? g.mode.toUpperCase() : <Dash />}</TableCell>
-                        <TableCell>{g.seclevel ?? <Dash />}</TableCell>
+                        <TableCell>{g.mode ? (accessLabels[g.mode] ?? g.mode) : <Dash />}</TableCell>
+                        <TableCell>{g.seclevel ? (seclevelLabels[g.seclevel] ?? g.seclevel) : <Dash />}</TableCell>
                         <TableCell className="font-mono">{g.view ?? <Dash />}</TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setGroupModal({ open: true, edit: g })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeGroup"),
-                                itemName: g.name,
-                                onConfirm: () => snmpService.deleteV3Group(g.name).then(() => {}),
-                              })
-                            }
-                          />
+                        {rowActions(
+                          () => openModal({ kind: "group", entry: g }),
+                          () => openDelete({ kind: "group", name: g.name }),
                         )}
                       </TableRow>
                     ))}
@@ -484,22 +623,21 @@ export function SNMPContent() {
                 </Table>
               </SectionCard>
 
-              {/* Views */}
               <SectionCard
                 icon={<Eye className="h-4 w-4" />}
                 title={t("content.views")}
                 count={v3.views.length}
                 hasWrite={hasWrite}
-                onAdd={() => setViewModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "view", entry: null })}
                 emptyText={t("content.viewsEmpty")}
-                isEmpty={v3.views.length === 0}
               >
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
                       <TableHead>{t("content.oidSubtrees")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -519,17 +657,9 @@ export function SNMPContent() {
                             <Dash />
                           )}
                         </TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setViewModal({ open: true, edit: v })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeView"),
-                                itemName: v.name,
-                                onConfirm: () => snmpService.deleteV3View(v.name).then(() => {}),
-                              })
-                            }
-                          />
+                        {rowActions(
+                          () => openModal({ kind: "view", entry: v }),
+                          () => openDelete({ kind: "view", name: v.name }),
                         )}
                       </TableRow>
                     ))}
@@ -537,15 +667,14 @@ export function SNMPContent() {
                 </Table>
               </SectionCard>
 
-              {/* v3 trap targets */}
               <SectionCard
                 icon={<Send className="h-4 w-4" />}
                 title={t("content.tabs.trapTargets")}
                 count={v3.trap_targets.length}
                 hasWrite={hasWrite}
-                onAdd={() => setV3TrapModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "v3Trap", entry: null })}
                 emptyText={t("content.v3TrapTargetsEmpty")}
-                isEmpty={v3.trap_targets.length === 0}
               >
                 <Table>
                   <TableHeader>
@@ -555,7 +684,7 @@ export function SNMPContent() {
                       <TableHead>{t("content.type")}</TableHead>
                       <TableHead>{t("content.protocol")}</TableHead>
                       <TableHead>{t("content.port")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -563,20 +692,12 @@ export function SNMPContent() {
                       <TableRow key={tt.address}>
                         <TableCell className="font-mono font-medium">{tt.address}</TableCell>
                         <TableCell className="font-mono">{tt.user ?? <Dash />}</TableCell>
-                        <TableCell>{tt.type ?? <Dash />}</TableCell>
+                        <TableCell>{tt.type ? (typeLabels[tt.type] ?? tt.type) : <Dash />}</TableCell>
                         <TableCell>{tt.protocol ? tt.protocol.toUpperCase() : <Dash />}</TableCell>
                         <TableCell>{tt.port ?? <Dash />}</TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setV3TrapModal({ open: true, edit: tt })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeV3TrapTarget"),
-                                itemName: tt.address,
-                                onConfirm: () => snmpService.deleteV3TrapTarget(tt.address).then(() => {}),
-                              })
-                            }
-                          />
+                        {rowActions(
+                          () => openModal({ kind: "v3Trap", entry: tt }),
+                          () => openDelete({ kind: "v3Trap", name: tt.address }),
                         )}
                       </TableRow>
                     ))}
@@ -592,16 +713,16 @@ export function SNMPContent() {
                 title={t("content.scriptExtensions")}
                 count={config.script_extensions.length}
                 hasWrite={hasWrite}
-                onAdd={() => setExtModal({ open: true, edit: null })}
+                busy={writeBusy}
+                onAdd={() => openModal({ kind: "extension", entry: null })}
                 emptyText={t("content.scriptExtensionsEmpty")}
-                isEmpty={config.script_extensions.length === 0}
               >
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
                       <TableHead>{t("content.script")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {actionsHead}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -609,17 +730,9 @@ export function SNMPContent() {
                       <TableRow key={e.name}>
                         <TableCell className="font-mono font-medium">{e.name}</TableCell>
                         <TableCell className="font-mono">{e.script ?? <Dash />}</TableCell>
-                        {hasWrite && (
-                          <RowActions
-                            onEdit={() => setExtModal({ open: true, edit: e })}
-                            onDelete={() =>
-                              setDeleteTarget({
-                                title: t("content.removeScriptExtension"),
-                                itemName: e.name,
-                                onConfirm: () => snmpService.deleteScriptExtension(e.name).then(() => {}),
-                              })
-                            }
-                          />
+                        {rowActions(
+                          () => openModal({ kind: "extension", entry: e }),
+                          () => openDelete({ kind: "extension", name: e.name }),
                         )}
                       </TableRow>
                     ))}
@@ -632,109 +745,143 @@ export function SNMPContent() {
       </div>
 
       {/* Modals */}
-      {generalOpen && (
+      {modal.kind === "general" && (
         <SNMPGeneralSettingsModal
-          open={generalOpen}
-          onOpenChange={setGeneralOpen}
+          key={`general-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
           config={config}
           capabilities={capabilities}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {listenModal.open && (
+      {modal.kind === "listen" && (
         <SNMPListenAddressModal
-          open={listenModal.open}
-          onOpenChange={(o) => setListenModal((p) => ({ ...p, open: o }))}
-          existing={listenModal.edit}
+          key={`listen-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
           existingAddresses={config.listen_addresses.map((a) => a.address)}
-          defaultPort={capabilities.features.listen_address.default_port}
-          onSuccess={refresh}
+          capabilities={capabilities}
+          onSuccess={onSaved}
         />
       )}
-      {communityModal.open && (
+      {modal.kind === "community" && (
         <SNMPCommunityModal
-          open={communityModal.open}
-          onOpenChange={(o) => setCommunityModal((p) => ({ ...p, open: o }))}
-          existing={communityModal.edit}
+          key={`community-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
           existingNames={config.communities.map((c) => c.name)}
           capabilities={capabilities}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {trapModal.open && (
+      {modal.kind === "trap" && (
         <SNMPTrapTargetModal
-          open={trapModal.open}
-          onOpenChange={(o) => setTrapModal((p) => ({ ...p, open: o }))}
-          existing={trapModal.edit}
-          existingAddresses={config.trap_targets.map((t) => t.address)}
-          defaultPort={capabilities.features.trap_target.default_port}
-          onSuccess={refresh}
+          key={`trap-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
+          existingAddresses={config.trap_targets.map((tt) => tt.address)}
+          capabilities={capabilities}
+          onSuccess={onSaved}
         />
       )}
-      {extModal.open && (
+      {modal.kind === "extension" && (
         <SNMPScriptExtensionModal
-          open={extModal.open}
-          onOpenChange={(o) => setExtModal((p) => ({ ...p, open: o }))}
-          existing={extModal.edit}
+          key={`extension-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
           existingNames={config.script_extensions.map((e) => e.name)}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {userModal.open && (
+      {modal.kind === "user" && (
         <SNMPv3UserModal
-          open={userModal.open}
-          onOpenChange={(o) => setUserModal((p) => ({ ...p, open: o }))}
-          existing={userModal.edit}
+          key={`user-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
           existingNames={userNames}
           groupNames={groupNames}
+          engineid={v3.engineid}
           capabilities={capabilities}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {groupModal.open && (
+      {modal.kind === "group" && (
         <SNMPv3GroupModal
-          open={groupModal.open}
-          onOpenChange={(o) => setGroupModal((p) => ({ ...p, open: o }))}
-          existing={groupModal.edit}
+          key={`group-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
           existingNames={groupNames}
           viewNames={viewNames}
           capabilities={capabilities}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {viewModal.open && (
+      {modal.kind === "view" && (
         <SNMPv3ViewModal
-          open={viewModal.open}
-          onOpenChange={(o) => setViewModal((p) => ({ ...p, open: o }))}
-          existing={viewModal.edit}
+          key={`view-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
           existingNames={viewNames}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {v3TrapModal.open && (
+      {modal.kind === "v3Trap" && (
         <SNMPv3TrapTargetModal
-          open={v3TrapModal.open}
-          onOpenChange={(o) => setV3TrapModal((p) => ({ ...p, open: o }))}
-          existing={v3TrapModal.edit}
-          existingAddresses={v3.trap_targets.map((t) => t.address)}
+          key={`v3trap-${modalKey}`}
+          open={modalOpen}
+          onOpenChange={setModalOpen}
+          entry={modal.entry}
+          existingAddresses={v3.trap_targets.map((tt) => tt.address)}
           userNames={userNames}
           capabilities={capabilities}
-          onSuccess={refresh}
+          onSuccess={onSaved}
         />
       )}
-      {deleteTarget && (
-        <SNMPConfirmDeleteModal
-          open={!!deleteTarget}
-          onOpenChange={(o) => {
-            if (!o) setDeleteTarget(null);
-          }}
-          title={deleteTarget.title}
-          itemName={deleteTarget.itemName}
-          description={deleteTarget.description}
-          onConfirm={deleteTarget.onConfirm}
-          onSuccess={refresh}
-        />
-      )}
+
+      <AlertDialog open={deleteOpen} onOpenChange={handleDeleteOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{deleteTitles[deleteTarget.kind]}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleteTarget.kind === "service"
+                ? t("delete.serviceConfirm")
+                : deleteTarget.kind === "v3"
+                  ? t("delete.v3Confirm")
+                  : t.rich("delete.confirm", {
+                      name: deleteTarget.name,
+                      item: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
+                    })}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {deleteError && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-sm text-destructive whitespace-pre-wrap">{deleteError}</p>
+            </div>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deleteSaving}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleDelete}
+              disabled={deleteSaving}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {deleteSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("delete.remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
@@ -745,9 +892,7 @@ function Field({ label, value, mono }: { label: string; value?: string | null; m
   return (
     <div className="flex flex-col">
       <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className={`text-sm ${mono ? "font-mono" : ""}`}>
-        {value ? value : <Dash />}
-      </dd>
+      <dd className={`text-sm ${mono ? "font-mono" : ""}`}>{value ? value : <Dash />}</dd>
     </div>
   );
 }
@@ -759,7 +904,9 @@ function BadgeRow({ label, values, empty }: { label: string; values: string[]; e
       {values.length > 0 ? (
         <div className="flex flex-wrap gap-2">
           {values.map((v) => (
-            <Badge key={v} variant="secondary" className="font-mono text-xs">{v}</Badge>
+            <Badge key={v} variant="secondary" className="font-mono text-xs">
+              {v}
+            </Badge>
           ))}
         </div>
       ) : (
@@ -772,42 +919,24 @@ function BadgeRow({ label, values, empty }: { label: string; values: string[]; e
 function CredBadge({ type }: { type?: string | null }) {
   if (!type) return <Dash />;
   return (
-    <Badge variant="secondary" className="uppercase text-xs">{type}</Badge>
-  );
-}
-
-function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
-  return (
-    <TableCell>
-      <div className="flex items-center gap-1">
-        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={onEdit}>
-          <Pencil className="h-3.5 w-3.5" />
-        </Button>
-        <Button
-          variant="ghost"
-          size="icon"
-          className="h-7 w-7 text-destructive hover:text-destructive"
-          onClick={onDelete}
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </Button>
-      </div>
-    </TableCell>
+    <Badge variant="secondary" className="uppercase text-xs">
+      {type}
+    </Badge>
   );
 }
 
 interface SectionCardProps {
-  icon: React.ReactNode;
+  icon: ReactNode;
   title: string;
   count: number;
   hasWrite: boolean;
+  busy: boolean;
   onAdd: () => void;
   emptyText: string;
-  isEmpty: boolean;
-  children: React.ReactNode;
+  children: ReactNode;
 }
 
-function SectionCard({ icon, title, count, hasWrite, onAdd, emptyText, isEmpty, children }: SectionCardProps) {
+function SectionCard({ icon, title, count, hasWrite, busy, onAdd, emptyText, children }: SectionCardProps) {
   const tc = useTranslations("common");
   return (
     <Card>
@@ -819,7 +948,7 @@ function SectionCard({ icon, title, count, hasWrite, onAdd, emptyText, isEmpty, 
             {count > 0 && <Badge variant="secondary">{count}</Badge>}
           </CardTitle>
           {hasWrite && (
-            <Button size="sm" variant="outline" onClick={onAdd}>
+            <Button size="sm" variant="outline" onClick={onAdd} disabled={busy}>
               <Plus className="h-4 w-4 mr-1" />
               {tc("add")}
             </Button>
@@ -827,11 +956,7 @@ function SectionCard({ icon, title, count, hasWrite, onAdd, emptyText, isEmpty, 
         </div>
       </CardHeader>
       <CardContent className="px-4 pb-4">
-        {isEmpty ? (
-          <p className="text-sm text-muted-foreground py-4 text-center">{emptyText}</p>
-        ) : (
-          children
-        )}
+        {count === 0 ? <p className="text-sm text-muted-foreground py-4 text-center">{emptyText}</p> : children}
       </CardContent>
     </Card>
   );

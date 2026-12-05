@@ -13,265 +13,191 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { snmpService, SNMPCapabilities, SNMPv3TrapTarget } from "@/lib/api/snmp";
 import {
-  snmpService,
-  SNMPv3TrapTarget,
-  SNMPCapabilities,
-  SNMPv3CredentialUpdate,
-} from "@/lib/api/snmp";
+  normalizeV3TrapTargetDraft,
+  snmpV3TrapTargetDraft,
+  snmpV3TrapTargetProblem,
+  snmpV3TrapTargetSaveOps,
+  storedSecretMode,
+  type SNMPv3TrapTargetDraft,
+} from "@/lib/api/snmp-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 import { SNMPv3CredentialFields } from "./SNMPv3CredentialFields";
-import { isValidIP } from "./SNMPMultiValueField";
 
-interface SNMPv3TrapTargetModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  existing: SNMPv3TrapTarget | null;
+  /** null for Add. */
+  entry: SNMPv3TrapTarget | null;
+  /** The configured v3 trap targets (Add rejects a taken one). */
   existingAddresses: string[];
+  /** The configured v3 user names. */
   userNames: string[];
   capabilities: SNMPCapabilities;
   onSuccess: () => void;
 }
 
-const DEFAULT = "__default__";
-
 export function SNMPv3TrapTargetModal({
   open,
   onOpenChange,
-  existing,
+  entry,
   existingAddresses,
   userNames,
   capabilities,
   onSuccess,
-}: SNMPv3TrapTargetModalProps) {
+}: Props) {
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
-  const isEdit = existing !== null;
+  const isEdit = entry !== null;
   const v3 = capabilities.features.v3;
-
-  const [address, setAddress] = useState(existing?.address ?? "");
-  const [user, setUser] = useState(existing?.user ?? "");
-  const [type, setType] = useState(existing?.type ?? DEFAULT);
-  const [protocol, setProtocol] = useState(existing?.protocol ?? DEFAULT);
-  const [port, setPort] = useState(existing?.port ?? "");
-
-  const [authEnabled, setAuthEnabled] = useState(!!existing?.auth?.type ||
-    !!existing?.auth?.encrypted_password || !!existing?.auth?.plaintext_password);
-  const [auth, setAuth] = useState<SNMPv3CredentialUpdate>({
-    type: existing?.auth?.type ?? "",
-    passwordMode: existing?.auth?.encrypted_password ? "encrypted" : "plaintext",
-    password: "",
-  });
-
-  const [privacyEnabled, setPrivacyEnabled] = useState(!!existing?.privacy?.type ||
-    !!existing?.privacy?.encrypted_password || !!existing?.privacy?.plaintext_password);
-  const [privacy, setPrivacy] = useState<SNMPv3CredentialUpdate>({
-    type: existing?.privacy?.type ?? "",
-    passwordMode: existing?.privacy?.encrypted_password ? "encrypted" : "plaintext",
-    password: "",
-  });
-
-  const [submitting, setSubmitting] = useState(false);
+  const typeLabels: Record<string, string> = { inform: t("values.inform"), trap: t("values.trap") };
+  const protocolLabels = Object.fromEntries((v3.trap_protocol_values || []).map((p) => [p, p.toUpperCase()]));
+  const [draft, setDraft] = useState<SNMPv3TrapTargetDraft>(() => snmpV3TrapTargetDraft(entry));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const update = (patch: Partial<SNMPv3TrapTargetDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const problem = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
+  const hasChanges = snmpV3TrapTargetSaveOps(entry, normalizeV3TrapTargetDraft(draft)).length > 0;
+  const authStored = storedSecretMode(entry?.auth);
+  const privacyStored = storedSecretMode(entry?.privacy);
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    const addr = address.trim();
-    if (!addr) {
-      setError(t("trap.addressRequired"));
-      return;
-    }
-    if (!isValidIP(addr)) {
-      setError(t("validation.invalidIp"));
-      return;
-    }
-    if (!isEdit && existingAddresses.includes(addr)) {
-      setError(t("trap.exists", { address: addr }));
-      return;
-    }
-    if (privacyEnabled && !authEnabled) {
-      setError(t("validation.privacyRequiresAuth"));
-      return;
-    }
-    setSubmitting(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await snmpService.saveV3TrapTarget(existing, {
-        address: addr,
-        user: user.trim(),
-        type: type === DEFAULT ? "" : type,
-        protocol: protocol === DEFAULT ? "" : protocol,
-        port,
-        authEnabled,
-        auth,
-        privacyEnabled,
-        privacy,
-      });
+      await snmpService.saveV3TrapTarget(entry, normalizeV3TrapTargetDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, t("v3Trap.saveFailed")));
     } finally {
-      setSubmitting(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            {isEdit ? t("v3Trap.editTitle") : t("v3Trap.addTitle")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("v3Trap.description")}
-          </DialogDescription>
+          <DialogTitle>{isEdit ? t("v3Trap.editTitle") : t("v3Trap.addTitle")}</DialogTitle>
+          <DialogDescription>{t("v3Trap.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 py-1">
-            <div className="space-y-1.5">
-              <Label htmlFor="v3trap-address">{t("trap.targetAddress")}</Label>
-              <Input
-                id="v3trap-address"
-                placeholder={t("trap.addressPlaceholder")}
-                value={address}
-                onChange={(e) => {
-                  setAddress(e.target.value);
-                  setError(null);
-                }}
-                disabled={isEdit}
-                className={isEdit ? "font-mono bg-muted" : "font-mono"}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label className="text-sm font-medium">{t("content.user")}</Label>
-              {userNames.length > 0 ? (
-                <Select
-                  value={user === "" ? DEFAULT : user}
-                  onValueChange={(v) => setUser(v === DEFAULT ? "" : v)}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("v3Trap.selectUser")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT}>{tc("none")}</SelectItem>
-                    {userNames.map((u) => (
-                      <SelectItem key={u} value={u}>
-                        {u}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Input
-                  placeholder={t("v3Trap.usernamePlaceholder")}
-                  value={user}
-                  onChange={(e) => setUser(e.target.value)}
-                  className="font-mono"
-                />
-              )}
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <Label className="text-sm font-medium">{t("content.type")}</Label>
-                <Select value={type} onValueChange={setType}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT}>{t("v3Trap.defaultInform")}</SelectItem>
-                    {v3.trap_type_values.map((tv) => (
-                      <SelectItem key={tv} value={tv}>
-                        {tv === "inform" ? t("v3Trap.inform") : t("v3Trap.trap")}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-sm font-medium">{t("content.protocol")}</Label>
-                <Select value={protocol} onValueChange={setProtocol}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={DEFAULT}>{t("general.defaultValue", { value: "UDP" })}</SelectItem>
-                    {v3.trap_protocol_values.map((p) => (
-                      <SelectItem key={p} value={p}>
-                        {p.toUpperCase()}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="v3trap-port" className="text-sm font-medium">
-                  {t("content.port")}
-                </Label>
-                <Input
-                  id="v3trap-port"
-                  type="number"
-                  min={1}
-                  max={65535}
-                  placeholder={v3.default_trap_port}
-                  value={port}
-                  onChange={(e) => setPort(e.target.value)}
-                />
-              </div>
-            </div>
-
-            <Separator />
-
-            <SNMPv3CredentialFields
-              title={t("credential.authTitle")}
-              description={t("credential.authDescription")}
-              typeOptions={v3.auth_types}
-              enabled={authEnabled}
-              onEnabledChange={setAuthEnabled}
-              value={auth}
-              onChange={setAuth}
-              original={existing?.auth ?? null}
-              idPrefix="v3trap-auth"
-            />
-
-            <SNMPv3CredentialFields
-              title={t("credential.privacyTitle")}
-              description={t("credential.privacyDescription")}
-              typeOptions={v3.privacy_types}
-              enabled={privacyEnabled}
-              onEnabledChange={setPrivacyEnabled}
-              value={privacy}
-              onChange={setPrivacy}
-              original={existing?.privacy ?? null}
-              idPrefix="v3trap-privacy"
+        <div className="space-y-5 py-1">
+          <div className="space-y-1.5">
+            <Label htmlFor="v3trap-address">{t("trap.targetAddress")}</Label>
+            <Input
+              id="v3trap-address"
+              placeholder={t("trap.addressPlaceholder")}
+              value={draft.address}
+              onChange={(e) => update({ address: e.target.value })}
+              disabled={isEdit}
+              className={isEdit ? "font-mono bg-muted" : "font-mono"}
             />
           </div>
-        </ScrollArea>
 
-        {error && (
+          <div className="space-y-1.5">
+            <Label htmlFor="v3trap-user">{t("content.user")}</Label>
+            <NamedListSelect
+              id="v3trap-user"
+              value={draft.user}
+              names={userNames}
+              onValueChange={(user) => update({ user })}
+            />
+          </div>
+
+          <div className="grid grid-cols-3 gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="v3trap-type">{t("content.type")}</Label>
+              <NamedListSelect
+                id="v3trap-type"
+                value={draft.type}
+                names={v3.trap_type_values || []}
+                labels={typeLabels}
+                onValueChange={(type) => update({ type })}
+                noneLabel={t("general.defaultValue", {
+                  value: typeLabels[v3.default_trap_type] ?? v3.default_trap_type,
+                })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="v3trap-protocol">{t("content.protocol")}</Label>
+              <NamedListSelect
+                id="v3trap-protocol"
+                value={draft.protocol}
+                names={v3.trap_protocol_values || []}
+                labels={protocolLabels}
+                onValueChange={(protocol) => update({ protocol })}
+                noneLabel={t("general.defaultValue", { value: v3.default_trap_protocol.toUpperCase() })}
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="v3trap-port">{t("content.port")}</Label>
+              <Input
+                id="v3trap-port"
+                type="number"
+                inputMode="numeric"
+                min={v3.port_range.min}
+                max={v3.port_range.max}
+                placeholder={t("general.defaultValue", { value: v3.default_trap_port })}
+                value={draft.port}
+                onChange={(e) => update({ port: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <SNMPv3CredentialFields
+            idPrefix="v3trap-auth"
+            title={t("credential.authTitle")}
+            types={v3.auth_types || []}
+            defaultType={v3.default_auth_type}
+            value={draft.auth}
+            onChange={(auth) => update({ auth })}
+            stored={authStored !== null && authStored === draft.auth.secret.mode}
+            minLength={v3.password_min_length}
+          />
+
+          <SNMPv3CredentialFields
+            idPrefix="v3trap-privacy"
+            title={t("credential.privacyTitle")}
+            types={v3.privacy_types || []}
+            defaultType={v3.default_privacy_type}
+            value={draft.privacy}
+            onChange={(privacy) => update({ privacy })}
+            stored={privacyStored !== null && privacyStored === draft.privacy.secret.mode}
+            minLength={v3.password_min_length}
+          />
+        </div>
+
+        {(problem || error) && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
             <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
+            <span className="whitespace-pre-wrap">
+              {problem ? t(`v3Trap.errors.${problem.key}`, problem.values) : error}
+            </span>
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={submitting}>
-            {submitting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>

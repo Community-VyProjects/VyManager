@@ -249,3 +249,7 @@ jobs:
       - name: Run Dynamic DNS save-op tests
         working-directory: frontend
         run: npm run test:dns-dynamic-save
+
+      - name: Run SNMP save-op tests
+        working-directory: frontend
+        run: npm run test:snmp-save

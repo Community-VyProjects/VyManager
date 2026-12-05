@@ -1,4 +1,29 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import {
+  snmpCommunitySaveOps,
+  snmpDeleteCommunityOps,
+  snmpDeleteListenAddressOps,
+  snmpDeleteOps,
+  snmpDeleteScriptExtensionOps,
+  snmpDeleteTrapTargetOps,
+  snmpDeleteV3GroupOps,
+  snmpDeleteV3Ops,
+  snmpDeleteV3TrapTargetOps,
+  snmpDeleteV3UserOps,
+  snmpDeleteV3ViewOps,
+  snmpGeneralSaveOps,
+  snmpListenAddressSaveOps,
+  snmpScriptExtensionSaveOps,
+  snmpTrapTargetSaveOps,
+  snmpV3GroupSaveOps,
+  snmpV3TrapTargetSaveOps,
+  snmpV3UserSaveOps,
+  snmpV3ViewSaveOps,
+  type SNMPGeneralSettings,
+  type SNMPv3TrapTargetSettings,
+  type SNMPv3UserSettings,
+} from "./snmp-save-ops";
 
 // ============================================================================
 // Config types (mirror backend Pydantic models)
@@ -11,7 +36,8 @@ export interface SNMPListenAddress {
 
 export interface SNMPCommunity {
   name: string;
-  authorization: string | null; // ro | rw
+  /** ro | rw; null when unset (the lab default ro). */
+  authorization: string | null;
   clients: string[];
   networks: string[];
 }
@@ -23,35 +49,31 @@ export interface SNMPScriptExtension {
 
 export interface SNMPTrapTarget {
   address: string;
+  /** `"***"` when a community is stored; the secret itself is never returned. */
   community: string | null;
   port: string | null;
 }
 
-export interface SNMPv3Auth {
-  type: string | null; // md5 | sha
-  plaintext_password: string | null;
-  encrypted_password: string | null;
-}
-
-export interface SNMPv3Privacy {
-  type: string | null; // des | aes
+/** An SNMPv3 `auth` or `privacy` block; each password is `"***"` when stored. */
+export interface SNMPv3Credential {
+  type: string | null;
   plaintext_password: string | null;
   encrypted_password: string | null;
 }
 
 export interface SNMPv3Group {
   name: string;
-  mode: string | null; // ro | rw
-  seclevel: string | null; // noauth | auth | priv
+  mode: string | null;
+  seclevel: string | null;
   view: string | null;
 }
 
 export interface SNMPv3User {
   name: string;
   group: string | null;
-  mode: string | null; // ro | rw
-  auth: SNMPv3Auth | null;
-  privacy: SNMPv3Privacy | null;
+  mode: string | null;
+  auth: SNMPv3Credential | null;
+  privacy: SNMPv3Credential | null;
 }
 
 export interface SNMPv3ViewOid {
@@ -68,14 +90,16 @@ export interface SNMPv3View {
 export interface SNMPv3TrapTarget {
   address: string;
   user: string | null;
-  type: string | null; // inform | trap
-  protocol: string | null; // udp | tcp
+  type: string | null;
+  protocol: string | null;
   port: string | null;
-  auth: SNMPv3Auth | null;
-  privacy: SNMPv3Privacy | null;
+  auth: SNMPv3Credential | null;
+  privacy: SNMPv3Credential | null;
 }
 
 export interface SNMPv3 {
+  /** `service snmp v3` exists (a bare node counts). */
+  configured: boolean;
   engineid: string | null;
   groups: SNMPv3Group[];
   users: SNMPv3User[];
@@ -84,10 +108,12 @@ export interface SNMPv3 {
 }
 
 export interface SNMPConfig {
+  /** `service snmp` exists (a bare node counts). */
+  configured: boolean;
   contact: string | null;
   description: string | null;
   location: string | null;
-  protocol: string | null; // udp | tcp
+  protocol: string | null;
   trap_source: string | null;
   vrf: string | null;
   smux_peers: string[];
@@ -101,36 +127,51 @@ export interface SNMPConfig {
   v3: SNMPv3;
 }
 
+/** A type alias (not an interface) so it passes as ICU message values. */
+export type NumericRange = {
+  min: number;
+  max: number;
+};
+
+interface Feature {
+  supported: boolean;
+  description: string;
+}
+
 export interface SNMPCapabilities {
   version: string;
   features: {
-    snmp: { supported: boolean; description: string };
-    protocol: { supported: boolean; description: string; values: string[]; default: string };
-    oid_enable: { supported: boolean; description: string; multi_value: boolean; values: string[] };
-    smux_peer: { supported: boolean; description: string; multi_value: boolean };
-    listen_address: { supported: boolean; description: string; default_port: string };
-    community: {
-      supported: boolean;
-      description: string;
+    snmp: Feature & { text_max_length: number };
+    protocol: Feature & { values: string[]; default: string };
+    oid_enable: Feature & { multi_value: boolean; values: string[] };
+    smux_peer: Feature & { multi_value: boolean };
+    listen_address: Feature & { default_port: string; port_range: NumericRange };
+    community: Feature & {
       authorization_values: string[];
       default_authorization: string;
+      name_max_length: number;
     };
-    mib: { supported: boolean; description: string; interface_prefixes: string[] };
-    script_extensions: { supported: boolean; description: string };
-    trap_target: { supported: boolean; description: string; default_port: string };
-    v3: {
-      supported: boolean;
-      description: string;
+    mib: Feature & { interface_prefixes: string[]; interface_max_range: NumericRange };
+    script_extensions: Feature;
+    trap_target: Feature & { default_port: string; port_range: NumericRange };
+    v3: Feature & {
       auth_types: string[];
+      default_auth_type: string;
       privacy_types: string[];
+      default_privacy_type: string;
       mode_values: string[];
+      default_mode: string;
       seclevel_values: string[];
+      default_seclevel: string;
       trap_type_values: string[];
+      default_trap_type: string;
       trap_protocol_values: string[];
+      default_trap_protocol: string;
       default_trap_port: string;
+      port_range: NumericRange;
+      password_min_length: number;
     };
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
 }
 
 export interface BatchOperation {
@@ -144,153 +185,7 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
-// ============================================================================
-// Update payload types
-// ============================================================================
-
-export interface SNMPGeneralUpdate {
-  original: SNMPConfig;
-  contact: string;
-  description: string;
-  location: string;
-  protocol: string; // "" = default (udp)
-  trapSource: string;
-  vrf: string;
-  engineid: string;
-  smuxPeers: string[];
-  oidEnable: string[];
-  mibInterfaces: string[];
-  mibInterfaceMax: string;
-}
-
-export interface SNMPListenAddressUpdate {
-  address: string;
-  port: string; // "" = default (161)
-}
-
-export interface SNMPCommunityUpdate {
-  name: string;
-  authorization: string; // "" = default (ro)
-  clients: string[];
-  networks: string[];
-}
-
-export interface SNMPTrapTargetUpdate {
-  address: string;
-  community: string;
-  port: string; // "" = default (162)
-}
-
-export interface SNMPScriptExtensionUpdate {
-  name: string;
-  script: string; // "" = none
-}
-
-export interface SNMPv3CredentialUpdate {
-  type: string; // "" = unset
-  passwordMode: "plaintext" | "encrypted";
-  password: string; // "" = unchanged (edit) / unset (create)
-}
-
-export interface SNMPv3UserUpdate {
-  name: string;
-  group: string;
-  mode: string; // "" = default
-  authEnabled: boolean;
-  auth: SNMPv3CredentialUpdate;
-  privacyEnabled: boolean;
-  privacy: SNMPv3CredentialUpdate;
-}
-
-export interface SNMPv3GroupUpdate {
-  name: string;
-  mode: string; // "" = default (ro)
-  seclevel: string; // "" = default (auth)
-  view: string;
-}
-
-export interface SNMPv3ViewUpdate {
-  name: string;
-  oids: SNMPv3ViewOid[];
-}
-
-export interface SNMPv3TrapTargetUpdate {
-  address: string;
-  user: string;
-  type: string; // "" = default (inform)
-  protocol: string; // "" = default (udp)
-  port: string; // "" = default (162)
-  authEnabled: boolean;
-  auth: SNMPv3CredentialUpdate;
-  privacyEnabled: boolean;
-  privacy: SNMPv3CredentialUpdate;
-}
-
-// ============================================================================
-// Helpers
-// ============================================================================
-
-/** Build set/delete ops for a single-value field that may be cleared. */
-function diffSingle(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  oldVal: string | null | undefined,
-  newVal: string
-): void {
-  const o = oldVal ?? "";
-  if (newVal === o) return;
-  if (newVal === "") ops.push({ op: deleteOp });
-  else ops.push({ op: setOp, value: newVal });
-}
-
-/** Build set/delete ops for a single-value field scoped to one entity (e.g. "addr"). */
-function diffSingleScoped(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  scope: string,
-  oldVal: string | null | undefined,
-  newVal: string
-): void {
-  const o = oldVal ?? "";
-  if (newVal === o) return;
-  if (newVal === "") ops.push({ op: deleteOp, value: scope });
-  else ops.push({ op: setOp, value: `${scope},${newVal}` });
-}
-
-/** Build set/delete ops for a scoped multi-value list (e.g. community clients). */
-function diffMultiScoped(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  scope: string,
-  oldVals: string[],
-  newVals: string[]
-): void {
-  for (const v of oldVals.filter((x) => !newVals.includes(x))) {
-    ops.push({ op: deleteOp, value: `${scope},${v}` });
-  }
-  for (const v of newVals.filter((x) => !oldVals.includes(x))) {
-    ops.push({ op: setOp, value: `${scope},${v}` });
-  }
-}
-
-/** Build set/delete ops for a global multi-value list. */
-function diffMulti(
-  ops: BatchOperation[],
-  setOp: string,
-  deleteOp: string,
-  oldVals: string[],
-  newVals: string[]
-): void {
-  for (const v of oldVals.filter((x) => !newVals.includes(x))) {
-    ops.push({ op: deleteOp, value: v });
-  }
-  for (const v of newVals.filter((x) => !oldVals.includes(x))) {
-    ops.push({ op: setOp, value: v });
-  }
-}
+const NO_CHANGES: VyOSResponse = { success: true };
 
 // ============================================================================
 // Service
@@ -307,352 +202,101 @@ class SNMPService {
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/snmp/batch", {
-      operations,
-    });
-    if (!result.success) throw new Error(result.error || "Operation failed");
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/snmp/batch", { operations });
+    if (!result.success) {
+      const error: ApiError = { message: result.error || "" };
+      throw error;
+    }
     return result;
   }
 
-  // -------------------------------------------------------------- General
-  async updateGeneral(u: SNMPGeneralUpdate): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const o = u.original;
-
-    diffSingle(ops, "set_contact", "delete_contact", o.contact, u.contact.trim());
-    diffSingle(ops, "set_description", "delete_description", o.description, u.description.trim());
-    diffSingle(ops, "set_location", "delete_location", o.location, u.location.trim());
-    diffSingle(ops, "set_protocol", "delete_protocol", o.protocol, u.protocol);
-    diffSingle(ops, "set_trap_source", "delete_trap_source", o.trap_source, u.trapSource.trim());
-    diffSingle(ops, "set_vrf", "delete_vrf", o.vrf, u.vrf.trim());
-    diffSingle(ops, "set_v3_engineid", "delete_v3_engineid", o.v3.engineid, u.engineid.trim());
-    diffSingle(
-      ops,
-      "set_mib_interface_max",
-      "delete_mib_interface_max",
-      o.mib_interface_max,
-      u.mibInterfaceMax.trim()
-    );
-
-    diffMulti(ops, "set_smux_peer", "delete_smux_peer", o.smux_peers, u.smuxPeers);
-    diffMulti(ops, "set_oid_enable", "delete_oid_enable", o.oid_enable, u.oidEnable);
-    diffMulti(ops, "set_mib_interface", "delete_mib_interface", o.mib_interfaces, u.mibInterfaces);
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async saveGeneral(original: SNMPConfig, updated: SNMPGeneralSettings): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpGeneralSaveOps(original, updated));
   }
 
-  // ------------------------------------------------------- Listen address
-  async saveListenAddress(
-    original: SNMPListenAddress | null,
-    u: SNMPListenAddressUpdate
-  ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const addr = u.address.trim();
-    if (original === null) ops.push({ op: "set_listen_address", value: addr });
-    diffSingleScoped(
-      ops,
-      "set_listen_address_port",
-      "delete_listen_address_port",
-      addr,
-      original?.port,
-      u.port.trim()
-    );
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  /** `original` is null for a new listen address. */
+  async saveListenAddress(original: SNMPListenAddress | null, updated: SNMPListenAddress): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpListenAddressSaveOps(original, updated));
   }
 
   async deleteListenAddress(address: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_listen_address", value: address }]);
+    return this.batchConfigure(snmpDeleteListenAddressOps(address));
   }
 
-  // ----------------------------------------------------------- Community
-  async saveCommunity(
-    original: SNMPCommunity | null,
-    u: SNMPCommunityUpdate
-  ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = u.name.trim();
-    if (original === null) ops.push({ op: "set_community", value: name });
-
-    diffSingleScoped(
-      ops,
-      "set_community_authorization",
-      "delete_community_authorization",
-      name,
-      original?.authorization,
-      u.authorization
-    );
-    diffMultiScoped(
-      ops,
-      "set_community_client",
-      "delete_community_client",
-      name,
-      original?.clients ?? [],
-      u.clients
-    );
-    diffMultiScoped(
-      ops,
-      "set_community_network",
-      "delete_community_network",
-      name,
-      original?.networks ?? [],
-      u.networks
-    );
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async saveCommunity(original: SNMPCommunity | null, updated: SNMPCommunity): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpCommunitySaveOps(original, updated));
   }
 
   async deleteCommunity(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_community", value: name }]);
+    return this.batchConfigure(snmpDeleteCommunityOps(name));
   }
 
-  // -------------------------------------------- Trap target (v1/v2c)
-  async saveTrapTarget(
-    original: SNMPTrapTarget | null,
-    u: SNMPTrapTargetUpdate
-  ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const addr = u.address.trim();
-    if (original === null) ops.push({ op: "set_trap_target", value: addr });
-
-    diffSingleScoped(
-      ops,
-      "set_trap_target_community",
-      "delete_trap_target_community",
-      addr,
-      original?.community,
-      u.community.trim()
-    );
-    diffSingleScoped(
-      ops,
-      "set_trap_target_port",
-      "delete_trap_target_port",
-      addr,
-      original?.port,
-      u.port.trim()
-    );
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async saveTrapTarget(original: SNMPTrapTarget | null, updated: SNMPTrapTarget): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpTrapTargetSaveOps(original, updated));
   }
 
   async deleteTrapTarget(address: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_trap_target", value: address }]);
+    return this.batchConfigure(snmpDeleteTrapTargetOps(address));
   }
 
-  // -------------------------------------------------- Script extension
   async saveScriptExtension(
     original: SNMPScriptExtension | null,
-    u: SNMPScriptExtensionUpdate
+    updated: SNMPScriptExtension,
   ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = u.name.trim();
-    if (original === null) ops.push({ op: "set_script_extension", value: name });
-    diffSingleScoped(
-      ops,
-      "set_script_extension_script",
-      "delete_script_extension_script",
-      name,
-      original?.script,
-      u.script.trim()
-    );
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+    return this.batchConfigure(snmpScriptExtensionSaveOps(original, updated));
   }
 
-  async deleteScriptExtension(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_script_extension", value: name }]);
+  /** `configured` is every stored extension (the last one goes with its section). */
+  async deleteScriptExtension(name: string, configured: readonly SNMPScriptExtension[]): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpDeleteScriptExtensionOps(name, configured));
   }
 
-  // ----------------------------------------------------------- v3 user
-  async saveV3User(
-    original: SNMPv3User | null,
-    u: SNMPv3UserUpdate
-  ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = u.name.trim();
-    if (original === null) ops.push({ op: "set_v3_user", value: name });
-
-    diffSingleScoped(ops, "set_v3_user_group", "delete_v3_user_group", name, original?.group, u.group.trim());
-    diffSingleScoped(ops, "set_v3_user_mode", "delete_v3_user_mode", name, original?.mode, u.mode);
-
-    this.diffCredential(
-      ops,
-      name,
-      "v3_user_auth",
-      original?.auth ?? null,
-      u.authEnabled ? u.auth : null
-    );
-    this.diffCredential(
-      ops,
-      name,
-      "v3_user_privacy",
-      original?.privacy ?? null,
-      u.privacyEnabled ? u.privacy : null
-    );
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async saveV3User(original: SNMPv3User | null, updated: SNMPv3UserSettings): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpV3UserSaveOps(original, updated));
   }
 
   async deleteV3User(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_v3_user", value: name }]);
+    return this.batchConfigure(snmpDeleteV3UserOps(name));
   }
 
-  // ---------------------------------------------------------- v3 group
-  async saveV3Group(
-    original: SNMPv3Group | null,
-    u: SNMPv3GroupUpdate
-  ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = u.name.trim();
-    if (original === null) ops.push({ op: "set_v3_group", value: name });
-
-    diffSingleScoped(ops, "set_v3_group_mode", "delete_v3_group_mode", name, original?.mode, u.mode);
-    diffSingleScoped(ops, "set_v3_group_seclevel", "delete_v3_group_seclevel", name, original?.seclevel, u.seclevel);
-    diffSingleScoped(ops, "set_v3_group_view", "delete_v3_group_view", name, original?.view, u.view.trim());
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async saveV3Group(original: SNMPv3Group | null, updated: SNMPv3Group): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpV3GroupSaveOps(original, updated));
   }
 
   async deleteV3Group(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_v3_group", value: name }]);
+    return this.batchConfigure(snmpDeleteV3GroupOps(name));
   }
 
-  // ----------------------------------------------------------- v3 view
-  async saveV3View(
-    original: SNMPv3View | null,
-    u: SNMPv3ViewUpdate
-  ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const name = u.name.trim();
-    if (original === null) ops.push({ op: "set_v3_view", value: name });
-
-    const origOids = original?.oids ?? [];
-    const newOidKeys = u.oids.map((o) => o.oid);
-
-    // Removed OIDs
-    for (const o of origOids.filter((x) => !newOidKeys.includes(x.oid))) {
-      ops.push({ op: "delete_v3_view_oid", value: `${name},${o.oid}` });
-    }
-    // Added / changed OIDs
-    for (const oid of u.oids) {
-      const prev = origOids.find((x) => x.oid === oid.oid) ?? null;
-      if (prev === null) ops.push({ op: "set_v3_view_oid", value: `${name},${oid.oid}` });
-      // mask
-      diffSingleScoped(
-        ops,
-        "set_v3_view_oid_mask",
-        "delete_v3_view_oid_mask",
-        `${name},${oid.oid}`,
-        prev?.mask,
-        (oid.mask ?? "").trim()
-      );
-      // excludes (scoped to view,oid)
-      diffMultiScoped(
-        ops,
-        "set_v3_view_oid_exclude",
-        "delete_v3_view_oid_exclude",
-        `${name},${oid.oid}`,
-        prev?.exclude ?? [],
-        oid.exclude
-      );
-    }
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  async saveV3View(original: SNMPv3View | null, updated: SNMPv3View): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpV3ViewSaveOps(original, updated));
   }
 
   async deleteV3View(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_v3_view", value: name }]);
+    return this.batchConfigure(snmpDeleteV3ViewOps(name));
   }
 
-  // -------------------------------------------------- v3 trap target
   async saveV3TrapTarget(
     original: SNMPv3TrapTarget | null,
-    u: SNMPv3TrapTargetUpdate
+    updated: SNMPv3TrapTargetSettings,
   ): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const addr = u.address.trim();
-    if (original === null) ops.push({ op: "set_v3_trap_target", value: addr });
-
-    diffSingleScoped(ops, "set_v3_trap_target_user", "delete_v3_trap_target_user", addr, original?.user, u.user.trim());
-    diffSingleScoped(ops, "set_v3_trap_target_type", "delete_v3_trap_target_type", addr, original?.type, u.type);
-    diffSingleScoped(ops, "set_v3_trap_target_protocol", "delete_v3_trap_target_protocol", addr, original?.protocol, u.protocol);
-    diffSingleScoped(ops, "set_v3_trap_target_port", "delete_v3_trap_target_port", addr, original?.port, u.port.trim());
-
-    this.diffCredential(
-      ops,
-      addr,
-      "v3_trap_target_auth",
-      original?.auth ?? null,
-      u.authEnabled ? u.auth : null
-    );
-    this.diffCredential(
-      ops,
-      addr,
-      "v3_trap_target_privacy",
-      original?.privacy ?? null,
-      u.privacyEnabled ? u.privacy : null
-    );
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+    return this.batchConfigure(snmpV3TrapTargetSaveOps(original, updated));
   }
 
   async deleteV3TrapTarget(address: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_v3_trap_target", value: address }]);
+    return this.batchConfigure(snmpDeleteV3TrapTargetOps(address));
   }
 
-  // ----------------------------------------------------------- internal
-  /**
-   * Diff an auth/privacy credential block. `prefix` is the builder method stem,
-   * e.g. "v3_user_auth" -> set_v3_user_auth_type / *_plaintext_password / ...
-   * Passwords are only written when a (non-empty) new value is supplied, since
-   * VyOS hashes plaintext on commit and never returns it for comparison.
-   */
-  private diffCredential(
-    ops: BatchOperation[],
-    scope: string,
-    prefix: string,
-    original: SNMPv3Auth | SNMPv3Privacy | null,
-    next: SNMPv3CredentialUpdate | null
-  ): void {
-    // Disabling the credential block entirely.
-    if (next === null) {
-      if (original?.type) ops.push({ op: `delete_${prefix}_type`, value: scope });
-      if (original?.plaintext_password)
-        ops.push({ op: `delete_${prefix}_plaintext_password`, value: scope });
-      if (original?.encrypted_password)
-        ops.push({ op: `delete_${prefix}_encrypted_password`, value: scope });
-      return;
-    }
+  /** `delete service snmp v3`, bare node included. */
+  async deleteV3(): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpDeleteV3Ops());
+  }
 
-    diffSingleScoped(
-      ops,
-      `set_${prefix}_type`,
-      `delete_${prefix}_type`,
-      scope,
-      original?.type,
-      next.type
-    );
-
-    const pw = next.password.trim();
-    if (pw !== "") {
-      if (next.passwordMode === "plaintext") {
-        ops.push({ op: `set_${prefix}_plaintext_password`, value: `${scope},${pw}` });
-        if (original?.encrypted_password)
-          ops.push({ op: `delete_${prefix}_encrypted_password`, value: scope });
-      } else {
-        ops.push({ op: `set_${prefix}_encrypted_password`, value: `${scope},${pw}` });
-        if (original?.plaintext_password)
-          ops.push({ op: `delete_${prefix}_plaintext_password`, value: scope });
-      }
-    }
+  /** `delete service snmp`, bare node included. */
+  async deleteService(): Promise<VyOSResponse> {
+    return this.batchConfigure(snmpDeleteOps());
   }
 }
 
