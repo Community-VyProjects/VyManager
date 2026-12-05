@@ -1,9 +1,11 @@
 """DNS Dynamic Service Router.
 
 API endpoints for managing VyOS Dynamic DNS (ddclient) configuration.
+service dns dynamic has the same leaves on VyOS 1.4 and 1.5; the protocol
+list and the password length differ and come from the mapper.
 
 Endpoints:
-  GET  /vyos/dns-dynamic/capabilities  — version-aware feature flags
+  GET  /vyos/dns-dynamic/capabilities  — ranges and allowed values
   GET  /vyos/dns-dynamic/config        — normalized dynamic DNS configuration
   GET  /vyos/dns-dynamic/status        — resolved addresses from the ddclient cache
   POST /vyos/dns-dynamic/batch         — atomic set/delete operations
@@ -12,20 +14,27 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
-from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dns_dynamic import DNSDynamicMapper
 from vyos_builders.dns_dynamic import DNSDynamicBatchBuilder
 from dns_dynamic_status import DynamicDnsStatusResponse, fetch_dynamic_dns_status
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+import re
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/dns-dynamic", tags=["dns-dynamic"])
+
+# Lab `name` regex (both versions), checked on the first argument of the
+# entry ops (`set_name_*`, `delete_name*`). Global ops take an interval or a
+# VRF name, which the lab validates by its own rules.
+NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9]+")
+ENTRY_OP_PREFIXES = ("set_name_", "delete_name")
 
 
 # ============================================================================
@@ -35,6 +44,7 @@ router = APIRouter(prefix="/vyos/dns-dynamic", tags=["dns-dynamic"])
 
 class DynamicAddressConfig(BaseModel):
     interface: Optional[str] = None
+    web: bool = False  # `address web` exists (a bare node counts)
     web_url: Optional[str] = None
     web_skip: Optional[str] = None
 
@@ -44,7 +54,7 @@ class DynamicNameEntry(BaseModel):
     protocol: Optional[str] = None
     server: Optional[str] = None
     username: Optional[str] = None
-    password: Optional[str] = None
+    password: Optional[str] = None  # "***" when stored; never the secret
     hostnames: List[str] = []
     ip_version: Optional[str] = None
     address: DynamicAddressConfig = Field(default_factory=DynamicAddressConfig)
@@ -57,6 +67,7 @@ class DynamicNameEntry(BaseModel):
 
 
 class DNSDynamicConfig(BaseModel):
+    configured: bool = False  # service dns dynamic exists (a bare node counts)
     interval: Optional[int] = None
     vrf: Optional[str] = None
     entries: List[DynamicNameEntry] = []
@@ -67,9 +78,8 @@ class DNSDynamicBatchOperation(BaseModel):
     value: Optional[str] = Field(
         None,
         description=(
-            "Argument(s) for the operation. "
-            "Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated."
+            "Argument(s) for the operation, comma-separated (\"name,value\"); "
+            "the last argument keeps any further commas. None for a zero-arg op."
         ),
     )
 
@@ -90,7 +100,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_dns_dynamic_capabilities(request: Request):
-    """Return DNS dynamic feature capabilities based on the VyOS version."""
+    """Return DNS dynamic ranges and the allowed values for this device."""
     await require_read_permission(request, FeatureGroup.DNS_DYNAMIC)
     try:
         service = get_session_vyos_service(request)
@@ -100,6 +110,8 @@ async def get_dns_dynamic_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dns_dynamic_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -116,9 +128,12 @@ async def get_dns_dynamic_config(http_request: Request, refresh: bool = False):
     await require_read_permission(http_request, FeatureGroup.DNS_DYNAMIC)
     try:
         service = get_session_vyos_service(http_request)
+        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("dns_dynamic", service.get_version())
+        mapper = cast(DNSDynamicMapper, CommandMapperRegistry.get_mapper("dns_dynamic", version))
         return DNSDynamicConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_dns_dynamic_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -158,36 +173,23 @@ async def dns_dynamic_batch_configure(
         builder = DNSDynamicBatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+            # Not stripped: a password or description may hold spaces.
+            entry_op = operation.op.startswith(ENTRY_OP_PREFIXES)
+            call_comma_batch_op(
+                builder,
+                operation.op,
+                operation.value,
+                name_pattern=NAME_PATTERN if entry_op else None,
+            )
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "DNS dynamic configuration updated"},
+            data={"message": "DNS dynamic configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in dns_dynamic_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")
-
-

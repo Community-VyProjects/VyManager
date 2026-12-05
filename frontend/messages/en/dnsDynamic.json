@@ -20,22 +20,21 @@
     "resolvedIp": "Resolved IP",
     "statusUnavailable": "Unavailable",
     "deleteTitle": "Delete DDNS Entry",
-    "deleteConfirm": "Remove DDNS entry <mono>{name}</mono>?"
+    "deleteConfirm": "Remove DDNS entry <mono>{name}</mono>?",
+    "deleteServiceTitle": "Delete Dynamic DNS",
+    "deleteServiceConfirm": "Remove the whole Dynamic DNS service, including every entry and the global settings?",
+    "deleteFailed": "Failed to delete"
   },
   "entry": {
     "addTitle": "Add DDNS Entry",
     "editTitle": "Edit DDNS Entry",
     "description": "Configure a Dynamic DNS update entry.",
-    "nameRequired": "Name is required",
     "tabBasic": "Basic",
     "tabAddress": "Address",
     "tabOptions": "Options",
-    "nameCannotChange": "Name cannot be changed after creation.",
     "serverOptional": "Server (optional)",
     "username": "Username",
-    "usernamePlaceholder": "username",
     "password": "Password",
-    "passwordPlaceholder": "password",
     "selectPlaceholder": "Select...",
     "both": "Both",
     "source": "Source",
@@ -44,18 +43,42 @@
     "skipWords": "Skip Words (optional)",
     "skipWordsPlaceholder": "words to skip in response",
     "ttl": "TTL (seconds)",
-    "expiryTime": "Expiry Time (days)",
+    "expiryTime": "Expiry Time (seconds)",
     "waitTime": "Wait Time (seconds)",
     "keyFile": "Key File Path (optional)",
     "zone": "DNS Zone (optional)",
-    "adding": "Adding..."
+    "adding": "Adding...",
+    "errors": {
+      "nameRequired": "Name is required",
+      "nameInvalid": "Name may only contain letters, digits, hyphens and underscores",
+      "nameExists": "An entry named {name} already exists",
+      "protocolRequired": "Select a protocol",
+      "hostnameRequired": "Add at least one hostname",
+      "addressRequired": "Select an interface",
+      "skipNeedsUrl": "Skip words need a web URL",
+      "usernameNotAscii": "Username may only contain ASCII characters",
+      "usernameTooLong": "Username must be at most {max} characters",
+      "passwordRequired": "Password is required for this protocol",
+      "passwordMasked": "Enter the password itself, not the mask",
+      "passwordNotAscii": "Password may only contain ASCII characters",
+      "passwordTooLong": "Password must be at most {max} characters",
+      "serverRequired": "nsupdate requires a server",
+      "keyRequired": "nsupdate requires a key file",
+      "ttlRange": "TTL must be between {min} and {max}",
+      "expiryTimeRange": "Expiry time must be between {min} and {max} seconds",
+      "waitTimeRange": "Wait time must be between {min} and {max} seconds",
+      "expiryBeforeWait": "Expiry time must not be less than the wait time",
+      "saveFailed": "Failed to save the DDNS entry"
+    }
   },
   "global": {
     "title": "Global DDNS Settings",
     "description": "Configure global Dynamic DNS service settings.",
-    "intervalRange": "Interval must be between 60 and 3600 seconds",
     "interval": "Check Interval (seconds)",
-    "intervalHelp": "How often to check for IP changes (60–3600 s).",
-    "vrfOptional": "VRF (optional)"
+    "vrfOptional": "VRF (optional)",
+    "errors": {
+      "intervalRange": "Interval must be between {min} and {max} seconds",
+      "saveFailed": "Failed to save the global settings"
+    }
   }
 }

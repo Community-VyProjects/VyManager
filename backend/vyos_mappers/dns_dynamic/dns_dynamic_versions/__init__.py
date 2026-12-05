@@ -1,29 +1,19 @@
-"""Factory for version-specific DNS Dynamic mappers."""
+"""Factory for DNS Dynamic mappers.
+
+Both labs have the same leaves. The shared class carries the 1.4 values and is
+returned directly on 1.4; the 1.5 subclass overrides the values that differ. A
+rolling string is 1.5. Only a string that contains ``1.4`` is 1.4.
+"""
+
 from ..dns_dynamic import DNSDynamicMapper
-from .v1_4 import DNSDynamicMapperV1_4
 from .v1_5 import DNSDynamicMapperV1_5
 
 
-def get_dns_dynamic_mapper(version: str):
-    """Return a version-merged DNS Dynamic mapper."""
-    base = DNSDynamicMapper(version)
-
+def get_dns_dynamic_mapper(version: str) -> DNSDynamicMapper:
+    """Return the DNS Dynamic mapper for this device."""
     if "1.4" in version:
-        version_specific = DNSDynamicMapperV1_4()
-    else:
-        version_specific = DNSDynamicMapperV1_5()
+        return DNSDynamicMapper(version)
+    return DNSDynamicMapperV1_5(version)
 
-    class MergedMapper:
-        # parse_config must live here. A method on the base mapper is bound
-        # to `base`, so version branches would not see the merged mapper.
-        def parse_config(self, full_config):
-            from ..config_parse import parse_config as parse_dns_dynamic_config
 
-            return parse_dns_dynamic_config(self, full_config)
-
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
-
-    return MergedMapper()
+__all__ = ["DNSDynamicMapperV1_5", "get_dns_dynamic_mapper"]
