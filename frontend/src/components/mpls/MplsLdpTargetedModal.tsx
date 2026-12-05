@@ -1,248 +1,141 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { AlertCircle, Loader2, X, Plus } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { mplsService, type MplsLdpConfig, type MplsRanges } from "@/lib/api/mpls";
 import {
-  MplsLdpTargetedNeighborIpv4,
-  MplsLdpTargetedNeighborIpv6,
-  MplsLdpConfig,
-} from "@/lib/api/mpls";
+  FAMILY_LABELS,
+  MPLS_FAMILIES,
+  mplsLdpTargetedDraft,
+  mplsLdpTargetedProblem,
+  mplsLdpTargetedSaveOps,
+  normalizeLdpTargetedDraft,
+  type MplsFamily,
+  type MplsLdpTargetedDraft,
+  type MplsTargetedDraft,
+} from "@/lib/api/mpls-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { MplsErrorLine, MplsNumberField } from "./MplsFields";
 
-interface MplsLdpTargetedModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (updated: Pick<MplsLdpConfig, "targeted_neighbor_ipv4" | "targeted_neighbor_ipv6">) => Promise<void>;
-  current: Pick<MplsLdpConfig, "targeted_neighbor_ipv4" | "targeted_neighbor_ipv6">;
+  ldp: MplsLdpConfig;
+  ranges: MplsRanges;
+  onSuccess: () => void;
 }
 
-function TargetedNeighborSection({
-  label,
-  value,
-  onChange,
-}: {
-  label: string;
-  value: MplsLdpTargetedNeighborIpv4 | MplsLdpTargetedNeighborIpv6;
-  onChange: (updated: MplsLdpTargetedNeighborIpv4 | MplsLdpTargetedNeighborIpv6) => void;
-}) {
+/** `ldp targeted-neighbor ipv4` and `ipv6` in one save. */
+export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSuccess }: Props) {
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
-  const [newAddress, setNewAddress] = useState("");
-
-  const addAddress = () => {
-    const addr = newAddress.trim();
-    if (!addr || value.addresses.includes(addr)) return;
-    onChange({ ...value, addresses: [...value.addresses, addr] });
-    setNewAddress("");
-  };
-
-  const removeAddress = (addr: string) => {
-    onChange({ ...value, addresses: value.addresses.filter((a) => a !== addr) });
-  };
-
-  return (
-    <div className="space-y-4">
-      {/* Enable toggle */}
-      <div className="flex items-center gap-3">
-        <Checkbox
-          id={`targeted-enable-${label}`}
-          checked={value.enable}
-          onCheckedChange={(checked) => onChange({ ...value, enable: checked === true })}
-        />
-        <Label htmlFor={`targeted-enable-${label}`} className="cursor-pointer">
-          {t("targetedModal.enable", { family: label })}
-        </Label>
-      </div>
-
-      {/* Address chip list */}
-      <div className="space-y-2">
-        <Label>{t("targetedModal.addresses")}</Label>
-        <div className="flex flex-wrap gap-2 min-h-[36px] p-2 border rounded-md bg-muted/30">
-          {value.addresses.map((addr) => (
-            <Badge key={addr} variant="secondary" className="gap-1 font-mono text-xs">
-              {addr}
-              <button
-                onClick={() => removeAddress(addr)}
-                className="ml-1 hover:text-destructive transition-colors"
-                aria-label={t("overview.removeInterface", { name: addr })}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-          {value.addresses.length === 0 && (
-            <span className="text-xs text-muted-foreground self-center">{t("targetedModal.noAddresses")}</span>
-          )}
-        </div>
-        <div className="flex gap-2">
-          <Input
-            value={newAddress}
-            onChange={(e) => setNewAddress(e.target.value)}
-            placeholder={label === "IPv4" ? t("general.ipv4Placeholder") : t("general.ipv6Placeholder")}
-            onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addAddress(); } }}
-          />
-          <Button type="button" variant="outline" size="icon" onClick={addAddress}>
-            <Plus className="h-4 w-4" />
-          </Button>
-        </div>
-      </div>
-
-      {/* Hello Holdtime */}
-      <div className="grid grid-cols-2 gap-4">
-        <div className="space-y-2">
-          <Label htmlFor={`targeted-holdtime-${label}`}>{t("targetedModal.helloHoldtimeSeconds")}</Label>
-          <Input
-            id={`targeted-holdtime-${label}`}
-            type="number"
-            min={0}
-            value={value.hello_holdtime ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...value,
-                hello_holdtime: e.target.value ? parseInt(e.target.value, 10) : null,
-              })
-            }
-            placeholder={tc("default")}
-          />
-        </div>
-
-        <div className="space-y-2">
-          <Label htmlFor={`targeted-interval-${label}`}>{t("targetedModal.helloIntervalSeconds")}</Label>
-          <Input
-            id={`targeted-interval-${label}`}
-            type="number"
-            min={0}
-            value={value.hello_interval ?? ""}
-            onChange={(e) =>
-              onChange({
-                ...value,
-                hello_interval: e.target.value ? parseInt(e.target.value, 10) : null,
-              })
-            }
-            placeholder={tc("default")}
-          />
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function MplsLdpTargetedModal({
-  open,
-  onOpenChange,
-  onSubmit,
-  current,
-}: MplsLdpTargetedModalProps) {
-  const t = useTranslations("mpls");
-  const tc = useTranslations("common");
-  const [ipv4, setIpv4] = useState<MplsLdpTargetedNeighborIpv4>({
-    enable: false,
-    addresses: [],
-    hello_holdtime: null,
-    hello_interval: null,
-  });
-  const [ipv6, setIpv6] = useState<MplsLdpTargetedNeighborIpv6>({
-    enable: false,
-    addresses: [],
-    hello_holdtime: null,
-    hello_interval: null,
-  });
-  const [loading, setLoading] = useState(false);
+  const [draft, setDraft] = useState<MplsLdpTargetedDraft>(() => mplsLdpTargetedDraft(ldp));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setIpv4({ ...current.targeted_neighbor_ipv4, addresses: [...current.targeted_neighbor_ipv4.addresses] });
-      setIpv6({ ...current.targeted_neighbor_ipv6, addresses: [...current.targeted_neighbor_ipv6.addresses] });
-      setError(null);
-    }
-  }, [open, current]);
+  const problem = mplsLdpTargetedProblem(ldp, draft, ranges);
+  const hasChanges = mplsLdpTargetedSaveOps(ldp, normalizeLdpTargetedDraft(draft)).length > 0;
 
-  const handleClose = () => {
-    if (!loading) {
-      onOpenChange(false);
-    }
+  const update = (family: MplsFamily, patch: Partial<MplsTargetedDraft>) => {
+    setDraft((prev) => ({ ...prev, [family]: { ...prev[family], ...patch } }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    setLoading(true);
+    if (problem || !hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await onSubmit({
-        targeted_neighbor_ipv4: ipv4,
-        targeted_neighbor_ipv6: ipv6,
-      });
+      await mplsService.saveLdpTargeted(ldp, normalizeLdpTargetedDraft(draft));
+      onSuccess();
       onOpenChange(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+    } catch (err) {
+      setError(thrownMessage(err, t("errors.saveLdpTargeted")));
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("targetedModal.title")}</DialogTitle>
         </DialogHeader>
 
-        <Tabs defaultValue="ipv4">
-          <TabsList className="mb-4">
-            <TabsTrigger value="ipv4">IPv4</TabsTrigger>
-            <TabsTrigger value="ipv6">IPv6</TabsTrigger>
-          </TabsList>
+        <div className="space-y-6 py-2">
+          {MPLS_FAMILIES.map((family) => {
+            const label = FAMILY_LABELS[family];
+            const value = draft[family];
+            return (
+              <fieldset key={family} className="space-y-4" disabled={saving}>
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    id={`targeted-enable-${family}`}
+                    checked={value.enable}
+                    onCheckedChange={(checked) => update(family, { enable: checked === true })}
+                  />
+                  <Label htmlFor={`targeted-enable-${family}`} className="cursor-pointer">
+                    {t("targetedModal.enable", { family: label })}
+                  </Label>
+                </div>
 
-          <TabsContent value="ipv4">
-            <TargetedNeighborSection
-              label="IPv4"
-              value={ipv4}
-              onChange={(v) => setIpv4(v as MplsLdpTargetedNeighborIpv4)}
-            />
-          </TabsContent>
+                <MultiValueInput
+                  label={t("targetedModal.addresses", { family: label })}
+                  values={value.addresses}
+                  onChange={(addresses) => update(family, { addresses })}
+                  placeholder={family === "ipv4" ? t("general.ipv4Placeholder") : t("general.ipv6Placeholder")}
+                />
 
-          <TabsContent value="ipv6">
-            <TargetedNeighborSection
-              label="IPv6"
-              value={ipv6}
-              onChange={(v) => setIpv6(v as MplsLdpTargetedNeighborIpv6)}
-            />
-          </TabsContent>
-        </Tabs>
+                <div className="grid grid-cols-2 gap-4">
+                  <MplsNumberField
+                    id={`targeted-holdtime-${family}`}
+                    label={t("targeted.helloHoldtime")}
+                    value={value.hello_holdtime}
+                    onChange={(hello_holdtime) => update(family, { hello_holdtime })}
+                    range={ranges.hello_timer}
+                    placeholder={tc("default")}
+                  />
+                  <MplsNumberField
+                    id={`targeted-interval-${family}`}
+                    label={t("targeted.helloInterval")}
+                    value={value.hello_interval}
+                    onChange={(hello_interval) => update(family, { hello_interval })}
+                    range={ranges.hello_timer}
+                    placeholder={tc("default")}
+                  />
+                </div>
+              </fieldset>
+            );
+          })}
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <MplsErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {tc("saving")}
-              </>
-            ) : (
-              tc("saveChanges")
-            )}
+          <Button onClick={handleSubmit} disabled={saving || !!problem || !hasChanges}>
+            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {tc("save")}
           </Button>
         </DialogFooter>
       </DialogContent>
