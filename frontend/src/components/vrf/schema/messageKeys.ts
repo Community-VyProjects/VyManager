@@ -36,5 +36,5 @@ export function optionSegment(value: string): string {
 }
 
 export function groupScope(group: EntityGroupSpec): string {
-  return keySegment([group.createOp.replace(/^vrf_/, ""), ...(group.args ?? [])].join(" "));
+  return keySegment(group.createOp.replace(/^vrf_/, ""));
 }

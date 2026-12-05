@@ -73,8 +73,7 @@ export function EntityListEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const baseCtx = [...contextArgs, ...(group.args ?? [])];
-  const prefix = [vrfName, ...baseCtx];
+  const prefix = [vrfName, ...contextArgs];
   const pluralLabel = group.pluralLabel ?? `${group.label}s`;
 
   const handleDelete = async (id: string) => {
@@ -105,7 +104,7 @@ export function EntityListEditor({
         setError(result.error || t("entityList.createFailed"));
       } else {
         onRefresh();
-        if (group.schema.length > 0) setEditId(id);
+        setEditId(id);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : t("entityList.createFailed"));
@@ -189,12 +188,10 @@ export function EntityListEditor({
               <div key={id} className="flex items-center justify-between rounded-md border px-3 py-2">
                 <span className="font-mono text-sm">{id}</span>
                 <div className="flex items-center gap-1">
-                  {group.schema.length > 0 && (
                   <Button size="sm" variant="ghost" onClick={() => setEditId(id)} disabled={busy}>
                     <Pencil className="h-3.5 w-3.5 mr-1" />
                     {tc("edit")}
                   </Button>
-                  )}
                   {(group.children || []).map((cg, idx) => (
                     <Button key={cg.label + idx} size="sm" variant="ghost" onClick={() => setChildCtx({ id, index: idx })} disabled={busy}>
                       <Layers className="h-3.5 w-3.5 mr-1" />
@@ -223,7 +220,7 @@ export function EntityListEditor({
           sections={group.schema}
           scope={groupScope(group)}
           rawConfig={entities[editId]}
-          contextArgs={[...baseCtx, editId]}
+          contextArgs={[...contextArgs, editId]}
           capabilities={capabilities}
           canWrite={canWrite}
           onSaved={onRefresh}
@@ -249,7 +246,7 @@ export function EntityListEditor({
             </DialogHeader>
             <EntityListEditor
               vrfName={vrfName}
-              contextArgs={[...baseCtx, childCtx.id]}
+              contextArgs={[...contextArgs, childCtx.id]}
               group={group.children[childCtx.index]}
               rawParent={entities[childCtx.id]}
               capabilities={capabilities}

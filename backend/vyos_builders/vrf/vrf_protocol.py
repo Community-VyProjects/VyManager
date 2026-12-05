@@ -429,12 +429,13 @@ def run_vrf_protocol_op(
 
     prefix = ["vrf", "name", vrf_name]
     mapper = owner.mappers.get(f"vrf_{proto}")
-    # A protocol with no VRF mapper of its own takes exactly the global
-    # builder's values, as the global batch route does. The VRF BGP screen
-    # still sends the address family to global ops that fix it (#1507).
-    strict = mapper is None
+    # A value on a global op that takes none is refused, as on the global
+    # batch routes: dropping it would run a wider op than the one asked for.
+    # The VRF BGP screen still sends the address family to the l2vpn-evpn
+    # toggles, whose global ops fix it (#1507).
+    strict = proto != "bgp"
     if suffix is None:
-        if strict and value is not None:
+        if value is not None:
             raise ArityError("takes no value")
         path = prefix + ["protocols", proto]
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)

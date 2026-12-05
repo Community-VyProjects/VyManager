@@ -377,6 +377,11 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
                 required = sum(1 for p in params.values() if p.default is inspect.Parameter.empty)
 
                 if count == 0:
+                    if operation.value:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Operation {operation.op} takes no value",
+                        )
                     method()
                     continue
                 if not operation.value:

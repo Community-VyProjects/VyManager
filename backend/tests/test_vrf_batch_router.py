@@ -245,9 +245,12 @@ def test_isis_router_level_ldp_sync_is_400(client, operation):
     ("delete_vrf_isis_spf_delay_ietf", "T-V,init-delay"),
     ("delete_vrf_isis", "T-V,net"),
     ("set_vrf_isis_te_export", "T-V,extra"),
+    ("delete_vrf_ospf", "T-V,area"),
+    ("set_bind_to_all", "T-V"),
+    ("delete_bind_to_all", "T-V"),
 ])
-def test_isis_value_on_a_valueless_op_is_400(client, commit, op, value):
-    """The global IS-IS route refuses it too; dropping the value would widen the op."""
+def test_value_on_a_valueless_op_is_400(client, commit, op, value):
+    """The global routes refuse it too; dropping the value would widen the op."""
     commit["version"] = "1.5"
     resp = _post(client, [{"op": op, "value": value}])
     assert resp.status_code == 400, resp.text

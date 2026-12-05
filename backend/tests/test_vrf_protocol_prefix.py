@@ -158,18 +158,36 @@ def test_set_op_with_only_a_delete_getter_is_not_an_arity_error():
     assert not isinstance(err.value, ArityError)
 
 
-def test_value_on_a_valueless_global_op_is_dropped_only_where_a_vrf_mapper_remains():
-    """The VRF BGP screen sends the address family to global ops that fix it."""
+def test_bgp_l2vpn_evpn_toggle_still_takes_the_address_family():
+    """The VRF BGP screen sends the address family to global ops that fix it (#1507)."""
     vrf = VrfBatchBuilder("1.5")
     vrf.set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni("blue", "l2vpn-evpn")
     assert vrf.get_operations() == [{"op": "set", "path": [
         "vrf", "name", "blue", "protocols", "bgp", "address-family", "l2vpn-evpn", "advertise-all-vni",
     ]}]
-    for name in ("set_vrf_isis_te_export", "delete_vrf_isis", "set_vrf_isis"):
-        vrf = VrfBatchBuilder("1.5")
-        with pytest.raises(ArityError, match=f"^Operation {name} takes no value$"):
-            getattr(vrf, name)("blue", "extra")
-        assert vrf.get_operations() == []
+
+
+@pytest.mark.parametrize("name, message", [
+    ("set_vrf_isis_te_export", "takes no value"),
+    ("set_vrf_ospf_log_adjacency_changes", "takes no value"),
+    ("set_vrf_ospfv3_log_adjacency_changes", "takes no value"),
+    # The protocol roots, BGP included.
+    ("set_vrf_isis", "takes no value"),
+    ("delete_vrf_isis", "takes no value"),
+    ("delete_vrf_ospf", "takes no value"),
+    ("delete_vrf_ospfv3", "takes no value"),
+    ("delete_vrf_bgp", "takes no value"),
+    # A delete goes on to the VRF mapper, which has no path the value fits.
+    ("delete_vrf_ospf_distance_ospf", "has the wrong number of comma-separated values"),
+    ("delete_vrf_ospf_graceful_restart", "has the wrong number of comma-separated values"),
+    ("delete_vrf_ospfv3_distance_ospfv3", "has the wrong number of comma-separated values"),
+])
+def test_value_on_a_valueless_op_is_not_dropped(name, message):
+    """Dropping it would delete or set the whole node instead of the leaf asked for."""
+    vrf = VrfBatchBuilder("1.5")
+    with pytest.raises(ArityError, match=f"^Operation {name} {message}$"):
+        getattr(vrf, name)("blue", "extra")
+    assert vrf.get_operations() == []
 
 
 def test_vrf_isis_lfa_tagged_nodes_round_trip():
