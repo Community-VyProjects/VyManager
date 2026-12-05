@@ -1,7 +1,9 @@
 """The staged changes of each router, in the ``staged_changes`` table.
 
-One row is one save: the operations a page sent, each with the observation it
-was staged against (``conflicts.observe``). The rows of a router, in ``seq``
+One row is one save: the operations of a page's save that change something
+(``net.without_no_ops``), each with the observation it was staged against
+(``conflicts.observe``). A later save by the same author can cut a row down
+again (``reseal_change``, ``replace_operations``). The rows of a router, in ``seq``
 order, are its candidate. They are keyed by the router (``device_keys``), so
 every verified instance row on it shares them.
 
@@ -22,7 +24,8 @@ candidate in memory and adds to it one change at a time), always above every
 seq the router has; the table refuses a second row with the same one.
 
 What this does not do: someone who can write to the database can still delete
-rows, or put back a row they copied before it was removed. The binding stops
+rows, or put back a row (or the earlier ciphertext of a row whose operations
+were cut down since, see ``reseal_change``) they copied before. The binding stops
 them from changing what a stored change says, whose it is, or where it stands
 among the rows that are there.
 
@@ -36,7 +39,7 @@ import binascii
 import json
 import os
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -224,6 +227,28 @@ def seal_change(
     return SealedChange(change=change, payload=payload, nonce=nonce)
 
 
+def reseal_change(change: StagedChange, operations: Sequence[StagedOperation]) -> SealedChange:
+    """The same change (id, seq, author, page, time, groups) holding fewer operations, sealed again.
+
+    For a change that a later save of its author made partly moot. Its row is
+    then rewritten with ``replace_operations``; the columns the ciphertext is tied to do
+    not change, so the new ciphertext opens where the old one did.
+
+    Raises ValueError when no operation is left (remove the change instead) or
+    SSH_ENCRYPTION_KEY is not usable.
+    """
+    if not operations:
+        raise ValueError("a staged change needs at least one operation")
+    kept = replace(change, operations=tuple(operations))
+    payload, nonce = _seal(
+        change.device_key,
+        _bound(change.id, change.seq, change.device_key, change.train, change.author, change.feature, change.created_at),
+        kept.operations or (),
+        kept.groups,
+    )
+    return SealedChange(change=kept, payload=payload, nonce=nonce)
+
+
 async def insert(conn: Any, sealed: SealedChange) -> None:
     """Store a sealed change. A second row with the router's seq is refused.
 
@@ -251,6 +276,15 @@ async def insert(conn: Any, sealed: SealedChange) -> None:
         await run(change.instance_id)
     except asyncpg.ForeignKeyViolationError:
         await run(None)
+
+
+async def replace_operations(conn: Any, sealed: SealedChange) -> None:
+    """Store the new ciphertext of a resealed change (``reseal_change``) in its row, if the row is there."""
+    change = sealed.change
+    await conn.execute(
+        'UPDATE staged_changes SET "payload" = $3, "nonce" = $4 WHERE "id" = $1 AND "deviceKey" = $2',
+        change.id, change.device_key, sealed.payload, sealed.nonce,
+    )
 
 
 async def list_all(conn: Any) -> List[StagedChange]:

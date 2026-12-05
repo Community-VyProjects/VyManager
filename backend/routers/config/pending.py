@@ -11,17 +11,18 @@ under; committing everyone's needs write on the configuration.
 """
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
+from pyvyos.core.rest_client import ApiResponse
 from starlette.concurrency import run_in_threadpool
 
 import candidate_state
 import commit_confirm_state
 import config_commits
 import device_keys
-from config_candidate import kinds, masking
+from config_candidate import kinds, masking, net
 from config_candidate.store import StagedChange
 from fastapi_permissions import (
     is_read_only_token,
@@ -64,6 +65,35 @@ class PendingChange(BaseModel):
 
 class PendingChangesResponse(BaseModel):
     changes: List[PendingChange]
+
+
+class PendingDiffLine(BaseModel):
+    """One line of the router's config as the pending changes would leave it (see ``net.diff_lines``)."""
+
+    depth: int
+    # "same" for a line shown for context (or, with ``more``, for that many unchanged entries left out).
+    status: Literal["same", "added", "removed", "changed"]
+    # The words of the line as printed, secrets masked: a node, a tag node and its value, or a leaf and one value.
+    words: List[str]
+    # For a changed leaf: the line as the router has it now.
+    old_words: Optional[List[str]] = None
+    more: int = 0
+    # The pending changes that make this line differ (ids from ``changes``).
+    changes: List[str] = []
+
+
+class PendingDiffChange(BaseModel):
+    id: str
+    author: PendingAuthor
+
+
+class PendingDiffResponse(BaseModel):
+    lines: List[PendingDiffLine]
+    changes: List[PendingDiffChange]
+    # Changes not in the comparison: they cannot be read here, were staged for another VyOS
+    # release, no longer fit the configuration tree, or are the caller's own but were staged with
+    # a write permission the caller no longer has (see pending_diff).
+    left_out: List[str] = []
 
 
 class DiscardPendingRequest(BaseModel):
@@ -118,18 +148,12 @@ def _shown(
     removes_own: bool = False, removes_others: bool = False,
 ) -> PendingChange:
     mine = _is_mine(change, actor)
-    # Neither side's organization unknown counts as the same one.
-    same_org = mine or bool(actor and actor.org_id and change.author.org_id == actor.org_id)
     return PendingChange(
         id=change.id,
         seq=change.seq,
         feature=change.feature,
         created_at=change.created_at.isoformat(),
-        author=PendingAuthor(
-            name=change.author.name if same_org else None,
-            mine=mine,
-            other_organization=not same_org,
-        ),
+        author=_author(change, actor),
         operations=None if change.operations is None else [
             PendingOperation(op=operation.op, path=masking.masked(list(operation.path), change.train))
             for operation in change.operations
@@ -201,27 +225,27 @@ def _remove_between_commits(
     The remove waits for the commit; what the commit took is then gone and is not counted.
     The router is looked up once, for the removal and for its history entry (the row can stop
     being verified meanwhile), and the entry is noted before the lock is let go, so it comes
-    before the next commit's.
+    before the next commit's. It notes the changes as they are under the lock: one cut down
+    by a later save since the caller read it keeps its id.
     """
     with device_keys.write_lock(instance_id):
         router = candidate_state.router_of(instance_id)
         if router is None:
             return []
-        removed = candidate_state.remove_on(router, [change.id for change in wanted])
+        ids = {change.id for change in wanted}
+        held = [change for change in candidate_state.pending_on(router) if change.id in ids]
+        removed = candidate_state.remove_on(router, [change.id for change in held])
         _note_removal(
             router, instance_id, actor,
-            [change for change in wanted if change.id in removed and not _is_mine(change, actor)],
+            [change for change in held if change.id in removed and not _is_mine(change, actor)],
         )
         return removed
 
 
-@router.get("", response_model=PendingChangesResponse)
-async def list_pending(request: Request):
-    """The changes staged for the active instance's router, oldest first.
+async def _visible(request: Request) -> Tuple[List[StagedChange], bool]:
+    """The pending changes the caller may see, and whether that is all of them.
 
-    Every change for who may read the configuration; for anyone else their
-    own, which they staged from a page they may write and must be able to
-    see, commit and withdraw.
+    All of them with read on the configuration, else the caller's own.
     """
     try:
         await require_read_permission(request, FeatureGroup.CONFIGURATION)
@@ -232,16 +256,95 @@ async def list_pending(request: Request):
         sees_all = False
     instance = require_session_instance(request)
     actor = commit_confirm_state.current_actor.get()
+    return [change for change in candidate_state.pending(instance["id"]) if sees_all or _is_mine(change, actor)], sees_all
+
+
+@router.get("", response_model=PendingChangesResponse)
+async def list_pending(request: Request):
+    """The changes staged for the active instance's router, oldest first.
+
+    Every change for who may read the configuration; for anyone else their
+    own, which they staged from a page they may write and must be able to
+    see, commit and withdraw.
+    """
+    changes, _sees_all = await _visible(request)
+    instance = require_session_instance(request)
+    actor = commit_confirm_state.current_actor.get()
     train = kinds.train_for(instance.get("vyos_version") or "1.5")
-    changes = [
-        change for change in candidate_state.pending(instance["id"]) if sees_all or _is_mine(change, actor)
-    ]
     removes_others = False
     if any(not _is_mine(change, actor) for change in changes):
         removes_others = await _may_write_configuration(request) and await _may_remove_others(request)
     removes_own = not is_read_only_token(request)  # what remove_pending asks for one's own
     return PendingChangesResponse(
         changes=[_shown(change, actor, train, removes_own, removes_others) for change in changes],
+    )
+
+
+# A config read the router refused or did not answer, as the review is told: never the
+# router's own 401/403 (the browser would take it for its own session), never its text.
+_REVIEW_READ_FAILED = "The router's configuration could not be read, so the pending changes cannot be compared with it."
+
+
+def _review(live: Dict[str, Any], version: str, changes: List[StagedChange]) -> Tuple[List[net.DiffLine], List[str]]:
+    """The lines of the comparison, and the changes left out of it."""
+    return net.diff_lines(
+        live, kinds.kinds_for(version), kinds.train_for(version), [net.ChangeOps.of(change) for change in changes],
+    )
+
+
+async def _writes_something(request: Request) -> bool:
+    try:
+        await require_any_write_permission(request)
+    except HTTPException as refused:
+        if refused.status_code != 403:
+            raise
+        return False
+    return True
+
+
+@router.get("/diff", response_model=PendingDiffResponse)
+async def pending_diff(request: Request):
+    """The router's configuration with the pending changes highlighted: what a commit would change.
+
+    The router's config is read afresh and the pending changes the caller
+    may see (see list_pending) are laid over it in order; only what then
+    differs is listed, with the nodes above it for context. Each line that
+    differs names the changes behind it. Secrets are masked as in the list.
+
+    The comparison shows the router's values around and under what a change
+    touches. A caller without read on the configuration gets it only for
+    their own changes that they may still write where they were staged (the
+    check a commit of their own makes, see _still_allowed); their other
+    changes are left out, so a user who lost those permissions reads nothing
+    of the router through the changes they kept.
+    """
+    changes, sees_all = await _visible(request)
+    actor = commit_confirm_state.current_actor.get()
+    withheld: List[str] = []
+    if not sees_all and changes:
+        if await _writes_something(request):
+            blocked = {change.id for change, _lacking in await _held_back(request, changes)}
+        else:
+            blocked = {change.id for change in changes}
+        withheld = [change.id for change in changes if change.id in blocked]
+        changes = [change for change in changes if change.id not in blocked]
+    if not changes:
+        return PendingDiffResponse(lines=[], changes=[], left_out=withheld)
+    service = get_live_vyos_service(request)
+    read = await run_in_threadpool(service.read_for_review)
+    if isinstance(read, ApiResponse):
+        raise HTTPException(status_code=502 if read.status in (401, 403) else read.status, detail=_REVIEW_READ_FAILED)
+    lines, left_out = await run_in_threadpool(_review, read, service.get_version(), changes)
+    return PendingDiffResponse(
+        lines=[
+            PendingDiffLine(
+                depth=line.depth, status=line.status, words=line.words, old_words=line.old_words,
+                more=line.more, changes=line.changes,
+            )
+            for line in lines
+        ],
+        changes=[PendingDiffChange(id=change.id, author=_author(change, actor)) for change in changes],
+        left_out=withheld + left_out,
     )
 
 
@@ -299,19 +402,16 @@ async def discard_pending(request: Request, body: Optional[DiscardPendingRequest
     return RemovedPendingResponse(removed=await _remove(request, instance["id"], wanted))
 
 
-async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
-    """Refuse (403) unless the caller may still write what each of these changes was let through on.
+async def _held_back(request: Request, changes: List[StagedChange]) -> List[Tuple[StagedChange, str]]:
+    """The changes whose kept write groups the caller no longer has, each with what they lack.
 
     A save passes its page's write check when it is staged; the groups it
-    passed are kept with it. Committing one's own changes needs them again,
-    as they are now: a user who lost write on a feature since does not push
-    what they staged there. The refusal names every change it holds back;
-    their author can always remove them. A change with no groups kept (staged before they
-    were) rests on the caller still writing something on the instance, which
-    the route has checked.
+    passed are kept with it. A change with no groups kept (staged before they
+    were) is never held back here: it rests on the caller still writing
+    something on the instance, which the caller of this checks.
     """
     missing: dict = {}  # group -> what the caller lacks, or None when they may write it; asked once each
-    blocked: List[str] = []
+    blocked: List[Tuple[StagedChange, str]] = []
     for change in changes:
         for group in change.groups:
             if group not in missing:
@@ -330,16 +430,32 @@ async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
                     else:
                         missing[group] = None
             if missing[group] is not None:
-                blocked.append(f"Your pending change {change.id} (page {change.feature}) was staged with {missing[group]}.")
+                blocked.append((change, missing[group]))
                 break
+    return blocked
+
+
+async def _still_allowed(request: Request, changes: List[StagedChange]) -> None:
+    """Refuse (403) unless the caller may still write what each of these changes was let through on.
+
+    Committing one's own changes needs the write groups they were staged
+    with again, as they are now (see _held_back): a user who lost write on a
+    feature since does not push what they staged there. The refusal names
+    every change it holds back; their author can always remove them. A
+    change with no groups kept rests on the caller still writing something
+    on the instance, which the route has checked.
+    """
+    blocked = [
+        f"Your pending change {change.id} (page {change.feature}) was staged with {lacking}."
+        for change, lacking in await _held_back(request, changes)
+    ]
     if blocked:
         which = "that change" if len(blocked) == 1 else "those changes"
         raise HTTPException(status_code=403, detail=" ".join(blocked) + f" Remove {which}, then commit.")
 
 
 def _note_commit(
-    instance_id: str, actor: Optional[commit_confirm_state.Actor], scope: str,
-    chosen: Dict[str, StagedChange], outcome: Any,
+    instance_id: str, actor: Optional[commit_confirm_state.Actor], scope: str, outcome: Any,
 ) -> None:
     """Write the commit into the router's history, unless nothing was sent to the router.
 
@@ -348,7 +464,8 @@ def _note_commit(
     away before running anything (401, 403) is not history. One that
     the router already held in full is: its changes left the candidate as
     committed. The entry lists the changes that went, which can be fewer than
-    were chosen (one withdrawn before the commit took the router's lock).
+    were chosen (one withdrawn before the commit took the router's lock), as
+    the commit read them under that lock (``outcome.changes``).
     """
     if outcome.response is None or outcome.response.status == 200:
         status, ids = config_commits.APPLIED, outcome.committed
@@ -360,7 +477,8 @@ def _note_commit(
         status, ids = config_commits.UNKNOWN, outcome.sent
     else:
         status, ids = config_commits.FAILED, outcome.sent
-    went = [chosen[change_id] for change_id in ids if change_id in chosen]
+    held = {change.id: change for change in outcome.changes}
+    went = [held[change_id] for change_id in ids if change_id in held]
     if not went or outcome.router is None:
         return
     config_commits.record(
@@ -434,6 +552,10 @@ def _confirmation(
             by=_person(entry.confirmer_id, entry.confirmer_name, entry.confirmer_org_id, actor),
         )
     return HistoryConfirmation(state="pending" if now < entry.confirm_until else "unconfirmed", until=until)
+
+
+def _author(change: StagedChange, actor: Optional[commit_confirm_state.Actor]) -> PendingAuthor:
+    return _person(change.author.user_id, change.author.name, change.author.org_id, actor)
 
 
 def _person(
@@ -510,20 +632,19 @@ async def commit_pending(request: Request, body: Optional[CommitPendingRequest] 
         await _still_allowed(request, list(chosen.values()))
 
     def note(outcome: Any) -> None:
-        _note_commit(instance_id, actor, body.scope, chosen, outcome)
+        _note_commit(instance_id, actor, body.scope, outcome)
 
     # Noted by the commit itself, before it lets go of the router: see commit_staged.
     outcome = await run_in_threadpool(service.commit_staged, list(chosen), body.force, body.acknowledged, note)
 
     if outcome.conflicts:
-        train = kinds.train_for(service.get_version())
         return CommitPendingResponse(
             success=False,
             error="The router's configuration changed under a pending change since it was staged.",
             conflicts=[
                 PendingConflict(
                     change_id=found["change"],
-                    author=_shown(chosen[found["change"]], actor, train).author,
+                    author=_author(chosen[found["change"]], actor),
                     feature=chosen[found["change"]].feature,
                     path=masking.masked(found["path"], chosen[found["change"]].train),
                     reason=found["reason"],

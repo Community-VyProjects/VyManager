@@ -1,5 +1,6 @@
 """Listing the changes staged for a router and taking them out again (#1067)."""
 
+import dataclasses
 from types import SimpleNamespace
 
 import pytest
@@ -412,8 +413,6 @@ def test_every_node_that_looks_like_a_secrets_is_hidden_or_known_to_be_harmless(
 
 
 def test_a_change_that_does_not_open_or_is_for_another_release_is_listed_as_such(client):
-    import dataclasses
-
     change = staged(ALICE, train="sagitta")
     key = candidate_tests.ROUTER
     candidate_state._candidates[key] = [dataclasses.replace(change, operations=None)]
@@ -676,6 +675,23 @@ def test_removing_another_users_change_is_written_into_the_routers_history(clien
     }]
 
 
+def test_a_removal_notes_a_change_as_it_is_under_the_lock(client, noted, monkeypatch):
+    # A later save of Bob's cut his change down after the route read it, before the removal took the lock.
+    bobs = staged(BOB, operation("system", "host-name", "edge"), operation("system", "domain-name", "x"))
+    router = candidate_state.router_of("inst-1")
+    assert bobs is not None and bobs.operations is not None and router is not None
+    cut = dataclasses.replace(bobs, operations=bobs.operations[1:])
+    read_by_the_route = candidate_state.pending("inst-1")
+    candidate_state._candidates[router] = [cut]
+    monkeypatch.setattr(pending.candidate_state, "pending", lambda instance_id: read_by_the_route)
+    client.admins.add("u-alice")
+
+    assert client.http.delete(f"/vyos/config/pending/{bobs.id}").status_code == 200
+
+    (entry,) = noted
+    assert entry["changes"][0]["operations"] == [{"op": "set", "path": ["system", "domain-name", "x"]}]
+
+
 def test_what_a_user_takes_out_of_their_own_is_not_history(client, noted):
     mine, more = staged(ALICE), staged(ALICE)
 
@@ -811,3 +827,4 @@ def test_the_routes_are_part_of_the_application():
     assert "get" in paths["/vyos/config/pending"]
     assert "delete" in paths["/vyos/config/pending/{change_id}"]
     assert "post" in paths["/vyos/config/pending/discard"]
+    assert "get" in paths["/vyos/config/pending/diff"]

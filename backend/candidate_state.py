@@ -100,6 +100,8 @@ _writes = OrderedWrites("staged changes")
 # How long a save waits for its row to be written before it is refused.
 STORE_TIMEOUT_SECONDS = 10.0
 NOT_STORED = "The change could not be stored, so it was not staged. Try again."
+UNVERIFIED = "This instance has not reached its router yet, so nothing can be staged for it."
+NO_KEY = "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
 RELOADING = "Staged changes are being loaded or the backend is stopping, so nothing can be staged right now."
 
 
@@ -118,21 +120,35 @@ def pending(instance_id: str) -> Tuple[StagedChange, ...]:
         return tuple(_candidates.get(key, ()))
 
 
+# An earlier change and what is left of it once a new save of its author made part of it moot
+# (``config_candidate.net.folds``); nothing left: it goes.
+Trim = Tuple[StagedChange, Tuple[StagedOperation, ...]]
+
+
 def stage(
     instance_id: str,
     operations: Sequence[StagedOperation],
     train: str,
     feature: str,
-) -> StagedChange:
+    trims: Sequence[Trim] = (),
+) -> Optional[StagedChange]:
     """Add one save to the candidate of this row's router, once its row is written.
 
+    ``trims`` cut down changes already in the candidate that this save makes
+    moot (the caller decides which: same author, same node). They are made
+    together with the new change, after its row is written, and only to a
+    change that is still the one the caller read (a change removed or
+    reloaded meanwhile is left as it is). A change left with no operation is
+    removed. With no operations and only trims, nothing new is staged and
+    None is returned.
+
     The author is the request's actor (``commit_confirm_state.current_actor``).
-    Raises CannotStage when there are no operations, the row is not verified
-    on its router, the stored candidates could not be loaded or are being
-    loaded, the backend is stopping, or the change cannot be encrypted or
+    Raises CannotStage when there is nothing to stage or trim, the row is not
+    verified on its router, the stored candidates could not be loaded or are
+    being loaded, the backend is stopping, or a change cannot be encrypted or
     stored. A change that was not stored is in nobody's
     candidate, but it keeps its place in the order: its insert may still land,
-    and the delete queued behind it then removes it.
+    and the delete queued behind it then removes it. Nothing is trimmed then.
 
     Waits for the database, so it runs on a worker thread, never on the event
     loop (which is where the write runs).
@@ -145,21 +161,31 @@ def stage(
         raise RuntimeError("candidate_state.stage waits for the database and cannot run on the event loop")
     key = _router(instance_id)
     if key is None:
-        raise CannotStage("This instance has not reached its router yet, so nothing can be staged for it.")
+        raise CannotStage(UNVERIFIED)
     actor = commit_confirm_state.current_actor.get()
     author = Author(
         user_id=actor.user_id if actor else None,
         name=actor.name if actor else None,
         org_id=actor.org_id if actor else None,
     )
-    if not operations:
+    if not operations and not trims:
         raise CannotStage("There is nothing to stage.")
+    try:
+        # Sealed before anything changes: a key that does not work leaves the candidate as it was.
+        cut = [(old, store.reseal_change(old, keep) if keep else None) for old, keep in trims]
+    except ValueError as exc:
+        raise CannotStage(NO_KEY) from exc
+    if not operations:
+        with _lock:
+            _refuse_unless_ready()
+            trimmed, not_queued = _trim(key, cut)
+        _writes.warn(not_queued)
+        if trimmed:
+            _tell(key)
+        return None
     global _saves_waiting
     with _lock:
-        if _load_error is not None:
-            raise CannotStage(_load_error)
-        if _reloading:
-            raise CannotStage(RELOADING)
+        _refuse_unless_ready()
         seq = _last_seq.get(key, 0) + 1
         try:
             sealed = store.seal_change(
@@ -169,9 +195,7 @@ def stage(
             )
         except ValueError as exc:
             # No usable master key. A fixed text in place of Python's own (a hex parsing error).
-            raise CannotStage(
-                "SSH_ENCRYPTION_KEY is missing or malformed, so the change cannot be stored encrypted."
-            ) from exc
+            raise CannotStage(NO_KEY) from exc
         _last_seq[key] = seq
         change = sealed.change
         stored: "Future[None]" = Future()
@@ -205,11 +229,75 @@ def stage(
             changes.append(change)
             # Saves on one router come one at a time (its write lock); without it, by place.
             changes.sort(key=lambda known: known.seq)
+            _trimmed, not_queued = _trim(key, cut)
+        _writes.warn(not_queued)
     finally:
         with _lock:
             _saves_waiting -= 1
     _tell(key)
     return change
+
+
+def _not_ready() -> Optional[str]:
+    """Under ``_lock``: why nothing can be staged now (stored candidates not loaded, being loaded, or stopping)."""
+    if _load_error is not None:
+        return _load_error
+    if _reloading:
+        return RELOADING
+    return None
+
+
+def _refuse_unless_ready() -> None:
+    """Under ``_lock``: raise CannotStage while nothing can be staged (see _not_ready)."""
+    reason = _not_ready()
+    if reason is not None:
+        raise CannotStage(reason)
+
+
+def refusal(instance_id: str) -> Optional[str]:
+    """Why a save on this row cannot be staged now, or None.
+
+    The checks ``stage`` makes before anything else, for a caller that must
+    know before it judges a save against the candidate (one that was not
+    loaded holds nothing to judge by). ``stage`` still makes them itself.
+    """
+    if _router(instance_id) is None:
+        return UNVERIFIED
+    with _lock:
+        return _not_ready()
+
+
+def _trim(key: str, cut: Sequence[Tuple[StagedChange, Optional[store.SealedChange]]]) -> Tuple[bool, Optional[str]]:
+    """Put the cut-down changes in place of the ones they were cut from, under ``_lock``.
+
+    Only where the candidate still holds that very change. Returns whether
+    anything changed, and why its write could not be queued (None when it was).
+    """
+    changes = _candidates.get(key, [])
+    gone: List[str] = []
+    rewritten: List[store.SealedChange] = []
+    for old, sealed in cut:
+        at = next((index for index, change in enumerate(changes) if change is old), None)
+        if at is None:
+            continue
+        if sealed is None:
+            del changes[at]
+            gone.append(old.id)
+        else:
+            changes[at] = sealed.change
+            rewritten.append(sealed)
+    if not gone and not rewritten:
+        return False, None
+    if not changes:
+        _candidates.pop(key, None)
+
+    async def write(pool: Any) -> None:
+        async with pool.acquire() as conn:
+            for sealed in rewritten:
+                await store.replace_operations(conn, sealed)
+            await store.remove(conn, key, gone)
+
+    return True, _writes.schedule(write)
 
 
 def _tell(key: str) -> None:

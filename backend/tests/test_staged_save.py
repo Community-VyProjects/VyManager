@@ -269,7 +269,7 @@ def test_a_save_is_recorded_against_the_router_as_it_is_now_not_a_cached_read_or
 
     svc.execute_batch(batch(("set", "system", "host-name", "core")))
 
-    second = candidate_state.pending("inst-stage")[1]
+    (second,) = candidate_state.pending("inst-stage")  # it replaced the first save's host name
     assert second.operations[0].observed["value"] == "renamed-on-the-cli"
 
 
@@ -675,6 +675,7 @@ def app(monkeypatch, stored):
 
     from routers import events, show
     from routers.config import config as config_router
+    from routers.config import pending as pending_router
     from routers.ntp import ntp
     from routers.power import power
     from routers.system import system
@@ -685,7 +686,7 @@ def app(monkeypatch, stored):
     async def yes(*_args, **_kwargs):
         return True
 
-    for module in (config_router, ntp, power, show, system, events):
+    for module in (config_router, pending_router, ntp, power, show, system, events):
         for name, stub in (
             ("require_read_permission", allow), ("require_write_permission", allow),
             ("require_any_read_permission", allow), ("has_permission", yes),
@@ -733,7 +734,7 @@ def app(monkeypatch, stored):
         # A sync handler runs on a worker thread, and so does everything it sets in its context.
         return {"host-name": session_vyos_service.get_live_vyos_service(request).get_full_config()["system"]["host-name"]}
 
-    for module in (config_router, ntp, power, show, system):
+    for module in (config_router, pending_router, ntp, power, show, system):
         application.include_router(module.router)
     client = TestClient(application, raise_server_exceptions=False)
     return SimpleNamespace(client=client, svc=svc, marks=marks, events=events, power=power)
@@ -783,6 +784,7 @@ def test_the_mark_does_not_carry_over_to_the_next_request(app):
     "method, path, body",
     [
         ("get", "/vyos/config/diff", None),
+        ("get", "/vyos/config/pending/diff", None),
         ("post", "/vyos/config/save", None),
         ("post", "/vyos/config/discard", None),
         ("post", "/vyos/config/refresh", None),

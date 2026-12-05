@@ -14,10 +14,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 import candidate_state
-from config_candidate import masking
 import commit_confirm_state
 import config_commits
-from config_candidate import kinds, restore, tree
+from config_candidate import conflicts, kinds, masking, restore, tree
+from config_candidate.store import StagedOperation
 import config_state
 import device_keys
 import fastapi_permissions
@@ -32,6 +32,7 @@ from tests.test_staged_save import CHECKED, HOST, LIVE, SENTINEL, batch, reply, 
 _master_key, stored = staged_save._master_key, staged_save.stored
 
 ROUTER = f"{HOST}:443"
+KNOWN = kinds.kinds_of("rolling")
 HOST_NAME = ("set", "system", "host-name", "edge")
 DOMAIN = ("set", "system", "domain-name", "lab.example")
 REJECTED = "HTTP Error 400: [system host-name] bad\n\nCommit failed\n"
@@ -288,8 +289,10 @@ def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed
 
 def test_changes_the_router_already_holds_are_dropped_without_a_commit(stored):
     svc = service()
-    change = stage(svc, ("set", "system", "host-name", "lab"), ("delete", "service", "lldp"))
+    change = stage(svc, HOST_NAME, ("delete", "system", "name-server", "192.0.2.1"))
     not_chosen = stage(svc, DOMAIN, user="u-bob", name="Bob")
+    # Made on the router meanwhile (a save that changes nothing is not staged at all).
+    svc.live = {"system": {"host-name": "edge"}, "interfaces": LIVE["interfaces"]}
 
     outcome = svc.commit_staged([change.id])
 
@@ -377,7 +380,13 @@ def test_a_forced_commit_of_what_the_router_already_holds_in_full_sends_nothing(
 
 def test_operations_that_together_change_nothing_are_not_sent(stored):
     svc = service()
-    change = stage(svc, ("delete", "system", "name-server"), ("set", "system", "name-server", "192.0.2.1"))
+    stage(svc, DOMAIN)  # the row is on its router
+    # A change staged before saves were cut down to what they change (#1859): stored as it was sent.
+    sent = ops(("delete", "system", "name-server"), ("set", "system", "name-server", "192.0.2.1"))
+    change = candidate_state.stage("inst-stage", [
+        StagedOperation(op=operation["op"], path=tuple(operation["path"]), observed=conflicts.observe(LIVE, KNOWN, operation))
+        for operation in sent
+    ], "rolling", "system")
 
     outcome = svc.commit_staged([change.id])
 
@@ -1594,7 +1603,7 @@ def test_a_commit_that_armed_a_rollback_timer_is_noted_with_when_it_runs_out(api
     change = stage(api.svc, HOST_NAME)
     until = datetime(2026, 12, 1, 12, 10, tzinfo=timezone.utc)
     monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(
-        response=reply(), committed=(change.id,), router=ROUTER, sent=(change.id,), confirm_until=until,
+        response=reply(), committed=(change.id,), router=ROUTER, sent=(change.id,), confirm_until=until, changes=(change,),
     )))
 
     assert commit(api).json()["success"] is True
@@ -1637,7 +1646,7 @@ def test_a_commit_the_router_rejected_is_noted_with_how_it_ended(api, monkeypatc
     rejected = ApiResponse(status=400, request={}, result={}, error="no")
     third = stage(api.svc, ("set", "system", "name-server", "192.0.2.1"))
     monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(
-        response=rejected, router=ROUTER, sent=(first.id, second.id), **outcome,  # the third was withdrawn meanwhile
+        response=rejected, router=ROUTER, sent=(first.id, second.id), changes=(first, second), **outcome,  # the third was withdrawn meanwhile
     )))
 
     assert commit(api).json()["success"] is False
@@ -1654,7 +1663,7 @@ def test_a_commit_is_noted_for_the_router_it_was_sent_to_whatever_the_row_names_
 
     def commit_staged(ids, force, seen, note):
         pending.device_keys.note("inst-stage", "elsewhere.lab", 443, "org-1")  # the row was pointed elsewhere meanwhile
-        return noted(note, vyos_service.StagedCommit(response=rejected, router=ROUTER, sent=tuple(ids)))
+        return noted(note, vyos_service.StagedCommit(response=rejected, router=ROUTER, sent=tuple(ids), changes=(change,)))
 
     monkeypatch.setattr(api.svc, "commit_staged", commit_staged)
 
@@ -1743,12 +1752,26 @@ def test_the_service_says_which_router_and_which_changes_a_commit_was_sent_for(s
 def test_changes_the_router_already_held_are_noted_as_applied(api, monkeypatch):
     first = stage(api.svc, HOST_NAME)
     stage(api.svc, DOMAIN)
-    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(committed=(first.id,), router=ROUTER)))
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(committed=(first.id,), router=ROUTER, changes=(first,))))
 
     assert commit(api).json() == {**commit_answer(), "success": True, "committed": 1}
 
     (entry,) = api.noted
     assert (entry["status"], [change["id"] for change in entry["changes"]]) == ("applied", [first.id])
+
+
+def test_the_entry_holds_a_change_as_the_commit_read_it_not_as_the_route_did(api, monkeypatch):
+    # A later save of its author cut the change down between the route's read and the commit's lock.
+    first = stage(api.svc, HOST_NAME, DOMAIN)
+    cut = dataclasses.replace(first, operations=first.operations[1:])
+    monkeypatch.setattr(api.svc, "commit_staged", lambda ids, force, seen, note: noted(note, vyos_service.StagedCommit(
+        response=reply(), committed=(first.id,), router=ROUTER, sent=(first.id,), changes=(cut,),
+    )))
+
+    assert commit(api).json()["success"] is True
+
+    (entry,) = api.noted
+    assert [change["operations"] for change in entry["changes"]] == [[{"op": "set", "path": list(DOMAIN[1:])}]]
 
 
 def noted(note, outcome):
