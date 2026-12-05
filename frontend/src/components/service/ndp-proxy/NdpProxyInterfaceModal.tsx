@@ -100,6 +100,15 @@ export function NdpProxyInterfaceModal({
     return problem ? t(`validation.${problem.key}`, problem.values) : null;
   };
 
+  const changeEditingPrefix = (next: PrefixDraft) => {
+    setEditingPrefixForm(next);
+    setPrefixError(null);
+  };
+  const changeNewPrefix = (next: PrefixDraft) => {
+    setNewPrefix(next);
+    setPrefixError(null);
+  };
+
   const startEditPrefix = (idx: number) => {
     setEditingPrefixIdx(idx);
     setEditingPrefixForm({ ...draft.prefixes[idx] });
@@ -290,7 +299,7 @@ export function NdpProxyInterfaceModal({
                   {editingPrefixIdx === idx ? (
                     <PrefixInlineForm
                       form={editingPrefixForm}
-                      onChange={setEditingPrefixForm}
+                      onChange={changeEditingPrefix}
                       onSave={saveEditPrefix}
                       onCancel={cancelEditPrefix}
                       error={prefixError}
@@ -342,7 +351,7 @@ export function NdpProxyInterfaceModal({
               {addingPrefix && (
                 <PrefixInlineForm
                   form={newPrefix}
-                  onChange={setNewPrefix}
+                  onChange={changeNewPrefix}
                   onSave={confirmAddPrefix}
                   onCancel={cancelAddPrefix}
                   error={prefixError}

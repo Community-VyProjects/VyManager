@@ -82,9 +82,10 @@ export function normalizePrefixDraft(draft: PrefixDraft): NdpProxyPrefix {
   };
 }
 
-/** The row after the user picks `mode`: leaving interface mode drops the forwarding interface. */
+/** The row after the user picks `mode`: leaving interface mode drops the forwarding interface; any other change keeps it. */
 export function withPrefixMode(draft: PrefixDraft, mode: PrefixMode): PrefixDraft {
-  return { ...draft, mode, interface: mode === "interface" ? draft.interface : "" };
+  const leavingInterface = draft.mode === "interface" && mode !== "interface";
+  return { ...draft, mode, interface: leavingInterface ? "" : draft.interface };
 }
 
 /** What the save check and the emit both read: trimmed names and whole numbers (blank is unset). */

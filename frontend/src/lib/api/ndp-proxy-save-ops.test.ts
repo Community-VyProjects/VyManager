@@ -217,6 +217,10 @@ describe("interface edit", () => {
       { interface: "eth0", prefix: null, operations: [{ op: "set_interface_disable" }] },
     ]);
     assert.deepEqual(withPrefixMode(draftOf.prefixes[0], "interface").interface, "eth1");
+    const toStatic = { ...draftOf, prefixes: [withPrefixMode(draftOf.prefixes[0], "static")] };
+    assert.deepEqual(interfaceSaveGroups(stored, normalizeInterfaceDraft(toStatic)), [
+      { interface: "eth0", prefix: "2001:db8:7::/64", operations: [{ op: "delete_prefix_mode" }] },
+    ]);
   });
 
   it("deletes removed prefixes by id and keeps the others untouched", () => {
