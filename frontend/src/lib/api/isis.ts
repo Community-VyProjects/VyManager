@@ -274,10 +274,16 @@ export interface IsisCapabilities {
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
 /** Posts one non-empty batch and returns the commit result. */
-export type IsisBatchSender = (operations: BatchOperation[]) => Promise<VyOSResponse>;
+type IsisBatchSender = (operations: BatchOperation[]) => Promise<VyOSResponse>;
 
 const sendGlobalBatch: IsisBatchSender = (operations) =>
   apiClient.post<VyOSResponse>("/vyos/isis/batch", { operations });
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type IsisWriteService = Omit<IsisService, "getConfig" | "getCapabilities">;
 
 export class IsisService {
   /** ``send`` is the global batch route unless a VRF passes its own (vrfService.isis). */

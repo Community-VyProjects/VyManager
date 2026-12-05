@@ -47,7 +47,7 @@ import {
   type IsisDefaultInfoEntry,
   type IsisInterface,
   type IsisRedistributeEntry,
-  type IsisService,
+  type IsisWriteService,
 } from "@/lib/api/isis";
 import {
   ISIS_GENERAL_FLAGS,
@@ -113,14 +113,14 @@ const FLAG_LABELS = {
  * A host that shows this screen for its own copy of the IS-IS tree (a VRF).
  * The host owns the data, the write permission and the page header.
  */
-export interface IsisScope {
+interface IsisScope {
   /** Sends the saves below the host's node. */
-  service: IsisService;
+  service: IsisWriteService;
   config: IsisConfig;
   capabilities: IsisCapabilities;
   canWrite: boolean;
-  /** What "Delete IS-IS" removes, in the host's words (the page's own text names the router). */
-  deleteDescription: string;
+  /** The host's words where the page's own text says "global" or names the router. */
+  text: { overviewDescription: string; settingsTitle: string; deleteDescription: string };
   /** Re-reads the device; ``config`` then arrives as a new prop. */
   reload: () => Promise<void>;
 }
@@ -134,7 +134,8 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
   const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.ISIS);
-  const service = scope?.service ?? isisService;
+  const service: IsisWriteService = scope?.service ?? isisService;
+  const scopeConfig = scope?.config;
   const scoped = scope !== undefined;
 
   const [loadedConfig, setConfig] = useState<IsisConfig | null>(null);
@@ -203,9 +204,10 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     }
   }, [t, scoped]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [loadData, scopeConfig]);
 
   const reload = () => (scope ? scope.reload() : loadData(true));
   const nextKey = () => {
@@ -319,7 +321,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const confirmDeleteIsis = () =>
     setConfirm({
       title: t("delete.isisTitle"),
-      description: scope ? scope.deleteDescription : t("delete.isisDescription"),
+      description: scope ? scope.text.deleteDescription : t("delete.isisDescription"),
       confirmLabel: t("delete.isisTitle"),
       destructive: true,
       run: async () => {
@@ -574,7 +576,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
             <TabsContent value="overview">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-sm text-muted-foreground">
-                  {t("overview.description")}
+                  {scope ? scope.text.overviewDescription : t("overview.description")}
                 </p>
                 {canChange && g && (
                   !general.editing ? (
@@ -605,7 +607,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                 <div className="grid grid-cols-2 gap-6">
                   <Card>
                     <CardContent className="p-6">
-                      <h3 className="font-semibold mb-4">{t("overview.globalSettings")}</h3>
+                      <h3 className="font-semibold mb-4">{scope ? scope.text.settingsTitle : t("overview.globalSettings")}</h3>
                       <div className="space-y-4">
                         <div className="space-y-2">
                           <Label htmlFor="isis-net" className="text-sm">{t("overview.net")}</Label>

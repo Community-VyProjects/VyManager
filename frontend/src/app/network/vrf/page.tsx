@@ -23,6 +23,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { vrfService, VrfConfig, VrfCapabilities } from "@/lib/api/vrf";
 import { CreateVrfModal } from "@/components/vrf/CreateVrfModal";
+import type { ApiError } from "@/lib/types/api";
 
 export default function VRFPage() {
   const t = useTranslations("vrf");
@@ -56,7 +57,8 @@ export default function VRFPage() {
         setSelectedVrf(null);
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
+      // The client throws an ApiError, which is not an Error instance.
+      setError((err as ApiError).message || t("page.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -288,7 +290,15 @@ export default function VRFPage() {
         </div>
 
         {/* Main Content Area */}
-        <div className="flex-1 overflow-hidden">
+        <div className="flex-1 overflow-hidden flex flex-col">
+          {/* A re-read that failed after a save: the tabs below still show the earlier read. */}
+          {error && (
+            <div className="m-6 mb-0 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
+              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+              <pre className="whitespace-pre-wrap font-sans">{error}</pre>
+            </div>
+          )}
+          <div className="flex-1 min-h-0">
           {selectedInstance && capabilities ? (
             <VrfContent
               vrf={selectedInstance}
@@ -314,6 +324,7 @@ export default function VRFPage() {
               </div>
             </div>
           )}
+          </div>
         </div>
       </div>
 

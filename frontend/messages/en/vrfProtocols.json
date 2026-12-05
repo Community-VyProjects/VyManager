@@ -35,6 +35,8 @@
   },
   "isis": {
     "rawTitle": "IS-IS Raw Configuration — {vrf}",
+    "overviewDescription": "IS-IS protocol settings of VRF {vrf}",
+    "settingsTitle": "Settings",
     "deleteDescription": "Delete the whole IS-IS configuration of VRF {vrf}?"
   },
   "dhcp": {
@@ -245,9 +247,6 @@
       "defaultOriginateRouteMap": {
         "label": "Default originate route-map"
       },
-      "defaultRouter": {
-        "label": "Default router"
-      },
       "delegatedLength": {
         "label": "Delegated length"
       },
@@ -298,9 +297,6 @@
       },
       "dynamicDnsUpdateConflictResolution": {
         "label": "conflict-resolution"
-      },
-      "dynamicDnsUpdateEnable": {
-        "label": "Enable"
       },
       "dynamicDnsUpdateGeneratedPrefix": {
         "label": "generated-prefix"
@@ -448,15 +444,6 @@
       },
       "ldpSyncHolddown": {
         "label": "LDP sync holddown"
-      },
-      "leaseDefault": {
-        "label": "Default"
-      },
-      "leaseMax": {
-        "label": "Maximum"
-      },
-      "leaseMin": {
-        "label": "Minimum"
       },
       "leaseTimeDefault": {
         "label": "Default"

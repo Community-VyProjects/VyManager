@@ -284,7 +284,7 @@ function FieldControl({
           onValueChange={(v) => onChange(v === NONE_SENTINEL ? "" : v)}
         >
           <SelectTrigger>
-            <SelectValue placeholder={field.placeholder || t("schemaEditor.select")} />
+            <SelectValue placeholder={t("schemaEditor.select")} />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={NONE_SENTINEL}>—</SelectItem>
@@ -307,7 +307,6 @@ function FieldControl({
         type={isSecretField(field) ? "password" : field.type === "number" ? "number" : "text"}
         autoComplete={isSecretField(field) ? "new-password" : undefined}
         value={(value as string) || ""}
-        placeholder={field.placeholder}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       />
@@ -359,7 +358,6 @@ function ListField({
           className="h-8"
           value={draft}
           placeholder={
-            field.placeholder ||
             t("schemaEditor.addListItem", {
               // Lower-casing only suits English labels.
               label: locale.startsWith("en") ? label.toLowerCase() : label,

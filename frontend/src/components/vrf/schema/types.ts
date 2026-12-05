@@ -12,7 +12,7 @@ export interface SelectOption {
 }
 
 export interface FieldSpec {
-  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_isis_net". */
+  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_ospf_router_id". */
   op: string;
   /** Override the delete op (when set/delete don't share a base, e.g. shared deletes). */
   delOp?: string;
@@ -27,7 +27,6 @@ export interface FieldSpec {
   listClearAll?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
-  placeholder?: string;
   help?: string;
   /** Capability flag (capabilities.features[capability].supported) gating the field. */
   capability?: string;

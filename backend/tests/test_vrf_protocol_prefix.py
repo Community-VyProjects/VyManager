@@ -150,20 +150,30 @@ def test_parent_node_delete_when_leaf_omitted():
         getattr(vrf, method)("blue", entity)
         assert vrf.get_operations() == [{"op": "delete", "path": path}], method
 
+
+def test_set_op_with_only_a_delete_getter_is_not_an_arity_error():
+    """No value can fit a set whose only VRF path is a delete path."""
+    with pytest.raises(AttributeError) as err:
+        VrfBatchBuilder("2026.09.23-0027-rolling").set_vrf_bgp_af_distance("blue", "x")
+    assert not isinstance(err.value, ArityError)
+
+
+def test_value_on_a_valueless_global_op_is_dropped_only_where_a_vrf_mapper_remains():
+    """The VRF BGP screen sends the address family to global ops that fix it."""
     vrf = VrfBatchBuilder("1.5")
-    vrf.delete_vrf_isis_ldp_sync_holddown("blue")
-    assert vrf.get_operations() == [
-        {"op": "delete", "path": ["vrf", "name", "blue", "protocols", "isis", "ldp-sync", "holddown"]}
-    ]
-    vrf = VrfBatchBuilder("1.5")
-    vrf.delete_vrf_isis_topology("blue")
-    assert vrf.get_operations() == [
-        {"op": "delete", "path": ["vrf", "name", "blue", "protocols", "isis", "topology"]}
-    ]
+    vrf.set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni("blue", "l2vpn-evpn")
+    assert vrf.get_operations() == [{"op": "set", "path": [
+        "vrf", "name", "blue", "protocols", "bgp", "address-family", "l2vpn-evpn", "advertise-all-vni",
+    ]}]
+    for name in ("set_vrf_isis_te_export", "delete_vrf_isis", "set_vrf_isis"):
+        vrf = VrfBatchBuilder("1.5")
+        with pytest.raises(ArityError, match=f"^Operation {name} takes no value$"):
+            getattr(vrf, name)("blue", "extra")
+        assert vrf.get_operations() == []
 
 
 def test_vrf_isis_lfa_tagged_nodes_round_trip():
-    """Entity ids are the tagged names, not dummy _."""
+    """The tiebreaker, priority-limit and prefix-list tags are op values."""
     lfa = ["vrf", "name", "blue", "protocols", "isis", "fast-reroute", "lfa"]
     cases = [
         ("set_vrf_isis_frr_lfa_tiebreaker_index", "downstream,1,level-2",

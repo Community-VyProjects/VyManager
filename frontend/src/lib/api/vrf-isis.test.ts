@@ -68,6 +68,11 @@ describe("vrfIsisOperation", () => {
     assert.deepEqual(vrfIsisOperation("RED", { op: "delete_isis" }), { op: "delete_vrf_isis", value: "RED" });
   });
 
+  it("refuses an op that is neither a set nor a delete", () => {
+    assert.throws(() => vrfIsisOperation("RED", { op: "update_net", value: NET }), /Not a set or delete op: update_net/);
+    assert.throws(() => vrfIsisOperation("RED", { op: "set" }), /Not a set or delete op: set/);
+  });
+
   it("keeps a comma inside the last value", () => {
     assert.deepEqual(
       vrfIsisOperation("RED", { op: "set_interface_password_md5", value: "eth0,a,b" }),

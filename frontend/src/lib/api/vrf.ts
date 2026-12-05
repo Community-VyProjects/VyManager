@@ -6,7 +6,7 @@
  */
 
 import { apiClient } from "./client";
-import { IsisService, type BatchOperation, type IsisCapabilities, type IsisConfig } from "./isis";
+import { IsisService, type BatchOperation, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
 import type { StaticRoute } from "./static-routes";
 import {
   deleteStaticRouteOps,
@@ -334,7 +334,8 @@ export interface VyOSResponse {
  * is `delete_vrf_isis`.
  */
 export function vrfIsisOperation(vrfName: string, operation: BatchOperation): VrfBatchOperation {
-  const verb = operation.op.startsWith("set_") ? "set" : "delete";
+  const verb = ["set", "delete"].find((v) => operation.op.startsWith(`${v}_`));
+  if (!verb) throw new Error(`Not a set or delete op: ${operation.op}`);
   const suffix = operation.op.slice(verb.length + 1);
   return {
     op: suffix === "isis" ? `${verb}_vrf_isis` : `${verb}_vrf_isis_${suffix}`,
@@ -571,8 +572,9 @@ class VrfService {
   /**
    * The IS-IS service of one VRF. `vrf name <vrf> protocols isis` is the
    * global tree, so the global save ops are sent through the VRF batch route.
+   * The config and capabilities come with the VRF's own (getConfig, getCapabilities).
    */
-  isis(vrfName: string): IsisService {
+  isis(vrfName: string): IsisWriteService {
     return new IsisService((operations) =>
       this.batchConfigure(operations.map((operation) => vrfIsisOperation(vrfName, operation))),
     );

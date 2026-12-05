@@ -4,7 +4,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useTranslations } from "next-intl";
-import type { IsisCapabilities, IsisGlobalConfig, IsisService, IsisSpfDelayIetf } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisGlobalConfig, IsisWriteService, IsisSpfDelayIetf } from "@/lib/api/isis";
 import {
   ISIS_LDP_SYNC_HOLDDOWN,
   ISIS_LSP_GEN_INTERVAL,
@@ -28,7 +28,7 @@ import { useIsisSection } from "./useIsisSection";
 
 interface CardProps {
   /** Sends the save: the global service, or one VRF's. */
-  service: IsisService;
+  service: IsisWriteService;
   canEdit: boolean;
   /** Blocks the save (IS-IS not configured yet); the page also passes canEdit false then. */
   setupProblem: IsisProblem | null;

@@ -1,8 +1,10 @@
 """Reuse global feature builders under a VRF path prefix.
 
 VRF configuration is the same command tree as the global feature, with
-``vrf name <vrf>`` in front. ``PathPrefixMapper`` applies that prefix.
-Version differences stay on the feature mapper.
+``vrf name <vrf>`` in front. For ``FEATURE_BUILDERS`` the global builder runs
+on a ``PathPrefixMapper`` that applies the prefix. For ``PROTOCOL_BUILDERS``
+the global builder builds the global path and ``run_vrf_protocol_op`` puts
+the prefix in front. Version differences stay on the feature mapper.
 """
 
 from __future__ import annotations
@@ -161,9 +163,12 @@ def _split_value(value: Optional[str], count: int) -> List[str]:
     return parts
 
 
-def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) -> None:
+def _call_with_packed_value(method: Callable[..., Any], value: Optional[str], strict: bool = False) -> None:
     params = [p for p in inspect.signature(method).parameters if p != "self"]
     if not params:
+        if strict and value is not None:
+            # Dropping it would run a wider op than the one asked for.
+            raise ArityError("takes no value")
         method()
         return
     method(*_split_value(value, len(params)))
@@ -423,7 +428,14 @@ def run_vrf_protocol_op(
         return _run_feature_op(owner, verb, proto, suffix, vrf_name, value)
 
     prefix = ["vrf", "name", vrf_name]
+    mapper = owner.mappers.get(f"vrf_{proto}")
+    # A protocol with no VRF mapper of its own takes exactly the global
+    # builder's values, as the global batch route does. The VRF BGP screen
+    # still sends the address family to global ops that fix it (#1507).
+    strict = mapper is None
     if suffix is None:
+        if strict and value is not None:
+            raise ArityError("takes no value")
         path = prefix + ["protocols", proto]
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)
 
@@ -435,9 +447,9 @@ def run_vrf_protocol_op(
     misfit = False
     if method is not None:
         try:
-            _call_with_packed_value(method, value)
+            _call_with_packed_value(method, value, strict)
         except (TypeError, ArityError):
-            if verb != "delete":
+            if verb != "delete" or mapper is None:
                 raise
             # A delete that does not fit the global method's arity (usually
             # the leaf value is omitted) falls through to the mapper path.
@@ -448,7 +460,6 @@ def run_vrf_protocol_op(
                 owner._operations.append({"op": op["op"], "path": prefix + list(path)})
             return owner
 
-    mapper = owner.mappers.get(f"vrf_{proto}")
     if mapper is not None:
         node = _versioned_path_node(mapper, proto, suffix)
         if node is not None:

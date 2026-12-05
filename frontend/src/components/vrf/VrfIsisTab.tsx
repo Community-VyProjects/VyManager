@@ -17,7 +17,7 @@ interface VrfIsisTabProps {
   vrf: VrfInstance;
   capabilities: VrfCapabilities;
   canWrite: boolean;
-  onRefresh: () => void;
+  onRefresh: () => Promise<void>;
 }
 
 /**
@@ -40,10 +40,12 @@ export function VrfIsisTab({ vrf, capabilities, canWrite, onRefresh }: VrfIsisTa
           config: isis.config,
           capabilities: capabilities.isis,
           canWrite,
-          deleteDescription: t("isis.deleteDescription", { vrf: vrf.name }),
-          reload: async () => {
-            await onRefresh();
+          text: {
+            overviewDescription: t("isis.overviewDescription", { vrf: vrf.name }),
+            settingsTitle: t("isis.settingsTitle"),
+            deleteDescription: t("isis.deleteDescription", { vrf: vrf.name }),
           },
+          reload: onRefresh,
         }}
       />
 

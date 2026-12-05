@@ -176,6 +176,16 @@ def test_gate_reads_the_global_mapper_not_the_version(monkeypatch):
     ("set_vrf_isis_redistribute_ipv4_metric", "bgp,,10"),
     ("delete_vrf_isis_redistribute_ipv4", "bgp"),
     ("delete_vrf_isis_frr_lfa_tiebreaker_index_all_levels", "downstream"),
+    # A value on an op that takes none would widen it: the whole node goes.
+    ("set_vrf_isis_te_export", "extra"),
+    ("set_vrf_isis_overload_bit", "x"),
+    ("delete_vrf_isis_spf_delay_ietf", "init-delay"),
+    ("delete_vrf_isis_default_info_ipv4_family", "level-1"),
+    ("delete_vrf_isis_area_password", "md5"),
+    ("delete_vrf_isis_frr_lfa_load_sharing_disable", "level-1"),
+    ("delete_vrf_isis_sr_srv6", "eth1"),
+    ("delete_vrf_isis", "net"),
+    ("set_vrf_isis", "net"),
 ])
 def test_wrong_arity_is_an_arity_error_that_names_the_op(name, value):
     builder = VrfBatchBuilder("1.5")

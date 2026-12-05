@@ -23,7 +23,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { IsisCapabilities, IsisConfig, IsisService, IsisTrafficEngineering } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisConfig, IsisWriteService, IsisTrafficEngineering } from "@/lib/api/isis";
 import type { InterfaceName } from "@/lib/api/show";
 import {
   ISIS_SR_LABEL,
@@ -52,7 +52,7 @@ const NO_PHP_FLAG = "no-php-flag";
 
 interface CardProps {
   /** Sends the save: the global service, or one VRF's. */
-  service: IsisService;
+  service: IsisWriteService;
   canEdit: boolean;
   /** Blocks the save (IS-IS not configured yet); the page also passes canEdit false then. */
   setupProblem: IsisProblem | null;

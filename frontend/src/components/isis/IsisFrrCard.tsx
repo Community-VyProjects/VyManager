@@ -16,7 +16,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Plus, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { IsisCapabilities, IsisFrrGlobal, IsisService } from "@/lib/api/isis";
+import type { IsisCapabilities, IsisFrrGlobal, IsisWriteService } from "@/lib/api/isis";
 import {
   ISIS_SPLIT_LEVELS,
   ISIS_TIEBREAKER_INDEX,
@@ -36,7 +36,7 @@ interface IsisFrrCardProps {
   capabilities: IsisCapabilities;
   prefixListNames: string[];
   /** Sends each change: the global service, or one VRF's. */
-  service: IsisService;
+  service: IsisWriteService;
   canEdit: boolean;
   /** Blocks every change (IS-IS not configured yet); checked again before each confirm. */
   setupProblem: IsisProblem | null;

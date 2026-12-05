@@ -222,7 +222,7 @@ def test_1_5_static_leaf_on_1_4_is_400(client):
     ({"op": "set_vrf_isis_redistribute_ipv4", "value": "T-V,nhrp,level-1"}, "redistribute nhrp"),
     ({"op": "set_vrf_isis_domain_password_md5", "value": "T-V,T-SECRET"}, "domain-password md5"),
 ])
-def test_1_5_isis_leaf_on_1_4_is_400(client, operation, node):
+def test_isis_leaf_1_4_cannot_commit_is_400(client, operation, node):
     resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == f"{node} is not supported on this device"
@@ -238,6 +238,20 @@ def test_isis_router_level_ldp_sync_is_400(client, operation):
     resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "isis ldp-sync is not supported in a VRF"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("op, value", [
+    ("delete_vrf_isis_spf_delay_ietf", "T-V,init-delay"),
+    ("delete_vrf_isis", "T-V,net"),
+    ("set_vrf_isis_te_export", "T-V,extra"),
+])
+def test_isis_value_on_a_valueless_op_is_400(client, commit, op, value):
+    """The global IS-IS route refuses it too; dropping the value would widen the op."""
+    commit["version"] = "1.5"
+    resp = _post(client, [{"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Operation {op} takes no value"
     assert client.executed == []
 
 

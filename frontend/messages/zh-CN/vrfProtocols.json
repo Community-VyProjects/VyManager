@@ -35,6 +35,8 @@
   },
   "isis": {
     "rawTitle": "IS-IS 原始配置 — {vrf}",
+    "overviewDescription": "VRF {vrf} 的 IS-IS 协议设置",
+    "settingsTitle": "设置",
     "deleteDescription": "要删除 VRF {vrf} 的全部 IS-IS 配置吗？"
   },
   "dhcp": {
@@ -245,9 +247,6 @@
       "defaultOriginateRouteMap": {
         "label": "默认路由发布 route-map"
       },
-      "defaultRouter": {
-        "label": "默认路由器"
-      },
       "delegatedLength": {
         "label": "委派长度"
       },
@@ -298,9 +297,6 @@
       },
       "dynamicDnsUpdateConflictResolution": {
         "label": "conflict-resolution"
-      },
-      "dynamicDnsUpdateEnable": {
-        "label": "启用"
       },
       "dynamicDnsUpdateGeneratedPrefix": {
         "label": "generated-prefix"
@@ -448,15 +444,6 @@
       },
       "ldpSyncHolddown": {
         "label": "LDP 同步抑制时间"
-      },
-      "leaseDefault": {
-        "label": "默认"
-      },
-      "leaseMax": {
-        "label": "最大值"
-      },
-      "leaseMin": {
-        "label": "最小值"
       },
       "leaseTimeDefault": {
         "label": "默认"
