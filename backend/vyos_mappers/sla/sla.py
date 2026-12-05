@@ -1,13 +1,20 @@
-"""SLA Service Command Mapper."""
-from typing import List
+"""SLA Service Command Mapper.
+
+service sla is the same on VyOS 1.4 and 1.5. One class holds the commands.
+"""
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "sla"]
 
 
 class SLAMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    """Mapper for service sla. Identical on VyOS 1.4 and 1.5."""
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_sla_config
+
+        return parse_sla_config(self, full_config)
 
     # ========================================================================
     # Global

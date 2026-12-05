@@ -15,12 +15,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { ndpProxyService, NdpProxyConfig } from "@/lib/api/ndp-proxy";
+import { ndpProxyService, NdpProxyConfig, NumericLeafFlag } from "@/lib/api/ndp-proxy";
+import { parseWhole, routeRefreshProblem } from "@/lib/api/ndp-proxy-save-ops";
+import type { ApiError } from "@/lib/types/api";
 
 interface NdpProxyGlobalModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: NdpProxyConfig;
+  routeRefresh: NumericLeafFlag;
   onSuccess: () => void;
 }
 
@@ -28,6 +31,7 @@ export function NdpProxyGlobalModal({
   open,
   onOpenChange,
   config,
+  routeRefresh: routeRefreshFlag,
   onSuccess,
 }: NdpProxyGlobalModalProps) {
   const t = useTranslations("ndpProxy");
@@ -38,36 +42,32 @@ export function NdpProxyGlobalModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const validate = (): string | null => {
-    const trimmed = routeRefresh.trim();
-    if (trimmed === "") return null;
-    const val = parseInt(trimmed, 10);
-    if (isNaN(val) || String(val) !== trimmed) return t("global.wholeNumber");
-    if (val < 10000 || val > 120000) return t("global.outOfRange");
-    return null;
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
+    const problem = routeRefreshProblem(routeRefresh, routeRefreshFlag.range);
+    if (problem) {
+      setError(t(`global.${problem.key}`, problem.values));
       return;
     }
     setSubmitting(true);
     setError(null);
     try {
-      await ndpProxyService.setGlobal(config, routeRefresh || null);
+      await ndpProxyService.setRouteRefresh(config, parseWhole(routeRefresh));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError((err as ApiError).message || tc("operationFailed"));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{t("global.title")}</DialogTitle>
@@ -82,16 +82,16 @@ export function NdpProxyGlobalModal({
               <Label htmlFor="route-refresh">{t("global.routeRefresh")}</Label>
               <Input
                 id="route-refresh"
-                placeholder={t("global.routeRefreshPlaceholder")}
+                type="number"
+                min={routeRefreshFlag.range.min}
+                max={routeRefreshFlag.range.max}
+                placeholder={t("content.defaultValue", { value: String(routeRefreshFlag.default) })}
                 value={routeRefresh}
                 onChange={(e) => {
                   setRouteRefresh(e.target.value);
                   setError(null);
                 }}
               />
-              <p className="text-xs text-muted-foreground">
-                {t("global.routeRefreshHint")}
-              </p>
             </div>
           </div>
         </ScrollArea>
@@ -104,7 +104,7 @@ export function NdpProxyGlobalModal({
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={submitting}>

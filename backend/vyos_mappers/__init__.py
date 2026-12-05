@@ -131,7 +131,6 @@ from .pppoe_server.pppoe_server_versions import get_pppoe_server_mapper
 from .lldp import LLDPMapper
 from .lldp.lldp_versions import get_lldp_mapper
 from .ndp_proxy import NdpProxyMapper
-from .ndp_proxy.ndp_proxy_versions import get_ndp_proxy_mapper
 from .ntp import NTPMapper
 from .ntp.ntp_versions import get_ntp_mapper
 from .snmp import SNMPMapper
@@ -148,7 +147,6 @@ from .router_advert.router_advert_versions import get_router_advert_mapper
 from .salt_minion import SaltMinionMapper
 from .salt_minion.salt_minion_versions import get_salt_minion_mapper
 from .sla import SLAMapper
-from .sla.sla_versions import get_sla_mapper
 from .suricata.suricata_versions import get_suricata_mapper
 
 # Auto-register all mappers
@@ -328,8 +326,8 @@ CommandMapperRegistry.register_feature("ipoe_server", get_ipoe_server_mapper)
 CommandMapperRegistry.register_feature("pppoe_server", get_pppoe_server_mapper)
 # LLDP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("lldp", get_lldp_mapper)
-# NDP Proxy uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("ndp_proxy", get_ndp_proxy_mapper)
+# NDP Proxy uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("ndp_proxy", NdpProxyMapper)
 # NTP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ntp", get_ntp_mapper)
 # SNMP uses factory for version-specific mappers
@@ -346,8 +344,8 @@ CommandMapperRegistry.register_feature("service_monitoring", get_service_monitor
 CommandMapperRegistry.register_feature("router_advert", get_router_advert_mapper)
 # Salt Minion uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("salt_minion", get_salt_minion_mapper)
-# SLA uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("sla", get_sla_mapper)
+# SLA uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("sla", SLAMapper)
 CommandMapperRegistry.register_feature("suricata", get_suricata_mapper)
 
 __all__ = [

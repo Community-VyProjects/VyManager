@@ -229,3 +229,11 @@ jobs:
       - name: Run TFTP server save-op tests
         working-directory: frontend
         run: npm run test:tftp-server-save
+
+      - name: Run NDP proxy save-op tests
+        working-directory: frontend
+        run: npm run test:ndp-proxy-save
+
+      - name: Run SLA save-op tests
+        working-directory: frontend
+        run: npm run test:sla-save
