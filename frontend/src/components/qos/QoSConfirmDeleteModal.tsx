@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Loader2 } from "lucide-react";
-import { QoSErrorLine } from "./QoSFieldForm";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 
 interface QoSConfirmDeleteModalProps {
   open: boolean;
@@ -52,7 +52,7 @@ export function QoSConfirmDeleteModal({
           <AlertDialogTitle>{title}</AlertDialogTitle>
           <AlertDialogDescription>{children}</AlertDialogDescription>
         </AlertDialogHeader>
-        <QoSErrorLine message={error} />
+        <FormErrorLine message={error} />
         <AlertDialogFooter>
           <AlertDialogCancel disabled={saving}>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction

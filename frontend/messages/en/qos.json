@@ -7,7 +7,6 @@
   "addPolicy": "Add Policy",
   "type": "Type",
   "classes": "Classes",
-  "interface": "Interface",
   "matchRules": "Match Rules",
   "addMatch": "Add Match",
   "create": "Create",
@@ -15,7 +14,6 @@
   "deleteQos": "Delete QoS",
   "content": {
     "noPolicies": "No QoS policies defined. Add one to start shaping traffic.",
-    "bandwidth": "Bandwidth",
     "interfaceBindings": "Interface Bindings",
     "addBinding": "Add Binding",
     "noInterfaces": "No interfaces bound. Attach a policy to an interface to apply it.",
@@ -33,7 +31,6 @@
     "policyTitle": "Delete Policy",
     "bindingTitle": "Remove Interface Binding",
     "groupTitle": "Delete Traffic Match Group",
-    "qosTitle": "Delete QoS",
     "policyConfirm": "Delete policy <item>{name}</item>?",
     "policyBound": "It is bound to {interfaces}; those bindings are removed in the same commit.",
     "bindingConfirm": "Remove the QoS policies from <item>{name}</item>?",
@@ -65,7 +62,6 @@
     "shaperHfsc": "Shaper HFSC"
   },
   "fields": {
-    "description": "Description",
     "bandwidth": "Bandwidth",
     "ceiling": "Ceiling",
     "burst": "Burst",
@@ -107,7 +103,6 @@
     "vif": "VLAN ID",
     "etherSource": "Source MAC",
     "etherDestination": "Destination MAC",
-    "etherProtocol": "Protocol",
     "sourceAddress": "Source Address",
     "sourcePort": "Source Port",
     "destinationAddress": "Destination Address",
@@ -134,7 +129,6 @@
     "policy": "Policy {name}",
     "group": "Group {name}",
     "class": "Class {id}",
-    "defaultClass": "Default class",
     "match": "Match {name}",
     "precedence": "Precedence {id}"
   },

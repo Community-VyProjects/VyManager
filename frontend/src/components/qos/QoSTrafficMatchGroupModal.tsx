@@ -25,7 +25,8 @@ import {
 import { thrownMessage } from "@/lib/api-error";
 import { QoSMatchRuleEditor } from "./QoSMatchRuleEditor";
 import { MatchGroupSelect } from "./MatchGroupSelect";
-import { QoSErrorLine, useQoSText } from "./QoSFieldForm";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useQoSText } from "./QoSFieldForm";
 
 interface QoSTrafficMatchGroupModalProps {
   open: boolean;
@@ -159,7 +160,7 @@ export function QoSTrafficMatchGroupModal({
           </div>
         </div>
 
-        <QoSErrorLine message={problem ? problemText(problem) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

@@ -924,6 +924,40 @@ describe("policy save checks", () => {
     });
   });
 
+  it("a CLI-made comma match name blocks only a save that touches that match", () => {
+    const d = named("shaper", "s");
+    d.classes = [{
+      id: "2",
+      values: {},
+      matchGroups: [],
+      matches: [{ name: "a,b", values: { mark: "1" }, flags: [] }, { name: "ok", values: { mark: "2" }, flags: [] }],
+    }];
+    const original = policyOf(d);
+
+    const unrelated = qosPolicyDraft(original);
+    unrelated.values.bandwidth = "1gbit";
+    unrelated.classes[0].matches[1].values.mark = "3";
+    assert.equal(qosPolicyProblem(original, unrelated, CAPS15, [original]), null);
+    assert.deepEqual(savePolicy(original, unrelated), [
+      op("set_policy_field", "shaper,s,bandwidth,1gbit"),
+      op("set_class_match_field", "shaper,s,2,ok,mark,3"),
+    ]);
+
+    // Removing it works: delete_class_match takes the rule last, which keeps its comma.
+    const removed = qosPolicyDraft(original);
+    removed.classes[0].matches = removed.classes[0].matches.slice(1);
+    assert.equal(qosPolicyProblem(original, removed, CAPS15, [original]), null);
+    assert.deepEqual(savePolicy(original, removed), [op("delete_class_match", "shaper,s,2,a,b")]);
+
+    const changed = qosPolicyDraft(original);
+    changed.classes[0].matches[0].values.mark = "9";
+    assert.deepEqual(qosPolicyProblem(original, changed, CAPS15, [original]), {
+      key: "matchNameInvalid",
+      where: [{ kind: "class", id: "2" }],
+      values: { name: "a,b" },
+    });
+  });
+
   it("random-detect precedences and thresholds", () => {
     assert.equal(QOS_RED_DEFAULT_MAXIMUM_THRESHOLD, 18);
     const d = named("random-detect", "rd");
@@ -1031,6 +1065,58 @@ describe("traffic match groups", () => {
     assert.equal(p(edit, groups[0]), "groupSelfReference");
     assert.equal(p({ name: "g", description: "", matchGroups: [], matches: [{ name: "m", values: { "ip/dscp": "EF", "ipv6/dscp": "EF" }, flags: [] }] }), "matchIpAndIpv6");
     assert.equal(p({ name: "g", description: "", matchGroups: [], matches: [{ name: "m", values: { vif: "4096" }, flags: [] }] }), "leafRange");
+  });
+
+  it("a stored comma group name blocks every edit, not its delete", () => {
+    const stored = tmgOf({ name: "a,b", description: "x", matchGroups: [], matches: [{ name: "m", values: { mark: "1" }, flags: [] }] });
+    const groups = [stored];
+    assert.equal(qosTmgProblem(stored, qosTmgDraft(stored), CAPS15, groups), null);
+    const edits: ((d: QoSTmgDraft) => void)[] = [
+      (d) => (d.description = "y"),
+      (d) => (d.description = ""),
+      (d) => (d.matchGroups = ["other"]),
+      (d) => (d.matches = []),
+      (d) => (d.matches = [...d.matches, { name: "n", values: {}, flags: [] }]),
+      (d) => (d.matches[0].values.mark = "2"),
+      (d) => (d.matches[0].flags = ["ip/tcp/ack"]),
+    ];
+    for (const edit of edits) {
+      const d = qosTmgDraft(stored);
+      edit(d);
+      assert.ok(saveTmg(stored, d).length > 0);
+      assert.deepEqual(qosTmgProblem(stored, d, CAPS15, groups), { key: "groupNameInvalid", where: [], values: { name: "a,b" } });
+      assert.equal(qosTmgHasChanges(stored, d, CAPS15), true);
+    }
+    assert.deepEqual(record(qosDeleteTmgOps("a,b")), [op("delete_tmg", "a,b")]);
+  });
+
+  it("a CLI-made comma match name blocks only an edit of that match", () => {
+    const stored = tmgOf({
+      name: "g",
+      description: "",
+      matchGroups: [],
+      matches: [{ name: "a,b", values: { mark: "1" }, flags: [] }, { name: "ok", values: { mark: "2" }, flags: [] }],
+    });
+    const groups = [stored];
+    const unrelated = qosTmgDraft(stored);
+    unrelated.description = "new";
+    unrelated.matches[1].values.mark = "3";
+    assert.equal(qosTmgProblem(stored, unrelated, CAPS15, groups), null);
+    assert.deepEqual(saveTmg(stored, unrelated), [op("set_tmg_description", "g,new"), op("set_tmg_match_field", "g,ok,mark,3")]);
+
+    // delete_tmg_match takes the rule last, which keeps its comma.
+    const removed = qosTmgDraft(stored);
+    removed.matches = removed.matches.slice(1);
+    assert.equal(qosTmgProblem(stored, removed, CAPS15, groups), null);
+    assert.deepEqual(saveTmg(stored, removed), [op("delete_tmg_match", "g,a,b")]);
+
+    const changed = qosTmgDraft(stored);
+    changed.matches[0].values.mark = "9";
+    assert.deepEqual(qosTmgProblem(stored, changed, CAPS15, groups), {
+      key: "matchNameInvalid",
+      where: [{ kind: "group", name: "g" }],
+      values: { name: "a,b" },
+    });
   });
 
   it("1.4 has no traffic-match-group leaves", () => {

@@ -16,14 +16,13 @@ import type {
 // ============================================================================
 
 /** Policy name syntax on both labs: `[[:alnum:]][-_[:alnum:]]*` (full match). */
-export const QOS_POLICY_NAME = /^[A-Za-z0-9][-_A-Za-z0-9]*$/;
+const QOS_POLICY_NAME = /^[A-Za-z0-9][-_A-Za-z0-9]*$/;
 
 /** random-detect verify counts an unset `maximum-threshold` as 18. */
 export const QOS_RED_DEFAULT_MAXIMUM_THRESHOLD = 18;
 
 /** Binding directions; which policy types each takes is in values.ingress/egress_policy_types. */
-export const QOS_DIRECTIONS = ["ingress", "egress"] as const;
-export type QoSDirection = (typeof QOS_DIRECTIONS)[number];
+const QOS_DIRECTIONS = ["ingress", "egress"] as const;
 
 // ============================================================================
 // Drafts: the forms' raw values. Leaves are keyed by the "/"-joined lab leaf
@@ -108,7 +107,7 @@ function unique(values: readonly string[]): string[] {
   return out;
 }
 
-export function normalizeMatchDraft(draft: QoSMatchDraft): QoSMatchDraft {
+function normalizeMatchDraft(draft: QoSMatchDraft): QoSMatchDraft {
   return { name: text(draft.name), values: normalizeValues(draft.values), flags: unique(draft.flags) };
 }
 
@@ -121,7 +120,7 @@ function normalizeMatches(matches: readonly QoSMatchDraft[]): QoSMatchDraft[] {
   return matches.map(normalizeMatchDraft).filter((match) => !blankMatch(match));
 }
 
-export function normalizeClassDraft(draft: QoSClassDraft): QoSClassDraft {
+function normalizeClassDraft(draft: QoSClassDraft): QoSClassDraft {
   return {
     id: text(draft.id),
     values: normalizeValues(draft.values),
@@ -150,7 +149,7 @@ export function normalizePolicyDraft(draft: QoSPolicyDraft): QoSPolicyDraft {
   };
 }
 
-export function normalizeTmgDraft(draft: QoSTmgDraft): QoSTmgDraft {
+function normalizeTmgDraft(draft: QoSTmgDraft): QoSTmgDraft {
   return {
     name: text(draft.name),
     description: text(draft.description),
@@ -159,7 +158,7 @@ export function normalizeTmgDraft(draft: QoSTmgDraft): QoSTmgDraft {
   };
 }
 
-export function normalizeBindingDraft(draft: QoSBindingDraft): QoSBindingDraft {
+function normalizeBindingDraft(draft: QoSBindingDraft): QoSBindingDraft {
   return { name: text(draft.name), ingress: text(draft.ingress), egress: text(draft.egress) };
 }
 
@@ -220,7 +219,7 @@ const CLASS_SCALARS: [keyof QoSClass, string][] = [
   ["target", "target"],
 ];
 
-export const QOS_CURVES = ["linkshare", "realtime", "upperlimit"] as const;
+const QOS_CURVES = ["linkshare", "realtime", "upperlimit"] as const;
 
 export function qosClassDraft(cls: QoSClass | null, id = ""): QoSClassDraft {
   const values: QoSLeafValues = {};
@@ -535,15 +534,6 @@ function classOps(
   });
 }
 
-/** True when the policy type has classes (and a default class) on this device. */
-export function qosHasClasses(caps: QoSCapabilities, type: string): boolean {
-  return caps.leaves.class[type] !== undefined;
-}
-
-export function qosHasDefault(caps: QoSCapabilities, type: string): boolean {
-  return caps.leaves.default[type] !== undefined;
-}
-
 export const QOS_CAKE = "cake";
 export const QOS_RANDOM_DETECT = "random-detect";
 
@@ -791,7 +781,7 @@ function leafProblem(
 }
 
 /** Match rule and traffic-match-group names: no leading `-`, and no comma (the batch value separator). */
-export function qosRuleNameValid(name: string): boolean {
+function qosRuleNameValid(name: string): boolean {
   return !name.startsWith("-") && !name.includes(",");
 }
 
@@ -809,14 +799,16 @@ function matchesProblem(
   const seen = new Set<string>();
   for (const m of after) {
     if (!m.name) return problem("matchNameRequired", where);
-    if (!qosRuleNameValid(m.name)) return problem("matchNameInvalid", where, { name: m.name });
     if (seen.has(m.name)) return problem("matchNameDuplicate", where, { name: m.name });
     seen.add(m.name);
   }
   const stored = new Map(before.map((m) => [m.name, m]));
   for (const m of after) {
     const old = stored.get(m.name);
+    // An unchanged stored match emits nothing, so a CLI-made name (`a,b`) does not block other saves.
     if (old && sameJson(old, m)) continue;
+    // New or changed: the ops carry the rule mid-value, where a comma would split it.
+    if (!qosRuleNameValid(m.name)) return problem("matchNameInvalid", where, { name: m.name });
     const at: QoSWhere[] = [...where, { kind: "match", name: m.name }];
     const present = [...Object.keys(m.values), ...m.flags];
     if (present.some((l) => l.startsWith("ip/")) && present.some((l) => l.startsWith("ipv6/"))) {
@@ -859,7 +851,7 @@ function precedenceProblem(
   return null;
 }
 
-export function qosBlankPolicy(draft: QoSPolicyDraft): boolean {
+function qosBlankPolicy(draft: QoSPolicyDraft): boolean {
   return sameJson(normalizePolicyDraft(draft), normalizePolicyDraft(qosPolicyDraft(null, draft.type)));
 }
 
@@ -953,8 +945,14 @@ export function qosTmgProblem(
     if (!after.name) return problem("nameRequired", []);
     if (!qosRuleNameValid(after.name)) return problem("groupNameInvalid", [], { name: after.name });
     if (groups.some((g) => g.name === after.name)) return problem("groupExists", [], { name: after.name });
-  } else if (qosTmgSaveOps(original, draft, caps).length === 0) {
-    return null;
+  } else {
+    const ops = qosTmgSaveOps(original, draft, caps);
+    if (ops.length === 0) return null;
+    // Every edit op but delete_tmg carries the group first, where a comma (`a,b`, which the lab
+    // accepts) would split it and write under another group. Deleting such a group still works.
+    if (!qosRuleNameValid(original.name) && ops.some((o) => o.op !== "delete_tmg")) {
+      return problem("groupNameInvalid", [], { name: original.name });
+    }
   }
   const name = original?.name ?? after.name;
   if (after.matchGroups.includes(name)) return problem("groupSelfReference", [], { name });

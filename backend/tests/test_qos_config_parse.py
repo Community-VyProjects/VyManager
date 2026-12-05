@@ -207,6 +207,12 @@ def test_v14_cake_flow_isolation_children():
     assert (cake.flow_isolation_modes, cake.flow_isolation_nat) == ([], False)
 
 
+def test_classes_sort_numerically():
+    tree = {"qos": {"policy": {"shaper": {"S1": {"class": {"10": {}, "2": {}, "3": {}}}}}}}
+    policy = QoSConfig(**_mapper("1.4.3").parse_config(tree)).policies[0]
+    assert [c.class_id for c in policy.classes] == ["2", "3", "10"]
+
+
 def test_get_config_returns_mapper_parse(monkeypatch):
     tree = _tree()
     expected = QoSConfig(**_mapper("1.5").parse_config(tree)).model_dump()

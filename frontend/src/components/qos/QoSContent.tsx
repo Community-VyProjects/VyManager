@@ -193,7 +193,7 @@ export function QoSContent() {
     policy: t("delete.policyTitle"),
     binding: t("delete.bindingTitle"),
     tmg: t("delete.groupTitle"),
-    qos: t("delete.qosTitle"),
+    qos: t("deleteQos"),
   };
   const deleteText = (target: DeleteTarget): ReactNode => {
     switch (target.kind) {
@@ -346,7 +346,7 @@ export function QoSContent() {
                         <TableRow>
                           <TableHead>{tc("name")}</TableHead>
                           <TableHead>{t("type")}</TableHead>
-                          <TableHead>{t("content.bandwidth")}</TableHead>
+                          <TableHead>{t("fields.bandwidth")}</TableHead>
                           <TableHead>{t("classes")}</TableHead>
                           <TableHead>{tc("description")}</TableHead>
                           {actionsHead}
@@ -388,7 +388,7 @@ export function QoSContent() {
                     <Table>
                       <TableHeader>
                         <TableRow>
-                          <TableHead>{t("interface")}</TableHead>
+                          <TableHead>{t("fields.interface")}</TableHead>
                           <TableHead>{t("content.egress")}</TableHead>
                           <TableHead>{t("content.ingress")}</TableHead>
                           {actionsHead}

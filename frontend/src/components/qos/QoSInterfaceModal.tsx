@@ -23,7 +23,8 @@ import {
   type QoSBindingDraft,
 } from "@/lib/api/qos-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { QoSErrorLine, useQoSText } from "./QoSFieldForm";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { useQoSText } from "./QoSFieldForm";
 
 interface QoSInterfaceModalProps {
   open: boolean;
@@ -96,7 +97,7 @@ export function QoSInterfaceModal({
 
         <div className="space-y-4 py-1">
           <div className="space-y-1.5">
-            <Label htmlFor="qos-binding-interface">{t("interface")}</Label>
+            <Label htmlFor="qos-binding-interface">{t("fields.interface")}</Label>
             {isEdit ? (
               <Input id="qos-binding-interface" value={existing.name} disabled className="font-mono" />
             ) : (
@@ -134,7 +135,7 @@ export function QoSInterfaceModal({
           </div>
         </div>
 
-        <QoSErrorLine message={problem ? problemText(problem) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

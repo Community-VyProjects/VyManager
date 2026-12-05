@@ -1,8 +1,12 @@
 import type { NumericRange, QoSCapabilities, QoSLeafTable } from "@/lib/api/qos";
 import { qosNameList, qosValueList } from "@/lib/api/qos-save-ops";
 
-/** Message key (under `qos.fields`) of each leaf, ip/ipv6 match leaves by their suffix. */
-export const QOS_LEAF_LABELS = {
+/**
+ * Message key of each leaf, ip/ipv6 match leaves by their suffix. `description`
+ * is `common.description`; every other key is under `qos.fields`. The order is
+ * the display order.
+ */
+const QOS_LEAF_LABELS = {
   description: "description",
   bandwidth: "bandwidth",
   ceiling: "ceiling",
@@ -45,7 +49,7 @@ export const QOS_LEAF_LABELS = {
   vif: "vif",
   "ether/source": "etherSource",
   "ether/destination": "etherDestination",
-  "ether/protocol": "etherProtocol",
+  "ether/protocol": "protocol",
   "source/address": "sourceAddress",
   "source/port": "sourcePort",
   "destination/address": "destinationAddress",
@@ -63,16 +67,19 @@ export type QoSLeafLabelKey = (typeof QOS_LEAF_LABELS)[keyof typeof QOS_LEAF_LAB
 
 const LEAF_ORDER = Object.keys(QOS_LEAF_LABELS);
 
+/** `ip/` or `ipv6/` before a match leaf; the rest of the path names the label. */
+const ADDRESS_FAMILY = /^ip(v6)?\//;
+
 /** The label key of a leaf, or null for a leaf this screen has no label for (shown by its CLI name). */
 export function qosLeafLabelKey(leaf: string): QoSLeafLabelKey | null {
   const labels: Record<string, QoSLeafLabelKey> = QOS_LEAF_LABELS;
   if (labels[leaf]) return labels[leaf];
-  const suffix = leaf.replace(/^ipv6?\//, "");
+  const suffix = leaf.replace(ADDRESS_FAMILY, "");
   return labels[suffix] ?? null;
 }
 
 function orderOf(leaf: string): number {
-  const index = LEAF_ORDER.indexOf(leaf.replace(/^ipv6?\//, ""));
+  const index = LEAF_ORDER.indexOf(leaf.replace(ADDRESS_FAMILY, ""));
   return index === -1 ? LEAF_ORDER.length : index;
 }
 
@@ -102,7 +109,7 @@ export function qosMatchSection(leaf: string): QoSMatchSection {
 }
 
 /** Message key (under `qos.types`) of each policy type. */
-export const QOS_TYPE_LABELS = {
+const QOS_TYPE_LABELS = {
   cake: "cake",
   "drop-tail": "dropTail",
   "fair-queue": "fairQueue",

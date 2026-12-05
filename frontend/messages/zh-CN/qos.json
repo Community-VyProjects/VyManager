@@ -7,7 +7,6 @@
   "addPolicy": "添加策略",
   "type": "类型",
   "classes": "流量类别",
-  "interface": "接口",
   "matchRules": "匹配规则",
   "addMatch": "添加匹配",
   "create": "创建",
@@ -15,7 +14,6 @@
   "deleteQos": "删除 QoS",
   "content": {
     "noPolicies": "尚未定义 QoS 策略。添加一个策略以开始整形流量。",
-    "bandwidth": "带宽",
     "interfaceBindings": "接口绑定",
     "addBinding": "添加绑定",
     "noInterfaces": "没有绑定接口。将策略绑定到接口以使其生效。",
@@ -33,7 +31,6 @@
     "policyTitle": "删除策略",
     "bindingTitle": "移除接口绑定",
     "groupTitle": "删除流量匹配组",
-    "qosTitle": "删除 QoS",
     "policyConfirm": "删除策略 <item>{name}</item>？",
     "policyBound": "该策略已绑定到 {interfaces}；这些绑定将在同一次提交中移除。",
     "bindingConfirm": "从 <item>{name}</item> 移除 QoS 策略？",
@@ -65,7 +62,6 @@
     "shaperHfsc": "HFSC 整形器"
   },
   "fields": {
-    "description": "描述",
     "bandwidth": "带宽",
     "ceiling": "最大带宽",
     "burst": "突发",
@@ -107,7 +103,6 @@
     "vif": "VLAN ID",
     "etherSource": "源 MAC",
     "etherDestination": "目标 MAC",
-    "etherProtocol": "协议",
     "sourceAddress": "源地址",
     "sourcePort": "源端口",
     "destinationAddress": "目标地址",
@@ -134,7 +129,6 @@
     "policy": "策略 {name}",
     "group": "匹配组 {name}",
     "class": "类别 {id}",
-    "defaultClass": "默认类别",
     "match": "匹配 {name}",
     "precedence": "优先级 {id}"
   },

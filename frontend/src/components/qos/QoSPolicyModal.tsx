@@ -37,7 +37,8 @@ import {
 } from "@/lib/api/qos-save-ops";
 import { thrownMessage } from "@/lib/api-error";
 import { qosOrderedLeaves } from "./qos-form";
-import { QoSErrorLine, QoSFieldForm, useQoSText, withLeaf } from "./QoSFieldForm";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { QoSFieldForm, useQoSText, withLeaf } from "./QoSFieldForm";
 import { QoSClassEditor } from "./QoSClassEditor";
 
 interface QoSPolicyModalProps {
@@ -430,7 +431,7 @@ export function QoSPolicyModal({
           )}
         </div>
 
-        <QoSErrorLine message={problem ? problemText(problem) : error} />
+        <FormErrorLine message={problem ? problemText(problem) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

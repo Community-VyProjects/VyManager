@@ -55,7 +55,7 @@
     "test:dns-dynamic-save": "tsx --test src/lib/api/dns-dynamic-save-ops.test.ts",
     "test:snmp-save": "tsx --test src/lib/api/snmp-save-ops.test.ts",
     "test:mpls-save": "tsx --test src/lib/api/mpls-save-ops.test.ts",
-    "test:qos-save": "tsx --test src/lib/api/qos-save-ops.test.ts",
+    "test:qos-save": "tsx --test src/lib/api/qos-save-ops.test.ts src/components/qos/qos-form.test.ts",
     "test:ospf-save": "tsx --test src/lib/api/ospf-save-ops.test.ts",
     "test:ospfv3-save": "tsx --test src/lib/api/ospfv3-save-ops.test.ts",
     "test:isis-save": "tsx --test src/lib/api/isis-save-ops.test.ts src/lib/isis-feature-flags.test.ts",

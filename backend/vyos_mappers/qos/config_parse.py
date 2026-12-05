@@ -200,9 +200,10 @@ def parse_policy(ptype: str, name: str, raw) -> Dict[str, Any]:
     policy["no_split_gso"] = "no-split-gso" in raw
 
     classes_raw = _as_dict(raw.get("class"))
+    # Class ids are numbers: sort 2 before 10.
     policy["classes"] = sorted(
         (parse_class(cid, cfg) for cid, cfg in classes_raw.items()),
-        key=lambda c: c["class_id"],
+        key=lambda c: (len(c["class_id"]), c["class_id"]),
     )
     policy["default"] = (
         parse_class("default", raw.get("default")) if "default" in raw else None
