@@ -15,9 +15,10 @@ Includes full protocol subtree management:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_builders.vrf import VrfBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -344,7 +345,7 @@ async def get_vrf_config(http_request: Request, refresh: bool = False):
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("vrf", service.get_version())
+        mapper = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", service.get_version()))
         return VrfConfig(**mapper.parse_config(full_config))
     except HTTPException:
         raise

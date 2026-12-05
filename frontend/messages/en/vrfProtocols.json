@@ -34,7 +34,8 @@
     "configure": "Configure OSPFv3"
   },
   "isis": {
-    "rawTitle": "IS-IS Raw Configuration — {vrf}"
+    "rawTitle": "IS-IS Raw Configuration — {vrf}",
+    "deleteDescription": "Delete the whole IS-IS configuration of VRF {vrf}?"
   },
   "dhcp": {
     "settingsTitle": "DHCP Server Settings — {vrf}",

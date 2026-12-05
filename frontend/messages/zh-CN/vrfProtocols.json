@@ -34,7 +34,8 @@
     "configure": "配置 OSPFv3"
   },
   "isis": {
-    "rawTitle": "IS-IS 原始配置 — {vrf}"
+    "rawTitle": "IS-IS 原始配置 — {vrf}",
+    "deleteDescription": "要删除 VRF {vrf} 的全部 IS-IS 配置吗？"
   },
   "dhcp": {
     "settingsTitle": "DHCP 服务器设置 — {vrf}",

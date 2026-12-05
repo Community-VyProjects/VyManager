@@ -119,6 +119,8 @@ export interface IsisScope {
   config: IsisConfig;
   capabilities: IsisCapabilities;
   canWrite: boolean;
+  /** What "Delete IS-IS" removes, in the host's words (the page's own text names the router). */
+  deleteDescription: string;
   /** Re-reads the device; ``config`` then arrives as a new prop. */
   reload: () => Promise<void>;
 }
@@ -317,7 +319,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const confirmDeleteIsis = () =>
     setConfirm({
       title: t("delete.isisTitle"),
-      description: t("delete.isisDescription"),
+      description: scope ? scope.deleteDescription : t("delete.isisDescription"),
       confirmLabel: t("delete.isisTitle"),
       destructive: true,
       run: async () => {
@@ -448,7 +450,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
         <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
-          <div className={scoped ? "flex items-center justify-end mb-4" : "flex items-center justify-between mb-4"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
             {/* A host has its own title and refresh. */}
             {!scoped && (
               <div>
@@ -458,7 +460,8 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                 </p>
               </div>
             )}
-            <div className="flex items-center gap-2">
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}

@@ -40,6 +40,7 @@ export function VrfIsisTab({ vrf, capabilities, canWrite, onRefresh }: VrfIsisTa
           config: isis.config,
           capabilities: capabilities.isis,
           canWrite,
+          deleteDescription: t("isis.deleteDescription", { vrf: vrf.name }),
           reload: async () => {
             await onRefresh();
           },
