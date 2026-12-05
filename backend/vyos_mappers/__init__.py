@@ -104,9 +104,7 @@ from .traffic_engineering import TrafficEngineeringMapper
 from .traffic_engineering.traffic_engineering_versions import get_traffic_engineering_mapper
 from .broadcast_relay import BroadcastRelayMapper
 from .dhcp_relay import DHCPRelayMapper
-from .dhcp_relay.dhcp_relay_versions import get_dhcp_relay_mapper
 from .dhcpv6_relay import DHCPv6RelayMapper
-from .dhcpv6_relay.dhcpv6_relay_versions import get_dhcpv6_relay_mapper
 from .config_sync import ConfigSyncMapper
 from .config_sync.config_sync_versions import get_config_sync_mapper
 from .container import ContainerMapper
@@ -296,10 +294,10 @@ CommandMapperRegistry.register_feature("segment_routing", get_segment_routing_ma
 CommandMapperRegistry.register_feature("traffic_engineering", get_traffic_engineering_mapper)
 # Broadcast Relay uses the shared class (no version differences)
 CommandMapperRegistry.register_feature("broadcast_relay", BroadcastRelayMapper)
-# DHCP Relay uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("dhcp_relay", get_dhcp_relay_mapper)
-# DHCPv6 Relay uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("dhcpv6_relay", get_dhcpv6_relay_mapper)
+# DHCP Relay uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("dhcp_relay", DHCPRelayMapper)
+# DHCPv6 Relay uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("dhcpv6_relay", DHCPv6RelayMapper)
 # Config-Sync uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("config_sync", get_config_sync_mapper)
 # Container uses factory for version-specific mappers

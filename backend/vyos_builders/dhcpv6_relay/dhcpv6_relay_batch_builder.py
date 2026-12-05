@@ -10,34 +10,34 @@ Structure:
     disable                                       # Disable relay (presence flag)
     max-hop-count <1-255>                         # Max hop count (default: 10)
     use-interface-id-option                       # Enable interface-ID option (presence flag)
-    listen-interface <iface>                      # Listen interfaces (tagged node)
-      address <ipv6>                              # IPv6 address to listen on (optional)
-    upstream-interface <iface>                    # Upstream interfaces (tagged node)
+    listen-interface <iface>                      # Listen interfaces (tag node)
+      address <ipv6>                              # IPv6 address to listen on (one value)
+    upstream-interface <iface>                    # Upstream interfaces (tag node)
       address <ipv6>                              # IPv6 server address(es) (multi-value)
 
 The template structure is identical between VyOS 1.4 and 1.5.
-Multi-argument batch operations encode compound values as "arg1,arg2"
-(comma-separated), matching the project's standard batch dispatch pattern.
+Two-argument batch operations encode their values as "interface,address".
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.dhcpv6_relay import DHCPv6RelayMapper
 from vyos_builders.base import BatchBuilder
+
+# val_help on both labs
+MAX_HOP_COUNT_RANGE = {"min": 1, "max": 255}
 
 
 class DHCPv6RelayBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("dhcpv6_relay", version)
+        self.m = cast(DHCPv6RelayMapper, CommandMapperRegistry.get_mapper("dhcpv6_relay", version))
 
     # -----------------------------------------------------------------------
     # Capabilities
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
         return {
             "version": self.version,
             "features": {
@@ -51,9 +51,8 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
                 },
                 "max_hop_count": {
                     "supported": True,
-                    "description": "Maximum hop count before discarding packets (1-255, default 10)",
-                    "min": 1,
-                    "max": 255,
+                    "description": "Maximum hop count for which requests are processed",
+                    "range": dict(MAX_HOP_COUNT_RANGE),
                     "default": 10,
                 },
                 "use_interface_id_option": {
@@ -76,10 +75,6 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "IPv6 server address(es) to forward requests to",
                 },
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }
 
@@ -116,7 +111,7 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_listen_interface(interface))
 
     def delete_listen_interface(self, interface: str) -> "DHCPv6RelayBatchBuilder":
-        return self.add_delete(self.m.get_listen_interface_delete(interface))
+        return self.add_delete(self.m.get_listen_interface(interface))
 
     def delete_listen_interfaces(self) -> "DHCPv6RelayBatchBuilder":
         return self.add_delete(self.m.get_listen_interfaces_delete())
@@ -135,7 +130,7 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_upstream_interface(interface))
 
     def delete_upstream_interface(self, interface: str) -> "DHCPv6RelayBatchBuilder":
-        return self.add_delete(self.m.get_upstream_interface_delete(interface))
+        return self.add_delete(self.m.get_upstream_interface(interface))
 
     def delete_upstream_interfaces(self) -> "DHCPv6RelayBatchBuilder":
         return self.add_delete(self.m.get_upstream_interfaces_delete())
@@ -144,7 +139,7 @@ class DHCPv6RelayBatchBuilder(BatchBuilder):
         return self.add_set(self.m.get_upstream_interface_address(interface, address))
 
     def delete_upstream_interface_address(self, interface: str, address: str) -> "DHCPv6RelayBatchBuilder":
-        return self.add_delete(self.m.get_upstream_interface_address_delete(interface, address))
+        return self.add_delete(self.m.get_upstream_interface_address(interface, address))
 
     def delete_upstream_interface_addresses(self, interface: str) -> "DHCPv6RelayBatchBuilder":
         return self.add_delete(self.m.get_upstream_interface_addresses_delete(interface))
