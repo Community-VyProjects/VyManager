@@ -3,109 +3,74 @@ QoS Batch Builder
 
 Generates VyOS set/delete operations for Quality of Service (qos).
 
-QoS is a very large, regular tree (13 policy types, shared class/default/match
-sub-trees, interface bindings, traffic-match-groups). Rather than a named method
-per leaf, this builder exposes a *compact parametrized* API: the variable leaf
-path is supplied by the caller as a "/"-separated ``field`` string (e.g.
-"ip/destination/address"), which is split into path segments. Structural roots
-(policy/class/default/match/traffic-match-group) are owned by the mapper.
+QoS is a large, regular tree (12 policy types, shared class/default/match
+sub-trees, interface bindings, traffic-match-groups). Policy, class, default
+and match leaves are passed as "/"-joined leaf names (``ip/destination/port``);
+the mapper checks each against its lab leaf table and raises ``ValueError``
+for a leaf this device lacks.
 
 The router dispatches operations by builder-method name with comma-separated
 arguments; the trailing argument (the value) absorbs any extra commas, so
 free-text values such as descriptions are preserved.
 
-Version differences (surfaced via capabilities):
-  - ``traffic-match-group`` and per-class ``match-group`` are 1.5 only.
-  - ``shaper-hfsc`` exists on both 1.4 and 1.5.
+The 1.5-only nodes go through ``_versioned_path``: the mapper allowlist
+decides, and a node this device lacks raises ``ValueError``.
 """
 
-from typing import List, Dict, Any
-from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.qos.qos import FLOW_ISOLATION_MODES
+from typing import Any, Dict, List, cast
+
 from vyos_builders.base import BatchBuilder
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.qos.qos import QoSMapper
 
-# ---------------------------------------------------------------------------
-# Shared option lists (sourced from the VyOS templates)
-# ---------------------------------------------------------------------------
-
-POLICY_TYPES = [
-    "cake", "drop-tail", "fair-queue", "fq-codel", "limiter",
-    "network-emulator", "priority-queue", "random-detect", "rate-control",
-    "round-robin", "shaper", "shaper-hfsc",
-]
-
-QUEUE_TYPES = ["drop-tail", "fair-queue", "fq-codel", "priority", "random-detect"]
-EXCEED_ACTIONS = ["continue", "drop", "ok", "reclassify", "pipe"]
-DSCP_NAMES = [
-    "default", "reliability", "throughput", "lowdelay", "priority", "immediate",
-    "flash", "flash-override", "critical", "internet", "network",
-    "AF11", "AF12", "AF13", "AF21", "AF22", "AF23", "AF31", "AF32", "AF33",
-    "AF41", "AF42", "AF43", "CS1", "CS2", "CS3", "CS4", "CS5", "CS6", "CS7", "EF",
-]
-ETHER_PROTOCOLS = [
-    "all", "ip", "ipv6", "arp", "atalk", "ipx", "802.1Q", "802_2", "802_3",
-    "aarp", "aoe", "dec", "lat", "localtalk", "rarp", "snap", "x25",
-]
-BANDWIDTH_SUFFIXES = ["bit", "kbit", "mbit", "gbit", "tbit", "%"]
-
-
-def _segs(field: str) -> List[str]:
-    """Split a "/"-separated field string into path segments."""
-    return [s for s in field.split("/") if s != ""]
+TMG = "traffic-match-group"
+CLASS_MATCH_GROUP = "class match-group"
 
 
 class QoSBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("qos", version)
+        self.mapper_key = "qos"
+        self.mappers = {self.mapper_key: CommandMapperRegistry.get_mapper(self.mapper_key, version)}
 
     # -----------------------------------------------------------------------
-    # Capabilities
+    # Core infrastructure
     # -----------------------------------------------------------------------
+
+    @property
+    def m(self) -> QoSMapper:
+        return cast(QoSMapper, self.mappers[self.mapper_key])
+
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path for a node only one VyOS version has; ValueError elsewhere."""
+        mapper = self.m
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
-        def cake_flag_supported(field: str) -> bool:
-            try:
-                self.m.get_policy_field_delete("cake", "_", _segs(field))
-                return True
-            except ValueError:
-                return False
-
+        """Feature flags, value lists and leaf tables, read from the mapper."""
+        m = self.m
+        nodes = m.versioned_nodes()
         return {
             "version": self.version,
             "features": {
-                "qos": {"supported": True, "description": "Quality of Service"},
-                "policy_types": POLICY_TYPES,
-                "traffic_match_group": {
-                    "supported": is_1_5,
-                    "description": "Reusable QoS filter groups",
-                },
-                "match_group": {
-                    "supported": is_1_5,
-                    "description": "Reference a traffic-match-group from a class",
-                },
-                "shaper_hfsc": {"supported": True},
-                "cake_ack_filter": {
-                    "supported": cake_flag_supported("ack-filter"),
-                    "description": "CAKE ACK filter",
-                },
-                "cake_no_split_gso": {
-                    "supported": cake_flag_supported("no-split-gso"),
-                    "description": "CAKE no-split-gso",
-                },
-                "enums": {
-                    "queue_types": QUEUE_TYPES,
-                    "exceed_actions": EXCEED_ACTIONS,
-                    "flow_isolation_modes": FLOW_ISOLATION_MODES,
-                    "dscp_names": DSCP_NAMES,
-                    "ether_protocols": ETHER_PROTOCOLS,
-                    "bandwidth_suffixes": BANDWIDTH_SUFFIXES,
-                },
+                "traffic_match_group": TMG in nodes,
+                "class_match_group": CLASS_MATCH_GROUP in nodes,
+                # 1.5: one flow-isolation value; 1.4: valueless mode children.
+                "cake_flow_isolation_single": m.cake_flow_isolation_single(),
             },
-            "version_info": {"is_1_4": is_1_4, "is_1_5": is_1_5},
+            "values": {
+                "policy_types": m.policy_types(),
+                "ingress_policy_types": m.ingress_policy_types(),
+                "egress_policy_types": m.egress_policy_types(),
+                "flow_isolation_modes": m.flow_isolation_modes(),
+                "queue_types": m.queue_types(),
+                "exceed_actions": m.exceed_actions(),
+                "dscp_names": m.dscp_names(),
+                "ether_protocols": m.ether_protocols(),
+                "ip_protocols": m.ip_protocols(),
+            },
+            "leaves": m.capability_leaves(),
         }
 
     # =======================================================================
@@ -135,7 +100,7 @@ class QoSBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface(ifname))
 
     # =======================================================================
-    # Policy lifecycle + scalar/flag fields
+    # Policy lifecycle and leaves
     # =======================================================================
 
     def set_policy(self, ptype: str, name: str) -> "QoSBatchBuilder":
@@ -145,17 +110,48 @@ class QoSBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_policy(ptype, name))
 
     def set_policy_field(self, ptype: str, name: str, field: str, value: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_policy_field(ptype, name, _segs(field), value))
+        return self.add_set(self.m.get_policy_field(ptype, name, field, value))
 
     def delete_policy_field(self, ptype: str, name: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_policy_field_delete(ptype, name, _segs(field)))
+        return self.add_delete(self.m.get_policy_field_delete(ptype, name, field))
 
     def set_policy_flag(self, ptype: str, name: str, field: str) -> "QoSBatchBuilder":
-        """Set a valueless (presence) policy node, e.g. cake flow-isolation/nat."""
-        return self.add_set(self.m.get_policy_field_delete(ptype, name, _segs(field)))
+        """Set a valueless policy leaf (cake ack-filter, no-split-gso)."""
+        return self.add_set(self.m.get_policy_flag(ptype, name, field))
 
     def delete_policy_flag(self, ptype: str, name: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_policy_field_delete(ptype, name, _segs(field)))
+        return self.add_delete(self.m.get_policy_flag(ptype, name, field))
+
+    # ------------------------------------------------------ cake isolation
+    def set_cake_flow_isolation(self, name: str, mode: str) -> "QoSBatchBuilder":
+        return self.add_set(self.m.get_cake_flow_isolation(name, mode))
+
+    def delete_cake_flow_isolation_mode(self, name: str, mode: str) -> "QoSBatchBuilder":
+        """Delete one mode (1.4 keeps each mode as its own child)."""
+        return self.add_delete(self.m.get_cake_flow_isolation(name, mode))
+
+    def delete_cake_flow_isolation(self, name: str) -> "QoSBatchBuilder":
+        """Delete flow-isolation (every mode, and on 1.4 also nat)."""
+        return self.add_delete(self.m.get_cake_flow_isolation_delete(name))
+
+    def set_cake_flow_isolation_nat(self, name: str) -> "QoSBatchBuilder":
+        return self.add_set(self.m.get_cake_flow_isolation_nat(name))
+
+    def delete_cake_flow_isolation_nat(self, name: str) -> "QoSBatchBuilder":
+        return self.add_delete(self.m.get_cake_flow_isolation_nat(name))
+
+    # ------------------------------------------------ random-detect precedence
+    def set_precedence(self, name: str, precedence: str) -> "QoSBatchBuilder":
+        return self.add_set(self.m.get_precedence(name, precedence))
+
+    def delete_precedence(self, name: str, precedence: str) -> "QoSBatchBuilder":
+        return self.add_delete(self.m.get_precedence(name, precedence))
+
+    def set_precedence_field(self, name: str, precedence: str, field: str, value: str) -> "QoSBatchBuilder":
+        return self.add_set(self.m.get_precedence_field(name, precedence, field, value))
+
+    def delete_precedence_field(self, name: str, precedence: str, field: str) -> "QoSBatchBuilder":
+        return self.add_delete(self.m.get_precedence_field_delete(name, precedence, field))
 
     # =======================================================================
     # Class / default (cls == "default" targets the default node)
@@ -168,16 +164,21 @@ class QoSBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_class(ptype, name, cls))
 
     def set_class_field(self, ptype: str, name: str, cls: str, field: str, value: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_class_field(ptype, name, cls, _segs(field), value))
+        return self.add_set(self.m.get_class_field(ptype, name, cls, field, value))
 
     def delete_class_field(self, ptype: str, name: str, cls: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_class_field_delete(ptype, name, cls, _segs(field)))
+        """Delete a class leaf, or a whole service curve (``linkshare``)."""
+        return self.add_delete(self.m.get_class_field_delete(ptype, name, cls, field))
 
     def set_class_match_group(self, ptype: str, name: str, cls: str, group: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_class_match_group(ptype, name, cls, group))
+        return self.add_set(
+            self._versioned_path(CLASS_MATCH_GROUP, "get_class_match_group", ptype, name, cls, group)
+        )
 
     def delete_class_match_group(self, ptype: str, name: str, cls: str, group: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_class_match_group(ptype, name, cls, group))
+        return self.add_delete(
+            self._versioned_path(CLASS_MATCH_GROUP, "get_class_match_group", ptype, name, cls, group)
+        )
 
     # ------------------------------------------------------------ class match
     def set_class_match(self, ptype: str, name: str, cls: str, rule: str) -> "QoSBatchBuilder":
@@ -186,55 +187,59 @@ class QoSBatchBuilder(BatchBuilder):
     def delete_class_match(self, ptype: str, name: str, cls: str, rule: str) -> "QoSBatchBuilder":
         return self.add_delete(self.m.get_class_match(ptype, name, cls, rule))
 
-    def set_class_match_field(self, ptype: str, name: str, cls: str, rule: str, field: str, value: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_class_match_field(ptype, name, cls, rule, _segs(field), value))
+    def set_class_match_field(
+        self, ptype: str, name: str, cls: str, rule: str, field: str, value: str
+    ) -> "QoSBatchBuilder":
+        return self.add_set(self.m.get_class_match_field(ptype, name, cls, rule, field, value))
 
     def delete_class_match_field(self, ptype: str, name: str, cls: str, rule: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_class_match_field_delete(ptype, name, cls, rule, _segs(field)))
+        """Delete a match leaf, or a plain container (``ip``, ``ether``)."""
+        return self.add_delete(self.m.get_class_match_field_delete(ptype, name, cls, rule, field))
 
     def set_class_match_flag(self, ptype: str, name: str, cls: str, rule: str, field: str) -> "QoSBatchBuilder":
         """Set a valueless match leaf, e.g. ip/tcp/ack."""
-        return self.add_set(self.m.get_class_match_field_delete(ptype, name, cls, rule, _segs(field)))
+        return self.add_set(self.m.get_class_match_flag(ptype, name, cls, rule, field))
 
     def delete_class_match_flag(self, ptype: str, name: str, cls: str, rule: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_class_match_field_delete(ptype, name, cls, rule, _segs(field)))
+        return self.add_delete(self.m.get_class_match_flag(ptype, name, cls, rule, field))
 
     # =======================================================================
     # Traffic match group (1.5 only)
     # =======================================================================
 
     def set_tmg(self, group: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_tmg(group))
+        return self.add_set(self._versioned_path(TMG, "get_tmg", group))
 
     def delete_tmg(self, group: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_tmg(group))
+        return self.add_delete(self._versioned_path(TMG, "get_tmg", group))
 
-    def set_tmg_field(self, group: str, field: str, value: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_tmg_field(group, _segs(field), value))
+    def set_tmg_description(self, group: str, description: str) -> "QoSBatchBuilder":
+        return self.add_set(self._versioned_path(TMG, "get_tmg_description", group, description))
 
-    def delete_tmg_field(self, group: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_tmg_field_delete(group, _segs(field)))
+    def delete_tmg_description(self, group: str) -> "QoSBatchBuilder":
+        return self.add_delete(self._versioned_path(TMG, "get_tmg_description_delete", group))
 
     def set_tmg_match_group(self, group: str, ref: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_tmg_match_group(group, ref))
+        return self.add_set(self._versioned_path(TMG, "get_tmg_match_group", group, ref))
 
     def delete_tmg_match_group(self, group: str, ref: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_tmg_match_group(group, ref))
+        return self.add_delete(self._versioned_path(TMG, "get_tmg_match_group", group, ref))
 
     def set_tmg_match(self, group: str, rule: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_tmg_match(group, rule))
+        return self.add_set(self._versioned_path(TMG, "get_tmg_match", group, rule))
 
     def delete_tmg_match(self, group: str, rule: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_tmg_match(group, rule))
+        return self.add_delete(self._versioned_path(TMG, "get_tmg_match", group, rule))
 
     def set_tmg_match_field(self, group: str, rule: str, field: str, value: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_tmg_match_field(group, rule, _segs(field), value))
+        return self.add_set(self._versioned_path(TMG, "get_tmg_match_field", group, rule, field, value))
 
     def delete_tmg_match_field(self, group: str, rule: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_tmg_match_field_delete(group, rule, _segs(field)))
+        """Delete a match leaf, or a plain container (``ip``, ``ipv6``)."""
+        return self.add_delete(self._versioned_path(TMG, "get_tmg_match_field_delete", group, rule, field))
 
     def set_tmg_match_flag(self, group: str, rule: str, field: str) -> "QoSBatchBuilder":
-        return self.add_set(self.m.get_tmg_match_field_delete(group, rule, _segs(field)))
+        return self.add_set(self._versioned_path(TMG, "get_tmg_match_flag", group, rule, field))
 
     def delete_tmg_match_flag(self, group: str, rule: str, field: str) -> "QoSBatchBuilder":
-        return self.add_delete(self.m.get_tmg_match_field_delete(group, rule, _segs(field)))
+        return self.add_delete(self._versioned_path(TMG, "get_tmg_match_flag", group, rule, field))
