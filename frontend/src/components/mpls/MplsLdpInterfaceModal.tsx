@@ -1,146 +1,141 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { MplsLdpInterface } from "@/lib/api/mpls";
+import { Loader2 } from "lucide-react";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { mplsService, type MplsLdpInterface } from "@/lib/api/mpls";
+import { mplsLdpInterfaceSaveOps } from "@/lib/api/mpls-save-ops";
+import type { InterfaceName } from "@/lib/api/show";
+import { thrownMessage } from "@/lib/api-error";
+import { interfaceListEmptyText, MplsErrorLine, MplsReadOnlyValue } from "./MplsFields";
 
-interface MplsLdpInterfaceModalProps {
+interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (iface: MplsLdpInterface) => Promise<void>;
-  existingInterface: MplsLdpInterface | null;
+  /** null for Add. */
+  entry: MplsLdpInterface | null;
+  /** The router's interfaces, loaded by the page. */
+  interfaces: InterfaceName[];
+  /** The page is still loading the interface list. */
+  interfacesLoading: boolean;
+  /** Why the interface list failed to load, or null. */
+  interfacesError: string | null;
+  /** Names already under `ldp interface` (not offered on Add). */
+  configured: string[];
+  onSuccess: () => void;
 }
 
 export function MplsLdpInterfaceModal({
   open,
   onOpenChange,
-  onSubmit,
-  existingInterface,
-}: MplsLdpInterfaceModalProps) {
+  entry,
+  interfaces,
+  interfacesLoading,
+  interfacesError,
+  configured,
+  onSuccess,
+}: Props) {
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
-  const isEditMode = existingInterface !== null;
-
-  const [interfaceName, setInterfaceName] = useState("");
-  const [disableHello, setDisableHello] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const tl = useTranslations("sharedUi");
+  const isEdit = entry !== null;
+  const [draft, setDraft] = useState<MplsLdpInterface>(() => ({
+    name: entry?.name ?? "",
+    disable_establish_hello: entry?.disable_establish_hello ?? false,
+  }));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Reset form on open
-  useEffect(() => {
-    if (open) {
-      setInterfaceName(existingInterface?.name ?? "");
-      setDisableHello(existingInterface?.disable_establish_hello ?? false);
-      setError(null);
-    }
-  }, [open, existingInterface]);
+  const hasChanges = mplsLdpInterfaceSaveOps(entry, draft).length > 0;
 
-  const handleClose = () => {
-    if (!loading) {
-      onOpenChange(false);
-    }
+  const update = (patch: Partial<MplsLdpInterface>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async () => {
-    if (!interfaceName.trim()) {
-      setError(tc("interfaceNameRequired"));
-      return;
-    }
-
-    setLoading(true);
+    if (!hasChanges) return;
+    setSaving(true);
     setError(null);
     try {
-      await onSubmit({
-        name: interfaceName.trim(),
-        disable_establish_hello: disableHello,
-      });
+      await mplsService.saveLdpInterface(entry, draft);
+      onSuccess();
       onOpenChange(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+    } catch (err) {
+      setError(thrownMessage(err, t("errors.saveLdpInterface")));
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {isEditMode ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}
-          </DialogTitle>
+          <DialogTitle>{isEdit ? t("ldpInterfaceModal.editTitle") : t("ldpInterfaceModal.addTitle")}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          {/* Interface Name */}
-          <div className="space-y-2">
-            <Label htmlFor="ldp-iface-name">{t("ldpInterfaces.interface")}</Label>
-            {isEditMode ? (
-              <p className="text-sm font-mono font-medium px-3 py-2 bg-muted rounded-md">
-                {existingInterface?.name}
-              </p>
-            ) : (
+          {isEdit ? (
+            <MplsReadOnlyValue label={t("interface")} value={entry.name} />
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="ldp-iface-name">{t("interface")}</Label>
               <InterfaceSelect
-                value={interfaceName}
-                onValueChange={setInterfaceName}
                 id="ldp-iface-name"
-                placeholder={t("interfaceModal.selectPlaceholder")}
+                value={draft.name}
+                onValueChange={(name) => update({ name })}
+                interfaces={interfaces}
+                filter={(iface) => !configured.includes(iface.name)}
+                emptyText={interfaceListEmptyText(
+                  interfacesLoading,
+                  interfacesError,
+                  t("ldpInterfaceModal.allInterfacesAdded"),
+                  tl("interfaceSelect.loading"),
+                )}
+                disabled={saving}
               />
-            )}
-          </div>
+            </div>
+          )}
 
-          {/* Disable Establish Hello */}
           <div className="flex items-center gap-3">
             <Checkbox
               id="ldp-iface-disable-hello"
-              checked={disableHello}
-              onCheckedChange={(checked) => setDisableHello(checked === true)}
+              checked={draft.disable_establish_hello}
+              onCheckedChange={(checked) => update({ disable_establish_hello: checked === true })}
+              disabled={saving}
             />
-            <div className="space-y-0.5">
-              <Label htmlFor="ldp-iface-disable-hello" className="cursor-pointer">
-                {t("interfaceModal.disableHello")}
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                {t("interfaceModal.disableHelloHelp")}
-              </p>
-            </div>
+            <Label htmlFor="ldp-iface-disable-hello" className="cursor-pointer">
+              {t("ldpInterfaceModal.disableHello")}
+            </Label>
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <MplsErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
             {tc("cancel")}
           </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEditMode ? tc("saving") : t("adding")}
-              </>
-            ) : isEditMode ? (
-              tc("saveChanges")
-            ) : (
-              tc("addInterface")
-            )}
+          <Button onClick={handleSubmit} disabled={saving || !hasChanges}>
+            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {isEdit ? tc("save") : tc("add")}
           </Button>
         </DialogFooter>
       </DialogContent>
