@@ -148,8 +148,7 @@ def test_batch_missing_value_is_400(client, operation):
     ("set_name_hostname", " ,a.example.com"),
     ("set_name_protocol", " home,dyndns2"),
     ("set_name_description", "home.x,desc"),
-    ("set_interval", "12 0"),
-    ("set_vrf", "red,blue"),
+    ("delete_name_password", "home x"),
 ])
 def test_batch_first_part_must_match_the_lab_name_regex(client, op, value):
     resp = _post(client, [{"op": op, "value": value}])
@@ -158,12 +157,13 @@ def test_batch_first_part_must_match_the_lab_name_regex(client, op, value):
     assert client.executed == []
 
 
-def test_batch_interval_and_vrf_pass_the_name_regex(client):
-    resp = _post(client, [{"op": "set_interval", "value": "120"}, {"op": "set_vrf", "value": "default"}])
+def test_batch_global_ops_skip_the_entry_name_regex(client):
+    # A VRF name follows the lab vrf-name validator, not the entry regex.
+    resp = _post(client, [{"op": "set_interval", "value": "120"}, {"op": "set_vrf", "value": "red.1"}])
     assert resp.status_code == 200, resp.text
     assert client.executed == [[
         {"op": "set", "path": ROOT + ["interval", "120"]},
-        {"op": "set", "path": ROOT + ["vrf", "default"]},
+        {"op": "set", "path": ROOT + ["vrf", "red.1"]},
     ]]
 
 

@@ -30,9 +30,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/dns-dynamic", tags=["dns-dynamic"])
 
-# Lab `name` regex (both versions). Every op's first argument is an entry name,
-# an interval or a VRF name, and each matches it.
+# Lab `name` regex (both versions), checked on the first argument of the
+# entry ops (`set_name_*`, `delete_name*`). Global ops take an interval or a
+# VRF name, which the lab validates by its own rules.
 NAME_PATTERN = re.compile(r"[-_a-zA-Z0-9]+")
+ENTRY_OP_PREFIXES = ("set_name_", "delete_name")
 
 
 # ============================================================================
@@ -172,7 +174,13 @@ async def dns_dynamic_batch_configure(
 
         for operation in body.operations:
             # Not stripped: a password or description may hold spaces.
-            call_comma_batch_op(builder, operation.op, operation.value, name_pattern=NAME_PATTERN)
+            entry_op = operation.op.startswith(ENTRY_OP_PREFIXES)
+            call_comma_batch_op(
+                builder,
+                operation.op,
+                operation.value,
+                name_pattern=NAME_PATTERN if entry_op else None,
+            )
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
