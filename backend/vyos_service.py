@@ -5,7 +5,7 @@ Uses the new modular mapper and builder structure.
 Much cleaner and easier to maintain!
 """
 
-from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Set, Tuple
+from typing import Optional, Dict, Any, List, Protocol, Callable, Sequence, Set, Tuple, Union
 import contextlib
 from dataclasses import dataclass, field
 import copy
@@ -304,6 +304,9 @@ class StagedCommit:
     # or when nothing needed sending.
     router: Optional[str] = None
     sent: Tuple[str, ...] = ()
+    # With ``router``: the chosen changes as the commit read them under that lock (a change cut
+    # down by a later save keeps its id, so the ids alone do not say what was committed).
+    changes: Tuple[StagedChange, ...] = ()
     # After a commit that failed: True when it is not known what it left on the router (its
     # answer was lost, so it may still be landing, or the router could not be read afterwards).
     unknown: bool = False
@@ -1069,7 +1072,10 @@ class VyOSService:
         earlier pending change of the same user that this save replaces is
         taken out of that change (``net.superseded``; the change goes when
         nothing is left of it). A save that changes nothing and replaces
-        nothing is not staged (``{"staged": None}``).
+        nothing is not staged (``{"staged": None}``); the page is still told
+        its save is pending when the candidate, not the router, holds what it
+        names. Nothing is judged while the stored candidates are not loaded
+        (``candidate_state.refusal``): the save is refused as staging is.
 
         Status
         200 means staged; a save the router or VyManager cannot take comes
@@ -1105,21 +1111,26 @@ class VyOSService:
                     # No page to go by (an API client): the router as it is now.
                     with candidate_state.live_reads():
                         live = self.get_full_config(refresh=True)
+                # Asked before the save is judged against the candidate (a candidate that was not
+                # loaded cannot say what the save changes), and after the read, which verifies the row.
+                cannot = candidate_state.refusal(instance_id)
+                if cannot is not None:
+                    return self._not_staged(cannot)
                 known = kinds.kinds_for(self.config.version)
                 train = kinds.train_for(self.config.version)
                 pending = candidate_state.pending(instance_id)
-                trims = self._superseded_by(pending, known, train, operations)
+                trims = self._superseded_by(pending, known, train, operations, live)
                 # What changes something against the page's config with the candidate on it,
                 # once what this save replaces is out of the candidate.
                 before, _applied, _left_out = net.candidate_view(live, known, train, [
-                    net.ChangeOps(
-                        id=change.id, train=change.train,
-                        operations=None if change.operations is None else [
-                            operation.as_operation() for operation in trims.get(change.id, change.operations)
-                        ],
-                    )
-                    for change in pending
+                    net.ChangeOps.of(change, trims.get(change.id)) for change in pending
                 ])
+                # Whether the candidate, not the router, holds what this save names: then the
+                # save is pending even when it stages nothing itself.
+                held = any(
+                    conflicts.lookup(before, node) != conflicts.lookup(live, node)
+                    for node in {tuple(tree.node_path(known, operation["path"])) for operation in operations}
+                )
                 staged = [
                     StagedOperation(
                         op=operations[index]["op"], path=tuple(operations[index]["path"]),
@@ -1141,22 +1152,21 @@ class VyOSService:
                 logger.exception("Could not read config for instance %s to stage a save", instance_id)
                 return self._not_staged("The router's configuration could not be read, so the change was not staged.")
             cut = [(change, trims[change.id]) for change in pending if change.id in trims]
-            if not staged and not cut:
-                if candidate_state.router_of(instance_id) is None:
-                    return self._not_staged(candidate_state.UNVERIFIED)
-                # The save changes nothing: the router and the candidate already hold all of it.
-                return ApiResponse(status=200, request={}, result={"staged": None}, error=False)
-            try:
-                change = candidate_state.stage(instance_id, staged, train, feature, cut)
-            except candidate_state.CannotStage as exc:
-                return self._not_staged(str(exc))
-            if change is not None:
+            change = None
+            if staged or cut:
+                try:
+                    change = candidate_state.stage(instance_id, staged, train, feature, cut)
+                except candidate_state.CannotStage as exc:
+                    return self._not_staged(str(exc))
+            # Else the save changes nothing: the router and the candidate already hold all of it.
+            if change is not None or held:
                 config_revisions.note_staged()
         return ApiResponse(status=200, request={}, result={"staged": change.id if change else None}, error=False)
 
     @staticmethod
     def _superseded_by(
         pending: Sequence[StagedChange], known: Any, train: str, operations: List[Dict[str, Any]],
+        live: Dict[str, Any],
     ) -> Dict[str, Tuple[StagedOperation, ...]]:
         """What is left of the request's author's pending changes once this save replaces part of them.
 
@@ -1174,7 +1184,9 @@ class VyOSService:
             if change.author.user_id != actor.user_id or change.train != train or change.operations is None:
                 continue
             try:
-                gone = set(net.superseded(known, [operation.as_operation() for operation in change.operations], operations))
+                gone = set(net.superseded(
+                    known, [operation.as_operation() for operation in change.operations], operations, live,
+                ))
             except tree.PathError:
                 continue
             if gone:
@@ -1304,7 +1316,9 @@ class VyOSService:
         ids = [change.id for change in changes]
         if result == live:
             # The router already holds every value: nothing to send, nothing left pending.
-            return StagedCommit(committed=tuple(candidate_state.remove_on(router, ids)), router=router)
+            return StagedCommit(
+                committed=tuple(candidate_state.remove_on(router, ids)), router=router, changes=tuple(changes),
+            )
         with commit_confirm_state.armed_here() as armed:
             response = self._commit_batch(_Operations(operations))
         # The rollback timer this commit armed, or after a lost answer may have, even if it
@@ -1318,11 +1332,11 @@ class VyOSService:
             reverted, left, settled = self._take_back(instance_id, live, known, operations, response)
             return StagedCommit(
                 response=response, reverted=reverted, left=left, router=router, sent=sent,
-                unknown=bool(sent) and not settled, confirm_until=confirm_until,
+                unknown=bool(sent) and not settled, confirm_until=confirm_until, changes=tuple(changes),
             )
         return StagedCommit(
             response=response, committed=tuple(candidate_state.remove_on(router, ids)), router=router, sent=sent,
-            confirm_until=confirm_until,
+            confirm_until=confirm_until, changes=tuple(changes),
         )
 
     def _take_back(
@@ -1680,8 +1694,8 @@ class VyOSService:
         _classify_200_error(response)
         return response
 
-    def read_for_review(self) -> Tuple[Optional[Dict[str, Any]], Optional[ApiResponse]]:
-        """The router's own config, read afresh, or why it could not be read.
+    def read_for_review(self) -> Union[Dict[str, Any], ApiResponse]:
+        """The router's own config, read afresh, or the answer that says why it could not be read.
 
         For the review of the pending changes, which compares the router with
         its candidate. A refused or failed read comes back as the answer a
@@ -1689,11 +1703,15 @@ class VyOSService:
         """
         try:
             with candidate_state.live_reads():
-                return self.get_full_config(refresh=True), None
+                return self.get_full_config(refresh=True)
         except RouterRefusedRead as exc:
-            return None, exc.response
+            return exc.response
         except _requests.exceptions.RequestException as exc:
-            return None, _transport_failure(exc, "show")
+            return _transport_failure(exc, "show")
+        except ValueError:
+            # Another answer than 401/403, or one that is not a config: its text is not passed on.
+            logger.exception("Could not read config for instance %s to review its pending changes", self.config.instance_id)
+            return ApiResponse(status=502, request={}, result={}, error="The router's configuration could not be read.")
 
     def get_full_config(self, refresh: bool = False) -> Dict[str, Any]:
         """The router's configuration as this request should see it.
@@ -1740,21 +1758,18 @@ class VyOSService:
         changes = candidate_state.pending(instance_id)
         if not changes:
             return live
-        ids = tuple(change.id for change in changes)
         cached = self._candidate_view
-        if cached is not None and cached[0] is live and cached[1] == ids:
+        # By the change objects, not their ids: a change cut down by a later save keeps its id.
+        if (
+            cached is not None and cached[0] is live and len(cached[1]) == len(changes)
+            and all(seen is change for seen, change in zip(cached[1], changes))
+        ):
             return cached[2]
         view, _applied, _left_out = net.candidate_view(
             live, kinds.kinds_for(self.config.version), kinds.train_for(self.config.version),
-            [
-                net.ChangeOps(
-                    id=change.id, train=change.train,
-                    operations=None if change.operations is None else [operation.as_operation() for operation in change.operations],
-                )
-                for change in changes
-            ],
+            [net.ChangeOps.of(change) for change in changes],
         )
-        self._candidate_view = (live, ids, view)
+        self._candidate_view = (live, changes, view)
         return view
 
     def _read_router_config(self, refresh: bool = False) -> Dict[str, Any]:

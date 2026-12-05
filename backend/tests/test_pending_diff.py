@@ -3,6 +3,7 @@
 import pytest
 from pyvyos.core.rest_client import ApiResponse
 
+import candidate_state
 from config_candidate import masking
 from routers.config import pending
 from tests import test_pending_changes as pending_tests
@@ -23,17 +24,32 @@ class Router:
 
     def read_for_review(self):
         self.reads += 1
-        return (None, self.failure) if self.failure else (self.live, None)
+        return self.failure or self.live
 
     def get_version(self):
         return "2026.09.23-0027-rolling"
 
 
 @pytest.fixture
-def router(monkeypatch):
+def router(monkeypatch, client):
     answer = Router(LIVE)
     monkeypatch.setattr(pending, "get_live_vyos_service", lambda request: answer)
+
+    async def any_write(request):
+        if "any-write" in client.refused:
+            raise pending.HTTPException(status_code=403, detail="no write at all")
+
+    monkeypatch.setattr(pending, "require_any_write_permission", any_write)
     return answer
+
+
+def staged_under(groups, user, *operations):
+    """A change staged by a page that checked write on these groups."""
+    token = candidate_state.write_checked.set(frozenset(groups))
+    try:
+        return staged(user, *operations)
+    finally:
+        candidate_state.write_checked.reset(token)
 
 
 def diff(client, user="alice", status=200):
@@ -55,8 +71,8 @@ def test_the_review_shows_what_the_pending_changes_do_to_the_routers_config(clie
         {"depth": 1, "status": "same", "words": [], "old_words": None, "more": 1, "changes": []},
     ]
     assert answer["changes"] == [
-        {"id": mine.id, "feature": "system", "author": {"name": "Alice", "mine": True, "other_organization": False}},
-        {"id": theirs.id, "feature": "system/dns", "author": {"name": "Bob", "mine": False, "other_organization": False}},
+        {"id": mine.id, "author": {"name": "Alice", "mine": True, "other_organization": False}},
+        {"id": theirs.id, "author": {"name": "Bob", "mine": False, "other_organization": False}},
     ]
     assert answer["left_out"] == []
     assert router.reads == 1
@@ -83,6 +99,52 @@ def test_without_read_on_the_configuration_the_review_holds_ones_own_changes_onl
     assert [line["words"] for line in answer["lines"] if line["status"] != "same"] == [["domain-name", "lab.example"]]
 
 
+def test_without_read_on_the_configuration_ones_changes_held_back_by_a_lost_write_are_left_out(client, router, monkeypatch):
+    kept = staged_under(["NAT"], BOB, operation("system", "domain-name", "lab.example"))
+    lost = staged_under(["FIREWALL"], BOB, operation("system", "host-name", "edge"))
+    client.refused.add("read")
+
+    async def write(request, feature):
+        if feature == pending.FeatureGroup.FIREWALL:
+            raise pending.HTTPException(status_code=403, detail="no write")
+
+    monkeypatch.setattr(pending, "require_write_permission", write)
+
+    answer = diff(client, user="bob")
+
+    assert [change["id"] for change in answer["changes"]] == [kept.id]
+    assert answer["left_out"] == [lost.id]
+    assert [line["words"] for line in answer["lines"] if line["status"] != "same"] == [["domain-name", "lab.example"]]
+
+
+def test_without_read_on_the_configuration_or_any_write_nothing_of_the_router_is_shown(client, router):
+    mine = staged(BOB, operation("system", "domain-name", "lab.example"))
+    client.refused.update({"read", "any-write"})
+
+    assert diff(client, user="bob") == {"lines": [], "changes": [], "left_out": [mine.id]}
+    assert router.reads == 0
+
+
+def test_with_read_on_the_configuration_no_write_is_asked_for(client, router):
+    mine = staged_under(["FIREWALL"], ALICE, operation("system", "host-name", "edge"))
+    client.refused.update({"write", "any-write"})
+
+    assert [change["id"] for change in diff(client)["changes"]] == [mine.id]
+
+
+def test_the_name_of_an_author_in_another_organization_is_hidden(client, router):
+    staged(ALICE, operation("system", "host-name", "edge"), org="org-9")
+
+    (change,) = diff(client, user="bob")["changes"]
+
+    assert change["author"] == {"name": None, "mine": False, "other_organization": True}
+
+
+def test_the_review_needs_an_instance(client, router):
+    assert diff(client, user="nobody", status=400)
+    assert router.reads == 0
+
+
 def test_with_nothing_pending_the_router_is_not_read(client, router):
     assert diff(client) == {"lines": [], "changes": [], "left_out": []}
     assert router.reads == 0
@@ -105,7 +167,7 @@ def test_a_router_that_cannot_be_read_is_an_error_without_its_text(client, route
     assert answer["detail"] == pending._REVIEW_READ_FAILED
 
 
-def test_the_review_needs_an_instance_and_passes_any_other_refusal_on(client, router, monkeypatch):
+def test_the_review_passes_any_other_refusal_on(client, router, monkeypatch):
     async def broken(request, feature):
         raise pending.HTTPException(status_code=401, detail="who are you")
 

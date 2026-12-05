@@ -5,6 +5,7 @@ import type { CommitPendingResponse, PendingAuthor, PendingChange, PendingDiff, 
 import {
   authorLabel,
   diffAuthors,
+  diffLineKeys,
   diffOldValue,
   diffStatusKey,
   conflictLines,
@@ -151,6 +152,22 @@ describe("pending changes", () => {
     assert.equal(sameChanges([change("a")], [change("a"), change("b")]), false);
     assert.equal(sameChanges([change("a"), change("b")], [change("a"), change("c")]), false);
     assert.equal(sameChanges([change("a"), change("b")], [change("b"), change("a")]), false);
+    // A change cut down in place by a later save keeps its id.
+    const cut = { ...change("a"), operations: [{ op: "set", path: ["system", "domain-name", "x"] }] };
+    assert.equal(sameChanges([change("a")], [cut]), false);
+    assert.equal(sameChanges([cut], [{ ...cut, operations: [...(cut.operations ?? [])] }]), true);
+  });
+
+  it("drops a failed commit's report when a listed change was cut down since", () => {
+    const report: CommitPendingResponse = {
+      success: false, committed: 0, error: "no", change_id: null, reverted: false, left_on_router: [],
+      conflicts: [{ change_id: "a", author: author(), feature: "system", path: ["system"], reason: "changed" }],
+    };
+    const was = { ...change("a"), operations: [{ op: "set", path: ["system", "host-name", "x"] }, { op: "set", path: ["system", "domain-name", "y"] }] };
+    const cut = { ...was, operations: was.operations.slice(1) };
+
+    assert.equal(failureAfter(report, [was], [cut], new Set()), null);
+    assert.deepEqual(failureAfter(report, [was], [{ ...was }], new Set()), report);
   });
 
   it("asks before taking out another user's change, not one's own single change", () => {
@@ -327,11 +344,11 @@ describe("the review of what the pending changes do", () => {
       lines: [],
       left_out: [],
       changes: [
-        { id: "a1", feature: "system", author: author({ name: "Alice" }) },
-        { id: "b1", feature: "system", author: author({ name: "Bob" }) },
-        { id: "a2", feature: "nat", author: author({ name: "Alice" }) },
-        { id: "me", feature: "nat", author: author({ name: "Me", mine: true }) },
-        { id: "far", feature: "nat", author: author({ name: null, other_organization: true }) },
+        { id: "a1", author: author({ name: "Alice" }) },
+        { id: "b1", author: author({ name: "Bob" }) },
+        { id: "a2", author: author({ name: "Alice" }) },
+        { id: "me", author: author({ name: "Me", mine: true }) },
+        { id: "far", author: author({ name: null, other_organization: true }) },
       ],
     };
 
@@ -344,10 +361,20 @@ describe("the review of what the pending changes do", () => {
     assert.deepEqual(diffAuthors(line({ changes: [] }), diff), []);
   });
 
+  it("keys a line by what it is, so a line that moves keeps its key, and a repeated line gets its own", () => {
+    const more = line({ status: "same", words: [], old_words: null, more: 2 });
+    const changed = line();
+    const keys = diffLineKeys([more, changed, more]);
+    assert.equal(new Set(keys).size, 3);
+    assert.equal(diffLineKeys([changed])[0], keys[1]);
+    assert.equal(diffLineKeys([more, more])[1], keys[2]);
+  });
+
   it("has every message of the review in both languages, with the values the screen passes", () => {
     const WORDS: Record<string, string[]> = {
       tabResult: [], tabByChange: ["count"], diffLoading: [], diffFailed: [], diffNothing: [], diffMore: ["count"],
-      diffAdded: [], diffRemoved: [], diffChanged: [], diffWas: ["value"], diffSecretChanged: [], diffLeftOut: ["count"],
+      diffAdded: [], diffRemoved: [], diffChanged: [], diffLineStatus: ["status"], diffWas: ["value"],
+      diffSecretChanged: [], diffLeftOut: ["count"],
     };
     const placeholders = (message: string) =>
       [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();

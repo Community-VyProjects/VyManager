@@ -73,7 +73,7 @@ export function shortText(words: string[]): string {
 
 /** A config path as it is written in a command: each name quoted where a command would quote it. */
 export function pathText(path: string[]): string {
-  return operationParts({ op: "set", path }).slice(1).map((part) => part.text).join(" ");
+  return wordParts(path).map((part) => part.text).join(" ");
 }
 
 /** The operation as the CLI command it stands for (see operationParts), nothing left out. */
@@ -100,7 +100,9 @@ export function pointedAt(result: CommitPendingResponse): string[] {
  * What is left to show of a commit that did not go through, once the list
  * was fetched again. Nothing when a change is listed that was not there
  * when it failed: its collisions were never reported, and "commit anyway"
- * would send it too. Nothing either when a change left the list that this
+ * would send it too. Nothing when a listed change holds other operations than
+ * it did (a later save of its author cut it down): what collided may be gone
+ * from it. Nothing either when a change left the list that this
  * user did not take out here (`removedHere`): someone else removed it or,
  * worse, committed it, and then the router is no longer what the report was
  * made against. When only changes this user took out are gone, the report
@@ -111,9 +113,16 @@ export function pointedAt(result: CommitPendingResponse): string[] {
 export function failureAfter(
   result: CommitPendingResponse, before: PendingChange[], now: PendingChange[], removedHere: ReadonlySet<string>,
 ): CommitPendingResponse | null {
-  const known = new Set(before.map((change) => change.id));
+  const known = new Map(before.map((change) => [change.id, change]));
   const listed = new Set(now.map((change) => change.id));
   if (now.length === 0 || now.some((change) => !known.has(change.id))) {
+    return null;
+  }
+  // A change cut down since by a later save: what collided may be gone from it.
+  if (now.some((change) => {
+    const was = known.get(change.id);
+    return was !== undefined && !sameOperations(was, change);
+  })) {
     return null;
   }
   if (before.some((change) => !listed.has(change.id) && !removedHere.has(change.id))) {
@@ -127,9 +136,18 @@ export function failureAfter(
   return { ...result, conflicts, change_id: blamed };
 }
 
-/** Whether two fetched lists hold the same changes (by id, in order). */
+/**
+ * Whether two changes with the same id hold the same operations. A later save of its author can
+ * cut a change down in place: it keeps its id and loses operations.
+ */
+function sameOperations(one: PendingChange, other: PendingChange): boolean {
+  return JSON.stringify(one.operations) === JSON.stringify(other.operations);
+}
+
+/** Whether two fetched lists hold the same changes (by id, in order) with the same operations. */
 export function sameChanges(one: PendingChange[], other: PendingChange[]): boolean {
-  return one.length === other.length && one.every((change, index) => change.id === other[index].id);
+  return one.length === other.length
+    && one.every((change, index) => change.id === other[index].id && sameOperations(change, other[index]));
 }
 
 export interface PendingCounts {
@@ -250,6 +268,21 @@ export function diffOldValue(line: PendingDiffLine): string[] | null {
   }
   const before = old.slice(-1);
   return before[0] === MASK && line.words[line.words.length - 1] === MASK ? null : before;
+}
+
+/**
+ * A React key for each line of the review, from what the line is rather than where it is (so a
+ * line that moves after a refetch keeps its state, such as a long value shown whole): its depth,
+ * status and words, and a count when the same line comes again.
+ */
+export function diffLineKeys(lines: PendingDiffLine[]): string[] {
+  const seen = new Map<string, number>();
+  return lines.map((line) => {
+    const key = JSON.stringify([line.depth, line.status, line.words, line.more]);
+    const count = seen.get(key) ?? 0;
+    seen.set(key, count + 1);
+    return count === 0 ? key : `${key}#${count}`;
+  });
 }
 
 /**

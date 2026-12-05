@@ -108,10 +108,11 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
         setDiff(fetched);
         setDiffError(null);
       }
-    } catch (err) {
+    } catch {
+      // The backend's reason is a fixed English text that says no more than this one.
       if (fetch === diffFetches.current) {
         setDiff(null);
-        setDiffError(thrownMessage(err, t("diffFailed")));
+        setDiffError(t("diffFailed"));
       }
     } finally {
       if (fetch === diffFetches.current) {
@@ -120,7 +121,9 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     }
   }, [t]);
 
-  const load = useCallback(async () => {
+  // ``withDiff``: also fetch the comparison again when the list changed while the review is open
+  // (false for a caller that fetches it itself next).
+  const fetchList = useCallback(async (withDiff: boolean) => {
     const fetch = ++fetches.current;
     try {
       const fetched = await apiClient.background(() => pendingService.list());
@@ -136,7 +139,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           return was && result ? { ...was, result } : null;
         });
         setError(null);
-        if (reviewOpen.current) {
+        if (reviewOpen.current && withDiff) {
           void loadDiff(); // what the list adds up to changed with it
         }
       }
@@ -146,6 +149,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       // No instance yet, or the list could not be fetched: the next signal tries again.
     }
   }, [loadDiff]);
+
+  const load = useCallback(() => fetchList(true), [fetchList]);
 
   useEffect(() => {
     load();
@@ -230,7 +235,8 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       }
       // The list first: the report stays for as long as it is about the list on screen. A list
       // that already differs from the one the commit was sent for gets no report, only the note.
-      await load();
+      // The comparison is fetched once, by openReview: the router can hold part of the commit now.
+      await fetchList(false);
       const about = failureAfter(result, sent, shown.current, removedHere.current);
       setFailed(about ? { scope, result: about } : null);
       if (about) {
@@ -247,7 +253,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       // The report points at changes: shown one by one, where they are marked.
       openReview(about && pointedAt(about).length > 0 ? "changes" : "result");
     } catch (err) {
-      await load();
+      await fetchList(false);
       setFailed(null);
       setError(thrownMessage(err, t("commitFailed")));
       openReview("result");

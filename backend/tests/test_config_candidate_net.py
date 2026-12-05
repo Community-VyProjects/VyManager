@@ -124,6 +124,18 @@ def test_a_set_of_an_object_after_its_delete_stays_when_it_leaves_the_object_emp
     assert kept(LIVE, *sent) == sent
 
 
+def test_values_of_a_multi_leaf_sent_back_with_a_new_one_keep_only_the_new_one():
+    sent = [SET("system", "name-server", "192.0.2.1"), SET("system", "name-server", "192.0.2.2"), SET("system", "name-server", "192.0.2.9")]
+
+    assert kept(LIVE, *sent) == [SET("system", "name-server", "192.0.2.9")]
+
+
+def test_a_delete_of_an_object_that_is_not_there_is_dropped_when_the_save_creates_it():
+    sent = [DELETE("interfaces", "dummy", "dum9"), SET("interfaces", "dummy", "dum9", "description", "n")]
+
+    assert kept(LIVE, *sent) == [SET("interfaces", "dummy", "dum9", "description", "n")]
+
+
 def test_a_set_of_a_new_object_stays_with_its_leaves():
     sent = [SET("interfaces", "dummy", "dum7"), SET("interfaces", "dummy", "dum7", "description", "x")]
 
@@ -151,26 +163,26 @@ def test_the_config_before_is_not_changed():
 def test_a_new_value_of_a_leaf_replaces_what_the_author_staged_for_that_leaf_before():
     earlier = [SET(*RULE, "description", "first"), SET("system", "host-name", "edge")]
 
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "second")]) == [0]
+    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "second")], LIVE) == [0]
 
 
 def test_a_set_of_a_leaf_also_replaces_an_earlier_delete_of_it_and_a_delete_replaces_an_earlier_set():
     earlier = [DELETE(*RULE, "description"), SET(*RULE, "description", "x"), DELETE(*RULE, "description", "x")]
 
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "y")]) == [0, 1, 2]
-    assert net.superseded(KNOWN, earlier, [DELETE(*RULE, "description")]) == [0, 1, 2]
+    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "y")], LIVE) == [0, 1, 2]
+    assert net.superseded(KNOWN, earlier, [DELETE(*RULE, "description")], LIVE) == [0, 1, 2]
 
 
 def test_a_flag_replaces_an_earlier_operation_on_the_flag():
     earlier = [DELETE("interfaces", "dummy", "dum0", "disable")]
 
-    assert net.superseded(KNOWN, earlier, [SET("interfaces", "dummy", "dum0", "disable")]) == [0]
+    assert net.superseded(KNOWN, earlier, [SET("interfaces", "dummy", "dum0", "disable")], LIVE) == [0]
 
 
 def test_a_delete_of_a_whole_multi_leaf_replaces_earlier_values_of_it():
     earlier = [SET("system", "name-server", "192.0.2.7"), SET("system", "name-server", "192.0.2.8")]
 
-    assert net.superseded(KNOWN, earlier, [DELETE("system", "name-server")]) == [0, 1]
+    assert net.superseded(KNOWN, earlier, [DELETE("system", "name-server")], LIVE) == [0, 1]
 
 
 @pytest.mark.parametrize("new", [
@@ -181,20 +193,38 @@ def test_a_delete_of_a_whole_multi_leaf_replaces_earlier_values_of_it():
 def test_what_does_not_decide_a_whole_node_replaces_nothing(new):
     earlier = [SET("system", "name-server", "192.0.2.7"), SET("interfaces", "dummy", "dum0")]
 
-    assert net.superseded(KNOWN, earlier, [new]) == []
+    assert net.superseded(KNOWN, earlier, [new], LIVE) == []
 
 
 def test_only_the_exact_node_is_replaced_not_what_is_above_or_below_it():
     earlier = [SET(*RULE, "description", "x"), SET(*RULE), DELETE(*RULE, "source")]
 
     # A delete of the whole rule makes the leaf below moot, but only the exact node is taken.
-    assert net.superseded(KNOWN, earlier, [DELETE(*RULE)]) == [1]
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "source", "address", "10.1.0.0/24")]) == []
+    assert net.superseded(KNOWN, earlier, [DELETE(*RULE)], LIVE) == [1]
+    assert net.superseded(KNOWN, earlier, [SET(*RULE, "source", "address", "10.1.0.0/24")], LIVE) == []
+
+
+def test_a_delete_replaces_an_earlier_set_only_where_the_parent_is_there_without_it():
+    # The earlier set is what creates `service ssh` (SSH on): a later delete of the port leaves it.
+    earlier = [SET("service", "ssh", "loglevel", "verbose")]
+    without_ssh = {"system": {"host-name": "lab"}}
+
+    assert net.superseded(KNOWN, earlier, [DELETE("service", "ssh", "loglevel")], without_ssh) == []
+    assert net.superseded(KNOWN, earlier, [DELETE("service", "ssh", "loglevel")], {"service": {"ssh": {}}}) == [0]
+    # A set creates the parents itself.
+    assert net.superseded(KNOWN, earlier, [SET("service", "ssh", "loglevel", "info")], without_ssh) == [0]
+
+
+def test_an_earlier_operation_below_a_delete_of_its_own_change_stays():
+    # Delete the rule and put part of it back: the sets restore it, a later save does not take them out.
+    earlier = [DELETE(*RULE), SET(*RULE, "description", "old"), SET("system", "host-name", "edge")]
+
+    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "new"), SET("system", "host-name", "x")], LIVE) == [2]
 
 
 def test_a_new_operation_that_does_not_fit_the_tree_is_refused():
     with pytest.raises(tree.PathError):
-        net.superseded(KNOWN, [SET("system", "host-name", "x")], [SET("system", "no-such-node", "x")])
+        net.superseded(KNOWN, [SET("system", "host-name", "x")], [SET("system", "no-such-node", "x")], LIVE)
 
 
 # ---------------------------------------------------------------------------
@@ -226,11 +256,13 @@ def test_the_view_applies_the_changes_in_order_and_says_which_were_left_out():
 
 def lines_of(*operations, live=LIVE, change_id="c1"):
     changes = [ChangeOps(change_id, list(operations), "rolling")]
-    view, _applied, _left_out = net.candidate_view(live, KNOWN, "rolling", changes)
-    return [
-        (line.depth, line.status, line.words, line.old_words, line.more, line.changes)
-        for line in net.diff_lines(live, view, KNOWN, "rolling", changes)
-    ]
+    lines, _left_out = net.diff_lines(live, KNOWN, "rolling", changes)
+    return [(line.depth, line.status, line.words, line.old_words, line.more, line.changes) for line in lines]
+
+
+def named_lines(changes, live=LIVE):
+    lines, _left_out = net.diff_lines(live, KNOWN, "rolling", changes)
+    return {" ".join(line.words): line.changes for line in lines if line.status != "same"}
 
 
 def test_a_changed_description_is_one_changed_line_under_its_object_and_the_rest_is_counted():
@@ -285,7 +317,7 @@ def test_values_of_a_multi_leaf_come_and_go_one_line_each():
     assert lines[1:4] == [
         (1, "removed", ["name-server", "192.0.2.1"], None, 0, ["c1"]),
         (1, "added", ["name-server", "192.0.2.9"], None, 0, ["c1"]),
-        (1, "same", [], None, 1, []),  # 192.0.2.2 stays
+        (1, "same", [], None, 3, []),  # 192.0.2.2, host-name and login: one count
     ]
 
 
@@ -340,15 +372,8 @@ def test_each_line_names_only_the_changes_behind_it():
     alice = ChangeOps("alice", [SET(*RULE, "description", "new"), SET("interfaces", "dummy", "dum1")], "rolling")
     bob = ChangeOps("bob", [DELETE("interfaces", "dummy", "dum0")], "rolling")
     carol = ChangeOps("carol", [SET("interfaces", "dummy", "dum8", "description", "c")], "rolling")
-    changes = [alice, bob, carol]
-    view, _applied, _left_out = net.candidate_view(LIVE, KNOWN, "rolling", changes)
 
-    named = {
-        " ".join(line.words): line.changes
-        for line in net.diff_lines(LIVE, view, KNOWN, "rolling", changes) if line.status != "same"
-    }
-
-    assert named == {
+    assert named_lines([alice, bob, carol]) == {
         "description new": ["alice"],
         "dummy dum0": ["bob"],  # the delete
         "description d0": ["bob"],  # taken along by the delete above it
@@ -358,15 +383,82 @@ def test_each_line_names_only_the_changes_behind_it():
 
 
 def test_a_change_left_out_of_the_view_names_no_line():
-    changes = [ChangeOps("c1", [SET("system", "host-name", "x")], "rolling"), ChangeOps("old", [SET("system", "host-name", "x")], "sagitta")]
-    view, _applied, _left_out = net.candidate_view(LIVE, KNOWN, "rolling", changes)
+    changes = [
+        ChangeOps("c1", [SET("system", "host-name", "x")], "rolling"),
+        ChangeOps("old", [SET("system", "host-name", "x")], "sagitta"),
+        # Left out for its other path: its host-name operation fits, but none of it is applied.
+        ChangeOps("bad", [SET("system", "host-name", "x"), SET("system", "no-such-node", "y")], "rolling"),
+    ]
 
-    (changed,) = [line for line in net.diff_lines(LIVE, view, KNOWN, "rolling", changes) if line.status != "same"]
+    lines, left_out = net.diff_lines(LIVE, KNOWN, "rolling", changes)
 
-    assert changed.changes == ["c1"]
+    assert [line.changes for line in lines if line.status != "same"] == [["c1"]]
+    assert left_out == ["old", "bad"]
+
+
+def test_each_value_of_a_multi_leaf_names_only_the_change_with_that_value():
+    alice = ChangeOps("alice", [SET("system", "name-server", "192.0.2.9")], "rolling")
+    bob = ChangeOps("bob", [DELETE("system", "name-server", "192.0.2.1")], "rolling")
+
+    assert named_lines([alice, bob]) == {"name-server 192.0.2.9": ["alice"], "name-server 192.0.2.1": ["bob"]}
+
+
+def test_a_delete_of_a_whole_multi_leaf_names_every_value_it_takes():
+    assert named_lines([ChangeOps("c1", [DELETE("system", "name-server")], "rolling")]) == {
+        "name-server 192.0.2.1": ["c1"], "name-server 192.0.2.2": ["c1"],
+    }
+
+
+def test_a_set_below_what_another_change_deletes_is_not_named_on_what_was_removed():
+    alice = ChangeOps("alice", [SET(*RULE, "description", "mine")], "rolling")
+    bob = ChangeOps("bob", [DELETE(*RULE)], "rolling")
+
+    named = named_lines([alice, bob])
+
+    assert named["rule 10"] == ["bob"] and named["description old"] == ["bob"]
+    assert all(changes == ["bob"] for changes in named.values())
+
+
+def test_an_operation_a_later_change_overwrites_is_not_named():
+    changes = [
+        ChangeOps("c1", [SET("system", "domain-name", "x")], "rolling"),
+        ChangeOps("c2", [DELETE("system", "domain-name")], "rolling"),
+        ChangeOps("c3", [SET("system", "domain-name", "y")], "rolling"),
+    ]
+
+    assert named_lines(changes) == {"domain-name y": ["c3"]}
+
+
+def test_a_delete_of_what_was_not_there_is_not_named_on_what_the_same_save_adds():
+    sent = [DELETE("interfaces", "dummy", "dum9"), SET("interfaces", "dummy", "dum9", "description", "n")]
+
+    assert named_lines([ChangeOps("c1", sent[:1], "rolling"), ChangeOps("c2", sent[1:], "rolling")]) == {
+        "dummy dum9": ["c2"], "description n": ["c2"],
+    }
+
+
+def test_a_delete_above_is_not_named_on_what_a_later_set_adds():
+    bob = ChangeOps("bob", [DELETE("interfaces", "dummy", "dum0")], "rolling")
+    alice = ChangeOps("alice", [SET("interfaces", "dummy", "dum0", "mtu", "1400")], "rolling")
+
+    assert named_lines([bob, alice]) == {"description d0": ["bob"], "mtu 1400": ["alice"]}
+
+
+def test_a_tag_value_added_beside_one_that_is_there_is_masked():
+    live = {"service": {"snmp": {"community": {"public-one": {"authorization": "ro"}}}}}
+
+    lines = lines_of(SET("service", "snmp", "community", "public-two", "authorization", "ro"), live=live)
+
+    assert "public-two" not in repr(lines) and "public-one" not in repr(lines)
+    assert (2, "added", ["community", masking.MASK], None, 0, ["c1"]) in lines
+
+
+def test_a_password_in_a_value_of_a_multi_leaf_is_masked():
+    lines = lines_of(SET("system", "name-server", "sftp://u:hunter2@host/dir"))
+
+    assert "hunter2" not in repr(lines)
+    assert any(line[1] == "added" for line in lines)
 
 
 def test_nothing_pending_is_nothing_to_show():
-    assert net.diff_lines(LIVE, copy.deepcopy(LIVE), KNOWN, "rolling", []) == [
-        net.DiffLine(depth=0, status="same", words=[], node=(), more=3),
-    ]
+    assert net.diff_lines(LIVE, KNOWN, "rolling", []) == ([net.DiffLine(depth=0, status="same", words=[], node=(), more=3)], [])

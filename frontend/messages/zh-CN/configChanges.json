@@ -106,9 +106,10 @@
     "diffAdded": "新增",
     "diffRemoved": "删除",
     "diffChanged": "修改",
+    "diffLineStatus": "{status}：",
     "diffWas": "原为 <old>{value}</old>",
     "diffSecretChanged": "机密值已更改",
-    "diffLeftOut": "{count, plural, other {# 项待提交的更改未包含在此比较中：它们在此处无法读取、为其他 VyOS 版本保存，或已不再符合配置。可在“按更改”中查看。}}"
+    "diffLeftOut": "{count, plural, other {# 项待提交的更改未包含在此比较中：它们在此处无法读取、为其他 VyOS 版本保存、已不再符合配置，或保存时所用的写入权限您已不再拥有。可在“按更改”中查看。}}"
   },
   "commitNotice": {
     "committedTitle": "{name} 提交了更改",

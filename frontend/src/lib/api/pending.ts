@@ -43,7 +43,7 @@ export interface PendingDiffLine {
   /** The words of the line: a node, a tag node and its value, or a leaf and one value. Secrets come masked. */
   words: string[];
   /** For a changed leaf: the line as the router has it now. */
-  old_words?: string[] | null;
+  old_words: string[] | null;
   more: number;
   /** The pending changes behind this line (ids in `PendingDiff.changes`). */
   changes: string[];
@@ -51,14 +51,16 @@ export interface PendingDiffLine {
 
 export interface PendingDiffChange {
   id: string;
-  feature: string;
   author: PendingAuthor;
 }
 
 export interface PendingDiff {
   lines: PendingDiffLine[];
   changes: PendingDiffChange[];
-  /** Changes not in the comparison: unreadable here, for another VyOS release, or no longer fitting the tree. */
+  /**
+   * Changes not in the comparison: unreadable here, for another VyOS release, no longer fitting the
+   * tree, or (for a caller without read on the configuration) staged with a write they lost since.
+   */
   left_out: string[];
 }
 

@@ -204,6 +204,95 @@ def test_a_regenerated_monitoring_key_replaces_the_pending_key_it_was_generated_
     assert pending() == [("u-alice", [("set", *key, "type", "ssh-ed25519"), ("set", *key, "key", "AAAAnew")])]
 
 
+def test_a_save_the_candidate_already_holds_is_told_to_the_page_as_pending(stored, monkeypatch):
+    svc = service()
+    save(svc, HOST_NAME, user="u-bob", name="Bob")
+    noted = []
+    monkeypatch.setattr(config_revisions, "note_staged", lambda: noted.append(True))
+
+    # Alice's page sends Bob's pending value: nothing new is staged, but the value is not on the router.
+    response = save(svc, HOST_NAME)
+
+    assert (response.status, response.result) == (200, {"staged": None})
+    assert pending() == [("u-bob", [HOST_NAME])]
+    assert noted == [True]
+
+
+def test_a_save_is_refused_before_it_is_judged_while_the_stored_candidates_are_not_loaded(stored, monkeypatch):
+    svc = service()
+    save(svc, HOST_NAME)
+    monkeypatch.setattr(candidate_state, "_load_error", "The stored staged changes could not be loaded.")
+
+    # Equal to the router: judged against a candidate that was not loaded, it would look like a no-op.
+    response = save(svc, ("set", "system", "host-name", "lab"))
+
+    assert (response.status, response.error) == (400, "The stored staged changes could not be loaded.")
+
+
+def test_a_save_is_refused_while_the_stored_candidates_are_being_loaded(stored, monkeypatch):
+    svc = service()
+    save(svc, HOST_NAME)
+    monkeypatch.setattr(candidate_state, "_reloading", True)
+
+    response = save(svc, ("set", "system", "host-name", "lab"))
+
+    assert (response.status, response.error) == (400, candidate_state.RELOADING)
+
+
+def test_a_save_with_an_empty_user_id_replaces_nothing(stored):
+    svc = service()
+    save(svc, HOST_NAME, user="")
+
+    save(svc, ("set", "system", "host-name", "core"), user="")
+
+    assert [operations for _user, operations in pending()] == [[HOST_NAME], [("set", "system", "host-name", "core")]]
+
+
+def test_an_earlier_change_for_another_release_is_not_cut(stored):
+    old = service(version="1.4")
+    save(old, HOST_NAME)
+    svc = service()
+
+    save(svc, ("set", "system", "host-name", "core"))
+
+    (earlier, new) = candidate_state.pending("inst-stage")
+    assert (earlier.train, [operation.as_operation()["path"][-1] for operation in earlier.operations or ()]) == ("sagitta", ["edge"])
+    assert new.train == "rolling"
+
+
+def test_each_operation_is_observed_against_the_router_not_the_candidate(stored):
+    svc = service()
+    save(svc, HOST_NAME, user="u-bob", name="Bob")
+
+    save(svc, ("set", "system", "host-name", "core"))
+
+    (_bobs, alices) = candidate_state.pending("inst-stage")
+    assert alices.operations and alices.operations[0].observed["value"] == "lab"  # Bob's pending "edge" is no collision
+
+
+def test_a_change_cut_down_in_place_is_seen_by_the_next_read(stored):
+    svc = service()
+    save(svc, HOST_NAME, DOMAIN)
+    token = candidate_state.staging_feature.set("system")
+    try:
+        assert svc.get_full_config()["system"]["host-name"] == "edge"  # the view is built and kept
+    finally:
+        candidate_state.staging_feature.reset(token)
+    (first,) = candidate_state.pending("inst-stage")
+
+    # Back to the router's value, from another service of the row (another worker's request):
+    # the change keeps its id, and this service's router config object stays the same.
+    save(service(), ("set", "system", "host-name", "lab"))
+
+    (cut,) = candidate_state.pending("inst-stage")
+    assert cut.id == first.id
+    token = candidate_state.staging_feature.set("system")
+    try:
+        assert svc.get_full_config()["system"]["host-name"] == "lab"
+    finally:
+        candidate_state.staging_feature.reset(token)
+
+
 # ---------------------------------------------------------------------------
 # The read the review compares with
 # ---------------------------------------------------------------------------
@@ -216,11 +305,10 @@ def test_the_review_reads_the_router_itself_afresh_inside_a_staging_request(stor
     svc.live = {**LIVE, "system": {**LIVE["system"], "domain-name": "since"}}
     token = candidate_state.staging_feature.set("config/pending")
     try:
-        live, failure = svc.read_for_review()
+        live = svc.read_for_review()
     finally:
         candidate_state.staging_feature.reset(token)
 
-    assert failure is None
     assert live == svc.live  # read again, and without the pending host name on it
 
 
@@ -228,9 +316,23 @@ def test_a_refused_read_for_the_review_comes_back_as_the_routers_answer(stored):
     svc = service()
     svc.device.show = lambda path=None: ApiResponse(status=401, request={}, result={}, error="HTTP Error 401: no")
 
-    live, failure = svc.read_for_review()
+    answer = svc.read_for_review()
 
-    assert live is None and failure is not None and failure.status == 401
+    assert isinstance(answer, ApiResponse) and answer.status == 401
+
+
+@pytest.mark.parametrize("show", [
+    ApiResponse(status=500, request={}, result={}, error="HTTP Error 500: boom"),
+    ApiResponse(status=200, request={}, result="not json {", error=False),
+], ids=["another-status", "not-a-config"])
+def test_a_read_for_the_review_that_fails_otherwise_is_a_502_without_its_text(stored, show):
+    svc = service()
+    svc.device.show = lambda path=None: show
+
+    answer = svc.read_for_review()
+
+    assert isinstance(answer, ApiResponse) and answer.status == 502
+    assert "boom" not in str(answer.error) and "json" not in str(answer.error)
 
 
 @pytest.mark.parametrize("error, status", [
@@ -245,6 +347,6 @@ def test_a_read_for_the_review_that_gets_no_answer_says_how(stored, error, statu
 
     svc.device.show = down
 
-    live, failure = svc.read_for_review()
+    answer = svc.read_for_review()
 
-    assert live is None and failure is not None and failure.status == status
+    assert isinstance(answer, ApiResponse) and answer.status == status

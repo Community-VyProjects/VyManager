@@ -177,10 +177,7 @@ def stage(
         raise CannotStage(NO_KEY) from exc
     if not operations:
         with _lock:
-            if _load_error is not None:
-                raise CannotStage(_load_error)
-            if _reloading:
-                raise CannotStage(RELOADING)
+            _refuse_unless_ready()
             trimmed, not_queued = _trim(key, cut)
         _writes.warn(not_queued)
         if trimmed:
@@ -188,10 +185,7 @@ def stage(
         return None
     global _saves_waiting
     with _lock:
-        if _load_error is not None:
-            raise CannotStage(_load_error)
-        if _reloading:
-            raise CannotStage(RELOADING)
+        _refuse_unless_ready()
         seq = _last_seq.get(key, 0) + 1
         try:
             sealed = store.seal_change(
@@ -242,6 +236,35 @@ def stage(
             _saves_waiting -= 1
     _tell(key)
     return change
+
+
+def _not_ready() -> Optional[str]:
+    """Under ``_lock``: why nothing can be staged now (stored candidates not loaded, being loaded, or stopping)."""
+    if _load_error is not None:
+        return _load_error
+    if _reloading:
+        return RELOADING
+    return None
+
+
+def _refuse_unless_ready() -> None:
+    """Under ``_lock``: raise CannotStage while nothing can be staged (see _not_ready)."""
+    reason = _not_ready()
+    if reason is not None:
+        raise CannotStage(reason)
+
+
+def refusal(instance_id: str) -> Optional[str]:
+    """Why a save on this row cannot be staged now, or None.
+
+    The checks ``stage`` makes before anything else, for a caller that must
+    know before it judges a save against the candidate (one that was not
+    loaded holds nothing to judge by). ``stage`` still makes them itself.
+    """
+    if _router(instance_id) is None:
+        return UNVERIFIED
+    with _lock:
+        return _not_ready()
 
 
 def _trim(key: str, cut: Sequence[Tuple[StagedChange, Optional[store.SealedChange]]]) -> Tuple[bool, Optional[str]]:
