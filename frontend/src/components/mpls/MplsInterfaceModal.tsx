@@ -16,22 +16,35 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { mplsService } from "@/lib/api/mpls";
 import type { InterfaceName } from "@/lib/api/show";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsErrorLine } from "./MplsFields";
+import { interfaceListEmptyText, MplsErrorLine } from "./MplsFields";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** The router's interfaces, loaded by the page. */
   interfaces: InterfaceName[];
+  /** The page is still loading the interface list. */
+  interfacesLoading: boolean;
+  /** Why the interface list failed to load, or null. */
+  interfacesError: string | null;
   /** Names already under `protocols mpls interface` (not offered). */
   configured: string[];
   onSuccess: () => void;
 }
 
 /** Adds one name to the global `protocols mpls interface` list. */
-export function MplsInterfaceModal({ open, onOpenChange, interfaces, configured, onSuccess }: Props) {
+export function MplsInterfaceModal({
+  open,
+  onOpenChange,
+  interfaces,
+  interfacesLoading,
+  interfacesError,
+  configured,
+  onSuccess,
+}: Props) {
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
+  const tl = useTranslations("sharedUi");
   const [name, setName] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -64,7 +77,7 @@ export function MplsInterfaceModal({ open, onOpenChange, interfaces, configured,
         </DialogHeader>
 
         <div className="space-y-1.5 py-2">
-          <Label htmlFor="mpls-interface-name">{t("interfaceModal.interface")}</Label>
+          <Label htmlFor="mpls-interface-name">{t("interface")}</Label>
           <InterfaceSelect
             id="mpls-interface-name"
             value={name}
@@ -74,8 +87,12 @@ export function MplsInterfaceModal({ open, onOpenChange, interfaces, configured,
             }}
             interfaces={interfaces}
             filter={(iface) => !configured.includes(iface.name)}
-            placeholder={t("interfaceModal.selectPlaceholder")}
-            emptyText={t("interfaceModal.allInterfacesEnabled")}
+            emptyText={interfaceListEmptyText(
+              interfacesLoading,
+              interfacesError,
+              t("interfaceModal.allInterfacesEnabled"),
+              tl("interfaceSelect.loading"),
+            )}
             disabled={saving}
           />
         </div>

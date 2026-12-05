@@ -98,7 +98,7 @@ def test_batch_runs_the_ops(client, commit, version):
         {"op": "set_interface", "value": "eth0.10"},
         {"op": "set_ldp_router_id", "value": "192.0.2.1"},
         {"op": "set_ldp_interface_disable_hello", "value": "eth0"},
-        {"op": "set_ldp_neighbor_password", "value": "192.0.2.2,pass, with comma"},
+        {"op": "set_ldp_neighbor_password", "value": "192.0.2.2,pass,with#!comma"},
         {"op": "set_ldp_neighbor_ttl_security", "value": "192.0.2.2,254"},
         {"op": "delete_ldp_neighbor_session_holdtime", "value": "192.0.2.2"},
         {"op": "delete_ldp_export_ipv4_filter_access_list"},
@@ -111,7 +111,7 @@ def test_batch_runs_the_ops(client, commit, version):
         {"op": "set", "path": M + ["interface", "eth0.10"]},
         {"op": "set", "path": LDP + ["router-id", "192.0.2.1"]},
         {"op": "set", "path": LDP + ["interface", "eth0", "disable-establish-hello"]},
-        {"op": "set", "path": LDP + ["neighbor", "192.0.2.2", "password", "pass, with comma"]},
+        {"op": "set", "path": LDP + ["neighbor", "192.0.2.2", "password", "pass,with#!comma"]},
         {"op": "set", "path": LDP + ["neighbor", "192.0.2.2", "ttl-security", "254"]},
         {"op": "delete", "path": LDP + ["neighbor", "192.0.2.2", "session-holdtime"]},
         {"op": "delete", "path": LDP + ["export", "ipv4", "export-filter", "filter-access-list"]},
@@ -228,7 +228,7 @@ def test_config_returns_the_masked_parse(client):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_capabilities_serve_values_and_ranges_without_version_info(client, commit, version):
+def test_capabilities_serve_ranges_without_version_info(client, commit, version):
     commit["version"] = version
     resp = client.http.get("/vyos/mpls/capabilities")
     assert resp.status_code == 200, resp.text

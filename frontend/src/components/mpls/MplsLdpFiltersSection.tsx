@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Filter, Pencil } from "lucide-react";
 import { mplsService, type MplsLdpConfig, type MplsLdpFilter, type MplsRanges } from "@/lib/api/mpls";
 import {
@@ -21,11 +22,16 @@ import {
   type MplsLdpFiltersDraft,
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsEditFooter, MplsNumberField } from "./MplsFields";
+import { MplsEditFooter } from "./MplsFields";
+
+/** Access-list names offered per family (`policy access-list` / `access-list6`). */
+export type MplsAccessListNames = Record<MplsFamily, string[]>;
 
 interface Props {
   ldp: MplsLdpConfig;
   ranges: MplsRanges;
+  /** Names the pickers offer, loaded once by the page. */
+  accessLists: MplsAccessListNames;
   hasWrite: boolean;
   /** A page-wide save or reload is running. */
   busy: boolean;
@@ -38,7 +44,7 @@ const LISTS = ["filter_access_list", "neighbor_access_list"] as const;
 const LIST_LABELS = { filter_access_list: "filters.filterAccessList", neighbor_access_list: "filters.neighborAccessList" } as const;
 
 /** LDP allocation, export and import access lists, edited inline. */
-export function MplsLdpFiltersSection({ ldp, ranges, hasWrite, busy, onSavingChange, onSaved }: Props) {
+export function MplsLdpFiltersSection({ ldp, ranges, accessLists, hasWrite, busy, onSavingChange, onSaved }: Props) {
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
   const [draft, setDraft] = useState<MplsLdpFiltersDraft | null>(null);
@@ -47,8 +53,14 @@ export function MplsLdpFiltersSection({ ldp, ranges, hasWrite, busy, onSavingCha
 
   const problem = draft ? mplsLdpFiltersProblem(ldp, draft, ranges) : null;
   const hasChanges = draft ? mplsLdpFiltersSaveOps(ldp, normalizeLdpFiltersDraft(draft)).length > 0 : false;
-  const aclRange = ranges.access_list;
-  const placeholder = t("filters.aclPlaceholder", { min: aclRange.min, max: aclRange.max });
+
+  /** One access-list picker: none clears the leaf. */
+  const aclField = (id: string, label: string, family: MplsFamily, value: string, onChange: (value: string) => void) => (
+    <div key={id} className="space-y-1.5">
+      <Label htmlFor={id}>{label}</Label>
+      <NamedListSelect id={id} value={value} names={accessLists[family]} onValueChange={onChange} disabled={saving} />
+    </div>
+  );
 
   const update = (fn: (prev: MplsLdpFiltersDraft) => MplsLdpFiltersDraft) => {
     setDraft((prev) => (prev ? fn(prev) : prev));
@@ -81,18 +93,15 @@ export function MplsLdpFiltersSection({ ldp, ranges, hasWrite, busy, onSavingCha
     values: MplsFilterDraft,
     onChange: (list: (typeof LISTS)[number], value: string) => void,
   ) =>
-    LISTS.map((list) => (
-      <MplsNumberField
-        key={list}
-        id={`${section}-${family}-${list}`}
-        label={t(LIST_LABELS[list], { family: FAMILY_LABELS[family] })}
-        value={values[list]}
-        onChange={(value) => onChange(list, value)}
-        range={aclRange}
-        placeholder={placeholder}
-        disabled={saving}
-      />
-    ));
+    LISTS.map((list) =>
+      aclField(
+        `${section}-${family}-${list}`,
+        t(LIST_LABELS[list], { family: FAMILY_LABELS[family] }),
+        family,
+        values[list],
+        (value) => onChange(list, value),
+      ),
+    );
 
   const listRows = (family: MplsFamily, filter: MplsLdpFilter) =>
     LISTS.map((list) => (
@@ -142,20 +151,11 @@ export function MplsLdpFiltersSection({ ldp, ranges, hasWrite, busy, onSavingCha
         <CardContent>
           {draft ? (
             <div className="grid grid-cols-2 gap-4">
-              {MPLS_FAMILIES.map((family) => (
-                <MplsNumberField
-                  key={family}
-                  id={`allocation-${family}`}
-                  label={allocationLabel(family)}
-                  value={draft.allocation[family]}
-                  onChange={(value) =>
-                    update((prev) => ({ ...prev, allocation: { ...prev.allocation, [family]: value } }))
-                  }
-                  range={aclRange}
-                  placeholder={placeholder}
-                  disabled={saving}
-                />
-              ))}
+              {MPLS_FAMILIES.map((family) =>
+                aclField(`allocation-${family}`, allocationLabel(family), family, draft.allocation[family], (value) =>
+                  update((prev) => ({ ...prev, allocation: { ...prev.allocation, [family]: value } })),
+                ),
+              )}
             </div>
           ) : (
             <dl className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">

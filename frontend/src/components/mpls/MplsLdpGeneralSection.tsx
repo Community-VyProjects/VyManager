@@ -93,14 +93,16 @@ export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingCha
 
       <Card>
         <CardHeader className="pb-3">
-          <CardTitle className={TITLE}>{t("general.routerId")}</CardTitle>
+          <CardTitle id="ldp-router-id-title" className={TITLE}>
+            {t("general.routerId")}
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {draft ? (
-            <div className="space-y-1.5 max-w-xs">
-              <Label htmlFor="ldp-router-id">{t("general.routerId")}</Label>
+            <div className="max-w-xs">
               <Input
                 id="ldp-router-id"
+                aria-labelledby="ldp-router-id-title"
                 value={draft.router_id}
                 onChange={(e) => update((prev) => ({ ...prev, router_id: e.target.value }))}
                 placeholder={t("general.ipv4Placeholder")}

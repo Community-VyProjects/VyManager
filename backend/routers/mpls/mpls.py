@@ -6,7 +6,7 @@ LDP (Label Distribution Protocol) configuration. protocols mpls has the same
 leaves on VyOS 1.4 and 1.5.
 
 Endpoints:
-  GET  /vyos/mpls/capabilities  — feature flags, allowed values and ranges
+  GET  /vyos/mpls/capabilities  — feature flags and ranges
   GET  /vyos/mpls/config        — normalized MPLS/LDP configuration (password masked)
   POST /vyos/mpls/batch         — atomic set/delete operations
 """
@@ -79,8 +79,8 @@ class MplsLdpAllocation(BaseModel):
     ipv6_access_list: Optional[str] = None
 
 
-class MplsLdpExportFilter(BaseModel):
-    """LDP export filter (FEC + neighbor ACLs)."""
+class MplsLdpFilter(BaseModel):
+    """LDP export or import filter (FEC + neighbor ACLs)."""
     filter_access_list: Optional[str] = None
     neighbor_access_list: Optional[str] = None
 
@@ -88,21 +88,15 @@ class MplsLdpExportFilter(BaseModel):
 class MplsLdpExport(BaseModel):
     """LDP label export configuration."""
     ipv4_explicit_null: bool = False
-    ipv4_export_filter: MplsLdpExportFilter = Field(default_factory=MplsLdpExportFilter)
+    ipv4_export_filter: MplsLdpFilter = Field(default_factory=MplsLdpFilter)
     ipv6_explicit_null: bool = False
-    ipv6_export_filter: MplsLdpExportFilter = Field(default_factory=MplsLdpExportFilter)
-
-
-class MplsLdpImportFilter(BaseModel):
-    """LDP import filter (FEC + neighbor ACLs)."""
-    filter_access_list: Optional[str] = None
-    neighbor_access_list: Optional[str] = None
+    ipv6_export_filter: MplsLdpFilter = Field(default_factory=MplsLdpFilter)
 
 
 class MplsLdpImportConfig(BaseModel):
     """LDP label import configuration."""
-    ipv4_import_filter: MplsLdpImportFilter = Field(default_factory=MplsLdpImportFilter)
-    ipv6_import_filter: MplsLdpImportFilter = Field(default_factory=MplsLdpImportFilter)
+    ipv4_import_filter: MplsLdpFilter = Field(default_factory=MplsLdpFilter)
+    ipv6_import_filter: MplsLdpFilter = Field(default_factory=MplsLdpFilter)
 
 
 class MplsLdpNeighbor(BaseModel):
@@ -187,7 +181,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_mpls_capabilities(request: Request):
-    """Return MPLS feature flags, allowed values and ranges for the connected router."""
+    """Return MPLS feature flags and ranges for the connected router."""
     await require_read_permission(request, FeatureGroup.MPLS)
     try:
         service = get_session_vyos_service(request)

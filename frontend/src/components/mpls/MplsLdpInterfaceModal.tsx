@@ -18,7 +18,7 @@ import { mplsService, type MplsLdpInterface } from "@/lib/api/mpls";
 import { mplsLdpInterfaceSaveOps } from "@/lib/api/mpls-save-ops";
 import type { InterfaceName } from "@/lib/api/show";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsErrorLine } from "./MplsFields";
+import { interfaceListEmptyText, MplsErrorLine, MplsReadOnlyValue } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -27,14 +27,28 @@ interface Props {
   entry: MplsLdpInterface | null;
   /** The router's interfaces, loaded by the page. */
   interfaces: InterfaceName[];
+  /** The page is still loading the interface list. */
+  interfacesLoading: boolean;
+  /** Why the interface list failed to load, or null. */
+  interfacesError: string | null;
   /** Names already under `ldp interface` (not offered on Add). */
   configured: string[];
   onSuccess: () => void;
 }
 
-export function MplsLdpInterfaceModal({ open, onOpenChange, entry, interfaces, configured, onSuccess }: Props) {
+export function MplsLdpInterfaceModal({
+  open,
+  onOpenChange,
+  entry,
+  interfaces,
+  interfacesLoading,
+  interfacesError,
+  configured,
+  onSuccess,
+}: Props) {
   const t = useTranslations("mpls");
   const tc = useTranslations("common");
+  const tl = useTranslations("sharedUi");
   const isEdit = entry !== null;
   const [draft, setDraft] = useState<MplsLdpInterface>(() => ({
     name: entry?.name ?? "",
@@ -78,25 +92,27 @@ export function MplsLdpInterfaceModal({ open, onOpenChange, entry, interfaces, c
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="ldp-iface-name">{t("ldpInterfaces.interface")}</Label>
-            {isEdit ? (
-              <p id="ldp-iface-name" className="text-sm font-mono font-medium px-3 py-2 bg-muted rounded-md">
-                {entry.name}
-              </p>
-            ) : (
+          {isEdit ? (
+            <MplsReadOnlyValue label={t("interface")} value={entry.name} />
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="ldp-iface-name">{t("interface")}</Label>
               <InterfaceSelect
                 id="ldp-iface-name"
                 value={draft.name}
                 onValueChange={(name) => update({ name })}
                 interfaces={interfaces}
                 filter={(iface) => !configured.includes(iface.name)}
-                placeholder={t("interfaceModal.selectPlaceholder")}
-                emptyText={t("ldpInterfaceModal.allInterfacesAdded")}
+                emptyText={interfaceListEmptyText(
+                  interfacesLoading,
+                  interfacesError,
+                  t("ldpInterfaceModal.allInterfacesAdded"),
+                  tl("interfaceSelect.loading"),
+                )}
                 disabled={saving}
               />
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-3">
             <Checkbox

@@ -4,8 +4,8 @@ MPLS Batch Builder
 Generates VyOS set/delete operations for the MPLS protocol and its
 LDP (Label Distribution Protocol) sub-configuration.
 
-protocols mpls has the same leaves on VyOS 1.4 and 1.5; the allowed values
-come from the mapper.
+protocols mpls has the same leaves on VyOS 1.4 and 1.5. The capability ranges
+are the lab val_help bounds, defined below.
 
 Multi-argument builder methods receive their arguments comma-separated from
 the router (e.g. set_ldp_neighbor_password -> "192.0.2.1,secret"). The last

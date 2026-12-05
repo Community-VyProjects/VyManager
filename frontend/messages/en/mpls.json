@@ -1,7 +1,9 @@
 {
+  "interface": "Interface",
   "errors": {
     "loadConfig": "Failed to load MPLS configuration",
     "loadInterfaces": "Failed to load the interface list",
+    "loadAccessLists": "Failed to load access lists",
     "addInterface": "Failed to add interface",
     "removeInterface": "Failed to remove interface",
     "saveParameters": "Failed to save parameters",
@@ -74,7 +76,6 @@
   },
   "overview": {
     "enabledInterfaces": "MPLS-Enabled Interfaces",
-    "removeInterface": "Remove {name}",
     "noInterfaces": "No MPLS interfaces configured",
     "parameters": "MPLS Parameters",
     "maximumTtl": "Maximum TTL",
@@ -111,10 +112,7 @@
   },
   "ldpInterfaces": {
     "empty": "No LDP interfaces configured",
-    "interface": "Interface",
-    "disableHello": "Disable Hello",
-    "editLabel": "Edit {name}",
-    "deleteLabel": "Delete {name}"
+    "disableHello": "Disable Hello"
   },
   "neighbors": {
     "add": "Add Neighbor",
@@ -123,15 +121,12 @@
     "sessionHoldtime": "Session Holdtime",
     "ttlSecurity": "TTL Security",
     "password": "Password",
-    "passwordSet": "Set",
-    "editLabel": "Edit {address}",
-    "deleteLabel": "Delete {address}"
+    "passwordSet": "Set"
   },
   "filters": {
     "allocation": "Allocation",
     "ipv4AccessList": "IPv4 Access List",
     "ipv6AccessList": "IPv6 Access List",
-    "aclPlaceholder": "{min}–{max}",
     "export": "Export",
     "import": "Import",
     "explicitNull": "{family} Explicit Null",
@@ -147,8 +142,6 @@
   },
   "interfaceModal": {
     "title": "Add MPLS Interface",
-    "interface": "Interface",
-    "selectPlaceholder": "Select interface...",
     "allInterfacesEnabled": "All available interfaces are already enabled"
   },
   "ldpInterfaceModal": {
@@ -169,19 +162,18 @@
     "enable": "Enable {family} Targeted Neighbors",
     "addresses": "{family} Addresses"
   },
-  "setupModal": {
-    "title": "Set Up LDP",
-    "interfaces": "LDP Interfaces"
-  },
   "delete": {
     "interfaceTitle": "Remove MPLS Interface",
-    "ldpInterfaceTitle": "Delete LDP Interface",
+    "ldpInterfaceTitle": "Remove LDP Interface",
     "neighborTitle": "Delete LDP Neighbor",
-    "ldpTitle": "Remove LDP",
-    "mplsTitle": "Delete MPLS",
     "confirm": "Delete <item>{name}</item>?",
+    "removeFromMpls": "Remove <item>{name}</item> from MPLS?",
+    "removeFromLdp": "Remove <item>{name}</item> from LDP?",
     "ldpConfirm": "Remove the whole LDP configuration?",
-    "mplsConfirm": "Delete the whole MPLS configuration, LDP included?",
-    "apply": "Apply"
+    "mplsConfirm": "Delete the whole MPLS configuration, LDP included?"
+  },
+  "rowActions": {
+    "edit": "Edit {name}",
+    "delete": "Delete {name}"
   }
 }

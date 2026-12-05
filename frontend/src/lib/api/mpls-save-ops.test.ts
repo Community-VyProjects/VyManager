@@ -420,7 +420,7 @@ function neighbor(original: MplsLdpNeighbor | null, patch: Partial<MplsLdpNeighb
 describe("LDP neighbors", () => {
   it("creates the neighbor and its set leaves", () => {
     assert.deepEqual(
-      neighbor(null, { address: " 192.0.2.3 ", password: " s3cr,et#! ", session_holdtime: "60", ttl_security: "3" }),
+      neighbor(null, { address: " 192.0.2.3 ", password: "s3cr,et#!", session_holdtime: "60", ttl_security: "3" }),
       [
         { op: "set_ldp_neighbor", value: "192.0.2.3" },
         { op: "set_ldp_neighbor_password", value: "192.0.2.3,s3cr,et#!" },
@@ -437,6 +437,11 @@ describe("LDP neighbors", () => {
     assert.deepEqual(neighbor(NEIGHBOR, { session_holdtime: "200" }), [
       { op: "set_ldp_neighbor_session_holdtime", value: "192.0.2.2,200" },
     ]);
+  });
+
+  it("keeps the typed password untrimmed (the check rejects the spaces)", () => {
+    assert.equal(normalizeLdpNeighborDraft({ ...mplsLdpNeighborDraft(null), password: " abc " }).password, " abc ");
+    assert.equal(normalizeLdpNeighborDraft({ ...mplsLdpNeighborDraft(null), password: "   " }).password, null);
   });
 
   it("replaces, then deletes, the password", () => {
@@ -483,7 +488,10 @@ describe("LDP neighbors", () => {
       key: "neighborPasswordWhitespace",
       values: { address: "192.0.2.3" },
     });
-    assert.equal(check(null, { address: "192.0.2.3", password: " *** " })?.key, "neighborPasswordMasked");
+    assert.equal(check(null, { address: "192.0.2.3", password: "***" })?.key, "neighborPasswordMasked");
+    assert.equal(check(null, { address: "192.0.2.3", password: " abc" })?.key, "neighborPasswordWhitespace");
+    assert.equal(check(null, { address: "192.0.2.3", password: "abc " })?.key, "neighborPasswordWhitespace");
+    assert.equal(check(null, { address: "192.0.2.3", password: " *** " })?.key, "neighborPasswordWhitespace");
     const bare: MplsLdpNeighbor = { address: "192.0.2.2", password: null, session_holdtime: null, ttl_security: null };
     assert.deepEqual(check(bare, { password: MASKED_SECRET }), {
       key: "neighborPasswordMasked",
@@ -788,7 +796,7 @@ describe("client", () => {
     try {
       await mplsService.saveLdpNeighbor(
         NEIGHBOR,
-        normalizeLdpNeighborDraft({ ...mplsLdpNeighborDraft(NEIGHBOR), password: " p,w ", ttl_security: " " }),
+        normalizeLdpNeighborDraft({ ...mplsLdpNeighborDraft(NEIGHBOR), password: "p,w", ttl_security: " " }),
       );
       await mplsService.deleteMpls();
       assert.deepEqual(stub.calls, [

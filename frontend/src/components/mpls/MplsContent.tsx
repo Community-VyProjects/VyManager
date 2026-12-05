@@ -48,13 +48,16 @@ import {
   type MplsLdpNeighbor,
 } from "@/lib/api/mpls";
 import { FAMILY_LABELS, MPLS_FAMILIES, mplsLdpInterfaceDeleteProblem } from "@/lib/api/mpls-save-ops";
+import { accessListService } from "@/lib/api/access-list";
+import { outOfRange } from "@/lib/api/ndp-proxy-save-ops";
 import { thrownMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import { MplsErrorLine } from "./MplsFields";
 import { MplsInterfaceModal } from "./MplsInterfaceModal";
-import { MplsLdpFiltersSection } from "./MplsLdpFiltersSection";
+import { MplsLdpFiltersSection, type MplsAccessListNames } from "./MplsLdpFiltersSection";
 import { MplsLdpGeneralSection } from "./MplsLdpGeneralSection";
 import { MplsLdpInterfaceModal } from "./MplsLdpInterfaceModal";
 import { MplsLdpNeighborModal } from "./MplsLdpNeighborModal";
@@ -93,7 +96,13 @@ export function MplsContent() {
   const [activeTab, setActiveTab] = useState<Tab>("overview");
 
   const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
+  const [interfacesLoading, setInterfacesLoading] = useState(true);
   const [interfacesError, setInterfacesError] = useState<string | null>(null);
+
+  // Access-list names for the filter pickers, loaded once. A 403 stays silent
+  // (the role may not read policy); any other failure is shown.
+  const [accessListNames, setAccessListNames] = useState<MplsAccessListNames>({ ipv4: [], ipv6: [] });
+  const [accessListsError, setAccessListsError] = useState<string | null>(null);
 
   const [modal, setModal] = useState<ModalState>({ kind: "none" });
   const [modalOpen, setModalOpen] = useState(false);
@@ -139,6 +148,29 @@ export function MplsContent() {
       })
       .catch((err) => {
         if (active) setInterfacesError(thrownMessage(err, t("errors.loadInterfaces")));
+      })
+      .finally(() => {
+        if (active) setInterfacesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [t]);
+
+  useEffect(() => {
+    let active = true;
+    accessListService
+      .getConfig()
+      .then((res) => {
+        if (!active) return;
+        setAccessListNames({
+          ipv4: res.ipv4_lists.map((list) => list.number),
+          ipv6: res.ipv6_lists.map((list) => list.number),
+        });
+        setAccessListsError(null);
+      })
+      .catch((err) => {
+        if (active && !isRefused(err)) setAccessListsError(thrownMessage(err, t("errors.loadAccessLists")));
       });
     return () => {
       active = false;
@@ -240,6 +272,11 @@ export function MplsContent() {
   }
 
   const ranges = capabilities.ranges;
+  // The LDP access-list6 leaves take a number in the served range, so only such lists are offered.
+  const accessLists: MplsAccessListNames = {
+    ipv4: accessListNames.ipv4,
+    ipv6: accessListNames.ipv6.filter((name) => /^\d+$/.test(name) && !outOfRange(name, ranges.access_list)),
+  };
   const ldp = config.ldp;
   const onSaved = () => void reload();
 
@@ -253,8 +290,33 @@ export function MplsContent() {
     interface: t("delete.interfaceTitle"),
     ldpInterface: t("delete.ldpInterfaceTitle"),
     neighbor: t("delete.neighborTitle"),
-    ldp: t("delete.ldpTitle"),
-    mpls: t("delete.mplsTitle"),
+    ldp: t("header.removeLdp"),
+    mpls: t("header.deleteMpls"),
+  };
+
+  /** The confirm button names the action: removing from MPLS/LDP, or deleting. */
+  const deleteActions: Record<DeleteTarget["kind"], string> = {
+    interface: tc("remove"),
+    ldpInterface: tc("remove"),
+    neighbor: tc("delete"),
+    ldp: tc("remove"),
+    mpls: tc("delete"),
+  };
+
+  const confirmItem = (chunks: ReactNode) => <span className="font-mono font-medium text-foreground">{chunks}</span>;
+  const deleteText = (target: DeleteTarget): ReactNode => {
+    switch (target.kind) {
+      case "mpls":
+        return t("delete.mplsConfirm");
+      case "ldp":
+        return t("delete.ldpConfirm");
+      case "interface":
+        return t.rich("delete.removeFromMpls", { name: target.name, item: confirmItem });
+      case "ldpInterface":
+        return t.rich("delete.removeFromLdp", { name: target.name, item: confirmItem });
+      case "neighbor":
+        return t.rich("delete.confirm", { name: target.name, item: confirmItem });
+    }
   };
 
   const notSet = <span className="text-muted-foreground font-sans font-normal">{tc("notSet")}</span>;
@@ -324,7 +386,7 @@ export function MplsContent() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("ldpInterfaces.interface")}</TableHead>
+                <TableHead>{t("interface")}</TableHead>
                 <TableHead>{t("ldpInterfaces.disableHello")}</TableHead>
                 {actionsHead}
               </TableRow>
@@ -343,10 +405,10 @@ export function MplsContent() {
                     )}
                   </TableCell>
                   {rowActions(
-                    t("ldpInterfaces.editLabel", { name: iface.name }),
+                    t("rowActions.edit", { name: iface.name }),
                     () => openModal({ kind: "ldpInterface", entry: iface }),
                     () => openDelete({ kind: "ldpInterface", name: iface.name }),
-                    t("ldpInterfaces.deleteLabel", { name: iface.name }),
+                    tc("removeValue", { value: iface.name }),
                   )}
                 </TableRow>
               ))}
@@ -399,10 +461,10 @@ export function MplsContent() {
                     )}
                   </TableCell>
                   {rowActions(
-                    t("neighbors.editLabel", { address: neighbor.address }),
+                    t("rowActions.edit", { name: neighbor.address }),
                     () => openModal({ kind: "neighbor", entry: neighbor }),
                     () => openDelete({ kind: "neighbor", name: neighbor.address }),
-                    t("neighbors.deleteLabel", { address: neighbor.address }),
+                    t("rowActions.delete", { name: neighbor.address }),
                   )}
                 </TableRow>
               ))}
@@ -532,7 +594,7 @@ export function MplsContent() {
             </div>
           </div>
 
-          {[error, interfacesError].map(
+          {[error, interfacesError, accessListsError].map(
             (message, index) =>
               message && (
                 <div
@@ -557,18 +619,18 @@ export function MplsContent() {
         <div className="flex-1 p-6 pt-4 overflow-auto">
           <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as Tab)}>
             <TabsList className="mb-4">
-              <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>
-              <TabsTrigger value="ldp-interfaces">
+              <TabsTrigger value="overview" disabled={sectionSaves > 0}>{t("tabs.overview")}</TabsTrigger>
+              <TabsTrigger value="ldp-interfaces" disabled={sectionSaves > 0}>
                 {t("stats.ldpInterfaces")}
                 {ldpIfaceCount > 0 && <Badge variant="secondary" className="ml-2">{ldpIfaceCount}</Badge>}
               </TabsTrigger>
-              <TabsTrigger value="neighbors">
+              <TabsTrigger value="neighbors" disabled={sectionSaves > 0}>
                 {t("tabs.neighbors")}
                 {neighborCount > 0 && <Badge variant="secondary" className="ml-2">{neighborCount}</Badge>}
               </TabsTrigger>
-              <TabsTrigger value="ldp-general">{t("tabs.ldpGeneral")}</TabsTrigger>
-              <TabsTrigger value="filters">{t("tabs.filters")}</TabsTrigger>
-              <TabsTrigger value="targeted">
+              <TabsTrigger value="ldp-general" disabled={sectionSaves > 0}>{t("tabs.ldpGeneral")}</TabsTrigger>
+              <TabsTrigger value="filters" disabled={sectionSaves > 0}>{t("tabs.filters")}</TabsTrigger>
+              <TabsTrigger value="targeted" disabled={sectionSaves > 0}>
                 {t("tabs.targeted")}
                 {targetedCount > 0 && <Badge variant="secondary" className="ml-2">{targetedCount}</Badge>}
               </TabsTrigger>
@@ -598,8 +660,8 @@ export function MplsContent() {
                             onClick={() => openDelete({ kind: "interface", name: iface })}
                             disabled={writeBusy}
                             className="ml-1 hover:text-destructive transition-colors disabled:opacity-50"
-                            aria-label={t("overview.removeInterface", { name: iface })}
-                            title={t("overview.removeInterface", { name: iface })}
+                            aria-label={tc("removeValue", { value: iface })}
+                            title={tc("removeValue", { value: iface })}
                           >
                             <X className="h-3 w-3" />
                           </button>
@@ -654,7 +716,8 @@ export function MplsContent() {
 
             <TabsContent value="neighbors">{ldp ? neighborsTab(ldp) : ldpAbsent}</TabsContent>
 
-            <TabsContent value="ldp-general">
+            {/* Kept mounted while hidden, so an open edit and its device error survive a tab switch. */}
+            <TabsContent value="ldp-general" forceMount className="data-[state=inactive]:hidden">
               {ldp ? (
                 <MplsLdpGeneralSection
                   ldp={ldp}
@@ -669,11 +732,13 @@ export function MplsContent() {
               )}
             </TabsContent>
 
-            <TabsContent value="filters">
+            {/* Kept mounted while hidden, so an open edit and its device error survive a tab switch. */}
+            <TabsContent value="filters" forceMount className="data-[state=inactive]:hidden">
               {ldp ? (
                 <MplsLdpFiltersSection
                   ldp={ldp}
                   ranges={ranges}
+                  accessLists={accessLists}
                   hasWrite={hasWrite}
                   busy={writeBusy}
                   onSavingChange={onSectionSaving}
@@ -695,6 +760,8 @@ export function MplsContent() {
           open={modalOpen}
           onOpenChange={setModalOpen}
           interfaces={interfaces}
+          interfacesLoading={interfacesLoading}
+          interfacesError={interfacesError}
           configured={config.interfaces}
           onSuccess={onSaved}
         />
@@ -705,6 +772,8 @@ export function MplsContent() {
           open={modalOpen}
           onOpenChange={setModalOpen}
           interfaces={interfaces}
+          interfacesLoading={interfacesLoading}
+          interfacesError={interfacesError}
           onSuccess={onSaved}
         />
       )}
@@ -715,6 +784,8 @@ export function MplsContent() {
           onOpenChange={setModalOpen}
           entry={modal.entry}
           interfaces={interfaces}
+          interfacesLoading={interfacesLoading}
+          interfacesError={interfacesError}
           configured={ldp.interfaces.map((iface) => iface.name)}
           onSuccess={onSaved}
         />
@@ -746,14 +817,7 @@ export function MplsContent() {
           <AlertDialogHeader>
             <AlertDialogTitle>{deleteTitles[deleteTarget.kind]}</AlertDialogTitle>
             <AlertDialogDescription>
-              {deleteTarget.kind === "mpls"
-                ? t("delete.mplsConfirm")
-                : deleteTarget.kind === "ldp"
-                  ? t("delete.ldpConfirm")
-                  : t.rich("delete.confirm", {
-                      name: deleteTarget.name,
-                      item: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
-                    })}
+              {deleteText(deleteTarget)}
             </AlertDialogDescription>
           </AlertDialogHeader>
 
@@ -767,7 +831,7 @@ export function MplsContent() {
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
               {deleteSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("delete.apply")}
+              {deleteActions[deleteTarget.kind]}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

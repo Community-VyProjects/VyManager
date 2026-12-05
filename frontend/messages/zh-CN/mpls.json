@@ -1,7 +1,9 @@
 {
+  "interface": "接口",
   "errors": {
     "loadConfig": "加载 MPLS 配置失败",
     "loadInterfaces": "加载接口列表失败",
+    "loadAccessLists": "加载访问列表失败",
     "addInterface": "添加接口失败",
     "removeInterface": "移除接口失败",
     "saveParameters": "保存参数失败",
@@ -74,7 +76,6 @@
   },
   "overview": {
     "enabledInterfaces": "已启用 MPLS 的接口",
-    "removeInterface": "移除 {name}",
     "noInterfaces": "尚未配置 MPLS 接口",
     "parameters": "MPLS 参数",
     "maximumTtl": "最大 TTL",
@@ -111,10 +112,7 @@
   },
   "ldpInterfaces": {
     "empty": "尚未配置 LDP 接口",
-    "interface": "接口",
-    "disableHello": "禁用 Hello",
-    "editLabel": "编辑 {name}",
-    "deleteLabel": "删除 {name}"
+    "disableHello": "禁用 Hello"
   },
   "neighbors": {
     "add": "添加邻居",
@@ -123,15 +121,12 @@
     "sessionHoldtime": "会话保持时间",
     "ttlSecurity": "TTL 安全",
     "password": "密码",
-    "passwordSet": "已设置",
-    "editLabel": "编辑 {address}",
-    "deleteLabel": "删除 {address}"
+    "passwordSet": "已设置"
   },
   "filters": {
     "allocation": "分配",
     "ipv4AccessList": "IPv4 访问列表",
     "ipv6AccessList": "IPv6 访问列表",
-    "aclPlaceholder": "{min}–{max}",
     "export": "导出",
     "import": "导入",
     "explicitNull": "{family} 显式空标签",
@@ -147,8 +142,6 @@
   },
   "interfaceModal": {
     "title": "添加 MPLS 接口",
-    "interface": "接口",
-    "selectPlaceholder": "选择接口...",
     "allInterfacesEnabled": "所有可用接口均已启用"
   },
   "ldpInterfaceModal": {
@@ -169,19 +162,18 @@
     "enable": "启用 {family} 定向邻居",
     "addresses": "{family} 地址"
   },
-  "setupModal": {
-    "title": "设置 LDP",
-    "interfaces": "LDP 接口"
-  },
   "delete": {
     "interfaceTitle": "移除 MPLS 接口",
-    "ldpInterfaceTitle": "删除 LDP 接口",
+    "ldpInterfaceTitle": "移除 LDP 接口",
     "neighborTitle": "删除 LDP 邻居",
-    "ldpTitle": "移除 LDP",
-    "mplsTitle": "删除 MPLS",
     "confirm": "删除 <item>{name}</item>？",
+    "removeFromMpls": "从 MPLS 中移除 <item>{name}</item>？",
+    "removeFromLdp": "从 LDP 中移除 <item>{name}</item>？",
     "ldpConfirm": "移除整个 LDP 配置？",
-    "mplsConfirm": "删除整个 MPLS 配置（包括 LDP）？",
-    "apply": "应用"
+    "mplsConfirm": "删除整个 MPLS 配置（包括 LDP）？"
+  },
+  "rowActions": {
+    "edit": "编辑 {name}",
+    "delete": "删除 {name}"
   }
 }

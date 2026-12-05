@@ -284,7 +284,8 @@ export function mplsLdpNeighborDraft(entry: MplsLdpNeighbor | null): MplsLdpNeig
 export function normalizeLdpNeighborDraft(draft: MplsLdpNeighborDraft): MplsLdpNeighborSettings {
   return {
     address: text(draft.address),
-    password: orNull(draft.password),
+    // Kept as typed: a space at either end is part of the password (the check rejects it).
+    password: draft.password.trim() === "" ? null : draft.password,
     session_holdtime: whole(draft.session_holdtime),
     ttl_security: whole(draft.ttl_security),
   };
@@ -501,7 +502,8 @@ export function mplsLdpNeighborProblem(
   if (original === null && existing.includes(address)) return { key: "neighborExists", values: { address } };
   const password = updated.password;
   if (password !== null) {
-    // FRR renders `neighbor X password a b`, which fails at apply on both labs.
+    // FRR renders `neighbor X password a b`, which fails at apply on both labs;
+    // a space at either end is rejected too rather than trimmed away.
     if (/\s/.test(password)) return { key: "neighborPasswordWhitespace", values: { address } };
     if (typedMask) return { key: "neighborPasswordMasked", values: { address } };
   }
@@ -754,8 +756,12 @@ export function mplsLdpNeighborSaveOps(
   const address = original?.address ?? updated.address;
   if (!address) return ops;
   if (original === null) ops.push({ op: "set_ldp_neighbor", value: address });
-  if (updated.password !== MASKED_SECRET) {
-    leaf(ops, "set_ldp_neighbor_password", "delete_ldp_neighbor_password", address, original?.password, updated.password);
+  // Not through leaf(): that trims, and the password is sent exactly as typed.
+  const password = updated.password;
+  const stored = original?.password ?? null;
+  if (password !== MASKED_SECRET && password !== stored) {
+    if (password === null) ops.push({ op: "delete_ldp_neighbor_password", value: address });
+    else ops.push({ op: "set_ldp_neighbor_password", value: `${address},${password}` });
   }
   leaf(
     ops,

@@ -22,7 +22,7 @@ import {
   type MplsLdpNeighborDraft,
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsErrorLine, MplsNumberField } from "./MplsFields";
+import { MplsErrorLine, MplsNumberField, MplsReadOnlyValue } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -79,13 +79,11 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <div className="space-y-1.5">
-            <Label htmlFor="ldp-neighbor-addr">{t("neighborModal.peerIpv4Address")}</Label>
-            {isEdit ? (
-              <p id="ldp-neighbor-addr" className="text-sm font-mono font-medium px-3 py-2 bg-muted rounded-md">
-                {entry.address}
-              </p>
-            ) : (
+          {isEdit ? (
+            <MplsReadOnlyValue label={t("neighborModal.peerIpv4Address")} value={entry.address} />
+          ) : (
+            <div className="space-y-1.5">
+              <Label htmlFor="ldp-neighbor-addr">{t("neighborModal.peerIpv4Address")}</Label>
               <Input
                 id="ldp-neighbor-addr"
                 value={draft.address}
@@ -94,8 +92,8 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
                 className="font-mono"
                 disabled={saving}
               />
-            )}
-          </div>
+            </div>
+          )}
 
           <div className="space-y-1.5">
             <Label htmlFor="ldp-neighbor-pw">{t("neighbors.password")}</Label>
