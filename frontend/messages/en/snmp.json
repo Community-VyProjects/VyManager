@@ -181,14 +181,14 @@
     "name": "Extension Name",
     "namePlaceholder": "e.g. my-extension",
     "scriptPlaceholder": "e.g. my-script.sh",
-    "scriptHelp": "Script name/path located under <code>/config/user-data</code>.",
+    "scriptHelp": "File name of a script in <code>/config/user-data</code>.",
     "saveFailed": "Failed to save the script extension",
     "errors": {
       "nameRequired": "An extension name is required",
       "nameInvalid": "An extension name may only use lowercase letters, digits and . - _",
       "nameExists": "Extension \"{name}\" already exists",
       "scriptRequired": "A script is required",
-      "scriptInvalid": "A script may only use lowercase letters, digits and . / - _"
+      "scriptInvalid": "A script must be a file name in /config/user-data: lowercase letters, digits and . - _, not starting with a dot"
     }
   },
   "credential": {

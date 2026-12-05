@@ -247,12 +247,16 @@ async def snmp_batch_configure(http_request: Request, body: SNMPBatchRequest):
 
         for operation in body.operations:
             # Not stripped: a password or a description may hold spaces.
-            call_comma_batch_op(
-                builder,
-                operation.op,
-                operation.value,
-                name_pattern=_name_pattern(operation.op),
-            )
+            try:
+                call_comma_batch_op(
+                    builder,
+                    operation.op,
+                    operation.value,
+                    name_pattern=_name_pattern(operation.op),
+                )
+            except ValueError as e:
+                # Builder value checks (a script path outside /config/user-data).
+                raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

@@ -54,8 +54,9 @@ import {
   SNMPv3Group,
   SNMPv3View,
   SNMPv3TrapTarget,
+  SNMPv3Credential,
 } from "@/lib/api/snmp";
-import { MASKED_SECRET } from "@/lib/api/snmp-save-ops";
+import { MASKED_SECRET, storedSecretMode } from "@/lib/api/snmp-save-ops";
 import { thrownMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
@@ -227,6 +228,7 @@ export function SNMPContent() {
   }
 
   const v3 = config.v3;
+  const v3Caps = capabilities.features.v3;
   const groupNames = v3.groups.map((g) => g.name);
   const viewNames = v3.views.map((v) => v.name);
   const userNames = v3.users.map((u) => u.name);
@@ -429,7 +431,7 @@ export function SNMPContent() {
                     {config.listen_addresses.map((a) => (
                       <TableRow key={a.address}>
                         <TableCell className="font-mono font-medium">{a.address}</TableCell>
-                        <TableCell>{a.port ?? <Dash />}</TableCell>
+                        <TableCell>{a.port ?? capabilities.features.listen_address.default_port}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "listen", entry: a }),
                           () => openDelete({ kind: "listen", name: a.address }),
@@ -516,7 +518,7 @@ export function SNMPContent() {
                             <Dash />
                           )}
                         </TableCell>
-                        <TableCell>{tt.port ?? <Dash />}</TableCell>
+                        <TableCell>{tt.port ?? capabilities.features.trap_target.default_port}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "trap", entry: tt }),
                           () => openDelete({ kind: "trap", name: tt.address }),
@@ -570,12 +572,12 @@ export function SNMPContent() {
                       <TableRow key={u.name}>
                         <TableCell className="font-mono font-medium">{u.name}</TableCell>
                         <TableCell className="font-mono">{u.group ?? <Dash />}</TableCell>
-                        <TableCell>{u.mode ? (accessLabels[u.mode] ?? u.mode) : <Dash />}</TableCell>
+                        <TableCell>{accessLabels[u.mode ?? v3Caps.default_mode] ?? u.mode ?? v3Caps.default_mode}</TableCell>
                         <TableCell>
-                          <CredBadge type={u.auth?.type} />
+                          <CredBadge credential={u.auth} defaultType={v3Caps.default_auth_type} />
                         </TableCell>
                         <TableCell>
-                          <CredBadge type={u.privacy?.type} />
+                          <CredBadge credential={u.privacy} defaultType={v3Caps.default_privacy_type} />
                         </TableCell>
                         {rowActions(
                           () => openModal({ kind: "user", entry: u }),
@@ -610,8 +612,10 @@ export function SNMPContent() {
                     {v3.groups.map((g) => (
                       <TableRow key={g.name}>
                         <TableCell className="font-mono font-medium">{g.name}</TableCell>
-                        <TableCell>{g.mode ? (accessLabels[g.mode] ?? g.mode) : <Dash />}</TableCell>
-                        <TableCell>{g.seclevel ? (seclevelLabels[g.seclevel] ?? g.seclevel) : <Dash />}</TableCell>
+                        <TableCell>{accessLabels[g.mode ?? v3Caps.default_mode] ?? g.mode ?? v3Caps.default_mode}</TableCell>
+                        <TableCell>
+                          {seclevelLabels[g.seclevel ?? v3Caps.default_seclevel] ?? g.seclevel ?? v3Caps.default_seclevel}
+                        </TableCell>
                         <TableCell className="font-mono">{g.view ?? <Dash />}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "group", entry: g }),
@@ -692,9 +696,9 @@ export function SNMPContent() {
                       <TableRow key={tt.address}>
                         <TableCell className="font-mono font-medium">{tt.address}</TableCell>
                         <TableCell className="font-mono">{tt.user ?? <Dash />}</TableCell>
-                        <TableCell>{tt.type ? (typeLabels[tt.type] ?? tt.type) : <Dash />}</TableCell>
-                        <TableCell>{tt.protocol ? tt.protocol.toUpperCase() : <Dash />}</TableCell>
-                        <TableCell>{tt.port ?? <Dash />}</TableCell>
+                        <TableCell>{typeLabels[tt.type ?? v3Caps.default_trap_type] ?? tt.type ?? v3Caps.default_trap_type}</TableCell>
+                        <TableCell>{(tt.protocol ?? v3Caps.default_trap_protocol).toUpperCase()}</TableCell>
+                        <TableCell>{tt.port ?? v3Caps.default_trap_port}</TableCell>
                         {rowActions(
                           () => openModal({ kind: "v3Trap", entry: tt }),
                           () => openDelete({ kind: "v3Trap", name: tt.address }),
@@ -916,7 +920,9 @@ function BadgeRow({ label, values, empty }: { label: string; values: string[]; e
   );
 }
 
-function CredBadge({ type }: { type?: string | null }) {
+function CredBadge({ credential, defaultType }: { credential?: SNMPv3Credential | null; defaultType: string }) {
+  // An unset type with a stored key is the lab default.
+  const type = credential?.type ?? (storedSecretMode(credential) !== null ? defaultType : null);
   if (!type) return <Dash />;
   return (
     <Badge variant="secondary" className="uppercase text-xs">

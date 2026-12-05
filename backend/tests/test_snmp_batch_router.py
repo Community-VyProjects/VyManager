@@ -178,6 +178,14 @@ def test_lab_valid_names_pass(client, op, value):
     assert len(client.executed) == 1
 
 
+@pytest.mark.parametrize("script", ["/etc/shadow", "../x", "a/b", ".hidden", "..", "Disk.sh", "x y"])
+def test_script_outside_user_data_is_400(client, script):
+    resp = _post(client, [{"op": "set_script_extension_script", "value": f"t1,{script}"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Script must be a file name in /config/user-data"
+    assert client.executed == []
+
+
 @pytest.mark.parametrize("op, detail", [
     ("no_such_op", "Unknown operation: no_such_op"),
     ("add_set", "Invalid operation: add_set"),

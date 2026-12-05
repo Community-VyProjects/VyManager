@@ -27,8 +27,8 @@ export const MASKED_SECRET = "***";
 const COMMUNITY_NAME = /^[A-Za-z0-9\-_!@*#]+$/;
 /** `script-extensions extension-name <name>`. */
 const EXTENSION_NAME = /^[a-z0-9.\-_]+$/;
-/** `script-extensions extension-name <n> script`. */
-const EXTENSION_SCRIPT = /^[a-z0-9./_-]+$/;
+/** `script-extensions extension-name <n> script`: a bare file name in /config/user-data (no `/`, no leading dot). */
+const EXTENSION_SCRIPT = /^[a-z0-9_-][a-z0-9._-]*$/;
 /** `v3 user <name>` and `v3 view <name>`: `[^()|-]+` (no `-`). */
 const V3_USER_VIEW_NAME = /^[^(),|-]+$/;
 /** `v3 group <name>`: free text. */
@@ -499,6 +499,19 @@ function effectiveType(type: string | null | undefined, fallback: string): strin
   return type ?? fallback;
 }
 
+/**
+ * An edit changes the user's effective auth type (unset is the default).
+ * VyOS derives both stored keys from it, so neither can be kept.
+ */
+export function snmpV3UserAuthRetyped(
+  original: SNMPv3User | null,
+  authType: string | null,
+  capabilities: SNMPCapabilities,
+): boolean {
+  const fallback = capabilities.features.v3.default_auth_type;
+  return original !== null && effectiveType(original.auth?.type, fallback) !== effectiveType(authType, fallback);
+}
+
 export type SNMPGeneralProblem =
   | { key: "contactTooLong"; values: { max: number } }
   | { key: "locationTooLong"; values: { max: number } }
@@ -753,9 +766,7 @@ export function snmpV3UserProblem(
   if (updated.group === null) return { key: "groupRequired", values: {} };
   const v3 = capabilities.features.v3;
   const min = v3.password_min_length;
-  const retype =
-    original !== null &&
-    effectiveType(original.auth?.type, v3.default_auth_type) !== effectiveType(updated.auth.type, v3.default_auth_type);
+  const retype = snmpV3UserAuthRetyped(original, updated.auth.type, capabilities);
   if (retype && (updated.auth.secret.value === null || updated.privacy.secret.value === null)) {
     return { key: "authTypeNeedsKeys", values: {} };
   }
@@ -881,8 +892,8 @@ export function snmpGeneralSaveOps(original: SNMPConfig, updated: SNMPGeneralSet
     for (const user of original.v3.users) {
       const row = updated.rekeys.find((rekey) => rekey.name === user.name);
       if (!row) continue;
-      secretOps(ops, "v3_user_auth", user.name, null, row.auth);
-      secretOps(ops, "v3_user_privacy", user.name, null, row.privacy);
+      userSecretOps(ops, "v3_user_auth", user.name, user.auth, row.auth);
+      userSecretOps(ops, "v3_user_privacy", user.name, user.privacy, row.privacy);
     }
   }
   listOps(ops, "set_smux_peer", "delete_smux_peer", "delete_all_smux_peers", null, original.smux_peers, updated.smux_peers);
@@ -1040,8 +1051,8 @@ export function snmpV3ViewSaveOps(original: SNMPv3View | null, updated: SNMPv3Vi
  * A typed password sets the leaf of its mode. `stored` is the mode of the
  * stored leaf for a v3 trap target (VyOS keeps it as typed, and both leaves at
  * once fail the commit), so a mode switch deletes the old leaf in the same
- * batch. Users pass null: VyOS hashes a user's password into its key, and
- * setting either leaf replaces that key. Blank or the mask sends nothing.
+ * batch. Users pass null and go through `userSecretOps`: VyOS hashes a user's
+ * password into its key. Blank or the mask sends nothing.
  */
 function secretOps(
   ops: BatchOperation[],
@@ -1055,6 +1066,26 @@ function secretOps(
   ops.push({ op: `set_${prefix}_${setting.mode}_password`, value: `${target},${setting.value}` });
 }
 
+/**
+ * A user's typed key. A stored `plaintext-password` (a user staged but not yet
+ * committed) is hashed over a typed encrypted key at commit, so it goes in the
+ * same batch. A typed plaintext over a stored encrypted key needs no delete:
+ * VyOS replaces the encrypted key with the hash.
+ */
+function userSecretOps(
+  ops: BatchOperation[],
+  prefix: "v3_user_auth" | "v3_user_privacy",
+  name: string,
+  stored: SNMPv3Credential | null | undefined,
+  setting: SecretSetting,
+): void {
+  if (setting.value === null || setting.value === MASKED_SECRET) return;
+  if (setting.mode === "encrypted" && stored?.plaintext_password) {
+    ops.push({ op: `delete_${prefix}_plaintext_password`, value: name });
+  }
+  secretOps(ops, prefix, name, null, setting);
+}
+
 export function snmpV3UserSaveOps(original: SNMPv3User | null, updated: SNMPv3UserSettings): BatchOperation[] {
   const ops: BatchOperation[] = [];
   const name = updated.name;
@@ -1063,7 +1094,7 @@ export function snmpV3UserSaveOps(original: SNMPv3User | null, updated: SNMPv3Us
   leaf(ops, "set_v3_user_group", "delete_v3_user_group", name, original?.group, updated.group);
   leaf(ops, "set_v3_user_mode", "delete_v3_user_mode", name, original?.mode, updated.mode);
   leaf(ops, "set_v3_user_auth_type", "delete_v3_user_auth_type", name, original?.auth?.type, updated.auth.type);
-  secretOps(ops, "v3_user_auth", name, null, updated.auth.secret);
+  userSecretOps(ops, "v3_user_auth", name, original?.auth, updated.auth.secret);
   leaf(
     ops,
     "set_v3_user_privacy_type",
@@ -1072,7 +1103,7 @@ export function snmpV3UserSaveOps(original: SNMPv3User | null, updated: SNMPv3Us
     original?.privacy?.type,
     updated.privacy.type,
   );
-  secretOps(ops, "v3_user_privacy", name, null, updated.privacy.secret);
+  userSecretOps(ops, "v3_user_privacy", name, original?.privacy, updated.privacy.secret);
   return ops;
 }
 

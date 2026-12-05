@@ -12,9 +12,14 @@ keeps any further commas, so a password with a comma is preserved.
 """
 
 from typing import Dict, Any, cast
+import re
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.snmp import SNMPMapper
 from vyos_builders.base import BatchBuilder
+
+# Lab script regex `[a-z0-9./_-]+` without `/`, and no leading dot: a file in
+# /config/user-data (VyOS joins a relative name onto that directory).
+SCRIPT_FILE_NAME = re.compile(r"[a-z0-9_-][a-z0-9._-]*")
 
 # val_help on both labs
 PORT_RANGE = {"min": 1, "max": 65535}
@@ -264,6 +269,13 @@ class SNMPBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_script_extension(name))
 
     def set_script_extension_script(self, name: str, script: str) -> "SNMPBatchBuilder":
+        """`script` is a file name in /config/user-data (the lab `allowed:` list).
+
+        The lab regex also takes a path, and the agent runs (and chmods) that
+        file as root, so a path is refused here.
+        """
+        if not SCRIPT_FILE_NAME.fullmatch(script):
+            raise ValueError("Script must be a file name in /config/user-data")
         return self.add_set(self.m.get_script_extension_script(name, script))
 
     def delete_script_extension_script(self, name: str) -> "SNMPBatchBuilder":

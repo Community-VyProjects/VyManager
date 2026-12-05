@@ -150,16 +150,15 @@ const ALL_OPS = [
 /**
  * Never emitted by a save the check lets through (lab: an extension needs a
  * script, a v1/v2c trap target a community, a group a view, a user a group and
- * an auth and a privacy key; the screen only sets a new user key).
+ * an auth and a privacy key; a stored encrypted user key is only replaced, and
+ * a stored plaintext one only deleted under a typed encrypted key).
  */
 const UNREACHABLE = [
   "delete_script_extension_script",
   "delete_trap_target_community",
   "delete_v3_group_view",
   "delete_v3_user_group",
-  "delete_v3_user_auth_plaintext_password",
   "delete_v3_user_auth_encrypted_password",
-  "delete_v3_user_privacy_plaintext_password",
   "delete_v3_user_privacy_encrypted_password",
 ];
 
@@ -199,6 +198,12 @@ const USER: SNMPv3User = {
   mode: "ro",
   auth: { type: "sha", plaintext_password: null, encrypted_password: MASKED_SECRET },
   privacy: { type: "aes", plaintext_password: null, encrypted_password: MASKED_SECRET },
+};
+/** A user staged but not yet committed: VyOS shows the typed plaintext leaves. */
+const STAGED_USER: SNMPv3User = {
+  ...USER,
+  auth: { type: "sha", plaintext_password: MASKED_SECRET, encrypted_password: null },
+  privacy: { type: "aes", plaintext_password: MASKED_SECRET, encrypted_password: null },
 };
 const VIEW: SNMPv3View = {
   name: "all",
@@ -511,6 +516,28 @@ describe("general save", () => {
     assert.deepEqual(saveGeneral(CONFIG, { rekeys: full }), []);
   });
 
+  it("deletes a staged user's plaintext leaf under a typed encrypted re-key", () => {
+    const staged: SNMPConfig = { ...CONFIG, v3: { ...CONFIG.v3, users: [STAGED_USER] } };
+    const encrypted = [
+      { name: "mon", auth: { mode: "encrypted" as const, value: "0a0b" }, privacy: { mode: "encrypted" as const, value: "beef" } },
+    ];
+    assert.deepEqual(saveGeneral(staged, { engineid: "0a0b", rekeys: encrypted }), [
+      { op: "set_v3_engineid", value: "0a0b" },
+      { op: "delete_v3_user_auth_plaintext_password", value: "mon" },
+      { op: "set_v3_user_auth_encrypted_password", value: "mon,0a0b" },
+      { op: "delete_v3_user_privacy_plaintext_password", value: "mon" },
+      { op: "set_v3_user_privacy_encrypted_password", value: "mon,beef" },
+    ]);
+    const plaintext = [
+      { name: "mon", auth: { mode: "plaintext" as const, value: "authpass" }, privacy: { mode: "plaintext" as const, value: "privpass" } },
+    ];
+    assert.deepEqual(saveGeneral(staged, { engineid: "0a0b", rekeys: plaintext }), [
+      { op: "set_v3_engineid", value: "0a0b" },
+      { op: "set_v3_user_auth_plaintext_password", value: "mon,authpass" },
+      { op: "set_v3_user_privacy_plaintext_password", value: "mon,privpass" },
+    ]);
+  });
+
   it("checks lengths, addresses, the engine id and the interface-max range", () => {
     const long = "x".repeat(256);
     assert.deepEqual(generalProblem(CONFIG, { contact: long }), { key: "contactTooLong", values: { max: 255 } });
@@ -676,9 +703,9 @@ describe("trap target", () => {
 
 describe("script extension", () => {
   it("creates with its script and replaces the script", () => {
-    assert.deepEqual(saveExtension(null, { name: " c.1_x ", script: " /c/run.sh " }), [
+    assert.deepEqual(saveExtension(null, { name: " c.1_x ", script: " run_v2.sh " }), [
       { op: "set_script_extension", value: "c.1_x" },
-      { op: "set_script_extension_script", value: "c.1_x,/c/run.sh" },
+      { op: "set_script_extension_script", value: "c.1_x,run_v2.sh" },
     ]);
     assert.deepEqual(saveExtension(EXTENSIONS[0], { script: "other.sh" }), [
       { op: "set_script_extension_script", value: "a,other.sh" },
@@ -699,6 +726,13 @@ describe("script extension", () => {
     assert.equal(extensionProblem(null, { name: "a", script: "a.sh" })?.key, "nameExists");
     assert.equal(extensionProblem(null, { name: "c" })?.key, "scriptRequired");
     assert.equal(extensionProblem(null, { name: "c", script: "A.sh" })?.key, "scriptInvalid");
+    // A bare file name in /config/user-data: no path, no leading dot.
+    for (const script of ["/config/user-data/a.sh", "dir/a.sh", "../a.sh", ".hidden", "a b.sh"]) {
+      assert.equal(extensionProblem(null, { name: "c", script })?.key, "scriptInvalid", script);
+    }
+    for (const script of ["a.sh", "_a", "-a", "0.sh", "a..b"]) {
+      assert.equal(extensionProblem(null, { name: "c", script }), null, script);
+    }
   });
 
   it("deletes one extension, or the section with the last one", () => {
@@ -845,6 +879,23 @@ describe("v3 user", () => {
     ]);
     assert.deepEqual(saveUser(USER, { privacy: cred("aes", "plaintext", "privpass") }), [
       { op: "set_v3_user_privacy_plaintext_password", value: "mon,privpass" },
+    ]);
+  });
+
+  it("deletes a staged user's plaintext leaf under a typed encrypted key, in the same batch", () => {
+    assert.deepEqual(snmpV3UserDraft(STAGED_USER).auth, { type: "sha", secret: { mode: "plaintext", value: "" } });
+    assert.deepEqual(saveUser(STAGED_USER, {}), []);
+    assert.deepEqual(saveUser(STAGED_USER, { auth: cred("sha", "encrypted", "0011aa") }), [
+      { op: "delete_v3_user_auth_plaintext_password", value: "mon" },
+      { op: "set_v3_user_auth_encrypted_password", value: "mon,0011aa" },
+    ]);
+    assert.deepEqual(saveUser(STAGED_USER, { privacy: cred("aes", "encrypted", "beef") }), [
+      { op: "delete_v3_user_privacy_plaintext_password", value: "mon" },
+      { op: "set_v3_user_privacy_encrypted_password", value: "mon,beef" },
+    ]);
+    // Plaintext over plaintext replaces the leaf.
+    assert.deepEqual(saveUser(STAGED_USER, { auth: cred("sha", "plaintext", "authpass2") }), [
+      { op: "set_v3_user_auth_plaintext_password", value: "mon,authpass2" },
     ]);
   });
 

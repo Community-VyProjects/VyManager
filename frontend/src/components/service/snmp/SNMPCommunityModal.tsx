@@ -90,7 +90,6 @@ export function SNMPCommunityModal({ open, onOpenChange, entry, existingNames, c
               id="community-name"
               placeholder={t("community.namePlaceholder")}
               value={draft.name}
-              maxLength={community.name_max_length}
               onChange={(e) => update({ name: e.target.value })}
               disabled={isEdit}
               className={isEdit ? "font-mono bg-muted" : "font-mono"}

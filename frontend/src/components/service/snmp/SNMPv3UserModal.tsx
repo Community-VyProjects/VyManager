@@ -20,6 +20,7 @@ import {
   normalizeV3UserDraft,
   snmpV3UserDraft,
   snmpV3UserProblem,
+  snmpV3UserAuthRetyped,
   snmpV3UserSaveOps,
   storedSecretMode,
   type SNMPv3UserDraft,
@@ -67,7 +68,10 @@ export function SNMPv3UserModal({
   };
 
   const problem = snmpV3UserProblem(entry, draft, existingNames, engineid, capabilities);
-  const hasChanges = snmpV3UserSaveOps(entry, normalizeV3UserDraft(draft)).length > 0;
+  const normalized = normalizeV3UserDraft(draft);
+  const hasChanges = snmpV3UserSaveOps(entry, normalized).length > 0;
+  // A changed auth type re-derives both keys: neither stored one is kept.
+  const retyped = snmpV3UserAuthRetyped(entry, normalized.auth.type, capabilities);
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -141,7 +145,7 @@ export function SNMPv3UserModal({
             defaultType={v3.default_auth_type}
             value={draft.auth}
             onChange={(auth) => update({ auth })}
-            stored={storedSecretMode(entry?.auth) !== null}
+            stored={!retyped && storedSecretMode(entry?.auth) !== null}
             minLength={v3.password_min_length}
           />
 
@@ -152,7 +156,7 @@ export function SNMPv3UserModal({
             defaultType={v3.default_privacy_type}
             value={draft.privacy}
             onChange={(privacy) => update({ privacy })}
-            stored={storedSecretMode(entry?.privacy) !== null}
+            stored={!retyped && storedSecretMode(entry?.privacy) !== null}
             minLength={v3.password_min_length}
           />
         </div>

@@ -44,7 +44,7 @@
     "group": "组",
     "mode": "模式",
     "auth": "认证",
-    "privacy": "加密",
+    "privacy": "隐私",
     "groups": "组",
     "groupsEmpty": "尚未配置 SNMPv3 组。",
     "securityLevel": "安全级别",
@@ -79,9 +79,9 @@
   "values": {
     "ro": "只读 (ro)",
     "rw": "读写 (rw)",
-    "noauth": "无认证，无加密 (noAuthNoPriv)",
-    "auth": "认证，无加密 (authNoPriv)",
-    "priv": "认证 + 加密 (authPriv)",
+    "noauth": "无认证，无隐私 (noAuthNoPriv)",
+    "auth": "认证，无隐私 (authNoPriv)",
+    "priv": "认证 + 隐私 (authPriv)",
     "inform": "Inform",
     "trap": "Trap"
   },
@@ -115,10 +115,10 @@
       "rekeyAuthRequired": "请为用户 {name} 输入新的认证密钥",
       "rekeyAuthMasked": "*** 不能用作用户 {name} 的认证密钥",
       "rekeyAuthTooShort": "用户 {name} 的认证密码至少需要 {min} 个字符",
-      "rekeyAuthKeyInvalid": "用户 {name} 的加密认证密钥必须是小写十六进制数字",
-      "rekeyPrivacyRequired": "请为用户 {name} 输入新的加密密钥",
-      "rekeyPrivacyMasked": "*** 不能用作用户 {name} 的加密密钥",
-      "rekeyPrivacyTooShort": "用户 {name} 的加密密码至少需要 {min} 个字符",
+      "rekeyAuthKeyInvalid": "用户 {name} 的已加密认证密钥必须是小写十六进制数字",
+      "rekeyPrivacyRequired": "请为用户 {name} 输入新的隐私密钥",
+      "rekeyPrivacyMasked": "*** 不能用作用户 {name} 的隐私密钥",
+      "rekeyPrivacyTooShort": "用户 {name} 的隐私密码至少需要 {min} 个字符",
       "rekeyPrivacyKeyInvalid": "用户 {name} 的已加密隐私密钥必须是小写十六进制数字"
     }
   },
@@ -181,14 +181,14 @@
     "name": "扩展名称",
     "namePlaceholder": "例如 my-extension",
     "scriptPlaceholder": "例如 my-script.sh",
-    "scriptHelp": "位于 <code>/config/user-data</code> 下的脚本名称/路径。",
+    "scriptHelp": "<code>/config/user-data</code> 中的脚本文件名。",
     "saveFailed": "保存脚本扩展失败",
     "errors": {
       "nameRequired": "扩展名称不能为空",
       "nameInvalid": "扩展名称只能包含小写字母、数字和 . - _",
       "nameExists": "扩展“{name}”已存在",
       "scriptRequired": "脚本不能为空",
-      "scriptInvalid": "脚本只能包含小写字母、数字和 . / - _"
+      "scriptInvalid": "脚本必须是 /config/user-data 中的文件名：只能包含小写字母、数字和 . - _，且不能以点开头"
     }
   },
   "credential": {
@@ -222,7 +222,7 @@
   "user": {
     "editTitle": "编辑用户",
     "addTitle": "添加用户",
-    "description": "带有认证和加密凭据的 SNMPv3 用户",
+    "description": "带有认证和隐私凭据的 SNMPv3 用户",
     "namePlaceholder": "例如 monitor",
     "selectGroup": "选择组",
     "saveFailed": "保存用户失败",
@@ -232,14 +232,14 @@
       "nameExists": "用户“{name}”已存在",
       "engineIdRequired": "添加用户前请先在常规设置中设置 SNMPv3 引擎 ID",
       "groupRequired": "组不能为空",
-      "authTypeNeedsKeys": "更改认证类型需要新的认证密钥和新的加密密钥",
+      "authTypeNeedsKeys": "更改认证类型需要新的认证密钥和新的隐私密钥",
       "authRequired": "认证密钥不能为空",
       "authMasked": "*** 不能用作认证密钥",
       "authTooShort": "认证密码至少需要 {min} 个字符",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
-      "privacyRequired": "加密密钥不能为空",
-      "privacyMasked": "*** 不能用作加密密钥",
-      "privacyTooShort": "加密密码至少需要 {min} 个字符",
+      "privacyRequired": "隐私密钥不能为空",
+      "privacyMasked": "*** 不能用作隐私密钥",
+      "privacyTooShort": "隐私密码至少需要 {min} 个字符",
       "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
     }
   },
@@ -257,9 +257,9 @@
       "authMasked": "*** 不能用作认证密钥",
       "authTooShort": "认证密码至少需要 {min} 个字符",
       "authKeyInvalid": "已加密的认证密钥必须是小写十六进制数字",
-      "privacyRequired": "加密密钥不能为空",
-      "privacyMasked": "*** 不能用作加密密钥",
-      "privacyTooShort": "加密密码至少需要 {min} 个字符",
+      "privacyRequired": "隐私密钥不能为空",
+      "privacyMasked": "*** 不能用作隐私密钥",
+      "privacyTooShort": "隐私密码至少需要 {min} 个字符",
       "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
     }
   },

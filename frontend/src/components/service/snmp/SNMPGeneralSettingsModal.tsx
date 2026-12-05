@@ -46,7 +46,6 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
   const t = useTranslations("snmp");
   const tc = useTranslations("common");
   const { features } = capabilities;
-  const textMax = features.snmp.text_max_length;
   const minLength = features.v3.password_min_length;
   const protocolLabels = Object.fromEntries((features.protocol.values || []).map((p) => [p, p.toUpperCase()]));
   const [draft, setDraft] = useState<SNMPGeneralDraft>(() => snmpGeneralDraft(config));
@@ -113,7 +112,6 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             <Input
               id="snmp-contact"
               placeholder={t("general.contactPlaceholder")}
-              maxLength={textMax}
               value={draft.contact}
               onChange={(e) => update({ contact: e.target.value })}
             />
@@ -123,7 +121,6 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             <Input
               id="snmp-location"
               placeholder={t("general.locationPlaceholder")}
-              maxLength={textMax}
               value={draft.location}
               onChange={(e) => update({ location: e.target.value })}
             />
@@ -133,7 +130,6 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             <Input
               id="snmp-description"
               placeholder={t("general.descriptionPlaceholder")}
-              maxLength={textMax}
               value={draft.description}
               onChange={(e) => update({ description: e.target.value })}
             />
@@ -192,7 +188,7 @@ export function SNMPGeneralSettingsModal({ open, onOpenChange, config, capabilit
             <div className="space-y-3 rounded-md border border-border p-3">
               <p className="text-sm font-medium">{t("general.rekeyTitle")}</p>
               {draft.rekeys.map((row, index) => (
-                <fieldset key={index} className="space-y-3 rounded-md border border-border p-3">
+                <fieldset key={row.name} className="space-y-3 rounded-md border border-border p-3">
                   <legend className="px-1 text-sm font-mono">{row.name}</legend>
                   <SNMPSecretField
                     id={`rekey-${index}-auth`}
