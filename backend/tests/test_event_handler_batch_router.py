@@ -115,6 +115,16 @@ def test_batch_sets_an_empty_environment_value(client):
     ]]
 
 
+def test_batch_deletes_the_service_root(client):
+    """The page's service delete removes `service event-handler`, bare node included."""
+    resp = _post(client, [{"op": "delete_event_handler"}])
+    assert resp.status_code == 200, resp.text
+    assert client.executed == [[{"op": "delete", "path": ["service", "event-handler"]}]]
+    resp = _post(client, [{"op": "delete_event_handler", "value": "x"}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Operation delete_event_handler takes no value"
+
+
 def test_device_calls_run_off_the_event_loop(client):
     assert client.http.get("/vyos/event-handler/config").status_code == 200
     assert _post(client, [{"op": "delete_event", "value": "T-ev"}]).status_code == 200
@@ -127,7 +137,7 @@ def test_device_calls_run_off_the_event_loop(client):
 def test_config_returns_the_parse(client):
     resp = client.http.get("/vyos/event-handler/config")
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {"events": [{
+    assert resp.json() == {"configured": True, "events": [{
         "name": "T-ev",
         "filter": {"pattern": "T-x", "syslog_identifier": None},
         "script": {

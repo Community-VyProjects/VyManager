@@ -1,4 +1,11 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import {
+  eventCreateOps,
+  eventDeleteOps,
+  eventHandlerDeleteOps,
+  eventUpdateOps,
+} from "./event-handler-save-ops";
 
 export interface EventFilter {
   pattern?: string | null;
@@ -23,19 +30,9 @@ export interface EventHandlerEntry {
 }
 
 export interface EventHandlerConfig {
+  /** `service event-handler` exists (a bare node left after the last event counts). */
+  configured: boolean;
   events: EventHandlerEntry[];
-}
-
-export interface EventHandlerCapabilities {
-  version: string;
-  features: {
-    filter_pattern: { supported: boolean; description: string };
-    filter_syslog_identifier: { supported: boolean; description: string };
-    script_path: { supported: boolean; description: string };
-    script_arguments: { supported: boolean; description: string };
-    script_environment: { supported: boolean; description: string };
-  };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
 }
 
 export interface BatchOperation {
@@ -49,58 +46,43 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
-export interface SaveEventFields {
-  filter: EventFilter;
-  script: EventScript;
-}
+const NO_CHANGES: VyOSResponse = { success: true };
 
 class EventHandlerService {
-  async getCapabilities(): Promise<EventHandlerCapabilities> {
-    return apiClient.get<EventHandlerCapabilities>("/vyos/event-handler/capabilities");
-  }
-
   async getConfig(refresh = false): Promise<EventHandlerConfig> {
     return apiClient.get<EventHandlerConfig>("/vyos/event-handler/config", {
       refresh: refresh.toString(),
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/event-handler/batch", {
       operations,
     });
     if (!result.success) {
-      throw new Error(result.error || "Operation failed");
+      const error: ApiError = { message: result.error || "" };
+      throw error;
     }
     return result;
   }
 
-  async saveEvent(name: string, fields: SaveEventFields): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "delete_event", value: name }];
+  async createEvent(event: EventHandlerEntry): Promise<VyOSResponse> {
+    return this.batchConfigure(eventCreateOps(event));
+  }
 
-    if (fields.filter.pattern) {
-      ops.push({ op: "set_event_filter_pattern", value: `${name},${fields.filter.pattern}` });
-    }
-    if (fields.filter.syslog_identifier) {
-      ops.push({ op: "set_event_filter_syslog_identifier", value: `${name},${fields.filter.syslog_identifier}` });
-    }
-    if (fields.script.path) {
-      ops.push({ op: "set_event_script_path", value: `${name},${fields.script.path}` });
-    }
-    if (fields.script.arguments) {
-      ops.push({ op: "set_event_script_arguments", value: `${name},${fields.script.arguments}` });
-    }
-    for (const envVar of fields.script.environment) {
-      if (envVar.name && envVar.value != null) {
-        ops.push({ op: "set_event_script_environment_value", value: `${name},${envVar.name},${envVar.value}` });
-      }
-    }
-
-    return this.batch(ops);
+  async updateEvent(original: EventHandlerEntry, updated: EventHandlerEntry): Promise<VyOSResponse> {
+    return this.batchConfigure(eventUpdateOps(original, updated));
   }
 
   async deleteEvent(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_event", value: name }]);
+    return this.batchConfigure(eventDeleteOps(name));
+  }
+
+  /** `delete service event-handler`: every event and the bare service node. */
+  async deleteService(): Promise<VyOSResponse> {
+    return this.batchConfigure(eventHandlerDeleteOps());
   }
 }
 

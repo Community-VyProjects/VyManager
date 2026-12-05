@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertDialog,
@@ -14,6 +14,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { tftpServerService } from "@/lib/api/tftp-server";
+import type { ApiError } from "@/lib/types/api";
 
 interface DeleteListenAddressModalProps {
   open: boolean;
@@ -33,21 +34,28 @@ export function DeleteListenAddressModal({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleDelete = async () => {
+  const handleDelete = async (event: MouseEvent) => {
+    event.preventDefault();
     setDeleting(true);
     setError(null);
     try {
       await tftpServerService.deleteListenAddress(address);
       onSuccess();
       onOpenChange(false);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+    } catch (err: unknown) {
+      setError((err as ApiError).message || t("delete.failed"));
+    } finally {
       setDeleting(false);
     }
   };
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && deleting) return;
+    onOpenChange(next);
+  };
+
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
@@ -69,10 +77,7 @@ export function DeleteListenAddressModal({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction
-            onClick={(e) => {
-              e.preventDefault();
-              handleDelete();
-            }}
+            onClick={handleDelete}
             disabled={deleting}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >

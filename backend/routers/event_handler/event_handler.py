@@ -3,7 +3,7 @@
 API endpoints for managing VyOS event handler configuration.
 
 Endpoints:
-  GET  /vyos/event-handler/capabilities  — version-aware feature flags
+  GET  /vyos/event-handler/capabilities  — feature flags
   GET  /vyos/event-handler/config        — normalized event handler configuration
   POST /vyos/event-handler/batch         — atomic set/delete operations
 """
@@ -11,9 +11,10 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.event_handler import EventHandlerMapper
 from vyos_builders.event_handler import EventHandlerBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -53,6 +54,7 @@ class EventHandlerEntry(BaseModel):
 
 
 class EventHandlerConfig(BaseModel):
+    configured: bool = False
     events: List[EventHandlerEntry] = []
 
 
@@ -85,7 +87,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_event_handler_capabilities(request: Request):
-    """Return event handler feature capabilities based on the VyOS version."""
+    """Return event handler feature capabilities."""
     await require_read_permission(request, FeatureGroup.EVENT_HANDLER)
     try:
         service = get_session_vyos_service(request)
@@ -114,8 +116,9 @@ async def get_event_handler_config(http_request: Request, refresh: bool = False)
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper(
-            "event_handler", service.get_version()
+        mapper = cast(
+            EventHandlerMapper,
+            CommandMapperRegistry.get_mapper("event_handler", service.get_version()),
         )
         return EventHandlerConfig(**mapper.parse_config(full_config))
     except HTTPException:

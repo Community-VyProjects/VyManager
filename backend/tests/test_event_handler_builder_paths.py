@@ -1,8 +1,10 @@
 """Golden (method, args, expected_path) cases for EventHandlerBatchBuilder.
 
-Paths checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5 (100.64.64.5).
-Every valueless set_* leaf has a matching delete_*.
+service event-handler is the same on VyOS 1.4 (100.64.64.4) and 1.5
+(100.64.64.5); every row runs on both.
 """
+
+import inspect
 
 import pytest
 
@@ -11,12 +13,14 @@ from vyos_builders.event_handler.event_handler_batch_builder import (
 )
 
 NAME = "wan-down"
-BASE = ["service", "event-handler", "event"]
+ROOT = ["service", "event-handler"]
+BASE = ROOT + ["event"]
 EVENT = BASE + [NAME]
 FILTER = EVENT + ["filter"]
 SCRIPT = EVENT + ["script"]
 
 CASES = [
+    ("delete_event_handler", (), "delete", ROOT),
     ("delete_event", (NAME,), "delete", EVENT),
     ("delete_events", (), "delete", BASE),
     ("set_event_filter_pattern", (NAME, "kernel.*error"), "set", FILTER + ["pattern", "kernel.*error"]),
@@ -40,3 +44,19 @@ def test_event_handler_builder_paths(method, args, op, expected_path, version):
     getattr(builder, method)(*args)
     operations = builder.get_operations()
     assert [(item["op"], item["path"]) for item in operations] == [(op, expected_path)]
+
+
+def test_every_builder_op_has_a_case():
+    ops = {
+        name
+        for name, _ in inspect.getmembers(EventHandlerBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_", "create_"))
+    }
+    assert ops == {case[0] for case in CASES}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5", "2026.09.23-0027-rolling"])
+def test_capabilities_have_no_version_info(version):
+    caps = EventHandlerBatchBuilder(version=version).get_capabilities()
+    assert "version_info" not in caps
+    assert all(flag["supported"] is True for flag in caps["features"].values())

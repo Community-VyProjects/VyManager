@@ -62,8 +62,17 @@ def _parse_events(raw: dict) -> List[Dict[str, Any]]:
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/event-handler/config payload."""
-    raw = full_config.get("service", {}).get("event-handler", {}).get("event", {})
-    if not raw or not isinstance(raw, dict):
-        return {"events": []}
-    return {"events": _parse_events(raw)}
+    """Normalise full VyOS config into the GET /vyos/event-handler/config payload.
+
+    ``configured`` is key membership of ``service event-handler``: deleting the
+    last event leaves the bare node on the device, and only the service delete
+    removes it.
+    """
+    service = full_config.get("service", {})
+    if not isinstance(service, dict) or "event-handler" not in service:
+        return {"configured": False, "events": []}
+    root = service["event-handler"]
+    raw = root.get("event", {}) if isinstance(root, dict) else {}
+    if not isinstance(raw, dict):
+        return {"configured": True, "events": []}
+    return {"configured": True, "events": _parse_events(raw)}

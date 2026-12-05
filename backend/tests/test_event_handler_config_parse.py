@@ -1,8 +1,16 @@
-"""Event handler GET /config parse lives on the mapper (issue #966)."""
+"""Event handler GET /config parse lives on the shared mapper class."""
 
-from vyos_mappers.event_handler.event_handler_versions import (
-    get_event_handler_mapper,
-)
+import inspect
+from pathlib import Path
+
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.event_handler import EventHandlerMapper
+
+
+def _mapper(version: str) -> EventHandlerMapper:
+    mapper = CommandMapperRegistry.get_mapper("event_handler", version)
+    assert isinstance(mapper, EventHandlerMapper)
+    return mapper
 
 
 def _tree():
@@ -32,16 +40,25 @@ def _tree():
     }
 
 
-def test_parse_config_is_explicit_and_version_falls_through():
-    mapper = get_event_handler_mapper("1.4")
-    assert "parse_config" in type(mapper).__dict__
-    assert mapper.version == "1.4"
-    assert get_event_handler_mapper("1.5").version == "1.5"
+def test_registry_returns_the_shared_class():
+    for version in ("1.4", "1.5", "2026.09.23-0027-rolling"):
+        mapper = _mapper(version)
+        assert type(mapper) is EventHandlerMapper
+        assert mapper.version == version
+    assert "parse_config" in vars(EventHandlerMapper)
+    assert "__init__" not in vars(EventHandlerMapper)
+
+
+def test_no_version_package():
+    package = Path(inspect.getfile(EventHandlerMapper)).parent / "event_handler_versions"
+    for name in ("__init__.py", "v1_4.py", "v1_5.py"):
+        assert not (package / name).exists(), name
 
 
 def test_events_filter_and_environment():
-    parsed = get_event_handler_mapper("1.5").parse_config(_tree())
+    parsed = _mapper("1.5").parse_config(_tree())
     assert type(parsed) is dict
+    assert parsed["configured"] is True
     assert [event["name"] for event in parsed["events"]] == ["alpha", "zeta"]
     alpha = parsed["events"][0]
     assert alpha["filter"] == {
@@ -58,31 +75,38 @@ def test_events_filter_and_environment():
     zeta = parsed["events"][1]
     assert zeta["filter"] == {"pattern": None, "syslog_identifier": None}
     assert zeta["script"] == {"path": None, "arguments": None, "environment": []}
-    assert get_event_handler_mapper("1.4").parse_config(_tree()) == parsed
+    assert _mapper("1.4").parse_config(_tree()) == parsed
 
 
 def test_empty_tree():
-    empty = {"events": []}
-    assert get_event_handler_mapper("1.4").parse_config({}) == empty
-    assert get_event_handler_mapper("1.5").parse_config({"service": {}}) == empty
+    absent = {"configured": False, "events": []}
+    bare = {"configured": True, "events": []}
+    assert _mapper("1.4").parse_config({}) == absent
+    assert _mapper("1.5").parse_config({"service": {}}) == absent
+    # Deleting the last event leaves a bare `service event-handler` on the
+    # device; it parses as {} and still counts as configured.
+    assert _mapper("1.5").parse_config({"service": {"event-handler": {}}}) == bare
     assert (
-        get_event_handler_mapper("1.5").parse_config(
-            {"service": {"event-handler": {}}}
-        )
-        == empty
-    )
-    assert (
-        get_event_handler_mapper("1.5").parse_config(
+        _mapper("1.5").parse_config(
             {"service": {"event-handler": {"event": ["x"]}}}
         )
-        == empty
+        == bare
     )
+
+
+def test_bare_root_survives_the_response_model():
+    from routers.event_handler.event_handler import EventHandlerConfig
+
+    parsed = _mapper("1.4").parse_config({"service": {"event-handler": {}}})
+    assert EventHandlerConfig(**parsed).model_dump() == {"configured": True, "events": []}
+    parsed = _mapper("1.4").parse_config({"service": {}})
+    assert EventHandlerConfig(**parsed).model_dump() == {"configured": False, "events": []}
 
 
 
 def test_get_config_returns_mapper_parse(monkeypatch):
     tree = _tree()
-    expected = get_event_handler_mapper("1.5").parse_config(tree)
+    expected = _mapper("1.5").parse_config(tree)
 
     async def allow(*_args, **_kwargs):
         return None
@@ -112,6 +136,7 @@ def test_get_config_returns_mapper_parse(monkeypatch):
     response = client.get("/vyos/event-handler/config")
     assert response.status_code == 200, response.text
     body = response.json()
+    assert body["configured"] is True
     assert body["events"][0]["name"] == expected["events"][0]["name"] == "alpha"
     assert body["events"][0]["filter"]["syslog_identifier"] == "netlink"
     assert body["events"][0]["script"]["environment"][2]["value"] == "1"

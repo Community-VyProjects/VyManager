@@ -4,6 +4,9 @@
     "title": "TFTP 服务器",
     "subtitle": "简单文件传输协议 — 向网络设备提供文件",
     "editSettings": "编辑设置",
+    "setup": "配置 TFTP 服务器",
+    "removeService": "移除 TFTP 服务器",
+    "notConfigured": "尚未配置 TFTP 服务器。",
     "settings": "设置",
     "directory": "根目录",
     "port": "端口",
@@ -11,27 +14,32 @@
     "uploads": "上传",
     "allowed": "允许",
     "readOnlyUploads": "只读",
-    "directoryWarning": "必须设置根目录，TFTP 服务器才能开始提供文件。",
     "listenAddresses": "监听地址",
-    "listenAll": "正在监听所有地址。添加地址以限制绑定。",
+    "listenEmpty": "没有监听地址。TFTP 服务器至少需要一个。",
     "colAddress": "地址"
   },
   "delete": {
     "title": "移除监听地址",
     "description": "要从 TFTP 服务器中移除监听地址 <mono>{address}</mono> 吗？此操作无法撤销。",
-    "remove": "移除"
+    "remove": "移除",
+    "failed": "移除监听地址失败"
+  },
+  "remove": {
+    "title": "移除 TFTP 服务器",
+    "description": "要删除 service tftp-server 及其设置和所有监听地址吗？",
+    "apply": "应用",
+    "failed": "移除 TFTP 服务器失败"
   },
   "general": {
     "directoryRequired": "TFTP 服务器启动需要指定根目录",
+    "portRange": "端口必须在 {min} 到 {max} 之间",
     "title": "TFTP 服务器设置",
+    "setupTitle": "配置 TFTP 服务器",
     "description": "配置提供服务的根目录、监听端口和上传行为",
     "directory": "根目录",
-    "directoryHint": "包含 TFTP 所提供文件的文件夹。服务运行时必须设置。",
     "directoryPlaceholder": "例如 /config/tftpboot",
     "port": "端口",
-    "portHint": "要监听的 UDP 端口。留空则使用默认值 ({value})。",
-    "allowUploads": "允许上传",
-    "allowUploadsHint": "允许客户端向服务器写入文件（否则为只读）"
+    "allowUploads": "允许上传"
   },
   "listen": {
     "addressRequired": "IP 地址为必填项",
@@ -41,7 +49,6 @@
     "addTitle": "添加监听地址",
     "description": "将 TFTP 服务器绑定到指定的本地 IP 地址，可选择限定在某个 VRF 中",
     "ipAddress": "IP 地址",
-    "ipAddressPlaceholder": "例如 192.0.2.1 或 2001:db8::1",
-    "vrfHint": "留空则使用默认路由表。"
+    "ipAddressPlaceholder": "例如 192.0.2.1 或 2001:db8::1"
   }
 }
