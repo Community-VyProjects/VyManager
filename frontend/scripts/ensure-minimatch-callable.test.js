@@ -24,6 +24,7 @@ const {
   patchCjs,
   patchEsm,
   findMinimatchDirs,
+  assertNotAmplified,
 } = require("./ensure-minimatch-callable.js");
 
 test("a package-lock that nests minimatch below 11.0.10 fails", () => {
@@ -191,4 +192,37 @@ test("the CJS and ESM patches restore the callable default", () => {
   );
   assert.equal(imported.status, 0, imported.stderr || imported.stdout);
   });
+});
+
+test("a build that refuses the '**/..' split with the too many patterns RangeError passes", () => {
+  class Minimatch {
+    constructor() {
+      throw new RangeError("optimizationLevel 2: too many patterns from '**/..'");
+    }
+  }
+  assertNotAmplified(Minimatch, "pkg", "11.0.10");
+});
+
+test("a build that expands the '**/..' split fails", () => {
+  class Minimatch {
+    constructor() {
+      this.set = Array(64).fill([]);
+    }
+  }
+  assert.throws(() => assertNotAmplified(Minimatch, "pkg", "11.0.0"), /still amplifies glob parts \(64\)/);
+});
+
+test("an unrelated error from the '**/..' split is rethrown", () => {
+  class Overflow {
+    constructor() {
+      throw new RangeError("Maximum call stack size exceeded");
+    }
+  }
+  assert.throws(() => assertNotAmplified(Overflow, "pkg", "11.0.10"), /Maximum call stack size exceeded/);
+  class Broken {
+    constructor() {
+      throw new TypeError("too many patterns");
+    }
+  }
+  assert.throws(() => assertNotAmplified(Broken, "pkg", "11.0.10"), TypeError);
 });

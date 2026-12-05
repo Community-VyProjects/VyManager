@@ -210,20 +210,24 @@ function assertCallable(pkgDir, version) {
   if (new loaded.Minimatch("*.js", { dot: true, matchBase: true }).match("foo.js") !== true) {
     throw new Error(`${pkgDir} Minimatch match failed`);
   }
+  assertNotAmplified(loaded.Minimatch, pkgDir, version);
+}
+
+// A pattern that would split past braceExpandMax is refused with the
+// "too many patterns" RangeError. A build that expands it instead is not
+// the patched one. Any other error is not that refusal and is rethrown.
+function assertNotAmplified(Minimatch, pkgDir, version) {
   const pattern = Array(6).fill("**/../a/b").join("/");
-  // A pattern that would split past braceExpandMax is refused with a
-  // RangeError. A build that expands it instead is not the patched one.
   let amplified;
   try {
-    amplified = new loaded.Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 8 });
+    amplified = new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 8 });
   } catch (error) {
-    if (!(error instanceof RangeError)) throw error;
+    if (!(error instanceof RangeError) || !/too many patterns/.test(error.message)) throw error;
+    return;
   }
-  if (amplified) {
-    throw new Error(
-      `${pkgDir} minimatch ${version} still amplifies glob parts (${amplified.set && amplified.set.length})`,
-    );
-  }
+  throw new Error(
+    `${pkgDir} minimatch ${version} still amplifies glob parts (${amplified.set && amplified.set.length})`,
+  );
 }
 
 function assertEsmDefault(pkgDir) {
@@ -280,6 +284,7 @@ module.exports = {
   patchCjs,
   patchEsm,
   findMinimatchDirs,
+  assertNotAmplified,
   FLOOR,
 };
 
