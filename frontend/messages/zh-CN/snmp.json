@@ -260,7 +260,9 @@
       "privacyRequired": "隐私密钥不能为空",
       "privacyMasked": "*** 不能用作隐私密钥",
       "privacyTooShort": "隐私密码至少需要 {min} 个字符",
-      "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字"
+      "privacyKeyInvalid": "已加密的隐私密钥必须是小写十六进制数字",
+      "authRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密认证密钥",
+      "privacyRekeyRequired": "认证类型已更改：请重新输入 {address} 的已加密隐私密钥"
     }
   },
   "view": {

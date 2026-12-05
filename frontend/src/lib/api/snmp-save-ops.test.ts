@@ -221,6 +221,11 @@ const V3TRAP: SNMPv3TrapTarget = {
   auth: { type: "sha", plaintext_password: MASKED_SECRET, encrypted_password: null },
   privacy: { type: "aes", plaintext_password: null, encrypted_password: MASKED_SECRET },
 };
+/** Plaintext keys only: snmpd derives them with the current auth type. */
+const V3TRAP_PLAIN: SNMPv3TrapTarget = {
+  ...V3TRAP,
+  privacy: { type: "aes", plaintext_password: MASKED_SECRET, encrypted_password: null },
+};
 
 const CONFIG: SNMPConfig = {
   configured: true,
@@ -981,14 +986,15 @@ describe("v3 trap target", () => {
 
   it("deletes every cleared optional leaf", () => {
     assert.deepEqual(saveV3Trap(V3TRAP, {}), []);
+    // Plaintext keys only: clearing the auth type keeps them (snmpd derives them with the new type).
     assert.deepEqual(
-      saveV3Trap(V3TRAP, {
+      saveV3Trap(V3TRAP_PLAIN, {
         user: "",
         type: "",
         protocol: "",
         port: "",
         auth: cred("", "plaintext", ""),
-        privacy: cred("", "encrypted", ""),
+        privacy: cred("", "plaintext", ""),
       }),
       [
         { op: "delete_v3_trap_target_user", value: "192.0.2.9" },
@@ -1033,6 +1039,47 @@ describe("v3 trap target", () => {
         { op: "set_v3_trap_target_privacy_encrypted_password", value: "192.0.2.9,beef" },
       ],
     );
+  });
+
+  it("needs a stored encrypted key typed again when the auth type changes", () => {
+    // V3TRAP: auth sha with a plaintext key, privacy aes with an encrypted key.
+    assert.deepEqual(v3TrapProblem(V3TRAP, { auth: cred("md5", "plaintext", "") }), {
+      key: "privacyRekeyRequired",
+      values: { address: "192.0.2.9" },
+    });
+    // Cleared back to the md5 default is a change too.
+    assert.equal(v3TrapProblem(V3TRAP, { auth: cred("", "plaintext", "") })?.key, "privacyRekeyRequired");
+    const encrypted: SNMPv3TrapTarget = {
+      ...V3TRAP,
+      auth: { type: null, plaintext_password: null, encrypted_password: MASKED_SECRET },
+      privacy: { type: "aes", plaintext_password: null, encrypted_password: MASKED_SECRET },
+    };
+    assert.deepEqual(v3TrapProblem(encrypted, { auth: cred("sha", "encrypted", "") }), {
+      key: "authRekeyRequired",
+      values: { address: "192.0.2.9" },
+    });
+    assert.equal(
+      v3TrapProblem(encrypted, { auth: cred("sha", "encrypted", "0a0b"), privacy: cred("aes", "encrypted", "") })?.key,
+      "privacyRekeyRequired",
+    );
+    // Unset and md5 are the same type: nothing to re-key.
+    assert.equal(v3TrapProblem(encrypted, { auth: cred("md5", "encrypted", "") }), null);
+    // Plaintext keys only: no problem.
+    assert.equal(v3TrapProblem(V3TRAP_PLAIN, { auth: cred("md5", "plaintext", "") }), null);
+    // New keys typed: allowed, in one batch.
+    assert.deepEqual(
+      saveV3Trap(encrypted, { auth: cred("sha", "encrypted", "0a0b"), privacy: cred("aes", "plaintext", "privpass") }),
+      [
+        { op: "set_v3_trap_target_auth_type", value: "192.0.2.9,sha" },
+        { op: "set_v3_trap_target_auth_encrypted_password", value: "192.0.2.9,0a0b" },
+        { op: "delete_v3_trap_target_privacy_encrypted_password", value: "192.0.2.9" },
+        { op: "set_v3_trap_target_privacy_plaintext_password", value: "192.0.2.9,privpass" },
+      ],
+    );
+    assert.deepEqual(saveV3Trap(V3TRAP, { auth: cred("md5", "plaintext", ""), privacy: cred("aes", "encrypted", "beef") }), [
+      { op: "set_v3_trap_target_auth_type", value: "192.0.2.9,md5" },
+      { op: "set_v3_trap_target_privacy_encrypted_password", value: "192.0.2.9,beef" },
+    ]);
   });
 
   it("checks the address, port and keys", () => {

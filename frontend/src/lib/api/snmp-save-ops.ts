@@ -499,6 +499,12 @@ function effectiveType(type: string | null | undefined, fallback: string): strin
   return type ?? fallback;
 }
 
+/** The effective auth type (unset is the default) differs between the stored and the typed one. */
+function authTypeChanged(stored: string | null | undefined, typed: string | null, capabilities: SNMPCapabilities): boolean {
+  const fallback = capabilities.features.v3.default_auth_type;
+  return effectiveType(stored, fallback) !== effectiveType(typed, fallback);
+}
+
 /**
  * An edit changes the user's effective auth type (unset is the default).
  * VyOS derives both stored keys from it, so neither can be kept.
@@ -508,8 +514,27 @@ export function snmpV3UserAuthRetyped(
   authType: string | null,
   capabilities: SNMPCapabilities,
 ): boolean {
-  const fallback = capabilities.features.v3.default_auth_type;
-  return original !== null && effectiveType(original.auth?.type, fallback) !== effectiveType(authType, fallback);
+  return original !== null && authTypeChanged(original.auth?.type, authType, capabilities);
+}
+
+/**
+ * Which stored keys of a v3 trap target must be typed again. snmpd uses a
+ * stored encrypted key as the master key of the auth hash it was derived with,
+ * so a changed effective auth type leaves it wrong (the commit passes, the
+ * traps fail). A stored plaintext key is derived with the current type.
+ */
+export function snmpV3TrapTargetRekeys(
+  original: SNMPv3TrapTarget | null,
+  authType: string | null,
+  capabilities: SNMPCapabilities,
+): { auth: boolean; privacy: boolean } {
+  if (original === null || !authTypeChanged(original.auth?.type, authType, capabilities)) {
+    return { auth: false, privacy: false };
+  }
+  return {
+    auth: storedSecretMode(original.auth) === "encrypted",
+    privacy: storedSecretMode(original.privacy) === "encrypted",
+  };
 }
 
 export type SNMPGeneralProblem =
@@ -782,11 +807,14 @@ export type SNMPv3TrapTargetProblem =
   | { key: "addressInvalid"; values: NoValues }
   | { key: "addressExists"; values: { address: string } }
   | { key: "portRange"; values: NumericRange }
+  | { key: "authRekeyRequired"; values: { address: string } }
+  | { key: "privacyRekeyRequired"; values: { address: string } }
   | CredentialProblem;
 
 /**
  * A v3 trap target needs an auth and a privacy password, one leaf each. A
- * mode switch replaces the stored leaf, so it needs the new value typed.
+ * mode switch replaces the stored leaf, so it needs the new value typed, and
+ * so does a stored encrypted key when the auth type changes.
  */
 export function snmpV3TrapTargetProblem(
   original: SNMPv3TrapTarget | null,
@@ -812,6 +840,14 @@ export function snmpV3TrapTargetProblem(
     return { key: "portRange", values: { min: v3.port_range.min, max: v3.port_range.max } };
   }
   const min = v3.password_min_length;
+  // A changed auth type invalidates a stored encrypted key: it must be typed again.
+  const rekeys = snmpV3TrapTargetRekeys(original, updated.auth.type, capabilities);
+  if (rekeys.auth && updated.auth.secret.value === null) {
+    return { key: "authRekeyRequired", values: { address: updated.address } };
+  }
+  if (rekeys.privacy && updated.privacy.secret.value === null) {
+    return { key: "privacyRekeyRequired", values: { address: updated.address } };
+  }
   const auth = secretIssue(updated.auth.secret, storedSecretMode(original?.auth) !== updated.auth.secret.mode, min);
   if (auth) return { key: `auth${auth}`, values: { min } };
   const privacy = secretIssue(

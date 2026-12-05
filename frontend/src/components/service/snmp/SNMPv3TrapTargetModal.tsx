@@ -20,6 +20,7 @@ import {
   normalizeV3TrapTargetDraft,
   snmpV3TrapTargetDraft,
   snmpV3TrapTargetProblem,
+  snmpV3TrapTargetRekeys,
   snmpV3TrapTargetSaveOps,
   storedSecretMode,
   type SNMPv3TrapTargetDraft,
@@ -65,7 +66,10 @@ export function SNMPv3TrapTargetModal({
   };
 
   const problem = snmpV3TrapTargetProblem(entry, draft, existingAddresses, capabilities);
-  const hasChanges = snmpV3TrapTargetSaveOps(entry, normalizeV3TrapTargetDraft(draft)).length > 0;
+  const normalized = normalizeV3TrapTargetDraft(draft);
+  const hasChanges = snmpV3TrapTargetSaveOps(entry, normalized).length > 0;
+  // A changed auth type invalidates a stored encrypted key: it cannot be kept.
+  const rekeys = snmpV3TrapTargetRekeys(entry, normalized.auth.type, capabilities);
   const authStored = storedSecretMode(entry?.auth);
   const privacyStored = storedSecretMode(entry?.privacy);
 
@@ -167,7 +171,7 @@ export function SNMPv3TrapTargetModal({
             defaultType={v3.default_auth_type}
             value={draft.auth}
             onChange={(auth) => update({ auth })}
-            stored={authStored !== null && authStored === draft.auth.secret.mode}
+            stored={!rekeys.auth && authStored !== null && authStored === draft.auth.secret.mode}
             minLength={v3.password_min_length}
           />
 
@@ -178,7 +182,7 @@ export function SNMPv3TrapTargetModal({
             defaultType={v3.default_privacy_type}
             value={draft.privacy}
             onChange={(privacy) => update({ privacy })}
-            stored={privacyStored !== null && privacyStored === draft.privacy.secret.mode}
+            stored={!rekeys.privacy && privacyStored !== null && privacyStored === draft.privacy.secret.mode}
             minLength={v3.password_min_length}
           />
         </div>

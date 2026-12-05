@@ -260,7 +260,9 @@
       "privacyRequired": "A privacy key is required",
       "privacyMasked": "*** cannot be used as the privacy key",
       "privacyTooShort": "The privacy password needs at least {min} characters",
-      "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits"
+      "privacyKeyInvalid": "The encrypted privacy key must be lowercase hex digits",
+      "authRekeyRequired": "The authentication type changed: enter the encrypted authentication key of {address} again",
+      "privacyRekeyRequired": "The authentication type changed: enter the encrypted privacy key of {address} again"
     }
   },
   "view": {
