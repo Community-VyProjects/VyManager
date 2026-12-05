@@ -131,7 +131,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                   size="icon"
                   className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
                   onClick={() => update({ listen: draft.listen.filter((r) => r.interface !== row.interface) })}
-                  aria-label={t("modal.removeInterface", { iface: row.interface })}
+                  aria-label={tc("removeValue", { value: row.interface })}
                 >
                   <X className="h-4 w-4" />
                 </Button>
@@ -167,7 +167,7 @@ export function DHCPv6RelayModal({ open, onOpenChange, config, capabilities, onS
                     size="icon"
                     className="h-7 w-7 text-muted-foreground hover:text-destructive"
                     onClick={() => update({ upstream: draft.upstream.filter((r) => r.interface !== row.interface) })}
-                    aria-label={t("modal.removeInterface", { iface: row.interface })}
+                    aria-label={tc("removeValue", { value: row.interface })}
                   >
                     <X className="h-4 w-4" />
                   </Button>

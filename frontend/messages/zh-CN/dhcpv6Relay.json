@@ -54,7 +54,6 @@
     "serverIpv6Address": "服务器 IPv6 地址",
     "selectListenInterface": "选择要添加的监听接口",
     "selectUpstreamInterface": "选择要添加的上游接口",
-    "removeInterface": "移除 {iface}",
     "useInterfaceIdOption": "使用 Interface-ID 选项",
     "saveConfiguration": "保存配置"
   }

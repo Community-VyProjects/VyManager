@@ -54,7 +54,6 @@
     "serverIpv6Address": "Server IPv6 addresses",
     "selectListenInterface": "Select listen interface to add",
     "selectUpstreamInterface": "Select upstream interface to add",
-    "removeInterface": "Remove {iface}",
     "useInterfaceIdOption": "Use Interface-ID Option",
     "saveConfiguration": "Save Configuration"
   }
