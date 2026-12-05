@@ -227,6 +227,19 @@ def test_a_later_delete_of_a_leaf_folds_the_earlier_set_where_the_parent_is_ther
     assert pending() == []
 
 
+def test_the_fold_is_judged_on_the_config_the_page_was_built_from(stored):
+    svc = service()  # the router has no `service ssh` (any more)
+    save(svc, DOMAIN)  # the row is on its router
+    config_revisions.begin_request(SimpleNamespace(state=SimpleNamespace(), headers={config_revisions.BASE_HEADER: "b" * 32}))
+    config_revisions.note_read(device_keys.key_for("inst-stage"), "b" * 32, {**LIVE, "service": {"ssh": {}}})
+
+    save(svc, ("set", "service", "ssh", "loglevel", "verbose"))
+    save(svc, ("delete", "service", "ssh", "loglevel"))
+
+    # On the page's config `service ssh` is there without the set, so the set folds away.
+    assert pending() == [("u-alice", [DOMAIN])]
+
+
 def test_a_save_the_candidate_already_holds_is_told_to_the_page_as_pending(stored, monkeypatch):
     svc = service()
     save(svc, HOST_NAME, user="u-bob", name="Bob")

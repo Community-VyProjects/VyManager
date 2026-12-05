@@ -40,6 +40,12 @@ def kept(before, *operations):
     return [operations[index] for index in net.without_no_ops(before, KNOWN, list(operations))]
 
 
+def fold(live, *changes, new, mine=None):
+    """``folds`` on these (id, operations) changes, all the author's own unless ``mine`` says otherwise."""
+    held = [ChangeOps(change_id, list(operations), "rolling") for change_id, operations in changes]
+    return net.folds(live, KNOWN, "rolling", held, set(mine if mine is not None else [c.id for c in held]), list(new))
+
+
 # ---------------------------------------------------------------------------
 # without_no_ops
 # ---------------------------------------------------------------------------
@@ -143,6 +149,13 @@ def test_operations_whose_drop_would_change_the_result_are_put_back():
     assert kept({"system": {"host-name": "lab"}}, *sent) == sent
 
 
+def test_only_the_operations_that_create_a_parent_are_put_back():
+    unchanged = [SET("system", "name-server", "192.0.2.1"), SET("system", "host-name", "lab"), SET("interfaces", "dummy", "dum0", "description", "d0")]
+    ssh = [SET("service", "ssh", "port", "2222"), DELETE("service", "ssh", "port")]
+
+    assert kept(LIVE, *unchanged, *ssh) == ssh
+
+
 def test_a_set_of_a_new_object_stays_with_its_leaves():
     sent = [SET("interfaces", "dummy", "dum7"), SET("interfaces", "dummy", "dum7", "description", "x")]
 
@@ -163,33 +176,33 @@ def test_the_config_before_is_not_changed():
 
 
 # ---------------------------------------------------------------------------
-# superseded
+# folds
 # ---------------------------------------------------------------------------
 
 
 def test_a_new_value_of_a_leaf_replaces_what_the_author_staged_for_that_leaf_before():
     earlier = [SET(*RULE, "description", "first"), SET("system", "host-name", "edge")]
 
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "second")]) == [0]
+    assert fold(LIVE, ("c1", earlier), new=[SET(*RULE, "description", "second")]) == {"c1": [0]}
 
 
 def test_a_set_of_a_leaf_also_replaces_an_earlier_delete_of_it_and_a_delete_replaces_an_earlier_set():
     earlier = [DELETE(*RULE, "description"), SET(*RULE, "description", "x"), DELETE(*RULE, "description", "x")]
 
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "y")]) == [0, 1, 2]
-    assert net.superseded(KNOWN, earlier, [DELETE(*RULE, "description")]) == [0, 1, 2]
+    assert fold(LIVE, ("c1", earlier), new=[SET(*RULE, "description", "y")]) == {"c1": [0, 1, 2]}
+    assert fold(LIVE, ("c1", earlier), new=[DELETE(*RULE, "description")]) == {"c1": [0, 1, 2]}
 
 
 def test_a_flag_replaces_an_earlier_operation_on_the_flag():
     earlier = [DELETE("interfaces", "dummy", "dum0", "disable")]
 
-    assert net.superseded(KNOWN, earlier, [SET("interfaces", "dummy", "dum0", "disable")]) == [0]
+    assert fold(LIVE, ("c1", earlier), new=[SET("interfaces", "dummy", "dum0", "disable")]) == {"c1": [0]}
 
 
 def test_a_delete_of_a_whole_multi_leaf_replaces_earlier_values_of_it():
     earlier = [SET("system", "name-server", "192.0.2.7"), SET("system", "name-server", "192.0.2.8")]
 
-    assert net.superseded(KNOWN, earlier, [DELETE("system", "name-server")]) == [0, 1]
+    assert fold(LIVE, ("c1", earlier), new=[DELETE("system", "name-server")]) == {"c1": [0, 1]}
 
 
 @pytest.mark.parametrize("new", [
@@ -200,21 +213,15 @@ def test_a_delete_of_a_whole_multi_leaf_replaces_earlier_values_of_it():
 def test_what_does_not_decide_a_whole_node_replaces_nothing(new):
     earlier = [SET("system", "name-server", "192.0.2.7"), SET("interfaces", "dummy", "dum0")]
 
-    assert net.superseded(KNOWN, earlier, [new]) == []
+    assert fold(LIVE, ("c1", earlier), new=[new]) == {}
 
 
 def test_only_the_exact_node_is_replaced_not_what_is_above_or_below_it():
     earlier = [SET(*RULE, "description", "x"), SET(*RULE), DELETE(*RULE, "source")]
 
     # A delete of the whole rule makes the leaf below moot, but only the exact node is taken.
-    assert net.superseded(KNOWN, earlier, [DELETE(*RULE)]) == [1]
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "source", "address", "10.1.0.0/24")]) == []
-
-
-def fold(live, *changes, new, mine=None):
-    """``folds`` on these (id, operations) changes, all the author's own unless ``mine`` says otherwise."""
-    held = [ChangeOps(change_id, list(operations), "rolling") for change_id, operations in changes]
-    return net.folds(live, KNOWN, "rolling", held, set(mine if mine is not None else [c.id for c in held]), list(new))
+    assert fold(LIVE, ("c1", earlier), new=[DELETE(*RULE)]) == {"c1": [1]}
+    assert fold(LIVE, ("c1", earlier), new=[SET(*RULE, "source", "address", "10.1.0.0/24")]) == {}
 
 
 def test_a_delete_folds_an_earlier_set_only_where_the_commit_still_gives_the_same_config():
@@ -235,14 +242,29 @@ def test_a_parent_the_candidate_deleted_and_the_authors_set_put_back_stays():
     assert fold(live, *changes, new=[DELETE("service", "ssh", "loglevel")], mine=["c1"]) == {}
 
 
+def test_a_delete_of_a_tag_value_beside_a_parent_keeps_the_set():
+    # Bob's delete of dum1 could take the `dummy` tag node with it; alice's set is what keeps it.
+    changes = (("bob", [DELETE("interfaces", "dummy", "dum1")]), ("c1", [SET("interfaces", "dummy", "dum0", "description", "x")]))
+
+    assert fold(LIVE, *changes, new=[DELETE("interfaces", "dummy", "dum0", "description")], mine=["c1"]) == {}
+
+
+def test_leaf_deletes_beside_the_node_in_the_new_save_do_not_keep_the_set():
+    # What the NAT dialog sends when the description is cleared: a delete for every field it could clear.
+    earlier = ("c1", [SET(*RULE, "description", "x")])
+    new = [DELETE(*RULE, "description"), DELETE(*RULE, "disable"), DELETE(*RULE, "log")]
+
+    assert fold(LIVE, earlier, new=new) == {"c1": [0]}
+
+
 def test_only_the_authors_own_changes_are_cut():
     changes = (("bob", [SET("system", "host-name", "x")]), ("c1", [SET("system", "host-name", "y")]))
 
     assert fold(LIVE, *changes, new=[SET("system", "host-name", "z")], mine=["c1"]) == {"c1": [0]}
 
 
-def test_a_change_whose_candidates_together_change_the_result_is_cut_one_by_one():
-    # The leaf delete may take the earlier description set, not the set that creates the new object.
+def test_an_earlier_set_that_creates_an_object_stays_while_one_beside_it_goes():
+    # The description set is what creates dum9, which the new leaf delete leaves behind: it stays.
     earlier = ("c1", [SET("interfaces", "dummy", "dum9", "description", "x"), SET("system", "host-name", "y")])
 
     assert fold(LIVE, earlier, new=[DELETE("interfaces", "dummy", "dum9", "description"), DELETE("system", "host-name")]) == {
@@ -254,12 +276,12 @@ def test_an_earlier_operation_below_a_delete_of_its_own_change_stays():
     # Delete the rule and put part of it back: the sets restore it, a later save does not take them out.
     earlier = [DELETE(*RULE), SET(*RULE, "description", "old"), SET("system", "host-name", "edge")]
 
-    assert net.superseded(KNOWN, earlier, [SET(*RULE, "description", "new"), SET("system", "host-name", "x")]) == [2]
+    assert fold(LIVE, ("c1", earlier), new=[SET(*RULE, "description", "new"), SET("system", "host-name", "x")]) == {"c1": [2]}
 
 
 def test_a_new_operation_that_does_not_fit_the_tree_is_refused():
     with pytest.raises(tree.PathError):
-        net.superseded(KNOWN, [SET("system", "host-name", "x")], [SET("system", "no-such-node", "x")])
+        fold(LIVE, ("c1", [SET("system", "host-name", "x")]), new=[SET("system", "no-such-node", "x")])
 
 
 # ---------------------------------------------------------------------------
@@ -515,12 +537,24 @@ def test_a_value_that_only_moved_names_the_changes_that_moved_it():
     changes = [
         ChangeOps("c1", [DELETE("system", "name-server", "192.0.2.1")], "rolling"),
         ChangeOps("c2", [SET("system", "name-server", "192.0.2.1")], "rolling"),
+        ChangeOps("c3", [SET("system", "name-server", "192.0.2.9")], "rolling"),  # only adds at the end
     ]
 
     named = named_lines(changes)
 
     assert named["name-server 192.0.2.2"] == ["c1", "c2"]
+    assert named["name-server 192.0.2.9"] == ["c3"]
     assert all(changes for changes in named.values())
+
+
+def test_an_operation_a_later_delete_above_took_over_is_named_only_above_that_delete():
+    changes = [
+        ChangeOps("alice", [SET("interfaces", "dummy", "dum9", "description", "a")], "rolling"),
+        ChangeOps("bob", [DELETE("interfaces", "dummy", "dum9")], "rolling"),
+        ChangeOps("carol", [SET("interfaces", "dummy", "dum9", "mtu", "1400")], "rolling"),
+    ]
+
+    assert named_lines(changes) == {"dummy dum9": ["carol"], "mtu 1400": ["carol"]}
 
 
 def test_a_delete_above_is_not_named_on_what_a_later_set_adds():

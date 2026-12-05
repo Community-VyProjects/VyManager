@@ -121,7 +121,7 @@ def pending(instance_id: str) -> Tuple[StagedChange, ...]:
 
 
 # An earlier change and what is left of it once a new save of its author made part of it moot
-# (``config_candidate.net.superseded``); nothing left: it goes.
+# (``config_candidate.net.folds``); nothing left: it goes.
 Trim = Tuple[StagedChange, Tuple[StagedOperation, ...]]
 
 

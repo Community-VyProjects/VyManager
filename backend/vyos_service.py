@@ -1070,8 +1070,8 @@ class VyOSService:
         their node as the page's config with the candidate on it already
         has it are dropped (``net.without_no_ops``), and an operation of an
         earlier pending change of the same user that this save replaces is
-        taken out of that change (``net.superseded``; the change goes when
-        nothing is left of it). A save that changes nothing and replaces
+        taken out of that change (``net.folds``, never so that a commit
+        gives another config; the change goes when nothing is left of it). A save that changes nothing and replaces
         nothing is not staged (``{"staged": None}``); the page is still told
         its save is pending when the candidate, not the router, holds what it
         names. Nothing is judged while the stored candidates are not loaded
@@ -1126,9 +1126,8 @@ class VyOSService:
                     net.ChangeOps.of(change, trims.get(change.id)) for change in pending
                 ])
                 kept = net.without_no_ops(before, known, operations)
-                # Operations that change the page's config but not the candidate: the candidate holds
-                # them, so the save is pending even when it stages nothing itself.
-                held = bool(set(net.without_no_ops(live, known, operations)) - set(kept))
+                # The candidate holds what the save sends: it is pending even when it stages nothing itself.
+                held = net.held_by_candidate(live, before, known, operations, kept)
                 staged = [
                     StagedOperation(
                         op=operations[index]["op"], path=tuple(operations[index]["path"]),
