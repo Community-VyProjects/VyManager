@@ -250,17 +250,11 @@ class MplsBatchBuilder(BatchBuilder):
     def set_ldp_allocation_ipv4_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_allocation_ipv4_access_list_path(acl))
 
-    def delete_ldp_allocation_ipv4_access_list(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_allocation_ipv4_access_list_delete_path())
-
     def delete_ldp_allocation_ipv4(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_allocation_ipv4_path())
 
     def set_ldp_allocation_ipv6_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_allocation_ipv6_access_list_path(acl))
-
-    def delete_ldp_allocation_ipv6_access_list(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_allocation_ipv6_access_list_delete_path())
 
     def delete_ldp_allocation_ipv6(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_allocation_ipv6_path())
@@ -330,9 +324,6 @@ class MplsBatchBuilder(BatchBuilder):
     def delete_ldp_import_ipv4(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_import_ipv4_path())
 
-    def delete_ldp_import_ipv4_filter(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_import_ipv4_filter_path())
-
     def set_ldp_import_ipv4_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_import_ipv4_filter_access_list_path(acl))
 
@@ -347,9 +338,6 @@ class MplsBatchBuilder(BatchBuilder):
 
     def delete_ldp_import_ipv6(self) -> "MplsBatchBuilder":
         return self.add_delete(self.m.get_ldp_import_ipv6_path())
-
-    def delete_ldp_import_ipv6_filter(self) -> "MplsBatchBuilder":
-        return self.add_delete(self.m.get_ldp_import_ipv6_filter_path())
 
     def set_ldp_import_ipv6_filter_access_list(self, acl: str) -> "MplsBatchBuilder":
         return self.add_set(self.m.get_ldp_import_ipv6_filter_access_list_path(acl))

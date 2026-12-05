@@ -166,17 +166,11 @@ class MplsMapper(BaseFeatureMapper):
     def get_ldp_allocation_ipv4_access_list_path(self, acl: str) -> List[str]:
         return LDP + ["allocation", "ipv4", "access-list", acl]
 
-    def get_ldp_allocation_ipv4_access_list_delete_path(self) -> List[str]:
-        return LDP + ["allocation", "ipv4", "access-list"]
-
     def get_ldp_allocation_ipv4_path(self) -> List[str]:
         return LDP + ["allocation", "ipv4"]
 
     def get_ldp_allocation_ipv6_access_list_path(self, acl: str) -> List[str]:
         return LDP + ["allocation", "ipv6", "access-list6", acl]
-
-    def get_ldp_allocation_ipv6_access_list_delete_path(self) -> List[str]:
-        return LDP + ["allocation", "ipv6", "access-list6"]
 
     def get_ldp_allocation_ipv6_path(self) -> List[str]:
         return LDP + ["allocation", "ipv6"]
@@ -237,9 +231,6 @@ class MplsMapper(BaseFeatureMapper):
     def get_ldp_import_path(self) -> List[str]:
         return LDP + ["import"]
 
-    def get_ldp_import_ipv4_filter_path(self) -> List[str]:
-        return LDP + ["import", "ipv4", "import-filter"]
-
     def get_ldp_import_ipv4_filter_access_list_path(self, acl: str) -> List[str]:
         return LDP + ["import", "ipv4", "import-filter", "filter-access-list", acl]
 
@@ -254,9 +245,6 @@ class MplsMapper(BaseFeatureMapper):
 
     def get_ldp_import_ipv4_path(self) -> List[str]:
         return LDP + ["import", "ipv4"]
-
-    def get_ldp_import_ipv6_filter_path(self) -> List[str]:
-        return LDP + ["import", "ipv6", "import-filter"]
 
     def get_ldp_import_ipv6_filter_access_list_path(self, acl: str) -> List[str]:
         return LDP + ["import", "ipv6", "import-filter", "filter-access-list6", acl]
