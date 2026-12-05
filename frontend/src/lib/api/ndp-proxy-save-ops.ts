@@ -72,14 +72,19 @@ export function interfaceDraft(iface: NdpProxyInterface | null): InterfaceDraft 
   };
 }
 
-/** Trimmed prefix; static (the default) is stored as unset; a forwarding interface only in interface mode. */
+/** Trimmed prefix; static (the default) is stored as unset. The forwarding interface is kept as loaded: `withPrefixMode` clears it when the user leaves interface mode. */
 export function normalizePrefixDraft(draft: PrefixDraft): NdpProxyPrefix {
   return {
     prefix: text(draft.prefix),
     disabled: draft.disabled,
     mode: draft.mode === "static" ? null : draft.mode,
-    interface: draft.mode === "interface" ? text(draft.interface) || null : null,
+    interface: text(draft.interface) || null,
   };
+}
+
+/** The row after the user picks `mode`: leaving interface mode drops the forwarding interface. */
+export function withPrefixMode(draft: PrefixDraft, mode: PrefixMode): PrefixDraft {
+  return { ...draft, mode, interface: mode === "interface" ? draft.interface : "" };
 }
 
 /** What the save check and the emit both read: trimmed names and whole numbers (blank is unset). */

@@ -1,4 +1,4 @@
-import type { BatchOperation, PortRange, SLAConfig, SLAServerConfig } from "./sla";
+import type { BatchOperation, PortRange, SLAServerConfig, SLAServers } from "./sla";
 
 export type SLAServer = "owamp" | "twamp";
 
@@ -25,7 +25,7 @@ export interface SLADraft {
   twampPort: string;
 }
 
-export function slaDraft(config: SLAConfig): SLADraft {
+export function slaDraft(config: SLAServers): SLADraft {
   return {
     owampEnabled: config.owamp_server.enabled,
     owampPort: config.owamp_server.port !== null ? String(config.owamp_server.port) : "",
@@ -54,13 +54,12 @@ export function portProblem(enabled: boolean, value: string, range: PortRange): 
 }
 
 /** What the save check and the emit both read. A disabled server has no port. */
-export function normalizeSlaDraft(draft: SLADraft, configured: boolean): SLAConfig {
+export function normalizeSlaDraft(draft: SLADraft): SLAServers {
   const server = (enabled: boolean, port: string): SLAServerConfig => ({
     enabled,
     port: enabled ? parsePort(port) : null,
   });
   return {
-    configured,
     owamp_server: server(draft.owampEnabled, draft.owampPort),
     twamp_server: server(draft.twampEnabled, draft.twampPort),
   };
@@ -83,7 +82,7 @@ function serverOps(server: SLAServer, before: SLAServerConfig, after: SLAServerC
  * Every op for the settings save: a server turned on is set (with its port),
  * turned off is deleted with its port, and a changed port is set or cleared.
  */
-export function slaSaveOps(original: SLAConfig, updated: SLAConfig): BatchOperation[] {
+export function slaSaveOps(original: SLAServers, updated: SLAServers): BatchOperation[] {
   return [
     ...serverOps("owamp", original.owamp_server, updated.owamp_server),
     ...serverOps("twamp", original.twamp_server, updated.twamp_server),

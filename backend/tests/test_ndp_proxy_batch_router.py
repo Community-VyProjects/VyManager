@@ -84,7 +84,7 @@ def test_batch_binds_interface_prefix_and_value(client, commit, version):
     commit["version"] = version
     resp = _post(client, [
         {"interface": None, "prefix": None, "operations": [
-            {"op": "set_route_refresh", "value": "20000"},
+            {"op": "set_route_refresh", "value": " 20000 "},
         ]},
         {"interface": "eth0", "prefix": None, "operations": [
             {"op": "set_interface"},
@@ -129,7 +129,7 @@ def test_batch_deletes_the_service_root(client):
     ({"interface": "eth0", "prefix": "", "operations": [{"op": "delete_prefix"}]}, "Operation delete_prefix requires prefix"),
     ({"interface": "eth0", "prefix": "2001:db8::/64", "operations": [{"op": "set_interface"}]}, "Operation set_interface takes no prefix"),
     ({"interface": "eth0", "operations": [{"op": "set_route_refresh", "value": "20000"}]}, "Operation set_route_refresh takes no interface"),
-    ({"prefix": "2001:db8::/64", "operations": [{"op": "delete_ndp_proxy"}]}, "Operation delete_ndp_proxy takes no interface"),
+    ({"prefix": "2001:db8::/64", "operations": [{"op": "delete_ndp_proxy"}]}, "Operation delete_ndp_proxy takes no prefix"),
 ])
 def test_batch_missing_or_extra_context_is_400(client, group, detail):
     resp = _post(client, [
@@ -144,6 +144,7 @@ def test_batch_missing_or_extra_context_is_400(client, group, detail):
 @pytest.mark.parametrize("group, detail", [
     ({"operations": [{"op": "set_route_refresh"}]}, "Operation set_route_refresh requires a value"),
     ({"operations": [{"op": "set_route_refresh", "value": ""}]}, "Operation set_route_refresh requires a value"),
+    ({"operations": [{"op": "set_route_refresh", "value": "  "}]}, "Operation set_route_refresh requires a value"),
     ({"interface": "eth0", "operations": [{"op": "set_interface_timeout"}]}, "Operation set_interface_timeout requires a value"),
     ({"interface": "eth0", "operations": [{"op": "set_interface_ttl", "value": " "}]}, "Operation set_interface_ttl requires a value"),
     ({"interface": "eth0", "prefix": "2001:db8::/64", "operations": [{"op": "set_prefix_mode"}]}, "Operation set_prefix_mode requires a value"),

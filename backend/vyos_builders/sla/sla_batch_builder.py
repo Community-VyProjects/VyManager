@@ -75,7 +75,7 @@ class SLABatchBuilder(BatchBuilder):
 
     def delete_owamp_server(self) -> "SLABatchBuilder":
         """Disable and remove the OWAMP server configuration."""
-        return self.add_delete(self.m.get_owamp_server_delete())
+        return self.add_delete(self.m.get_owamp_server())
 
     def set_owamp_server_port(self, port: str) -> "SLABatchBuilder":
         """Set the OWAMP server listening port (default: 861)."""
@@ -95,7 +95,7 @@ class SLABatchBuilder(BatchBuilder):
 
     def delete_twamp_server(self) -> "SLABatchBuilder":
         """Disable and remove the TWAMP server configuration."""
-        return self.add_delete(self.m.get_twamp_server_delete())
+        return self.add_delete(self.m.get_twamp_server())
 
     def set_twamp_server_port(self, port: str) -> "SLABatchBuilder":
         """Set the TWAMP server listening port (default: 862)."""

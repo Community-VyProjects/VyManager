@@ -82,7 +82,7 @@ def test_batch_runs_zero_arg_and_port_ops(client, commit, version):
     commit["version"] = version
     resp = _post(client, [
         {"op": "set_owamp_server"},
-        {"op": "set_owamp_server_port", "value": "8610"},
+        {"op": "set_owamp_server_port", "value": " 8610 "},
         {"op": "delete_twamp_server_port"},
         {"op": "delete_twamp_server"},
     ])
@@ -111,6 +111,7 @@ def test_batch_deletes_the_service_root(client):
 @pytest.mark.parametrize("operation", [
     {"op": "set_owamp_server_port"},
     {"op": "set_twamp_server_port", "value": ""},
+    {"op": "set_twamp_server_port", "value": "  "},
 ])
 def test_batch_missing_value_is_400(client, operation):
     resp = _post(client, [{"op": "set_owamp_server"}, operation])

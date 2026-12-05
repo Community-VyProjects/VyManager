@@ -22,7 +22,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { AlertCircle, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
@@ -37,6 +36,7 @@ import {
   normalizeInterfaceDraft,
   prefixDraft,
   prefixProblem,
+  withPrefixMode,
   type InterfaceDraft,
   type PrefixDraft,
   type PrefixMode,
@@ -77,9 +77,16 @@ export function NdpProxyInterfaceModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const update = (patch: Partial<InterfaceDraft>) => setDraft((prev) => ({ ...prev, ...patch }));
-  const setPrefixes = (next: (prev: PrefixDraft[]) => PrefixDraft[]) =>
+  const update = (patch: Partial<InterfaceDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+  const setPrefixes = (next: (prev: PrefixDraft[]) => PrefixDraft[]) => {
     setDraft((prev) => ({ ...prev, prefixes: next(prev.prefixes) }));
+    setError(null);
+  };
+  /** Row actions are hidden while a prefix form is open, so a row index never shifts under the form. */
+  const prefixFormOpen = addingPrefix || editingPrefixIdx !== null;
 
   const handleOpenChange = (next: boolean) => {
     if (!next && submitting) return;
@@ -96,13 +103,13 @@ export function NdpProxyInterfaceModal({
   const startEditPrefix = (idx: number) => {
     setEditingPrefixIdx(idx);
     setEditingPrefixForm({ ...draft.prefixes[idx] });
-    setAddingPrefix(false);
     setPrefixError(null);
   };
 
   const cancelEditPrefix = () => {
     setEditingPrefixIdx(null);
     setPrefixError(null);
+    setError(null);
   };
 
   const saveEditPrefix = () => {
@@ -116,13 +123,11 @@ export function NdpProxyInterfaceModal({
   };
 
   const deletePrefix = (idx: number) => {
-    if (editingPrefixIdx === idx) setEditingPrefixIdx(null);
     setPrefixes((prev) => prev.filter((_, i) => i !== idx));
   };
 
   const startAddPrefix = () => {
     setAddingPrefix(true);
-    setEditingPrefixIdx(null);
     setNewPrefix(prefixDraft(null));
     setPrefixError(null);
   };
@@ -130,6 +135,7 @@ export function NdpProxyInterfaceModal({
   const cancelAddPrefix = () => {
     setAddingPrefix(false);
     setPrefixError(null);
+    setError(null);
   };
 
   const confirmAddPrefix = () => {
@@ -142,7 +148,7 @@ export function NdpProxyInterfaceModal({
   };
 
   const handleSubmit = async () => {
-    if (editingPrefixIdx !== null || addingPrefix) {
+    if (prefixFormOpen) {
       setError(t("validation.prefixFormOpen"));
       return;
     }
@@ -173,7 +179,7 @@ export function NdpProxyInterfaceModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t("modal.editTitle") : tc("addInterface")}
@@ -183,129 +189,129 @@ export function NdpProxyInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 py-1">
-            {/* Interface name */}
-            <div className="space-y-1.5">
-              <Label htmlFor="iface-name">{t("modal.interfaceName")}</Label>
-              {isEdit ? (
-                <Input id="iface-name" value={draft.name} disabled />
-              ) : (
-                <InterfaceSelect
-                  value={draft.name}
-                  onValueChange={(name) => update({ name })}
-                  id="iface-name"
-                  filter={(i) => !existingNames.includes(i.name)}
-                  placeholder={tc("selectInterface")}
-                />
+        <div className="space-y-5 py-1">
+          {/* Interface name */}
+          <div className="space-y-1.5">
+            <Label htmlFor="iface-name">{t("modal.interfaceName")}</Label>
+            {isEdit ? (
+              <Input id="iface-name" value={draft.name} disabled />
+            ) : (
+              <InterfaceSelect
+                value={draft.name}
+                onValueChange={(name) => update({ name })}
+                id="iface-name"
+                filter={(i) => !existingNames.includes(i.name)}
+                placeholder={tc("selectInterface")}
+              />
+            )}
+          </div>
+
+          {/* Disable */}
+          <div className="flex items-center gap-3">
+            <Checkbox
+              id="iface-disable"
+              checked={draft.disabled}
+              onCheckedChange={(checked) => update({ disabled: !!checked })}
+            />
+            <Label htmlFor="iface-disable" className="cursor-pointer">
+              {t("modal.disableInterface")}
+            </Label>
+          </div>
+
+          {/* Enable router bit */}
+          <div className="flex items-center gap-3">
+            <Checkbox
+              id="router-bit"
+              checked={draft.enableRouterBit}
+              onCheckedChange={(checked) => update({ enableRouterBit: !!checked })}
+            />
+            <Label htmlFor="router-bit" className="cursor-pointer">
+              {t("modal.routerBit")}
+            </Label>
+          </div>
+
+          {/* Timeout */}
+          <div className="space-y-1.5">
+            <Label htmlFor="iface-timeout">{t("modal.timeout")}</Label>
+            <Input
+              id="iface-timeout"
+              type="number"
+              min={timeoutFlag.range.min}
+              max={timeoutFlag.range.max}
+              placeholder={t("content.defaultValue", { value: String(timeoutFlag.default) })}
+              value={draft.timeout}
+              onChange={(e) => update({ timeout: e.target.value })}
+            />
+          </div>
+
+          {/* TTL */}
+          <div className="space-y-1.5">
+            <Label htmlFor="iface-ttl">{t("modal.ttl")}</Label>
+            <Input
+              id="iface-ttl"
+              type="number"
+              min={ttlFlag.range.min}
+              max={ttlFlag.range.max}
+              placeholder={t("content.defaultValue", { value: String(ttlFlag.default) })}
+              value={draft.ttl}
+              onChange={(e) => update({ ttl: e.target.value })}
+            />
+          </div>
+
+          <Separator />
+
+          {/* Prefixes */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <Label className="text-sm font-medium">{t("modal.prefixes")}</Label>
+              {!prefixFormOpen && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={startAddPrefix}
+                >
+                  <Plus className="h-3.5 w-3.5 mr-1" />
+                  {t("modal.addPrefix")}
+                </Button>
               )}
             </div>
 
-            {/* Disable */}
-            <div className="flex items-center gap-3">
-              <Checkbox
-                id="iface-disable"
-                checked={draft.disabled}
-                onCheckedChange={(checked) => update({ disabled: !!checked })}
-              />
-              <Label htmlFor="iface-disable" className="cursor-pointer">
-                {t("modal.disableInterface")}
-              </Label>
-            </div>
+            {draft.prefixes.length === 0 && !addingPrefix && (
+              <p className="text-sm text-muted-foreground">
+                {t("modal.noPrefixes")}
+              </p>
+            )}
 
-            {/* Enable router bit */}
-            <div className="flex items-center gap-3">
-              <Checkbox
-                id="router-bit"
-                checked={draft.enableRouterBit}
-                onCheckedChange={(checked) => update({ enableRouterBit: !!checked })}
-              />
-              <Label htmlFor="router-bit" className="cursor-pointer">
-                {t("modal.routerBit")}
-              </Label>
-            </div>
-
-            {/* Timeout */}
-            <div className="space-y-1.5">
-              <Label htmlFor="iface-timeout">{t("modal.timeout")}</Label>
-              <Input
-                id="iface-timeout"
-                type="number"
-                min={timeoutFlag.range.min}
-                max={timeoutFlag.range.max}
-                placeholder={t("content.defaultValue", { value: String(timeoutFlag.default) })}
-                value={draft.timeout}
-                onChange={(e) => update({ timeout: e.target.value })}
-              />
-            </div>
-
-            {/* TTL */}
-            <div className="space-y-1.5">
-              <Label htmlFor="iface-ttl">{t("modal.ttl")}</Label>
-              <Input
-                id="iface-ttl"
-                type="number"
-                min={ttlFlag.range.min}
-                max={ttlFlag.range.max}
-                placeholder={t("content.defaultValue", { value: String(ttlFlag.default) })}
-                value={draft.ttl}
-                onChange={(e) => update({ ttl: e.target.value })}
-              />
-            </div>
-
-            <Separator />
-
-            {/* Prefixes */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">{t("modal.prefixes")}</Label>
-                {!addingPrefix && editingPrefixIdx === null && (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={startAddPrefix}
-                  >
-                    <Plus className="h-3.5 w-3.5 mr-1" />
-                    {t("modal.addPrefix")}
-                  </Button>
-                )}
-              </div>
-
-              {draft.prefixes.length === 0 && !addingPrefix && (
-                <p className="text-sm text-muted-foreground">
-                  {t("modal.noPrefixes")}
-                </p>
-              )}
-
-              {/* Prefix list */}
-              <div className="space-y-2">
-                {draft.prefixes.map((p, idx) => (
-                  <div key={idx}>
-                    {editingPrefixIdx === idx ? (
-                      <PrefixInlineForm
-                        form={editingPrefixForm}
-                        onChange={setEditingPrefixForm}
-                        onSave={saveEditPrefix}
-                        onCancel={cancelEditPrefix}
-                        error={prefixError}
-                      />
-                    ) : (
-                      <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
-                        <span className="font-mono font-medium flex-1 truncate">{p.prefix}</span>
-                        {p.disabled && (
-                          <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
-                            {tc("disabled")}
-                          </Badge>
-                        )}
-                        <Badge variant="secondary" className="shrink-0">
-                          {tc(`shown.${p.mode}`)}
+            {/* Prefix list */}
+            <div className="space-y-2">
+              {draft.prefixes.map((p, idx) => (
+                <div key={idx}>
+                  {editingPrefixIdx === idx ? (
+                    <PrefixInlineForm
+                      form={editingPrefixForm}
+                      onChange={setEditingPrefixForm}
+                      onSave={saveEditPrefix}
+                      onCancel={cancelEditPrefix}
+                      error={prefixError}
+                    />
+                  ) : (
+                    <div className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                      <span className="font-mono font-medium flex-1 truncate">{p.prefix}</span>
+                      {p.disabled && (
+                        <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+                          {tc("disabled")}
                         </Badge>
-                        {p.mode === "interface" && p.interface && (
-                          <span className="text-muted-foreground font-mono text-xs shrink-0">
-                            → {p.interface}
-                          </span>
-                        )}
+                      )}
+                      <Badge variant="secondary" className="shrink-0">
+                        {tc(`shown.${p.mode}`)}
+                      </Badge>
+                      {p.mode === "interface" && p.interface && (
+                        <span className="text-muted-foreground font-mono text-xs shrink-0">
+                          → {p.interface}
+                        </span>
+                      )}
+                      {!prefixFormOpen && (
                         <div className="flex items-center gap-1 ml-1 shrink-0">
                           <Button
                             type="button"
@@ -326,26 +332,26 @@ export function NdpProxyInterfaceModal({
                             <Trash2 className="h-3 w-3" />
                           </Button>
                         </div>
-                      </div>
-                    )}
-                  </div>
-                ))}
+                      )}
+                    </div>
+                  )}
+                </div>
+              ))}
 
-                {/* Add form */}
-                {addingPrefix && (
-                  <PrefixInlineForm
-                    form={newPrefix}
-                    onChange={setNewPrefix}
-                    onSave={confirmAddPrefix}
-                    onCancel={cancelAddPrefix}
-                    error={prefixError}
-                    isNew
-                  />
-                )}
-              </div>
+              {/* Add form */}
+              {addingPrefix && (
+                <PrefixInlineForm
+                  form={newPrefix}
+                  onChange={setNewPrefix}
+                  onSave={confirmAddPrefix}
+                  onCancel={cancelAddPrefix}
+                  error={prefixError}
+                  isNew
+                />
+              )}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
@@ -418,10 +424,7 @@ function PrefixInlineForm({
         <Label className="text-xs">{t("modal.mode")}</Label>
         <Select
           value={form.mode}
-          onValueChange={(v) => {
-            const mode = v as PrefixMode;
-            onChange({ ...form, mode, interface: mode !== "interface" ? "" : form.interface });
-          }}
+          onValueChange={(v) => onChange(withPrefixMode(form, v as PrefixMode))}
         >
           <SelectTrigger className="h-8 text-sm">
             <SelectValue />

@@ -29,10 +29,8 @@
     "title": "SLA Settings",
     "description": "Configure OWAMP and TWAMP measurement server settings",
     "enableOwamp": "Enable OWAMP Server",
-    "owampHint": "One-Way Active Measurement Protocol — measures one-way delay and packet loss",
     "port": "Port",
     "portPlaceholder": "{port} (default)",
-    "enableTwamp": "Enable TWAMP Server",
-    "twampHint": "Two-Way Active Measurement Protocol — measures round-trip delay and packet loss"
+    "enableTwamp": "Enable TWAMP Server"
   }
 }

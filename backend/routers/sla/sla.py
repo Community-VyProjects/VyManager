@@ -36,14 +36,8 @@ router = APIRouter(prefix="/vyos/sla", tags=["sla"])
 # ============================================================================
 
 
-class OWAMPServerConfig(BaseModel):
-    """OWAMP server configuration."""
-    enabled: bool = False
-    port: Optional[int] = None
-
-
-class TWAMPServerConfig(BaseModel):
-    """TWAMP server configuration."""
+class SLAServerConfig(BaseModel):
+    """An OWAMP or TWAMP server: present on the device, and its port (None = default)."""
     enabled: bool = False
     port: Optional[int] = None
 
@@ -51,8 +45,8 @@ class TWAMPServerConfig(BaseModel):
 class SLAConfig(BaseModel):
     """Full SLA service configuration."""
     configured: bool = False  # service sla exists (a bare node counts)
-    owamp_server: OWAMPServerConfig = OWAMPServerConfig()
-    twamp_server: TWAMPServerConfig = TWAMPServerConfig()
+    owamp_server: SLAServerConfig = SLAServerConfig()
+    twamp_server: SLAServerConfig = SLAServerConfig()
 
 
 class SLABatchOperation(BaseModel):
@@ -132,7 +126,9 @@ async def sla_batch_configure(http_request: Request, body: SLABatchRequest):
         builder = SLABatchBuilder(version=service.get_version())
 
         for operation in body.operations:
-            call_comma_batch_op(builder, operation.op, operation.value)
+            # A blank value counts as missing; a port is sent trimmed.
+            value = operation.value.strip() if operation.value else operation.value
+            call_comma_batch_op(builder, operation.op, value)
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

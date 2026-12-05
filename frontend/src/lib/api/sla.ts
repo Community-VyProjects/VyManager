@@ -14,6 +14,9 @@ export interface SLAConfig {
   twamp_server: SLAServerConfig;
 }
 
+/** The two servers the settings modal edits. */
+export type SLAServers = Pick<SLAConfig, "owamp_server" | "twamp_server">;
+
 /** A type alias (not an interface) so it passes as ICU message values. */
 export type PortRange = {
   min: number;
@@ -72,7 +75,7 @@ class SLAService {
     return result;
   }
 
-  async updateSettings(original: SLAConfig, updated: SLAConfig): Promise<VyOSResponse> {
+  async updateSettings(original: SLAServers, updated: SLAServers): Promise<VyOSResponse> {
     return this.batchConfigure(slaSaveOps(original, updated));
   }
 

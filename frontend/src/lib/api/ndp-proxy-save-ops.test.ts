@@ -12,6 +12,7 @@ import {
   prefixProblem,
   routeRefreshGroups,
   routeRefreshProblem,
+  withPrefixMode,
   type InterfaceDraft,
 } from "./ndp-proxy-save-ops";
 import { ndpProxyService, type NdpProxyBatchGroup, type NdpProxyConfig, type NdpProxyInterface } from "./ndp-proxy";
@@ -184,7 +185,7 @@ describe("interface edit", () => {
 
   it("moves a prefix off interface mode and deletes its forwarding interface in the same batch", () => {
     const prefixes = interfaceDraft(STORED).prefixes.map((p) =>
-      p.prefix === "2001:db8::/64" ? { ...p, mode: "auto" as const } : p
+      p.prefix === "2001:db8::/64" ? withPrefixMode(p, "auto") : p
     );
     assert.deepEqual(edit({ prefixes }), [
       {
@@ -197,12 +198,25 @@ describe("interface edit", () => {
       },
     ]);
     const toStatic = interfaceDraft(STORED).prefixes.map((p) =>
-      p.prefix === "2001:db8::/64" ? { ...p, mode: "static" as const } : p
+      p.prefix === "2001:db8::/64" ? withPrefixMode(p, "static") : p
     );
     assert.deepEqual(edit({ prefixes: toStatic })[0].operations, [
       { op: "delete_prefix_mode" },
       { op: "delete_prefix_interface" },
     ]);
+  });
+
+  it("keeps a forwarding interface stored under a non-interface mode when the row is untouched", () => {
+    const stored: NdpProxyInterface = {
+      ...STORED,
+      prefixes: [{ prefix: "2001:db8:7::/64", disabled: false, mode: "auto", interface: "eth1" }],
+    };
+    const draftOf = interfaceDraft(stored);
+    assert.deepEqual(interfaceSaveGroups(stored, normalizeInterfaceDraft(draftOf)), []);
+    assert.deepEqual(interfaceSaveGroups(stored, normalizeInterfaceDraft({ ...draftOf, disabled: true })), [
+      { interface: "eth0", prefix: null, operations: [{ op: "set_interface_disable" }] },
+    ]);
+    assert.deepEqual(withPrefixMode(draftOf.prefixes[0], "interface").interface, "eth1");
   });
 
   it("deletes removed prefixes by id and keeps the others untouched", () => {

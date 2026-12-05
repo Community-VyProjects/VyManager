@@ -42,6 +42,7 @@ import {
   NdpProxyConfig,
   NdpProxyInterface,
 } from "@/lib/api/ndp-proxy";
+import { prefixDraft } from "@/lib/api/ndp-proxy-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { NdpProxyGlobalModal } from "./NdpProxyGlobalModal";
 import { NdpProxyInterfaceModal } from "./NdpProxyInterfaceModal";
@@ -409,7 +410,7 @@ export function NdpProxyContent() {
                                       </TableCell>
                                       <TableCell className="py-1.5">
                                         <Badge variant="secondary" className="text-xs">
-                                          {prefix.mode ?? tc("shown.static")}
+                                          {tc(`shown.${prefixDraft(prefix).mode}`)}
                                         </Badge>
                                       </TableCell>
                                       <TableCell className="font-mono text-sm text-muted-foreground py-1.5">

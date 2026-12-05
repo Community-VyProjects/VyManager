@@ -29,10 +29,8 @@
     "title": "SLA 设置",
     "description": "配置 OWAMP 和 TWAMP 测量服务器设置",
     "enableOwamp": "启用 OWAMP 服务器",
-    "owampHint": "One-Way Active Measurement Protocol — 测量单向时延和丢包",
     "port": "端口",
     "portPlaceholder": "{port}（默认）",
-    "enableTwamp": "启用 TWAMP 服务器",
-    "twampHint": "Two-Way Active Measurement Protocol — 测量往返时延和丢包"
+    "enableTwamp": "启用 TWAMP 服务器"
   }
 }

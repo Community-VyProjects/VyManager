@@ -147,8 +147,8 @@ async def get_ndp_proxy_config(http_request: Request, refresh: bool = False):
 # ============================================================================
 
 
-def _context(text: Optional[str]) -> Optional[str]:
-    """A group's interface or prefix, trimmed; blank counts as absent."""
+def _trimmed(text: Optional[str]) -> Optional[str]:
+    """A group's interface or prefix, or an op value, trimmed; blank counts as absent."""
     return text.strip() if text and text.strip() else None
 
 
@@ -168,9 +168,10 @@ async def ndp_proxy_batch_configure(http_request: Request, body: NdpProxyBatchRe
         builder = NdpProxyBatchBuilder(version=service.get_version())
 
         for group in body.groups:
-            interface = _context(group.interface)
-            prefix = _context(group.prefix)
+            interface = _trimmed(group.interface)
+            prefix = _trimmed(group.prefix)
             for operation in group.operations:
+                value = _trimmed(operation.value)
                 method = resolve_batch_method(builder, operation.op)
                 params = list(inspect.signature(method).parameters)
                 if params[:1] == ["interface"]:
@@ -183,16 +184,17 @@ async def ndp_proxy_batch_configure(http_request: Request, body: NdpProxyBatchRe
                         builder,
                         operation.op,
                         interface,
-                        operation.value,
+                        value,
                         bound={"prefix": prefix},
                     )
                 else:
                     if interface is not None or prefix is not None:
+                        extra = "interface" if interface is not None else "prefix"
                         raise HTTPException(
                             status_code=400,
-                            detail=f"Operation {operation.op} takes no interface",
+                            detail=f"Operation {operation.op} takes no {extra}",
                         )
-                    call_comma_batch_op(builder, operation.op, operation.value)
+                    call_comma_batch_op(builder, operation.op, value)
 
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})

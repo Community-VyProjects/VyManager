@@ -27,7 +27,7 @@ const STORED: SLAConfig = {
 };
 
 function save(original: SLAConfig, patch: Partial<SLADraft>) {
-  return slaSaveOps(original, normalizeSlaDraft({ ...slaDraft(original), ...patch }, original.configured));
+  return slaSaveOps(original, normalizeSlaDraft({ ...slaDraft(original), ...patch }));
 }
 
 describe("ports", () => {
@@ -95,7 +95,7 @@ describe("client", () => {
   it("posts the settings and service delete ops and skips an empty batch", async () => {
     const stub = stubPost({ success: true });
     try {
-      await slaService.updateSettings(STORED, normalizeSlaDraft({ ...slaDraft(STORED), twampEnabled: false }, true));
+      await slaService.updateSettings(STORED, normalizeSlaDraft({ ...slaDraft(STORED), twampEnabled: false }));
       await slaService.deleteService();
       assert.deepEqual(stub.calls, [
         ["/vyos/sla/batch", { operations: [{ op: "delete_twamp_server" }] }],

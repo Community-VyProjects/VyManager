@@ -15,7 +15,6 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { slaService, SLACapabilities, SLAConfig } from "@/lib/api/sla";
 import { normalizeSlaDraft, portProblem, slaDraft, type SLADraft } from "@/lib/api/sla-save-ops";
@@ -64,7 +63,7 @@ export function SLASettingsModal({
     setSubmitting(true);
     setApiError(null);
     try {
-      await slaService.updateSettings(config, normalizeSlaDraft(draft, config.configured));
+      await slaService.updateSettings(config, normalizeSlaDraft(draft));
       onSuccess();
       onOpenChange(false);
     } catch (err) {
@@ -76,7 +75,7 @@ export function SLASettingsModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
           <DialogDescription>
@@ -84,97 +83,89 @@ export function SLASettingsModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-6 py-1">
-            {/* OWAMP Server */}
-            <div className="space-y-4">
-              <div className="flex items-start gap-3">
-                <Checkbox
-                  id="owamp-enabled"
-                  checked={draft.owampEnabled}
-                  onCheckedChange={(checked) =>
-                    update(checked ? { owampEnabled: true } : { owampEnabled: false, owampPort: "" })
-                  }
-                />
-                <Label htmlFor="owamp-enabled" className="cursor-pointer leading-tight">
-                  <span className="font-medium">{t("settings.enableOwamp")}</span>
-                  <span className="block text-xs text-muted-foreground mt-0.5">
-                    {t("settings.owampHint")}
-                  </span>
-                </Label>
-              </div>
-
-              <div className="space-y-1.5 pl-7">
-                <Label
-                  htmlFor="owamp-port"
-                  className={!draft.owampEnabled ? "text-muted-foreground" : ""}
-                >
-                  {t("settings.port")}
-                </Label>
-                <Input
-                  id="owamp-port"
-                  type="number"
-                  min={owamp.range.min}
-                  max={owamp.range.max}
-                  placeholder={t("settings.portPlaceholder", { port: String(owamp.default) })}
-                  value={draft.owampPort}
-                  onChange={(e) => update({ owampPort: e.target.value })}
-                  disabled={!draft.owampEnabled}
-                />
-                {owampProblem && (
-                  <p className="text-xs text-destructive">
-                    {t(`settings.${owampProblem.key}`, owampProblem.values)}
-                  </p>
-                )}
-              </div>
+        <div className="space-y-6 py-1">
+          {/* OWAMP Server */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <Checkbox
+                id="owamp-enabled"
+                checked={draft.owampEnabled}
+                onCheckedChange={(checked) =>
+                  update(checked ? { owampEnabled: true } : { owampEnabled: false, owampPort: "" })
+                }
+              />
+              <Label htmlFor="owamp-enabled" className="cursor-pointer font-medium">
+                {t("settings.enableOwamp")}
+              </Label>
             </div>
 
-            <Separator />
-
-            {/* TWAMP Server */}
-            <div className="space-y-4">
-              <div className="flex items-start gap-3">
-                <Checkbox
-                  id="twamp-enabled"
-                  checked={draft.twampEnabled}
-                  onCheckedChange={(checked) =>
-                    update(checked ? { twampEnabled: true } : { twampEnabled: false, twampPort: "" })
-                  }
-                />
-                <Label htmlFor="twamp-enabled" className="cursor-pointer leading-tight">
-                  <span className="font-medium">{t("settings.enableTwamp")}</span>
-                  <span className="block text-xs text-muted-foreground mt-0.5">
-                    {t("settings.twampHint")}
-                  </span>
-                </Label>
-              </div>
-
-              <div className="space-y-1.5 pl-7">
-                <Label
-                  htmlFor="twamp-port"
-                  className={!draft.twampEnabled ? "text-muted-foreground" : ""}
-                >
-                  {t("settings.port")}
-                </Label>
-                <Input
-                  id="twamp-port"
-                  type="number"
-                  min={twamp.range.min}
-                  max={twamp.range.max}
-                  placeholder={t("settings.portPlaceholder", { port: String(twamp.default) })}
-                  value={draft.twampPort}
-                  onChange={(e) => update({ twampPort: e.target.value })}
-                  disabled={!draft.twampEnabled}
-                />
-                {twampProblem && (
-                  <p className="text-xs text-destructive">
-                    {t(`settings.${twampProblem.key}`, twampProblem.values)}
-                  </p>
-                )}
-              </div>
+            <div className="space-y-1.5 pl-7">
+              <Label
+                htmlFor="owamp-port"
+                className={!draft.owampEnabled ? "text-muted-foreground" : ""}
+              >
+                {t("settings.port")}
+              </Label>
+              <Input
+                id="owamp-port"
+                type="number"
+                min={owamp.range.min}
+                max={owamp.range.max}
+                placeholder={t("settings.portPlaceholder", { port: String(owamp.default) })}
+                value={draft.owampPort}
+                onChange={(e) => update({ owampPort: e.target.value })}
+                disabled={!draft.owampEnabled}
+              />
+              {owampProblem && (
+                <p className="text-xs text-destructive">
+                  {t(`settings.${owampProblem.key}`, owampProblem.values)}
+                </p>
+              )}
             </div>
           </div>
-        </ScrollArea>
+
+          <Separator />
+
+          {/* TWAMP Server */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              <Checkbox
+                id="twamp-enabled"
+                checked={draft.twampEnabled}
+                onCheckedChange={(checked) =>
+                  update(checked ? { twampEnabled: true } : { twampEnabled: false, twampPort: "" })
+                }
+              />
+              <Label htmlFor="twamp-enabled" className="cursor-pointer font-medium">
+                {t("settings.enableTwamp")}
+              </Label>
+            </div>
+
+            <div className="space-y-1.5 pl-7">
+              <Label
+                htmlFor="twamp-port"
+                className={!draft.twampEnabled ? "text-muted-foreground" : ""}
+              >
+                {t("settings.port")}
+              </Label>
+              <Input
+                id="twamp-port"
+                type="number"
+                min={twamp.range.min}
+                max={twamp.range.max}
+                placeholder={t("settings.portPlaceholder", { port: String(twamp.default) })}
+                value={draft.twampPort}
+                onChange={(e) => update({ twampPort: e.target.value })}
+                disabled={!draft.twampEnabled}
+              />
+              {twampProblem && (
+                <p className="text-xs text-destructive">
+                  {t(`settings.${twampProblem.key}`, twampProblem.values)}
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
 
         {apiError && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">

@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { ndpProxyService, NdpProxyConfig, NumericLeafFlag } from "@/lib/api/ndp-proxy";
 import { parseWhole, routeRefreshProblem } from "@/lib/api/ndp-proxy-save-ops";
@@ -76,25 +75,23 @@ export function NdpProxyGlobalModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 py-1">
-            <div className="space-y-1.5">
-              <Label htmlFor="route-refresh">{t("global.routeRefresh")}</Label>
-              <Input
-                id="route-refresh"
-                type="number"
-                min={routeRefreshFlag.range.min}
-                max={routeRefreshFlag.range.max}
-                placeholder={t("content.defaultValue", { value: String(routeRefreshFlag.default) })}
-                value={routeRefresh}
-                onChange={(e) => {
-                  setRouteRefresh(e.target.value);
-                  setError(null);
-                }}
-              />
-            </div>
+        <div className="space-y-4 py-1">
+          <div className="space-y-1.5">
+            <Label htmlFor="route-refresh">{t("global.routeRefresh")}</Label>
+            <Input
+              id="route-refresh"
+              type="number"
+              min={routeRefreshFlag.range.min}
+              max={routeRefreshFlag.range.max}
+              placeholder={t("content.defaultValue", { value: String(routeRefreshFlag.default) })}
+              value={routeRefresh}
+              onChange={(e) => {
+                setRouteRefresh(e.target.value);
+                setError(null);
+              }}
+            />
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">

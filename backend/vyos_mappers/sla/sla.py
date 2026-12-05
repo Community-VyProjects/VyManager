@@ -21,16 +21,13 @@ class SLAMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_sla_delete(self) -> List[str]:
-        return BASE
+        return BASE[:]
 
     # ========================================================================
     # OWAMP server
     # ========================================================================
 
     def get_owamp_server(self) -> List[str]:
-        return BASE + ["owamp-server"]
-
-    def get_owamp_server_delete(self) -> List[str]:
         return BASE + ["owamp-server"]
 
     def get_owamp_server_port(self, port: str) -> List[str]:
@@ -44,9 +41,6 @@ class SLAMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_twamp_server(self) -> List[str]:
-        return BASE + ["twamp-server"]
-
-    def get_twamp_server_delete(self) -> List[str]:
         return BASE + ["twamp-server"]
 
     def get_twamp_server_port(self, port: str) -> List[str]:
