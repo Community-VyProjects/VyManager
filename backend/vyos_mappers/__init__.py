@@ -132,7 +132,6 @@ from .ndp_proxy import NdpProxyMapper
 from .ntp import NTPMapper
 from .ntp.ntp_versions import get_ntp_mapper
 from .snmp import SNMPMapper
-from .snmp.snmp_versions import get_snmp_mapper
 from .ssh import SSHMapper
 from .ssh.ssh_versions import get_ssh_mapper
 from .tftp_server import TFTPServerMapper
@@ -328,8 +327,8 @@ CommandMapperRegistry.register_feature("lldp", get_lldp_mapper)
 CommandMapperRegistry.register_feature("ndp_proxy", NdpProxyMapper)
 # NTP uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ntp", get_ntp_mapper)
-# SNMP uses factory for version-specific mappers
-CommandMapperRegistry.register_feature("snmp", get_snmp_mapper)
+# SNMP uses the shared class (no version differences)
+CommandMapperRegistry.register_feature("snmp", SNMPMapper)
 # SSH uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("ssh", get_ssh_mapper)
 # TFTP server uses the shared class (no version differences)
