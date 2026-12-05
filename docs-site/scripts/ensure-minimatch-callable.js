@@ -3,10 +3,12 @@
 
 /* eslint-disable @typescript-eslint/no-require-imports -- patches minimatch's CJS require() export */
 
-// GHSA-g3hv-75wg-m249 is fixed only in minimatch >= 11.0.1. eslint 9,
-// its plugins, and serve-handler still call require("minimatch") or the
-// Babel default interop. v11's CJS build is a namespace, so those calls
-// throw. Keep the registry 11.x algorithm and restore the callable export.
+// The minimatch advisories (GHSA-g3hv-75wg-m249, GHSA-cf2h-pxjq-68xw,
+// GHSA-hqmv-qgp3-jx75, GHSA-c859-jr93-m5j4, GHSA-3924-r96c-gp9w) are all
+// fixed from minimatch 11.0.10 on, and in no older line. eslint 9, its
+// plugins, and serve-handler still call require("minimatch") or the Babel
+// default interop. v11's CJS build is a namespace, so those calls throw.
+// Keep the registry 11.x algorithm and restore the callable export.
 
 const fs = require("fs");
 const path = require("path");
@@ -14,7 +16,8 @@ const Module = require("module");
 const { spawnSync } = require("child_process");
 
 const MARKER = "vymanager-minimatch-callable-default";
-const FLOOR = [11, 0, 1];
+const FLOOR = [11, 0, 10];
+const FLOOR_TEXT = FLOOR.join(".");
 const SCRIPT_NAME = "ensure-minimatch-callable.js";
 
 function versionAtLeast(version, floor) {
@@ -207,13 +210,24 @@ function assertCallable(pkgDir, version) {
   if (new loaded.Minimatch("*.js", { dot: true, matchBase: true }).match("foo.js") !== true) {
     throw new Error(`${pkgDir} Minimatch match failed`);
   }
+  assertNotAmplified(loaded.Minimatch, pkgDir, version);
+}
+
+// A pattern that would split past braceExpandMax is refused with the
+// "too many patterns" RangeError. A build that expands it instead is not
+// the patched one. Any other error is not that refusal and is rethrown.
+function assertNotAmplified(Minimatch, pkgDir, version) {
   const pattern = Array(6).fill("**/../a/b").join("/");
-  const capped = new loaded.Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 8 });
-  if (!capped.set || capped.set.length > 8) {
-    throw new Error(
-      `${pkgDir} minimatch ${version} still amplifies glob parts (${capped.set && capped.set.length})`,
-    );
+  let amplified;
+  try {
+    amplified = new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 8 });
+  } catch (error) {
+    if (!(error instanceof RangeError) || !/too many patterns/.test(error.message)) throw error;
+    return;
   }
+  throw new Error(
+    `${pkgDir} minimatch ${version} does not refuse the '**/..' split (${amplified.set && amplified.set.length} patterns)`,
+  );
 }
 
 function assertEsmDefault(pkgDir) {
@@ -253,14 +267,14 @@ function main() {
   for (const pkgDir of dirs) {
     const meta = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
     if (!versionAtLeast(meta.version, FLOOR)) {
-      throw new Error(`${pkgDir} is minimatch ${meta.version}, want >= 11.0.1`);
+      throw new Error(`${pkgDir} is minimatch ${meta.version}, want >= ${FLOOR_TEXT}`);
     }
     patchCjs(pkgDir);
     patchEsm(pkgDir);
     assertCallable(pkgDir, meta.version);
     assertEsmDefault(pkgDir);
   }
-  process.stdout.write(`minimatch >= 11.0.1 callable in ${dirs.length} install(s)\n`);
+  process.stdout.write(`minimatch >= ${FLOOR_TEXT} callable in ${dirs.length} install(s)\n`);
 }
 
 module.exports = {
@@ -270,6 +284,7 @@ module.exports = {
   patchCjs,
   patchEsm,
   findMinimatchDirs,
+  assertNotAmplified,
   FLOOR,
 };
 

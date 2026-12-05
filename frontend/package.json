@@ -131,6 +131,7 @@
     "deepmerge-ts": "8.0.2",
     "@formatjs/icu-messageformat-parser": "3.5.18",
     "zod": "4.6.7",
-    "minimatch": "11.0.4"
+    "minimatch": "11.0.10",
+    "effect": "3.22.1"
   }
 }
