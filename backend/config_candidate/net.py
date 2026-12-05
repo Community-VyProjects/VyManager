@@ -242,9 +242,10 @@ def folds(
     changes the config a commit gives on ``live``: an earlier set at a node
     the new save only deletes also creates the nodes above it, so it goes
     only where each of those is in ``live`` and no pending change or the new
-    save deletes one of them, nor a value of a tag node above it (the last
-    value takes the tag node with it; the new save's own delete of the
-    node is the one that replaces the set). ``set service ssh port 2222`` then
+    save deletes one of them. On top of that, and only to stay on the safe
+    side, it stays when one of those is a tag node a value of which is
+    deleted (the new save's own delete of the node, which replaces the set,
+    aside). ``set service ssh port 2222`` then
     ``delete service ssh port`` leaves ``service ssh`` where the router has
     none. A change that does not open, is for another release or does not
     fit the tree is not cut. Raises tree.PathError for a new operation that
@@ -568,13 +569,13 @@ def diff_lines(
             if change_id not in line.changes and _touches(line.node, operation_node, op, line, stays, overwritten):
                 line.changes.append(change_id)
         if not line.changes and line.moved_in:
-            # A value that only moved: the changes that deleted from its leaf, or set again a value it
-            # had, moved it (one that only adds a new value at the end moves nothing).
+            # A value that only moved: the changes that deleted the leaf or a value it had, or set
+            # again a value it had, moved it (adding or deleting a value it did not have moves nothing).
             leaf = line.moved_in
             had = _values(lookup(live, leaf))
             for change_id, op, operation_node, _decides in applied_ops:
                 if change_id in line.changes or operation_node[: len(leaf)] != leaf:
                     continue
-                if op == tree.DELETE or operation_node[len(leaf):] and operation_node[len(leaf)] in had:
+                if operation_node == leaf and op == tree.DELETE or operation_node[len(leaf):] and operation_node[len(leaf)] in had:
                     line.changes.append(change_id)
     return writer.lines, left_out

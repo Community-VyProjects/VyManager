@@ -149,6 +149,13 @@ def test_operations_whose_drop_would_change_the_result_are_put_back():
     assert kept({"system": {"host-name": "lab"}}, *sent) == sent
 
 
+def test_a_save_whose_dropped_operations_would_change_the_result_stays_whole():
+    # Deleting a value and setting it again moves it to the end (the router keeps the order set).
+    sent = [DELETE("system", "name-server", "192.0.2.1"), SET("system", "name-server", "192.0.2.1")]
+
+    assert kept(LIVE, *sent) == sent
+
+
 def test_only_the_operations_that_create_a_parent_are_put_back():
     unchanged = [SET("system", "name-server", "192.0.2.1"), SET("system", "host-name", "lab"), SET("interfaces", "dummy", "dum0", "description", "d0")]
     ssh = [SET("service", "ssh", "port", "2222"), DELETE("service", "ssh", "port")]
@@ -243,7 +250,8 @@ def test_a_parent_the_candidate_deleted_and_the_authors_set_put_back_stays():
 
 
 def test_a_delete_of_a_tag_value_beside_a_parent_keeps_the_set():
-    # Bob's delete of dum1 could take the `dummy` tag node with it; alice's set is what keeps it.
+    # A delete of a value of a tag node above the set keeps the set: a conservative rule (dum0 keeps
+    # `dummy` here, so folding would give the same commit).
     changes = (("bob", [DELETE("interfaces", "dummy", "dum1")]), ("c1", [SET("interfaces", "dummy", "dum0", "description", "x")]))
 
     assert fold(LIVE, *changes, new=[DELETE("interfaces", "dummy", "dum0", "description")], mine=["c1"]) == {}
@@ -538,6 +546,7 @@ def test_a_value_that_only_moved_names_the_changes_that_moved_it():
         ChangeOps("c1", [DELETE("system", "name-server", "192.0.2.1")], "rolling"),
         ChangeOps("c2", [SET("system", "name-server", "192.0.2.1")], "rolling"),
         ChangeOps("c3", [SET("system", "name-server", "192.0.2.9")], "rolling"),  # only adds at the end
+        ChangeOps("c4", [DELETE("system", "name-server", "192.0.2.7")], "rolling"),  # a value it never had
     ]
 
     named = named_lines(changes)
