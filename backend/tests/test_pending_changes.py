@@ -811,3 +811,4 @@ def test_the_routes_are_part_of_the_application():
     assert "get" in paths["/vyos/config/pending"]
     assert "delete" in paths["/vyos/config/pending/{change_id}"]
     assert "post" in paths["/vyos/config/pending/discard"]
+    assert "get" in paths["/vyos/config/pending/diff"]

@@ -1,8 +1,12 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import type { CommitPendingResponse, PendingAuthor, PendingChange } from "@/lib/api/pending";
+import type { CommitPendingResponse, PendingAuthor, PendingChange, PendingDiff, PendingDiffLine } from "@/lib/api/pending";
 import {
   authorLabel,
+  diffAuthors,
+  diffOldValue,
+  diffStatusKey,
   conflictLines,
   commitArmsTimer,
   commitChoices,
@@ -11,6 +15,7 @@ import {
   failureAfter,
   FEW_COMMANDS,
   LONG_PART,
+  MASK,
   operationParts,
   operationText,
   pathText,
@@ -18,7 +23,9 @@ import {
   pointedAt,
   removalNeedsConfirm,
   sameChanges,
+  shortText,
   showsCommands,
+  wordParts,
 } from "./pending-changes";
 
 const author = (over: Partial<PendingAuthor> = {}): PendingAuthor => ({
@@ -280,5 +287,78 @@ describe("pending changes", () => {
     assert.deepEqual(pointedAt(failed({ change_id: "a" })), ["a"]);
     assert.deepEqual(pointedAt(failed({ conflicts: [conflict("b"), conflict("c"), conflict("b")] })), ["b", "c"]);
     assert.deepEqual(pointedAt(failed({ change_id: "b", conflicts: [conflict("b"), conflict("c")] })), ["b", "c"]);
+  });
+});
+
+describe("the review of what the pending changes do", () => {
+  const line = (over: Partial<PendingDiffLine> = {}): PendingDiffLine => ({
+    depth: 1, status: "changed", words: ["description", "new"], old_words: ["description", "old"], more: 0, changes: [], ...over,
+  });
+
+  it("writes the words of a line as a command would, a long one shortened in the short form", () => {
+    assert.deepEqual(wordParts(["description", "to the core"]).map((part) => part.text), ["description", "'to the core'"]);
+    assert.equal(shortText(["description", "it's"]), "description 'it'\\''s'");
+    const long = "k".repeat(LONG_PART + 5);
+    assert.equal(shortText(["key", long]), `key ${"k".repeat(32)}…${"k".repeat(12)}`);
+    assert.equal(wordParts(["key", long])[1].text, long);  // the whole value is still there to show
+  });
+
+  it("names what a line is for a screen reader, and nothing for a line of context", () => {
+    assert.equal(diffStatusKey("added"), "diffAdded");
+    assert.equal(diffStatusKey("removed"), "diffRemoved");
+    assert.equal(diffStatusKey("changed"), "diffChanged");
+    assert.equal(diffStatusKey("same"), null);
+  });
+
+  it("shows the value a changed leaf had, unless it is a secret", () => {
+    assert.deepEqual(diffOldValue(line()), ["old"]);
+    assert.equal(diffOldValue(line({ words: ["encrypted-password", MASK], old_words: ["encrypted-password", MASK] })), null);
+    // A password inside a URL is masked in place: the rest of the old value still says something.
+    assert.deepEqual(
+      diffOldValue(line({ words: ["location", "sftp://u:********@b/x"], old_words: ["location", "sftp://u:********@a/x"] })),
+      ["sftp://u:********@a/x"],
+    );
+    assert.equal(diffOldValue(line({ status: "added", old_words: null })), null);
+    assert.equal(diffOldValue(line({ old_words: [] })), null);
+  });
+
+  it("names each author behind a line once, in the order of the changes", () => {
+    const diff: PendingDiff = {
+      lines: [],
+      left_out: [],
+      changes: [
+        { id: "a1", feature: "system", author: author({ name: "Alice" }) },
+        { id: "b1", feature: "system", author: author({ name: "Bob" }) },
+        { id: "a2", feature: "nat", author: author({ name: "Alice" }) },
+        { id: "me", feature: "nat", author: author({ name: "Me", mine: true }) },
+        { id: "far", feature: "nat", author: author({ name: null, other_organization: true }) },
+      ],
+    };
+
+    assert.deepEqual(diffAuthors(line({ changes: ["a1", "b1", "a2"] }), diff), [
+      { key: "authorNamed", name: "Alice" }, { key: "authorNamed", name: "Bob" },
+    ]);
+    assert.deepEqual(diffAuthors(line({ changes: ["me", "far", "gone"] }), diff), [
+      { key: "authorYou" }, { key: "authorOtherOrganization" },
+    ]);
+    assert.deepEqual(diffAuthors(line({ changes: [] }), diff), []);
+  });
+
+  it("has every message of the review in both languages, with the values the screen passes", () => {
+    const WORDS: Record<string, string[]> = {
+      tabResult: [], tabByChange: ["count"], diffLoading: [], diffFailed: [], diffNothing: [], diffMore: ["count"],
+      diffAdded: [], diffRemoved: [], diffChanged: [], diffWas: ["value"], diffSecretChanged: [], diffLeftOut: ["count"],
+    };
+    const placeholders = (message: string) =>
+      [...new Set([...message.matchAll(/\{(\w+)(?=[,}])/g)].map((found) => found[1]))].sort();
+    for (const language of ["en", "zh-CN"]) {
+      const messages = JSON.parse(readFileSync(`messages/${language}/configChanges.json`, "utf8")).pending;
+      for (const [key, values] of Object.entries(WORDS)) {
+        assert.equal(typeof messages[key], "string", `${language} ${key}`);
+        assert.deepEqual(placeholders(messages[key]), [...values].sort(), `${language} ${key}`);
+      }
+      // The old value goes inside its own tag, so it is set apart from the sentence around it.
+      assert.match(messages.diffWas, /<old>\{value\}<\/old>/, language);
+    }
   });
 });

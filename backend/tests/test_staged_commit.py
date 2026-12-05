@@ -14,10 +14,10 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 import candidate_state
-from config_candidate import masking
 import commit_confirm_state
 import config_commits
-from config_candidate import kinds, restore, tree
+from config_candidate import conflicts, kinds, masking, restore, tree
+from config_candidate.store import StagedOperation
 import config_state
 import device_keys
 import fastapi_permissions
@@ -32,6 +32,7 @@ from tests.test_staged_save import CHECKED, HOST, LIVE, SENTINEL, batch, reply, 
 _master_key, stored = staged_save._master_key, staged_save.stored
 
 ROUTER = f"{HOST}:443"
+KNOWN = kinds.kinds_of("rolling")
 HOST_NAME = ("set", "system", "host-name", "edge")
 DOMAIN = ("set", "system", "domain-name", "lab.example")
 REJECTED = "HTTP Error 400: [system host-name] bad\n\nCommit failed\n"
@@ -288,8 +289,10 @@ def test_confirming_is_noted_on_the_router_whose_timer_it_was_with_who_confirmed
 
 def test_changes_the_router_already_holds_are_dropped_without_a_commit(stored):
     svc = service()
-    change = stage(svc, ("set", "system", "host-name", "lab"), ("delete", "service", "lldp"))
+    change = stage(svc, HOST_NAME, ("delete", "system", "name-server", "192.0.2.1"))
     not_chosen = stage(svc, DOMAIN, user="u-bob", name="Bob")
+    # Made on the router meanwhile (a save that changes nothing is not staged at all).
+    svc.live = {"system": {"host-name": "edge"}, "interfaces": LIVE["interfaces"]}
 
     outcome = svc.commit_staged([change.id])
 
@@ -377,7 +380,13 @@ def test_a_forced_commit_of_what_the_router_already_holds_in_full_sends_nothing(
 
 def test_operations_that_together_change_nothing_are_not_sent(stored):
     svc = service()
-    change = stage(svc, ("delete", "system", "name-server"), ("set", "system", "name-server", "192.0.2.1"))
+    stage(svc, DOMAIN)  # the row is on its router
+    # A change staged before saves were cut down to what they change (#1859): stored as it was sent.
+    sent = ops(("delete", "system", "name-server"), ("set", "system", "name-server", "192.0.2.1"))
+    change = candidate_state.stage("inst-stage", [
+        StagedOperation(op=operation["op"], path=tuple(operation["path"]), observed=conflicts.observe(LIVE, KNOWN, operation))
+        for operation in sent
+    ], "rolling", "system")
 
     outcome = svc.commit_staged([change.id])
 

@@ -13,12 +13,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { apiClient } from "@/lib/api/client";
 import type { CommitConfirmStatus } from "@/lib/api/config";
 import {
   pendingService,
   type CommitPendingResponse,
   type PendingChange,
+  type PendingDiff,
   type PendingScope,
 } from "@/lib/api/pending";
 import { onPendingChanged } from "@/lib/pending-signal";
@@ -43,10 +45,14 @@ import {
   showsCommands,
 } from "./pending-changes";
 import { OperationList } from "./OperationList";
+import { PendingDiffView } from "./PendingDiff";
 
 interface PendingChangesBannerProps {
   commitConfirm: CommitConfirmStatus | null;
 }
+
+/** The review's two views: the router's config with the changes on it, and the changes one by one. */
+type ReviewTab = "result" | "changes";
 
 /** A commit that did not go through: what the review shows until the next attempt. */
 interface FailedCommit {
@@ -82,8 +88,37 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
   const applied = useRef(0);
   // A change was taken out while the review was open: the page under it still shows it.
   const pageIsStale = useRef(false);
+  // The comparison with the router, fetched while the review is open (again whenever the list
+  // changes); only the last fetch begun sets it, its error and whether it is loading.
+  const [tab, setTab] = useState<ReviewTab>("result");
+  const [diff, setDiff] = useState<PendingDiff | null>(null);
+  const [diffError, setDiffError] = useState<string | null>(null);
+  const [diffLoading, setDiffLoading] = useState(false);
+  const diffFetches = useRef(0);
+  const reviewOpen = useRef(false);
   const { toast } = useToast();
   const { canWrite, isLoading: permissionsLoading } = usePermissions();
+
+  const loadDiff = useCallback(async () => {
+    const fetch = ++diffFetches.current;
+    setDiffLoading(true);
+    try {
+      const fetched = await apiClient.background(() => pendingService.diff());
+      if (fetch === diffFetches.current) {
+        setDiff(fetched);
+        setDiffError(null);
+      }
+    } catch (err) {
+      if (fetch === diffFetches.current) {
+        setDiff(null);
+        setDiffError(thrownMessage(err, t("diffFailed")));
+      }
+    } finally {
+      if (fetch === diffFetches.current) {
+        setDiffLoading(false);
+      }
+    }
+  }, [t]);
 
   const load = useCallback(async () => {
     const fetch = ++fetches.current;
@@ -101,13 +136,16 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           return was && result ? { ...was, result } : null;
         });
         setError(null);
+        if (reviewOpen.current) {
+          void loadDiff(); // what the list adds up to changed with it
+        }
       }
       shown.current = fetched;
       setChanges(fetched);
     } catch {
       // No instance yet, or the list could not be fetched: the next signal tries again.
     }
-  }, []);
+  }, [loadDiff]);
 
   useEffect(() => {
     load();
@@ -120,8 +158,20 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
     };
   }, [load]);
 
+  const openReview = (on: ReviewTab) => {
+    reviewOpen.current = true;
+    setReviewing(true);
+    setTab(on);
+    void loadDiff();
+  };
+
   const closeReview = () => {
     if (busy) return;
+    reviewOpen.current = false;
+    diffFetches.current += 1; // an answer still on its way is for a review that is gone
+    setDiff(null);
+    setDiffError(null);
+    setDiffLoading(false);
     setReviewing(false);
     setFailed(null);
     setError(null);
@@ -194,12 +244,13 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
       if (!about) {
         setError(t("listChanged"));
       }
-      setReviewing(true);
+      // The report points at changes: shown one by one, where they are marked.
+      openReview(about && pointedAt(about).length > 0 ? "changes" : "result");
     } catch (err) {
       await load();
       setFailed(null);
       setError(thrownMessage(err, t("commitFailed")));
-      setReviewing(true);
+      openReview("result");
     } finally {
       setBusy(null);
     }
@@ -255,7 +306,7 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => setReviewing(true)}
+                  onClick={() => openReview("result")}
                   className="bg-white/20 text-white border-white/40 hover:bg-white/30 hover:text-white font-medium shadow-sm"
                 >
                   <ListChecks className="h-4 w-4 mr-2" />
@@ -320,80 +371,93 @@ export function PendingChangesBanner({ commitConfirm }: PendingChangesBannerProp
           )}
 
           {/* Never smaller than a few lines: a window too short for all of it scrolls the dialog instead. */}
-          <div className="flex-1 min-h-32 overflow-y-auto md:scroll-pt-24 pr-3">
-            {changes.length === 0 ? (
-              <p className="text-sm text-muted-foreground">{t("none")}</p>
-            ) : (
-              <ul className="space-y-3">
-                {changes.map((change) => {
-                  const who = authorLabel(change.author);
-                  const open = showsCommands(change, chosen);
-                  return (
-                    <Collapsible
-                      asChild
-                      key={change.id}
-                      open={open}
-                      onOpenChange={(now) => setChosen((was) => new Map(was).set(change.id, now))}
-                      disabled={change.operations === null}
-                    >
-                      <li className={cn("rounded border p-3", marked.has(change.id) && "border-destructive/60 bg-destructive/5")}>
-                        {/*
-                          Stays in view while its commands scroll: which change this is, and the way to close it.
-                          Only on a window wide enough that the line takes two rows at most; the list's scroll
-                          padding (md:scroll-pt-24) is taller than that, so a focused control is not left under it.
-                        */}
-                        <div className="md:sticky md:top-0 md:z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
-                          <CollapsibleTrigger className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
-                            {/* One row whatever the name's length: the arrow stays beside the name it opens. */}
-                            <span className="flex min-w-0 max-w-full items-center gap-2">
-                              {change.operations !== null && (
-                                open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
-                              )}
-                              <span
-                                className="min-w-0 truncate font-medium"
-                                title={who.key === "authorNamed" ? who.name : undefined}
-                              >
-                                {who.key === "authorNamed" ? who.name : t(who.key)}
+          <Tabs
+            value={tab}
+            onValueChange={(value) => setTab(value === "changes" ? "changes" : "result")}
+            className="flex-1 min-h-32 flex flex-col"
+          >
+            <TabsList className="shrink-0">
+              <TabsTrigger value="result">{t("tabResult")}</TabsTrigger>
+              <TabsTrigger value="changes">{t("tabByChange", { count: changes.length })}</TabsTrigger>
+            </TabsList>
+            <TabsContent value="result" className="flex-1 min-h-0 overflow-y-auto pr-3">
+              <PendingDiffView diff={diff} loading={diffLoading} error={diffError} />
+            </TabsContent>
+            <TabsContent value="changes" className="flex-1 min-h-0 overflow-y-auto md:scroll-pt-24 pr-3">
+              {changes.length === 0 ? (
+                <p className="text-sm text-muted-foreground">{t("none")}</p>
+              ) : (
+                <ul className="space-y-3">
+                  {changes.map((change) => {
+                    const who = authorLabel(change.author);
+                    const open = showsCommands(change, chosen);
+                    return (
+                      <Collapsible
+                        asChild
+                        key={change.id}
+                        open={open}
+                        onOpenChange={(now) => setChosen((was) => new Map(was).set(change.id, now))}
+                        disabled={change.operations === null}
+                      >
+                        <li className={cn("rounded border p-3", marked.has(change.id) && "border-destructive/60 bg-destructive/5")}>
+                          {/*
+                            Stays in view while its commands scroll: which change this is, and the way to close it.
+                            Only on a window wide enough that the line takes two rows at most; the list's scroll
+                            padding (md:scroll-pt-24) is taller than that, so a focused control is not left under it.
+                          */}
+                          <div className="md:sticky md:top-0 md:z-10 -mx-3 -my-3 flex items-start justify-between gap-3 rounded bg-background p-3">
+                            <CollapsibleTrigger className="flex min-w-0 flex-1 flex-wrap items-center gap-2 rounded text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                              {/* One row whatever the name's length: the arrow stays beside the name it opens. */}
+                              <span className="flex min-w-0 max-w-full items-center gap-2">
+                                {change.operations !== null && (
+                                  open ? <ChevronDown className="h-4 w-4 shrink-0" /> : <ChevronRight className="h-4 w-4 shrink-0" />
+                                )}
+                                <span
+                                  className="min-w-0 truncate font-medium"
+                                  title={who.key === "authorNamed" ? who.name : undefined}
+                                >
+                                  {who.key === "authorNamed" ? who.name : t(who.key)}
+                                </span>
                               </span>
-                            </span>
-                            <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
-                            <span className="text-xs text-muted-foreground">
-                              {new Date(change.created_at).toLocaleString()}
-                            </span>
-                            {change.operations !== null && (
+                              <Badge variant="secondary" className="font-mono">{change.feature}</Badge>
                               <span className="text-xs text-muted-foreground">
-                                {t("commandCount", { count: change.operations.length })}
+                                {new Date(change.created_at).toLocaleString()}
                               </span>
+                              {change.operations !== null && (
+                                <span className="text-xs text-muted-foreground">
+                                  {t("commandCount", { count: change.operations.length })}
+                                </span>
+                              )}
+                              {!change.for_this_version && <Badge variant="destructive">{t("otherVersion")}</Badge>}
+                            </CollapsibleTrigger>
+                            {change.can_remove && (
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                onClick={() => (removalNeedsConfirm(change) ? ask(change) : takeOut(change))}
+                                disabled={busy !== null}
+                                aria-label={t("remove")}
+                                title={t("remove")}
+                              >
+                                {busy === change.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                              </Button>
                             )}
-                            {!change.for_this_version && <Badge variant="destructive">{t("otherVersion")}</Badge>}
-                          </CollapsibleTrigger>
-                          {change.can_remove && (
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => (removalNeedsConfirm(change) ? ask(change) : takeOut(change))}
-                              disabled={busy !== null}
-                              aria-label={t("remove")}
-                              title={t("remove")}
-                            >
-                              {busy === change.id ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                            </Button>
-                          )}
-                        </div>
-                        <CollapsibleContent className="mt-3">
-                          {change.operations === null ? (
-                            <p className="text-sm text-destructive">{t("unreadable")}</p>
-                          ) : (
-                            <OperationList operations={change.operations} />
-                          )}
-                        </CollapsibleContent>
-                      </li>
-                    </Collapsible>
-                  );
-                })}
-              </ul>
-            )}
-          </div>
+                          </div>
+                          <CollapsibleContent className="mt-3">
+                            {change.operations === null ? (
+                              <p className="text-sm text-destructive">{t("unreadable")}</p>
+                            ) : (
+                              <OperationList operations={change.operations} />
+                            )}
+                          </CollapsibleContent>
+                        </li>
+                      </Collapsible>
+                    );
+                  })}
+                </ul>
+              )}
+            </TabsContent>
+          </Tabs>
 
           {waits && <p className="shrink-0 text-sm text-muted-foreground">{t("waitsForConfirm")}</p>}
           {armsTimer && <p className="shrink-0 text-sm text-muted-foreground">{t("armsTimer")}</p>}

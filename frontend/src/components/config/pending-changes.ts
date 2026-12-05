@@ -1,6 +1,7 @@
 import type { CommitConfirmStatus } from "@/lib/api/config";
 import type {
-  CommitPendingResponse, PendingAuthor, PendingChange, PendingConflict, PendingOperation, PendingScope,
+  CommitPendingResponse, PendingAuthor, PendingChange, PendingConflict, PendingDiff, PendingDiffLine,
+  PendingOperation, PendingScope,
 } from "@/lib/api/pending";
 
 /** What the backend puts in place of everything after a node that holds a secret. */
@@ -58,6 +59,16 @@ export function operationParts(operation: PendingOperation): CommandPart[] {
       },
     };
   });
+}
+
+/** The words of a config line, each quoted where a command would quote it (see operationParts). */
+export function wordParts(words: string[]): CommandPart[] {
+  return operationParts({ op: "set", path: words }).slice(1);
+}
+
+/** Words as a command writes them, a long one shortened to its start and end (the whole of it is not wanted here). */
+export function shortText(words: string[]): string {
+  return wordParts(words).map((part) => (part.cut ? `${part.cut.start}…${part.cut.end}` : part.text)).join(" ");
 }
 
 /** A config path as it is written in a command: each name quoted where a command would quote it. */
@@ -209,4 +220,57 @@ export function conflictReasonKey(reason: string): ConflictReasonKey {
     default:
       return "conflictOther";
   }
+}
+
+/** What a line of the review is, as a message key (read out beside the line's colour). */
+export type DiffStatusKey = "diffAdded" | "diffRemoved" | "diffChanged";
+
+export function diffStatusKey(status: PendingDiffLine["status"]): DiffStatusKey | null {
+  switch (status) {
+    case "added":
+      return "diffAdded";
+    case "removed":
+      return "diffRemoved";
+    case "changed":
+      return "diffChanged";
+    default:
+      return null;
+  }
+}
+
+/**
+ * What a changed leaf held before, when it can be told from what it holds now: its old value.
+ * Null for any other line, and when both values come masked (a secret changed: the line says
+ * that, not what it was).
+ */
+export function diffOldValue(line: PendingDiffLine): string[] | null {
+  const old = line.old_words;
+  if (line.status !== "changed" || !old || old.length === 0) {
+    return null;
+  }
+  const before = old.slice(-1);
+  return before[0] === MASK && line.words[line.words.length - 1] === MASK ? null : before;
+}
+
+/**
+ * Who made the pending changes behind a line: each author once, in the order of the changes.
+ * A change the review does not list (it can only be one the caller may not see) names nobody.
+ */
+export function diffAuthors(line: PendingDiffLine, diff: PendingDiff): AuthorLabel[] {
+  const byId = new Map(diff.changes.map((change) => [change.id, change.author]));
+  const seen = new Set<string>();
+  const labels: AuthorLabel[] = [];
+  for (const id of line.changes) {
+    const author = byId.get(id);
+    if (!author) {
+      continue;
+    }
+    const label = authorLabel(author);
+    const key = JSON.stringify(label);
+    if (!seen.has(key)) {
+      seen.add(key);
+      labels.push(label);
+    }
+  }
+  return labels;
 }

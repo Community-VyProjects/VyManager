@@ -1,6 +1,7 @@
 """The in-memory candidate of each router and its write-through."""
 
 import asyncio
+import dataclasses
 import logging
 import os
 import threading
@@ -937,6 +938,148 @@ def test_when_the_stored_candidates_cannot_be_loaded_staging_is_refused(error, r
     with caplog.at_level(logging.ERROR):
         asyncio.run(main())
     assert "Could not load staged changes" in caplog.text
+
+
+# ---------------------------------------------------------------------------
+# Cutting down changes a later save replaces (#1859)
+# ---------------------------------------------------------------------------
+
+
+def test_a_new_save_cuts_down_and_removes_what_it_replaces_once_its_row_is_written():
+    async def main():
+        pool = RecordingPool()
+        await candidate_state.load_and_attach(pool)
+        row = verified_row("inst-1")
+        as_actor()
+        both = await stage(row, (operation("a"), operation("b")), "rolling", "interfaces")
+        whole = await stage(row, (operation("c"),), "rolling", "interfaces")
+        told = []
+        real_tell = candidate_state._tell
+        candidate_state._tell = told.append
+        try:
+            new = await stage(row, (operation("d"),), "rolling", "interfaces", [(both, (operation("b"),)), (whole, ())])
+        finally:
+            candidate_state._tell = real_tell
+        await candidate_state.flush_and_detach_store()
+
+        (cut, last) = candidate_state.pending(row)
+        assert last is new
+        assert (cut.id, cut.seq, cut.created_at, cut.author, cut.feature) == (both.id, both.seq, both.created_at, both.author, both.feature)
+        assert cut.operations == (operation("b"),)
+        assert told == [ROUTER]  # once, for the whole save
+        assert pool.statements[2:] == [("INSERT", new.id), ("UPDATE", both.id), ("DELETE", (whole.id,))]
+
+    asyncio.run(main())
+
+
+def test_a_save_that_only_replaces_stages_nothing_new_and_says_the_candidate_changed(stored, monkeypatch):
+    row = verified_row("inst-1")
+    as_actor()
+    first = candidate_state.stage(row, OPS, "rolling", "interfaces")
+    told = []
+    monkeypatch.setattr(candidate_state, "_tell", told.append)
+
+    assert candidate_state.stage(row, (), "rolling", "interfaces", [(first, ())]) is None
+
+    assert candidate_state.pending(row) == ()
+    assert told == [ROUTER]
+    # Its place in the order was not used.
+    assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 2
+
+
+def test_a_change_that_is_no_longer_the_one_read_is_left_as_it_is(stored, monkeypatch):
+    row = verified_row("inst-1")
+    as_actor()
+    first = candidate_state.stage(row, (operation("a"), operation("b")), "rolling", "interfaces")
+    gone = candidate_state.stage(row, OPS, "rolling", "interfaces")
+    candidate_state.remove(row, [gone.id])
+    key = device_keys.key_for(row)
+    reloaded = dataclasses.replace(first)  # equal, but another object: the candidate was loaded again
+    candidate_state._candidates[key] = [reloaded]
+    told = []
+    monkeypatch.setattr(candidate_state, "_tell", told.append)
+
+    assert candidate_state.stage(row, (), "rolling", "interfaces", [(first, (operation("b"),)), (gone, ())]) is None
+
+    assert candidate_state.pending(row) == (reloaded,) and candidate_state.pending(row)[0] is reloaded
+    assert told == []  # nothing changed
+
+
+def test_nothing_is_cut_down_when_the_new_change_is_refused():
+    async def main():
+        pool = RecordingPool()
+        row = verified_row("inst-1")
+        as_actor()
+        await candidate_state.load_and_attach(pool)
+        first = await stage(row, OPS, "rolling", "interfaces")
+        pool.fail_on = "INSERT"
+
+        with pytest.raises(candidate_state.CannotStage):
+            await stage(row, (operation("d"),), "rolling", "interfaces", [(first, ())])
+        await candidate_state.flush_and_detach_store()
+
+        assert [change.id for change in candidate_state.pending(row)] == [first.id]
+        assert not [statement for statement in pool.statements if statement[0] == "UPDATE"]
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("new", [(), (operation("d"),)], ids=["only-replaces", "with-a-new-change"])
+def test_a_change_that_cannot_be_sealed_again_leaves_the_candidate_as_it_was(stored, monkeypatch, new):
+    row = verified_row("inst-1")
+    as_actor()
+    first = candidate_state.stage(row, (operation("a"), operation("b")), "rolling", "interfaces")
+
+    def refuse(*_args):
+        raise ValueError("bad hex")
+
+    monkeypatch.setattr(candidate_state.store, "reseal_change", refuse)
+    with pytest.raises(candidate_state.CannotStage) as refused:
+        candidate_state.stage(row, new, "rolling", "interfaces", [(first, (operation("b"),))])
+
+    assert str(refused.value) == candidate_state.NO_KEY
+    assert candidate_state.pending(row) == (first,)
+    assert candidate_state.stage(row, OPS, "rolling", "interfaces").seq == 2
+
+
+def test_a_save_that_only_replaces_is_refused_while_the_candidates_cannot_be_trusted(stored):
+    row = verified_row("inst-1")
+    as_actor()
+    first = candidate_state.stage(row, OPS, "rolling", "interfaces")
+
+    with candidate_state._lock:
+        candidate_state._reloading = True
+    try:
+        with pytest.raises(candidate_state.CannotStage, match="being loaded"):
+            candidate_state.stage(row, (), "rolling", "interfaces", [(first, ())])
+    finally:
+        with candidate_state._lock:
+            candidate_state._reloading = False
+    with candidate_state._lock:
+        candidate_state._load_error = "Staged changes could not be loaded (test)"
+    with pytest.raises(candidate_state.CannotStage, match="could not be loaded"):
+        candidate_state.stage(row, (), "rolling", "interfaces", [(first, ())])
+
+    assert candidate_state._candidates[device_keys.key_for(row)] == [first]
+
+
+def test_the_write_of_what_is_cut_down_is_queued_under_the_lock_and_said_outside_it(stored, monkeypatch):
+    row = verified_row("inst-1")
+    as_actor()
+    first = candidate_state.stage(row, OPS, "rolling", "interfaces")
+    held, said = [], []
+    monkeypatch.setattr(
+        candidate_state._writes, "schedule",
+        lambda _write: held.append(candidate_state._lock.locked()) or "not queued",
+    )
+    monkeypatch.setattr(
+        candidate_state._writes, "warn", lambda reason: said.append((candidate_state._lock.locked(), reason)),
+    )
+
+    candidate_state.stage(row, (), "rolling", "interfaces", [(first, ())])
+
+    assert held == [True]
+    assert said == [(False, "not queued")]
 
 
 # ---------------------------------------------------------------------------

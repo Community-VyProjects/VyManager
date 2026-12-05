@@ -11,7 +11,7 @@ under; committing everyone's needs write on the configuration.
 """
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Dict, List, Literal, Optional, Tuple
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -21,7 +21,7 @@ import candidate_state
 import commit_confirm_state
 import config_commits
 import device_keys
-from config_candidate import kinds, masking
+from config_candidate import kinds, masking, net
 from config_candidate.store import StagedChange
 from fastapi_permissions import (
     is_read_only_token,
@@ -64,6 +64,35 @@ class PendingChange(BaseModel):
 
 class PendingChangesResponse(BaseModel):
     changes: List[PendingChange]
+
+
+class PendingDiffLine(BaseModel):
+    """One line of the router's config as the pending changes would leave it (see ``net.diff_lines``)."""
+
+    depth: int
+    # "same" for a line shown for context (or, with ``more``, for that many unchanged entries left out).
+    status: Literal["same", "added", "removed", "changed"]
+    # The words of the line as printed, secrets masked: a node, a tag node and its value, or a leaf and one value.
+    words: List[str]
+    # For a changed leaf: the line as the router has it now.
+    old_words: Optional[List[str]] = None
+    more: int = 0
+    # The pending changes that make this line differ (ids from ``changes``).
+    changes: List[str] = []
+
+
+class PendingDiffChange(BaseModel):
+    id: str
+    feature: str
+    author: PendingAuthor
+
+
+class PendingDiffResponse(BaseModel):
+    lines: List[PendingDiffLine]
+    changes: List[PendingDiffChange]
+    # Changes not in the comparison: they cannot be read here, were staged for another VyOS
+    # release, or no longer fit the configuration tree.
+    left_out: List[str] = []
 
 
 class DiscardPendingRequest(BaseModel):
@@ -215,14 +244,8 @@ def _remove_between_commits(
         return removed
 
 
-@router.get("", response_model=PendingChangesResponse)
-async def list_pending(request: Request):
-    """The changes staged for the active instance's router, oldest first.
-
-    Every change for who may read the configuration; for anyone else their
-    own, which they staged from a page they may write and must be able to
-    see, commit and withdraw.
-    """
+async def _visible(request: Request) -> List[StagedChange]:
+    """The pending changes the caller may see: all of them with read on the configuration, else their own."""
     try:
         await require_read_permission(request, FeatureGroup.CONFIGURATION)
         sees_all = True
@@ -232,16 +255,84 @@ async def list_pending(request: Request):
         sees_all = False
     instance = require_session_instance(request)
     actor = commit_confirm_state.current_actor.get()
+    return [change for change in candidate_state.pending(instance["id"]) if sees_all or _is_mine(change, actor)]
+
+
+@router.get("", response_model=PendingChangesResponse)
+async def list_pending(request: Request):
+    """The changes staged for the active instance's router, oldest first.
+
+    Every change for who may read the configuration; for anyone else their
+    own, which they staged from a page they may write and must be able to
+    see, commit and withdraw.
+    """
+    changes = await _visible(request)
+    instance = require_session_instance(request)
+    actor = commit_confirm_state.current_actor.get()
     train = kinds.train_for(instance.get("vyos_version") or "1.5")
-    changes = [
-        change for change in candidate_state.pending(instance["id"]) if sees_all or _is_mine(change, actor)
-    ]
     removes_others = False
     if any(not _is_mine(change, actor) for change in changes):
         removes_others = await _may_write_configuration(request) and await _may_remove_others(request)
     removes_own = not is_read_only_token(request)  # what remove_pending asks for one's own
     return PendingChangesResponse(
         changes=[_shown(change, actor, train, removes_own, removes_others) for change in changes],
+    )
+
+
+# A config read the router refused or did not answer, as the review is told: never the
+# router's own 401/403 (the browser would take it for its own session), never its text.
+_REVIEW_READ_FAILED = "The router's configuration could not be read, so the pending changes cannot be compared with it."
+
+
+def _review(live: Dict[str, Any], version: str, changes: List[StagedChange]) -> Tuple[List[net.DiffLine], List[str]]:
+    """The lines of the comparison, and the changes left out of it."""
+    known = kinds.kinds_for(version)
+    train = kinds.train_for(version)
+    shown = [
+        net.ChangeOps(
+            id=change.id, train=change.train,
+            operations=None if change.operations is None else [operation.as_operation() for operation in change.operations],
+        )
+        for change in changes
+    ]
+    view, _applied, left_out = net.candidate_view(live, known, train, shown)
+    return net.diff_lines(live, view, known, train, shown), left_out
+
+
+@router.get("/diff", response_model=PendingDiffResponse)
+async def pending_diff(request: Request):
+    """The router's configuration with the pending changes highlighted: what a commit would change.
+
+    The router's config is read afresh and the pending changes the caller
+    may see (see list_pending) are laid over it in order; only what then
+    differs is listed, with the nodes above it for context. Each line that
+    differs names the changes behind it. Secrets are masked as in the list.
+    """
+    changes = await _visible(request)
+    actor = commit_confirm_state.current_actor.get()
+    if not changes:
+        return PendingDiffResponse(lines=[], changes=[])
+    service = get_live_vyos_service(request)
+    live, failure = await run_in_threadpool(service.read_for_review)
+    if failure is not None or live is None:
+        status = 502 if failure is None or failure.status in (401, 403) else failure.status
+        raise HTTPException(status_code=status, detail=_REVIEW_READ_FAILED)
+    version = service.get_version()
+    train = kinds.train_for(version)
+    lines, left_out = await run_in_threadpool(_review, live, version, changes)
+    return PendingDiffResponse(
+        lines=[
+            PendingDiffLine(
+                depth=line.depth, status=line.status, words=line.words, old_words=line.old_words,
+                more=line.more, changes=line.changes,
+            )
+            for line in lines
+        ],
+        changes=[
+            PendingDiffChange(id=change.id, feature=change.feature, author=_shown(change, actor, train).author)
+            for change in changes
+        ],
+        left_out=left_out,
     )
 
 

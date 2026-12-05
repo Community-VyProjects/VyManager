@@ -96,7 +96,19 @@
     "removeOthersDescription": "This change was saved by someone else. It is taken out and will not reach the router. This cannot be undone.",
     "removing": "Removing...",
     "listChanged": "The commit did not go through, and the pending changes changed while it ran. Review them and commit again.",
-    "stagedNote": "Pending: it reaches the router when the pending changes are committed."
+    "stagedNote": "Pending: it reaches the router when the pending changes are committed.",
+    "tabResult": "What changes",
+    "tabByChange": "By change ({count})",
+    "diffLoading": "Comparing with the router's configuration…",
+    "diffFailed": "The pending changes could not be compared with the router's configuration.",
+    "diffNothing": "Together, the pending changes change nothing on the router.",
+    "diffMore": "{count, plural, one {# more entry, unchanged} other {# more entries, unchanged}}",
+    "diffAdded": "added",
+    "diffRemoved": "removed",
+    "diffChanged": "changed",
+    "diffWas": "was <old>{value}</old>",
+    "diffSecretChanged": "secret value changed",
+    "diffLeftOut": "{count, plural, one {# pending change is not in this comparison: it cannot be read here, was saved for another VyOS version, or no longer fits the configuration. It is listed under By change.} other {# pending changes are not in this comparison: they cannot be read here, were saved for another VyOS version, or no longer fit the configuration. They are listed under By change.}}"
   },
   "commitNotice": {
     "committedTitle": "{name} committed changes",
