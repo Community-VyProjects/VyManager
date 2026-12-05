@@ -120,7 +120,7 @@ def test_capabilities_values_follow_the_version():
 
     assert "woima" in v14["protocols"] and "googledomains" in v14["protocols"]
     assert "porkbun" not in v14["protocols"]
-    assert "porkbun" in v15["protocols"] and "he.net" in v15["protocols"]
+    assert "porkbun" in v15["protocols"]
     assert "woima" not in v15["protocols"]
     assert set(v15["protocols"]) - set(v14["protocols"]) == {"ddns.fm", "he.net", "inwx", "porkbun"}
     assert set(v14["protocols"]) - set(v15["protocols"]) == {"googledomains", "woima"}
