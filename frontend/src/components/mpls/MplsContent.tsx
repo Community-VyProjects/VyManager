@@ -636,7 +636,7 @@ export function MplsContent() {
               </TabsTrigger>
             </TabsList>
 
-            <TabsContent value="overview" className="space-y-4">
+            <TabsContent value="overview" forceMount className="space-y-4 data-[state=inactive]:hidden">
               <Card>
                 <CardHeader className="pb-3">
                   <div className="flex items-center justify-between">
@@ -689,7 +689,7 @@ export function MplsContent() {
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base">{t("overview.ldpSummary")}</CardTitle>
                     {ldp && (
-                      <Button variant="ghost" size="sm" onClick={() => setActiveTab("ldp-general")}>
+                      <Button variant="ghost" size="sm" onClick={() => setActiveTab("ldp-general")} disabled={sectionSaves > 0}>
                         {t("overview.configureLdp")}
                       </Button>
                     )}
