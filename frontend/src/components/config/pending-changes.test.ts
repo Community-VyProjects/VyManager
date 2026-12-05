@@ -5,6 +5,7 @@ import type { CommitPendingResponse, PendingAuthor, PendingChange, PendingDiff, 
 import {
   authorLabel,
   diffAuthors,
+  diffCompared,
   diffLineKeys,
   diffOldValue,
   diffStatusKey,
@@ -359,6 +360,13 @@ describe("the review of what the pending changes do", () => {
       { key: "authorYou" }, { key: "authorOtherOrganization" },
     ]);
     assert.deepEqual(diffAuthors(line({ changes: [] }), diff), []);
+  });
+
+  it("says nothing was compared when there is no change or every one was left out", () => {
+    const changes = [{ id: "a", author: author() }, { id: "b", author: author() }];
+    assert.equal(diffCompared({ lines: [], changes: [], left_out: [] }), false);
+    assert.equal(diffCompared({ lines: [], changes, left_out: ["a", "b"] }), false);
+    assert.equal(diffCompared({ lines: [], changes, left_out: ["a"] }), true);
   });
 
   it("keys a line by what it is, so a line that moves keeps its key, and a repeated line gets its own", () => {

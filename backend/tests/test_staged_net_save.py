@@ -204,6 +204,29 @@ def test_a_regenerated_monitoring_key_replaces_the_pending_key_it_was_generated_
     assert pending() == [("u-alice", [("set", *key, "type", "ssh-ed25519"), ("set", *key, "key", "AAAAnew")])]
 
 
+def test_a_later_delete_of_a_leaf_keeps_the_earlier_set_that_creates_its_parent(stored):
+    svc = service()  # no `service ssh` on the router
+    save(svc, ("set", "service", "ssh", "loglevel", "verbose"))
+
+    save(svc, ("delete", "service", "ssh", "loglevel"))
+
+    # Committed, the two still leave `service ssh` (SSH on), as they did before folding existed.
+    assert pending() == [
+        ("u-alice", [("set", "service", "ssh", "loglevel", "verbose")]),
+        ("u-alice", [("delete", "service", "ssh", "loglevel")]),
+    ]
+
+
+def test_a_later_delete_of_a_leaf_folds_the_earlier_set_where_the_parent_is_there(stored):
+    svc = service(live={**LIVE, "service": {"ssh": {}}})
+    save(svc, ("set", "service", "ssh", "loglevel", "verbose"))
+
+    response = save(svc, ("delete", "service", "ssh", "loglevel"))
+
+    assert (response.status, response.result) == (200, {"staged": None})
+    assert pending() == []
+
+
 def test_a_save_the_candidate_already_holds_is_told_to_the_page_as_pending(stored, monkeypatch):
     svc = service()
     save(svc, HOST_NAME, user="u-bob", name="Bob")
@@ -216,6 +239,19 @@ def test_a_save_the_candidate_already_holds_is_told_to_the_page_as_pending(store
     assert (response.status, response.result) == (200, {"staged": None})
     assert pending() == [("u-bob", [HOST_NAME])]
     assert noted == [True]
+
+
+def test_a_save_inside_an_object_another_change_touches_is_not_told_as_pending(stored, monkeypatch):
+    svc = service()
+    save(svc, ("set", "interfaces", "dummy", "dum0", "description", "bob"), user="u-bob", name="Bob")
+    noted = []
+    monkeypatch.setattr(config_revisions, "note_staged", lambda: noted.append(True))
+
+    # Alice's page sends the object back as it is on the router: Bob's pending leaf is not hers.
+    response = save(svc, ("set", "interfaces", "dummy", "dum0"))
+
+    assert (response.status, response.result) == (200, {"staged": None})
+    assert noted == []
 
 
 def test_a_save_is_refused_before_it_is_judged_while_the_stored_candidates_are_not_loaded(stored, monkeypatch):

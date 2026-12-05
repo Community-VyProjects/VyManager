@@ -270,6 +270,12 @@ export function diffOldValue(line: PendingDiffLine): string[] | null {
   return before[0] === MASK && line.words[line.words.length - 1] === MASK ? null : before;
 }
 
+/** Whether the review compared any change: not when there is none, or every one was left out. */
+export function diffCompared(diff: PendingDiff): boolean {
+  const left = new Set(diff.left_out);
+  return diff.changes.some((change) => !left.has(change.id));
+}
+
 /**
  * A React key for each line of the review, from what the line is rather than where it is (so a
  * line that moves after a refetch keeps its state, such as a long value shown whole): its depth,

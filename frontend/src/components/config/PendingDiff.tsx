@@ -6,7 +6,7 @@ import { Loader2 } from "lucide-react";
 import type { PendingDiff, PendingDiffLine } from "@/lib/api/pending";
 import { cn } from "@/lib/utils";
 import { LongPart } from "./OperationList";
-import { diffAuthors, diffLineKeys, diffOldValue, diffStatusKey, shortText, wordParts } from "./pending-changes";
+import { diffAuthors, diffCompared, diffLineKeys, diffOldValue, diffStatusKey, shortText, wordParts } from "./pending-changes";
 
 /** The words of a line as a command writes them; a long value is shortened until asked for. */
 function Words({ words }: { words: string[] }) {
@@ -89,8 +89,7 @@ export function PendingDiffView({ diff, loading, error }: { diff: PendingDiff | 
   }
   const differs = diff.lines.some((line) => line.status !== "same");
   const keys = diffLineKeys(diff.lines);
-  // What was compared: none of the changes, when there are none or every one was left out.
-  const compared = diff.changes.length > 0;
+  const compared = diffCompared(diff);
   return (
     <div className="space-y-2" aria-busy={loading}>
       {loading && (

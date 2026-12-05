@@ -1125,18 +1125,16 @@ class VyOSService:
                 before, _applied, _left_out = net.candidate_view(live, known, train, [
                     net.ChangeOps.of(change, trims.get(change.id)) for change in pending
                 ])
-                # Whether the candidate, not the router, holds what this save names: then the
-                # save is pending even when it stages nothing itself.
-                held = any(
-                    conflicts.lookup(before, node) != conflicts.lookup(live, node)
-                    for node in {tuple(tree.node_path(known, operation["path"])) for operation in operations}
-                )
+                kept = net.without_no_ops(before, known, operations)
+                # Operations that change the page's config but not the candidate: the candidate holds
+                # them, so the save is pending even when it stages nothing itself.
+                held = bool(set(net.without_no_ops(live, known, operations)) - set(kept))
                 staged = [
                     StagedOperation(
                         op=operations[index]["op"], path=tuple(operations[index]["path"]),
                         observed=conflicts.observe(live, known, operations[index]),
                     )
-                    for index in net.without_no_ops(before, known, operations)
+                    for index in kept
                 ]
             except tree.PathError:
                 # The router took the path, VyManager's own list for this release does not have it.
@@ -1171,27 +1169,24 @@ class VyOSService:
         """What is left of the request's author's pending changes once this save replaces part of them.
 
         By change id, only for changes that lose an operation (see
-        ``net.superseded``). Only the author's own: another user's change
-        on the same node stays, and the commit reports the collision. Not
-        for a save with no user behind it, nor for a change that does not
-        open, is for another release or no longer fits the tree.
+        ``net.folds``: never so that the commit gives another config, judged
+        on ``live``, the config the save is judged against). Only the
+        author's own: another user's change on the same node stays, and the
+        commit reports the collision. Not for a save with no user behind it,
+        nor for a change that does not open, is for another release or no
+        longer fits the tree.
         """
         actor = commit_confirm_state.current_actor.get()
         if actor is None or not actor.user_id:
             return {}
+        mine = {change.id for change in pending if change.author.user_id == actor.user_id}
+        gone = net.folds(live, known, train, [net.ChangeOps.of(change) for change in pending], mine, operations)
         left: Dict[str, Tuple[StagedOperation, ...]] = {}
         for change in pending:
-            if change.author.user_id != actor.user_id or change.train != train or change.operations is None:
-                continue
-            try:
-                gone = set(net.superseded(
-                    known, [operation.as_operation() for operation in change.operations], operations, live,
-                ))
-            except tree.PathError:
-                continue
-            if gone:
+            if change.id in gone:
+                cut = set(gone[change.id])
                 left[change.id] = tuple(
-                    operation for index, operation in enumerate(change.operations) if index not in gone
+                    operation for index, operation in enumerate(change.operations or ()) if index not in cut
                 )
         return left
 

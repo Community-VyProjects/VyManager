@@ -7,8 +7,8 @@ that change nothing, or that a later save of the same author makes moot.
 
 - ``candidate_view``: the config with staged changes laid over it.
 - ``without_no_ops``: the operations of one save that change something.
-- ``superseded``: the operations of an author's earlier changes that a new
-  save of theirs replaces.
+- ``superseded`` and ``folds``: the operations of an author's earlier
+  changes that a new save of theirs replaces.
 - ``diff_lines``: the config with the changes highlighted, for review.
 
 Pure functions, no I/O.
@@ -84,6 +84,14 @@ def _above(upper: Node, node: Node) -> bool:
     return len(upper) < len(node) and node[: len(upper)] == upper
 
 
+def _applied(config: tree.Config, known: Kinds, operations: Iterable[tree.Operation]) -> tree.Config:
+    """A copy of ``config`` with these operations applied in order."""
+    result = deepcopy(config)
+    for operation in operations:
+        tree.apply_operation(result, known, operation)
+    return result
+
+
 def without_no_ops(before: tree.Config, known: Kinds, operations: Sequence[tree.Operation]) -> List[int]:
     """The indexes of the operations of one save that change something, given the config before it.
 
@@ -97,14 +105,16 @@ def without_no_ops(before: tree.Config, known: Kinds, operations: Sequence[tree.
     set of a node only creates it, so it is dropped where the node was there.
     What a delete that stays takes away has to be put back by the sets in the
     same save, so every operation at or below such a delete stays, even where
-    it changes nothing on its own. Raises tree.PathError for an operation
-    that does not fit the tree.
+    it changes nothing on its own.
+
+    What stays must give the config the whole save gives: where it does not
+    (a set that creates parents its own leaf's later delete leaves behind),
+    the dropped operations are put back in order until it does. Raises
+    tree.PathError for an operation that does not fit the tree.
     """
     parsed = [tree.parse_operation(known, operation) for operation in operations]
     nodes = [tuple(step.name for step in steps) for _op, steps, _value in parsed]
-    after = deepcopy(before)
-    for operation in operations:
-        tree.apply_operation(after, known, operation)
+    after = _applied(before, known, operations)
     changed = {node for node in set(nodes) if lookup(after, node) != lookup(before, node)}
     wiped = {
         node for (op, _steps, value), node in zip(parsed, nodes)
@@ -124,35 +134,38 @@ def without_no_ops(before: tree.Config, known: Kinds, operations: Sequence[tree.
             return False  # a set of a node only creates it, and it was there
         return node in changed
 
-    return [index for index in range(len(operations)) if stays(index)]
+    kept = [index for index in range(len(operations)) if stays(index)]
+    if len(kept) < len(operations) and _applied(before, known, [operations[index] for index in kept]) != after:
+        taken = set(kept)
+        for index in range(len(operations)):
+            if index in taken:
+                continue
+            taken.add(index)
+            if _applied(before, known, [operations[at] for at in sorted(taken)]) == after:
+                break
+        kept = sorted(taken)
+    return kept
 
 
-def superseded(
-    known: Kinds, earlier: Sequence[tree.Operation], new: Sequence[tree.Operation], base: tree.Config,
-) -> List[int]:
-    """The indexes of ``earlier`` operations (one change of the author's own) that ``new`` makes moot.
+def superseded(known: Kinds, earlier: Sequence[tree.Operation], new: Sequence[tree.Operation]) -> List[int]:
+    """The indexes of ``earlier`` operations (one change of the author's own) that ``new`` may make moot.
 
-    An earlier operation goes when a new one decides the whole content of
-    exactly its node: a set of a leaf that holds one value or none, or a
-    delete without a value. Only exact nodes: an earlier operation below or
-    above can still matter (a child set of an object the new save deletes, a
-    parent the new save only adds to). A delete replaces an earlier operation
-    only where the node's parent is in ``base`` (the config the save is
-    judged against, without the candidate): the earlier set may be what
-    creates the parent, and the parent has to stay (``set service ssh port
-    2222`` then ``delete service ssh port`` leaves ``service ssh``). An
-    earlier operation below a delete (without a value) of its own change
-    stays: it puts back part of what that delete takes. Raises
-    tree.PathError for an operation that does not fit the tree.
+    An earlier operation is a candidate when a new one decides the whole
+    content of exactly its node: a set of a leaf that holds one value or
+    none, or a delete without a value. Only exact nodes: an earlier
+    operation below or above can still matter (a child set of an object the
+    new save deletes, a parent the new save only adds to). An earlier
+    operation below a delete (without a value) of its own change stays: it
+    puts back part of what that delete takes, and the change taken on its
+    own (removed, committed alone) would no longer do so. ``folds`` decides
+    which candidates go. Raises tree.PathError for an operation that does
+    not fit the tree.
     """
     replaced: Set[Node] = set()
     for operation in new:
         op, steps, value = tree.parse_operation(known, operation)
-        node = tuple(step.name for step in steps)
-        if op == tree.SET and steps[-1].role == tree.LEAF and not steps[-1].is_multi:
-            replaced.add(node)
-        elif op == tree.DELETE and value is None and (len(node) == 1 or lookup(base, node[:-1]) is not None):
-            replaced.add(node)
+        if op == tree.DELETE and value is None or op == tree.SET and steps[-1].role == tree.LEAF and not steps[-1].is_multi:
+            replaced.add(tuple(step.name for step in steps))
     if not replaced:
         return []
     parsed = [tree.parse_operation(known, operation) for operation in earlier]
@@ -162,6 +175,60 @@ def superseded(
         index for index, node in enumerate(nodes)
         if node in replaced and not any(_above(upper, node) for upper in deleted)
     ]
+
+
+def folds(
+    live: tree.Config, known: Kinds, train: str, changes: Sequence[ChangeOps], mine: Set[str],
+    new: Sequence[tree.Operation],
+) -> Dict[str, List[int]]:
+    """What a new save makes moot in its author's pending changes: by change id, the indexes that go.
+
+    ``changes`` is the candidate in order, ``mine`` the ids of the author's
+    own (only those are cut), ``live`` the config the save is judged
+    against. The candidates are those of ``superseded``; they go only where
+    the candidate with the new save on it gives the same config without
+    them, so a cut never changes what a commit does (an earlier set that
+    is the only thing creating a parent the new delete of its leaf leaves
+    behind stays: ``set service ssh port 2222`` then ``delete service ssh
+    port`` leaves ``service ssh``). A change's candidates are tried
+    together, then one by one when together they change the result. A
+    change that does not open, is for another release or does not fit the
+    tree is not cut. Raises tree.PathError for a new operation that does
+    not fit the tree.
+    """
+
+    def result(cut: Dict[str, Set[int]]) -> tree.Config:
+        held = [
+            change if change.id not in cut else ChangeOps(
+                id=change.id, train=change.train,
+                operations=[op for index, op in enumerate(change.operations or ()) if index not in cut[change.id]],
+            )
+            for change in changes
+        ]
+        view, _applied_ids, _left_out = candidate_view(live, known, train, held)
+        return _applied(view, known, new)
+
+    goal: Optional[tree.Config] = None
+    cut: Dict[str, Set[int]] = {}
+    for change in changes:
+        if change.id not in mine or change.operations is None or change.train != train:
+            continue
+        try:
+            moot = superseded(known, change.operations, new)
+        except tree.PathError:
+            continue
+        if not moot:
+            continue
+        if goal is None:
+            goal = result({})
+        if result({**cut, change.id: set(moot)}) == goal:
+            cut[change.id] = set(moot)
+            continue
+        for index in moot:
+            trial = {**cut, change.id: cut.get(change.id, set()) | {index}}
+            if result(trial) == goal:
+                cut = trial
+    return {change_id: sorted(indexes) for change_id, indexes in cut.items()}
 
 
 # ---------------------------------------------------------------------------
@@ -192,6 +259,9 @@ class DiffLine:
     old_words: Optional[List[str]] = None
     more: int = 0
     changes: List[str] = field(default_factory=list)
+    # For a value of a multi leaf that is on both sides and only moved (the router keeps the
+    # values in the order they were set): the leaf, so the changes that moved it are named.
+    moved_in: Node = field(default=(), repr=False)
 
 
 def _child_kinds(kinds_node: Optional[Kinds], name: str) -> Optional[Kinds]:
@@ -326,10 +396,11 @@ class _Writer:
             while having[same] == wanting[same]:
                 same += 1
             gone, new = having[same:], wanting[same:]
-        for value in gone:
-            self.line(depth, REMOVED, here + [value], 2, tuple(here) + (value,))
-        for value in new:
-            self.line(depth, ADDED, here + [value], 2, tuple(here) + (value,))
+        for status, values in ((REMOVED, gone), (ADDED, new)):
+            for value in values:
+                self.line(depth, status, here + [value], 2, tuple(here) + (value,))
+                if value in having and value in wanting:
+                    self.lines[-1].moved_in = tuple(here)
         return same
 
     def _more(self, count: int, depth: int) -> None:
@@ -337,7 +408,7 @@ class _Writer:
             self.lines.append(DiffLine(depth=depth, status=SAME, words=[], node=(), more=count))
 
 
-def _touches(node: Node, operation_node: Node, op: str, line: DiffLine, stays: bool) -> bool:
+def _touches(node: Node, operation_node: Node, op: str, line: DiffLine, stays: bool, overwritten: bool) -> bool:
     """Whether an operation at ``operation_node`` is part of what makes this line differ.
 
     At the line's node (for a value of a multi leaf: at that value), unless
@@ -345,8 +416,12 @@ def _touches(node: Node, operation_node: Node, op: str, line: DiffLine, stays: b
     operation lost to a later one, or took away nothing. ``stays`` says
     whether the line's node is on both sides (a node where a leaf was: its
     removed and added lines are both the operation's). A delete above a line
-    it takes away or changes; a set inside an object it adds.
+    it takes away or changes; a set inside an object it adds. An operation
+    a later one ``overwritten`` is behind no line but the objects above it
+    that its set created.
     """
+    if overwritten:
+        return op == tree.SET and line.status == ADDED and _above(node, operation_node)
     if operation_node == node:
         if line.status == REMOVED and op == tree.SET or line.status == ADDED and op == tree.DELETE:
             return stays
@@ -388,14 +463,14 @@ def diff_lines(
             else:
                 decides = op == tree.DELETE and value is None or op == tree.SET and steps[-1].role == tree.LEAF
                 applied_ops.append((change.id, op, node, decides))
-    # An operation a later one (of any change) overwrites is behind no line: a later operation that
-    # decides its node, or a later delete (without a value) above it. Walked from the last.
-    touching: List[Tuple[str, str, Node]] = []
+    # Whether a later operation (of any change) overwrites each one: a later operation that decides
+    # its node, or a later delete (without a value) above it. Walked from the last.
+    touching: List[Tuple[str, str, Node, bool]] = []
     decided: Set[Node] = set()
     wiped: Set[Node] = set()
     for change_id, op, node, decides in reversed(applied_ops):
-        if node not in decided and not any(node[:length] in wiped for length in range(len(node))):
-            touching.append((change_id, op, node))
+        overwritten = node in decided or any(node[:length] in wiped for length in range(len(node)))
+        touching.append((change_id, op, node, overwritten))
         if decides:
             decided.add(node)
             if op == tree.DELETE:
@@ -405,7 +480,12 @@ def diff_lines(
         if line.status == SAME:
             continue
         stays = lookup(live, line.node) is not None and lookup(view, line.node) is not None
-        for change_id, op, operation_node in touching:
-            if change_id not in line.changes and _touches(line.node, operation_node, op, line, stays):
+        for change_id, op, operation_node, overwritten in touching:
+            if change_id not in line.changes and _touches(line.node, operation_node, op, line, stays, overwritten):
                 line.changes.append(change_id)
+        if not line.changes and line.moved_in:
+            # A value that only moved: the changes with an operation on its leaf moved it.
+            for change_id, _op, operation_node, _decides in applied_ops:
+                if change_id not in line.changes and operation_node[: len(line.moved_in)] == line.moved_in:
+                    line.changes.append(change_id)
     return writer.lines, left_out
