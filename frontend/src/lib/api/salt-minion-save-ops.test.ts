@@ -81,13 +81,13 @@ describe("save check", () => {
   it("accepts what the lab validators accept", () => {
     assert.equal(saltMinionProblem(draft(), RANGE), null);
     assert.equal(saltMinionProblem(draftFromConfig(EMPTY), RANGE), null);
-    for (const master of ["192.0.2.1", "2001:db8::1", "salt", "salt-1.example.com"]) {
+    for (const master of ["192.0.2.1", "2001:db8::1", "salt", "salt-1.example.com", "1.2.3.04"]) {
       assert.ok(isSaltMasterAddress(master), master);
     }
   });
 
   it("rejects a master the lab rejects", () => {
-    for (const master of ["-salt", "salt_master", "a b", "10.0.0.1,10.0.0.2"]) {
+    for (const master of ["-salt", "salt_master", "a b", "10.0.0.1,10.0.0.2", "::ffff:192.0.2.1", "fe80::1%eth0"]) {
       assert.deepEqual(saltMinionProblem(draft({ masters: [master] }), RANGE), {
         key: "masterInvalid",
         values: { master },

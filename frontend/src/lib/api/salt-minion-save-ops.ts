@@ -63,7 +63,9 @@ const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
 /** A `master` value the lab ip-address or fqdn validator takes. */
 export function isSaltMasterAddress(value: string): boolean {
   const master = text(value);
-  return isIPAddress(master) || FQDN.test(master);
+  // ipaddrcheck rejects an IPv6 address with a dotted IPv4 tail (::ffff:192.0.2.1).
+  const dottedIPv6 = master.includes(":") && master.includes(".");
+  return (isIPAddress(master) && !dottedIPv6) || FQDN.test(master);
 }
 
 export type SaltMinionProblem =

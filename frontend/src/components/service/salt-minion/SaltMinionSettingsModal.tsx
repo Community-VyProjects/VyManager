@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
@@ -87,102 +86,100 @@ export function SaltMinionSettingsModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
           <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-6 py-1">
-            <MultiValueInput
-              label={t("settings.masterServers")}
-              placeholder={t("settings.masterServersPlaceholder")}
-              values={draft.masters}
-              onChange={(masters) => update({ masters })}
+        <div className="space-y-6 py-1">
+          <MultiValueInput
+            label={t("settings.masterServers")}
+            placeholder={t("settings.masterServersPlaceholder")}
+            values={draft.masters}
+            onChange={(masters) => update({ masters })}
+          />
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-id" className="text-sm font-medium">
+              {t("settings.minionId")}
+            </Label>
+            <Input
+              id="sm-id"
+              placeholder={t("settings.minionIdPlaceholder")}
+              value={draft.id}
+              onChange={(e) => update({ id: e.target.value })}
             />
+          </div>
 
-            <Separator />
+          <Separator />
 
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-id" className="text-sm font-medium">
-                {t("settings.minionId")}
-              </Label>
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-interval" className="text-sm font-medium">
+              {t("settings.interval")}
+            </Label>
+            <div className="flex items-center gap-2">
               <Input
-                id="sm-id"
-                placeholder={t("settings.minionIdPlaceholder")}
-                value={draft.id}
-                onChange={(e) => update({ id: e.target.value })}
+                id="sm-interval"
+                type="number"
+                min={intervalRange.min}
+                max={intervalRange.max}
+                placeholder={t("settings.intervalPlaceholder", {
+                  value: String(capabilities.features.interval.default),
+                })}
+                value={draft.interval}
+                onChange={(e) => update({ interval: e.target.value })}
+                className="w-40"
               />
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-interval" className="text-sm font-medium">
-                {t("settings.interval")}
-              </Label>
-              <div className="flex items-center gap-2">
-                <Input
-                  id="sm-interval"
-                  type="number"
-                  min={intervalRange.min}
-                  max={intervalRange.max}
-                  placeholder={t("settings.intervalPlaceholder", {
-                    value: String(capabilities.features.interval.default),
-                  })}
-                  value={draft.interval}
-                  onChange={(e) => update({ interval: e.target.value })}
-                  className="w-40"
-                />
-                <span className="text-sm text-muted-foreground">{t("settings.minutes")}</span>
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-hash" className="text-sm font-medium">
-                {t("settings.hash")}
-              </Label>
-              <NamedListSelect
-                id="sm-hash"
-                value={draft.hash}
-                names={capabilities.features.hash.values || []}
-                onValueChange={(hash) => update({ hash })}
-                noneLabel={t("hash.defaultLabel", { value: capabilities.features.hash.default })}
-              />
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-master-key" className="text-sm font-medium">
-                {t("settings.masterKeyUrl")}
-              </Label>
-              <Input
-                id="sm-master-key"
-                placeholder="https://..."
-                value={draft.masterKey}
-                onChange={(e) => update({ masterKey: e.target.value })}
-              />
-            </div>
-
-            <Separator />
-
-            <div className="space-y-1.5">
-              <Label htmlFor="sm-source-interface" className="text-sm font-medium">
-                {t("settings.sourceInterface")}
-              </Label>
-              <InterfaceSelect
-                id="sm-source-interface"
-                value={draft.sourceInterface}
-                onValueChange={(sourceInterface) => update({ sourceInterface })}
-                noneOption={{ label: tc("none"), value: "" }}
-              />
+              <span className="text-sm text-muted-foreground">{t("settings.minutes")}</span>
             </div>
           </div>
-        </ScrollArea>
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-hash" className="text-sm font-medium">
+              {t("settings.hash")}
+            </Label>
+            <NamedListSelect
+              id="sm-hash"
+              value={draft.hash}
+              names={capabilities.features.hash.values || []}
+              onValueChange={(hash) => update({ hash })}
+              noneLabel={t("hash.defaultLabel", { value: capabilities.features.hash.default })}
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-master-key" className="text-sm font-medium">
+              {t("settings.masterKeyUrl")}
+            </Label>
+            <Input
+              id="sm-master-key"
+              placeholder="https://..."
+              value={draft.masterKey}
+              onChange={(e) => update({ masterKey: e.target.value })}
+            />
+          </div>
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="sm-source-interface" className="text-sm font-medium">
+              {t("settings.sourceInterface")}
+            </Label>
+            <InterfaceSelect
+              id="sm-source-interface"
+              value={draft.sourceInterface}
+              onValueChange={(sourceInterface) => update({ sourceInterface })}
+              noneOption={{ label: tc("none"), value: "" }}
+            />
+          </div>
+        </div>
 
         <FormErrorLine message={error} />
 

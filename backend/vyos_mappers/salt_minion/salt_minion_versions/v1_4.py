@@ -28,23 +28,34 @@ HASH_VALUES = ("md5", "sha1", "sha224", "sha256", "sha384", "sha512")
 
 # Lab fqdn validator. \Z and ASCII so a trailing newline cannot pass.
 _FQDN = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*\Z", re.ASCII)
-# Interface names from the 1.4 source-interface node.def.
+# The 1.4 source-interface node.def regex as validate-value applies it: the
+# alternation is not grouped, so only the first branch is anchored at the
+# start and only `lo` at the end (`eth0.10.20` passes at set time; verify then
+# requires the interface to exist). Searched, not fully matched.
 _INTERFACE = re.compile(
-    r"(?:(?:bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun|veth|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(?:\.\d+)?|pod-[-_a-zA-Z0-9]{1,11}|lo)\Z",
+    r"^(?:bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun|veth|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(?:.\d+)?|pod-[-_a-zA-Z0-9]{1,11}|lo\Z",
     re.ASCII,
 )
 
 
 def _text(value: str, label: str) -> str:
-    """A free-text leaf: set, and no control character (a newline)."""
-    if not value or any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+    """A free-text leaf: set, and every character printable.
+
+    The 1.4 conf script writes `id` unescaped into the minion YAML, where a
+    line separator (U+2028, U+0085) starts a new key.
+    """
+    if not value or not value.isprintable():
         raise ValueError(f"Invalid {label}")
     return value
 
 
 def _is_ip_address(value: str) -> bool:
-    """One IPv4 or IPv6 address; a zone (`fe80::1%eth0`) is not one."""
-    if "%" in value:
+    """One address as the lab's ipaddrcheck takes it.
+
+    A zone (`fe80::1%eth0`) and an IPv6 address with a dotted IPv4 tail
+    (`::ffff:192.0.2.1`) are rejected there.
+    """
+    if "%" in value or (":" in value and "." in value):
         return False
     try:
         ipaddress.ip_address(value)
@@ -105,7 +116,7 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
         return BASE + ["master-key"]
 
     def get_source_interface(self, name: str) -> List[str]:
-        if not _INTERFACE.match(name):
+        if not name.isprintable() or " " in name or not _INTERFACE.search(name):
             raise ValueError("Invalid interface name")
         return BASE + ["source-interface", name]
 

@@ -96,15 +96,23 @@ def test_capabilities_follow_the_device():
         ("set_interval", ("1.5",), "Invalid interval"),
         ("set_interval", ("\u0661\u0660",), "Invalid interval"),
         ("set_id", ("edge\n1",), "Invalid minion ID"),
+        ("set_id", ("edge\u2028startup_states: highstate",), "Invalid minion ID"),
+        ("set_id", ("edge\u0085x",), "Invalid minion ID"),
+        ("set_id", ("edge\tx",), "Invalid minion ID"),
         ("set_master_key", ("https://x\n",), "Invalid master key URL"),
+        ("set_master_key", ("https://x\u2028y",), "Invalid master key URL"),
         ("set_master", ("-salt",), "Invalid Salt master address"),
         ("set_master", ("salt.example.com\n",), "Invalid Salt master address"),
         ("set_master", ("salt_master",), "Invalid Salt master address"),
         ("set_master", ("fe80::1%eth0",), "Invalid Salt master address"),
+        ("set_master", ("::ffff:192.0.2.1",), "Invalid Salt master address"),
+        ("set_master", ("64:ff9b::192.0.2.1",), "Invalid Salt master address"),
         ("set_master", ("10.0.0.1,10.0.0.2",), "Invalid Salt master address"),
         ("delete_master", ("a b",), "Invalid Salt master address"),
         ("set_source_interface", ("tailscale0",), "Invalid interface name"),
         ("set_source_interface", ("eth0\n",), "Invalid interface name"),
+        ("set_source_interface", ("eth0 x",), "Invalid interface name"),
+        ("set_source_interface", ("loopback",), "Invalid interface name"),
     ],
 )
 def test_salt_minion_rejects_values_the_device_rejects(method, args, detail):
@@ -114,7 +122,17 @@ def test_salt_minion_rejects_values_the_device_rejects(method, args, detail):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("value", ["2001:db8::1", "192.0.2.1", "salt", "salt-1.example.com"])
+@pytest.mark.parametrize("value", ["eth0", "eth0.10", "eth0.10.20", "eth0v1", "pod-web", "lo", "wg0"])
+def test_salt_source_interface_takes_what_the_lab_regex_takes(value):
+    """validate-value anchors only the first branch at the start and `lo` at the end."""
+    builder = SaltMinionBatchBuilder(version="1.4")
+    builder.set_source_interface(value)
+    assert builder.get_operations()[0]["path"] == BASE + ["source-interface", value]
+
+
+@pytest.mark.parametrize(
+    "value", ["2001:db8::1", "192.0.2.1", "salt", "salt-1.example.com", "1.2.3.04"]
+)
 def test_salt_master_accepts_addresses_and_host_names(value):
     builder = SaltMinionBatchBuilder(version="1.4")
     builder.set_master(value)
