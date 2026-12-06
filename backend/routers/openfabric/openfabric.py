@@ -138,16 +138,29 @@ _DOMAIN_PASSWORD_SETS = ("set_domain_password_md5", "set_domain_password_plainte
 
 
 def _has_lone_domain_password_delete(operations: List[OpenfabricBatchOperation]) -> bool:
-    """True when a delete_domain_password has no password set, domain delete
-    or delete_openfabric beside it. Run after the builder checked the values:
-    a domain name has no comma, so the first comma part is the domain."""
-    if any(operation.op == "delete_openfabric" for operation in operations):
-        return False
-    deleted = {o.value for o in operations if o.op == "delete_domain_password"}
-    covered = {o.value for o in operations if o.op == "delete_domain"} | {
-        (o.value or "").split(",", 1)[0] for o in operations if o.op in _DOMAIN_PASSWORD_SETS
-    }
-    return bool(deleted - covered)
+    """True when the batch leaves a domain without the password it deletes.
+
+    Ops apply in order. A delete_domain_password is covered by a later
+    password set for that domain, or by delete_domain / delete_openfabric
+    when no later op creates the domain again. Run after the builder checked
+    the values: a domain name has no comma, so the first comma part is the
+    domain.
+    """
+    pending: Dict[str, bool] = {}
+    removed: Dict[str, bool] = {}
+    for operation in operations:
+        domain = (operation.value or "").split(",", 1)[0]
+        if operation.op == "delete_openfabric":
+            removed = {name: True for name in set(pending) | set(removed)}
+        elif operation.op == "delete_domain":
+            removed[domain] = True
+        elif operation.op == "delete_domain_password":
+            pending[domain] = True
+        elif operation.op.startswith("set_") and operation.op != "set_net":
+            removed[domain] = False
+            if operation.op in _DOMAIN_PASSWORD_SETS:
+                pending[domain] = False
+    return any(flag and not removed.get(domain, False) for domain, flag in pending.items())
 
 
 # ============================================================================
