@@ -3,8 +3,8 @@
     "loadFailed": "Failed to load LLDP configuration",
     "subtitle": "Link Layer Discovery Protocol — advertise and discover network neighbours",
     "editSettings": "Edit Settings",
+    "service": "Service",
     "managementAddresses": "Management Addresses",
-    "configuredInterfaces": "Configured Interfaces",
     "legacyProtocols": "Legacy Protocols",
     "globalSettings": "Global Settings",
     "noneConfigured": "None configured",
@@ -15,6 +15,8 @@
     "colInterface": "Interface",
     "colMode": "Mode",
     "colLocation": "Location",
+    "editInterface": "Edit {name}",
+    "removeInterface": "Remove {name}",
     "emptyTitle": "No interface overrides",
     "emptyHint": "All interfaces use default LLDP behaviour"
   },
@@ -29,45 +31,57 @@
     "coord": "Coord: {value}",
     "coordinate": "Coordinate"
   },
+  "service": {
+    "enable": "Enable LLDP",
+    "remove": "Remove LLDP",
+    "enableTitle": "Enable LLDP",
+    "enableDescription": "Start the LLDP service with its default settings on every interface.",
+    "removeTitle": "Remove LLDP",
+    "removeDescription": "Delete the whole LLDP service, including its settings and interface overrides.",
+    "enableFailed": "Failed to enable LLDP",
+    "removeFailed": "Failed to remove LLDP"
+  },
   "delete": {
     "title": "Remove Interface Override",
     "description": "Remove LLDP configuration override for <mono>{name}</mono>? The interface will revert to default LLDP behaviour.",
-    "remove": "Remove"
+    "remove": "Remove",
+    "failed": "Failed to remove the interface override"
   },
   "settings": {
-    "invalidAddress": "Enter a valid IPv4 or IPv6 address",
-    "addressExists": "Address already added",
     "title": "Edit LLDP Settings",
     "description": "Configure global LLDP service settings",
     "managementAddresses": "Management Addresses",
-    "managementAddressesHint": "IPv4/IPv6 addresses advertised via LLDP to neighbors",
     "addressPlaceholder": "e.g. 192.168.1.1 or 2001:db8::1",
     "snmp": "Enable SNMP queries of the LLDP database",
     "legacyProtocols": "Legacy Discovery Protocols",
-    "legacyProtocolsHint": "Listen for vendor-specific protocols in addition to LLDP",
     "legacyProtocolNames": {
       "cdp": "Cisco Discovery Protocol",
       "edp": "Extreme Discovery Protocol",
       "fdp": "Foundry Discovery Protocol",
       "sonmp": "Nortel SONMP"
-    }
+    },
+    "addressInvalid": "\"{address}\" is not a valid IPv4 or IPv6 address",
+    "addressDuplicate": "\"{address}\" is listed twice",
+    "saveFailed": "Failed to save LLDP settings"
   },
   "modal": {
-    "selectInterfaceError": "Select an interface",
-    "overrideExists": "Override for \"{name}\" already exists",
-    "latLongRequired": "Latitude and longitude are required",
+    "nameRequired": "Select an interface",
+    "nameExists": "Override for \"{name}\" already exists",
+    "latitudeInvalid": "Latitude must be a number followed by N or S, e.g. 37.524449N",
+    "longitudeInvalid": "Longitude must be a number followed by E or W, e.g. 122.267255W",
+    "altitudeInvalid": "Altitude must be a whole number of meters",
+    "latitudeRequired": "Coordinates need a latitude",
     "elinInvalid": "ELIN must be 10–25 digits",
+    "interfacesLoadFailed": "Failed to load interfaces",
+    "saveFailed": "Failed to save the interface override",
     "allInterfaces": "Apply to all interfaces",
     "editTitle": "Edit Interface Override",
     "addTitle": "Add Interface Override",
     "description": "Configure per-interface LLDP behaviour",
     "interface": "Interface",
     "mode": "Mode",
-    "modeRxTx": "Send and receive (default)",
-    "modeRx": "Receive only",
-    "modeTx": "Transmit only",
+    "defaultValue": "Default ({value})",
     "disableFlag": "Disable LLDP on this interface",
-    "location": "LLDP-MED Location",
     "coordinateBased": "Coordinate-based",
     "elin": "ELIN (Emergency Location)",
     "latitude": "Latitude",
@@ -75,9 +89,7 @@
     "longitude": "Longitude",
     "longitudePlaceholder": "e.g. 122.267255W",
     "altitude": "Altitude",
-    "altitudePlaceholder": "e.g. 10 (meters, optional)",
     "datum": "Datum",
-    "emergencyNumber": "Emergency Number",
     "emergencyNumberPlaceholder": "10–25 digit emergency number"
   }
 }

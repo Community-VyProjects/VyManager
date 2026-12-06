@@ -1,17 +1,21 @@
 {
   "content": {
     "loadFailed": "加载 SSH 配置失败",
+    "loadKeysFailed": "加载 PKI OpenSSH 密钥失败",
     "subtitle": "SSH 服务 — 远程管理访问此设备",
+    "service": "SSH 服务",
     "connection": "连接",
     "ports": "端口",
     "defaultValue": "默认（{value}）",
     "listenAddresses": "监听地址",
     "allAddresses": "所有地址",
+    "vrfs": "VRF",
     "defaultVrf": "默认 VRF",
     "logLevel": "日志级别",
     "clientKeepalive": "客户端保活",
     "seconds": "{value} 秒",
     "minutes": "{value} 分钟",
+    "megabytes": "{value} MB",
     "rekeyLimit": "重新协商密钥限制",
     "authAccess": "认证与访问",
     "passwordAuth": "密码认证",
@@ -26,6 +30,7 @@
     "fidoTouchRequired": "FIDO2 需要触摸",
     "cryptoAlgorithms": "加密算法",
     "ciphers": "加密套件 (Cipher)",
+    "macs": "消息认证码 (MAC)",
     "keyExchange": "密钥交换",
     "hostKeyAlgorithms": "主机密钥算法",
     "pubkeyAlgorithms": "公钥算法",
@@ -38,70 +43,68 @@
     "allowFrom": "允许来源",
     "vyosDefaults": "VyOS 默认值"
   },
+  "service": {
+    "enable": "启用 SSH",
+    "remove": "移除 SSH",
+    "enableTitle": "启用 SSH 服务？",
+    "enableDescription": "这将设置 service ssh，在默认端口上启动 sshd。",
+    "removeTitle": "移除 SSH 服务？",
+    "removeDescription": "这将删除 service ssh 及其所有设置。sshd 将停止，到此设备的 SSH 会话将断开。",
+    "enableFailed": "启用 SSH 服务失败",
+    "removeFailed": "移除 SSH 服务失败"
+  },
   "algorithms": {
     "clear": "清除（{count}）",
     "noneSelected": "未选择 — 使用 VyOS 默认值。",
     "description": "限制 SSH 服务器提供的算法。列表留空则保留安全的 VyOS 默认值。",
-    "ciphersHelp": "对称加密算法",
-    "macsHelp": "消息认证码算法",
-    "kexHelp": "密钥交换 (KEX) 算法",
-    "hostKeyHelp": "主机密钥签名算法",
-    "pubkeyHelp": "接受的公钥签名算法"
-  },
-  "multiValue": {
-    "alreadyAdded": "已添加"
+    "saveFailed": "保存 SSH 算法失败"
   },
   "auth": {
     "description": "控制客户端的认证方式以及允许连接的用户",
     "disablePassword": "禁用密码认证",
-    "disablePasswordHelp": "要求使用公钥（或其他方式）认证；拒绝密码登录",
     "accessControl": "访问控制",
     "allowUsersPlaceholder": "例如 alice",
     "allowGroupsPlaceholder": "例如 admins",
     "denyUsersPlaceholder": "例如 guest",
     "denyGroupsPlaceholder": "例如 contractors",
-    "trustedCaHelp": "PKI 子系统中用于验证用户证书的 OpenSSH 证书名称。",
-    "trustedCaPlaceholder": "例如 my-ssh-ca",
     "fidoKeys": "FIDO2 安全密钥",
     "requirePin": "需要 PIN",
-    "requirePinHelp": "FIDO2 密钥必须证明用户已通过验证（例如通过 PIN）",
     "requireTouch": "需要触摸",
-    "requireTouchHelp": "FIDO2 密钥必须证明用户实际在场"
+    "saveFailed": "保存 SSH 认证设置失败"
   },
   "connection": {
     "title": "连接设置",
     "description": "监听端口、绑定地址、VRF 以及会话行为",
-    "portsHelp": "SSH 服务监听的 TCP 端口（默认 {port}）。",
-    "portsPlaceholder": "例如 22",
-    "portRange": "端口必须在 1 到 65535 之间",
-    "listenHelp": "要绑定的本地 IP 地址。留空则监听所有地址。",
     "listenPlaceholder": "例如 192.0.2.1 或 2001:db8::1",
-    "invalidIp": "请输入有效的 IPv4 或 IPv6 地址",
-    "vrfsHelp": "运行该服务的 VRF 实例。使用 \"default\" 表示默认 VRF。",
     "selectVrf": "选择要添加的 VRF",
     "keepaliveInterval": "客户端保活间隔",
-    "keepaliveHelp": "服务器向客户端发送保活消息的间隔秒数（1–65535）。留空则禁用。",
-    "keepalivePlaceholder": "例如 180",
     "rekeyLimits": "会话密钥重新协商限制",
-    "rekeyHelp": "在达到数据量和/或时间阈值后强制重新协商密钥。",
     "dataMb": "数据量 (MB)",
-    "dataPlaceholder": "例如 1024",
     "timeMinutes": "时间（分钟）",
-    "timePlaceholder": "例如 60"
+    "saveFailed": "保存 SSH 连接设置失败"
   },
   "protection": {
     "description": "暴力破解防护及主机查找行为",
     "disableHostValidation": "禁用主机验证",
-    "disableHostValidationHelp": "跳过对连接客户端的反向 DNS（IP → 主机名）查找",
     "enableDynamic": "启用动态防护",
-    "enableDynamicHelp": "跟踪攻击分数超限的 IP 并临时封禁",
-    "allowFromHelp": "永不封禁的地址/子网",
     "allowFromPlaceholder": "例如 192.0.2.0/24 或 2001:db8::1",
-    "invalidNetwork": "请输入有效的 IP 地址或网络",
-    "thresholdHelp": "触发封禁前的累计攻击分数（默认 {value}）。",
     "blockTimeSeconds": "封禁时长（秒）",
-    "blockTimeHelp": "首次封禁时长；之后每次封禁时长增加至 1.5 倍（默认 {value}）。",
     "detectTimeSeconds": "检测时长（秒）",
-    "detectTimeHelp": "源 IP 的分数在重置前保留的时长（默认 {value}）。"
+    "saveFailed": "保存 SSH 防护设置失败"
+  },
+  "problem": {
+    "portInvalid": "端口 {port} 必须是 {min} 到 {max} 之间的数字",
+    "listenAddressInvalid": "{address} 不是有效的监听地址",
+    "userInvalid": "{name} 不是有效的用户名",
+    "groupInvalid": "{name} 不是有效的组名",
+    "allowFromInvalid": "{value} 不是有效的地址或网络",
+    "duplicate": "{value} 重复出现",
+    "keepaliveRange": "客户端保活间隔必须在 {min} 到 {max} 秒之间",
+    "blockTimeRange": "封禁时长必须在 {min} 到 {max} 秒之间",
+    "detectTimeRange": "检测时长必须在 {min} 到 {max} 秒之间",
+    "thresholdRange": "阈值必须在 {min} 到 {max} 之间",
+    "rekeyDataRange": "重新协商数据量必须在 {min} 到 {max} MB 之间",
+    "rekeyTimeRange": "重新协商时间必须在 {min} 到 {max} 分钟之间",
+    "rekeyDataRequired": "设置重新协商时间时必须同时设置数据量限制"
   }
 }

@@ -1,111 +1,59 @@
 """
 LLDP Service Batch Builder
 
-Generates VyOS set/delete operations for the LLDP service.
+Generates VyOS set/delete operations for ``service lldp``.
 
-Configuration lives under: service lldp
-
-Structure:
-  service lldp
-    management-address <ip>           # Multi-value IPv4/IPv6
-    snmp                              # Presence flag — enable SNMP queries
-    legacy-protocols
-      cdp                             # Presence flag — Cisco Discovery Protocol
-      edp                             # Presence flag — Extreme Discovery Protocol
-      fdp                             # Presence flag — Foundry Discovery Protocol
-      sonmp                           # Presence flag — Nortel SONMP
-    interface <name>                  # Tag node — per-interface config
-      mode <disable|rx-tx|rx|tx>      # 1.5 only: operation mode
-      disable                         # 1.4 only: presence flag to disable interface
-      location
-        coordinate-based
-          altitude <value>
-          datum <WGS84|NAD83|MLLW>
-          latitude <value>
-          longitude <value>
-        elin <value>                  # Emergency location identifier number
-
-Version differences:
-  1.4 — per-interface disable is a presence flag: interface <name> disable
-  1.5 — per-interface mode supports: disable, rx-tx (default), rx, tx
+The version-only leaves (1.4 interface ``disable``, 1.5 interface ``mode``) go
+through ``_versioned_path``: the mapper allowlist decides, and a leaf this
+device lacks raises ``ValueError``.
 """
 
-from typing import Dict, Any
-from vyos_mappers import CommandMapperRegistry
+from typing import Any, Dict, List, cast
+
 from vyos_builders.base import BatchBuilder
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.lldp import LLDPMapper
+from vyos_mappers.lldp.lldp import INTERFACE_DISABLE, INTERFACE_MODE
 
 
 class LLDPBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
-        self.m = CommandMapperRegistry.get_mapper("lldp", version)
+        self.m = cast(LLDPMapper, CommandMapperRegistry.get_mapper("lldp", version))
 
-    # -----------------------------------------------------------------------
-    # Capabilities
-    # -----------------------------------------------------------------------
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path for a leaf only one VyOS version has; ValueError elsewhere."""
+        self.m.require_node(node)
+        return getattr(self.m, method)(*args)
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_4 = "1.4" in self.version
-        is_1_5 = not is_1_4
-
+        """Version-only leaves and value lists, read from the mapper."""
+        m = self.m
+        nodes = m.versioned_nodes()
         return {
             "version": self.version,
             "features": {
-                "lldp": {
-                    "supported": True,
-                    "description": "Link Layer Discovery Protocol service",
-                },
-                "management_address": {
-                    "supported": True,
-                    "description": "Management IPv4/IPv6 address(es) advertised via LLDP",
-                    "multi_value": True,
-                },
-                "snmp": {
-                    "supported": True,
-                    "description": "Enable SNMP queries of the LLDP database",
-                },
-                "legacy_protocols": {
-                    "supported": True,
-                    "description": "Vendor-specific legacy discovery protocols",
-                    "protocols": {
-                        "cdp": "Cisco Discovery Protocol",
-                        "edp": "Extreme Discovery Protocol",
-                        "fdp": "Foundry Discovery Protocol",
-                        "sonmp": "Nortel SONMP",
-                    },
-                },
-                "interface_mode": {
-                    "supported": self.m.supports_interface_mode(),
-                    "description": "Per-interface LLDP operation mode (disable, rx-tx, rx, tx)",
-                    "values": ["disable", "rx-tx", "rx", "tx"],
-                    "default": "rx-tx",
-                },
-                "interface_disable_flag": {
-                    "supported": self.m.supports_interface_disable(),
-                    "description": "Per-interface disable presence flag",
-                },
-                "location_coordinate_based": {
-                    "supported": True,
-                    "description": "LLDP-MED coordinate-based location (altitude, datum, latitude, longitude)",
-                    "datum_values": ["WGS84", "NAD83", "MLLW"],
-                },
-                "location_elin": {
-                    "supported": True,
-                    "description": "LLDP-MED ELIN emergency location identifier (10-25 digits)",
-                },
+                "interface_mode": INTERFACE_MODE in nodes,
+                "interface_disable": INTERFACE_DISABLE in nodes,
             },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
+            "values": {
+                "modes": m.mode_values(),
+                "datums": m.datum_values(),
+                "legacy_protocols": m.legacy_protocols(),
             },
+            "defaults": m.defaults(),
         }
 
     # -----------------------------------------------------------------------
-    # Global service
+    # Service
     # -----------------------------------------------------------------------
 
+    def set_lldp(self) -> "LLDPBatchBuilder":
+        """The bare ``service lldp`` node: runs lldpd with its defaults."""
+        return self.add_set(self.m.get_lldp())
+
     def delete_lldp(self) -> "LLDPBatchBuilder":
-        """Delete the entire LLDP service configuration."""
+        """The whole ``service lldp`` node."""
         return self.add_delete(self.m.get_lldp_delete())
 
     # -----------------------------------------------------------------------
@@ -113,15 +61,12 @@ class LLDPBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def set_management_address(self, ip: str) -> "LLDPBatchBuilder":
-        """Add a management address advertised via LLDP."""
         return self.add_set(self.m.get_management_address(ip))
 
     def delete_management_address(self, ip: str) -> "LLDPBatchBuilder":
-        """Remove a specific management address."""
         return self.add_delete(self.m.get_management_address_delete(ip))
 
     def delete_all_management_addresses(self) -> "LLDPBatchBuilder":
-        """Remove all management addresses."""
         return self.add_delete(self.m.get_all_management_addresses_delete())
 
     # -----------------------------------------------------------------------
@@ -129,11 +74,9 @@ class LLDPBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def set_snmp(self) -> "LLDPBatchBuilder":
-        """Enable SNMP queries of the LLDP database."""
         return self.add_set(self.m.get_snmp())
 
     def delete_snmp(self) -> "LLDPBatchBuilder":
-        """Disable SNMP queries of the LLDP database."""
         return self.add_delete(self.m.get_snmp())
 
     # -----------------------------------------------------------------------
@@ -141,55 +84,39 @@ class LLDPBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def set_legacy_protocol(self, protocol: str) -> "LLDPBatchBuilder":
-        """Enable a legacy discovery protocol (cdp, edp, fdp, sonmp)."""
         return self.add_set(self.m.get_legacy_protocol(protocol))
 
     def delete_legacy_protocol(self, protocol: str) -> "LLDPBatchBuilder":
-        """Disable a legacy discovery protocol."""
         return self.add_delete(self.m.get_legacy_protocol(protocol))
 
     def delete_all_legacy_protocols(self) -> "LLDPBatchBuilder":
-        """Remove all legacy protocol settings."""
+        """``legacy-protocols`` itself (deleting the last protocol leaves the bare node)."""
         return self.add_delete(self.m.get_legacy_protocols_delete())
 
     # -----------------------------------------------------------------------
-    # Interface node
+    # Interface
     # -----------------------------------------------------------------------
 
     def set_interface(self, name: str) -> "LLDPBatchBuilder":
-        """Create or touch an interface entry."""
         return self.add_set(self.m.get_interface(name))
 
     def delete_interface(self, name: str) -> "LLDPBatchBuilder":
-        """Remove all LLDP config for an interface."""
         return self.add_delete(self.m.get_interface_delete(name))
 
-    # -----------------------------------------------------------------------
-    # Interface mode (1.5 only)
-    # -----------------------------------------------------------------------
-
-    def set_interface_mode(self, name: str, mode: str) -> "LLDPBatchBuilder":
-        """Set the LLDP operation mode for an interface (1.5: disable|rx-tx|rx|tx)."""
-        return self.add_set(self.m.get_interface_mode(name, mode))
-
-    def delete_interface_mode(self, name: str) -> "LLDPBatchBuilder":
-        """Remove the interface mode setting (reverts to default rx-tx)."""
-        return self.add_delete(self.m.get_interface_mode_delete(name))
-
-    # -----------------------------------------------------------------------
-    # Interface disable flag (1.4 only)
-    # -----------------------------------------------------------------------
-
     def set_interface_disable(self, name: str) -> "LLDPBatchBuilder":
-        """Disable LLDP on an interface via presence flag (1.4 only)."""
-        return self.add_set(self.m.get_interface_disable(name))
+        return self.add_set(self._versioned_path(INTERFACE_DISABLE, "get_interface_disable", name))
 
     def delete_interface_disable(self, name: str) -> "LLDPBatchBuilder":
-        """Re-enable LLDP on an interface by removing the disable flag (1.4 only)."""
-        return self.add_delete(self.m.get_interface_disable(name))
+        return self.add_delete(self._versioned_path(INTERFACE_DISABLE, "get_interface_disable", name))
+
+    def set_interface_mode(self, name: str, mode: str) -> "LLDPBatchBuilder":
+        return self.add_set(self._versioned_path(INTERFACE_MODE, "get_interface_mode", name, mode))
+
+    def delete_interface_mode(self, name: str) -> "LLDPBatchBuilder":
+        return self.add_delete(self._versioned_path(INTERFACE_MODE, "get_interface_mode_delete", name))
 
     # -----------------------------------------------------------------------
-    # Interface location — coordinate-based
+    # Interface location: coordinate-based
     # -----------------------------------------------------------------------
 
     def set_interface_location_coordinate_altitude(self, name: str, value: str) -> "LLDPBatchBuilder":
@@ -217,21 +144,19 @@ class LLDPBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_interface_location_coordinate_longitude_delete(name))
 
     def delete_interface_location_coordinate_based(self, name: str) -> "LLDPBatchBuilder":
-        """Remove all coordinate-based location data for an interface."""
+        """``coordinate-based`` itself: it cannot stay without latitude."""
         return self.add_delete(self.m.get_interface_location_coordinate_based_delete(name))
 
     # -----------------------------------------------------------------------
-    # Interface location — ELIN
+    # Interface location: ELIN
     # -----------------------------------------------------------------------
 
     def set_interface_location_elin(self, name: str, value: str) -> "LLDPBatchBuilder":
-        """Set the ELIN emergency location number for an interface."""
         return self.add_set(self.m.get_interface_location_elin(name, value))
 
     def delete_interface_location_elin(self, name: str) -> "LLDPBatchBuilder":
-        """Remove the ELIN emergency location number for an interface."""
         return self.add_delete(self.m.get_interface_location_elin_delete(name))
 
     def delete_interface_location(self, name: str) -> "LLDPBatchBuilder":
-        """Remove all location data for an interface."""
+        """``location`` itself (deleting its last leaf leaves the bare node)."""
         return self.add_delete(self.m.get_interface_location_delete(name))

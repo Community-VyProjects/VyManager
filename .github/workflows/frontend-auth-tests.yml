@@ -269,3 +269,11 @@ jobs:
       - name: Run router advertisement save-op tests
         working-directory: frontend
         run: npm run test:router-advert-save
+
+      - name: Run LLDP save-op tests
+        working-directory: frontend
+        run: npm run test:lldp-save
+
+      - name: Run SSH save-op tests
+        working-directory: frontend
+        run: npm run test:ssh-save

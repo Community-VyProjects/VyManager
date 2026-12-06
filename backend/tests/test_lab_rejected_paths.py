@@ -46,10 +46,10 @@ def test_lldp_mode_and_disable_emit_on_the_version_that_has_them():
 def test_lldp_capabilities_follow_the_mapper():
     caps_14 = LLDPBatchBuilder(version="1.4").get_capabilities()["features"]
     caps_15 = LLDPBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert caps_14["interface_mode"]["supported"] is False
-    assert caps_14["interface_disable_flag"]["supported"] is True
-    assert caps_15["interface_mode"]["supported"] is True
-    assert caps_15["interface_disable_flag"]["supported"] is False
+    assert caps_14["interface_mode"] is False
+    assert caps_14["interface_disable"] is True
+    assert caps_15["interface_mode"] is True
+    assert caps_15["interface_disable"] is False
 
 
 @pytest.mark.parametrize(
