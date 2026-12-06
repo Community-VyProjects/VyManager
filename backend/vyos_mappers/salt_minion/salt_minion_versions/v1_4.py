@@ -28,14 +28,6 @@ HASH_VALUES = ("md5", "sha1", "sha224", "sha256", "sha384", "sha512")
 
 # Lab fqdn validator. \Z and ASCII so a trailing newline cannot pass.
 _FQDN = re.compile(r"[A-Za-z0-9][-.A-Za-z0-9]*\Z", re.ASCII)
-# The 1.4 source-interface node.def regex as validate-value applies it: the
-# alternation is not grouped, so only the first branch is anchored at the
-# start and only `lo` at the end (`eth0.10.20` passes at set time; verify then
-# requires the interface to exist). Searched, not fully matched.
-_INTERFACE = re.compile(
-    r"^(?:bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun|veth|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(?:.\d+)?|pod-[-_a-zA-Z0-9]{1,11}|lo\Z",
-    re.ASCII,
-)
 
 
 def _text(value: str, label: str) -> str:
@@ -116,7 +108,10 @@ class SaltMinionMapperV1_4(SaltMinionMapper):
         return BASE + ["master-key"]
 
     def get_source_interface(self, name: str) -> List[str]:
-        if not name.isprintable() or " " in name or not _INTERFACE.search(name):
+        """The lab takes a name its regex matches OR one in /sys/class/net
+        (`pim6reg`), so only the device can reject a name by existence. A
+        Linux interface name has no whitespace and no `/`."""
+        if not name or not name.isprintable() or " " in name or "/" in name:
             raise ValueError("Invalid interface name")
         return BASE + ["source-interface", name]
 

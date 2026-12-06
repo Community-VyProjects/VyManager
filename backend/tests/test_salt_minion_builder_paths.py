@@ -109,10 +109,9 @@ def test_capabilities_follow_the_device():
         ("set_master", ("64:ff9b::192.0.2.1",), "Invalid Salt master address"),
         ("set_master", ("10.0.0.1,10.0.0.2",), "Invalid Salt master address"),
         ("delete_master", ("a b",), "Invalid Salt master address"),
-        ("set_source_interface", ("tailscale0",), "Invalid interface name"),
         ("set_source_interface", ("eth0\n",), "Invalid interface name"),
         ("set_source_interface", ("eth0 x",), "Invalid interface name"),
-        ("set_source_interface", ("loopback",), "Invalid interface name"),
+        ("set_source_interface", ("../eth0",), "Invalid interface name"),
     ],
 )
 def test_salt_minion_rejects_values_the_device_rejects(method, args, detail):
@@ -122,9 +121,11 @@ def test_salt_minion_rejects_values_the_device_rejects(method, args, detail):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("value", ["eth0", "eth0.10", "eth0.10.20", "eth0v1", "pod-web", "lo", "wg0"])
-def test_salt_source_interface_takes_what_the_lab_regex_takes(value):
-    """validate-value anchors only the first branch at the start and `lo` at the end."""
+@pytest.mark.parametrize(
+    "value", ["eth0", "eth0.10", "eth0.10.20", "eth0v1", "pod-web", "lo", "wg0", "pim6reg", "tailscale0"]
+)
+def test_salt_source_interface_leaves_existence_to_the_device(value):
+    """1.4 takes a name its regex matches or one in /sys/class/net (`pim6reg`)."""
     builder = SaltMinionBatchBuilder(version="1.4")
     builder.set_source_interface(value)
     assert builder.get_operations()[0]["path"] == BASE + ["source-interface", value]
