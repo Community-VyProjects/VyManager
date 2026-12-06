@@ -265,3 +265,7 @@ jobs:
       - name: Run Salt Minion save-op tests
         working-directory: frontend
         run: npm run test:salt-minion-save
+
+      - name: Run router advertisement save-op tests
+        working-directory: frontend
+        run: npm run test:router-advert-save

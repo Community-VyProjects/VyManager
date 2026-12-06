@@ -14,11 +14,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { routerAdvertService } from "@/lib/api/router-advert";
+import { thrownMessage } from "@/lib/api-error";
 
 interface DeleteRouterAdvertInterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   interfaceName: string;
+  /** Every configured RA interface; deleting the only one removes the whole service. */
+  configuredNames: string[];
   prefixCount: number;
   routeCount: number;
   nat64Count: number;
@@ -29,6 +32,7 @@ export function DeleteRouterAdvertInterfaceModal({
   open,
   onOpenChange,
   interfaceName,
+  configuredNames,
   prefixCount,
   routeCount,
   nat64Count,
@@ -36,19 +40,25 @@ export function DeleteRouterAdvertInterfaceModal({
 }: DeleteRouterAdvertInterfaceModalProps) {
   const t = useTranslations("routerAdvert");
   const tc = useTranslations("common");
-  const [deleting, setDeleting] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const handleDelete = async () => {
-    setDeleting(true);
+    setLoading(true);
     setError(null);
     try {
-      await routerAdvertService.deleteInterface(interfaceName);
+      await routerAdvertService.deleteInterface(interfaceName, configuredNames);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
-      setDeleting(false);
+      setError(thrownMessage(err, tc("operationFailed")));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -58,7 +68,7 @@ export function DeleteRouterAdvertInterfaceModal({
   if (nat64Count > 0) counts.push(t("delete.nat64Count", { count: nat64Count }));
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>{t("delete.title")}</AlertDialogTitle>
@@ -83,16 +93,16 @@ export function DeleteRouterAdvertInterfaceModal({
         )}
 
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
+          <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction
             onClick={(e) => {
               e.preventDefault();
-              handleDelete();
+              void handleDelete();
             }}
-            disabled={deleting}
+            disabled={loading}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            {deleting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
             {t("delete.remove")}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { Fragment, useState, useEffect, useCallback, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
@@ -14,6 +14,16 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Radio,
   RefreshCw,
   Pencil,
@@ -22,14 +32,17 @@ import {
   ChevronDown,
   ChevronRight,
   AlertTriangle,
+  AlertCircle,
+  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   routerAdvertService,
-  RouterAdvertConfig,
-  RouterAdvertInterface,
-  RouterAdvertCapabilities,
+  type RouterAdvertCapabilities,
+  type RouterAdvertConfig,
+  type RouterAdvertInterface,
 } from "@/lib/api/router-advert";
+import { thrownMessage } from "@/lib/api-error";
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
 import { DeleteRouterAdvertInterfaceModal } from "./DeleteRouterAdvertInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -44,36 +57,95 @@ export function RouterAdvertContent() {
   const [config, setConfig] = useState<RouterAdvertConfig | null>(null);
   const [capabilities, setCapabilities] = useState<RouterAdvertCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [expandedInterface, setExpandedInterface] = useState<string | null>(null);
 
+  // The edited / deleted subject stays set after close so the dialog text does not change while it animates out.
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
+  const [interfaceModalKey, setInterfaceModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<RouterAdvertInterface | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteKey, setDeleteKey] = useState(0);
   const [deleteTarget, setDeleteTarget] = useState<RouterAdvertInterface | null>(null);
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [cfg, caps] = await Promise.all([
-        routerAdvertService.getConfig(refresh),
-        capabilities === null ? routerAdvertService.getCapabilities() : Promise.resolve(capabilities),
-      ]);
-      setConfig(cfg);
-      if (capabilities === null) setCapabilities(caps as RouterAdvertCapabilities);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : t("content.loadFailed")
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [capabilities, t]);
+  const [removeOpen, setRemoveOpen] = useState(false);
+  const [removeSaving, setRemoveSaving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refresh: boolean) => {
+      try {
+        const [caps, cfg] = await Promise.all([
+          routerAdvertService.getCapabilities(),
+          routerAdvertService.getConfig(refresh),
+        ]);
+        setCapabilities(caps);
+        setConfig(cfg);
+        setError(null);
+      } catch (err) {
+        setError(thrownMessage(err, t("content.loadFailed")));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void loadData(false);
+  }, [loadData]);
+
+  const reload = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  const writeBusy = refreshing || removeSaving;
+
+  const openInterfaceModal = (iface: RouterAdvertInterface | null) => {
+    setEditingInterface(iface);
+    setInterfaceModalKey((k) => k + 1);
+    setInterfaceModalOpen(true);
+  };
+
+  const openDelete = (iface: RouterAdvertInterface) => {
+    setDeleteTarget(iface);
+    setDeleteKey((k) => k + 1);
+    setDeleteOpen(true);
+  };
+
+  const openRemove = () => {
+    setRemoveError(null);
+    setRemoveOpen(true);
+  };
+
+  const handleRemoveOpenChange = (next: boolean) => {
+    if (!next && removeSaving) return;
+    setRemoveOpen(next);
+  };
+
+  const handleRemove = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWrite) return;
+    setRemoveSaving(true);
+    setRemoveError(null);
+    try {
+      await routerAdvertService.deleteService();
+      setRemoveOpen(false);
+      void reload();
+    } catch (err) {
+      setRemoveError(thrownMessage(err, t("remove.failed")));
+    } finally {
+      setRemoveSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -83,20 +155,22 @@ export function RouterAdvertContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <p className="text-destructive whitespace-pre-wrap">{error}</p>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
-  const totalPrefixes = config?.interfaces.reduce((s, i) => s + i.prefixes.length, 0) ?? 0;
-  const totalRoutes = config?.interfaces.reduce((s, i) => s + i.routes.length, 0) ?? 0;
-  const existingNames = config?.interfaces.map((i) => i.name) ?? [];
+  const defaults = capabilities.defaults;
+  const totalPrefixes = config.interfaces.reduce((s, i) => s + i.prefixes.length, 0);
+  const totalRoutes = config.interfaces.reduce((s, i) => s + i.routes.length, 0);
+  const configuredNames = config.interfaces.map((i) => i.name);
+  const defaultValue = (value: string) => t("content.defaultValue", { value });
 
   return (
     <>
@@ -111,35 +185,45 @@ export function RouterAdvertContent() {
               <div>
                 <div className="flex items-center gap-2">
                   <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
+                  <Badge
+                    variant={config.configured ? "default" : "secondary"}
+                    className={config.configured ? "bg-green-500/10 text-green-600 border-green-500/20" : ""}
+                  >
+                    {config.configured ? t("content.configured") : t("content.unconfigured")}
+                  </Badge>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  {t("content.subtitle")}
-                </p>
+                <p className="text-sm text-muted-foreground mt-0.5">{t("content.subtitle")}</p>
               </div>
             </div>
 
             <div className="flex items-center gap-2">
               {hasWrite && (
-                <Button
-                  size="sm"
-                  onClick={() => {
-                    setEditingInterface(null);
-                    setInterfaceModalOpen(true);
-                  }}
-                >
+                <Button size="sm" onClick={() => openInterfaceModal(null)} disabled={writeBusy}>
                   <Plus className="h-4 w-4 mr-2" />
                   {tc("addInterface")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              {hasWrite && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={openRemove}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.removeService")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void reload()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
-          {error && config && (
+          {error && (
             <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
               <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
               <span className="whitespace-pre-wrap">{error}</span>
@@ -155,7 +239,7 @@ export function RouterAdvertContent() {
               icon={<Radio className="h-4 w-4 text-primary" />}
               iconBg="bg-primary/10"
               label={t("content.totalInterfaces")}
-              value={String(config?.interfaces.length ?? 0)}
+              value={String(config.interfaces.length)}
             />
             <StatCard
               icon={<Radio className="h-4 w-4 text-primary" />}
@@ -180,14 +264,7 @@ export function RouterAdvertContent() {
                   {t("content.interfaces")}
                 </CardTitle>
                 {hasWrite && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setEditingInterface(null);
-                      setInterfaceModalOpen(true);
-                    }}
-                  >
+                  <Button size="sm" variant="outline" onClick={() => openInterfaceModal(null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-1" />
                     {tc("addInterface")}
                   </Button>
@@ -195,31 +272,26 @@ export function RouterAdvertContent() {
               </div>
             </CardHeader>
             <CardContent className="px-4 pb-4">
-              {config && config.interfaces.length > 0 ? (
+              {config.interfaces.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="w-8" />
+                      <TableHead className="w-8" aria-label={t("content.colExpand")} />
                       <TableHead>{t("content.colInterface")}</TableHead>
                       <TableHead>{t("content.colManaged")}</TableHead>
                       <TableHead>{t("content.colOtherConfig")}</TableHead>
                       <TableHead>{t("content.colPreference")}</TableHead>
                       <TableHead>{t("content.colPrefixes")}</TableHead>
                       <TableHead>{t("content.colRoutes")}</TableHead>
-                      {hasWrite && <TableHead className="w-[80px]" />}
+                      {hasWrite && <TableHead className="w-[80px]">{tc("actions")}</TableHead>}
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {config.interfaces.map((iface) => (
-                      <>
+                      <Fragment key={iface.name}>
                         <TableRow
-                          key={iface.name}
                           className="cursor-pointer"
-                          onClick={() =>
-                            setExpandedInterface(
-                              expandedInterface === iface.name ? null : iface.name
-                            )
-                          }
+                          onClick={() => setExpandedInterface(expandedInterface === iface.name ? null : iface.name)}
                         >
                           <TableCell className="text-muted-foreground">
                             {expandedInterface === iface.name ? (
@@ -254,14 +326,10 @@ export function RouterAdvertContent() {
                             </Badge>
                           </TableCell>
                           <TableCell className="text-sm text-muted-foreground">
-                            {iface.default_preference ?? "medium"}
+                            {iface.default_preference ?? defaultValue(defaults.default_preference)}
                           </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {iface.prefixes.length}
-                          </TableCell>
-                          <TableCell className="text-sm text-muted-foreground">
-                            {iface.routes.length}
-                          </TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{iface.prefixes.length}</TableCell>
+                          <TableCell className="text-sm text-muted-foreground">{iface.routes.length}</TableCell>
                           {hasWrite && (
                             <TableCell onClick={(e) => e.stopPropagation()}>
                               <div className="flex items-center gap-1">
@@ -269,10 +337,9 @@ export function RouterAdvertContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7"
-                                  onClick={() => {
-                                    setEditingInterface(iface);
-                                    setInterfaceModalOpen(true);
-                                  }}
+                                  onClick={() => openInterfaceModal(iface)}
+                                  disabled={writeBusy}
+                                  aria-label={t("content.editInterface", { name: iface.name })}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -280,7 +347,9 @@ export function RouterAdvertContent() {
                                   variant="ghost"
                                   size="icon"
                                   className="h-7 w-7 text-destructive hover:text-destructive"
-                                  onClick={() => setDeleteTarget(iface)}
+                                  onClick={() => openDelete(iface)}
+                                  disabled={writeBusy}
+                                  aria-label={t("content.deleteInterface", { name: iface.name })}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -289,18 +358,14 @@ export function RouterAdvertContent() {
                           )}
                         </TableRow>
 
-                        {/* Expanded detail rows */}
                         {expandedInterface === iface.name && (
-                          <TableRow key={`${iface.name}-detail`}>
-                            <TableCell
-                              colSpan={hasWrite ? 8 : 7}
-                              className="bg-muted/30 py-3 px-4"
-                            >
-                              <ExpandedDetail iface={iface} />
+                          <TableRow>
+                            <TableCell colSpan={hasWrite ? 8 : 7} className="bg-muted/30 py-3 px-4">
+                              <ExpandedDetail iface={iface} defaults={defaults} />
                             </TableCell>
                           </TableRow>
                         )}
-                      </>
+                      </Fragment>
                     ))}
                   </TableBody>
                 </Table>
@@ -310,18 +375,14 @@ export function RouterAdvertContent() {
                     <Radio className="h-6 w-6 text-muted-foreground/50" />
                   </div>
                   <p className="text-sm font-medium mb-1">{t("content.emptyTitle")}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {t("content.emptyHint")}
-                  </p>
+                  <p className="text-xs text-muted-foreground">{t("content.emptyHint")}</p>
                   {hasWrite && (
                     <Button
                       size="sm"
                       variant="outline"
                       className="mt-4"
-                      onClick={() => {
-                        setEditingInterface(null);
-                        setInterfaceModalOpen(true);
-                      }}
+                      onClick={() => openInterfaceModal(null)}
+                      disabled={writeBusy}
                     >
                       <Plus className="h-4 w-4 mr-1" />
                       {tc("addInterface")}
@@ -334,36 +395,80 @@ export function RouterAdvertContent() {
         </div>
       </div>
 
-      {interfaceModalOpen && (
+      {hasWrite && (
         <RouterAdvertInterfaceModal
+          key={`interface-${interfaceModalKey}`}
           open={interfaceModalOpen}
           onOpenChange={setInterfaceModalOpen}
           existing={editingInterface}
-          existingNames={existingNames}
+          configuredNames={configuredNames}
           capabilities={capabilities}
-          onSuccess={() => loadData(true)}
+          onSuccess={() => void reload()}
         />
       )}
 
-      {deleteTarget && (
+      {hasWrite && deleteTarget && (
         <DeleteRouterAdvertInterfaceModal
-          open={!!deleteTarget}
-          onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}
+          key={`delete-${deleteKey}`}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
           interfaceName={deleteTarget.name}
+          configuredNames={configuredNames}
           prefixCount={deleteTarget.prefixes.length}
           routeCount={deleteTarget.routes.length}
           nat64Count={deleteTarget.nat64_prefixes.length}
-          onSuccess={() => loadData(true)}
+          onSuccess={() => void reload()}
         />
       )}
+
+      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{t("remove.title")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
+          </AlertDialogHeader>
+
+          {removeError && (
+            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
+              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
+              <p className="text-sm text-destructive whitespace-pre-wrap">{removeError}</p>
+            </div>
+          )}
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleRemove}
+              disabled={removeSaving}
+              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            >
+              {removeSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {t("remove.apply")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
 
 // ---- Expanded detail panel ----
 
-function ExpandedDetail({ iface }: { iface: RouterAdvertInterface }) {
+function ExpandedDetail({
+  iface,
+  defaults,
+}: {
+  iface: RouterAdvertInterface;
+  defaults: RouterAdvertCapabilities["defaults"];
+}) {
   const t = useTranslations("routerAdvert");
+  const defaultValue = (value: string) => t("content.defaultValue", { value });
+  const flagBadge = (label: string, tone: string) => (
+    <Badge variant="secondary" className={`text-xs ${tone}`}>
+      {label}
+    </Badge>
+  );
+  const amber = "bg-amber-500/10 text-amber-600 dark:text-amber-400";
   return (
     <div className="space-y-4">
       {/* Prefixes */}
@@ -385,14 +490,18 @@ function ExpandedDetail({ iface }: { iface: RouterAdvertInterface }) {
               {iface.prefixes.map((p) => (
                 <TableRow key={p.prefix}>
                   <TableCell className="font-mono text-sm py-1.5">{p.prefix}</TableCell>
-                  <TableCell className="text-sm py-1.5 text-muted-foreground">{p.valid_lifetime ?? "—"}</TableCell>
-                  <TableCell className="text-sm py-1.5 text-muted-foreground">{p.preferred_lifetime ?? "—"}</TableCell>
+                  <TableCell className="text-sm py-1.5 text-muted-foreground">
+                    {p.valid_lifetime ?? defaultValue(defaults.prefix_valid_lifetime)}
+                  </TableCell>
+                  <TableCell className="text-sm py-1.5 text-muted-foreground">
+                    {p.preferred_lifetime ?? defaultValue(defaults.prefix_preferred_lifetime)}
+                  </TableCell>
                   <TableCell className="py-1.5">
                     <div className="flex gap-1 flex-wrap">
-                      {p.decrement_lifetime && <Badge variant="secondary" className="text-xs">decr-lt</Badge>}
-                      {p.deprecate_prefix && <Badge variant="secondary" className="text-xs">deprecate</Badge>}
-                      {p.no_autonomous_flag && <Badge variant="secondary" className="text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">no-auto</Badge>}
-                      {p.no_on_link_flag && <Badge variant="secondary" className="text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">no-onlink</Badge>}
+                      {p.decrement_lifetime && flagBadge(t("detail.decrementLifetime"), "")}
+                      {p.deprecate_prefix && flagBadge(t("detail.deprecatePrefix"), "")}
+                      {p.no_autonomous_flag && flagBadge(t("detail.noAutonomous"), amber)}
+                      {p.no_on_link_flag && flagBadge(t("detail.noOnLink"), amber)}
                       {!p.decrement_lifetime && !p.deprecate_prefix && !p.no_autonomous_flag && !p.no_on_link_flag && (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}
@@ -424,12 +533,14 @@ function ExpandedDetail({ iface }: { iface: RouterAdvertInterface }) {
                 <TableRow key={r.route}>
                   <TableCell className="font-mono text-sm py-1.5">{r.route}</TableCell>
                   <TableCell className="text-sm py-1.5 text-muted-foreground">
-                    {r.route_preference ?? "medium"}
+                    {r.route_preference ?? defaultValue(defaults.route_preference)}
                   </TableCell>
                   <TableCell className="text-sm py-1.5 text-muted-foreground">
-                    {r.valid_lifetime ?? "—"}
+                    {r.valid_lifetime ?? defaultValue(defaults.route_valid_lifetime)}
                     {r.no_remove_route && (
-                      <Badge variant="secondary" className="ml-2 text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400">no-remove</Badge>
+                      <Badge variant="secondary" className="ml-2 text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400">
+                        {t("detail.noRemoveRoute")}
+                      </Badge>
                     )}
                   </TableCell>
                 </TableRow>
@@ -456,7 +567,9 @@ function ExpandedDetail({ iface }: { iface: RouterAdvertInterface }) {
               {iface.nat64_prefixes.map((n) => (
                 <TableRow key={n.prefix}>
                   <TableCell className="font-mono text-sm py-1.5">{n.prefix}</TableCell>
-                  <TableCell className="text-sm py-1.5 text-muted-foreground">{n.valid_lifetime ?? "—"}</TableCell>
+                  <TableCell className="text-sm py-1.5 text-muted-foreground">
+                    {n.valid_lifetime ?? defaultValue(defaults.nat64prefix_valid_lifetime)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -468,7 +581,7 @@ function ExpandedDetail({ iface }: { iface: RouterAdvertInterface }) {
       {(iface.name_server.length > 0 || iface.dnssl.length > 0) && (
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
-            DNS
+            {t("detail.dns")}
           </p>
           <div className="space-y-1.5 text-sm">
             {iface.name_server.length > 0 && (
@@ -487,11 +600,13 @@ function ExpandedDetail({ iface }: { iface: RouterAdvertInterface }) {
         </div>
       )}
 
-      {iface.prefixes.length === 0 && iface.routes.length === 0 && iface.nat64_prefixes.length === 0 && iface.name_server.length === 0 && iface.dnssl.length === 0 && (
-        <p className="text-sm text-muted-foreground text-center py-2">
-          {t("detail.noAdditional")}
-        </p>
-      )}
+      {iface.prefixes.length === 0 &&
+        iface.routes.length === 0 &&
+        iface.nat64_prefixes.length === 0 &&
+        iface.name_server.length === 0 &&
+        iface.dnssl.length === 0 && (
+          <p className="text-sm text-muted-foreground text-center py-2">{t("detail.noAdditional")}</p>
+        )}
     </div>
   );
 }
