@@ -46,7 +46,6 @@ interface InterfacePickProps {
   isEdit: boolean;
   draft: Pick<OpenfabricInterfaceDraft, "name" | "ipv4" | "ipv6">;
   interfaces: InterfaceName[];
-  showAddressFamily: boolean;
   onChange: (patch: Partial<OpenfabricInterfaceDraft>) => void;
 }
 
@@ -56,7 +55,6 @@ export function OpenfabricInterfacePick({
   isEdit,
   draft,
   interfaces,
-  showAddressFamily,
   onChange,
 }: InterfacePickProps) {
   const t = useTranslations("openfabric");
@@ -79,29 +77,27 @@ export function OpenfabricInterfacePick({
         )}
       </div>
 
-      {showAddressFamily && (
-        <div className="space-y-2">
-          <p className="text-sm font-medium">{t("shared.addressFamily")}</p>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id={`${idPrefix}-ipv4`}
-                checked={draft.ipv4}
-                onCheckedChange={(checked) => onChange({ ipv4: checked === true })}
-              />
-              <Label htmlFor={`${idPrefix}-ipv4`}>{t("shared.ipv4")}</Label>
-            </div>
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id={`${idPrefix}-ipv6`}
-                checked={draft.ipv6}
-                onCheckedChange={(checked) => onChange({ ipv6: checked === true })}
-              />
-              <Label htmlFor={`${idPrefix}-ipv6`}>{t("shared.ipv6")}</Label>
-            </div>
+      <div className="space-y-2">
+        <p className="text-sm font-medium">{t("shared.addressFamily")}</p>
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={`${idPrefix}-ipv4`}
+              checked={draft.ipv4}
+              onCheckedChange={(checked) => onChange({ ipv4: checked === true })}
+            />
+            <Label htmlFor={`${idPrefix}-ipv4`}>{t("shared.ipv4")}</Label>
+          </div>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id={`${idPrefix}-ipv6`}
+              checked={draft.ipv6}
+              onCheckedChange={(checked) => onChange({ ipv6: checked === true })}
+            />
+            <Label htmlFor={`${idPrefix}-ipv6`}>{t("shared.ipv6")}</Label>
           </div>
         </div>
-      )}
+      </div>
     </>
   );
 }
@@ -165,7 +161,6 @@ export function OpenfabricPasswordFields({ idPrefix, passwordType, password, onC
             autoComplete="new-password"
             value={password}
             onChange={(e) => onChange({ password: e.target.value })}
-            placeholder={passwordType === "md5" ? t("modal.md5Password") : t("modal.plaintextPassword")}
           />
         </div>
       )}

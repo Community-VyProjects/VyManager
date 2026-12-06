@@ -27,6 +27,7 @@ import {
 import {
   authDomainDraftFromConfig,
   authDomainProblem,
+  emptyMxServer,
   emptyNaptrRule,
   emptyRecord,
   emptySrvEntry,
@@ -62,13 +63,6 @@ const SINGLE_LABELS: Record<SingleRecordType, "target" | "value"> = {
   cname: "target",
   ptr: "target",
   spf: "value",
-};
-
-/** Record types gated by a capability flag. */
-const RECORD_FEATURES: Partial<Record<RecordType, "auth_naptr" | "auth_spf" | "auth_srv">> = {
-  naptr: "auth_naptr",
-  spf: "auth_spf",
-  srv: "auth_srv",
 };
 
 type RowOf<T extends RecordType> = AuthRecordsDraft[T][number];
@@ -190,12 +184,7 @@ export function DNSForwardingAuthDomainModal({
   const [tab, setTab] = useState<string>("a");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { ranges, features } = capabilities;
-
-  const types = RECORD_TYPES.filter((type) => {
-    const feature = RECORD_FEATURES[type];
-    return !feature || features[feature].supported;
-  });
+  const { ranges } = capabilities;
 
   const setRows = <T extends RecordType>(type: T, rows: RowOf<T>[]) => {
     setDraft((prev) => ({ ...prev, records: { ...prev.records, [type]: rows } }));
@@ -240,8 +229,8 @@ export function DNSForwardingAuthDomainModal({
     const row = rowsOf(type)[index];
     return (
       <RecordShell
-        key={index}
-        id={`dnsf-${type}-${index}`}
+        key={row.id}
+        id={`dnsf-${type}-${row.id}`}
         hostname={row.hostname}
         ttl={row.ttl}
         disabled={row.disabled}
@@ -259,7 +248,7 @@ export function DNSForwardingAuthDomainModal({
     const label = t(`labels.${MULTI_LABELS[type]}`);
     return (
       <MultiValueInput
-        id={`dnsf-${type}-${index}-values`}
+        id={`dnsf-${type}-${row.id}-values`}
         label={label}
         values={row.values}
         onChange={(values) => patchRow(type, index, { values })}
@@ -273,7 +262,7 @@ export function DNSForwardingAuthDomainModal({
 
   const singleBody = (type: SingleRecordType, index: number) => (
     <TextField
-      id={`dnsf-${type}-${index}-value`}
+      id={`dnsf-${type}-${rowsOf(type)[index].id}-value`}
       label={t(`labels.${SINGLE_LABELS[type]}`)}
       value={rowsOf(type)[index].value}
       onChange={(value) => patchRow(type, index, { value })}
@@ -287,17 +276,17 @@ export function DNSForwardingAuthDomainModal({
       <div className="space-y-2">
         <p className="text-xs font-medium">{t("labels.servers")}</p>
         {row.servers.map((s, j) => (
-          <div key={j} className="flex items-end gap-2">
+          <div key={s.id} className="flex items-end gap-2">
             <div className="flex-1">
               <TextField
-                id={`dnsf-mx-${index}-${j}-server`}
+                id={`dnsf-mx-${s.id}-server`}
                 label={t("labels.server")}
                 value={s.server}
                 onChange={(server) => setServers(row.servers.map((x, k) => (k === j ? { ...x, server } : x)))}
               />
             </div>
             <NumberField
-              id={`dnsf-mx-${index}-${j}-priority`}
+              id={`dnsf-mx-${s.id}-priority`}
               className="w-36 space-y-1"
               label={t("labels.priority")}
               value={s.priority}
@@ -314,7 +303,7 @@ export function DNSForwardingAuthDomainModal({
           type="button"
           variant="outline"
           size="sm"
-          onClick={() => setServers([...row.servers, { server: "", priority: "" }])}
+          onClick={() => setServers([...row.servers, emptyMxServer()])}
         >
           <Plus className="h-4 w-4 mr-2" />
           {t("authDomain.addServer")}
@@ -333,9 +322,9 @@ export function DNSForwardingAuthDomainModal({
       <div className="space-y-2">
         <p className="text-xs font-medium">{t("labels.rules")}</p>
         {row.rules.map((rule, j) => {
-          const id = `dnsf-naptr-${index}-${j}`;
+          const id = `dnsf-naptr-${rule.id}`;
           return (
-            <div key={j} className="rounded border p-2 space-y-2">
+            <div key={rule.id} className="rounded border p-2 space-y-2">
               <div className="flex items-end gap-2">
                 <NumberField id={`${id}-rule`} className="w-28 space-y-1" label={t("labels.rule")}
                   value={rule.rule} onChange={(v) => patchRule(j, { rule: v })} range={ranges.naptr_rule} />
@@ -390,9 +379,9 @@ export function DNSForwardingAuthDomainModal({
       <div className="space-y-2">
         <p className="text-xs font-medium">{t("labels.entries")}</p>
         {row.entries.map((e, j) => {
-          const id = `dnsf-srv-${index}-${j}`;
+          const id = `dnsf-srv-${e.id}`;
           return (
-            <div key={j} className="flex items-end gap-2">
+            <div key={e.id} className="flex items-end gap-2">
               <NumberField id={`${id}-entry`} className="w-24 space-y-1" label={t("labels.entry")}
                 value={e.entry} onChange={(v) => patchEntry(j, { entry: v })} range={ranges.srv_entry} />
               <div className="flex-1">
@@ -480,14 +469,14 @@ export function DNSForwardingAuthDomainModal({
 
           <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="w-full flex-wrap h-auto">
-              {types.map((type) => (
+              {RECORD_TYPES.map((type) => (
                 <TabsTrigger key={type} value={type} className="flex-1">
                   {type.toUpperCase()}
                   {rowsOf(type).length > 0 && ` (${rowsOf(type).length})`}
                 </TabsTrigger>
               ))}
             </TabsList>
-            {types.map((type) => (
+            {RECORD_TYPES.map((type) => (
               <TabsContent key={type} value={type} className="space-y-3 pt-2">
                 {rowsOf(type).length === 0 && (
                   <p className="text-sm text-muted-foreground">

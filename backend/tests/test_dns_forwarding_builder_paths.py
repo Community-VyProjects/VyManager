@@ -301,6 +301,18 @@ def test_no_1_4_version_file():
     assert sorted(p.name for p in package.glob("*.py")) == ["__init__.py", "v1_5.py"]
 
 
+def test_every_subclass_path_method_is_in_the_allowlist():
+    own = {
+        name
+        for name, _ in inspect.getmembers(DNSForwardingMapperV1_5, inspect.isfunction)
+        if name.startswith("get_") and name not in vars(DNSForwardingMapper)
+    }
+    allowlisted = {
+        method for methods in DNSForwardingMapper._VERSIONED_NODES.values() for method in methods
+    }
+    assert own == allowlisted
+
+
 def test_shared_mapper_has_no_version_init_or_merge_proxy():
     assert "__init__" not in vars(DNSForwardingMapper)
     assert "__init__" not in vars(DNSForwardingMapperV1_5)
@@ -318,10 +330,14 @@ def test_capabilities_follow_the_device():
         "zone_cache", "minimum_ttl_override", "nothing_below_nxdomain",
         "recursion_exclude_address", "ttl_percent",
     }
+    # Leaves both labs have get no flag: only the 1.5-only nodes are reported.
+    assert set(v14["features"]) == only_15
+    assert set(v15["features"]) == only_15
     for name, feature in v14["features"].items():
-        assert feature["supported"] is (name not in only_15), name
+        assert feature["supported"] is False, name
     for name, feature in v15["features"].items():
         assert feature["supported"] is True, name
+    assert set(v15) == {"version", "features", "values", "ranges"}
     assert v14["values"] == {
         "dnssec": ["off", "process-no-validate", "process", "log-fail", "validate"],
         "nothing_below_nxdomain": [],

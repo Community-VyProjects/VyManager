@@ -4,9 +4,9 @@ OpenFabric Batch Builder
 Generates VyOS set/delete operations under ``protocols openfabric``.
 
 The node exists only on VyOS 1.5: every op reads its path through
-``_versioned_path``, so 1.4 raises ``ValueError``. Values are checked the way
-the lab validators check them, so a bad value is a 400 instead of a failed
-commit.
+``_versioned_path``, so 1.4 raises ``ValueError``. The mapper path methods
+check every name and value against the lab validators (``ValueError``, a 400
+at the router).
 
 Lab verify (1.5): ``net`` and at least one ``domain`` are required, every
 domain needs an interface and every interface an address-family. Deleting the
@@ -17,34 +17,7 @@ from typing import Any, Dict, List, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.openfabric.openfabric import (
-    NET_PATTERN,
-    OPENFABRIC_NODE,
-    OpenfabricMapper,
-)
-
-
-def _domain(value: str) -> str:
-    """A domain name (lab `txt`): set, and every character printable."""
-    if not value or not value.isprintable():
-        raise ValueError("Invalid domain name")
-    return value
-
-
-def _secret(value: str) -> str:
-    """A password (lab `txt`): set, and every character printable."""
-    if not value or not value.isprintable():
-        raise ValueError("Invalid password")
-    return value
-
-
-def _iface(value: str) -> str:
-    """The lab takes a name its regex matches OR one that exists on the
-    device, so only the device can reject a name by existence. A Linux
-    interface name has no whitespace and no `/`."""
-    if not value or not value.isprintable() or " " in value or "/" in value:
-        raise ValueError("Invalid interface name")
-    return value
+from vyos_mappers.openfabric.openfabric import OPENFABRIC_NODE, OpenfabricMapper
 
 
 class OpenfabricBatchBuilder(BatchBuilder):
@@ -59,46 +32,16 @@ class OpenfabricBatchBuilder(BatchBuilder):
         self.m.require_node(node)
         return getattr(self.m, method)(*args)
 
-    def _number(self, key: str, leaf: str, value: str) -> str:
-        """A lab `numeric --range` leaf: ASCII digits inside the mapper range."""
-        bounds = self.m.ranges()[key]
-        if not value.isascii() or not value.isdigit():
-            raise ValueError(f"Invalid {leaf}")
-        if not bounds["min"] <= int(value) <= bounds["max"]:
-            raise ValueError(f"{leaf} must be {bounds['min']}-{bounds['max']}")
-        return value
-
     # ── Capabilities ──────────────────────────────────────────────────────
 
     def get_capabilities(self) -> Dict[str, Any]:
-        """Feature flags, ranges and the NET pattern, read from the mapper."""
-        supported = OPENFABRIC_NODE in self.m.versioned_nodes()
+        """Support flag, ranges and the NET pattern, read from the mapper."""
         return {
             "version": self.version,
             "features": {
                 "openfabric": {
-                    "supported": supported,
+                    "supported": OPENFABRIC_NODE in self.m.versioned_nodes(),
                     "description": "OpenFabric routing protocol",
-                },
-                "domain": {
-                    "supported": supported,
-                    "description": "OpenFabric domain configuration",
-                },
-                "domain_password": {
-                    "supported": supported,
-                    "description": "Domain authentication (MD5 / plaintext)",
-                },
-                "interface_address_family": {
-                    "supported": supported,
-                    "description": "Per-interface IPv4/IPv6 address-family",
-                },
-                "interface_password": {
-                    "supported": supported,
-                    "description": "Per-interface authentication (MD5 / plaintext)",
-                },
-                "fabric_tier": {
-                    "supported": supported,
-                    "description": "Static fabric tier",
                 },
             },
             "ranges": self.m.ranges(),
@@ -114,8 +57,6 @@ class OpenfabricBatchBuilder(BatchBuilder):
     # ── NET ───────────────────────────────────────────────────────────────
 
     def set_net(self, net: str) -> "OpenfabricBatchBuilder":
-        if not NET_PATTERN.fullmatch(net):
-            raise ValueError("Invalid NET")
         return self.add_set(self._versioned_path(OPENFABRIC_NODE, "get_net_path", net))
 
     def delete_net(self) -> "OpenfabricBatchBuilder":
@@ -124,10 +65,10 @@ class OpenfabricBatchBuilder(BatchBuilder):
     # ── Domain lifecycle ──────────────────────────────────────────────────
 
     def set_domain(self, domain: str) -> "OpenfabricBatchBuilder":
-        return self.add_set(self._versioned_path(OPENFABRIC_NODE, "get_domain_path", _domain(domain)))
+        return self.add_set(self._versioned_path(OPENFABRIC_NODE, "get_domain_path", domain))
 
     def delete_domain(self, domain: str) -> "OpenfabricBatchBuilder":
-        return self.add_delete(self._versioned_path(OPENFABRIC_NODE, "get_domain_path", _domain(domain)))
+        return self.add_delete(self._versioned_path(OPENFABRIC_NODE, "get_domain_path", domain))
 
     # ── Domain – Fabric Tier ──────────────────────────────────────────────
 
@@ -135,45 +76,45 @@ class OpenfabricBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_fabric_tier_path",
-            _domain(domain),
-            self._number("fabric_tier", "fabric-tier", tier),
+            domain,
+            tier,
         ))
 
     def delete_domain_fabric_tier(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_fabric_tier_delete_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_fabric_tier_delete_path", domain)
         )
 
     # ── Domain – Flags ────────────────────────────────────────────────────
 
     def set_domain_log_adjacency_changes(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_set(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_log_adjacency_changes_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_log_adjacency_changes_path", domain)
         )
 
     def delete_domain_log_adjacency_changes(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_log_adjacency_changes_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_log_adjacency_changes_path", domain)
         )
 
     def set_domain_purge_originator(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_set(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_purge_originator_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_purge_originator_path", domain)
         )
 
     def delete_domain_purge_originator(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_purge_originator_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_purge_originator_path", domain)
         )
 
     def set_domain_set_overload_bit(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_set(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_set_overload_bit_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_set_overload_bit_path", domain)
         )
 
     def delete_domain_set_overload_bit(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_set_overload_bit_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_set_overload_bit_path", domain)
         )
 
     # ── Domain – Timers / LSP ─────────────────────────────────────────────
@@ -182,89 +123,89 @@ class OpenfabricBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_lsp_gen_interval_path",
-            _domain(domain),
-            self._number("lsp_gen_interval", "lsp-gen-interval", value),
+            domain,
+            value,
         ))
 
     def delete_domain_lsp_gen_interval(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_lsp_gen_interval_delete_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_lsp_gen_interval_delete_path", domain)
         )
 
     def set_domain_lsp_refresh_interval(self, domain: str, value: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_lsp_refresh_interval_path",
-            _domain(domain),
-            self._number("lsp_refresh_interval", "lsp-refresh-interval", value),
+            domain,
+            value,
         ))
 
     def delete_domain_lsp_refresh_interval(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_lsp_refresh_interval_delete_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_lsp_refresh_interval_delete_path", domain)
         )
 
     def set_domain_max_lsp_lifetime(self, domain: str, value: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_max_lsp_lifetime_path",
-            _domain(domain),
-            self._number("max_lsp_lifetime", "max-lsp-lifetime", value),
+            domain,
+            value,
         ))
 
     def delete_domain_max_lsp_lifetime(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_max_lsp_lifetime_delete_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_max_lsp_lifetime_delete_path", domain)
         )
 
     def set_domain_spf_interval(self, domain: str, value: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_spf_interval_path",
-            _domain(domain),
-            self._number("spf_interval", "spf-interval", value),
+            domain,
+            value,
         ))
 
     def delete_domain_spf_interval(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_spf_interval_delete_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_spf_interval_delete_path", domain)
         )
 
     # ── Domain – Password ─────────────────────────────────────────────────
     # A type switch is delete_domain_password + set in one batch. Removing the
-    # password alone fails at FRR apply on 1.5; the screen blocks that save.
+    # password alone fails at FRR apply on 1.5; the router rejects that batch.
 
     def set_domain_password_md5(self, domain: str, password: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_password_md5_path",
-            _domain(domain),
-            _secret(password),
+            domain,
+            password,
         ))
 
     def set_domain_password_plaintext(self, domain: str, password: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_password_plaintext_path",
-            _domain(domain),
-            _secret(password),
+            domain,
+            password,
         ))
 
     def delete_domain_password(self, domain: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_password_path", _domain(domain))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_password_path", domain)
         )
 
     # ── Domain – Interface lifecycle ──────────────────────────────────────
 
     def set_domain_interface(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_set(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_interface_path", _domain(domain), _iface(iface))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_interface_path", domain, iface)
         )
 
     def delete_domain_interface(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(
-            self._versioned_path(OPENFABRIC_NODE, "get_domain_interface_path", _domain(domain), _iface(iface))
+            self._versioned_path(OPENFABRIC_NODE, "get_domain_interface_path", domain, iface)
         )
 
     # ── Domain – Interface – Address Family ───────────────────────────────
@@ -272,31 +213,31 @@ class OpenfabricBatchBuilder(BatchBuilder):
     def set_domain_interface_address_family_ipv4(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_address_family_ipv4_path", _domain(domain), _iface(iface)
+            "get_domain_interface_address_family_ipv4_path", domain, iface
         ))
 
     def delete_domain_interface_address_family_ipv4(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_address_family_ipv4_path", _domain(domain), _iface(iface)
+            "get_domain_interface_address_family_ipv4_path", domain, iface
         ))
 
     def set_domain_interface_address_family_ipv6(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_address_family_ipv6_path", _domain(domain), _iface(iface)
+            "get_domain_interface_address_family_ipv6_path", domain, iface
         ))
 
     def delete_domain_interface_address_family_ipv6(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_address_family_ipv6_path", _domain(domain), _iface(iface)
+            "get_domain_interface_address_family_ipv6_path", domain, iface
         ))
 
     def delete_domain_interface_address_family(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_address_family_path", _domain(domain), _iface(iface)
+            "get_domain_interface_address_family_path", domain, iface
         ))
 
     # ── Domain – Interface – Timers ───────────────────────────────────────
@@ -305,60 +246,60 @@ class OpenfabricBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_csnp_interval_path",
-            _domain(domain),
-            _iface(iface),
-            self._number("csnp_interval", "csnp-interval", value),
+            domain,
+            iface,
+            value,
         ))
 
     def delete_domain_interface_csnp_interval(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_csnp_interval_delete_path", _domain(domain), _iface(iface)
+            "get_domain_interface_csnp_interval_delete_path", domain, iface
         ))
 
     def set_domain_interface_hello_interval(self, domain: str, iface: str, value: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_hello_interval_path",
-            _domain(domain),
-            _iface(iface),
-            self._number("hello_interval", "hello-interval", value),
+            domain,
+            iface,
+            value,
         ))
 
     def delete_domain_interface_hello_interval(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_hello_interval_delete_path", _domain(domain), _iface(iface)
+            "get_domain_interface_hello_interval_delete_path", domain, iface
         ))
 
     def set_domain_interface_hello_multiplier(self, domain: str, iface: str, value: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_hello_multiplier_path",
-            _domain(domain),
-            _iface(iface),
-            self._number("hello_multiplier", "hello-multiplier", value),
+            domain,
+            iface,
+            value,
         ))
 
     def delete_domain_interface_hello_multiplier(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_hello_multiplier_delete_path", _domain(domain), _iface(iface)
+            "get_domain_interface_hello_multiplier_delete_path", domain, iface
         ))
 
     def set_domain_interface_psnp_interval(self, domain: str, iface: str, value: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_psnp_interval_path",
-            _domain(domain),
-            _iface(iface),
-            self._number("psnp_interval", "psnp-interval", value),
+            domain,
+            iface,
+            value,
         ))
 
     def delete_domain_interface_psnp_interval(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_psnp_interval_delete_path", _domain(domain), _iface(iface)
+            "get_domain_interface_psnp_interval_delete_path", domain, iface
         ))
 
     # ── Domain – Interface – Metric ───────────────────────────────────────
@@ -367,15 +308,15 @@ class OpenfabricBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_metric_path",
-            _domain(domain),
-            _iface(iface),
-            self._number("metric", "metric", value),
+            domain,
+            iface,
+            value,
         ))
 
     def delete_domain_interface_metric(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_metric_delete_path", _domain(domain), _iface(iface)
+            "get_domain_interface_metric_delete_path", domain, iface
         ))
 
     # ── Domain – Interface – Passive ──────────────────────────────────────
@@ -383,13 +324,13 @@ class OpenfabricBatchBuilder(BatchBuilder):
     def set_domain_interface_passive(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_passive_path", _domain(domain), _iface(iface)
+            "get_domain_interface_passive_path", domain, iface
         ))
 
     def delete_domain_interface_passive(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_passive_path", _domain(domain), _iface(iface)
+            "get_domain_interface_passive_path", domain, iface
         ))
 
     # ── Domain – Interface – Password ─────────────────────────────────────
@@ -399,9 +340,9 @@ class OpenfabricBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_password_md5_path",
-            _domain(domain),
-            _iface(iface),
-            _secret(password),
+            domain,
+            iface,
+            password,
         ))
 
     def set_domain_interface_password_plaintext(
@@ -410,13 +351,13 @@ class OpenfabricBatchBuilder(BatchBuilder):
         return self.add_set(self._versioned_path(
             OPENFABRIC_NODE,
             "get_domain_interface_password_plaintext_path",
-            _domain(domain),
-            _iface(iface),
-            _secret(password),
+            domain,
+            iface,
+            password,
         ))
 
     def delete_domain_interface_password(self, domain: str, iface: str) -> "OpenfabricBatchBuilder":
         return self.add_delete(self._versioned_path(
             OPENFABRIC_NODE,
-            "get_domain_interface_password_path", _domain(domain), _iface(iface)
+            "get_domain_interface_password_path", domain, iface
         ))

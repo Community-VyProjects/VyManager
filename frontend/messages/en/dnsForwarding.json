@@ -75,7 +75,7 @@
     "duplicate": "{label}: {value} is listed twice",
     "rowDuplicate": "{name}: {label} lists {value} twice",
     "exists": "{value} is already configured",
-    "atLeastOne": "{name}: {label} needs at least one value. To remove the last one, delete the whole entry."
+    "atLeastOne": "{name}: {label} needs at least one value"
   },
   "content": {
     "loadFailed": "Failed to load DNS forwarding configuration",
@@ -83,7 +83,6 @@
     "subtitle": "PowerDNS Recursor — forwarding, local zones, and zone cache",
     "configured": "Configured",
     "unconfigured": "Unconfigured",
-    "setupFirst": "Set a listen address and an allowed network in Edit Settings to start DNS forwarding.",
     "editSettings": "Edit Settings",
     "tabForwarding": "Forwarding",
     "tabLocalDns": "Local DNS",
@@ -131,14 +130,12 @@
   },
   "settings": {
     "title": "DNS Forwarding Settings",
-    "description": "Configure global DNS forwarding service settings.",
     "tabListener": "Listener",
     "tabResolver": "Resolver",
     "saveFailed": "Failed to save DNS forwarding settings"
   },
   "nameServer": {
     "editTitle": "Edit Name Server",
-    "description": "An upstream DNS name server.",
     "saveFailed": "Failed to save the name server"
   },
   "domain": {

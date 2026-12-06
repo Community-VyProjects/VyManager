@@ -193,6 +193,21 @@ export function DNSForwardingContent() {
   const flag = (on: boolean) => (on ? t("content.yes") : t("content.no"));
   const shown = (value: string | number | null) => (value == null ? tc("notSet") : String(value));
 
+  const targetExists = (target: DeleteTarget): boolean => {
+    switch (target.kind) {
+      case "nameServer":
+        return config.name_servers.some((ns) => ns.ip === target.name);
+      case "domain":
+        return config.domain_forwarders.some((d) => d.domain === target.name);
+      case "zone":
+        return config.authoritative_domains.some((d) => d.domain === target.name);
+      case "zoneCache":
+        return config.zone_caches.some((z) => z.zone === target.name);
+    }
+  };
+  // A refresh that dropped the row the delete dialog was opened for closes it.
+  if (deleteOpen && deleteTarget && !targetExists(deleteTarget)) setDeleteOpen(false);
+
   const nextKey = () => setModalKey((k) => k + 1);
   const openNameServer = (entry: NameServerEntry | null) => {
     setEditingNs(entry);
@@ -353,9 +368,6 @@ export function DNSForwardingContent() {
             <div className="mb-4">
               <FormErrorLine message={error} />
             </div>
-          )}
-          {hasWrite && !config.configured && (
-            <p className="mb-4 text-sm text-muted-foreground">{t("content.setupFirst")}</p>
           )}
 
           <div className="grid grid-cols-4 gap-4">
@@ -629,16 +641,14 @@ export function DNSForwardingContent() {
                     )}
                   </CardContent>
                 </Card>
-                {caps.features.options_ecs.supported && (
-                  <Card>
-                    <div className="p-4 border-b"><h3 className="font-semibold text-sm">{t("content.ecsOptions")}</h3></div>
-                    <CardContent className="pt-4 space-y-2 text-sm">
-                      <ValueRow label={t("labels.ecsIpv4Bits")} value={shown(ecs.ecs_ipv4_bits)} />
-                      <ChipList label={t("labels.ecsAddFor")} values={ecs.ecs_add_for} />
-                      <ChipList label={t("labels.ednsSubnetAllowList")} values={ecs.edns_subnet_allow_list} />
-                    </CardContent>
-                  </Card>
-                )}
+                <Card>
+                  <div className="p-4 border-b"><h3 className="font-semibold text-sm">{t("content.ecsOptions")}</h3></div>
+                  <CardContent className="pt-4 space-y-2 text-sm">
+                    <ValueRow label={t("labels.ecsIpv4Bits")} value={shown(ecs.ecs_ipv4_bits)} />
+                    <ChipList label={t("labels.ecsAddFor")} values={ecs.ecs_add_for} />
+                    <ChipList label={t("labels.ednsSubnetAllowList")} values={ecs.edns_subnet_allow_list} />
+                  </CardContent>
+                </Card>
               </div>
             </TabsContent>
           </Tabs>

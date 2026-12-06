@@ -24,9 +24,22 @@ function numberText(value: number | null | undefined): string {
 }
 
 /** A numeric field in one spelling: digits without leading zeros, or the trimmed text. */
-export function canonicalNumber(value: string): string {
+function canonicalNumber(value: string): string {
   const trimmed = text(value);
   return /^\d+$/.test(trimmed) ? String(Number(trimmed)) : trimmed;
+}
+
+let lastRowId = 0;
+
+/** A stable React key for a draft row the user can add or remove from the middle of a list. */
+function rowId(): number {
+  lastRowId += 1;
+  return lastRowId;
+}
+
+/** Whether any field but the row key is filled. */
+function filled(row: object): boolean {
+  return Object.entries(row).some(([key, value]) => key !== "id" && Boolean(value));
 }
 
 /** Batch values are comma-joined in parameter order; the last part keeps its commas. */
@@ -95,7 +108,7 @@ function list(values: string[], pending = ""): string[] {
 }
 
 /** One spelling per address or prefix (IPv6 lowercased and compressed; a leading `!` kept). */
-export function addressKey(value: string): string {
+function addressKey(value: string): string {
   const trimmed = text(value);
   return trimmed.startsWith("!") ? `!${canonicalPrefix(trimmed.slice(1))}` : canonicalPrefix(trimmed);
 }
@@ -109,7 +122,7 @@ function hostKey(value: string): string {
 }
 
 /** The `{min}`/`{max}` bounds of a numeric field, from capabilities. */
-export type DNSForwardingRanges = DNSForwardingCapabilities["ranges"];
+type DNSForwardingRanges = DNSForwardingCapabilities["ranges"];
 
 function inRange(value: string, range: DNSForwardingRange | undefined): boolean {
   if (!/^\d+$/.test(value)) return false;
@@ -306,7 +319,7 @@ export type SettingsListKey =
   | "ednsSubnetAllowList"
   | "recursionExcludeAddresses";
 
-export const SETTINGS_LISTS: SettingsListKey[] = [
+const SETTINGS_LISTS: SettingsListKey[] = [
   "listenAddresses",
   "allowFrom",
   "sourceAddresses",
@@ -317,7 +330,7 @@ export const SETTINGS_LISTS: SettingsListKey[] = [
 ];
 
 /** The settings tab each field sits on, so a failed save check can switch to it. */
-export const SETTINGS_TABS: Record<string, string> = {
+const SETTINGS_TABS: Record<string, string> = {
   listenAddresses: "listener",
   allowFrom: "listener",
   port: "listener",
@@ -366,7 +379,7 @@ export function settingsDraftFromConfig(config: DNSForwardingConfig): SettingsDr
  * The one normalizer the save check and the emit both read: lists trimmed
  * (pending add-box text merged in), numbers in one spelling.
  */
-export function normalizeSettings(
+function normalizeSettings(
   draft: SettingsDraft,
   pending: Partial<Record<SettingsListKey, string>> = {},
 ): SettingsDraft {
@@ -416,7 +429,7 @@ export function settingsProblem(
     [updated.negativeTtl, "negative_ttl", "negativeTtl", true],
     [updated.timeout, "timeout", "timeout", true],
     [updated.serveStaleExtension, "serve_stale_extension", "serveStaleExtension", true],
-    [updated.ecsIpv4Bits, "ecs_ipv4_bits", "ecsIpv4Bits", supported(features, "options_ecs")],
+    [updated.ecsIpv4Bits, "ecs_ipv4_bits", "ecsIpv4Bits", true],
     [updated.minimumTtlOverride, "minimum_ttl_override", "minimumTtlOverride", supported(features, "minimum_ttl_override")],
     [updated.ttlPercent, "ttl_percent", "ttlPercent", supported(features, "ttl_percent")],
   ];
@@ -472,22 +485,20 @@ export function settingsOps(
   multi(ops, "set_exclude_throttle_address", "delete_exclude_throttle_address", "delete_exclude_throttle_addresses", [],
     original.exclude_throttle_addresses, updated.excludeThrottleAddresses, addressKey);
 
-  if (supported(features, "options_ecs")) {
-    const ecs = original.ecs_options;
-    const hadOptions = ecs.ecs_add_for.length > 0 || ecs.ecs_ipv4_bits != null || ecs.edns_subnet_allow_list.length > 0;
-    const keepsOptions = updated.ecsAddFor.length > 0 || updated.ecsIpv4Bits !== "" || updated.ednsSubnetAllowList.length > 0;
-    if (hadOptions && !keepsOptions) {
-      // Deleting the last leaf leaves a bare `options {}` on the device.
-      ops.push({ op: "delete_options" });
-    } else {
-      multi(ops, "set_options_ecs_add_for", "delete_options_ecs_add_for", "delete_options_ecs_add_for_all", [],
-        ecs.ecs_add_for, updated.ecsAddFor, addressKey);
-      leaf(ops, "set_options_ecs_ipv4_bits", "delete_options_ecs_ipv4_bits", [],
-        numberText(ecs.ecs_ipv4_bits), updated.ecsIpv4Bits);
-      multi(ops, "set_options_edns_subnet_allow_list", "delete_options_edns_subnet_allow_list",
-        "delete_options_edns_subnet_allow_list_all", [],
-        ecs.edns_subnet_allow_list, updated.ednsSubnetAllowList, addressKey);
-    }
+  const ecs = original.ecs_options;
+  const hadOptions = ecs.ecs_add_for.length > 0 || ecs.ecs_ipv4_bits != null || ecs.edns_subnet_allow_list.length > 0;
+  const keepsOptions = updated.ecsAddFor.length > 0 || updated.ecsIpv4Bits !== "" || updated.ednsSubnetAllowList.length > 0;
+  if (hadOptions && !keepsOptions) {
+    // Deleting the last leaf leaves a bare `options {}` on the device.
+    ops.push({ op: "delete_options" });
+  } else {
+    multi(ops, "set_options_ecs_add_for", "delete_options_ecs_add_for", "delete_options_ecs_add_for_all", [],
+      ecs.ecs_add_for, updated.ecsAddFor, addressKey);
+    leaf(ops, "set_options_ecs_ipv4_bits", "delete_options_ecs_ipv4_bits", [],
+      numberText(ecs.ecs_ipv4_bits), updated.ecsIpv4Bits);
+    multi(ops, "set_options_edns_subnet_allow_list", "delete_options_edns_subnet_allow_list",
+      "delete_options_edns_subnet_allow_list_all", [],
+      ecs.edns_subnet_allow_list, updated.ednsSubnetAllowList, addressKey);
   }
 
   if (supported(features, "minimum_ttl_override")) {
@@ -564,28 +575,39 @@ export function deleteNameServerOps(config: DNSForwardingConfig, ip: string): Ba
 // Domain forwarders
 // ============================================================================
 
+/** A name-server row of a forwarder; `id` is the row's React key, never sent. */
+export interface NameServerRowDraft extends NameServerDraft {
+  id: number;
+}
+
 export interface DomainDraft {
   domain: string;
-  nameServers: NameServerDraft[];
+  nameServers: NameServerRowDraft[];
   addnta: boolean;
   recursionDesired: boolean;
+}
+
+export function emptyNameServerRow(): NameServerRowDraft {
+  return { id: rowId(), ip: "", port: "" };
 }
 
 export function domainDraftFromConfig(domain: DomainForwarder | null): DomainDraft {
   return {
     domain: domain?.domain ?? "",
-    nameServers: (domain?.name_servers ?? []).map(nameServerDraftFromConfig),
+    nameServers: (domain?.name_servers ?? []).map((ns) => ({ id: rowId(), ...nameServerDraftFromConfig(ns) })),
     addnta: domain?.addnta ?? false,
     recursionDesired: domain?.recursion_desired ?? false,
   };
 }
 
-export function normalizeDomain(draft: DomainDraft): DomainDraft {
+function normalizeDomain(draft: DomainDraft): DomainDraft {
   return {
     ...draft,
     domain: text(draft.domain),
     // A row the user added and never filled is dropped.
-    nameServers: draft.nameServers.map(normalizeNameServer).filter((ns) => ns.ip || ns.port),
+    nameServers: draft.nameServers
+      .map((ns) => ({ ...ns, ...normalizeNameServer(ns) }))
+      .filter((ns) => ns.ip || ns.port),
   };
 }
 
@@ -656,7 +678,9 @@ export type RecordType = MultiRecordType | SingleRecordType | "mx" | "naptr" | "
 
 export const RECORD_TYPES: RecordType[] = ["a", "aaaa", "cname", "mx", "txt", "ns", "ptr", "naptr", "spf", "srv"];
 
+/** `id` on every draft row is its React key (rows are removable from the middle); it is never sent. */
 interface RecordBase {
+  id: number;
   hostname: string;
   ttl: string;
   disabled: boolean;
@@ -673,6 +697,7 @@ export interface SingleRecordDraft extends RecordBase {
 }
 
 export interface MXServerDraft {
+  id: number;
   server: string;
   priority: string;
 }
@@ -682,6 +707,7 @@ export interface MXRecordDraft extends RecordBase {
 }
 
 export interface NAPTRRuleDraft {
+  id: number;
   rule: string;
   order: string;
   preference: string;
@@ -699,6 +725,7 @@ export interface NAPTRRecordDraft extends RecordBase {
 }
 
 export interface SRVEntryDraft {
+  id: number;
   entry: string;
   hostname: string;
   port: string;
@@ -747,26 +774,30 @@ const MULTI_TYPES = Object.keys(MULTI_RECORDS) as MultiRecordType[];
 const SINGLE_TYPES = Object.keys(SINGLE_RECORDS) as SingleRecordType[];
 
 function base(record: { hostname: string; ttl?: number | null; disabled: boolean }): RecordBase {
-  return { hostname: record.hostname, ttl: numberText(record.ttl), disabled: record.disabled };
+  return { id: rowId(), hostname: record.hostname, ttl: numberText(record.ttl), disabled: record.disabled };
+}
+
+export function emptyMxServer(): MXServerDraft {
+  return { id: rowId(), server: "", priority: "" };
 }
 
 export function emptyNaptrRule(): NAPTRRuleDraft {
   return {
-    rule: "", order: "", preference: "", service: "", replacement: "", regexp: "",
+    id: rowId(), rule: "", order: "", preference: "", service: "", replacement: "", regexp: "",
     lookupA: false, lookupSrv: false, protocolSpecific: false, resolveUri: false,
   };
 }
 
 export function emptySrvEntry(): SRVEntryDraft {
-  return { entry: "", hostname: "", port: "", priority: "", weight: "" };
+  return { id: rowId(), entry: "", hostname: "", port: "", priority: "", weight: "" };
 }
 
 /** A blank record of `type`, for the modal's Add button. */
 export function emptyRecord<T extends RecordType>(type: T): AuthRecordsDraft[T][number] {
-  const common: RecordBase = { hostname: "", ttl: "", disabled: false };
+  const common: RecordBase = { id: rowId(), hostname: "", ttl: "", disabled: false };
   if ((MULTI_TYPES as RecordType[]).includes(type)) return { ...common, values: [], pending: "" } as unknown as AuthRecordsDraft[T][number];
   if ((SINGLE_TYPES as RecordType[]).includes(type)) return { ...common, value: "" } as unknown as AuthRecordsDraft[T][number];
-  if (type === "mx") return { ...common, servers: [{ server: "", priority: "" }] } as unknown as AuthRecordsDraft[T][number];
+  if (type === "mx") return { ...common, servers: [emptyMxServer()] } as unknown as AuthRecordsDraft[T][number];
   if (type === "naptr") return { ...common, rules: [emptyNaptrRule()] } as unknown as AuthRecordsDraft[T][number];
   return { ...common, entries: [emptySrvEntry()] } as unknown as AuthRecordsDraft[T][number];
 }
@@ -786,11 +817,12 @@ export function authDomainDraftFromConfig(domain: AuthoritativeDomain | null): A
       spf: (r?.spf ?? []).map((x) => ({ ...base(x), value: x.value ?? "" })),
       mx: (r?.mx ?? []).map((x) => ({
         ...base(x),
-        servers: x.servers.map((s) => ({ server: s.server, priority: numberText(s.priority) })),
+        servers: x.servers.map((s) => ({ id: rowId(), server: s.server, priority: numberText(s.priority) })),
       })),
       naptr: (r?.naptr ?? []).map((x) => ({
         ...base(x),
         rules: x.rules.map((rule) => ({
+          id: rowId(),
           rule: rule.rule,
           order: numberText(rule.order),
           preference: numberText(rule.preference),
@@ -806,6 +838,7 @@ export function authDomainDraftFromConfig(domain: AuthoritativeDomain | null): A
       srv: (r?.srv ?? []).map((x) => ({
         ...base(x),
         entries: x.entries.map((e) => ({
+          id: rowId(),
           entry: e.entry,
           hostname: e.hostname ?? "",
           port: numberText(e.port),
@@ -826,7 +859,7 @@ function blankBase(record: RecordBase): boolean {
 }
 
 /** The one normalizer the auth-domain check and emit both read; untouched blank rows drop out. */
-export function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
+function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
   const r = draft.records;
   const multiRecords = (rows: MultiRecordDraft[]) =>
     rows
@@ -849,8 +882,8 @@ export function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
         .map((x) => ({
           ...normalizeBase(x),
           servers: x.servers
-            .map((s) => ({ server: text(s.server), priority: canonicalNumber(s.priority) }))
-            .filter((s) => s.server || s.priority),
+            .map((s) => ({ ...s, server: text(s.server), priority: canonicalNumber(s.priority) }))
+            .filter(filled),
         }))
         .filter((x) => !(blankBase(x) && x.servers.length === 0)),
       naptr: r.naptr
@@ -866,7 +899,7 @@ export function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
               replacement: text(rule.replacement),
               regexp: text(rule.regexp),
             }))
-            .filter((rule) => Object.values(rule).some(Boolean)),
+            .filter(filled),
         }))
         .filter((x) => !(blankBase(x) && x.rules.length === 0)),
       srv: r.srv
@@ -874,13 +907,14 @@ export function normalizeAuthDomain(draft: AuthDomainDraft): AuthDomainDraft {
           ...normalizeBase(x),
           entries: x.entries
             .map((e) => ({
+              ...e,
               entry: canonicalNumber(e.entry),
               hostname: text(e.hostname),
               port: canonicalNumber(e.port),
               priority: canonicalNumber(e.priority),
               weight: canonicalNumber(e.weight),
             }))
-            .filter((e) => Object.values(e).some(Boolean)),
+            .filter(filled),
         }))
         .filter((x) => !(blankBase(x) && x.entries.length === 0)),
     },
@@ -993,7 +1027,7 @@ export function authDomainProblem(
 ): DNSForwardingProblem | null {
   const updated = normalizeAuthDomain(draft);
   if (!original) {
-    const p = nameProblem(updated.domain, "domain", existing);
+    const p = nameProblem(updated.domain, "zone", existing);
     if (p) return p;
   }
   return recordsProblem(updated.records, ranges);
@@ -1157,7 +1191,7 @@ export function zoneCacheDraftFromConfig(zone: ZoneCache | null): ZoneCacheDraft
   };
 }
 
-export function normalizeZoneCache(draft: ZoneCacheDraft): ZoneCacheDraft {
+function normalizeZoneCache(draft: ZoneCacheDraft): ZoneCacheDraft {
   return {
     ...draft,
     zone: text(draft.zone),

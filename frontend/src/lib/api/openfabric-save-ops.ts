@@ -26,7 +26,7 @@ export const MASKED_SECRET = "***";
 /** The password modes `domain-password` and an interface `password` take. */
 export const PASSWORD_TYPES = ["md5", "plaintext"] as const;
 
-type Caps = Pick<OpenfabricCapabilities, "features" | "ranges" | "patterns">;
+type Caps = Pick<OpenfabricCapabilities, "ranges" | "patterns">;
 
 // ============================================================================
 // Drafts and the one normalizer the checks and the emit both read
@@ -79,6 +79,11 @@ function passwordTypeText(value: string): string {
   return (PASSWORD_TYPES as readonly string[]).includes(text) ? text : "";
 }
 
+/** A secret is sent as typed: blank (after trim) is none, any other text stays untrimmed. */
+function secretText(passwordType: string, value: string): string {
+  return passwordType && pimText(value) ? value : "";
+}
+
 export function interfaceDraftFromConfig(iface: OpenfabricInterfaceConfig | null): OpenfabricInterfaceDraft {
   return {
     name: iface?.name ?? "",
@@ -113,7 +118,7 @@ export function domainDraftFromConfig(domain: OpenfabricDomainConfig | null): Op
   };
 }
 
-export function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricInterfaceDraft {
+function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricInterfaceDraft {
   const passwordType = passwordTypeText(draft.passwordType);
   return {
     name: pimText(draft.name),
@@ -126,11 +131,11 @@ export function normalizeInterface(draft: OpenfabricInterfaceDraft): OpenfabricI
     metric: wholeText(draft.metric),
     passive: draft.passive,
     passwordType,
-    password: passwordType ? pimText(draft.password) : "",
+    password: secretText(passwordType, draft.password),
   };
 }
 
-export function normalizeDomain(draft: OpenfabricDomainDraft): OpenfabricDomainDraft {
+function normalizeDomain(draft: OpenfabricDomainDraft): OpenfabricDomainDraft {
   const passwordType = passwordTypeText(draft.passwordType);
   return {
     name: pimText(draft.name),
@@ -144,7 +149,7 @@ export function normalizeDomain(draft: OpenfabricDomainDraft): OpenfabricDomainD
     maxLspLifetime: wholeText(draft.maxLspLifetime),
     spfInterval: wholeText(draft.spfInterval),
     passwordType,
-    password: passwordType ? pimText(draft.password) : "",
+    password: secretText(passwordType, draft.password),
     firstInterface: normalizeInterface(draft.firstInterface),
   };
 }
@@ -258,14 +263,10 @@ export function openfabricInterfaceProblem(
 ): OpenfabricProblem | null {
   const d = normalizeInterface(draft);
   if (!original && !d.name) return problem("interfaceRequired");
-  if (caps.features.interface_address_family.supported && !d.ipv4 && !d.ipv6) {
-    return problem("addressFamilyRequired");
-  }
+  if (!d.ipv4 && !d.ipv6) return problem("addressFamilyRequired");
   return first(
     rangesProblem(INTERFACE_RANGES, d, caps),
-    caps.features.interface_password.supported
-      ? passwordProblem(original?.password_type, d.passwordType, d.password, true)
-      : null,
+    passwordProblem(original?.password_type, d.passwordType, d.password, true),
   );
 }
 
@@ -291,13 +292,9 @@ export function openfabricDomainProblem(
     }
   }
   return first(
-    caps.features.fabric_tier.supported
-      ? rangeProblem<OpenfabricRangeKey, OpenfabricProblemKey>(caps, "fabric_tier", "fabricTierRange", d.fabricTier)
-      : null,
+    rangeProblem<OpenfabricRangeKey, OpenfabricProblemKey>(caps, "fabric_tier", "fabricTierRange", d.fabricTier),
     rangesProblem(DOMAIN_RANGES, d, caps),
-    caps.features.domain_password.supported
-      ? passwordProblem(original?.domain_password_type, d.passwordType, d.password, false)
-      : null,
+    passwordProblem(original?.domain_password_type, d.passwordType, d.password, false),
     original ? null : openfabricInterfaceProblem(null, d.firstInterface, caps),
   );
 }
@@ -354,7 +351,6 @@ export function openfabricInterfaceOps(
   domain: string,
   original: OpenfabricInterfaceConfig | null,
   draft: OpenfabricInterfaceDraft,
-  caps: Caps,
 ): BatchOperation[] {
   const d = normalizeInterface(draft);
   const before = normalizeInterface(interfaceDraftFromConfig(original));
@@ -362,12 +358,10 @@ export function openfabricInterfaceOps(
   const ops: BatchOperation[] = [];
 
   if (!original) ops.push({ op: "set_domain_interface", value: target });
-  if (caps.features.interface_address_family.supported) {
-    flag(ops, "set_domain_interface_address_family_ipv4", "delete_domain_interface_address_family_ipv4",
-      target, before.ipv4, d.ipv4);
-    flag(ops, "set_domain_interface_address_family_ipv6", "delete_domain_interface_address_family_ipv6",
-      target, before.ipv6, d.ipv6);
-  }
+  flag(ops, "set_domain_interface_address_family_ipv4", "delete_domain_interface_address_family_ipv4",
+    target, before.ipv4, d.ipv4);
+  flag(ops, "set_domain_interface_address_family_ipv6", "delete_domain_interface_address_family_ipv6",
+    target, before.ipv6, d.ipv6);
   leaf(ops, "set_domain_interface_metric", "delete_domain_interface_metric", target, before.metric, d.metric);
   flag(ops, "set_domain_interface_passive", "delete_domain_interface_passive", target, before.passive, d.passive);
   leaf(ops, "set_domain_interface_csnp_interval", "delete_domain_interface_csnp_interval",
@@ -378,10 +372,8 @@ export function openfabricInterfaceOps(
     target, before.helloMultiplier, d.helloMultiplier);
   leaf(ops, "set_domain_interface_psnp_interval", "delete_domain_interface_psnp_interval",
     target, before.psnpInterval, d.psnpInterval);
-  if (caps.features.interface_password.supported) {
-    passwordOps(ops, "set_domain_interface_password_", "delete_domain_interface_password",
-      target, original?.password_type, d.passwordType, d.password);
-  }
+  passwordOps(ops, "set_domain_interface_password_", "delete_domain_interface_password",
+    target, original?.password_type, d.passwordType, d.password);
   return ops;
 }
 
@@ -394,7 +386,6 @@ export function openfabricDomainOps(
   config: OpenfabricConfig,
   original: OpenfabricDomainConfig | null,
   draft: OpenfabricDomainDraft,
-  caps: Caps,
 ): BatchOperation[] {
   const d = normalizeDomain(draft);
   const before = normalizeDomain(domainDraftFromConfig(original));
@@ -405,9 +396,7 @@ export function openfabricDomainOps(
     if (openfabricNeedsNet(config)) ops.push({ op: "set_net", value: d.net });
     ops.push({ op: "set_domain", value: name });
   }
-  if (caps.features.fabric_tier.supported) {
-    leaf(ops, "set_domain_fabric_tier", "delete_domain_fabric_tier", name, before.fabricTier, d.fabricTier);
-  }
+  leaf(ops, "set_domain_fabric_tier", "delete_domain_fabric_tier", name, before.fabricTier, d.fabricTier);
   flag(ops, "set_domain_log_adjacency_changes", "delete_domain_log_adjacency_changes",
     name, before.logAdjacencyChanges, d.logAdjacencyChanges);
   flag(ops, "set_domain_purge_originator", "delete_domain_purge_originator",
@@ -422,11 +411,9 @@ export function openfabricDomainOps(
     name, before.maxLspLifetime, d.maxLspLifetime);
   leaf(ops, "set_domain_spf_interval", "delete_domain_spf_interval",
     name, before.spfInterval, d.spfInterval);
-  if (caps.features.domain_password.supported) {
-    passwordOps(ops, "set_domain_password_", "delete_domain_password",
-      name, original?.domain_password_type, d.passwordType, d.password);
-  }
-  if (!original) ops.push(...openfabricInterfaceOps(name, null, d.firstInterface, caps));
+  passwordOps(ops, "set_domain_password_", "delete_domain_password",
+    name, original?.domain_password_type, d.passwordType, d.password);
+  if (!original) ops.push(...openfabricInterfaceOps(name, null, d.firstInterface));
   return ops;
 }
 

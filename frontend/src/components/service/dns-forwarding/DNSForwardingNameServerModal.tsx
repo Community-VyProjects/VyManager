@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -87,10 +86,9 @@ export function DNSForwardingNameServerModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-sm">
+      <DialogContent className="max-w-sm" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("nameServer.editTitle") : t("content.addNameServer")}</DialogTitle>
-          <DialogDescription>{t("nameServer.description")}</DialogDescription>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">

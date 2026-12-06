@@ -11,7 +11,11 @@ import {
   domainDraftFromConfig,
   domainOps,
   domainProblem,
+  emptyMxServer,
+  emptyNameServerRow,
+  emptyNaptrRule,
   emptyRecord,
+  emptySrvEntry,
   nameServerOps,
   nameServerProblem,
   removeForwardingOps,
@@ -35,19 +39,14 @@ import {
 } from "./dns-forwarding";
 import { apiClient } from "./client";
 
-const FEATURE_KEYS = [
-  "listen_address", "allow_from", "name_server", "port", "cache_size", "dnssec", "system", "negative_ttl",
-  "timeout", "dhcp", "ignore_hosts_file", "no_serve_rfc1918", "source_address", "serve_stale_extension",
-  "dns64_prefix", "exclude_throttle_address", "domain", "authoritative_domain", "auth_naptr", "auth_spf",
-  "auth_srv", "options_ecs",
-] as const;
+const ns = (ip: string, port: string) => ({ ...emptyNameServerRow(), ip, port });
+
 const V15_KEYS = ["zone_cache", "minimum_ttl_override", "nothing_below_nxdomain", "recursion_exclude_address", "ttl_percent"] as const;
 
 function caps(v15: boolean): DNSForwardingCapabilities {
-  const features = Object.fromEntries([
-    ...FEATURE_KEYS.map((k) => [k, { supported: true, description: "" }]),
-    ...V15_KEYS.map((k) => [k, { supported: v15, description: "" }]),
-  ]) as DNSForwardingCapabilities["features"];
+  const features = Object.fromEntries(
+    V15_KEYS.map((k) => [k, { supported: v15, description: "" }]),
+  ) as DNSForwardingCapabilities["features"];
   return {
     version: v15 ? "1.5" : "1.4",
     features,
@@ -338,7 +337,7 @@ describe("name servers", () => {
 describe("domain forwarders", () => {
   it("creates a forwarder", () => {
     assert.deepEqual(
-      domainOps(null, { domain: " corp2 ", nameServers: [{ ip: "10.0.0.2", port: "53" }, { ip: "", port: "" }], addnta: false, recursionDesired: true }),
+      domainOps(null, { domain: " corp2 ", nameServers: [ns("10.0.0.2", "53"), ns("", "")], addnta: false, recursionDesired: true }),
       [
         { op: "set_domain_name_server", value: "corp2,10.0.0.2" },
         { op: "set_domain_name_server_port", value: "corp2,10.0.0.2,53" },
@@ -349,7 +348,7 @@ describe("domain forwarders", () => {
 
   it("diffs name servers by address and flags", () => {
     const draft = domainDraftFromConfig(FORWARDER);
-    draft.nameServers = [{ ip: "2001:db8::53", port: "" }, { ip: "10.0.0.9", port: "" }];
+    draft.nameServers = [ns("2001:db8::53", ""), ns("10.0.0.9", "")];
     draft.addnta = false;
     assert.deepEqual(domainOps(FORWARDER, draft), [
       { op: "delete_domain_name_server", value: "corp,10.0.0.1" },
@@ -366,15 +365,15 @@ describe("domain forwarders", () => {
     assert.equal(domainProblem(null, { ...domainDraftFromConfig(null), domain: "corp" }, ["corp"], ranges)?.key, "exists");
     assert.equal(domainProblem(null, { ...domainDraftFromConfig(null), domain: "a,b" }, [], ranges)?.key, "comma");
     assert.equal(
-      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [{ ip: "10.0.0.1", port: "" }, { ip: "10.0.0.1 ", port: "" }] }, [], ranges)?.key,
+      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("10.0.0.1", ""), ns("10.0.0.1 ", "")] }, [], ranges)?.key,
       "rowDuplicate",
     );
     assert.equal(
-      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [{ ip: "", port: "53" }] }, [], ranges)?.key,
+      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("", "53")] }, [], ranges)?.key,
       "rowRequired",
     );
     assert.equal(
-      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [{ ip: "10.0.0.1", port: "x" }] }, [], ranges)?.key,
+      domainProblem(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns("10.0.0.1", "x")] }, [], ranges)?.key,
       "rowRange",
     );
   });
@@ -514,7 +513,7 @@ describe("authoritative domains", () => {
   it("diffs MX servers: add without priority, clear a priority, remove a server", () => {
     assert.deepEqual(
       authDomainOps(AUTH, auth((d) => {
-        d.records.mx[0].servers = [{ server: "mx1.lan", priority: "" }, { server: "mx3.lan", priority: "" }, { server: "mx4.lan", priority: "5" }];
+        d.records.mx[0].servers = [{ ...emptyMxServer(), server: "mx1.lan", priority: "" }, { ...emptyMxServer(), server: "mx3.lan", priority: "" }, { ...emptyMxServer(), server: "mx4.lan", priority: "5" }];
       })),
       [
         { op: "delete_auth_mx_server", value: "lan,@,mx2.lan" },
@@ -560,8 +559,8 @@ describe("authoritative domains", () => {
   it("diffs SRV entries and never deletes hostname or port", () => {
     assert.deepEqual(
       authDomainOps(AUTH, auth((d) => {
-        d.records.srv[0].entries[0] = { entry: "0", hostname: "b.lan", port: "5061", priority: "", weight: "" };
-        d.records.srv[0].entries.push({ entry: "1", hostname: "c.lan", port: "1", priority: "", weight: "" });
+        d.records.srv[0].entries[0] = { ...emptySrvEntry(), entry: "0", hostname: "b.lan", port: "5061", priority: "", weight: "" };
+        d.records.srv[0].entries.push({ ...emptySrvEntry(), entry: "1", hostname: "c.lan", port: "1", priority: "", weight: "" });
       })),
       [
         { op: "set_auth_srv_entry_hostname", value: "lan,_sip._tcp,0,b.lan" },
@@ -598,7 +597,15 @@ describe("authoritative domains", () => {
     assert.equal(p((d) => { d.records.a[0].ttl = "1e3"; })?.key, "rowRange");
     assert.equal(p((d) => { d.records.a[0].hostname = ""; })?.key, "rowRequired");
     assert.equal(p((d) => { d.records.ptr.push(emptyRecord("ptr")); }), null);
+    // Blank rows the user added (each with its own row id) drop out.
+    assert.equal(p((d) => {
+      d.records.mx[0].servers.push(emptyMxServer());
+      d.records.naptr[0].rules.push(emptyNaptrRule());
+      d.records.srv[0].entries.push(emptySrvEntry());
+    }), null);
+    assert.equal(authDomainProblem(null, auth(() => {}, null), ["lan"], r)?.label, "zone");
     assert.equal(authDomainProblem(null, auth(() => {}, null), ["lan"], r)?.key, "required");
+    assert.equal(authDomainProblem(null, { ...auth(() => {}, null), domain: "lan" }, ["lan"], r)?.label, "zone");
     assert.equal(authDomainProblem(null, { ...auth(() => {}, null), domain: "lan" }, ["lan"], r)?.key, "exists");
     assert.equal(p(() => {}), null);
   });
@@ -721,7 +728,7 @@ describe("client", () => {
       sent.push(operations);
       return { success: true };
     };
-    await service.saveDomain(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [{ ip: " 10.0.0.1 ", port: " 053 " }, { ip: "2001:db8::53", port: "5353" }] });
+    await service.saveDomain(FORWARDER, { ...domainDraftFromConfig(FORWARDER), nameServers: [ns(" 10.0.0.1 ", " 053 "), ns("2001:db8::53", "5353")] });
     await service.saveAuthDomain(AUTH, auth((d) => { d.records.a[0].values = [" 192.0.2.1 ", "192.0.2.2"]; d.records.a[0].ttl = "0300"; }));
     await service.saveNameServer(null, { ip: " 192.0.2.53 ", port: " " });
     assert.deepEqual(sent, [

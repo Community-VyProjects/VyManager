@@ -5,6 +5,9 @@ node. This shared class is the 1.4 mapper: it has no path methods and reports
 no OpenFabric node. The paths live on
 ``openfabric_versions.v1_5.OpenfabricMapperV1_5``. The builder calls
 ``require_node`` before it reads a path, so 1.4 gets a ``ValueError``.
+
+The value checks below follow the lab validators, so a bad value is a 400
+instead of a failed commit. The 1.5 path methods call them.
 """
 
 from __future__ import annotations
@@ -33,6 +36,49 @@ RANGES: Dict[str, Dict[str, int]] = {
     "psnp_interval": {"min": 0, "max": 120},
     "metric": {"min": 0, "max": 16777215},
 }
+
+
+def net(value: str) -> str:
+    """``net``: the lab regex, matched in full."""
+    if not NET_PATTERN.fullmatch(value):
+        raise ValueError("Invalid NET")
+    return value
+
+
+def domain_name(value: str) -> str:
+    """A domain name (lab `txt`): set, every character printable. A comma
+    is rejected: the comma batch would split it off into the next argument."""
+    if not value or not value.isprintable() or "," in value:
+        raise ValueError("Invalid domain name")
+    return value
+
+
+def interface_name(value: str) -> str:
+    """The lab takes a name its regex matches OR one that exists on the
+    device, so only the device can reject a name by existence. A Linux
+    interface name has no whitespace and no `/`; a comma would split in the
+    comma batch."""
+    if not value or not value.isprintable() or any(c in value for c in " /,"):
+        raise ValueError("Invalid interface name")
+    return value
+
+
+def secret(value: str) -> str:
+    """A password (lab `txt`): set, and every character printable."""
+    if not value or not value.isprintable():
+        raise ValueError("Invalid password")
+    return value
+
+
+def number(value: str, key: str) -> str:
+    """A lab `numeric --range` leaf: ASCII digits inside RANGES[key]."""
+    bounds = RANGES[key]
+    leaf = key.replace("_", "-")
+    if not value.isascii() or not value.isdigit():
+        raise ValueError(f"Invalid {leaf}")
+    if not bounds["min"] <= int(value) <= bounds["max"]:
+        raise ValueError(f"{leaf} must be {bounds['min']}-{bounds['max']}")
+    return value
 
 
 class OpenfabricMapper(BaseFeatureMapper):

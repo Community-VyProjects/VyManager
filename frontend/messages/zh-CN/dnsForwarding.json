@@ -75,7 +75,7 @@
     "duplicate": "{label}：{value} 重复",
     "rowDuplicate": "{name}：{label} 中 {value} 重复",
     "exists": "{value} 已配置",
-    "atLeastOne": "{name}：{label} 至少需要一个值。要移除最后一个值，请删除整个条目。"
+    "atLeastOne": "{name}：{label} 至少需要一个值"
   },
   "content": {
     "loadFailed": "加载 DNS 转发配置失败",
@@ -83,7 +83,6 @@
     "subtitle": "PowerDNS Recursor — 转发、本地区域和区域缓存",
     "configured": "已配置",
     "unconfigured": "未配置",
-    "setupFirst": "请先在“编辑设置”中设置监听地址和允许的网络以启动 DNS 转发。",
     "editSettings": "编辑设置",
     "tabForwarding": "转发",
     "tabLocalDns": "本地 DNS",
@@ -131,14 +130,12 @@
   },
   "settings": {
     "title": "DNS 转发设置",
-    "description": "配置 DNS 转发服务的全局设置。",
     "tabListener": "监听",
     "tabResolver": "解析器",
     "saveFailed": "保存 DNS 转发设置失败"
   },
   "nameServer": {
     "editTitle": "编辑上游服务器",
-    "description": "上游 DNS 服务器。",
     "saveFailed": "保存上游服务器失败"
   },
   "domain": {

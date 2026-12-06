@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -53,7 +52,6 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
   const [error, setError] = useState<string | null>(null);
 
   const { features, ranges, values } = capabilities;
-  const ecsSupported = features.options_ecs.supported;
 
   const update = (patch: Partial<SettingsDraft>) => {
     setDraft((prev) => ({ ...prev, ...patch }));
@@ -111,10 +109,9 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
-          <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
@@ -125,9 +122,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
               <TabsTrigger value="listener" className="flex-1">{t("settings.tabListener")}</TabsTrigger>
               <TabsTrigger value="resolver" className="flex-1">{t("settings.tabResolver")}</TabsTrigger>
               <TabsTrigger value="routing" className="flex-1">{t("content.routing")}</TabsTrigger>
-              {ecsSupported && (
-                <TabsTrigger value="ecs" className="flex-1">{t("content.ecsOptions")}</TabsTrigger>
-              )}
+              <TabsTrigger value="ecs" className="flex-1">{t("content.ecsOptions")}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="listener" className="space-y-5 pt-2">
@@ -244,19 +239,17 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
               </div>
             </TabsContent>
 
-            {ecsSupported && (
-              <TabsContent value="ecs" className="space-y-5 pt-2">
-                {listField("ecsAddFor", "dnsf-ecs-add-for")}
-                <NumberField
-                  id="dnsf-ecs-bits"
-                  label={t("labels.ecsIpv4Bits")}
-                  value={draft.ecsIpv4Bits}
-                  onChange={(ecsIpv4Bits) => update({ ecsIpv4Bits })}
-                  range={ranges.ecs_ipv4_bits}
-                />
-                {listField("ednsSubnetAllowList", "dnsf-edns-allow")}
-              </TabsContent>
-            )}
+            <TabsContent value="ecs" className="space-y-5 pt-2">
+              {listField("ecsAddFor", "dnsf-ecs-add-for")}
+              <NumberField
+                id="dnsf-ecs-bits"
+                label={t("labels.ecsIpv4Bits")}
+                value={draft.ecsIpv4Bits}
+                onChange={(ecsIpv4Bits) => update({ ecsIpv4Bits })}
+                range={ranges.ecs_ipv4_bits}
+              />
+              {listField("ednsSubnetAllowList", "dnsf-edns-allow")}
+            </TabsContent>
           </Tabs>
 
           <DialogFooter>

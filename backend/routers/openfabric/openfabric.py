@@ -128,6 +128,28 @@ async def get_config(http_request: Request, refresh: bool = False):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
+# FRR on 1.5 fails to apply a domain password removed on its own, and its
+# error echoes the stored password. A delete must come with a new password
+# for the domain, or with the removal of the domain or of OpenFabric.
+LONE_DOMAIN_PASSWORD_DELETE = (
+    "A domain password cannot be removed on its own: set a new one or delete the domain"
+)
+_DOMAIN_PASSWORD_SETS = ("set_domain_password_md5", "set_domain_password_plaintext")
+
+
+def _has_lone_domain_password_delete(operations: List[OpenfabricBatchOperation]) -> bool:
+    """True when a delete_domain_password has no password set, domain delete
+    or delete_openfabric beside it. Run after the builder checked the values:
+    a domain name has no comma, so the first comma part is the domain."""
+    if any(operation.op == "delete_openfabric" for operation in operations):
+        return False
+    deleted = {o.value for o in operations if o.op == "delete_domain_password"}
+    covered = {o.value for o in operations if o.op == "delete_domain"} | {
+        (o.value or "").split(",", 1)[0] for o in operations if o.op in _DOMAIN_PASSWORD_SETS
+    }
+    return bool(deleted - covered)
+
+
 # ============================================================================
 # Endpoint 3: Batch Operations
 # ============================================================================
@@ -147,6 +169,8 @@ async def openfabric_batch_configure(http_request: Request, body: OpenfabricBatc
         except ValueError as exc:
             # The builder raises ValueError on 1.4 and for a value the device rejects.
             raise HTTPException(status_code=400, detail=str(exc))
+        if _has_lone_domain_password_delete(body.operations):
+            raise HTTPException(status_code=400, detail=LONE_DOMAIN_PASSWORD_DELETE)
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

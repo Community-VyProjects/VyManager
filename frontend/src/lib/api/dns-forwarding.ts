@@ -202,29 +202,8 @@ export interface DNSForwardingConfig {
   ecs_options: ECSOptions;
 }
 
+/** The leaves only some versions have (1.5); every other leaf is on both. */
 export type DNSForwardingFeatureKey =
-  | "listen_address"
-  | "allow_from"
-  | "name_server"
-  | "port"
-  | "cache_size"
-  | "dnssec"
-  | "system"
-  | "negative_ttl"
-  | "timeout"
-  | "dhcp"
-  | "ignore_hosts_file"
-  | "no_serve_rfc1918"
-  | "source_address"
-  | "serve_stale_extension"
-  | "dns64_prefix"
-  | "exclude_throttle_address"
-  | "domain"
-  | "authoritative_domain"
-  | "auth_naptr"
-  | "auth_spf"
-  | "auth_srv"
-  | "options_ecs"
   | "zone_cache"
   | "minimum_ttl_override"
   | "nothing_below_nxdomain"

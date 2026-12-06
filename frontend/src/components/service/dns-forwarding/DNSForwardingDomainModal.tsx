@@ -24,8 +24,9 @@ import {
 import {
   domainDraftFromConfig,
   domainProblem,
+  emptyNameServerRow,
   type DomainDraft,
-  type NameServerDraft,
+  type NameServerRowDraft,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { useProblemText } from "./DNSForwardingFields";
@@ -55,7 +56,7 @@ export function DNSForwardingDomainModal({
   const isEdit = domain !== null;
   const [draft, setDraft] = useState<DomainDraft>(() => {
     const seeded = domainDraftFromConfig(domain);
-    return seeded.nameServers.length > 0 ? seeded : { ...seeded, nameServers: [{ ip: "", port: "" }] };
+    return seeded.nameServers.length > 0 ? seeded : { ...seeded, nameServers: [emptyNameServerRow()] };
   });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -65,7 +66,7 @@ export function DNSForwardingDomainModal({
     setError(null);
   };
 
-  const updateServer = (index: number, patch: Partial<NameServerDraft>) =>
+  const updateServer = (index: number, patch: Partial<NameServerRowDraft>) =>
     update({ nameServers: draft.nameServers.map((ns, i) => (i === index ? { ...ns, ...patch } : ns)) });
 
   const handleOpenChange = (next: boolean) => {
@@ -118,7 +119,7 @@ export function DNSForwardingDomainModal({
           <div className="space-y-2">
             <p className="text-sm font-medium">{t("labels.nameServers")}</p>
             {draft.nameServers.map((ns, index) => (
-              <div key={index} className="flex gap-2">
+              <div key={ns.id} className="flex gap-2">
                 <Input
                   aria-label={t("labels.ipAddress")}
                   placeholder={t("labels.ipAddress")}
@@ -150,7 +151,7 @@ export function DNSForwardingDomainModal({
               type="button"
               variant="outline"
               size="sm"
-              onClick={() => update({ nameServers: [...draft.nameServers, { ip: "", port: "" }] })}
+              onClick={() => update({ nameServers: [...draft.nameServers, emptyNameServerRow()] })}
             >
               <Plus className="h-4 w-4 mr-2" />
               {t("content.addNameServer")}

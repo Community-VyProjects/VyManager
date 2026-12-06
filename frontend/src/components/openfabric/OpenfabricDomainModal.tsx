@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -63,7 +62,6 @@ export function OpenfabricDomainModal({
   const tc = useTranslations("common");
   const isEdit = existing !== null;
   const needsNet = !isEdit && openfabricNeedsNet(config);
-  const features = capabilities.features;
   const ranges = capabilities.ranges;
 
   const [draft, setDraft] = useState<OpenfabricDomainDraft>(() => domainDraftFromConfig(existing));
@@ -100,7 +98,7 @@ export function OpenfabricDomainModal({
     setSubmitting(true);
     setError(null);
     try {
-      await openfabricService.saveDomain(config, existing, draft, capabilities);
+      await openfabricService.saveDomain(config, existing, draft);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
@@ -112,10 +110,9 @@ export function OpenfabricDomainModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{isEdit ? t("domainModal.editTitle") : t("domainModal.addTitle")}</DialogTitle>
-          <DialogDescription>{t("domainModal.description")}</DialogDescription>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
@@ -125,9 +122,7 @@ export function OpenfabricDomainModal({
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
               <TabsTrigger value="options" className="flex-1">{t("domainModal.options")}</TabsTrigger>
-              {features.domain_password.supported && (
-                <TabsTrigger value="auth" className="flex-1">{t("modal.authentication")}</TabsTrigger>
-              )}
+              <TabsTrigger value="auth" className="flex-1">{t("modal.authentication")}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="general" className="space-y-4 mt-4">
@@ -155,16 +150,14 @@ export function OpenfabricDomainModal({
                 </div>
               )}
 
-              {features.fabric_tier.supported && (
-                <OpenfabricNumberField
-                  id="of-domain-tier"
-                  label={t("shared.fabricTier")}
-                  value={draft.fabricTier}
-                  range={ranges.fabric_tier}
-                  placeholder={t("domainModal.autoDetect")}
-                  onChange={(fabricTier) => update({ fabricTier })}
-                />
-              )}
+              <OpenfabricNumberField
+                id="of-domain-tier"
+                label={t("shared.fabricTier")}
+                value={draft.fabricTier}
+                range={ranges.fabric_tier}
+                placeholder={t("domainModal.autoDetect")}
+                onChange={(fabricTier) => update({ fabricTier })}
+              />
 
               {!isEdit && (
                 <>
@@ -175,7 +168,6 @@ export function OpenfabricDomainModal({
                     isEdit={false}
                     draft={draft.firstInterface}
                     interfaces={interfaces}
-                    showAddressFamily={features.interface_address_family.supported}
                     onChange={updateInterface}
                   />
                 </>
@@ -250,16 +242,14 @@ export function OpenfabricDomainModal({
               </div>
             </TabsContent>
 
-            {features.domain_password.supported && (
-              <TabsContent value="auth" className="space-y-4 mt-4">
-                <OpenfabricPasswordFields
-                  idPrefix="of-domain"
-                  passwordType={draft.passwordType}
-                  password={draft.password}
-                  onChange={update}
-                />
-              </TabsContent>
-            )}
+            <TabsContent value="auth" className="space-y-4 mt-4">
+              <OpenfabricPasswordFields
+                idPrefix="of-domain"
+                passwordType={draft.passwordType}
+                password={draft.password}
+                onChange={update}
+              />
+            </TabsContent>
           </Tabs>
 
           <DialogFooter>

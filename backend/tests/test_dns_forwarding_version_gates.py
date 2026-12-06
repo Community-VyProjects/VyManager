@@ -70,8 +70,12 @@ def test_1_4_ecs_options_are_shared():
 
 
 def test_1_4_and_1_5_share_authoritative_record_types():
-    v14 = DNSForwardingBatchBuilder(version="1.4").get_capabilities()["features"]
-    v15 = DNSForwardingBatchBuilder(version="1.5").get_capabilities()["features"]
-    for key in ("auth_naptr", "auth_spf", "auth_srv", "options_ecs"):
-        assert v14[key]["supported"] is True
-        assert v15[key]["supported"] is True
+    """NAPTR/SPF/SRV records and ECS options exist on both labs: no flag, and the ops run on 1.4."""
+    for version in ("1.4", "1.5"):
+        builder = DNSForwardingBatchBuilder(version=version)
+        for key in ("auth_naptr", "auth_spf", "auth_srv", "options_ecs"):
+            assert key not in builder.get_capabilities()["features"]
+        builder.set_auth_naptr_rule("example.com", "www", "10")
+        builder.set_auth_spf_value("example.com", "www", "v=spf1 -all")
+        builder.set_auth_srv_entry("example.com", "www", "10")
+        assert len(builder.get_operations()) == 3

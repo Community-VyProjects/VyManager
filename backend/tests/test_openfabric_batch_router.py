@@ -207,6 +207,58 @@ def test_batch_on_1_4_is_400(client, commit, version):
     assert client.device_threads == []
 
 
+LONE_PASSWORD_DELETE = (
+    "A domain password cannot be removed on its own: set a new one or delete the domain"
+)
+
+
+@pytest.mark.parametrize("operations", [
+    [{"op": "delete_domain_password", "value": "fab1"}],
+    # A password set for another domain does not cover fab1.
+    [
+        {"op": "delete_domain_password", "value": "fab1"},
+        {"op": "set_domain_password_md5", "value": "fab2,pw"},
+    ],
+    # Deleting another domain does not cover fab1.
+    [
+        {"op": "delete_domain_password", "value": "fab1"},
+        {"op": "delete_domain", "value": "fab2"},
+    ],
+])
+def test_lone_domain_password_delete_is_400(client, operations):
+    """FRR on 1.5 fails to apply it and echoes the stored password: never send it."""
+    resp = _post(client, operations)
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == LONE_PASSWORD_DELETE
+    assert client.executed == []
+    assert client.device_threads == []
+
+
+@pytest.mark.parametrize("operations, path", [
+    (
+        [
+            {"op": "delete_domain_password", "value": "fab1"},
+            {"op": "set_domain_password_md5", "value": "fab1,p,w"},
+        ],
+        DOM + ["domain-password", "md5", "p,w"],
+    ),
+    (
+        [
+            {"op": "delete_domain_password", "value": "fab1"},
+            {"op": "set_domain_password_plaintext", "value": "fab1,pw"},
+        ],
+        DOM + ["domain-password", "plaintext-password", "pw"],
+    ),
+    ([{"op": "delete_domain_password", "value": "fab1"}, {"op": "delete_domain", "value": "fab1"}], DOM),
+    ([{"op": "delete_domain_password", "value": "fab1"}, {"op": "delete_openfabric"}], BASE),
+])
+def test_domain_password_delete_with_a_set_or_removal_is_sent(client, operations, path):
+    resp = _post(client, operations)
+    assert resp.status_code == 200, resp.text
+    assert client.executed[0][0] == {"op": "delete", "path": DOM + ["domain-password"]}
+    assert client.executed[0][1]["path"] == path
+
+
 def test_empty_batch_stays_500(client):
     resp = _post(client, [])
     assert resp.status_code == 500, resp.text
@@ -224,7 +276,7 @@ def test_batch_value_error_from_device_is_500(client, commit):
 
 def test_failed_commit_reports_the_error(client, commit):
     commit.update(status=400, error="Commit failed: T-err")
-    resp = _post(client, [{"op": "delete_domain_password", "value": "fab1"}])
+    resp = _post(client, [{"op": "delete_domain_interface_password", "value": "fab1,eth1"}])
     assert resp.status_code == 200, resp.text
     assert resp.json() == {"success": False, "data": None, "error": "Commit failed: T-err"}
 

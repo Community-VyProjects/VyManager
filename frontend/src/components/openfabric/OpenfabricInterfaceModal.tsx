@@ -61,7 +61,6 @@ export function OpenfabricInterfaceModal({
   const t = useTranslations("openfabric");
   const tc = useTranslations("common");
   const isEdit = existing !== null;
-  const features = capabilities.features;
   const ranges = capabilities.ranges;
 
   const [draft, setDraft] = useState<OpenfabricInterfaceDraft>(() => interfaceDraftFromConfig(existing));
@@ -94,7 +93,7 @@ export function OpenfabricInterfaceModal({
     setSubmitting(true);
     setError(null);
     try {
-      await openfabricService.saveInterface(domain, existing, draft, capabilities);
+      await openfabricService.saveInterface(domain, existing, draft);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
@@ -119,9 +118,7 @@ export function OpenfabricInterfaceModal({
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
               <TabsTrigger value="timers" className="flex-1">{t("modal.timers")}</TabsTrigger>
-              {features.interface_password.supported && (
-                <TabsTrigger value="auth" className="flex-1">{t("modal.authentication")}</TabsTrigger>
-              )}
+              <TabsTrigger value="auth" className="flex-1">{t("modal.authentication")}</TabsTrigger>
             </TabsList>
 
             <TabsContent value="general" className="space-y-4 mt-4">
@@ -130,7 +127,6 @@ export function OpenfabricInterfaceModal({
                 isEdit={isEdit}
                 draft={draft}
                 interfaces={interfaces}
-                showAddressFamily={features.interface_address_family.supported}
                 onChange={update}
               />
 
@@ -148,7 +144,7 @@ export function OpenfabricInterfaceModal({
                   checked={draft.passive}
                   onCheckedChange={(c) => update({ passive: c === true })}
                 />
-                <Label htmlFor="of-iface-passive">{t("interfaceModal.passive")}</Label>
+                <Label htmlFor="of-iface-passive">{t("content.passive")}</Label>
               </div>
             </TabsContent>
 
@@ -185,16 +181,14 @@ export function OpenfabricInterfaceModal({
               </div>
             </TabsContent>
 
-            {features.interface_password.supported && (
-              <TabsContent value="auth" className="space-y-4 mt-4">
-                <OpenfabricPasswordFields
-                  idPrefix="of-iface"
-                  passwordType={draft.passwordType}
-                  password={draft.password}
-                  onChange={update}
-                />
-              </TabsContent>
-            )}
+            <TabsContent value="auth" className="space-y-4 mt-4">
+              <OpenfabricPasswordFields
+                idPrefix="of-iface"
+                passwordType={draft.passwordType}
+                password={draft.password}
+                onChange={update}
+              />
+            </TabsContent>
           </Tabs>
 
           <DialogFooter>

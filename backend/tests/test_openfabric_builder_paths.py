@@ -136,10 +136,14 @@ def test_capabilities_follow_the_device():
     v14 = OpenfabricBatchBuilder(version="1.4").get_capabilities()
     v15 = OpenfabricBatchBuilder(version=ROLLING).get_capabilities()
     assert "version_info" not in v14
-    for name, feature in v14["features"].items():
-        assert feature["supported"] is False, name
-    for name, feature in v15["features"].items():
-        assert feature["supported"] is True, name
+    # One node holds every leaf, so one flag: it is the only feature key.
+    assert v14["features"] == {
+        "openfabric": {"supported": False, "description": "OpenFabric routing protocol"}
+    }
+    assert v15["features"] == {
+        "openfabric": {"supported": True, "description": "OpenFabric routing protocol"}
+    }
+    assert set(v15) == {"version", "features", "ranges", "patterns"}
     assert v15["ranges"] == EXPECTED_RANGES
     assert v15["patterns"] == {"net": r"[a-fA-F0-9]{2}(\.[a-fA-F0-9]{4}){3,9}\.[a-fA-F0-9]{2}"}
 
@@ -187,6 +191,11 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("set_domain_interface_metric", ("fab1", "eth1", "16777216"), "metric must be 0-16777215"),
         ("set_domain_interface_metric", ("fab1", "eth1", " 5"), "Invalid metric"),
         ("set_domain", ("",), "Invalid domain name"),
+        ("set_domain", ("fab,1",), "Invalid domain name"),
+        ("delete_domain", ("fab,1",), "Invalid domain name"),
+        ("set_domain_interface", ("fab,1", "eth1"), "Invalid domain name"),
+        ("set_domain_interface", ("fab1", "eth1,eth2"), "Invalid interface name"),
+        ("set_domain_interface_metric", ("fab1", "eth,1", "5"), "Invalid interface name"),
         ("set_domain", ("fab\n1",), "Invalid domain name"),
         ("delete_domain", ("fab\u20281",), "Invalid domain name"),
         ("set_domain_interface", ("fab1", "eth 1"), "Invalid interface name"),
@@ -201,6 +210,23 @@ def test_openfabric_rejects_values_the_device_rejects(method, args, detail):
     with pytest.raises(ValueError, match=f"^{re.escape(detail)}$"):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
+
+
+def test_value_checks_live_on_the_mapper():
+    """The mapper path methods check values; the builder only resolves paths."""
+    mapper = OpenfabricMapperV1_5("1.5")
+    with pytest.raises(ValueError, match="^Invalid domain name$"):
+        mapper.get_domain_path("a,b")
+    with pytest.raises(ValueError, match="^Invalid interface name$"):
+        mapper.get_domain_interface_path("fab1", "eth1,x")
+    with pytest.raises(ValueError, match="^metric must be 0-16777215$"):
+        mapper.get_domain_interface_metric_path("fab1", "eth1", "16777216")
+    with pytest.raises(ValueError, match="^Invalid NET$"):
+        mapper.get_net_path("49")
+    with pytest.raises(ValueError, match="^Invalid password$"):
+        mapper.get_domain_password_md5_path("fab1", "")
+    own = {name for name in vars(OpenfabricBatchBuilder) if name.startswith("_") and not name.startswith("__")}
+    assert own == {"_versioned_path"}
 
 
 @pytest.mark.parametrize(
@@ -244,6 +270,12 @@ def test_every_subclass_path_method_is_in_the_allowlist():
         if name.startswith("get_") and name not in vars(OpenfabricMapper)
     }
     assert own == set(OpenfabricMapper._VERSIONED_NODES[OPENFABRIC_NODE])
+
+
+def test_shared_mapper_has_no_version_init_or_merge_proxy():
+    for cls in (OpenfabricMapper, OpenfabricMapperV1_5):
+        assert "__init__" not in vars(cls), cls
+        assert "__getattr__" not in vars(cls), cls
 
 
 def test_removed_version_files_stay_removed():

@@ -44,7 +44,10 @@ class DNSForwardingBatchBuilder(BatchBuilder):
     # -----------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        """Feature flags, value lists and ranges, read from the mapper."""
+        """Flags for the 1.5-only nodes, value lists and ranges, read from the mapper.
+
+        Every other leaf exists on both labs, so it has no flag.
+        """
         m = self.m
         nodes = m.versioned_nodes()
 
@@ -54,28 +57,6 @@ class DNSForwardingBatchBuilder(BatchBuilder):
         return {
             "version": self.version,
             "features": {
-                "listen_address": feature(True, "Local IP addresses to listen on (multi-value)"),
-                "allow_from": feature(True, "Networks allowed to query this server (multi-value)"),
-                "name_server": feature(True, "Upstream DNS servers to forward queries to (tagged, optional port)"),
-                "port": feature(True, "Listening port"),
-                "cache_size": feature(True, "DNS cache size"),
-                "dnssec": feature(True, "DNSSEC validation mode"),
-                "system": feature(True, "Use system name servers"),
-                "negative_ttl": feature(True, "Maximum time negative entries are cached in seconds"),
-                "timeout": feature(True, "Timeout waiting for remote authoritative server in milliseconds"),
-                "dhcp": feature(True, "Interfaces whose DHCP client nameservers to forward to (multi-value)"),
-                "ignore_hosts_file": feature(True, "Do not use local /etc/hosts file"),
-                "no_serve_rfc1918": feature(True, "Authoritatively not aware of RFC1918 addresses"),
-                "source_address": feature(True, "Source IP address for outbound queries (multi-value)"),
-                "serve_stale_extension": feature(True, "Times to extend expired TTL by 30s when serving stale"),
-                "dns64_prefix": feature(True, "DNS64 prefix for IPv6-only to IPv4-only communication (/96 only)"),
-                "exclude_throttle_address": feature(True, "IP addresses/subnets excluded from throttling (multi-value)"),
-                "domain": feature(True, "Per-domain DNS forwarders"),
-                "authoritative_domain": feature(True, "Local authoritative DNS zones"),
-                "auth_naptr": feature(True, "NAPTR records on authoritative domains"),
-                "auth_spf": feature(True, "SPF records on authoritative domains"),
-                "auth_srv": feature(True, "SRV records on authoritative domains"),
-                "options_ecs": feature(True, "EDNS Client Subnet options"),
                 "zone_cache": feature(ZONE_CACHE_NODE in nodes, "Cached remote zones loaded via URL or AXFR"),
                 "minimum_ttl_override": feature(
                     MINIMUM_TTL_OVERRIDE_NODE in nodes, "Minimum cached record TTL in seconds"

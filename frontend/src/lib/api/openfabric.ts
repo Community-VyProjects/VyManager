@@ -92,11 +92,6 @@ export interface OpenfabricCapabilities {
   version: string;
   features: {
     openfabric: Feature;
-    domain: Feature;
-    domain_password: Feature;
-    interface_address_family: Feature;
-    interface_password: Feature;
-    fabric_tier: Feature;
   };
   /** Lab `numeric --range` bounds. */
   ranges: Record<OpenfabricRangeKey, OpenfabricRange>;
@@ -142,9 +137,8 @@ class OpenfabricService {
     config: OpenfabricConfig,
     original: OpenfabricDomainConfig | null,
     draft: OpenfabricDomainDraft,
-    capabilities: OpenfabricCapabilities,
   ): Promise<VyOSResponse> {
-    return this.batchConfigure(openfabricDomainOps(config, original, draft, capabilities));
+    return this.batchConfigure(openfabricDomainOps(config, original, draft));
   }
 
   async deleteDomain(name: string): Promise<VyOSResponse> {
@@ -155,9 +149,8 @@ class OpenfabricService {
     domain: string,
     original: OpenfabricInterfaceConfig | null,
     draft: OpenfabricInterfaceDraft,
-    capabilities: OpenfabricCapabilities,
   ): Promise<VyOSResponse> {
-    return this.batchConfigure(openfabricInterfaceOps(domain, original, draft, capabilities));
+    return this.batchConfigure(openfabricInterfaceOps(domain, original, draft));
   }
 
   async deleteInterface(domain: string, name: string): Promise<VyOSResponse> {

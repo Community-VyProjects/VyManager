@@ -80,7 +80,7 @@ export function OpenfabricContent() {
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("overview");
 
-  // Modals mount on open (seeded from props) and keep their subject through the close animation.
+  // Modals mount on open with a fresh key (seeded from props) and unmount on close.
   const [domainModalOpen, setDomainModalOpen] = useState(false);
   const [editingDomain, setEditingDomain] = useState<OpenfabricDomainConfig | null>(null);
   const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
@@ -276,8 +276,12 @@ export function OpenfabricContent() {
     deleteRequest && deleteDomain
       ? deleteRequest.kind === "domain"
         ? { kind: "domain" as const, domain: deleteDomain }
-        : { kind: "interface" as const, domain: deleteDomain, iface: deleteRequest.iface }
+        : deleteDomain.interfaces.some((i) => i.name === deleteRequest.iface)
+          ? { kind: "interface" as const, domain: deleteDomain, iface: deleteRequest.iface }
+          : null
       : null;
+  // A refresh that dropped the domain or interface closes the confirm.
+  if (deleteOpen && !deleteTarget) setDeleteOpen(false);
 
   const domainActions = (domain: OpenfabricDomainConfig) => (
     <div className="flex gap-1">
@@ -475,7 +479,7 @@ export function OpenfabricContent() {
               </div>
 
               {domainCount === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("content.noDomainsSummary")}</p>
+                <p className="text-sm text-muted-foreground">{t("content.noDomains")}</p>
               ) : (
                 <div className="grid grid-cols-2 gap-4">
                   {config.domains.map((domain) => (
