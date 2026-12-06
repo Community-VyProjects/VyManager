@@ -78,7 +78,7 @@ export function DeleteLLDPInterfaceModal({
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
             {deleting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-            {t("delete.remove")}
+            {tc("remove")}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

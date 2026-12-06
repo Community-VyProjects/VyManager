@@ -99,7 +99,7 @@ export function LLDPSettingsModal({
         <div className="space-y-6 py-1">
           <MultiValueInput
             id="lldp-management-address"
-            label={t("settings.managementAddresses")}
+            label={t("content.managementAddresses")}
             placeholder={t("settings.addressPlaceholder")}
             values={draft.managementAddresses}
             onChange={(managementAddresses) => update({ managementAddresses })}
@@ -108,7 +108,7 @@ export function LLDPSettingsModal({
               setAddressDraft(text);
               setError(null);
             }}
-            addLabel={t("settings.addValue", { label: t("settings.managementAddresses") })}
+            addLabel={tc("addValue", { label: t("content.managementAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />
 
@@ -128,7 +128,7 @@ export function LLDPSettingsModal({
           <Separator />
 
           <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("settings.legacyProtocols")}</Label>
+            <Label className="text-sm font-medium">{t("content.legacyDiscoveryProtocols")}</Label>
             <div className="grid grid-cols-2 gap-3">
               {capabilities.values.legacy_protocols.map((protocol) => (
                 <div key={protocol} className="flex items-center gap-2">

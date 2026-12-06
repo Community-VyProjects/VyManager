@@ -41,8 +41,7 @@
     "blockTime": "Block Time",
     "detectTime": "Detect Time",
     "allowFrom": "Allow From",
-    "vyosDefaults": "VyOS defaults",
-    "addValue": "Add to {label}"
+    "vyosDefaults": "VyOS defaults"
   },
   "service": {
     "enable": "Enable SSH",
@@ -57,7 +56,7 @@
   "algorithms": {
     "clear": "Clear ({count})",
     "noneSelected": "None selected — VyOS defaults apply.",
-    "description": "Restrict the algorithms offered by the SSH server. Leaving a list empty keeps the secure VyOS defaults.",
+    "description": "Restrict the algorithms offered by the SSH server.",
     "saveFailed": "Failed to save the SSH algorithms"
   },
   "auth": {

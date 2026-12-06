@@ -126,8 +126,15 @@ describe("interface", () => {
 
   it("emits nothing for an untouched edit on either version", () => {
     assert.deepEqual(lldpInterfaceOps(IFACE, iface(), V15), []);
+    const plain: LLDPInterface = { name: "eth2", mode: null, disable: false, location: null };
+    assert.deepEqual(lldpInterfaceOps(plain, iface({}, plain), V14), []);
+  });
+
+  it("deletes a bare location node a save leaves empty", () => {
     const bare: LLDPInterface = { name: "eth2", mode: null, disable: false, location: { coordinate_based: null, elin: null } };
-    assert.deepEqual(lldpInterfaceOps(bare, iface({}, bare), V14), []);
+    assert.deepEqual(lldpInterfaceOps(bare, iface({}, bare), V14), [
+      { op: "delete_interface_location", value: "eth2" },
+    ]);
   });
 
   it("sets and clears the 1.5 mode and the 1.4 disable flag only where they exist", () => {
@@ -192,14 +199,10 @@ describe("interface", () => {
       [{ elin: "12345678901234567890123456" }, "elinInvalid"],
     ];
     for (const [patch, key] of cases) {
-      assert.equal(lldpInterfaceProblem(iface(patch), null)?.key, key, JSON.stringify(patch));
+      assert.equal(lldpInterfaceProblem(iface(patch))?.key, key, JSON.stringify(patch));
     }
-    assert.deepEqual(lldpInterfaceProblem(iface({ name: "eth0 " }, null), ["eth0"]), {
-      key: "nameExists",
-      values: { name: "eth0" },
-    });
-    assert.equal(lldpInterfaceProblem(iface({ latitude: "15n", longitude: "", altitude: "0" }), null), null);
-    assert.equal(lldpInterfaceProblem(iface(), []), null);
+    assert.equal(lldpInterfaceProblem(iface({ latitude: "15n", longitude: "", altitude: "0" })), null);
+    assert.equal(lldpInterfaceProblem(iface()), null);
   });
 
   it("reads every field through the same normalizer", () => {

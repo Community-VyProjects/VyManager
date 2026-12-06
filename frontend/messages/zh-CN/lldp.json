@@ -24,7 +24,7 @@
     "rxTx": "发送和接收",
     "rx": "仅接收",
     "tx": "仅发送",
-    "disable": "已禁用"
+    "disable": "关闭"
   },
   "location": {
     "elin": "ELIN：{value}",
@@ -34,9 +34,9 @@
   "service": {
     "enable": "启用 LLDP",
     "remove": "移除 LLDP",
-    "enableTitle": "启用 LLDP",
+    "enableTitle": "启用 LLDP 服务？",
     "enableDescription": "以默认设置在所有接口上启动 LLDP 服务。",
-    "removeTitle": "移除 LLDP",
+    "removeTitle": "移除 LLDP 服务？",
     "removeDescription": "删除整个 LLDP 服务，包括其设置和接口覆盖配置。",
     "enableFailed": "启用 LLDP 失败",
     "removeFailed": "移除 LLDP 失败"
@@ -44,16 +44,13 @@
   "delete": {
     "title": "移除接口覆盖配置",
     "description": "要移除 <mono>{name}</mono> 的 LLDP 覆盖配置吗？该接口将恢复为默认 LLDP 行为。",
-    "remove": "移除",
     "failed": "移除接口覆盖配置失败"
   },
   "settings": {
     "title": "编辑 LLDP 设置",
     "description": "配置全局 LLDP 服务设置",
-    "managementAddresses": "管理地址",
     "addressPlaceholder": "例如 192.168.1.1 或 2001:db8::1",
     "snmp": "允许通过 SNMP 查询 LLDP 数据库",
-    "legacyProtocols": "旧版发现协议",
     "legacyProtocolNames": {
       "cdp": "Cisco 发现协议",
       "edp": "Extreme 发现协议",
@@ -62,12 +59,10 @@
     },
     "addressInvalid": "“{address}”不是有效的 IPv4 或 IPv6 地址",
     "addressDuplicate": "“{address}”重复列出",
-    "saveFailed": "保存 LLDP 设置失败",
-    "addValue": "添加到{label}"
+    "saveFailed": "保存 LLDP 设置失败"
   },
   "modal": {
     "nameRequired": "请选择接口",
-    "nameExists": "“{name}”的覆盖配置已存在",
     "latitudeInvalid": "纬度必须是数字后跟 N 或 S，例如 37.524449N",
     "longitudeInvalid": "经度必须是数字后跟 E 或 W，例如 122.267255W",
     "altitudeInvalid": "海拔必须是整数（米）",
@@ -77,10 +72,7 @@
     "saveFailed": "保存接口覆盖配置失败",
     "allInterfaces": "应用于所有接口",
     "editTitle": "编辑接口覆盖配置",
-    "addTitle": "添加接口覆盖配置",
     "description": "配置按接口的 LLDP 行为",
-    "interface": "接口",
-    "mode": "模式",
     "defaultValue": "默认（{value}）",
     "disableFlag": "在此接口上禁用 LLDP",
     "coordinateBased": "基于坐标",

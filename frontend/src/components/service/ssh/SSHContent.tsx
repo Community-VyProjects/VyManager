@@ -121,7 +121,9 @@ export function SSHContent() {
       } catch (err) {
         setOpenSSHKeyNames([]);
         // A 403 stays silent: the user may not read PKI.
-        if ((err as ApiError).status !== 403) setError(t("content.loadKeysFailed"));
+        if ((err as ApiError).status !== 403) {
+          setError((err as ApiError).message || t("content.loadKeysFailed"));
+        }
       }
     }
     setOpenModal("authentication");
@@ -254,7 +256,7 @@ export function SSHContent() {
             title={t("content.service")}
           >
             <BoolRow
-              label={t("content.service")}
+              label={tc("status")}
               enabled={config.configured}
               onText={tc("enabled")}
               offText={tc("disabled")}

@@ -102,7 +102,6 @@ RANGES: Dict[str, Dict[str, int]] = {
 # vyos.xml_ref.get_defaults on both labs; not written to the config tree.
 DEFAULTS: Dict[str, str] = {
     "port": "22",
-    "vrf": "default",
     "loglevel": "info",
     "dynamic_protection_block_time": "120",
     "dynamic_protection_detect_time": "1800",

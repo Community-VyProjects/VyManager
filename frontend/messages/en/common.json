@@ -24,6 +24,7 @@
   "refresh": "Refresh",
   "remove": "Remove",
   "removeValue": "Remove {value}",
+  "addValue": "Add to {label}",
   "retry": "Retry",
   "save": "Save",
   "saving": "Saving...",

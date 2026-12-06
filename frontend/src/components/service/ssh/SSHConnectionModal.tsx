@@ -114,7 +114,7 @@ export function SSHConnectionModal({
             onChange={edit(setPorts)}
             draft={portDraft}
             onDraftChange={edit(setPortDraft)}
-            addLabel={t("content.addValue", { label: t("content.ports") })}
+            addLabel={tc("addValue", { label: t("content.ports") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />
 
@@ -128,7 +128,7 @@ export function SSHConnectionModal({
             onChange={edit(setListenAddresses)}
             draft={listenDraft}
             onDraftChange={edit(setListenDraft)}
-            addLabel={t("content.addValue", { label: t("content.listenAddresses") })}
+            addLabel={tc("addValue", { label: t("content.listenAddresses") })}
             removeLabel={(value) => tc("removeValue", { value })}
           />
 

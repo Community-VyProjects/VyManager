@@ -1,5 +1,6 @@
 import type { BatchOperation, LLDPCapabilities, LLDPConfig, LLDPInterface } from "./lldp";
-import { canonicalAddress, isIPAddress } from "./bgp-ranges";
+import { canonicalAddress } from "./bgp-ranges";
+import { isIPAddressLeaf } from "./ip-address-leaf";
 
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
@@ -64,10 +65,7 @@ export function normalizeSettings(draft: LLDPSettingsDraft): LLDPSettingsDraft {
 
 /** A `management-address` the lab `ip-address` validator takes. */
 export function isManagementAddress(value: string): boolean {
-  const address = text(value);
-  // ipaddrcheck rejects a zone index and an IPv6 address with a dotted IPv4 tail.
-  const dottedIPv6 = address.includes(":") && address.includes(".");
-  return isIPAddress(address) && !address.includes("%") && !dottedIPv6;
+  return isIPAddressLeaf(text(value));
 }
 
 export type LLDPSettingsProblem =
@@ -184,7 +182,6 @@ const ELIN = /^[0-9]{10,25}$/;
 
 export type LLDPInterfaceProblem =
   | { key: "nameRequired" }
-  | { key: "nameExists"; values: { name: string } }
   | { key: "latitudeInvalid" }
   | { key: "longitudeInvalid" }
   | { key: "altitudeInvalid" }
@@ -194,17 +191,10 @@ export type LLDPInterfaceProblem =
 /**
  * Blocks an interface save the lab would reject. `coordinate-based` commits
  * only with `latitude` (verify), so any other coordinate leaf needs it.
- * `existingNames` are the configured interfaces a create must not reuse.
  */
-export function lldpInterfaceProblem(
-  draft: LLDPInterfaceDraft,
-  existingNames: string[] | null,
-): LLDPInterfaceProblem | null {
+export function lldpInterfaceProblem(draft: LLDPInterfaceDraft): LLDPInterfaceProblem | null {
   const d = normalizeInterface(draft);
   if (!d.name) return { key: "nameRequired" };
-  if (existingNames && existingNames.includes(d.name)) {
-    return { key: "nameExists", values: { name: d.name } };
-  }
   if (d.latitude && !LATITUDE.test(d.latitude)) return { key: "latitudeInvalid" };
   if (d.longitude && !LONGITUDE.test(d.longitude)) return { key: "longitudeInvalid" };
   if (d.altitude && !ALTITUDE.test(d.altitude)) return { key: "altitudeInvalid" };
@@ -241,10 +231,11 @@ export function lldpInterfaceOps(
   }
 
   const coordinateBefore = original?.location?.coordinate_based != null;
-  const locationLeavesBefore = coordinateBefore || Boolean(text(before.elin));
+  // A bare `location` (parse gives empty fields) is still a node to delete.
+  const locationBefore = original?.location != null;
   const coordinateAfter = Boolean(d.latitude || d.longitude || d.altitude || d.datum);
 
-  if (!coordinateAfter && !d.elin && locationLeavesBefore) {
+  if (!coordinateAfter && !d.elin && locationBefore) {
     ops.push({ op: "delete_interface_location", value: name });
     return ops;
   }

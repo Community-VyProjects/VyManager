@@ -160,7 +160,7 @@ export function SSHProtectionModal({
               onChange={edit(setAllowFrom)}
               draft={allowFromDraft}
               onDraftChange={edit(setAllowFromDraft)}
-              addLabel={t("content.addValue", { label: t("content.allowFrom") })}
+              addLabel={tc("addValue", { label: t("content.allowFrom") })}
               removeLabel={(value) => tc("removeValue", { value })}
               disabled={!dpEnabled}
             />

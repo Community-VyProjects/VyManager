@@ -83,13 +83,9 @@ export function LLDPInterfaceModal({
   };
 
   const handleSubmit = async () => {
-    const problem = lldpInterfaceProblem(draft, isEdit ? null : existingNames);
+    const problem = lldpInterfaceProblem(draft);
     if (problem) {
-      setError(
-        problem.key === "nameExists"
-          ? t("modal.nameExists", problem.values)
-          : t(`modal.${problem.key}`),
-      );
+      setError(t(`modal.${problem.key}`));
       return;
     }
     setSubmitting(true);
@@ -106,6 +102,13 @@ export function LLDPInterfaceModal({
   };
 
   const defaults = capabilities.defaults;
+  const modeLabels: Record<string, string> = {
+    "rx-tx": t("mode.rxTx"),
+    rx: t("mode.rx"),
+    tx: t("mode.tx"),
+    disable: t("mode.disable"),
+  };
+  const defaultMode = defaults.mode ?? "";
   // An Add modal never offers an interface that is already configured.
   const selectableInterfaces: InterfaceName[] = [
     { name: "all", type: "", description: t("modal.allInterfaces") },
@@ -116,13 +119,13 @@ export function LLDPInterfaceModal({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{isEdit ? t("modal.editTitle") : t("modal.addTitle")}</DialogTitle>
+          <DialogTitle>{isEdit ? t("modal.editTitle") : t("content.addOverride")}</DialogTitle>
           <DialogDescription>{t("modal.description")}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 py-1">
           <div className="space-y-1.5">
-            <Label htmlFor="lldp-interface">{t("modal.interface")}</Label>
+            <Label htmlFor="lldp-interface">{t("content.colInterface")}</Label>
             {isEdit ? (
               <Input id="lldp-interface" value={draft.name} disabled />
             ) : (
@@ -138,19 +141,14 @@ export function LLDPInterfaceModal({
 
           {capabilities.features.interface_mode && (
             <div className="space-y-1.5">
-              <Label htmlFor="lldp-mode">{t("modal.mode")}</Label>
+              <Label htmlFor="lldp-mode">{t("content.colMode")}</Label>
               <NamedListSelect
                 id="lldp-mode"
                 value={draft.mode}
                 names={capabilities.values.modes || []}
                 onValueChange={(mode) => update({ mode })}
-                noneLabel={t("modal.defaultValue", { value: defaults.mode ?? "" })}
-                labels={{
-                  "rx-tx": t("mode.rxTx"),
-                  rx: t("mode.rx"),
-                  tx: t("mode.tx"),
-                  disable: t("mode.disable"),
-                }}
+                noneLabel={t("modal.defaultValue", { value: modeLabels[defaultMode] ?? defaultMode })}
+                labels={modeLabels}
               />
             </div>
           )}

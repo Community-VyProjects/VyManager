@@ -1,5 +1,6 @@
 import type { BatchOperation, SSHCapabilities, SSHConfig } from "./ssh";
-import { canonicalAddress, canonicalPrefix, isIPAddress, isNetworkPrefix } from "./bgp-ranges";
+import { canonicalAddress, canonicalPrefix, isNetworkPrefix } from "./bgp-ranges";
+import { isIPAddressLeaf } from "./ip-address-leaf";
 
 export interface SSHRange {
   min: number;
@@ -94,27 +95,22 @@ function inRange(value: string, range: SSHRange): boolean {
   return n >= range.min && n <= range.max;
 }
 
-/** `ip-address` (no zone, no dotted IPv6 tail). */
-function isAddress(value: string): boolean {
-  return isIPAddress(value) && !(value.includes(":") && value.includes("."));
-}
-
 /** A `listen-address`: `ip-address`, or an `ipv6-link-local` address with a zone. */
 export function isListenAddress(value: string): boolean {
-  if (isAddress(value)) return true;
+  if (isIPAddressLeaf(value)) return true;
   const [address, zone, extra] = value.split("%");
   return (
     extra === undefined &&
     Boolean(zone) &&
     !/\s/.test(zone) &&
-    isAddress(address) &&
+    isIPAddressLeaf(address) &&
     /^fe[89ab][0-9a-f]?:/i.test(address)
   );
 }
 
 /** An `allow-from`: `ip-address` or `ip-prefix` with no host bits. */
 export function isAllowFrom(value: string): boolean {
-  if (!value.includes("/")) return isAddress(value);
+  if (!value.includes("/")) return isIPAddressLeaf(value);
   return isNetworkPrefix(value, value.includes(":") ? "ipv6" : "ipv4");
 }
 

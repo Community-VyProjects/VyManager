@@ -41,8 +41,7 @@
     "blockTime": "封禁时长",
     "detectTime": "检测时长",
     "allowFrom": "允许来源",
-    "vyosDefaults": "VyOS 默认值",
-    "addValue": "添加到{label}"
+    "vyosDefaults": "VyOS 默认值"
   },
   "service": {
     "enable": "启用 SSH",
@@ -57,7 +56,7 @@
   "algorithms": {
     "clear": "清除（{count}）",
     "noneSelected": "未选择 — 使用 VyOS 默认值。",
-    "description": "限制 SSH 服务器提供的算法。列表留空则保留安全的 VyOS 默认值。",
+    "description": "限制 SSH 服务器提供的算法。",
     "saveFailed": "保存 SSH 算法失败"
   },
   "auth": {

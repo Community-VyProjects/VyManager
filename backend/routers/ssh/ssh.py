@@ -85,10 +85,7 @@ class SSHBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
     value: Optional[str] = Field(
         None,
-        description=(
-            "Argument(s) for the operation. Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated."
-        ),
+        description="The operation's one argument (a port, address, algorithm or name); omitted for valueless ops.",
     )
 
 
