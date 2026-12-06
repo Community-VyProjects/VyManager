@@ -1,5 +1,15 @@
 import { apiClient } from "./client";
 import type { ApiError } from "../types/api";
+import {
+  openfabricDeleteDomainOps,
+  openfabricDeleteInterfaceOps,
+  openfabricDomainOps,
+  openfabricInterfaceOps,
+  openfabricNetOps,
+  openfabricRemoveOps,
+  type OpenfabricDomainDraft,
+  type OpenfabricInterfaceDraft,
+} from "./openfabric-save-ops";
 
 // ============================================================================
 // Response / Config Types
@@ -13,8 +23,10 @@ export interface VyOSResponse {
 
 export interface BatchOperation {
   op: string;
-  value?: string | null;
+  value?: string;
 }
+
+export type OpenfabricPasswordType = "md5" | "plaintext";
 
 export interface OpenfabricInterfaceConfig {
   name: string;
@@ -26,7 +38,8 @@ export interface OpenfabricInterfaceConfig {
   psnp_interval: number | null;
   metric: number | null;
   passive: boolean;
-  password_type: string | null;
+  password_type: OpenfabricPasswordType | null;
+  /** `***` when a password is stored, else null. */
   password_value: string | null;
 }
 
@@ -40,43 +53,64 @@ export interface OpenfabricDomainConfig {
   lsp_refresh_interval: number | null;
   max_lsp_lifetime: number | null;
   spf_interval: number | null;
-  domain_password_type: string | null;
+  domain_password_type: OpenfabricPasswordType | null;
+  /** `***` when a password is stored, else null. */
   domain_password_value: string | null;
   interfaces: OpenfabricInterfaceConfig[];
 }
 
 export interface OpenfabricConfig {
+  /** `protocols openfabric` exists (key membership, a bare node counts). */
   enabled: boolean;
   net: string | null;
   domains: OpenfabricDomainConfig[];
 }
 
+export type OpenfabricRangeKey =
+  | "fabric_tier"
+  | "lsp_gen_interval"
+  | "lsp_refresh_interval"
+  | "max_lsp_lifetime"
+  | "spf_interval"
+  | "csnp_interval"
+  | "hello_interval"
+  | "hello_multiplier"
+  | "psnp_interval"
+  | "metric";
+
+export interface OpenfabricRange {
+  min: number;
+  max: number;
+}
+
+interface Feature {
+  supported: boolean;
+  description: string;
+}
+
 export interface OpenfabricCapabilities {
   version: string;
   features: {
-    openfabric: { supported: boolean; description: string };
-    domain: { supported: boolean; description: string };
-    domain_password: { supported: boolean; description: string };
-    interface_address_family: { supported: boolean; description: string };
-    interface_password: { supported: boolean; description: string };
-    fabric_tier: { supported: boolean; description: string };
+    openfabric: Feature;
+    domain: Feature;
+    domain_password: Feature;
+    interface_address_family: Feature;
+    interface_password: Feature;
+    fabric_tier: Feature;
   };
+  /** Lab `numeric --range` bounds. */
+  ranges: Record<OpenfabricRangeKey, OpenfabricRange>;
+  /** Lab `validate-value --regex` patterns (whole-value match). */
+  patterns: { net: string };
 }
+
+const NO_CHANGES: VyOSResponse = { success: true };
 
 // ============================================================================
 // Service
 // ============================================================================
 
 class OpenfabricService {
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/openfabric/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
-  }
-
   async getCapabilities(): Promise<OpenfabricCapabilities> {
     return apiClient.get<OpenfabricCapabilities>("/vyos/openfabric/capabilities");
   }
@@ -87,136 +121,52 @@ class OpenfabricService {
     });
   }
 
-  // -------------------------------------------------------------------------
-  // NET
-  // -------------------------------------------------------------------------
-
-  // One batch. `net` is a single-value leaf, so a set replaces the old NET;
-  // an emptied field deletes it.
-  async updateNet(oldNet: string | null | undefined, newNet: string): Promise<VyOSResponse> {
-    if ((oldNet || "") === newNet) return { success: true };
-    if (newNet) return this.batch([{ op: "set_net", value: newNet }]);
-    return this.batch([{ op: "delete_net", value: oldNet }]);
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/openfabric/batch", { operations });
+    if (!result.success) {
+      const error: ApiError = { message: result.error || "" };
+      throw error;
+    }
+    return result;
   }
 
-  // -------------------------------------------------------------------------
-  // Domains
-  // -------------------------------------------------------------------------
-
-  async createDomain(domain: OpenfabricDomainConfig): Promise<VyOSResponse> {
-    const ops = this.buildDomainOps(domain);
-    return this.batch(ops);
+  /** `net` is a single-value leaf: a set replaces it. */
+  async updateNet(original: OpenfabricConfig, net: string): Promise<VyOSResponse> {
+    return this.batchConfigure(openfabricNetOps(original, net));
   }
 
-  async updateDomain(existing: OpenfabricDomainConfig, next: OpenfabricDomainConfig): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "delete_domain", value: existing.name }];
-    ops.push(...this.buildDomainOps(next));
-    return this.batch(ops);
+  /** Create (`original` null: with its first interface and, on a new protocol, the NET) or edit a domain. */
+  async saveDomain(
+    config: OpenfabricConfig,
+    original: OpenfabricDomainConfig | null,
+    draft: OpenfabricDomainDraft,
+    capabilities: OpenfabricCapabilities,
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(openfabricDomainOps(config, original, draft, capabilities));
   }
 
   async deleteDomain(name: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_domain", value: name }]);
+    return this.batchConfigure(openfabricDeleteDomainOps(name));
   }
 
-  private buildDomainOps(domain: OpenfabricDomainConfig): BatchOperation[] {
-    const ops: BatchOperation[] = [];
-    ops.push({ op: "set_domain", value: domain.name });
-
-    if (domain.fabric_tier != null) {
-      ops.push({ op: "set_domain_fabric_tier", value: `${domain.name},${domain.fabric_tier}` });
-    }
-    if (domain.log_adjacency_changes) {
-      ops.push({ op: "set_domain_log_adjacency_changes", value: domain.name });
-    }
-    if (domain.purge_originator) {
-      ops.push({ op: "set_domain_purge_originator", value: domain.name });
-    }
-    if (domain.set_overload_bit) {
-      ops.push({ op: "set_domain_set_overload_bit", value: domain.name });
-    }
-    if (domain.lsp_gen_interval != null) {
-      ops.push({ op: "set_domain_lsp_gen_interval", value: `${domain.name},${domain.lsp_gen_interval}` });
-    }
-    if (domain.lsp_refresh_interval != null) {
-      ops.push({ op: "set_domain_lsp_refresh_interval", value: `${domain.name},${domain.lsp_refresh_interval}` });
-    }
-    if (domain.max_lsp_lifetime != null) {
-      ops.push({ op: "set_domain_max_lsp_lifetime", value: `${domain.name},${domain.max_lsp_lifetime}` });
-    }
-    if (domain.spf_interval != null) {
-      ops.push({ op: "set_domain_spf_interval", value: `${domain.name},${domain.spf_interval}` });
-    }
-
-    // Domain password
-    if (domain.domain_password_type === "md5" && domain.domain_password_value) {
-      ops.push({ op: "set_domain_password_md5", value: `${domain.name},${domain.domain_password_value}` });
-    } else if (domain.domain_password_type === "plaintext" && domain.domain_password_value) {
-      ops.push({ op: "set_domain_password_plaintext", value: `${domain.name},${domain.domain_password_value}` });
-    }
-
-    // Interfaces
-    for (const iface of domain.interfaces) {
-      ops.push(...this.buildInterfaceOps(domain.name, iface));
-    }
-
-    return ops;
+  async saveInterface(
+    domain: string,
+    original: OpenfabricInterfaceConfig | null,
+    draft: OpenfabricInterfaceDraft,
+    capabilities: OpenfabricCapabilities,
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(openfabricInterfaceOps(domain, original, draft, capabilities));
   }
 
-  // -------------------------------------------------------------------------
-  // Interfaces
-  // -------------------------------------------------------------------------
-
-  async createInterface(domain: string, iface: OpenfabricInterfaceConfig): Promise<VyOSResponse> {
-    return this.batch(this.buildInterfaceOps(domain, iface));
+  async deleteInterface(domain: string, name: string): Promise<VyOSResponse> {
+    return this.batchConfigure(openfabricDeleteInterfaceOps(domain, name));
   }
 
-  async updateInterface(domain: string, existingName: string, iface: OpenfabricInterfaceConfig): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [{ op: "delete_domain_interface", value: `${domain},${existingName}` }];
-    ops.push(...this.buildInterfaceOps(domain, iface));
-    return this.batch(ops);
-  }
-
-  async deleteInterface(domain: string, ifaceName: string): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_domain_interface", value: `${domain},${ifaceName}` }]);
-  }
-
-  private buildInterfaceOps(domain: string, iface: OpenfabricInterfaceConfig): BatchOperation[] {
-    const ops: BatchOperation[] = [];
-    ops.push({ op: "set_domain_interface", value: `${domain},${iface.name}` });
-
-    if (iface.address_family_ipv4) {
-      ops.push({ op: "set_domain_interface_address_family_ipv4", value: `${domain},${iface.name}` });
-    }
-    if (iface.address_family_ipv6) {
-      ops.push({ op: "set_domain_interface_address_family_ipv6", value: `${domain},${iface.name}` });
-    }
-    if (iface.csnp_interval != null) {
-      ops.push({ op: "set_domain_interface_csnp_interval", value: `${domain},${iface.name},${iface.csnp_interval}` });
-    }
-    if (iface.hello_interval != null) {
-      ops.push({ op: "set_domain_interface_hello_interval", value: `${domain},${iface.name},${iface.hello_interval}` });
-    }
-    if (iface.hello_multiplier != null) {
-      ops.push({ op: "set_domain_interface_hello_multiplier", value: `${domain},${iface.name},${iface.hello_multiplier}` });
-    }
-    if (iface.psnp_interval != null) {
-      ops.push({ op: "set_domain_interface_psnp_interval", value: `${domain},${iface.name},${iface.psnp_interval}` });
-    }
-    if (iface.metric != null) {
-      ops.push({ op: "set_domain_interface_metric", value: `${domain},${iface.name},${iface.metric}` });
-    }
-    if (iface.passive) {
-      ops.push({ op: "set_domain_interface_passive", value: `${domain},${iface.name}` });
-    }
-
-    // Interface password
-    if (iface.password_type === "md5" && iface.password_value) {
-      ops.push({ op: "set_domain_interface_password_md5", value: `${domain},${iface.name},${iface.password_value}` });
-    } else if (iface.password_type === "plaintext" && iface.password_value) {
-      ops.push({ op: "set_domain_interface_password_plaintext", value: `${domain},${iface.name},${iface.password_value}` });
-    }
-
-    return ops;
+  /** `delete protocols openfabric`. */
+  async removeOpenfabric(): Promise<VyOSResponse> {
+    return this.batchConfigure(openfabricRemoveOps());
   }
 }
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -42,27 +42,30 @@ import {
   Loader2,
   Search,
   X,
-  AlertCircle,
   Settings2,
   Shield,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   openfabricService,
-  OpenfabricConfig,
-  OpenfabricCapabilities,
-  OpenfabricDomainConfig,
-  OpenfabricInterfaceConfig,
+  type OpenfabricConfig,
+  type OpenfabricCapabilities,
+  type OpenfabricDomainConfig,
+  type OpenfabricInterfaceConfig,
+  type OpenfabricPasswordType,
 } from "@/lib/api/openfabric";
+import { openfabricNetProblem } from "@/lib/api/openfabric-save-ops";
+import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import { OpenfabricDomainModal } from "./OpenfabricDomainModal";
 import { OpenfabricInterfaceModal } from "./OpenfabricInterfaceModal";
+import { OpenfabricDeleteDialog } from "./OpenfabricDeleteDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import type { ApiError } from "@/lib/types/api";
 
-// ============================================================================
-// Main Component
-// ============================================================================
+/** What the delete dialog was opened for, by name, so a refresh re-reads the stored row. */
+type DeleteRequest = { kind: "domain"; domain: string } | { kind: "interface"; domain: string; iface: string };
 
 export function OpenfabricContent() {
   const t = useTranslations("openfabric");
@@ -73,20 +76,22 @@ export function OpenfabricContent() {
   const [config, setConfig] = useState<OpenfabricConfig | null>(null);
   const [capabilities, setCapabilities] = useState<OpenfabricCapabilities | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("overview");
 
-  // Domain modal
+  // Modals mount on open (seeded from props) and keep their subject through the close animation.
   const [domainModalOpen, setDomainModalOpen] = useState(false);
   const [editingDomain, setEditingDomain] = useState<OpenfabricDomainConfig | null>(null);
-  const [deletingDomain, setDeletingDomain] = useState<OpenfabricDomainConfig | null>(null);
-  const [domainSearch, setDomainSearch] = useState("");
-
-  // Interface modal
   const [ifaceModalOpen, setIfaceModalOpen] = useState(false);
+  const [ifaceModalDomain, setIfaceModalDomain] = useState("");
   const [editingIface, setEditingIface] = useState<OpenfabricInterfaceConfig | null>(null);
-  const [deletingIface, setDeletingIface] = useState<{ domain: string; iface: OpenfabricInterfaceConfig } | null>(null);
-  const [selectedDomain, setSelectedDomain] = useState<string>("");
+  const [modalKey, setModalKey] = useState(0);
+  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+
+  const [domainSearch, setDomainSearch] = useState("");
+  const [selectedDomain, setSelectedDomain] = useState("");
 
   // NET editing
   const [netEditing, setNetEditing] = useState(false);
@@ -94,128 +99,51 @@ export function OpenfabricContent() {
   const [netSaving, setNetSaving] = useState(false);
   const [netError, setNetError] = useState<string | null>(null);
 
+  // Remove OpenFabric: the `enabled` state the confirm was opened for; a refresh that changes it closes it.
+  const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
+  const [removing, setRemoving] = useState(false);
+  const [removeError, setRemoveError] = useState<string | null>(null);
+
   // -------------------------------------------------------------------------
   // Load data
   // -------------------------------------------------------------------------
 
-  const loadData = useCallback(async (refresh = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [configData, capsData] = await Promise.all([
-        openfabricService.getConfig(refresh),
-        openfabricService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capsData);
-      // Auto-select first domain if none selected
-      if (!selectedDomain && configData.domains.length > 0) {
-        setSelectedDomain(configData.domains[0].name);
+  const loadData = useCallback(
+    async (refreshData: boolean) => {
+      try {
+        const [configData, capsData] = await Promise.all([
+          openfabricService.getConfig(refreshData),
+          openfabricService.getCapabilities(),
+        ]);
+        setConfig(configData);
+        setCapabilities(capsData);
+        setError(null);
+      } catch (err) {
+        setError((err as ApiError).message || t("content.loadFailed"));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
       }
-    } catch (err) {
-      setError((err as ApiError).message || t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-  }, [selectedDomain, t]);
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
 
-  // -------------------------------------------------------------------------
-  // NET handlers
-  // -------------------------------------------------------------------------
-
-  const startEditNet = () => {
-    setNetValue(config?.net || "");
-    setNetEditing(true);
-    setNetError(null);
+  const refresh = () => {
+    setRefreshing(true);
+    return loadData(true);
   };
 
-  const saveNet = async () => {
-    try {
-      setNetSaving(true);
-      setNetError(null);
-      const newNet = netValue.trim();
-      if (newNet !== (config?.net || "")) {
-        await openfabricService.updateNet(config?.net, newNet);
-        await loadData(true);
-      }
-      setNetEditing(false);
-    } catch (err) {
-      setNetError((err as ApiError).message || t("content.saveNetFailed"));
-    } finally {
-      setNetSaving(false);
-    }
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
   };
 
   // -------------------------------------------------------------------------
-  // Domain handlers
-  // -------------------------------------------------------------------------
-
-  const handleCreateDomain = async (domain: OpenfabricDomainConfig) => {
-    await openfabricService.createDomain(domain);
-    await loadData(true);
-  };
-
-  const handleUpdateDomain = async (domain: OpenfabricDomainConfig) => {
-    if (!editingDomain) return;
-    await openfabricService.updateDomain(editingDomain, domain);
-    setEditingDomain(null);
-    await loadData(true);
-  };
-
-  const handleDeleteDomain = async () => {
-    if (!deletingDomain) return;
-    await openfabricService.deleteDomain(deletingDomain.name);
-    setDeletingDomain(null);
-    if (selectedDomain === deletingDomain.name) {
-      setSelectedDomain("");
-    }
-    await loadData(true);
-  };
-
-  // -------------------------------------------------------------------------
-  // Interface handlers
-  // -------------------------------------------------------------------------
-
-  const handleCreateInterface = async (iface: OpenfabricInterfaceConfig) => {
-    if (!selectedDomain) return;
-    await openfabricService.createInterface(selectedDomain, iface);
-    await loadData(true);
-  };
-
-  const handleUpdateInterface = async (iface: OpenfabricInterfaceConfig) => {
-    if (!editingIface || !selectedDomain) return;
-    await openfabricService.updateInterface(selectedDomain, editingIface.name, iface);
-    setEditingIface(null);
-    await loadData(true);
-  };
-
-  const handleDeleteInterface = async () => {
-    if (!deletingIface) return;
-    await openfabricService.deleteInterface(deletingIface.domain, deletingIface.iface.name);
-    setDeletingIface(null);
-    await loadData(true);
-  };
-
-  // -------------------------------------------------------------------------
-  // Derived data
-  // -------------------------------------------------------------------------
-
-  const totalInterfaces = config?.domains.reduce((sum, d) => sum + d.interfaces.length, 0) ?? 0;
-  const domainCount = config?.domains.length ?? 0;
-
-  const filteredDomains =
-    config?.domains.filter(
-      (d) => !domainSearch || d.name.toLowerCase().includes(domainSearch.toLowerCase())
-    ) ?? [];
-
-  const currentDomain = config?.domains.find((d) => d.name === selectedDomain);
-
-  // -------------------------------------------------------------------------
-  // Render
+  // Render guards
   // -------------------------------------------------------------------------
 
   if (loading) {
@@ -226,11 +154,11 @@ export function OpenfabricContent() {
     );
   }
 
-  if (error && !config) {
+  if (!config || !capabilities) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
@@ -238,7 +166,7 @@ export function OpenfabricContent() {
   }
 
   // Version guard
-  if (capabilities && !capabilities.features.openfabric.supported) {
+  if (!capabilities.features.openfabric.supported) {
     return (
       <div className="flex items-center justify-center h-full">
         <p className="text-muted-foreground">{t("content.notAvailable")}</p>
@@ -246,35 +174,181 @@ export function OpenfabricContent() {
     );
   }
 
+  if (removeOpenFor !== null && removeOpenFor !== config.enabled && !removing) {
+    setRemoveOpenFor(null);
+  }
+  const removeOpen = removeOpenFor !== null && removeOpenFor === config.enabled;
+  const writeBusy = refreshing || removing || netSaving;
+
+  // -------------------------------------------------------------------------
+  // Handlers
+  // -------------------------------------------------------------------------
+
+  const startEditNet = () => {
+    setNetValue(config.net || "");
+    setNetEditing(true);
+    setNetError(null);
+  };
+
+  const saveNet = async () => {
+    const problem = openfabricNetProblem(netValue, capabilities);
+    if (problem) {
+      setNetError(t(`validation.${problem.key}`, pimProblemArgs(problem)));
+      return;
+    }
+    setNetSaving(true);
+    setNetError(null);
+    try {
+      await openfabricService.updateNet(config, netValue);
+      setNetEditing(false);
+      void refresh();
+    } catch (err) {
+      setNetError((err as ApiError).message || t("content.saveNetFailed"));
+    } finally {
+      setNetSaving(false);
+    }
+  };
+
+  const openDomainModal = (domain: OpenfabricDomainConfig | null) => {
+    setEditingDomain(domain);
+    setModalKey((k) => k + 1);
+    setDomainModalOpen(true);
+  };
+
+  const openIfaceModal = (domain: string, iface: OpenfabricInterfaceConfig | null) => {
+    setIfaceModalDomain(domain);
+    setEditingIface(iface);
+    setModalKey((k) => k + 1);
+    setIfaceModalOpen(true);
+  };
+
+  const openDelete = (request: DeleteRequest) => {
+    setDeleteRequest(request);
+    setModalKey((k) => k + 1);
+    setDeleteOpen(true);
+  };
+
+  const openRemove = () => {
+    setRemoveError(null);
+    setRemoveOpenFor(config.enabled);
+  };
+
+  const handleRemoveOpenChange = (next: boolean) => {
+    if (!next && removing) return;
+    if (!next) setRemoveOpenFor(null);
+  };
+
+  const handleRemove = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWritePermission) return;
+    setRemoving(true);
+    setRemoveError(null);
+    try {
+      await openfabricService.removeOpenfabric();
+      setRemoveOpenFor(null);
+      void refresh();
+    } catch (err) {
+      setRemoveError((err as ApiError).message || t("content.removeFailed"));
+    } finally {
+      setRemoving(false);
+    }
+  };
+
+  // -------------------------------------------------------------------------
+  // Derived data
+  // -------------------------------------------------------------------------
+
+  const passwordLabel = (type: OpenfabricPasswordType) =>
+    type === "md5" ? t("shared.md5") : t("shared.plaintext");
+
+  const totalInterfaces = config.domains.reduce((sum, d) => sum + d.interfaces.length, 0);
+  const domainCount = config.domains.length;
+  const search = domainSearch.trim().toLowerCase();
+  const filteredDomains = config.domains.filter((d) => !search || d.name.toLowerCase().includes(search));
+
+  const activeDomain = config.domains.some((d) => d.name === selectedDomain)
+    ? selectedDomain
+    : (config.domains[0]?.name ?? "");
+  const currentDomain = config.domains.find((d) => d.name === activeDomain);
+
+  const deleteDomain = deleteRequest ? config.domains.find((d) => d.name === deleteRequest.domain) : undefined;
+  const deleteTarget =
+    deleteRequest && deleteDomain
+      ? deleteRequest.kind === "domain"
+        ? { kind: "domain" as const, domain: deleteDomain }
+        : { kind: "interface" as const, domain: deleteDomain, iface: deleteRequest.iface }
+      : null;
+
+  const domainActions = (domain: OpenfabricDomainConfig) => (
+    <div className="flex gap-1">
+      <Button
+        size="icon"
+        variant="ghost"
+        className="h-8 w-8"
+        aria-label={t("content.editDomain", { name: domain.name })}
+        disabled={writeBusy}
+        onClick={() => openDomainModal(domain)}
+      >
+        <Pencil className="h-4 w-4" />
+      </Button>
+      <Button
+        size="icon"
+        variant="ghost"
+        className="h-8 w-8 text-destructive hover:text-destructive"
+        aria-label={t("content.deleteDomainLabel", { name: domain.name })}
+        disabled={writeBusy}
+        onClick={() => openDelete({ kind: "domain", domain: domain.name })}
+      >
+        <Trash2 className="h-4 w-4" />
+      </Button>
+    </div>
+  );
+
+  const addDomainButton = (
+    <Button size="sm" onClick={() => openDomainModal(null)} disabled={writeBusy}>
+      <Plus className="h-4 w-4 mr-2" />
+      {t("shared.addDomain")}
+    </Button>
+  );
+
+  // -------------------------------------------------------------------------
+  // Render
+  // -------------------------------------------------------------------------
+
   return (
     <>
       <div className="flex flex-col h-full">
-        {/* ================================================================ */}
-        {/* Header                                                           */}
-        {/* ================================================================ */}
+        {/* Header */}
         <div className="p-6 pb-4 border-b border-border">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h1 className="text-2xl font-bold text-foreground">{t("content.title")}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("content.subtitle")}
-              </p>
+              <p className="text-sm text-muted-foreground mt-1">{t("content.subtitle")}</p>
             </div>
             <div className="flex items-center gap-2">
-              {!hasWritePermission && (
-                <Badge variant="secondary">{tc("readOnly")}</Badge>
+              {!hasWritePermission && <Badge variant="secondary">{tc("readOnly")}</Badge>}
+              {hasWritePermission && config.enabled && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={openRemove}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("shared.removeOpenfabric")}
+                </Button>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
+              <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
                 {tc("refresh")}
               </Button>
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              {error}
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -287,10 +361,8 @@ export function OpenfabricContent() {
                     <Shield className="h-4 w-4 text-primary" />
                   </div>
                   <div>
-                    <p className="text-sm font-medium">NET</p>
-                    <p className="text-xs text-muted-foreground font-mono mt-0.5">
-                      {config?.net || tc("notSet")}
-                    </p>
+                    <p className="text-sm font-medium">{t("shared.netAddress")}</p>
+                    <p className="text-xs text-muted-foreground font-mono mt-0.5">{config.net || tc("notSet")}</p>
                   </div>
                 </div>
               </CardContent>
@@ -316,7 +388,9 @@ export function OpenfabricContent() {
                   </div>
                   <div>
                     <p className="text-2xl font-bold">{totalInterfaces}</p>
-                    <p className="text-xs text-muted-foreground">{t("content.interfacesStat", { count: totalInterfaces })}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {t("content.interfacesStat", { count: totalInterfaces })}
+                    </p>
                   </div>
                 </div>
               </CardContent>
@@ -324,90 +398,87 @@ export function OpenfabricContent() {
           </div>
         </div>
 
-        {/* ================================================================ */}
-        {/* Tabs                                                             */}
-        {/* ================================================================ */}
+        {/* Tabs */}
         <div className="flex-1 p-6 pt-4 overflow-auto">
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("content.overviewTab")}</TabsTrigger>
               <TabsTrigger value="domains">
-                {t("content.domains")}
+                {t("shared.domains")}
                 {domainCount > 0 && <Badge variant="secondary" className="ml-2">{domainCount}</Badge>}
               </TabsTrigger>
               <TabsTrigger value="interfaces">
-                {t("content.interfaces")}
+                {t("shared.interfaces")}
                 {totalInterfaces > 0 && <Badge variant="secondary" className="ml-2">{totalInterfaces}</Badge>}
               </TabsTrigger>
             </TabsList>
 
-            {/* ============================================================ */}
-            {/* Overview Tab                                                  */}
-            {/* ============================================================ */}
+            {/* Overview Tab */}
             <TabsContent value="overview">
-              {/* NET Section */}
               <Card className="mb-6">
                 <CardContent className="p-6">
                   <div className="flex items-center justify-between mb-4">
-                    <h3 className="font-semibold">{t("content.netAddress")}</h3>
-                    {hasWritePermission && !netEditing && (
-                      <Button size="sm" variant="outline" onClick={startEditNet}>
+                    <h3 className="font-semibold">{t("shared.netAddress")}</h3>
+                    {hasWritePermission && config.enabled && !netEditing && (
+                      <Button size="sm" variant="outline" onClick={startEditNet} disabled={writeBusy}>
                         <Pencil className="h-4 w-4 mr-2" />
                         {tc("edit")}
                       </Button>
                     )}
                     {netEditing && (
                       <div className="flex gap-2">
-                        <Button size="sm" variant="outline" onClick={() => { setNetEditing(false); setNetError(null); }}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={netSaving}
+                          onClick={() => {
+                            setNetEditing(false);
+                            setNetError(null);
+                          }}
+                        >
                           {tc("cancel")}
                         </Button>
-                        <Button size="sm" onClick={saveNet} disabled={netSaving}>
+                        <Button size="sm" onClick={saveNet} disabled={netSaving || refreshing}>
                           {netSaving ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
                           {tc("save")}
                         </Button>
                       </div>
                     )}
                   </div>
-                  {netError && (
-                    <div className="mb-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                      <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                      <pre className="whitespace-pre-wrap font-sans">{netError}</pre>
+                  {netEditing && (
+                    <div className="mb-3">
+                      <FormErrorLine message={netError} />
                     </div>
                   )}
                   {netEditing ? (
                     <Input
+                      aria-label={t("shared.netAddress")}
                       value={netValue}
-                      onChange={(e) => setNetValue(e.target.value)}
+                      onChange={(e) => {
+                        setNetValue(e.target.value);
+                        setNetError(null);
+                      }}
                       placeholder={t("eg", { value: "49.0001.1921.6800.1001.00" })}
                       className="font-mono text-sm"
                     />
                   ) : (
                     <p className="font-mono text-sm text-muted-foreground">
-                      {config?.net || t("content.noNet")}
+                      {config.net || t("content.noNet")}
                     </p>
                   )}
                 </CardContent>
               </Card>
 
-              {/* Domain Summary Cards */}
               <div className="flex items-center justify-between mb-4">
-                <h3 className="font-semibold">{t("content.domains")}</h3>
-                {hasWritePermission && (
-                  <Button
-                    size="sm"
-                    onClick={() => { setEditingDomain(null); setDomainModalOpen(true); }}
-                  >
-                    <Plus className="h-4 w-4 mr-2" />
-                    {t("content.addDomain")}
-                  </Button>
-                )}
+                <h3 className="font-semibold">{t("shared.domains")}</h3>
+                {hasWritePermission && addDomainButton}
               </div>
 
               {domainCount === 0 ? (
                 <p className="text-sm text-muted-foreground">{t("content.noDomainsSummary")}</p>
               ) : (
                 <div className="grid grid-cols-2 gap-4">
-                  {config?.domains.map((domain) => (
+                  {config.domains.map((domain) => (
                     <Card key={domain.name}>
                       <CardContent className="p-4">
                         <div className="flex items-start justify-between mb-2">
@@ -422,33 +493,16 @@ export function OpenfabricContent() {
                               </span>
                             </div>
                           </div>
-                          {hasWritePermission && (
-                            <div className="flex gap-1">
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-8 w-8"
-                                onClick={() => { setEditingDomain(domain); setDomainModalOpen(true); }}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-8 w-8 text-destructive hover:text-destructive"
-                                onClick={() => setDeletingDomain(domain)}
-                              >
-                                <Trash2 className="h-4 w-4" />
-                              </Button>
-                            </div>
-                          )}
+                          {hasWritePermission && domainActions(domain)}
                         </div>
                         <div className="flex flex-wrap gap-1 mt-2">
                           {domain.log_adjacency_changes && <Badge variant="secondary" className="text-xs">{t("content.logAdj")}</Badge>}
                           {domain.purge_originator && <Badge variant="secondary" className="text-xs">{t("content.purgeOrig")}</Badge>}
                           {domain.set_overload_bit && <Badge variant="secondary" className="text-xs">{t("content.overload")}</Badge>}
                           {domain.domain_password_type && (
-                            <Badge variant="secondary" className="text-xs">{t("content.auth", { type: domain.domain_password_type })}</Badge>
+                            <Badge variant="secondary" className="text-xs">
+                              {t("content.auth", { type: passwordLabel(domain.domain_password_type) })}
+                            </Badge>
                           )}
                         </div>
                       </CardContent>
@@ -458,21 +512,22 @@ export function OpenfabricContent() {
               )}
             </TabsContent>
 
-            {/* ============================================================ */}
-            {/* Domains Tab                                                   */}
-            {/* ============================================================ */}
+            {/* Domains Tab */}
             <TabsContent value="domains">
               <div className="flex items-center justify-between mb-4">
                 <div className="relative w-64">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input
                     placeholder={t("content.searchDomains")}
+                    aria-label={t("content.searchDomains")}
                     value={domainSearch}
                     onChange={(e) => setDomainSearch(e.target.value)}
                     className="pl-8"
                   />
                   {domainSearch && (
                     <button
+                      type="button"
+                      aria-label={t("content.clearSearch")}
                       onClick={() => setDomainSearch("")}
                       className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
                     >
@@ -480,12 +535,7 @@ export function OpenfabricContent() {
                     </button>
                   )}
                 </div>
-                {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingDomain(null); setDomainModalOpen(true); }}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    {t("content.addDomain")}
-                  </Button>
-                )}
+                {hasWritePermission && addDomainButton}
               </div>
 
               <div className="rounded-md border">
@@ -493,10 +543,10 @@ export function OpenfabricContent() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{tc("name")}</TableHead>
-                      <TableHead>{t("content.fabricTier")}</TableHead>
-                      <TableHead>{t("content.interfaces")}</TableHead>
-                      <TableHead>{t("content.flags")}</TableHead>
-                      <TableHead>{t("content.password")}</TableHead>
+                      <TableHead>{t("shared.fabricTier")}</TableHead>
+                      <TableHead>{t("shared.interfaces")}</TableHead>
+                      <TableHead>{t("shared.flags")}</TableHead>
+                      <TableHead>{t("shared.password")}</TableHead>
                       {hasWritePermission && <TableHead className="w-[100px]">{tc("actions")}</TableHead>}
                     </TableRow>
                   </TableHeader>
@@ -504,7 +554,7 @@ export function OpenfabricContent() {
                     {filteredDomains.length === 0 ? (
                       <TableRow>
                         <TableCell colSpan={hasWritePermission ? 6 : 5} className="text-center text-muted-foreground">
-                          {domainSearch ? t("content.noMatchingDomains") : t("content.noDomains")}
+                          {search ? t("content.noMatchingDomains") : t("content.noDomains")}
                         </TableCell>
                       </TableRow>
                     ) : (
@@ -531,33 +581,12 @@ export function OpenfabricContent() {
                           </TableCell>
                           <TableCell>
                             {domain.domain_password_type ? (
-                              <Badge variant="outline" className="text-xs">{domain.domain_password_type}</Badge>
+                              <Badge variant="outline" className="text-xs">{passwordLabel(domain.domain_password_type)}</Badge>
                             ) : (
                               <span className="text-muted-foreground text-sm">{tc("none")}</span>
                             )}
                           </TableCell>
-                          {hasWritePermission && (
-                            <TableCell>
-                              <div className="flex gap-1">
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8"
-                                  onClick={() => { setEditingDomain(domain); setDomainModalOpen(true); }}
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  size="icon"
-                                  variant="ghost"
-                                  className="h-8 w-8 text-destructive hover:text-destructive"
-                                  onClick={() => setDeletingDomain(domain)}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                              </div>
-                            </TableCell>
-                          )}
+                          {hasWritePermission && <TableCell>{domainActions(domain)}</TableCell>}
                         </TableRow>
                       ))
                     )}
@@ -566,39 +595,32 @@ export function OpenfabricContent() {
               </div>
             </TabsContent>
 
-            {/* ============================================================ */}
-            {/* Interfaces Tab                                                */}
-            {/* ============================================================ */}
+            {/* Interfaces Tab */}
             <TabsContent value="interfaces">
               <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-4">
-                  <div className="w-64">
-                    <Select value={selectedDomain} onValueChange={setSelectedDomain}>
-                      <SelectTrigger>
-                        <SelectValue placeholder={t("content.selectDomain")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {config?.domains.map((d) => (
-                          <SelectItem key={d.name} value={d.name}>
-                            {d.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
+                <div className="w-64">
+                  <Select value={activeDomain} onValueChange={setSelectedDomain}>
+                    <SelectTrigger aria-label={t("content.selectDomain")}>
+                      <SelectValue placeholder={t("content.selectDomain")} />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {config.domains.map((d) => (
+                        <SelectItem key={d.name} value={d.name}>
+                          {d.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
-                {hasWritePermission && selectedDomain && (
-                  <Button
-                    size="sm"
-                    onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}
-                  >
+                {hasWritePermission && activeDomain && (
+                  <Button size="sm" onClick={() => openIfaceModal(activeDomain, null)} disabled={writeBusy}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
                 )}
               </div>
 
-              {!selectedDomain ? (
+              {!activeDomain ? (
                 <p className="text-sm text-muted-foreground">{t("content.selectDomainHint")}</p>
               ) : (
                 <div className="rounded-md border">
@@ -606,16 +628,16 @@ export function OpenfabricContent() {
                     <TableHeader>
                       <TableRow>
                         <TableHead>{tc("name")}</TableHead>
-                        <TableHead>{t("content.addressFamily")}</TableHead>
-                        <TableHead>{t("content.metric")}</TableHead>
+                        <TableHead>{t("shared.addressFamily")}</TableHead>
+                        <TableHead>{t("shared.metric")}</TableHead>
                         <TableHead>{t("content.passive")}</TableHead>
                         <TableHead>{t("content.helloInterval")}</TableHead>
-                        <TableHead>{t("content.password")}</TableHead>
+                        <TableHead>{t("shared.password")}</TableHead>
                         {hasWritePermission && <TableHead className="w-[100px]">{tc("actions")}</TableHead>}
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {(!currentDomain || currentDomain.interfaces.length === 0) ? (
+                      {!currentDomain || currentDomain.interfaces.length === 0 ? (
                         <TableRow>
                           <TableCell colSpan={hasWritePermission ? 7 : 6} className="text-center text-muted-foreground">
                             {t("content.noInterfaces")}
@@ -627,8 +649,8 @@ export function OpenfabricContent() {
                             <TableCell className="font-mono font-medium">{iface.name}</TableCell>
                             <TableCell>
                               <div className="flex gap-1">
-                                {iface.address_family_ipv4 && <Badge variant="secondary" className="text-xs">IPv4</Badge>}
-                                {iface.address_family_ipv6 && <Badge variant="secondary" className="text-xs">IPv6</Badge>}
+                                {iface.address_family_ipv4 && <Badge variant="secondary" className="text-xs">{t("shared.ipv4")}</Badge>}
+                                {iface.address_family_ipv6 && <Badge variant="secondary" className="text-xs">{t("shared.ipv6")}</Badge>}
                                 {!iface.address_family_ipv4 && !iface.address_family_ipv6 && (
                                   <span className="text-muted-foreground text-sm">{tc("none")}</span>
                                 )}
@@ -645,11 +667,15 @@ export function OpenfabricContent() {
                               )}
                             </TableCell>
                             <TableCell>
-                              {iface.hello_interval != null ? `${iface.hello_interval}s` : <span className="text-muted-foreground text-sm">{tc("default")}</span>}
+                              {iface.hello_interval != null ? (
+                                t("content.seconds", { value: iface.hello_interval })
+                              ) : (
+                                <span className="text-muted-foreground text-sm">{tc("default")}</span>
+                              )}
                             </TableCell>
                             <TableCell>
                               {iface.password_type ? (
-                                <Badge variant="outline" className="text-xs">{iface.password_type}</Badge>
+                                <Badge variant="outline" className="text-xs">{passwordLabel(iface.password_type)}</Badge>
                               ) : (
                                 <span className="text-muted-foreground text-sm">{tc("none")}</span>
                               )}
@@ -661,7 +687,9 @@ export function OpenfabricContent() {
                                     size="icon"
                                     variant="ghost"
                                     className="h-8 w-8"
-                                    onClick={() => { setEditingIface(iface); setIfaceModalOpen(true); }}
+                                    aria-label={t("content.editInterface", { name: iface.name })}
+                                    disabled={writeBusy}
+                                    onClick={() => openIfaceModal(activeDomain, iface)}
                                   >
                                     <Pencil className="h-4 w-4" />
                                   </Button>
@@ -669,7 +697,9 @@ export function OpenfabricContent() {
                                     size="icon"
                                     variant="ghost"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingIface({ domain: selectedDomain, iface })}
+                                    aria-label={t("content.deleteInterfaceLabel", { name: iface.name })}
+                                    disabled={writeBusy}
+                                    onClick={() => openDelete({ kind: "interface", domain: activeDomain, iface: iface.name })}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -688,67 +718,60 @@ export function OpenfabricContent() {
         </div>
       </div>
 
-      {/* Domain Modal */}
-      <OpenfabricDomainModal
-        open={domainModalOpen}
-        onOpenChange={(open) => {
-          setDomainModalOpen(open);
-          if (!open) setEditingDomain(null);
-        }}
-        onSubmit={editingDomain ? handleUpdateDomain : handleCreateDomain}
-        existingDomain={editingDomain}
-        capabilities={capabilities}
-      />
+      {domainModalOpen && (
+        <OpenfabricDomainModal
+          key={`domain-${modalKey}`}
+          open={domainModalOpen}
+          onOpenChange={setDomainModalOpen}
+          existing={editingDomain}
+          config={config}
+          capabilities={capabilities}
+          onSuccess={() => void refresh()}
+        />
+      )}
 
-      {/* Interface Modal */}
-      <OpenfabricInterfaceModal
-        open={ifaceModalOpen}
-        onOpenChange={(open) => {
-          setIfaceModalOpen(open);
-          if (!open) setEditingIface(null);
-        }}
-        onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
-        existingInterface={editingIface}
-        capabilities={capabilities}
-      />
+      {ifaceModalOpen && (
+        <OpenfabricInterfaceModal
+          key={`iface-${modalKey}`}
+          open={ifaceModalOpen}
+          onOpenChange={setIfaceModalOpen}
+          domain={ifaceModalDomain}
+          existing={editingIface}
+          config={config}
+          capabilities={capabilities}
+          onSuccess={() => void refresh()}
+        />
+      )}
 
-      {/* Delete Domain Confirmation */}
-      <AlertDialog open={!!deletingDomain} onOpenChange={(open) => !open && setDeletingDomain(null)}>
+      {deleteOpen && deleteTarget && (
+        <OpenfabricDeleteDialog
+          key={`delete-${modalKey}`}
+          open={deleteOpen}
+          onOpenChange={setDeleteOpen}
+          target={deleteTarget}
+          config={config}
+          onSuccess={() => void refresh()}
+        />
+      )}
+
+      <AlertDialog open={removeOpen} onOpenChange={handleRemoveOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{t("content.deleteDomainTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("content.deleteDomainDescription", { name: deletingDomain?.name ?? "" })}
-            </AlertDialogDescription>
+            <AlertDialogTitle>{t("shared.removeOpenfabric")}</AlertDialogTitle>
+            <AlertDialogDescription>{t("content.removeDescription")}</AlertDialogDescription>
           </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDeleteDomain}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
 
-      {/* Delete Interface Confirmation */}
-      <AlertDialog open={!!deletingIface} onOpenChange={(open) => !open && setDeletingIface(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{tc("deleteInterface")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("content.deleteInterfaceDescription", { name: deletingIface?.iface.name ?? "", domain: deletingIface?.domain ?? "" })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
+          <FormErrorLine message={removeError} />
+
           <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogCancel disabled={removing}>{tc("cancel")}</AlertDialogCancel>
             <AlertDialogAction
-              onClick={handleDeleteInterface}
+              onClick={handleRemove}
+              disabled={removing}
               className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
             >
-              {tc("delete")}
+              {removing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+              {tc("remove")}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

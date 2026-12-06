@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -16,299 +16,262 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Loader2, AlertCircle } from "lucide-react";
+  openfabricService,
+  type OpenfabricCapabilities,
+  type OpenfabricConfig,
+  type OpenfabricDomainConfig,
+} from "@/lib/api/openfabric";
+import {
+  domainDraftFromConfig,
+  openfabricDomainProblem,
+  openfabricNeedsNet,
+  type OpenfabricDomainDraft,
+  type OpenfabricInterfaceDraft,
+} from "@/lib/api/openfabric-save-ops";
+import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import {
-  OpenfabricDomainConfig,
-  OpenfabricCapabilities,
-} from "@/lib/api/openfabric";
+  OpenfabricInterfacePick,
+  OpenfabricNumberField,
+  OpenfabricPasswordFields,
+  useFreeInterfaces,
+} from "./OpenfabricFormFields";
+import { domainProblemTab, type DomainTab } from "./openfabric-form";
 
 interface OpenfabricDomainModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (domain: OpenfabricDomainConfig) => Promise<void>;
-  existingDomain: OpenfabricDomainConfig | null;
-  capabilities: OpenfabricCapabilities | null;
+  /** The stored domain for an edit, null for an Add. */
+  existing: OpenfabricDomainConfig | null;
+  config: OpenfabricConfig;
+  capabilities: OpenfabricCapabilities;
+  onSuccess: () => void;
 }
 
 export function OpenfabricDomainModal({
   open,
   onOpenChange,
-  onSubmit,
-  existingDomain,
+  existing,
+  config,
   capabilities,
+  onSuccess,
 }: OpenfabricDomainModalProps) {
   const t = useTranslations("openfabric");
   const tc = useTranslations("common");
-  const isEdit = !!existingDomain;
+  const isEdit = existing !== null;
+  const needsNet = !isEdit && openfabricNeedsNet(config);
+  const features = capabilities.features;
+  const ranges = capabilities.ranges;
 
-  const [saving, setSaving] = useState(false);
+  const [draft, setDraft] = useState<OpenfabricDomainDraft>(() => domainDraftFromConfig(existing));
+  const [tab, setTab] = useState<DomainTab>("general");
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // General
-  const [name, setName] = useState("");
-  const [fabricTier, setFabricTier] = useState("");
+  const usedInterfaces = config.domains.flatMap((d) => d.interfaces.map((i) => i.name));
+  const { interfaces, loadError } = useFreeInterfaces(open && !isEdit, usedInterfaces);
 
-  // Options / Flags
-  const [logAdjChanges, setLogAdjChanges] = useState(false);
-  const [purgeOriginator, setPurgeOriginator] = useState(false);
-  const [setOverloadBit, setSetOverloadBit] = useState(false);
-
-  // Timers
-  const [lspGenInterval, setLspGenInterval] = useState("");
-  const [lspRefreshInterval, setLspRefreshInterval] = useState("");
-  const [maxLspLifetime, setMaxLspLifetime] = useState("");
-  const [spfInterval, setSpfInterval] = useState("");
-
-  // Authentication
-  const [passwordType, setPasswordType] = useState("none");
-  const [passwordValue, setPasswordValue] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
+  const update = (patch: Partial<OpenfabricDomainDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
     setError(null);
+  };
 
-    if (existingDomain) {
-      const d = existingDomain;
-      setName(d.name);
-      setFabricTier(d.fabric_tier != null ? String(d.fabric_tier) : "");
-      setLogAdjChanges(d.log_adjacency_changes);
-      setPurgeOriginator(d.purge_originator);
-      setSetOverloadBit(d.set_overload_bit);
-      setLspGenInterval(d.lsp_gen_interval != null ? String(d.lsp_gen_interval) : "");
-      setLspRefreshInterval(d.lsp_refresh_interval != null ? String(d.lsp_refresh_interval) : "");
-      setMaxLspLifetime(d.max_lsp_lifetime != null ? String(d.max_lsp_lifetime) : "");
-      setSpfInterval(d.spf_interval != null ? String(d.spf_interval) : "");
-      setPasswordType(d.domain_password_type || "none");
-      setPasswordValue(d.domain_password_value || "");
-    } else {
-      setName("");
-      setFabricTier("");
-      setLogAdjChanges(false);
-      setPurgeOriginator(false);
-      setSetOverloadBit(false);
-      setLspGenInterval("");
-      setLspRefreshInterval("");
-      setMaxLspLifetime("");
-      setSpfInterval("");
-      setPasswordType("none");
-      setPasswordValue("");
-    }
-  }, [open, existingDomain]);
+  const updateInterface = (patch: Partial<OpenfabricInterfaceDraft>) => {
+    setDraft((prev) => ({ ...prev, firstInterface: { ...prev.firstInterface, ...patch } }));
+    setError(null);
+  };
 
-  const handleSubmit = async () => {
-    if (!name.trim()) {
-      setError(t("domainModal.nameRequired"));
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = openfabricDomainProblem(config, existing, draft, capabilities);
+    if (problem) {
+      setTab(domainProblemTab(problem.key));
+      setError(t(`validation.${problem.key}`, pimProblemArgs(problem)));
       return;
     }
-
-    const domain: OpenfabricDomainConfig = {
-      name: name.trim(),
-      fabric_tier: fabricTier.trim() ? parseInt(fabricTier.trim(), 10) : null,
-      log_adjacency_changes: logAdjChanges,
-      purge_originator: purgeOriginator,
-      set_overload_bit: setOverloadBit,
-      lsp_gen_interval: lspGenInterval.trim() ? parseInt(lspGenInterval.trim(), 10) : null,
-      lsp_refresh_interval: lspRefreshInterval.trim() ? parseInt(lspRefreshInterval.trim(), 10) : null,
-      max_lsp_lifetime: maxLspLifetime.trim() ? parseInt(maxLspLifetime.trim(), 10) : null,
-      spf_interval: spfInterval.trim() ? parseInt(spfInterval.trim(), 10) : null,
-      domain_password_type: passwordType !== "none" ? passwordType : null,
-      domain_password_value: passwordType !== "none" ? passwordValue.trim() || null : null,
-      interfaces: existingDomain?.interfaces ?? [],
-    };
-
+    setSubmitting(true);
+    setError(null);
     try {
-      setSaving(true);
-      setError(null);
-      await onSubmit(domain);
+      await openfabricService.saveDomain(config, existing, draft, capabilities);
+      onSuccess();
       onOpenChange(false);
     } catch (err) {
       setError((err as ApiError).message || t("domainModal.saveFailed"));
     } finally {
-      setSaving(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("domainModal.editTitle") : t("domainModal.addTitle")}</DialogTitle>
-          <DialogDescription>
-            {t("domainModal.description")}
-          </DialogDescription>
+          <DialogDescription>{t("domainModal.description")}</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-            <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error ?? loadError} />
 
-        <Tabs defaultValue="general">
-          <TabsList className="w-full">
-            <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
-            <TabsTrigger value="options" className="flex-1">{t("domainModal.options")}</TabsTrigger>
-            <TabsTrigger value="auth" className="flex-1">{t("modal.authentication")}</TabsTrigger>
-          </TabsList>
+          <Tabs value={tab} onValueChange={(value) => setTab(value as DomainTab)}>
+            <TabsList className="w-full">
+              <TabsTrigger value="general" className="flex-1">{t("modal.general")}</TabsTrigger>
+              <TabsTrigger value="options" className="flex-1">{t("domainModal.options")}</TabsTrigger>
+              {features.domain_password.supported && (
+                <TabsTrigger value="auth" className="flex-1">{t("modal.authentication")}</TabsTrigger>
+              )}
+            </TabsList>
 
-          {/* General Tab */}
-          <TabsContent value="general" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("domainModal.domainName")} <span className="text-destructive">*</span></Label>
-              {isEdit ? (
-                <div className="h-9 flex items-center px-3 rounded-md border border-input bg-muted text-sm font-mono">
-                  {name}
-                </div>
-              ) : (
+            <TabsContent value="general" className="space-y-4 mt-4">
+              <div className="space-y-2">
+                <Label htmlFor="of-domain-name">{t("domainModal.domainName")}</Label>
                 <Input
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
+                  id="of-domain-name"
+                  value={draft.name}
+                  disabled={isEdit}
+                  onChange={(e) => update({ name: e.target.value })}
                   placeholder={t("eg", { value: "my-fabric" })}
                 />
+              </div>
+
+              {needsNet && (
+                <div className="space-y-2">
+                  <Label htmlFor="of-domain-net">{t("shared.netAddress")}</Label>
+                  <Input
+                    id="of-domain-net"
+                    value={draft.net}
+                    onChange={(e) => update({ net: e.target.value })}
+                    placeholder={t("eg", { value: "49.0001.1921.6800.1001.00" })}
+                    className="font-mono"
+                  />
+                </div>
               )}
-            </div>
 
-            {capabilities?.features.fabric_tier.supported && (
-              <div className="space-y-2">
-                <Label>{t("domainModal.fabricTier")}</Label>
-                <Input
-                  type="number"
-                  value={fabricTier}
-                  onChange={(e) => setFabricTier(e.target.value)}
+              {features.fabric_tier.supported && (
+                <OpenfabricNumberField
+                  id="of-domain-tier"
+                  label={t("shared.fabricTier")}
+                  value={draft.fabricTier}
+                  range={ranges.fabric_tier}
                   placeholder={t("domainModal.autoDetect")}
-                  min={0}
-                  max={14}
+                  onChange={(fabricTier) => update({ fabricTier })}
                 />
-                <p className="text-xs text-muted-foreground">
-                  {t("domainModal.fabricTierHelp")}
-                </p>
-              </div>
-            )}
-          </TabsContent>
+              )}
 
-          {/* Options Tab */}
-          <TabsContent value="options" className="space-y-4 mt-4">
-            <div className="space-y-3">
-              <h4 className="text-sm font-medium">{t("domainModal.flags")}</h4>
-              <div className="grid grid-cols-1 gap-3 pl-2">
-                <div className="flex items-center gap-2">
-                  <Checkbox id="log-adj" checked={logAdjChanges} onCheckedChange={(c) => setLogAdjChanges(!!c)} />
-                  <Label htmlFor="log-adj">{t("domainModal.logAdjChanges")}</Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Checkbox id="purge-orig" checked={purgeOriginator} onCheckedChange={(c) => setPurgeOriginator(!!c)} />
-                  <Label htmlFor="purge-orig">{t("domainModal.purgeOriginator")}</Label>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Checkbox id="overload-bit" checked={setOverloadBit} onCheckedChange={(c) => setSetOverloadBit(!!c)} />
-                  <Label htmlFor="overload-bit">{t("domainModal.setOverloadBit")}</Label>
-                </div>
-              </div>
-            </div>
+              {!isEdit && (
+                <>
+                  <Separator />
+                  <h4 className="text-sm font-medium">{t("domainModal.firstInterface")}</h4>
+                  <OpenfabricInterfacePick
+                    idPrefix="of-domain-iface"
+                    isEdit={false}
+                    draft={draft.firstInterface}
+                    interfaces={interfaces}
+                    showAddressFamily={features.interface_address_family.supported}
+                    onChange={updateInterface}
+                  />
+                </>
+              )}
+            </TabsContent>
 
-            <Separator />
-
-            <div className="space-y-3">
-              <h4 className="text-sm font-medium">{t("modal.timers")}</h4>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("domainModal.lspGenInterval")}</Label>
-                  <Input
-                    type="number"
-                    value={lspGenInterval}
-                    onChange={(e) => setLspGenInterval(e.target.value)}
-                    placeholder={tc("default")}
-                    min={1}
-                    max={120}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("domainModal.lspRefreshInterval")}</Label>
-                  <Input
-                    type="number"
-                    value={lspRefreshInterval}
-                    onChange={(e) => setLspRefreshInterval(e.target.value)}
-                    placeholder={tc("default")}
-                    min={1}
-                    max={65235}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("domainModal.maxLspLifetime")}</Label>
-                  <Input
-                    type="number"
-                    value={maxLspLifetime}
-                    onChange={(e) => setMaxLspLifetime(e.target.value)}
-                    placeholder={tc("default")}
-                    min={360}
-                    max={65535}
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("domainModal.spfInterval")}</Label>
-                  <Input
-                    type="number"
-                    value={spfInterval}
-                    onChange={(e) => setSpfInterval(e.target.value)}
-                    placeholder={tc("default")}
-                    min={1}
-                    max={120}
-                  />
+            <TabsContent value="options" className="space-y-4 mt-4">
+              <div className="space-y-3">
+                <h4 className="text-sm font-medium">{t("shared.flags")}</h4>
+                <div className="grid grid-cols-1 gap-3 pl-2">
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="of-log-adj"
+                      checked={draft.logAdjacencyChanges}
+                      onCheckedChange={(c) => update({ logAdjacencyChanges: c === true })}
+                    />
+                    <Label htmlFor="of-log-adj">{t("domainModal.logAdjChanges")}</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="of-purge-orig"
+                      checked={draft.purgeOriginator}
+                      onCheckedChange={(c) => update({ purgeOriginator: c === true })}
+                    />
+                    <Label htmlFor="of-purge-orig">{t("domainModal.purgeOriginator")}</Label>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Checkbox
+                      id="of-overload-bit"
+                      checked={draft.setOverloadBit}
+                      onCheckedChange={(c) => update({ setOverloadBit: c === true })}
+                    />
+                    <Label htmlFor="of-overload-bit">{t("domainModal.setOverloadBit")}</Label>
+                  </div>
                 </div>
               </div>
-            </div>
-          </TabsContent>
 
-          {/* Authentication Tab */}
-          <TabsContent value="auth" className="space-y-4 mt-4">
-            <p className="text-sm text-muted-foreground">
-              {t("domainModal.authHelp")}
-            </p>
-            <div className="space-y-2">
-              <Label>{t("modal.passwordType")}</Label>
-              <Select value={passwordType} onValueChange={setPasswordType}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{tc("none")}</SelectItem>
-                  <SelectItem value="md5">MD5</SelectItem>
-                  <SelectItem value="plaintext">{t("modal.plaintext")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            {passwordType !== "none" && (
-              <div className="space-y-2">
-                <Label>{t("modal.password")}</Label>
-                <Input
-                  type="password"
-                  value={passwordValue}
-                  onChange={(e) => setPasswordValue(e.target.value)}
-                  placeholder={passwordType === "md5" ? t("modal.md5Password") : t("modal.plaintextPassword")}
+              <Separator />
+
+              <div className="space-y-3">
+                <h4 className="text-sm font-medium">{t("modal.timers")}</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  <OpenfabricNumberField
+                    id="of-lsp-gen"
+                    label={t("domainModal.lspGenInterval")}
+                    value={draft.lspGenInterval}
+                    range={ranges.lsp_gen_interval}
+                    onChange={(lspGenInterval) => update({ lspGenInterval })}
+                  />
+                  <OpenfabricNumberField
+                    id="of-lsp-refresh"
+                    label={t("domainModal.lspRefreshInterval")}
+                    value={draft.lspRefreshInterval}
+                    range={ranges.lsp_refresh_interval}
+                    onChange={(lspRefreshInterval) => update({ lspRefreshInterval })}
+                  />
+                  <OpenfabricNumberField
+                    id="of-max-lsp"
+                    label={t("domainModal.maxLspLifetime")}
+                    value={draft.maxLspLifetime}
+                    range={ranges.max_lsp_lifetime}
+                    onChange={(maxLspLifetime) => update({ maxLspLifetime })}
+                  />
+                  <OpenfabricNumberField
+                    id="of-spf"
+                    label={t("domainModal.spfInterval")}
+                    value={draft.spfInterval}
+                    range={ranges.spf_interval}
+                    onChange={(spfInterval) => update({ spfInterval })}
+                  />
+                </div>
+              </div>
+            </TabsContent>
+
+            {features.domain_password.supported && (
+              <TabsContent value="auth" className="space-y-4 mt-4">
+                <OpenfabricPasswordFields
+                  idPrefix="of-domain"
+                  passwordType={draft.passwordType}
+                  password={draft.password}
+                  onChange={update}
                 />
-              </div>
+              </TabsContent>
             )}
-          </TabsContent>
-        </Tabs>
+          </Tabs>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={saving}>
-            {saving && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-            {isEdit ? tc("saveChanges") : t("domainModal.submit")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {isEdit ? tc("saveChanges") : t("shared.addDomain")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

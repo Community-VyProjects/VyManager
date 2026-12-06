@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,267 +14,210 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2 } from "lucide-react";
-import type { ZoneCache } from "@/lib/api/dns-forwarding";
+  dnsForwardingService,
+  type DNSForwardingCapabilities,
+  type ZoneCache,
+} from "@/lib/api/dns-forwarding";
+import {
+  zoneCacheDraftFromConfig,
+  zoneCacheProblem,
+  type ZoneCacheDraft,
+  type ZoneCacheSource,
+} from "@/lib/api/dns-forwarding-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { NumberField, useProblemText } from "./DNSForwardingFields";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The stored zone cache being edited; null adds one. */
   zoneCache: ZoneCache | null;
-  onSubmit: (
-    zone: string,
-    sourceUrl: string | null,
-    sourceAxfr: string | null,
-    options: ZoneCache["options"]
-  ) => Promise<void>;
+  /** Every configured zone-cache zone (Add may not reuse one). */
+  existingZones: string[];
+  capabilities: DNSForwardingCapabilities;
+  onSuccess: () => void;
 }
 
-export function DNSForwardingZoneCacheModal({ open, onOpenChange, zoneCache, onSubmit }: Props) {
+export function DNSForwardingZoneCacheModal({
+  open,
+  onOpenChange,
+  zoneCache,
+  existingZones,
+  capabilities,
+  onSuccess,
+}: Props) {
   const t = useTranslations("dnsForwarding");
   const tc = useTranslations("common");
-  const isEdit = !!zoneCache;
-
-  const [zone, setZone] = useState("");
-  const [sourceType, setSourceType] = useState<"url" | "axfr">("url");
-  const [sourceUrl, setSourceUrl] = useState("");
-  const [sourceAxfr, setSourceAxfr] = useState("");
-  const [dnssec, setDnssec] = useState("");
-  const [maxZoneSize, setMaxZoneSize] = useState("");
-  const [refreshInterval, setRefreshInterval] = useState("");
-  const [refreshOnReload, setRefreshOnReload] = useState(false);
-  const [retryInterval, setRetryInterval] = useState("");
-  const [timeout, setTimeout] = useState("");
-  const [zonemd, setZonemd] = useState("");
-  const [loading, setLoading] = useState(false);
+  const problemText = useProblemText();
+  const isEdit = zoneCache !== null;
+  const [draft, setDraft] = useState<ZoneCacheDraft>(() => zoneCacheDraftFromConfig(zoneCache));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { ranges, values } = capabilities;
 
-  useEffect(() => {
-    if (open) {
-      if (zoneCache) {
-        setZone(zoneCache.zone);
-        if (zoneCache.source_axfr) {
-          setSourceType("axfr");
-          setSourceAxfr(zoneCache.source_axfr);
-          setSourceUrl("");
-        } else {
-          setSourceType("url");
-          setSourceUrl(zoneCache.source_url ?? "");
-          setSourceAxfr("");
-        }
-        setDnssec(zoneCache.options.dnssec ?? "");
-        setMaxZoneSize(zoneCache.options.max_zone_size != null ? String(zoneCache.options.max_zone_size) : "");
-        setRefreshInterval(zoneCache.options.refresh_interval != null ? String(zoneCache.options.refresh_interval) : "");
-        setRefreshOnReload(zoneCache.options.refresh_on_reload);
-        setRetryInterval(zoneCache.options.retry_interval != null ? String(zoneCache.options.retry_interval) : "");
-        setTimeout(zoneCache.options.timeout != null ? String(zoneCache.options.timeout) : "");
-        setZonemd(zoneCache.options.zonemd ?? "");
-      } else {
-        setZone("");
-        setSourceType("url");
-        setSourceUrl("");
-        setSourceAxfr("");
-        setDnssec("");
-        setMaxZoneSize("");
-        setRefreshInterval("");
-        setRefreshOnReload(false);
-        setRetryInterval("");
-        setTimeout("");
-        setZonemd("");
-      }
-      setError(null);
-    }
-  }, [open, zoneCache]);
+  const update = (patch: Partial<ZoneCacheDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
 
-  const handleSubmit = async () => {
-    if (!isEdit && !zone.trim()) {
-      setError(t("zoneNameRequired"));
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = zoneCacheProblem(zoneCache, draft, existingZones, ranges);
+    if (problem) {
+      setError(problemText(problem));
       return;
     }
-    setLoading(true);
+    setSaving(true);
     setError(null);
     try {
-      await onSubmit(
-        isEdit ? zoneCache!.zone : zone.trim(),
-        sourceType === "url" ? sourceUrl || null : null,
-        sourceType === "axfr" ? sourceAxfr || null : null,
-        {
-          dnssec: dnssec || null,
-          max_zone_size: maxZoneSize ? parseInt(maxZoneSize, 10) : null,
-          refresh_interval: refreshInterval ? parseInt(refreshInterval, 10) : null,
-          refresh_on_reload: refreshOnReload,
-          retry_interval: retryInterval ? parseInt(retryInterval, 10) : null,
-          timeout: timeout ? parseInt(timeout, 10) : null,
-          zonemd: zonemd || null,
-        }
-      );
+      await dnsForwardingService.saveZoneCache(zoneCache, draft);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError((err as ApiError).message || t("zoneCache.saveFailed"));
     } finally {
-      setLoading(false);
+      setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("zoneCache.editTitle") : t("content.addZoneCache")}</DialogTitle>
           <DialogDescription>{t("zoneCache.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 pb-2">
-            <div className="space-y-2">
-              <Label htmlFor="zc-zone">{t("zoneName")}</Label>
-              <Input
-                id="zc-zone"
-                value={zone}
-                onChange={(e) => setZone(e.target.value)}
-                placeholder={t("domainPlaceholder")}
-                disabled={isEdit}
-                className={isEdit ? "bg-muted font-mono" : "font-mono"}
-              />
-            </div>
+        <form noValidate onSubmit={handleSubmit} className="space-y-5">
+          <div className="space-y-2">
+            <Label htmlFor="dnsf-zc-zone">{t("labels.zone")}</Label>
+            <Input
+              id="dnsf-zc-zone"
+              value={draft.zone}
+              onChange={(e) => update({ zone: e.target.value })}
+              disabled={isEdit}
+              className="font-mono"
+            />
+          </div>
 
+          <div className="grid grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>{t("content.sourceType")}</Label>
-              <Select value={sourceType} onValueChange={(v) => setSourceType(v as "url" | "axfr")}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Label htmlFor="dnsf-zc-source">{t("labels.source")}</Label>
+              <Select value={draft.source} onValueChange={(v) => update({ source: v as ZoneCacheSource })}>
+                <SelectTrigger id="dnsf-zc-source">
+                  <SelectValue />
+                </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="url">URL</SelectItem>
-                  <SelectItem value="axfr">AXFR</SelectItem>
+                  <SelectItem value="url">{t("labels.url")}</SelectItem>
+                  <SelectItem value="axfr">{t("zoneCache.axfr")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
-
-            {sourceType === "url" ? (
-              <div className="space-y-2">
-                <Label htmlFor="zc-url">URL</Label>
+            {draft.source === "url" ? (
+              <div className="col-span-2 space-y-2">
+                <Label htmlFor="dnsf-zc-url">{t("labels.url")}</Label>
                 <Input
-                  id="zc-url"
-                  value={sourceUrl}
-                  onChange={(e) => setSourceUrl(e.target.value)}
-                  placeholder="https://example.com/zone.txt"
+                  id="dnsf-zc-url"
+                  value={draft.url}
+                  onChange={(e) => update({ url: e.target.value })}
                   className="font-mono"
                 />
               </div>
             ) : (
-              <div className="space-y-2">
-                <Label htmlFor="zc-axfr">{t("zoneCache.axfrServerIp")}</Label>
+              <div className="col-span-2 space-y-2">
+                <Label htmlFor="dnsf-zc-axfr">{t("labels.axfr")}</Label>
                 <Input
-                  id="zc-axfr"
-                  value={sourceAxfr}
-                  onChange={(e) => setSourceAxfr(e.target.value)}
-                  placeholder={t("example", { value: "192.168.1.1" })}
+                  id="dnsf-zc-axfr"
+                  value={draft.axfr}
+                  onChange={(e) => update({ axfr: e.target.value })}
                   className="font-mono"
                 />
               </div>
             )}
+          </div>
 
+          <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>DNSSEC</Label>
-              <Select value={dnssec || "none"} onValueChange={(v) => setDnssec(v === "none" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder={t("selectPlaceholder")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{tc("notSet")}</SelectItem>
-                  <SelectItem value="ignore">{t("zoneCache.ignore")}</SelectItem>
-                  <SelectItem value="validate">{t("validate")}</SelectItem>
-                  <SelectItem value="require">{t("zoneCache.require")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="zc-maxsize">{t("zoneCache.maxZoneSize")}</Label>
-                <Input
-                  id="zc-maxsize"
-                  type="number"
-                  value={maxZoneSize}
-                  onChange={(e) => setMaxZoneSize(e.target.value)}
-                  placeholder="0–1024"
-                  min={0}
-                  max={1024}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="zc-refresh">{t("zoneCache.refreshInterval")}</Label>
-                <Input
-                  id="zc-refresh"
-                  type="number"
-                  value={refreshInterval}
-                  onChange={(e) => setRefreshInterval(e.target.value)}
-                  placeholder={t("zoneCache.seconds")}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="zc-retry">{t("zoneCache.retryInterval")}</Label>
-                <Input
-                  id="zc-retry"
-                  type="number"
-                  value={retryInterval}
-                  onChange={(e) => setRetryInterval(e.target.value)}
-                  placeholder={t("zoneCache.seconds")}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="zc-timeout">{t("zoneCache.timeout")}</Label>
-                <Input
-                  id="zc-timeout"
-                  type="number"
-                  value={timeout}
-                  onChange={(e) => setTimeout(e.target.value)}
-                  placeholder={t("zoneCache.seconds")}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label>ZONEMD</Label>
-              <Select value={zonemd || "none"} onValueChange={(v) => setZonemd(v === "none" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder={t("selectPlaceholder")} /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{tc("notSet")}</SelectItem>
-                  <SelectItem value="ignore">{t("zoneCache.ignore")}</SelectItem>
-                  <SelectItem value="validate">{t("validate")}</SelectItem>
-                  <SelectItem value="require">{t("zoneCache.require")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="zc-reload"
-                checked={refreshOnReload}
-                onCheckedChange={(c) => setRefreshOnReload(c === true)}
+              <Label htmlFor="dnsf-zc-dnssec">{t("labels.dnssec")}</Label>
+              <NamedListSelect
+                id="dnsf-zc-dnssec"
+                value={draft.dnssec}
+                names={values.zone_cache_dnssec}
+                onValueChange={(dnssec) => update({ dnssec })}
+                noneLabel={tc("default")}
               />
-              <Label htmlFor="zc-reload" className="cursor-pointer">{t("zoneCache.refreshOnReload")}</Label>
             </div>
+            <div className="space-y-2">
+              <Label htmlFor="dnsf-zc-zonemd">{t("labels.zonemd")}</Label>
+              <NamedListSelect
+                id="dnsf-zc-zonemd"
+                value={draft.zonemd}
+                names={values.zone_cache_zonemd}
+                onValueChange={(zonemd) => update({ zonemd })}
+                noneLabel={tc("default")}
+              />
+            </div>
+            <NumberField
+              id="dnsf-zc-max-size"
+              label={t("labels.maxZoneSize")}
+              value={draft.maxZoneSize}
+              onChange={(maxZoneSize) => update({ maxZoneSize })}
+              range={ranges.zone_cache_max_zone_size}
+            />
+            <NumberField
+              id="dnsf-zc-refresh"
+              label={t("labels.refreshInterval")}
+              value={draft.refreshInterval}
+              onChange={(refreshInterval) => update({ refreshInterval })}
+              range={ranges.zone_cache_refresh_interval}
+            />
+            <NumberField
+              id="dnsf-zc-retry"
+              label={t("labels.retryInterval")}
+              value={draft.retryInterval}
+              onChange={(retryInterval) => update({ retryInterval })}
+              range={ranges.zone_cache_retry_interval}
+            />
+            <NumberField
+              id="dnsf-zc-timeout"
+              label={t("labels.zoneTimeout")}
+              value={draft.timeout}
+              onChange={(timeout) => update({ timeout })}
+              range={ranges.zone_cache_timeout}
+            />
           </div>
-        </ScrollArea>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{error}</pre>
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="dnsf-zc-reload"
+              checked={draft.refreshOnReload}
+              onCheckedChange={(c) => update({ refreshOnReload: c === true })}
+            />
+            <Label htmlFor="dnsf-zc-reload" className="cursor-pointer">{t("labels.refreshOnReload")}</Label>
           </div>
-        )}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : t("adding")}</> : isEdit ? tc("saveChanges") : t("content.addZoneCache")}
-          </Button>
-        </DialogFooter>
+          <FormErrorLine message={error} />
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isEdit ? tc("saveChanges") : t("content.addZoneCache")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
