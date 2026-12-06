@@ -1,5 +1,172 @@
-class OpenfabricMapperV1_5:
-    """VyOS 1.5 – OpenFabric is fully supported. No version-specific overrides needed."""
-    # All paths are handled by the base OpenfabricMapper.
-    # This class exists so the factory pattern stays consistent.
-    pass
+"""VyOS 1.5 OpenFabric mapper.
+
+``protocols openfabric`` exists only on 1.5. Path methods do not re-check the
+node: the builder already called ``require_node``. They do check every
+name and value with the shared module's lab validators. Value leaves have a
+``*_delete_path`` without the value, so a delete never carries a dummy.
+
+Leaves under ``protocols openfabric``:
+
+  net <NET>
+  domain <name>
+    domain-password {md5|plaintext-password} <txt>
+    fabric-tier <0-14>
+    log-adjacency-changes
+    lsp-gen-interval <1-120>
+    lsp-refresh-interval <1-65235>
+    max-lsp-lifetime <360-65535>
+    purge-originator
+    set-overload-bit
+    spf-interval <1-120>
+    interface <iface>
+      address-family {ipv4|ipv6}
+      csnp-interval <1-600>
+      hello-interval <1-600>
+      hello-multiplier <2-100>
+      metric <0-16777215>
+      passive
+      password {md5|plaintext-password} <txt>
+      psnp-interval <0-120>
+"""
+
+from __future__ import annotations
+
+from typing import List
+
+from ..openfabric import OpenfabricMapper, domain_name, interface_name, net, number, secret
+
+BASE = ["protocols", "openfabric"]
+
+
+def _domain(domain: str) -> List[str]:
+    return BASE + ["domain", domain_name(domain)]
+
+
+def _interface(domain: str, iface: str) -> List[str]:
+    return _domain(domain) + ["interface", interface_name(iface)]
+
+
+class OpenfabricMapperV1_5(OpenfabricMapper):
+    """OpenFabric mapper for VyOS 1.5."""
+
+    # ── Root ──────────────────────────────────────────────────────────────
+    def get_openfabric_path(self) -> List[str]:
+        return list(BASE)
+
+    # ── NET ───────────────────────────────────────────────────────────────
+    def get_net_path(self, value: str) -> List[str]:
+        return BASE + ["net", net(value)]
+
+    def get_net_delete_path(self) -> List[str]:
+        return BASE + ["net"]
+
+    # ── Domain ────────────────────────────────────────────────────────────
+    def get_domain_path(self, domain: str) -> List[str]:
+        return _domain(domain)
+
+    def get_domain_fabric_tier_path(self, domain: str, tier: str) -> List[str]:
+        return _domain(domain) + ["fabric-tier", number(tier, "fabric_tier")]
+
+    def get_domain_fabric_tier_delete_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["fabric-tier"]
+
+    def get_domain_log_adjacency_changes_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["log-adjacency-changes"]
+
+    def get_domain_purge_originator_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["purge-originator"]
+
+    def get_domain_set_overload_bit_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["set-overload-bit"]
+
+    def get_domain_lsp_gen_interval_path(self, domain: str, value: str) -> List[str]:
+        return _domain(domain) + ["lsp-gen-interval", number(value, "lsp_gen_interval")]
+
+    def get_domain_lsp_gen_interval_delete_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["lsp-gen-interval"]
+
+    def get_domain_lsp_refresh_interval_path(self, domain: str, value: str) -> List[str]:
+        return _domain(domain) + ["lsp-refresh-interval", number(value, "lsp_refresh_interval")]
+
+    def get_domain_lsp_refresh_interval_delete_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["lsp-refresh-interval"]
+
+    def get_domain_max_lsp_lifetime_path(self, domain: str, value: str) -> List[str]:
+        return _domain(domain) + ["max-lsp-lifetime", number(value, "max_lsp_lifetime")]
+
+    def get_domain_max_lsp_lifetime_delete_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["max-lsp-lifetime"]
+
+    def get_domain_spf_interval_path(self, domain: str, value: str) -> List[str]:
+        return _domain(domain) + ["spf-interval", number(value, "spf_interval")]
+
+    def get_domain_spf_interval_delete_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["spf-interval"]
+
+    # ── Domain password ───────────────────────────────────────────────────
+    def get_domain_password_md5_path(self, domain: str, password: str) -> List[str]:
+        return _domain(domain) + ["domain-password", "md5", secret(password)]
+
+    def get_domain_password_plaintext_path(self, domain: str, password: str) -> List[str]:
+        return _domain(domain) + ["domain-password", "plaintext-password", secret(password)]
+
+    def get_domain_password_path(self, domain: str) -> List[str]:
+        return _domain(domain) + ["domain-password"]
+
+    # ── Interface ─────────────────────────────────────────────────────────
+    def get_domain_interface_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface)
+
+    def get_domain_interface_address_family_ipv4_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["address-family", "ipv4"]
+
+    def get_domain_interface_address_family_ipv6_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["address-family", "ipv6"]
+
+    def get_domain_interface_address_family_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["address-family"]
+
+    def get_domain_interface_csnp_interval_path(self, domain: str, iface: str, value: str) -> List[str]:
+        return _interface(domain, iface) + ["csnp-interval", number(value, "csnp_interval")]
+
+    def get_domain_interface_csnp_interval_delete_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["csnp-interval"]
+
+    def get_domain_interface_hello_interval_path(self, domain: str, iface: str, value: str) -> List[str]:
+        return _interface(domain, iface) + ["hello-interval", number(value, "hello_interval")]
+
+    def get_domain_interface_hello_interval_delete_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["hello-interval"]
+
+    def get_domain_interface_hello_multiplier_path(self, domain: str, iface: str, value: str) -> List[str]:
+        return _interface(domain, iface) + ["hello-multiplier", number(value, "hello_multiplier")]
+
+    def get_domain_interface_hello_multiplier_delete_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["hello-multiplier"]
+
+    def get_domain_interface_psnp_interval_path(self, domain: str, iface: str, value: str) -> List[str]:
+        return _interface(domain, iface) + ["psnp-interval", number(value, "psnp_interval")]
+
+    def get_domain_interface_psnp_interval_delete_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["psnp-interval"]
+
+    def get_domain_interface_metric_path(self, domain: str, iface: str, value: str) -> List[str]:
+        return _interface(domain, iface) + ["metric", number(value, "metric")]
+
+    def get_domain_interface_metric_delete_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["metric"]
+
+    def get_domain_interface_passive_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["passive"]
+
+    # ── Interface password ────────────────────────────────────────────────
+    def get_domain_interface_password_md5_path(self, domain: str, iface: str, password: str) -> List[str]:
+        return _interface(domain, iface) + ["password", "md5", secret(password)]
+
+    def get_domain_interface_password_plaintext_path(
+        self, domain: str, iface: str, password: str
+    ) -> List[str]:
+        return _interface(domain, iface) + ["password", "plaintext-password", secret(password)]
+
+    def get_domain_interface_password_path(self, domain: str, iface: str) -> List[str]:
+        return _interface(domain, iface) + ["password"]

@@ -1,64 +1,483 @@
 /**
- * Changing the OpenFabric NET is one batch: `net` is a single-value leaf, so
- * the set replaces the old NET and nothing is deleted first.
+ * OpenFabric diff saves: every emit and save check in openfabric-save-ops.ts,
+ * plus the service posting nothing for an empty diff and throwing on a
+ * refused commit.
  * Run: npm run test:openfabric-save
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import { apiClient } from "./client";
-import { openfabricService } from "./openfabric";
+import {
+  openfabricService,
+  type BatchOperation,
+  type OpenfabricCapabilities,
+  type OpenfabricConfig,
+  type OpenfabricDomainConfig,
+  type OpenfabricInterfaceConfig,
+} from "./openfabric";
+import {
+  MASKED_SECRET,
+  domainDraftFromConfig,
+  interfaceDraftFromConfig,
+  isNet,
+  openfabricDeleteDomainOps,
+  openfabricDeleteDomainProblem,
+  openfabricDeleteInterfaceOps,
+  openfabricDeleteInterfaceProblem,
+  openfabricDomainOps,
+  openfabricDomainProblem,
+  openfabricInterfaceOps,
+  openfabricInterfaceProblem,
+  openfabricNeedsNet,
+  openfabricNetOps,
+  openfabricNetProblem,
+  openfabricRemoveOps,
+  type OpenfabricDomainDraft,
+  type OpenfabricInterfaceDraft,
+} from "./openfabric-save-ops";
 
-type Call = { endpoint: string; body: unknown };
-let calls: Call[] = [];
-let reply: { success: boolean; error?: string } = { success: true };
-const originalPost = apiClient.post.bind(apiClient);
+const feature = { supported: true, description: "" };
+const CAPS: OpenfabricCapabilities = {
+  version: "1.5",
+  features: { openfabric: feature },
+  ranges: {
+    fabric_tier: { min: 0, max: 14 },
+    lsp_gen_interval: { min: 1, max: 120 },
+    lsp_refresh_interval: { min: 1, max: 65235 },
+    max_lsp_lifetime: { min: 360, max: 65535 },
+    spf_interval: { min: 1, max: 120 },
+    csnp_interval: { min: 1, max: 600 },
+    hello_interval: { min: 1, max: 600 },
+    hello_multiplier: { min: 2, max: 100 },
+    psnp_interval: { min: 0, max: 120 },
+    metric: { min: 0, max: 16777215 },
+  },
+  patterns: { net: "[a-fA-F0-9]{2}(\\.[a-fA-F0-9]{4}){3,9}\\.[a-fA-F0-9]{2}" },
+};
 
-beforeEach(() => {
-  calls = [];
-  reply = { success: true };
-  apiClient.post = (async (endpoint: string, body?: unknown) => {
-    calls.push({ endpoint, body });
-    return reply;
-  }) as typeof apiClient.post;
-});
+const NET = "49.0001.1921.6800.1001.00";
+const NET2 = "49.0001.1921.6800.1002.00";
 
-afterEach(() => {
-  apiClient.post = originalPost;
-});
+const ETH0: OpenfabricInterfaceConfig = {
+  name: "eth0",
+  address_family_ipv4: true,
+  address_family_ipv6: false,
+  csnp_interval: 10,
+  hello_interval: 3,
+  hello_multiplier: 10,
+  psnp_interval: 2,
+  metric: 100,
+  passive: false,
+  password_type: "md5",
+  password_value: MASKED_SECRET,
+};
 
-const OLD = "49.0001.1921.6800.1001.00";
-const NEW = "49.0001.1921.6800.1002.00";
-const sent = () => calls.map((c) => (c.body as { operations: unknown[] }).operations);
+const ETH1: OpenfabricInterfaceConfig = {
+  name: "eth1",
+  address_family_ipv4: true,
+  address_family_ipv6: true,
+  csnp_interval: null,
+  hello_interval: null,
+  hello_multiplier: null,
+  psnp_interval: null,
+  metric: null,
+  passive: true,
+  password_type: null,
+  password_value: null,
+};
 
-describe("OpenFabric updateNet", () => {
-  it("replaces the NET in a single batch", async () => {
-    await openfabricService.updateNet(OLD, NEW);
-    assert.equal(calls.length, 1);
-    assert.equal(calls[0].endpoint, "/vyos/openfabric/batch");
-    assert.deepEqual(sent(), [[{ op: "set_net", value: NEW }]]);
+const FAB: OpenfabricDomainConfig = {
+  name: "FAB",
+  fabric_tier: 2,
+  log_adjacency_changes: true,
+  purge_originator: false,
+  set_overload_bit: false,
+  lsp_gen_interval: 30,
+  lsp_refresh_interval: null,
+  max_lsp_lifetime: 1200,
+  spf_interval: null,
+  domain_password_type: "plaintext",
+  domain_password_value: MASKED_SECRET,
+  interfaces: [ETH0, ETH1],
+};
+
+const LONE: OpenfabricDomainConfig = {
+  ...FAB,
+  name: "LONE",
+  domain_password_type: null,
+  domain_password_value: null,
+  interfaces: [{ ...ETH1, name: "eth2" }],
+};
+
+const CONFIGURED: OpenfabricConfig = { enabled: true, net: NET, domains: [FAB, LONE] };
+const EMPTY: OpenfabricConfig = { enabled: false, net: null, domains: [] };
+
+function domain(patch: Partial<OpenfabricDomainDraft> = {}, from: OpenfabricDomainConfig | null = FAB): OpenfabricDomainDraft {
+  return { ...domainDraftFromConfig(from), ...patch };
+}
+
+function iface(
+  patch: Partial<OpenfabricInterfaceDraft> = {},
+  from: OpenfabricInterfaceConfig | null = ETH0,
+): OpenfabricInterfaceDraft {
+  return { ...interfaceDraftFromConfig(from), ...patch };
+}
+
+const names = (ops: BatchOperation[]) => ops.map((o) => o.op);
+
+describe("drafts", () => {
+  it("loads a stored password as the mask and none as blank", () => {
+    assert.equal(domainDraftFromConfig(FAB).password, MASKED_SECRET);
+    assert.equal(domainDraftFromConfig(FAB).passwordType, "plaintext");
+    assert.equal(domainDraftFromConfig(LONE).password, "");
+    assert.equal(interfaceDraftFromConfig(ETH0).password, MASKED_SECRET);
+    assert.equal(interfaceDraftFromConfig(ETH1).passwordType, "");
   });
 
-  it("sets a first NET and clears an emptied one", async () => {
-    await openfabricService.updateNet(null, NEW);
-    await openfabricService.updateNet(OLD, "");
-    assert.deepEqual(sent(), [[{ op: "set_net", value: NEW }], [{ op: "delete_net", value: OLD }]]);
+  it("emits nothing for an untouched domain or interface save", () => {
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, domain()), []);
+    assert.deepEqual(openfabricInterfaceOps("FAB", ETH0, iface()), []);
+    assert.deepEqual(openfabricInterfaceOps("FAB", ETH1, iface({}, ETH1)), []);
+  });
+});
+
+describe("domain create", () => {
+  const first = iface({ name: "eth3", ipv6: true }, null);
+
+  it("sets the NET, the domain and its first interface in one batch on a new protocol", () => {
+    const draft = domain(
+      { name: " NEW ", net: ` ${NET} `, fabricTier: "3", purgeOriginator: true, passwordType: "md5", password: "s3cret",
+        firstInterface: first },
+      null,
+    );
+    assert.equal(openfabricDomainProblem(EMPTY, null, draft, CAPS), null);
+    assert.deepEqual(openfabricDomainOps(EMPTY, null, draft), [
+      { op: "set_net", value: NET },
+      { op: "set_domain", value: "NEW" },
+      { op: "set_domain_fabric_tier", value: "NEW,3" },
+      { op: "set_domain_purge_originator", value: "NEW" },
+      { op: "set_domain_password_md5", value: "NEW,s3cret" },
+      { op: "set_domain_interface", value: "NEW,eth3" },
+      { op: "set_domain_interface_address_family_ipv6", value: "NEW,eth3" },
+    ]);
   });
 
-  it("posts nothing when the NET is unchanged or was never set", async () => {
-    for (const [before, after] of [[OLD, OLD], [null, ""], [undefined, ""], ["", ""]] as const) {
-      const result = await openfabricService.updateNet(before, after);
-      assert.equal(result.success, true);
+  it("does not set the NET again on a configured protocol", () => {
+    const draft = domain({ name: "NEW", firstInterface: iface({ name: "eth3", ipv4: true }, null) }, null);
+    assert.deepEqual(names(openfabricDomainOps(CONFIGURED, null, draft)), [
+      "set_domain",
+      "set_domain_interface",
+      "set_domain_interface_address_family_ipv4",
+    ]);
+  });
+
+  it("needs a NET only when OpenFabric is not configured", () => {
+    assert.equal(openfabricNeedsNet(EMPTY), true);
+    assert.equal(openfabricNeedsNet(CONFIGURED), false);
+    const draft = domain({ name: "NEW", firstInterface: first }, null);
+    assert.deepEqual(openfabricDomainProblem(EMPTY, null, draft, CAPS), { key: "netRequired" });
+    assert.deepEqual(openfabricDomainProblem(EMPTY, null, { ...draft, net: "49.1" }, CAPS), { key: "netInvalid" });
+    assert.equal(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), null);
+  });
+
+  it("rejects a blank, comma or configured (trimmed) name", () => {
+    const base = { firstInterface: first };
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: "  " }, null), CAPS), {
+      key: "nameRequired",
+    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: "a,b" }, null), CAPS), {
+      key: "nameComma",
+    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, domain({ ...base, name: " FAB " }, null), CAPS), {
+      key: "nameExists",
+    });
+  });
+
+  it("requires the first interface and an address family on it", () => {
+    const draft = domain({ name: "NEW" }, null);
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { key: "interfaceRequired" });
+    assert.deepEqual(
+      openfabricDomainProblem(CONFIGURED, null, { ...draft, firstInterface: iface({ name: "eth3" }, null) }, CAPS),
+      { key: "addressFamilyRequired" },
+    );
+  });
+
+  it("rejects the mask as a new password", () => {
+    const draft = domain({ name: "NEW", passwordType: "md5", password: MASKED_SECRET, firstInterface: first }, null);
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, null, draft, CAPS), { key: "passwordMask" });
+  });
+});
+
+describe("domain edit", () => {
+  it("sets changed leaves, deletes cleared ones and toggles flags", () => {
+    const draft = domain({
+      fabricTier: "",
+      logAdjacencyChanges: false,
+      setOverloadBit: true,
+      lspGenInterval: " 045 ",
+      lspRefreshInterval: "900",
+      maxLspLifetime: "",
+      spfInterval: "5",
+    });
+    assert.equal(openfabricDomainProblem(CONFIGURED, FAB, draft, CAPS), null);
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, draft), [
+      { op: "delete_domain_fabric_tier", value: "FAB" },
+      { op: "delete_domain_log_adjacency_changes", value: "FAB" },
+      { op: "set_domain_set_overload_bit", value: "FAB" },
+      { op: "set_domain_lsp_gen_interval", value: "FAB,45" },
+      { op: "set_domain_lsp_refresh_interval", value: "FAB,900" },
+      { op: "delete_domain_max_lsp_lifetime", value: "FAB" },
+      { op: "set_domain_spf_interval", value: "FAB,5" },
+    ]);
+  });
+
+  it("turns flags off with their deletes", () => {
+    const on = { ...FAB, purge_originator: true, set_overload_bit: true };
+    assert.deepEqual(
+      openfabricDomainOps(CONFIGURED, on, domain({ purgeOriginator: false, setOverloadBit: false }, on)),
+      [
+        { op: "delete_domain_purge_originator", value: "FAB" },
+        { op: "delete_domain_set_overload_bit", value: "FAB" },
+      ],
+    );
+  });
+
+  it("treats bad numeric text as a problem, never a delete", () => {
+    for (const bad of ["64e", "1.5", "-1", "15"]) {
+      assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ fabricTier: bad }), CAPS), {
+        key: "fabricTierRange",
+        min: 0,
+        max: 14,
+      });
     }
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ maxLspLifetime: "359" }), CAPS), {
+      key: "maxLspLifetimeRange",
+      min: 360,
+      max: 65535,
+    });
+  });
+
+  it("replaces the password on the same type, untrimmed, and keeps the mask", () => {
+    assert.equal(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: " new " }), CAPS), null);
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, domain({ password: " new " })), [
+      { op: "set_domain_password_plaintext", value: "FAB, new " },
+    ]);
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, domain({ password: MASKED_SECRET })), []);
+  });
+
+  it("switches the password type with a delete and a set in one batch", () => {
+    const draft = domain({ passwordType: "md5", password: "a,b" });
+    assert.equal(openfabricDomainProblem(CONFIGURED, FAB, draft, CAPS), null);
+    assert.deepEqual(openfabricDomainOps(CONFIGURED, FAB, draft), [
+      { op: "delete_domain_password", value: "FAB" },
+      { op: "set_domain_password_md5", value: "FAB,a,b" },
+    ]);
+  });
+
+  it("needs new text for a switched type and any text for a kept one", () => {
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "md5" }), CAPS), {
+      key: "passwordMask",
+    });
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ password: " " }), CAPS), {
+      key: "passwordRequired",
+    });
+  });
+
+  it("blocks removing a stored domain password (FRR apply fails on 1.5)", () => {
+    assert.deepEqual(openfabricDomainProblem(CONFIGURED, FAB, domain({ passwordType: "" }), CAPS), {
+      key: "domainPasswordRemove",
+    });
+    assert.equal(openfabricDomainProblem(CONFIGURED, LONE, domain({ passwordType: "" }, LONE), CAPS), null);
+  });
+});
+
+describe("interface", () => {
+  it("adds an interface with every leaf set", () => {
+    const draft = iface(
+      {
+        name: "eth5",
+        ipv4: true,
+        ipv6: true,
+        metric: "0",
+        passive: true,
+        csnpInterval: "20",
+        helloInterval: "4",
+        helloMultiplier: "5",
+        psnpInterval: "0",
+        passwordType: "plaintext",
+        password: "pw",
+      },
+      null,
+    );
+    assert.equal(openfabricInterfaceProblem(null, draft, CAPS), null);
+    assert.deepEqual(openfabricInterfaceOps("FAB", null, draft), [
+      { op: "set_domain_interface", value: "FAB,eth5" },
+      { op: "set_domain_interface_address_family_ipv4", value: "FAB,eth5" },
+      { op: "set_domain_interface_address_family_ipv6", value: "FAB,eth5" },
+      { op: "set_domain_interface_metric", value: "FAB,eth5,0" },
+      { op: "set_domain_interface_passive", value: "FAB,eth5" },
+      { op: "set_domain_interface_csnp_interval", value: "FAB,eth5,20" },
+      { op: "set_domain_interface_hello_interval", value: "FAB,eth5,4" },
+      { op: "set_domain_interface_hello_multiplier", value: "FAB,eth5,5" },
+      { op: "set_domain_interface_psnp_interval", value: "FAB,eth5,0" },
+      { op: "set_domain_interface_password_plaintext", value: "FAB,eth5,pw" },
+    ]);
+  });
+
+  it("diffs an edit: address families, cleared leaves, passive and password removal", () => {
+    const draft = iface({
+      ipv4: false,
+      ipv6: true,
+      metric: "",
+      csnpInterval: "",
+      helloInterval: "",
+      helloMultiplier: "",
+      psnpInterval: "",
+      passive: true,
+      passwordType: "",
+    });
+    assert.equal(openfabricInterfaceProblem(ETH0, draft, CAPS), null);
+    assert.deepEqual(openfabricInterfaceOps("FAB", ETH0, draft), [
+      { op: "delete_domain_interface_address_family_ipv4", value: "FAB,eth0" },
+      { op: "set_domain_interface_address_family_ipv6", value: "FAB,eth0" },
+      { op: "delete_domain_interface_metric", value: "FAB,eth0" },
+      { op: "set_domain_interface_passive", value: "FAB,eth0" },
+      { op: "delete_domain_interface_csnp_interval", value: "FAB,eth0" },
+      { op: "delete_domain_interface_hello_interval", value: "FAB,eth0" },
+      { op: "delete_domain_interface_hello_multiplier", value: "FAB,eth0" },
+      { op: "delete_domain_interface_psnp_interval", value: "FAB,eth0" },
+      { op: "delete_domain_interface_password", value: "FAB,eth0" },
+    ]);
+  });
+
+  it("turns passive off and switches the password type in one batch", () => {
+    const draft = iface({ passive: false, passwordType: "md5", password: "k" }, ETH1);
+    assert.deepEqual(openfabricInterfaceOps("FAB", ETH1, draft), [
+      { op: "delete_domain_interface_passive", value: "FAB,eth1" },
+      { op: "set_domain_interface_password_md5", value: "FAB,eth1,k" },
+    ]);
+    const switched = iface({ passwordType: "plaintext", password: "p" });
+    assert.deepEqual(openfabricInterfaceOps("FAB", ETH0, switched), [
+      { op: "delete_domain_interface_password", value: "FAB,eth0" },
+      { op: "set_domain_interface_password_plaintext", value: "FAB,eth0,p" },
+    ]);
+  });
+
+  it("blocks removing the last address family", () => {
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ ipv4: false }), CAPS), { key: "addressFamilyRequired" });
+  });
+
+  it("rejects bad numeric text and the mask on a new or switched type", () => {
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ helloMultiplier: "1" }), CAPS), {
+      key: "helloMultiplierRange",
+      min: 2,
+      max: 100,
+    });
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ metric: "1e3" }), CAPS), {
+      key: "metricRange",
+      min: 0,
+      max: 16777215,
+    });
+    assert.deepEqual(openfabricInterfaceProblem(ETH0, iface({ passwordType: "plaintext" }), CAPS), {
+      key: "passwordMask",
+    });
+    assert.deepEqual(
+      openfabricInterfaceProblem(ETH1, iface({ passwordType: "md5", password: MASKED_SECRET }, ETH1), CAPS),
+      { key: "passwordMask" },
+    );
+    assert.deepEqual(openfabricInterfaceProblem(null, iface({ name: " " }, null), CAPS), { key: "interfaceRequired" });
+  });
+});
+
+describe("net, deletes and remove", () => {
+  it("replaces the NET and posts nothing when unchanged", () => {
+    assert.deepEqual(openfabricNetOps(CONFIGURED, ` ${NET2} `), [{ op: "set_net", value: NET2 }]);
+    assert.deepEqual(openfabricNetOps(CONFIGURED, ` ${NET} `), []);
+  });
+
+  it("does not clear the NET of a configured protocol", () => {
+    assert.deepEqual(openfabricNetProblem(" ", CAPS), { key: "netRequired" });
+    assert.deepEqual(openfabricNetProblem("49.0001.00", CAPS), { key: "netInvalid" });
+    assert.equal(openfabricNetProblem(NET2, CAPS), null);
+    assert.equal(isNet(`${NET}x`, CAPS), false);
+  });
+
+  it("deletes a domain or an interface unless it is the last one", () => {
+    assert.deepEqual(openfabricDeleteDomainOps("FAB"), [{ op: "delete_domain", value: "FAB" }]);
+    assert.deepEqual(openfabricDeleteInterfaceOps("FAB", "eth0"), [
+      { op: "delete_domain_interface", value: "FAB,eth0" },
+    ]);
+    assert.equal(openfabricDeleteDomainProblem(CONFIGURED), null);
+    assert.equal(openfabricDeleteDomainProblem({ ...CONFIGURED, domains: [FAB] }), "lastDomain");
+    assert.equal(openfabricDeleteInterfaceProblem(FAB), null);
+    assert.equal(openfabricDeleteInterfaceProblem(LONE), "lastInterface");
+  });
+
+  it("removes the whole protocol with one valueless op", () => {
+    assert.deepEqual(openfabricRemoveOps(), [{ op: "delete_openfabric" }]);
+  });
+});
+
+describe("service", () => {
+  type Call = { endpoint: string; body: unknown };
+  let calls: Call[] = [];
+  let reply: { success: boolean; error?: string } = { success: true };
+  const originalPost = apiClient.post.bind(apiClient);
+
+  beforeEach(() => {
+    calls = [];
+    reply = { success: true };
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      calls.push({ endpoint, body });
+      return reply;
+    }) as typeof apiClient.post;
+  });
+
+  afterEach(() => {
+    apiClient.post = originalPost;
+  });
+
+  it("posts nothing for an empty diff", async () => {
+    assert.deepEqual(await openfabricService.saveDomain(CONFIGURED, FAB, domain()), { success: true });
+    assert.deepEqual(await openfabricService.saveInterface("FAB", ETH0, iface()), { success: true });
+    assert.deepEqual(await openfabricService.updateNet(CONFIGURED, NET), { success: true });
     assert.equal(calls.length, 0);
   });
 
-  it("rejects with the device error of a refused batch", async () => {
-    reply = { success: false, error: "Commit failed" };
-    await assert.rejects(openfabricService.updateNet(OLD, NEW), { message: "Commit failed" });
+  it("trims numbers, keeps the mask and sends a padded password as typed", async () => {
+    const service = Object.create(openfabricService) as typeof openfabricService;
+    const sent: BatchOperation[][] = [];
+    service.batchConfigure = async (operations: BatchOperation[]) => {
+      sent.push(operations);
+      return { success: true };
+    };
+    await service.saveInterface("FAB", ETH0, iface({ metric: " 7 ", password: MASKED_SECRET }));
+    await service.saveInterface("FAB", ETH1, iface({ passwordType: "md5", password: "  k y  " }, ETH1));
+    await service.saveDomain(CONFIGURED, FAB, domain({ spfInterval: " 9 ", password: MASKED_SECRET }));
+    await service.deleteDomain("LONE");
+    await service.deleteInterface("FAB", "eth1");
+    await service.removeOpenfabric();
+    assert.deepEqual(sent, [
+      [{ op: "set_domain_interface_metric", value: "FAB,eth0,7" }],
+      [{ op: "set_domain_interface_password_md5", value: "FAB,eth1,  k y  " }],
+      [{ op: "set_domain_spf_interval", value: "FAB,9" }],
+      [{ op: "delete_domain", value: "LONE" }],
+      [{ op: "delete_domain_interface", value: "FAB,eth1" }],
+      [{ op: "delete_openfabric" }],
+    ]);
   });
 
-  it("rejects with an empty message when the refusal has none, so the screen shows its own text", async () => {
+  it("posts one batch to the batch route", async () => {
+    await openfabricService.updateNet(CONFIGURED, NET2);
+    assert.deepEqual(calls, [
+      { endpoint: "/vyos/openfabric/batch", body: { operations: [{ op: "set_net", value: NET2 }] } },
+    ]);
+  });
+
+  it("rejects with the device error of a refused batch, or an empty message", async () => {
+    reply = { success: false, error: "Commit failed" };
+    await assert.rejects(openfabricService.removeOpenfabric(), { message: "Commit failed" });
     reply = { success: false };
-    await assert.rejects(openfabricService.updateNet(OLD, NEW), { message: "" });
+    await assert.rejects(openfabricService.removeOpenfabric(), { message: "" });
   });
 });

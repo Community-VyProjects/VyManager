@@ -87,7 +87,7 @@ def parse_a_records(raw: dict) -> List[Dict[str, Any]]:
     return [
         {
             "hostname": hostname,
-            "address": parse_scalar(attrs.get("address")),
+            "addresses": parse_multi(attrs.get("address")),
             "ttl": parse_int(attrs.get("ttl")),
             "disabled": "disable" in attrs,
         }
@@ -99,7 +99,7 @@ def parse_aaaa_records(raw: dict) -> List[Dict[str, Any]]:
     return [
         {
             "hostname": hostname,
-            "address": parse_scalar(attrs.get("address")),
+            "addresses": parse_multi(attrs.get("address")),
             "ttl": parse_int(attrs.get("ttl")),
             "disabled": "disable" in attrs,
         }
@@ -145,7 +145,7 @@ def parse_txt_records(raw: dict) -> List[Dict[str, Any]]:
     return [
         {
             "hostname": hostname,
-            "value": parse_scalar(attrs.get("value")),
+            "values": parse_multi(attrs.get("value")),
             "ttl": parse_int(attrs.get("ttl")),
             "disabled": "disable" in attrs,
         }
@@ -157,7 +157,7 @@ def parse_ns_records(raw: dict) -> List[Dict[str, Any]]:
     return [
         {
             "hostname": hostname,
-            "target": parse_scalar(attrs.get("target")),
+            "targets": parse_multi(attrs.get("target")),
             "ttl": parse_int(attrs.get("ttl")),
             "disabled": "disable" in attrs,
         }
@@ -296,16 +296,16 @@ def parse_zone_caches(raw: dict) -> List[Dict[str, Any]]:
         result.append(
             {
                 "zone": zone,
-                "source_url": source.get("url"),
-                "source_axfr": source.get("axfr"),
+                "source_url": parse_scalar(source.get("url")),
+                "source_axfr": parse_scalar(source.get("axfr")),
                 "options": {
-                    "dnssec": opts_raw.get("dnssec"),
+                    "dnssec": parse_scalar(opts_raw.get("dnssec")),
                     "max_zone_size": parse_int(opts_raw.get("max-zone-size")),
                     "refresh_interval": parse_int(refresh_raw.get("interval")),
                     "refresh_on_reload": "on-reload" in refresh_raw,
                     "retry_interval": parse_int(opts_raw.get("retry-interval")),
                     "timeout": parse_int(opts_raw.get("timeout")),
-                    "zonemd": opts_raw.get("zonemd"),
+                    "zonemd": parse_scalar(opts_raw.get("zonemd")),
                 },
             }
         )
@@ -328,6 +328,7 @@ def parse_ecs_options(raw: dict) -> Dict[str, Any]:
 
 def _empty_forwarding() -> Dict[str, Any]:
     return {
+        "configured": False,
         "listen_addresses": [],
         "allow_from": [],
         "name_servers": [],
@@ -344,6 +345,10 @@ def _empty_forwarding() -> Dict[str, Any]:
         "serve_stale_extension": None,
         "dns64_prefix": None,
         "exclude_throttle_addresses": [],
+        "minimum_ttl_override": None,
+        "nothing_below_nxdomain": None,
+        "recursion_exclude_addresses": [],
+        "ttl_percent": None,
         "domain_forwarders": [],
         "authoritative_domains": [],
         "zone_caches": [],
@@ -353,16 +358,18 @@ def _empty_forwarding() -> Dict[str, Any]:
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/dns-forwarding/config payload."""
-    fwd = full_config.get("service", {}).get("dns", {}).get("forwarding", {})
-    if not fwd:
+    dns = (full_config.get("service") or {}).get("dns") or {}
+    if "forwarding" not in dns:
         return _empty_forwarding()
+    fwd = dns.get("forwarding") or {}
     return {
+        "configured": True,
         "listen_addresses": parse_multi(fwd.get("listen-address")),
         "allow_from": parse_multi(fwd.get("allow-from")),
         "name_servers": parse_name_servers(fwd.get("name-server")),
         "port": parse_int(fwd.get("port")),
         "cache_size": parse_int(fwd.get("cache-size")),
-        "dnssec": fwd.get("dnssec"),
+        "dnssec": parse_scalar(fwd.get("dnssec")),
         "system": "system" in fwd,
         "negative_ttl": parse_int(fwd.get("negative-ttl")),
         "timeout": parse_int(fwd.get("timeout")),
@@ -371,8 +378,12 @@ def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "no_serve_rfc1918": "no-serve-rfc1918" in fwd,
         "source_addresses": parse_multi(fwd.get("source-address")),
         "serve_stale_extension": parse_int(fwd.get("serve-stale-extension")),
-        "dns64_prefix": fwd.get("dns64-prefix"),
+        "dns64_prefix": parse_scalar(fwd.get("dns64-prefix")),
         "exclude_throttle_addresses": parse_multi(fwd.get("exclude-throttle-address")),
+        "minimum_ttl_override": parse_int(fwd.get("minimum-ttl-override")),
+        "nothing_below_nxdomain": parse_scalar(fwd.get("nothing-below-nxdomain")),
+        "recursion_exclude_addresses": parse_multi(fwd.get("recursion-exclude-address")),
+        "ttl_percent": parse_int(fwd.get("ttl-percent")),
         "domain_forwarders": parse_domain_forwarders(fwd.get("domain", {})),
         "authoritative_domains": parse_authoritative_domains(
             fwd.get("authoritative-domain", {})
