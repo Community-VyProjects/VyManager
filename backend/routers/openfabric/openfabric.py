@@ -140,27 +140,33 @@ _DOMAIN_PASSWORD_SETS = ("set_domain_password_md5", "set_domain_password_plainte
 def _has_lone_domain_password_delete(operations: List[OpenfabricBatchOperation]) -> bool:
     """True when the batch leaves a domain without the password it deletes.
 
-    Ops apply in order. A delete_domain_password is covered by a later
-    password set for that domain, or by delete_domain / delete_openfabric
-    when no later op creates the domain again. Run after the builder checked
-    the values: a domain name has no comma, so the first comma part is the
-    domain.
+    Ops apply in order. Follow each domain's password through the batch: a
+    delete_domain_password leaves it without one, a password set gives it one,
+    delete_domain / delete_openfabric remove the domain, and any later set
+    under a removed domain creates it again without a password. A domain that
+    had a delete_domain_password and ends present without a password would be
+    removed on its own. Run after the builder checked the values: a domain
+    name has no comma, so the first comma part is the domain.
     """
-    pending: Dict[str, bool] = {}
-    removed: Dict[str, bool] = {}
+    state: Dict[str, str] = {}
+    password_deleted: set[str] = set()
+    protocol_deleted = False
     for operation in operations:
         domain = (operation.value or "").split(",", 1)[0]
         if operation.op == "delete_openfabric":
-            removed = {name: True for name in set(pending) | set(removed)}
+            state = {name: "gone" for name in state}
+            protocol_deleted = True
         elif operation.op == "delete_domain":
-            removed[domain] = True
+            state[domain] = "gone"
         elif operation.op == "delete_domain_password":
-            pending[domain] = True
+            state[domain] = "none"
+            password_deleted.add(domain)
+        elif operation.op in _DOMAIN_PASSWORD_SETS:
+            state[domain] = "set"
         elif operation.op.startswith("set_") and operation.op != "set_net":
-            removed[domain] = False
-            if operation.op in _DOMAIN_PASSWORD_SETS:
-                pending[domain] = False
-    return any(flag and not removed.get(domain, False) for domain, flag in pending.items())
+            if state.get(domain, "gone" if protocol_deleted else "kept") == "gone":
+                state[domain] = "none"
+    return any(state.get(domain) == "none" for domain in password_deleted)
 
 
 # ============================================================================

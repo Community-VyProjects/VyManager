@@ -240,6 +240,20 @@ LONE_PASSWORD_DELETE = (
         {"op": "delete_openfabric"},
         {"op": "set_domain_interface", "value": "fab1,eth1"},
     ],
+    # A password set before a later domain or protocol delete does not cover
+    # the domain created again after it.
+    [
+        {"op": "delete_domain_password", "value": "fab1"},
+        {"op": "set_domain_password_md5", "value": "fab1,x"},
+        {"op": "delete_domain", "value": "fab1"},
+        {"op": "set_domain", "value": "fab1"},
+    ],
+    [
+        {"op": "delete_domain_password", "value": "fab1"},
+        {"op": "set_domain_password_md5", "value": "fab1,x"},
+        {"op": "delete_openfabric"},
+        {"op": "set_domain_interface", "value": "fab1,eth1"},
+    ],
 ])
 def test_lone_domain_password_delete_is_400(client, operations):
     """FRR on 1.5 fails to apply it and echoes the stored password: never send it."""
