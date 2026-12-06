@@ -2,57 +2,23 @@
 Router Advertisement Router
 
 API endpoints for managing VyOS Router Advertisement (RA / radvd) configuration.
-
-Config tree:
-  service router-advert
-    interface <iface>
-      auto-ignore <prefix>          (multi)
-      captive-portal <url>          (1.5 only)
-      default-lifetime <0|4-9000>
-      default-preference <low|medium|high>
-      dnssl <domain>                (multi)
-      hop-limit <0-255>
-      interval
-        max <4-1800>
-        min <3-1350>
-      link-mtu <1280-9000>
-      managed-flag
-      name-server <ipv6>            (multi)
-      name-server-lifetime <0|1-7200>
-      nat64prefix <prefix>
-        valid-lifetime <4-65528|infinity>
-      no-send-advert
-      no-send-interval
-      other-config-flag
-      prefix <prefix>
-        base-interface <iface>      (1.5 only)
-        decrement-lifetime
-        deprecate-prefix
-        no-autonomous-flag
-        no-on-link-flag
-        preferred-lifetime <u32|infinity>
-        valid-lifetime <u32|infinity>
-      reachable-time <0|1-3600000>
-      retrans-timer <0|1-4294967295>
-      route <route>
-        no-remove-route
-        route-preference <low|medium|high>
-        valid-lifetime <u32|infinity>
-      source-address <ipv6>         (multi)
+The command tree and its version differences live on the mapper
+(vyos_mappers/router_advert); this router does not build CLI paths.
 """
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.router_advert import RouterAdvertMapper
 from vyos_builders.router_advert import RouterAdvertBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op, call_item_batch_op, resolve_batch_method
 
 logger = logging.getLogger(__name__)
 
@@ -113,16 +79,17 @@ class RouterAdvertInterface(BaseModel):
 
 
 class RouterAdvertConfig(BaseModel):
+    configured: bool = False
     interfaces: List[RouterAdvertInterface] = []
 
 
 class RouterAdvertBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
-    value: Optional[str] = Field(None, description="Comma-separated extra args beyond interface/prefix/nat64prefix/route context")
+    value: Optional[str] = Field(None, description="The op's value after the group's interface, prefix, NAT64 prefix or route")
 
 
 class RouterAdvertBatchGroup(BaseModel):
-    interface: Optional[str] = Field(None, description="RA listener interface name")
+    interface: Optional[str] = Field(None, description="RA interface name (every op)")
     prefix: Optional[str] = Field(None, description="RA IPv6 prefix (for prefix-level ops)")
     nat64prefix: Optional[str] = Field(None, description="NAT64 IPv6 prefix (for nat64prefix-level ops)")
     route: Optional[str] = Field(None, description="IPv6 route (for route-level ops)")
@@ -157,6 +124,8 @@ async def get_router_advert_capabilities(request: Request):
             capabilities["instance_id"] = request.state.instance.get("id")
 
         return capabilities
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_router_advert_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -172,11 +141,12 @@ async def get_router_advert_config(http_request: Request, refresh: bool = False)
     await require_read_permission(http_request, FeatureGroup.ROUTER_ADVERT)
     try:
         service = get_session_vyos_service(http_request)
+        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper(
-            "router_advert", service.get_version()
-        )
+        mapper = cast(RouterAdvertMapper, CommandMapperRegistry.get_mapper("router_advert", version))
         return RouterAdvertConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_router_advert_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -187,13 +157,20 @@ async def get_router_advert_config(http_request: Request, refresh: bool = False)
 # ============================================================================
 
 
+def _trimmed(text: Optional[str]) -> Optional[str]:
+    """A group's interface, prefix, NAT64 prefix or route, or an op value, trimmed; blank counts as absent."""
+    return text.strip() if text and text.strip() else None
+
+
 @router.post("/batch", response_model=VyOSResponse)
 async def router_advert_batch_configure(http_request: Request, body: RouterAdvertBatchRequest):
     """Execute a batch of router-advert configuration operations atomically.
 
-    Each group carries optional context (interface, prefix, nat64prefix, route).
-    The dispatcher injects these as leading positional args when the builder
-    method signature expects them, then appends comma-separated extra values.
+    An op whose first builder parameter is ``interface`` takes the group's
+    interface; a ``prefix``, ``nat64prefix`` or ``route`` parameter takes the
+    group's value of that name, and the op's value fills what is left. The
+    service op takes none of them. A missing or extra interface, prefix,
+    NAT64 prefix, route, or value is a 400.
     """
     await require_write_permission(http_request, FeatureGroup.ROUTER_ADVERT)
 
@@ -202,34 +179,39 @@ async def router_advert_batch_configure(http_request: Request, body: RouterAdver
         builder = RouterAdvertBatchBuilder(version=service.get_version())
 
         for group in body.groups:
+            interface = _trimmed(group.interface)
+            bound = {
+                "prefix": _trimmed(group.prefix),
+                "nat64prefix": _trimmed(group.nat64prefix),
+                "route": _trimmed(group.route),
+            }
             for operation in group.operations:
-
+                value = _trimmed(operation.value)
                 method = resolve_batch_method(builder, operation.op)
-                sig = inspect.signature(method)
-                params = [p for p in sig.parameters.keys() if p != "self"]
-
-                args: List[str] = []
-
-                if "interface" in params and group.interface:
-                    args.append(group.interface)
-                if "prefix" in params and group.prefix:
-                    args.append(group.prefix)
-                if "nat64prefix" in params and group.nat64prefix:
-                    args.append(group.nat64prefix)
-                if "route" in params and group.route:
-                    args.append(group.route)
-
-                if operation.value and len(params) > len(args):
-                    args.extend(operation.value.split(","))
-
-                method(*args)
+                params = list(inspect.signature(method).parameters)
+                if params[:1] == ["interface"]:
+                    if interface is None:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Operation {operation.op} requires interface",
+                        )
+                    call_item_batch_op(builder, operation.op, interface, value, bound=bound)
+                else:
+                    extra = next(
+                        (name for name, given in [("interface", interface), *bound.items()] if given is not None),
+                        None,
+                    )
+                    if extra is not None:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Operation {operation.op} takes no {extra}",
+                        )
+                    call_comma_batch_op(builder, operation.op, value)
     except HTTPException:
         raise
     except ValueError as e:
-        # The mapper rejects a node this device version does not have.
+        # The mapper rejects a leaf this device version does not have.
         raise HTTPException(status_code=400, detail=str(e))
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {str(e)}")
     except Exception:
         logger.exception("Unhandled error in router_advert_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -242,7 +224,7 @@ async def router_advert_batch_configure(http_request: Request, body: RouterAdver
 
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "Router advertisement configuration updated"},
+            data={"message": "Router advertisement configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:

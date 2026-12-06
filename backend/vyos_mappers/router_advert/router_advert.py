@@ -1,7 +1,7 @@
 """
 Router Advertisement (RA) Command Mapper
 
-Config tree:
+Config tree (1.5-only leaves are on RouterAdvertMapperV1_5):
   service router-advert
     interface <iface>
       auto-ignore <prefix>          (multi)
@@ -15,15 +15,15 @@ Config tree:
         min <3-1350>
       link-mtu <1280-9000>
       managed-flag
-      name-server <ipv6>            (multi)
-      name-server-lifetime <0|1-7200>
-      nat64prefix <prefix>
-        valid-lifetime <4-65528|infinity>
+      name-server <ipv6>            (multi, at most 3)
+      name-server-lifetime <1-7200> (1.5 also 0)
+      nat64prefix <prefix>          (/32, /40, /48, /56, /64 or /96)
+        valid-lifetime <4-65528>    (not below interval max)
       no-send-advert
       no-send-interval
       other-config-flag
       prefix <prefix>
-        base-interface <iface>      (1.5 only)
+        base-interface <iface>      (1.5 only, ::/64 only)
         decrement-lifetime
         deprecate-prefix
         no-autonomous-flag
@@ -39,57 +39,138 @@ Config tree:
       source-address <ipv6>         (multi)
 """
 
-from typing import FrozenSet, List
+from typing import Any, Dict, FrozenSet, List, Tuple
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "router-advert"]
 
+# `allowed:` on both labs.
+PREFERENCE_VALUES = ["low", "medium", "high"]
+LIFETIME_KEYWORDS = ["infinity"]
+
+# val_help ranges both labs share. default-lifetime also takes 0.
+RANGES: Dict[str, Dict[str, int]] = {
+    "default_lifetime": {"min": 4, "max": 9000},
+    "hop_limit": {"min": 0, "max": 255},
+    "interval_max": {"min": 4, "max": 1800},
+    "interval_min": {"min": 3, "max": 1350},
+    "link_mtu": {"min": 1280, "max": 9000},
+    "reachable_time": {"min": 0, "max": 3600000},
+    "retrans_timer": {"min": 0, "max": 4294967295},
+    "prefix_preferred_lifetime": {"min": 0, "max": 4294967295},
+    "prefix_valid_lifetime": {"min": 1, "max": 4294967295},
+    "route_valid_lifetime": {"min": 1, "max": 4294967295},
+    "nat64prefix_valid_lifetime": {"min": 4, "max": 65528},
+}
+
+# Defaults verify applies to an unset leaf (vyos.xml_ref.get_defaults on both
+# labs). They are not written to the config tree.
+DEFAULTS: Dict[str, str] = {
+    "default_preference": "medium",
+    "hop_limit": "64",
+    "interval_max": "600",
+    "reachable_time": "0",
+    "retrans_timer": "0",
+    "prefix_preferred_lifetime": "14400",
+    "prefix_valid_lifetime": "2592000",
+    "route_preference": "medium",
+    "route_valid_lifetime": "1800",
+    "nat64prefix_valid_lifetime": "65528",
+}
+
+# conf-mode verify on both labs.
+NAT64_PREFIX_LENGTHS = [32, 40, 48, 56, 64, 96]
+MAX_NAME_SERVERS = 3
+
 
 class RouterAdvertMapper(BaseFeatureMapper):
-    # Leaves that exist on 1.5 and not on 1.4 (validateTmplPath on both).
-    _INTERFACE_1_5_ONLY = ("captive-portal",)
-    _PREFIX_1_5_ONLY = ("base-interface",)
+    """Router advertisement commands both labs share.
 
-    def __init__(self, version: str):
-        super().__init__(version)
+    The 1.5-only leaves live on ``RouterAdvertMapperV1_5``. ``versioned_nodes``
+    reports a node when every path method under it is on this mapper, so the
+    builder and capabilities never read the version string.
+    """
 
-    def versioned_interface_nodes(self) -> FrozenSet[str]:
-        """Version-dependent interface leaves this device has."""
-        if "1.4" in self.version:
-            return frozenset()
-        return frozenset(self._INTERFACE_1_5_ONLY)
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "captive-portal": (
+            "get_interface_captive_portal",
+            "get_interface_captive_portal_path",
+        ),
+        "prefix base-interface": (
+            "get_prefix_base_interface",
+            "get_prefix_base_interface_path",
+        ),
+    }
 
-    def versioned_prefix_nodes(self) -> FrozenSet[str]:
-        """Version-dependent prefix leaves this device has."""
-        if "1.4" in self.version:
-            return frozenset()
-        return frozenset(self._PREFIX_1_5_ONLY)
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """Version-only nodes this device has."""
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
-    def _require_interface(self, node: str) -> None:
-        if node not in self.versioned_interface_nodes():
-            raise ValueError(f"router-advert interface {node} is not supported on this device")
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError(f"router-advert {node} is not supported on this device")
 
-    def _require_prefix(self, node: str) -> None:
-        if node not in self.versioned_prefix_nodes():
-            raise ValueError(f"router-advert prefix {node} is not supported on this device")
+    # ========================================================================
+    # Allowed values and ranges (lab templates)
+    # ========================================================================
+
+    def preference_values(self) -> List[str]:
+        """``default-preference`` and route ``route-preference`` values."""
+        return list(PREFERENCE_VALUES)
+
+    def lifetime_keywords(self) -> List[str]:
+        """Words the prefix and route lifetimes take beside a number.
+
+        NAT64 ``valid-lifetime`` also lists ``infinity`` as allowed, but its
+        validator rejects the word on both labs.
+        """
+        return list(LIFETIME_KEYWORDS)
+
+    def name_server_lifetime_range(self) -> Dict[str, int]:
+        """1.4 validates 1-7200 and rejects ``0``."""
+        return {"min": 1, "max": 7200}
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {
+            **{key: dict(bounds) for key, bounds in RANGES.items()},
+            "name_server_lifetime": self.name_server_lifetime_range(),
+        }
+
+    def defaults(self) -> Dict[str, str]:
+        return dict(DEFAULTS)
+
+    def nat64_prefix_lengths(self) -> List[int]:
+        return list(NAT64_PREFIX_LENGTHS)
+
+    def max_name_servers(self) -> int:
+        return MAX_NAME_SERVERS
+
+    # ========================================================================
+    # Config read
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config
+
+        return parse_config(self, full_config)
 
     # ========================================================================
     # Interface paths
     # ========================================================================
+
+    def get_router_advert_path(self) -> List[str]:
+        return list(BASE)
 
     def get_interface_path(self, interface: str) -> List[str]:
         return BASE + ["interface", interface]
 
     def get_interface_auto_ignore(self, interface: str, prefix: str) -> List[str]:
         return BASE + ["interface", interface, "auto-ignore", prefix]
-
-    def get_interface_captive_portal(self, interface: str, value: str) -> List[str]:
-        self._require_interface("captive-portal")
-        return BASE + ["interface", interface, "captive-portal", value]
-
-    def get_interface_captive_portal_path(self, interface: str) -> List[str]:
-        self._require_interface("captive-portal")
-        return BASE + ["interface", interface, "captive-portal"]
 
     def get_interface_default_lifetime(self, interface: str, value: str) -> List[str]:
         return BASE + ["interface", interface, "default-lifetime", value]
@@ -111,6 +192,9 @@ class RouterAdvertMapper(BaseFeatureMapper):
 
     def get_interface_hop_limit_path(self, interface: str) -> List[str]:
         return BASE + ["interface", interface, "hop-limit"]
+
+    def get_interface_interval_path(self, interface: str) -> List[str]:
+        return BASE + ["interface", interface, "interval"]
 
     def get_interface_interval_max(self, interface: str, value: str) -> List[str]:
         return BASE + ["interface", interface, "interval", "max", value]
@@ -172,14 +256,6 @@ class RouterAdvertMapper(BaseFeatureMapper):
 
     def get_prefix_path(self, interface: str, prefix: str) -> List[str]:
         return BASE + ["interface", interface, "prefix", prefix]
-
-    def get_prefix_base_interface(self, interface: str, prefix: str, value: str) -> List[str]:
-        self._require_prefix("base-interface")
-        return BASE + ["interface", interface, "prefix", prefix, "base-interface", value]
-
-    def get_prefix_base_interface_path(self, interface: str, prefix: str) -> List[str]:
-        self._require_prefix("base-interface")
-        return BASE + ["interface", interface, "prefix", prefix, "base-interface"]
 
     def get_prefix_decrement_lifetime(self, interface: str, prefix: str) -> List[str]:
         return BASE + ["interface", interface, "prefix", prefix, "decrement-lifetime"]

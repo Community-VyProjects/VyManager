@@ -115,13 +115,14 @@ def _parse_interfaces(raw: Any) -> List[Dict[str, Any]]:
     return result
 
 
-def _empty() -> Dict[str, Any]:
-    return {"interfaces": []}
-
-
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/router-advert/config payload."""
-    ra_config = full_config.get("service", {}).get("router-advert", {})
-    if not ra_config:
-        return _empty()
-    return {"interfaces": _parse_interfaces(ra_config.get("interface", {}))}
+    """Normalise full VyOS config into the GET /vyos/router-advert/config payload.
+
+    ``configured`` is key membership: deleting the last interface leaves a
+    bare ``service router-advert`` that parses as ``{}`` but still exists.
+    """
+    service = full_config.get("service") or {}
+    if "router-advert" not in service:
+        return {"configured": False, "interfaces": []}
+    ra_config = service.get("router-advert") or {}
+    return {"configured": True, "interfaces": _parse_interfaces(ra_config.get("interface"))}

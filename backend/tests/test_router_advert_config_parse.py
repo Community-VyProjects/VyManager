@@ -1,5 +1,7 @@
 """Router advertisement GET /config parse lives on the mapper (issue #966)."""
 
+from routers.router_advert.router_advert import RouterAdvertConfig
+from vyos_mappers.router_advert import RouterAdvertMapper
 from vyos_mappers.router_advert.router_advert_versions import get_router_advert_mapper
 
 
@@ -21,7 +23,7 @@ def _tree():
                         "name-server": "2001:db8::53",
                         "name-server-lifetime": "600",
                         "nat64prefix": {
-                            "64:ff9b::/96": {"valid-lifetime": "infinity"},
+                            "64:ff9b::/96": {"valid-lifetime": "1800"},
                             "2001:db8:64::/96": None,
                         },
                         "no-send-advert": {},
@@ -56,10 +58,9 @@ def _tree():
     }
 
 
-def test_parse_config_is_explicit_and_version_falls_through():
-    mapper = get_router_advert_mapper("1.4")
-    assert "parse_config" in type(mapper).__dict__
-    assert mapper.version == "1.4"
+def test_parse_config_lives_on_the_shared_class():
+    assert "parse_config" in RouterAdvertMapper.__dict__
+    assert get_router_advert_mapper("1.4").version == "1.4"
     assert get_router_advert_mapper("1.5").version == "1.5"
 
 
@@ -90,7 +91,7 @@ def test_interface_prefix_and_route_fields():
     assert prefixes["2001:db8:2::/64"]["base_interface"] is None
     assert prefixes["2001:db8:2::/64"]["no_on_link_flag"] is False
     nat64 = {item["prefix"]: item for item in eth0["nat64_prefixes"]}
-    assert nat64["64:ff9b::/96"]["valid_lifetime"] == "infinity"
+    assert nat64["64:ff9b::/96"]["valid_lifetime"] == "1800"
     assert nat64["2001:db8:64::/96"]["valid_lifetime"] is None
     assert eth0["routes"] == [
         {
@@ -109,16 +110,29 @@ def test_interface_prefix_and_route_fields():
 
 
 def test_empty_tree():
-    empty = {"interfaces": []}
+    empty = {"configured": False, "interfaces": []}
     assert get_router_advert_mapper("1.4").parse_config({}) == empty
     assert get_router_advert_mapper("1.5").parse_config({"service": {}}) == empty
-    assert (
-        get_router_advert_mapper("1.5").parse_config(
-            {"service": {"router-advert": {}}}
-        )
-        == empty
-    )
+    assert get_router_advert_mapper("1.5").parse_config({"service": None}) == empty
 
+
+def test_bare_service_root_is_configured():
+    """Deleting the last interface leaves ``service router-advert`` bare (both labs)."""
+    bare = {"configured": True, "interfaces": []}
+    for version in ("1.4", "1.5"):
+        mapper = get_router_advert_mapper(version)
+        assert mapper.parse_config({"service": {"router-advert": {}}}) == bare
+        assert mapper.parse_config({"service": {"router-advert": None}}) == bare
+    model = RouterAdvertConfig(**get_router_advert_mapper("1.4").parse_config({"service": {"router-advert": {}}}))
+    assert model.configured is True
+    assert model.interfaces == []
+
+
+def test_full_tree_through_the_response_model():
+    for version in ("1.4", "1.5"):
+        model = RouterAdvertConfig(**get_router_advert_mapper(version).parse_config(_tree()))
+        assert model.configured is True
+        assert {item.name for item in model.interfaces} == {"eth0", "eth1"}
 
 
 def test_get_config_returns_mapper_parse(monkeypatch):
@@ -156,6 +170,6 @@ def test_get_config_returns_mapper_parse(monkeypatch):
     by_name = {item["name"]: item for item in body["interfaces"]}
     assert by_name["eth0"]["hop_limit"] == expected["interfaces"][0]["hop_limit"] == 0
     assert by_name["eth0"]["prefixes"][0]["base_interface"] == "eth1"
-    assert by_name["eth0"]["nat64_prefixes"][0]["valid_lifetime"] == "infinity"
+    assert by_name["eth0"]["nat64_prefixes"][0]["valid_lifetime"] == "1800"
     assert by_name["eth1"]["prefixes"] == []
     assert by_name["eth0"]["captive_portal"] == "https://portal.example"
