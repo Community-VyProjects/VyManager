@@ -484,6 +484,46 @@ def test_dhcpv6_prefix_comes_from_the_mapper_wrapper(monkeypatch):
     }]
 
 
+def test_dhcpv6_subnet_option_ops_run_the_global_builder(monkeypatch):
+    """`subnet_option_<leaf>` resolves to the global `subnet_<leaf>` op and its version gate."""
+    from vyos_builders.dhcpv6_server.dhcpv6_server_batch_builder import DHCPv6ServerBatchBuilder
+
+    called = {}
+    real = DHCPv6ServerBatchBuilder.set_subnet_name_server
+
+    def spy(self, name, subnet, ns):
+        called["args"] = (name, subnet, ns)
+        return real(self, name, subnet, ns)
+
+    monkeypatch.setattr(DHCPv6ServerBatchBuilder, "set_subnet_name_server", spy)
+    builder = VrfBatchBuilder("1.5")
+    builder.set_vrf_dhcpv6_subnet_option_name_server("blue", "LAN,2001:db8::/64,2001:db8::53")
+    builder.delete_vrf_dhcpv6_subnet_option_nis_domain("blue", "LAN,2001:db8::/64")
+    sub = ["vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN", "subnet", "2001:db8::/64"]
+    assert called == {"args": ("LAN", "2001:db8::/64", "2001:db8::53")}
+    assert builder.get_operations() == [
+        {"op": "set", "path": sub + ["option", "name-server", "2001:db8::53"]},
+        {"op": "delete", "path": sub + ["option", "nis-domain"]},
+    ]
+
+
+def test_dhcpv6_leaf_deletes_use_the_global_delete_ops():
+    """Value-leaf deletes take the names only; no dummy value reaches the global set."""
+    builder = VrfBatchBuilder("1.5")
+    builder.delete_vrf_dhcpv6_shared_network_interface("blue", "LAN")
+    builder.delete_vrf_dhcpv6_subnet_interface("blue", "LAN,2001:db8::/64")
+    builder.delete_vrf_dhcpv6_subnet_pd_prefix_delegated_length("blue", "LAN,2001:db8::/64,2001:db8:10::")
+    builder.delete_vrf_dhcpv6_subnet_range_start("blue", "LAN,2001:db8::/64,r1")
+    net = ["vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN"]
+    sub = net + ["subnet", "2001:db8::/64"]
+    assert [op["path"] for op in builder.get_operations()] == [
+        net + ["interface"],
+        sub + ["interface"],
+        sub + ["prefix-delegation", "prefix", "2001:db8:10::", "delegated-length"],
+        sub + ["range", "r1", "start"],
+    ]
+
+
 def test_short_drop_value_is_rejected():
     builder = VrfBatchBuilder("1.5")
     with pytest.raises(ValueError, match="expects"):
