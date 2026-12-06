@@ -635,6 +635,22 @@ describe("checks", () => {
     assert.deepEqual(othersOf(rows, null, (r) => r), ["a", "b", "c"]);
   });
 
+  it("treats non-numeric typed text as a problem, never as a cleared leaf", () => {
+    // A number input would report "" for these; the text inputs keep the typed text.
+    for (const typed of ["64e", "abc", "1.5", "-3", "6 4"]) {
+      assert.equal(key({ hopLimit: typed })?.key, "hopLimitRange", typed);
+      assert.equal(key({ defaultLifetime: typed })?.key, "defaultLifetimeRange", typed);
+      assert.equal(key({ nameServerLifetime: typed })?.key, "nameServerLifetimeRange", typed);
+      assert.equal(
+        nat64Problem({ prefix: "64:ff9b::/96", validLifetime: typed }, [], CAPS_15, "")?.key,
+        "nat64ValidLifetimeRange",
+        typed
+      );
+    }
+    // Only a blank field is a clear, and it emits the delete.
+    assert.deepEqual(edit({ hopLimit: "" }), [{ interface: "eth1", operations: [{ op: "delete_interface_hop_limit" }] }]);
+  });
+
   it("checks every row on save, naming the row", () => {
     assert.deepEqual(key({ nat64Prefixes: [{ prefix: "64:ff9b::/96", validLifetime: "800" }] }), {
       key: "nat64LifetimeBelowInterval",

@@ -53,6 +53,25 @@ describe("router advertisement dialogs", () => {
     assert.match(read("RouterAdvertContent.tsx"), /<FormErrorLine message=\{removeError\} \/>/);
   });
 
+  it("the page's load and refresh error banner renders the shared error line", () => {
+    const source = read("RouterAdvertContent.tsx");
+    assert.match(source, /\{error && \(\s*<div className="mt-3">\s*<FormErrorLine message=\{error\} \/>/);
+    assert.doesNotMatch(source, /AlertTriangle/);
+  });
+
+  for (const file of screens) {
+    it(`${file} has no number input (unparseable text would read as a cleared leaf)`, () => {
+      assert.doesNotMatch(read(file), /type="number"/);
+    });
+  }
+
+  it("the interface modal's numeric fields are text inputs with a numeric keypad", () => {
+    const source = read("RouterAdvertInterfaceModal.tsx");
+    const numberField = source.slice(source.indexOf("function NumberField"));
+    assert.match(numberField, /inputMode="numeric"/);
+    assert.match(source, /id="ra-nat64-valid"\s*inputMode="numeric"/);
+  });
+
   it("joins lists with the catalog separator", () => {
     for (const file of screens) assert.doesNotMatch(read(file), /\.join\(", "\)/);
   });

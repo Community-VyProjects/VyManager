@@ -408,7 +408,7 @@ export function RouterAdvertInterfaceModal({
       saveLabel={nat64Editor.index === null ? tc("add") : tc("save")}
     >
       <div className="space-y-1.5">
-        <Label htmlFor="ra-nat64" className="text-xs">{t("modal.nat64Prefix")}</Label>
+        <Label htmlFor="ra-nat64" className="text-xs">{t("shared.nat64Prefix")}</Label>
         <Input
           id="ra-nat64"
           placeholder={t("modal.examplePlaceholder", { example: "64:ff9b::/96" })}
@@ -422,9 +422,7 @@ export function RouterAdvertInterfaceModal({
         <Label htmlFor="ra-nat64-valid" className="text-xs">{t("modal.validLifetime")}</Label>
         <Input
           id="ra-nat64-valid"
-          type="number"
-          min={ranges.nat64prefix_valid_lifetime.min}
-          max={ranges.nat64prefix_valid_lifetime.max}
+          inputMode="numeric"
           placeholder={rangePlaceholder(ranges.nat64prefix_valid_lifetime, defaults.nat64prefix_valid_lifetime)}
           value={nat64Editor.row.validLifetime}
           onChange={(e) =>
@@ -450,7 +448,7 @@ export function RouterAdvertInterfaceModal({
             <TabsList className="w-full">
               <TabsTrigger value="general" className="flex-1">{t("modal.tabGeneral")}</TabsTrigger>
               <TabsTrigger value="prefixes" className="flex-1">
-                {t("modal.tabPrefixes")}
+                {t("shared.prefixes")}
                 {draft.prefixes.length > 0 && (
                   <Badge variant="secondary" className="ml-1.5 text-xs">{draft.prefixes.length}</Badge>
                 )}
@@ -493,8 +491,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.defaultLifetime")}
                     value={draft.defaultLifetime}
                     onChange={(defaultLifetime) => update({ defaultLifetime })}
-                    min={0}
-                    max={ranges.default_lifetime.max}
                     placeholder={t("modal.defaultLifetimePlaceholder", ranges.default_lifetime)}
                   />
                   <div className="space-y-1.5">
@@ -512,7 +508,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.hopLimit")}
                     value={draft.hopLimit}
                     onChange={(hopLimit) => update({ hopLimit })}
-                    {...ranges.hop_limit}
                     placeholder={rangePlaceholder(ranges.hop_limit, defaults.hop_limit)}
                   />
                   <NumberField
@@ -520,7 +515,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.linkMtu")}
                     value={draft.linkMtu}
                     onChange={(linkMtu) => update({ linkMtu })}
-                    {...ranges.link_mtu}
                     placeholder={rangePlaceholder(ranges.link_mtu)}
                   />
                   <NumberField
@@ -528,7 +522,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.reachableTime")}
                     value={draft.reachableTime}
                     onChange={(reachableTime) => update({ reachableTime })}
-                    {...ranges.reachable_time}
                     placeholder={rangePlaceholder(ranges.reachable_time, defaults.reachable_time)}
                   />
                   <NumberField
@@ -536,7 +529,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.retransTimer")}
                     value={draft.retransTimer}
                     onChange={(retransTimer) => update({ retransTimer })}
-                    {...ranges.retrans_timer}
                     placeholder={rangePlaceholder(ranges.retrans_timer, defaults.retrans_timer)}
                   />
                   <NumberField
@@ -544,7 +536,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.intervalMax")}
                     value={draft.intervalMax}
                     onChange={(intervalMax) => update({ intervalMax })}
-                    {...ranges.interval_max}
                     placeholder={rangePlaceholder(ranges.interval_max, defaults.interval_max)}
                   />
                   <NumberField
@@ -552,7 +543,6 @@ export function RouterAdvertInterfaceModal({
                     label={t("modal.intervalMin")}
                     value={draft.intervalMin}
                     onChange={(intervalMin) => update({ intervalMin })}
-                    {...ranges.interval_min}
                     placeholder={rangePlaceholder(ranges.interval_min)}
                   />
                   {features.captive_portal && (
@@ -571,7 +561,7 @@ export function RouterAdvertInterfaceModal({
 
               <div className="space-y-3">
                 <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-                  {t("modal.flags")}
+                  {t("shared.flags")}
                 </p>
                 <div className="grid grid-cols-2 gap-3">
                   {(
@@ -658,7 +648,6 @@ export function RouterAdvertInterfaceModal({
                 label={t("modal.nameServerLifetime")}
                 value={draft.nameServerLifetime}
                 onChange={(nameServerLifetime) => update({ nameServerLifetime })}
-                {...ranges.name_server_lifetime}
                 placeholder={rangePlaceholder(ranges.name_server_lifetime)}
               />
               <Separator />
@@ -669,7 +658,7 @@ export function RouterAdvertInterfaceModal({
             <TabsContent value="routes" className="space-y-5 pt-2">
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">{t("modal.routes")}</p>
+                  <p className="text-sm font-medium">{t("shared.routes")}</p>
                   {!editorOpen && (
                     <Button
                       type="button"
@@ -721,7 +710,7 @@ export function RouterAdvertInterfaceModal({
 
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <p className="text-sm font-medium">{t("modal.nat64Prefixes")}</p>
+                  <p className="text-sm font-medium">{t("shared.nat64Prefixes")}</p>
                   {!editorOpen && (
                     <Button
                       type="button"
@@ -785,20 +774,21 @@ interface NumberFieldProps {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  min: number;
-  max: number;
   placeholder: string;
 }
 
-function NumberField({ id, label, value, onChange, min, max, placeholder }: NumberFieldProps) {
+/**
+ * A whole-number field kept as text: a number input reports "" for text it
+ * cannot parse (`64e`), which the save would read as a cleared leaf. The save
+ * check rejects anything that is not a whole number in range.
+ */
+function NumberField({ id, label, value, onChange, placeholder }: NumberFieldProps) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Input
         id={id}
-        type="number"
-        min={min}
-        max={max}
+        inputMode="numeric"
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}

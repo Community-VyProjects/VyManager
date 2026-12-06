@@ -31,7 +31,6 @@ import {
   Plus,
   ChevronDown,
   ChevronRight,
-  AlertTriangle,
   Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -224,9 +223,8 @@ export function RouterAdvertContent() {
           </div>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
@@ -280,9 +278,9 @@ export function RouterAdvertContent() {
                       <TableHead>{t("content.colInterface")}</TableHead>
                       <TableHead>{t("content.colManaged")}</TableHead>
                       <TableHead>{t("content.colOtherConfig")}</TableHead>
-                      <TableHead>{t("content.colPreference")}</TableHead>
-                      <TableHead>{t("content.colPrefixes")}</TableHead>
-                      <TableHead>{t("content.colRoutes")}</TableHead>
+                      <TableHead>{t("shared.preference")}</TableHead>
+                      <TableHead>{t("shared.prefixes")}</TableHead>
+                      <TableHead>{t("shared.routes")}</TableHead>
                       {hasWrite && <TableHead className="w-[80px]">{tc("actions")}</TableHead>}
                     </TableRow>
                   </TableHeader>
@@ -471,7 +469,7 @@ function ExpandedDetail({
       {iface.prefixes.length > 0 && (
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
-            {t("detail.prefixes")}
+            {t("shared.prefixes")}
           </p>
           <Table>
             <TableHeader>
@@ -479,7 +477,7 @@ function ExpandedDetail({
                 <TableHead className="text-xs h-7">{t("detail.prefix")}</TableHead>
                 <TableHead className="text-xs h-7">{t("detail.validLt")}</TableHead>
                 <TableHead className="text-xs h-7">{t("detail.preferredLt")}</TableHead>
-                <TableHead className="text-xs h-7">{t("detail.flags")}</TableHead>
+                <TableHead className="text-xs h-7">{t("shared.flags")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -514,13 +512,13 @@ function ExpandedDetail({
       {iface.routes.length > 0 && (
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
-            {t("detail.routes")}
+            {t("shared.routes")}
           </p>
           <Table>
             <TableHeader>
               <TableRow>
                 <TableHead className="text-xs h-7">{t("detail.route")}</TableHead>
-                <TableHead className="text-xs h-7">{t("detail.preference")}</TableHead>
+                <TableHead className="text-xs h-7">{t("shared.preference")}</TableHead>
                 <TableHead className="text-xs h-7">{t("detail.validLt")}</TableHead>
               </TableRow>
             </TableHeader>
@@ -550,12 +548,12 @@ function ExpandedDetail({
       {iface.nat64_prefixes.length > 0 && (
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
-            {t("detail.nat64Prefixes")}
+            {t("shared.nat64Prefixes")}
           </p>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="text-xs h-7">{t("detail.nat64Prefix")}</TableHead>
+                <TableHead className="text-xs h-7">{t("shared.nat64Prefix")}</TableHead>
                 <TableHead className="text-xs h-7">{t("detail.validLt")}</TableHead>
               </TableRow>
             </TableHeader>
