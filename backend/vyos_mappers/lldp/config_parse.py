@@ -53,7 +53,7 @@ def _parse_interface(name: str, raw: Any) -> Dict[str, Any]:
         "name": name,
         "mode": _value(cfg.get("mode")),
         "disable": "disable" in cfg,
-        "location": _parse_location(cfg.get("location")) if "location" in cfg else None,
+        "location": _parse_location(cfg.get("location")),
     }
 
 
