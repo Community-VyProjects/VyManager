@@ -261,3 +261,7 @@ jobs:
       - name: Run QoS save-op tests
         working-directory: frontend
         run: npm run test:qos-save
+
+      - name: Run Salt Minion save-op tests
+        working-directory: frontend
+        run: npm run test:salt-minion-save
