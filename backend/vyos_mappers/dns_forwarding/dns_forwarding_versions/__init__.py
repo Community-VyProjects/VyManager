@@ -1,29 +1,18 @@
-"""Factory for version-specific DNS Forwarding mappers."""
+"""Factory for the DNS Forwarding mapper.
+
+The shared class is returned directly on 1.4. The 1.5-only nodes live on the
+subclass. A rolling string is 1.5. Only a string that contains ``1.4`` is 1.4.
+"""
+
 from ..dns_forwarding import DNSForwardingMapper
-from .v1_4 import DNSForwardingMapperV1_4
 from .v1_5 import DNSForwardingMapperV1_5
 
 
-def get_dns_forwarding_mapper(version: str):
-    """Return a version-merged DNS Forwarding mapper."""
-    base = DNSForwardingMapper(version)
-
+def get_dns_forwarding_mapper(version: str) -> DNSForwardingMapper:
+    """Return the shared mapper on 1.4, or the 1.5 subclass."""
     if "1.4" in version:
-        version_specific = DNSForwardingMapperV1_4()
-    else:
-        version_specific = DNSForwardingMapperV1_5()
+        return DNSForwardingMapper(version)
+    return DNSForwardingMapperV1_5(version)
 
-    class MergedMapper:
-        # parse_config must live here. A method on the base class is bound to
-        # `base`, so version-specific lookup would not see this instance.
-        def parse_config(self, full_config):
-            from ..config_parse import parse_config as parse_dns_forwarding_config
 
-            return parse_dns_forwarding_config(self, full_config)
-
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
-
-    return MergedMapper()
+__all__ = ["DNSForwardingMapperV1_5", "get_dns_forwarding_mapper"]

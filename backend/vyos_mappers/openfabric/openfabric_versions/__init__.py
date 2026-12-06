@@ -1,20 +1,19 @@
+"""Factory for the OpenFabric mapper.
+
+The 1.5 subclass holds the paths. The shared class is returned on 1.4, where
+``protocols openfabric`` does not exist. A rolling string is 1.5. Only a
+string that contains ``1.4`` is 1.4.
+"""
+
 from ..openfabric import OpenfabricMapper
-from .v1_4 import OpenfabricMapperV1_4
 from .v1_5 import OpenfabricMapperV1_5
 
 
-def get_openfabric_mapper(version: str):
-    base = OpenfabricMapper(version)
-
+def get_openfabric_mapper(version: str) -> OpenfabricMapper:
+    """Return the shared mapper on 1.4, or the 1.5 subclass."""
     if "1.4" in version:
-        version_specific = OpenfabricMapperV1_4()
-    else:
-        version_specific = OpenfabricMapperV1_5()
+        return OpenfabricMapper(version)
+    return OpenfabricMapperV1_5(version)
 
-    class MergedMapper:
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
 
-    return MergedMapper()
+__all__ = ["OpenfabricMapperV1_5", "get_openfabric_mapper"]

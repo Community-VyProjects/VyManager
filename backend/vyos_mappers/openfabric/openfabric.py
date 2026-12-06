@@ -1,102 +1,121 @@
-from typing import List
+"""OpenFabric command mapper.
+
+``protocols openfabric`` exists only on VyOS 1.5; the 1.4 lab has no such
+node. This shared class is the 1.4 mapper: it has no path methods and reports
+no OpenFabric node. The paths live on
+``openfabric_versions.v1_5.OpenfabricMapperV1_5``. The builder calls
+``require_node`` before it reads a path, so 1.4 gets a ``ValueError``.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any, Dict, FrozenSet, Tuple
+
+from ..base import BaseFeatureMapper
+
+OPENFABRIC_NODE = "protocols openfabric"
+
+# Lab `validate-value --regex` on `net`.
+NET_REGEX = r"[a-fA-F0-9]{2}(\.[a-fA-F0-9]{4}){3,9}\.[a-fA-F0-9]{2}"
+NET_PATTERN = re.compile(NET_REGEX)
+
+# Lab `numeric --range` validators, keyed by the response field name.
+RANGES: Dict[str, Dict[str, int]] = {
+    "fabric_tier": {"min": 0, "max": 14},
+    "lsp_gen_interval": {"min": 1, "max": 120},
+    "lsp_refresh_interval": {"min": 1, "max": 65235},
+    "max_lsp_lifetime": {"min": 360, "max": 65535},
+    "spf_interval": {"min": 1, "max": 120},
+    "csnp_interval": {"min": 1, "max": 600},
+    "hello_interval": {"min": 1, "max": 600},
+    "hello_multiplier": {"min": 2, "max": 100},
+    "psnp_interval": {"min": 0, "max": 120},
+    "metric": {"min": 0, "max": 16777215},
+}
 
 
-class OpenfabricMapper:
-    """Base mapper for OpenFabric protocol paths (common across versions)."""
+class OpenfabricMapper(BaseFeatureMapper):
+    # Version-only CLI node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        OPENFABRIC_NODE: (
+            "get_openfabric_path",
+            "get_net_path",
+            "get_net_delete_path",
+            "get_domain_path",
+            "get_domain_fabric_tier_path",
+            "get_domain_fabric_tier_delete_path",
+            "get_domain_log_adjacency_changes_path",
+            "get_domain_purge_originator_path",
+            "get_domain_set_overload_bit_path",
+            "get_domain_lsp_gen_interval_path",
+            "get_domain_lsp_gen_interval_delete_path",
+            "get_domain_lsp_refresh_interval_path",
+            "get_domain_lsp_refresh_interval_delete_path",
+            "get_domain_max_lsp_lifetime_path",
+            "get_domain_max_lsp_lifetime_delete_path",
+            "get_domain_spf_interval_path",
+            "get_domain_spf_interval_delete_path",
+            "get_domain_password_md5_path",
+            "get_domain_password_plaintext_path",
+            "get_domain_password_path",
+            "get_domain_interface_path",
+            "get_domain_interface_address_family_ipv4_path",
+            "get_domain_interface_address_family_ipv6_path",
+            "get_domain_interface_address_family_path",
+            "get_domain_interface_csnp_interval_path",
+            "get_domain_interface_csnp_interval_delete_path",
+            "get_domain_interface_hello_interval_path",
+            "get_domain_interface_hello_interval_delete_path",
+            "get_domain_interface_hello_multiplier_path",
+            "get_domain_interface_hello_multiplier_delete_path",
+            "get_domain_interface_psnp_interval_path",
+            "get_domain_interface_psnp_interval_delete_path",
+            "get_domain_interface_metric_path",
+            "get_domain_interface_metric_delete_path",
+            "get_domain_interface_passive_path",
+            "get_domain_interface_password_md5_path",
+            "get_domain_interface_password_plaintext_path",
+            "get_domain_interface_password_path",
+        ),
+    }
 
-    def __init__(self, version: str):
-        self.version = version
+    # ------------------------------------------------------------------
+    # Version allowlist
+    # ------------------------------------------------------------------
 
-    # ── Root ──────────────────────────────────────────────────────────────
-    def get_openfabric_path(self) -> List[str]:
-        return ["protocols", "openfabric"]
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """OpenFabric nodes only some VyOS versions have.
 
-    # ── NET ───────────────────────────────────────────────────────────────
-    def get_net_path(self, net: str) -> List[str]:
-        return ["protocols", "openfabric", "net", net]
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
+        """
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
-    # ── Domain ────────────────────────────────────────────────────────────
-    def get_domain_path(self, domain: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain]
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError("OpenFabric is not supported on this device")
 
-    # ── Domain – Fabric Tier ──────────────────────────────────────────────
-    def get_domain_fabric_tier_path(self, domain: str, tier: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "fabric-tier", tier]
+    # ------------------------------------------------------------------
+    # Ranges and patterns (lab validators)
+    # ------------------------------------------------------------------
 
-    # ── Domain – Flags ────────────────────────────────────────────────────
-    def get_domain_log_adjacency_changes_path(self, domain: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "log-adjacency-changes"]
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-    def get_domain_purge_originator_path(self, domain: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "purge-originator"]
+    def net_regex(self) -> str:
+        return NET_REGEX
 
-    def get_domain_set_overload_bit_path(self, domain: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "set-overload-bit"]
+    # ------------------------------------------------------------------
+    # Config read
+    # ------------------------------------------------------------------
 
-    # ── Domain – Timers / LSP ─────────────────────────────────────────────
-    def get_domain_lsp_gen_interval_path(self, domain: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "lsp-gen-interval", val]
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_openfabric_config
 
-    def get_domain_lsp_refresh_interval_path(self, domain: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "lsp-refresh-interval", val]
-
-    def get_domain_max_lsp_lifetime_path(self, domain: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "max-lsp-lifetime", val]
-
-    def get_domain_spf_interval_path(self, domain: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "spf-interval", val]
-
-    # ── Domain – Passwords ────────────────────────────────────────────────
-    def get_domain_password_md5_path(self, domain: str, pwd: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "domain-password", "md5", pwd]
-
-    def get_domain_password_plaintext_path(self, domain: str, pwd: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "domain-password", "plaintext-password", pwd]
-
-    def get_domain_password_path(self, domain: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "domain-password"]
-
-    # ── Domain – Interface ────────────────────────────────────────────────
-    def get_domain_interface_path(self, domain: str, iface: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface]
-
-    # ── Domain – Interface – Address Family ───────────────────────────────
-    def get_domain_interface_address_family_ipv4_path(self, domain: str, iface: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "address-family", "ipv4"]
-
-    def get_domain_interface_address_family_ipv6_path(self, domain: str, iface: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "address-family", "ipv6"]
-
-    def get_domain_interface_address_family_path(self, domain: str, iface: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "address-family"]
-
-    # ── Domain – Interface – Timers ───────────────────────────────────────
-    def get_domain_interface_csnp_interval_path(self, domain: str, iface: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "csnp-interval", val]
-
-    def get_domain_interface_hello_interval_path(self, domain: str, iface: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "hello-interval", val]
-
-    def get_domain_interface_hello_multiplier_path(self, domain: str, iface: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "hello-multiplier", val]
-
-    def get_domain_interface_psnp_interval_path(self, domain: str, iface: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "psnp-interval", val]
-
-    # ── Domain – Interface – Metric ───────────────────────────────────────
-    def get_domain_interface_metric_path(self, domain: str, iface: str, val: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "metric", val]
-
-    # ── Domain – Interface – Passive ──────────────────────────────────────
-    def get_domain_interface_passive_path(self, domain: str, iface: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "passive"]
-
-    # ── Domain – Interface – Password ─────────────────────────────────────
-    def get_domain_interface_password_md5_path(self, domain: str, iface: str, pwd: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "password", "md5", pwd]
-
-    def get_domain_interface_password_plaintext_path(self, domain: str, iface: str, pwd: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "password", "plaintext-password", pwd]
-
-    def get_domain_interface_password_path(self, domain: str, iface: str) -> List[str]:
-        return ["protocols", "openfabric", "domain", domain, "interface", iface, "password"]
+        return parse_openfabric_config(self, full_config)
