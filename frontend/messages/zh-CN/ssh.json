@@ -41,7 +41,8 @@
     "blockTime": "封禁时长",
     "detectTime": "检测时长",
     "allowFrom": "允许来源",
-    "vyosDefaults": "VyOS 默认值"
+    "vyosDefaults": "VyOS 默认值",
+    "addValue": "添加到{label}"
   },
   "service": {
     "enable": "启用 SSH",

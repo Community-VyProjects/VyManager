@@ -41,7 +41,8 @@
     "blockTime": "Block Time",
     "detectTime": "Detect Time",
     "allowFrom": "Allow From",
-    "vyosDefaults": "VyOS defaults"
+    "vyosDefaults": "VyOS defaults",
+    "addValue": "Add to {label}"
   },
   "service": {
     "enable": "Enable SSH",

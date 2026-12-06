@@ -109,9 +109,7 @@ export function SSHProtectionModal({
       </Label>
       <Input
         id={id}
-        type="number"
-        min={ranges[field].min}
-        max={ranges[field].max}
+        inputMode="numeric"
         placeholder={t("content.defaultValue", { value: defaults[field] ?? "" })}
         value={value}
         disabled={!dpEnabled}
@@ -162,6 +160,8 @@ export function SSHProtectionModal({
               onChange={edit(setAllowFrom)}
               draft={allowFromDraft}
               onDraftChange={edit(setAllowFromDraft)}
+              addLabel={t("content.addValue", { label: t("content.allowFrom") })}
+              removeLabel={(value) => tc("removeValue", { value })}
               disabled={!dpEnabled}
             />
             <div className="grid grid-cols-3 gap-4">

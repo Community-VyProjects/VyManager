@@ -62,7 +62,8 @@
     },
     "addressInvalid": "“{address}”不是有效的 IPv4 或 IPv6 地址",
     "addressDuplicate": "“{address}”重复列出",
-    "saveFailed": "保存 LLDP 设置失败"
+    "saveFailed": "保存 LLDP 设置失败",
+    "addValue": "添加到{label}"
   },
   "modal": {
     "nameRequired": "请选择接口",

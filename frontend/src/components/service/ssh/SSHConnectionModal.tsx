@@ -108,13 +108,14 @@ export function SSHConnectionModal({
         <div className="space-y-5 py-1">
           <MultiValueInput
             id="ssh-ports"
-            type="number"
             label={t("content.ports")}
             placeholder={t("content.defaultValue", { value: defaults.port ?? "" })}
             values={ports}
             onChange={edit(setPorts)}
             draft={portDraft}
             onDraftChange={edit(setPortDraft)}
+            addLabel={t("content.addValue", { label: t("content.ports") })}
+            removeLabel={(value) => tc("removeValue", { value })}
           />
 
           <Separator />
@@ -127,6 +128,8 @@ export function SSHConnectionModal({
             onChange={edit(setListenAddresses)}
             draft={listenDraft}
             onDraftChange={edit(setListenDraft)}
+            addLabel={t("content.addValue", { label: t("content.listenAddresses") })}
+            removeLabel={(value) => tc("removeValue", { value })}
           />
 
           <Separator />
@@ -165,9 +168,7 @@ export function SSHConnectionModal({
             </Label>
             <Input
               id="ssh-keepalive"
-              type="number"
-              min={ranges.client_keepalive_interval.min}
-              max={ranges.client_keepalive_interval.max}
+              inputMode="numeric"
               value={keepalive}
               onChange={(e) => edit(setKeepalive)(e.target.value)}
             />
@@ -184,9 +185,7 @@ export function SSHConnectionModal({
                 </Label>
                 <Input
                   id="ssh-rekey-data"
-                  type="number"
-                  min={ranges.rekey_data.min}
-                  max={ranges.rekey_data.max}
+                  inputMode="numeric"
                   value={rekeyData}
                   onChange={(e) => edit(setRekeyData)(e.target.value)}
                 />
@@ -197,9 +196,7 @@ export function SSHConnectionModal({
                 </Label>
                 <Input
                   id="ssh-rekey-time"
-                  type="number"
-                  min={ranges.rekey_time.min}
-                  max={ranges.rekey_time.max}
+                  inputMode="numeric"
                   value={rekeyTime}
                   onChange={(e) => edit(setRekeyTime)(e.target.value)}
                 />

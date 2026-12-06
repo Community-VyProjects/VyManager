@@ -119,6 +119,8 @@ export function SSHAuthenticationModal({
         setDrafts((prev) => ({ ...prev, [key]: text }));
         setError(null);
       }}
+      addLabel={t("content.addValue", { label })}
+      removeLabel={(value) => tc("removeValue", { value })}
     />
   );
 

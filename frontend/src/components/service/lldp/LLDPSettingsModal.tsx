@@ -108,6 +108,8 @@ export function LLDPSettingsModal({
               setAddressDraft(text);
               setError(null);
             }}
+            addLabel={t("settings.addValue", { label: t("settings.managementAddresses") })}
+            removeLabel={(value) => tc("removeValue", { value })}
           />
 
           <Separator />

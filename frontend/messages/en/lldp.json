@@ -62,7 +62,8 @@
     },
     "addressInvalid": "\"{address}\" is not a valid IPv4 or IPv6 address",
     "addressDuplicate": "\"{address}\" is listed twice",
-    "saveFailed": "Failed to save LLDP settings"
+    "saveFailed": "Failed to save LLDP settings",
+    "addValue": "Add to {label}"
   },
   "modal": {
     "nameRequired": "Select an interface",
