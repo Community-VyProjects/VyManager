@@ -3,14 +3,15 @@
     "loadFailed": "Failed to load Salt Minion configuration",
     "subtitle": "Configuration management agent — connects to a Salt master for automated state enforcement",
     "editSettings": "Edit Settings",
+    "removeService": "Remove Salt Minion",
     "masters": "Masters",
     "minionId": "Minion ID",
     "hostname": "Hostname",
     "interval": "Interval",
     "intervalValue": "{value} min",
-    "intervalDefault": "60 min (default)",
+    "intervalDefault": "{value} min (default)",
     "hash": "Hash",
-    "hashDefault": "sha256 (default)",
+    "hashDefault": "{value} (default)",
     "masterServers": "Master Servers",
     "noMasters": "No masters configured",
     "noMastersHint": "At least one master server is required for the minion to connect",
@@ -18,37 +19,37 @@
     "masterKeyUrl": "Master Key URL",
     "notConfigured": "Not configured",
     "sourceInterface": "Source Interface",
-    "defaultRoute": "Default route"
+    "defaultRoute": "Default route",
+    "unsupportedTitle": "This device does not include Salt Minion",
+    "unsupportedBody": "Salt Minion is not available on the connected router. Switch to a device that includes it to configure master servers and minion settings."
   },
   "hash": {
-    "defaultLabel": "Default (SHA-256)",
-    "default": "Use VyOS default — sha256",
-    "sha256": "Recommended — explicit sha256",
-    "sha384": "Higher security variant of SHA-2",
-    "sha512": "Strongest SHA-2 variant",
-    "sha224": "Truncated SHA-2 variant",
-    "sha1": "Legacy — not recommended for new deployments",
-    "md5": "Legacy — not recommended for new deployments"
+    "defaultLabel": "Default ({value})"
   },
   "settings": {
-    "alreadyAdded": "Already added",
     "title": "Edit Salt Minion Settings",
     "description": "Configure master servers, minion identity, and connection options",
     "masterServers": "Master Servers",
-    "masterServersHint": "Hostname or IP address of each Salt master. At least one is required for the minion to connect.",
     "masterServersPlaceholder": "e.g. salt-master.example.com or 10.0.0.1",
     "minionId": "Minion ID",
-    "minionIdHint": "Unique identifier for this minion. Leave empty to use the system hostname.",
     "minionIdPlaceholder": "Hostname (default)",
     "interval": "Update Interval",
-    "intervalHint": "How often (in minutes) the minion checks in with the master. Range: 1–1440. Leave empty to use the default (60 min).",
-    "intervalPlaceholder": "60 (default)",
+    "intervalPlaceholder": "{value} (default)",
     "minutes": "minutes",
     "hash": "Hash Algorithm",
-    "hashHint": "Hash used when discovering files on the master server.",
     "masterKeyUrl": "Master Key URL",
-    "masterKeyUrlHint": "URL containing the master's public key signature for auth reply verification. Leave empty to skip verification.",
     "sourceInterface": "Source Interface",
-    "sourceInterfaceHint": "Network interface used to establish the connection to the master. Leave unset to use the default route."
+    "saveFailed": "Failed to save Salt Minion settings"
+  },
+  "problem": {
+    "masterInvalid": "{master} is not an IP address or host name",
+    "masterDuplicate": "{master} is listed twice",
+    "intervalRange": "Update interval must be {min}-{max} minutes"
+  },
+  "remove": {
+    "title": "Remove Salt Minion?",
+    "description": "This deletes the Salt Minion service and every setting on the router, including the master servers.",
+    "apply": "Remove",
+    "failed": "Failed to remove Salt Minion"
   }
 }

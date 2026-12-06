@@ -1,6 +1,10 @@
 import { apiClient } from "./client";
+import type { ApiError } from "@/lib/types/api";
+import { saltMinionDeleteOps, saltMinionOps, type SaltMinionDraft } from "./salt-minion-save-ops";
 
 export interface SaltMinionConfig {
+  /** `service salt-minion` exists (a bare node with every leaf deleted counts). */
+  configured: boolean;
   hash: string | null;
   id: string | null;
   interval: number | null;
@@ -20,7 +24,6 @@ export interface SaltMinionCapabilities {
     master: { supported: boolean; description: string; multi_value: boolean };
     source_interface: { supported: boolean; description: string };
   };
-  version_info: { is_1_4: boolean; is_1_5: boolean };
 }
 
 export interface BatchOperation {
@@ -34,15 +37,7 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
-export interface SaltMinionSettingsUpdate {
-  original: SaltMinionConfig;
-  masters: string[];
-  id: string;
-  interval: string;
-  hash: string;
-  masterKey: string;
-  sourceInterface: string;
-}
+const NO_CHANGES: VyOSResponse = { success: true };
 
 class SaltMinionService {
   async getCapabilities(): Promise<SaltMinionCapabilities> {
@@ -55,76 +50,26 @@ class SaltMinionService {
     });
   }
 
-  private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
+  /** Post one batch (none when empty); a rejected commit throws an `ApiError`. */
+  async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/salt-minion/batch", {
       operations,
     });
-    if (!result.success) throw new Error(result.error || "Operation failed");
+    if (!result.success) {
+      const error: ApiError = { message: result.error || "" };
+      throw error;
+    }
     return result;
   }
 
-  async updateSettings(update: SaltMinionSettingsUpdate): Promise<VyOSResponse> {
-    const ops: BatchOperation[] = [];
-    const orig = update.original;
+  async updateSettings(original: SaltMinionConfig, draft: SaltMinionDraft): Promise<VyOSResponse> {
+    return this.batchConfigure(saltMinionOps(original, draft));
+  }
 
-    // Masters (multi-value)
-    const addedMasters = update.masters.filter((m) => !orig.masters.includes(m));
-    const removedMasters = orig.masters.filter((m) => !update.masters.includes(m));
-    for (const m of removedMasters) ops.push({ op: "delete_master", value: m });
-    for (const m of addedMasters) ops.push({ op: "set_master", value: m });
-
-    // Minion ID
-    const origId = orig.id ?? "";
-    if (update.id !== origId) {
-      if (update.id === "") {
-        ops.push({ op: "delete_id" });
-      } else {
-        ops.push({ op: "set_id", value: update.id });
-      }
-    }
-
-    // Interval
-    const origInterval = orig.interval !== null ? String(orig.interval) : "";
-    if (update.interval !== origInterval) {
-      if (update.interval === "") {
-        ops.push({ op: "delete_interval" });
-      } else {
-        ops.push({ op: "set_interval", value: update.interval });
-      }
-    }
-
-    // Hash — "default" sentinel means delete the node
-    const origHash = orig.hash ?? "default";
-    if (update.hash !== origHash) {
-      if (update.hash === "default") {
-        ops.push({ op: "delete_hash" });
-      } else {
-        ops.push({ op: "set_hash", value: update.hash });
-      }
-    }
-
-    // Master key URL
-    const origMasterKey = orig.master_key ?? "";
-    if (update.masterKey !== origMasterKey) {
-      if (update.masterKey === "") {
-        ops.push({ op: "delete_master_key" });
-      } else {
-        ops.push({ op: "set_master_key", value: update.masterKey });
-      }
-    }
-
-    // Source interface
-    const origSourceInterface = orig.source_interface ?? "";
-    if (update.sourceInterface !== origSourceInterface) {
-      if (update.sourceInterface === "") {
-        ops.push({ op: "delete_source_interface" });
-      } else {
-        ops.push({ op: "set_source_interface", value: update.sourceInterface });
-      }
-    }
-
-    if (ops.length === 0) return { success: true };
-    return this.batch(ops);
+  /** `delete service salt-minion`: every leaf and the node itself. */
+  async deleteService(): Promise<VyOSResponse> {
+    return this.batchConfigure(saltMinionDeleteOps());
   }
 }
 
