@@ -1,6 +1,7 @@
 import type { RouterAdvertProblemKey } from "@/lib/api/router-advert-save-ops";
 
-export type RouterAdvertTab = "general" | "dns" | "prefixes" | "routes";
+/** The modal's tabs, in the order it shows them. */
+export type RouterAdvertTab = "general" | "prefixes" | "dns" | "routes";
 
 /** The modal tab holding the field a save problem names, so a blocked submit can show it. */
 export function problemTab(key: RouterAdvertProblemKey): RouterAdvertTab {

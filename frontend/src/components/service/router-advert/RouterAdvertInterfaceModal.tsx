@@ -17,7 +17,8 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { AlertCircle, Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
@@ -34,8 +35,10 @@ import {
   nat64Draft,
   nat64Problem,
   normalizeInterfaceDraft,
+  othersOf,
   prefixDraft,
   prefixProblem,
+  problemValues,
   routeDraft,
   routeProblem,
   withPending,
@@ -100,15 +103,14 @@ export function RouterAdvertInterfaceModal({
     setPending((prev) => ({ ...prev, [field]: text }));
     setError(null);
   };
-  const problemText = (problem: RouterAdvertProblem) => t(`validation.${problem.key}`, problem.values);
+  const separator = t("shared.separator");
+  const problemText = (problem: RouterAdvertProblem) =>
+    t(`validation.${problem.key}`, problemValues(problem, separator));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
   };
-
-  const others = <T,>(rows: T[], index: number | null, pick: (row: T) => string) =>
-    rows.filter((_, i) => i !== index).map(pick);
 
   // ---- Row editors (one open at a time; row actions hide while one is open) ----
 
@@ -125,7 +127,7 @@ export function RouterAdvertInterfaceModal({
   const confirmPrefix = () => {
     if (!prefixEditor) return;
     const { index, row } = prefixEditor;
-    const problem = prefixProblem(row, others(draft.prefixes, index, (p) => p.prefix), capabilities);
+    const problem = prefixProblem(row, othersOf(draft.prefixes, index, (p) => p.prefix), capabilities);
     if (problem) {
       setRowError(problemText(problem));
       return;
@@ -139,7 +141,7 @@ export function RouterAdvertInterfaceModal({
   const confirmRoute = () => {
     if (!routeEditor) return;
     const { index, row } = routeEditor;
-    const problem = routeProblem(row, others(draft.routes, index, (r) => r.route), capabilities);
+    const problem = routeProblem(row, othersOf(draft.routes, index, (r) => r.route), capabilities);
     if (problem) {
       setRowError(problemText(problem));
       return;
@@ -153,7 +155,7 @@ export function RouterAdvertInterfaceModal({
     const { index, row } = nat64Editor;
     const problem = nat64Problem(
       row,
-      others(draft.nat64Prefixes, index, (n) => n.prefix),
+      othersOf(draft.nat64Prefixes, index, (n) => n.prefix),
       capabilities,
       draft.intervalMax
     );
@@ -209,11 +211,13 @@ export function RouterAdvertInterfaceModal({
 
   // ---- Field helpers ----
 
-  const defaultLabel = (value: string) => t("modal.defaultValue", { value });
+  const defaultLabel = (value: string) => t("shared.defaultValue", { value });
   const rangePlaceholder = (range: NumericRange, fallback?: string) =>
     fallback === undefined
       ? t("modal.rangePlaceholder", range)
       : t("modal.rangeDefaultPlaceholder", { ...range, value: fallback });
+  const lifetimePlaceholder = (range: NumericRange, fallback: string) =>
+    t("modal.lifetimePlaceholder", { ...range, keywords: values.lifetime_keywords.join(separator), value: fallback });
 
   const listField = (field: ListField, id: string, label: string, example: string) => (
     <MultiValueInput
@@ -226,6 +230,7 @@ export function RouterAdvertInterfaceModal({
       placeholder={t("modal.examplePlaceholder", { example })}
       addLabel={t("modal.addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}
+      disabled={loading}
     />
   );
 
@@ -238,7 +243,8 @@ export function RouterAdvertInterfaceModal({
           size="icon"
           className="h-6 w-6"
           onClick={onEdit}
-          aria-label={t("modal.editRow", { name })}
+          disabled={loading}
+          aria-label={t("shared.edit", { name })}
         >
           <Pencil className="h-3 w-3" />
         </Button>
@@ -248,7 +254,8 @@ export function RouterAdvertInterfaceModal({
           size="icon"
           className="h-6 w-6 text-destructive hover:text-destructive"
           onClick={onRemove}
-          aria-label={t("modal.removeRow", { name })}
+          disabled={loading}
+          aria-label={tc("removeValue", { value: name })}
         >
           <Trash2 className="h-3 w-3" />
         </Button>
@@ -285,11 +292,7 @@ export function RouterAdvertInterfaceModal({
           <Label htmlFor="ra-prefix-valid" className="text-xs">{t("modal.validLifetime")}</Label>
           <Input
             id="ra-prefix-valid"
-            placeholder={t("modal.lifetimePlaceholder", {
-              ...ranges.prefix_valid_lifetime,
-              keywords: values.lifetime_keywords.join(", "),
-              value: defaults.prefix_valid_lifetime,
-            })}
+            placeholder={lifetimePlaceholder(ranges.prefix_valid_lifetime, defaults.prefix_valid_lifetime)}
             value={prefixEditor.row.validLifetime}
             onChange={(e) =>
               setPrefixEditor({ ...prefixEditor, row: { ...prefixEditor.row, validLifetime: e.target.value } })
@@ -300,11 +303,7 @@ export function RouterAdvertInterfaceModal({
           <Label htmlFor="ra-prefix-preferred" className="text-xs">{t("modal.preferredLifetime")}</Label>
           <Input
             id="ra-prefix-preferred"
-            placeholder={t("modal.lifetimePlaceholder", {
-              ...ranges.prefix_preferred_lifetime,
-              keywords: values.lifetime_keywords.join(", "),
-              value: defaults.prefix_preferred_lifetime,
-            })}
+            placeholder={lifetimePlaceholder(ranges.prefix_preferred_lifetime, defaults.prefix_preferred_lifetime)}
             value={prefixEditor.row.preferredLifetime}
             onChange={(e) =>
               setPrefixEditor({ ...prefixEditor, row: { ...prefixEditor.row, preferredLifetime: e.target.value } })
@@ -339,7 +338,7 @@ export function RouterAdvertInterfaceModal({
               onCheckedChange={(c) => setPrefixEditor({ ...prefixEditor, row: { ...prefixEditor.row, [key]: !!c } })}
             />
             <Label htmlFor={id} className="text-xs cursor-pointer">
-              {t(`modal.${key}`)}
+              {t(`shared.${key}`)}
             </Label>
           </div>
         ))}
@@ -380,11 +379,7 @@ export function RouterAdvertInterfaceModal({
           <Label htmlFor="ra-route-valid" className="text-xs">{t("modal.validLifetime")}</Label>
           <Input
             id="ra-route-valid"
-            placeholder={t("modal.lifetimePlaceholder", {
-              ...ranges.route_valid_lifetime,
-              keywords: values.lifetime_keywords.join(", "),
-              value: defaults.route_valid_lifetime,
-            })}
+            placeholder={lifetimePlaceholder(ranges.route_valid_lifetime, defaults.route_valid_lifetime)}
             value={routeEditor.row.validLifetime}
             onChange={(e) =>
               setRouteEditor({ ...routeEditor, row: { ...routeEditor.row, validLifetime: e.target.value } })
@@ -399,7 +394,7 @@ export function RouterAdvertInterfaceModal({
           onCheckedChange={(c) => setRouteEditor({ ...routeEditor, row: { ...routeEditor.row, noRemoveRoute: !!c } })}
         />
         <Label htmlFor="ra-route-noremove" className="text-xs cursor-pointer">
-          {t("modal.noRemoveRoute")}
+          {t("shared.noRemoveRoute")}
         </Label>
       </div>
     </RowForm>
@@ -448,13 +443,8 @@ export function RouterAdvertInterfaceModal({
           <DialogDescription>{t("modal.description")}</DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
-            </div>
-          )}
+        <form onSubmit={handleSubmit} noValidate className="space-y-4">
+          <FormErrorLine message={error} />
 
           <Tabs value={tab} onValueChange={(v) => setTab(v as RouterAdvertTab)}>
             <TabsList className="w-full">
@@ -465,7 +455,7 @@ export function RouterAdvertInterfaceModal({
                   <Badge variant="secondary" className="ml-1.5 text-xs">{draft.prefixes.length}</Badge>
                 )}
               </TabsTrigger>
-              <TabsTrigger value="dns" className="flex-1">{t("modal.tabDns")}</TabsTrigger>
+              <TabsTrigger value="dns" className="flex-1">{t("shared.dns")}</TabsTrigger>
               <TabsTrigger value="routes" className="flex-1">
                 {t("modal.tabRoutes")}
                 {draft.routes.length + draft.nat64Prefixes.length > 0 && (
@@ -616,6 +606,7 @@ export function RouterAdvertInterfaceModal({
                     size="sm"
                     variant="outline"
                     onClick={() => setPrefixEditor({ index: null, row: prefixDraft(null) })}
+                    disabled={loading}
                   >
                     <Plus className="h-3.5 w-3.5 mr-1" />
                     {t("modal.addPrefix")}
@@ -628,20 +619,20 @@ export function RouterAdvertInterfaceModal({
               <div className="space-y-2">
                 {draft.prefixes.map((p, idx) =>
                   prefixEditor?.index === idx ? (
-                    <div key={idx}>{prefixEditorView}</div>
+                    <div key={p.prefix}>{prefixEditorView}</div>
                   ) : (
-                    <div key={idx} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                    <div key={p.prefix} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
                       <span className="font-mono font-medium flex-1 truncate">{p.prefix}</span>
                       {lifetimeBadge("validBadge", p.validLifetime)}
                       {lifetimeBadge("preferredBadge", p.preferredLifetime)}
                       {p.noAutonomousFlag && (
                         <Badge variant="secondary" className="shrink-0 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                          {t("modal.noAutonomousFlag")}
+                          {t("shared.noAutonomousFlag")}
                         </Badge>
                       )}
                       {p.noOnLinkFlag && (
                         <Badge variant="secondary" className="shrink-0 text-xs bg-amber-500/10 text-amber-600 dark:text-amber-400">
-                          {t("modal.noOnLinkFlag")}
+                          {t("shared.noOnLinkFlag")}
                         </Badge>
                       )}
                       {rowActions(
@@ -685,6 +676,7 @@ export function RouterAdvertInterfaceModal({
                       size="sm"
                       variant="outline"
                       onClick={() => setRouteEditor({ index: null, row: routeDraft(null) })}
+                      disabled={loading}
                     >
                       <Plus className="h-3.5 w-3.5 mr-1" />
                       {t("modal.addRoute")}
@@ -697,9 +689,9 @@ export function RouterAdvertInterfaceModal({
                 <div className="space-y-2">
                   {draft.routes.map((r, idx) =>
                     routeEditor?.index === idx ? (
-                      <div key={idx}>{routeEditorView}</div>
+                      <div key={r.route}>{routeEditorView}</div>
                     ) : (
-                      <div key={idx} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                      <div key={r.route} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
                         <span className="font-mono font-medium flex-1 truncate">{r.route}</span>
                         {r.preference.trim() && (
                           <Badge variant="secondary" className="shrink-0 text-xs">{r.preference.trim()}</Badge>
@@ -707,7 +699,7 @@ export function RouterAdvertInterfaceModal({
                         {lifetimeBadge("validBadge", r.validLifetime)}
                         {r.noRemoveRoute && (
                           <Badge variant="secondary" className="shrink-0 text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                            {t("modal.noRemoveBadge")}
+                            {t("shared.noRemoveRoute")}
                           </Badge>
                         )}
                         {rowActions(
@@ -736,6 +728,7 @@ export function RouterAdvertInterfaceModal({
                       size="sm"
                       variant="outline"
                       onClick={() => setNat64Editor({ index: null, row: nat64Draft(null) })}
+                      disabled={loading}
                     >
                       <Plus className="h-3.5 w-3.5 mr-1" />
                       {t("modal.addNat64")}
@@ -748,9 +741,9 @@ export function RouterAdvertInterfaceModal({
                 <div className="space-y-2">
                   {draft.nat64Prefixes.map((n, idx) =>
                     nat64Editor?.index === idx ? (
-                      <div key={idx}>{nat64EditorView}</div>
+                      <div key={n.prefix}>{nat64EditorView}</div>
                     ) : (
-                      <div key={idx} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
+                      <div key={n.prefix} className="flex items-center gap-2 rounded-md border px-3 py-2 text-sm">
                         <span className="font-mono font-medium flex-1 truncate">{n.prefix}</span>
                         {lifetimeBadge("validBadge", n.validLifetime)}
                         {rowActions(
@@ -827,12 +820,7 @@ function RowForm({ children, onSave, onCancel, error, saveLabel }: RowFormProps)
   return (
     <div className="rounded-md border bg-muted/30 p-3 space-y-3">
       {children}
-      {error && (
-        <p className="text-xs text-destructive flex items-center gap-1 whitespace-pre-wrap">
-          <AlertCircle className="h-3 w-3 shrink-0" />
-          {error}
-        </p>
-      )}
+      <FormErrorLine message={error} />
       <div className="flex items-center gap-2 pt-1">
         <Button type="button" size="sm" onClick={onSave}>{saveLabel}</Button>
         <Button type="button" size="sm" variant="ghost" onClick={onCancel}>

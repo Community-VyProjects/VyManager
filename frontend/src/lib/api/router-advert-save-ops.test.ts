@@ -10,8 +10,10 @@ import {
   nat64Draft,
   nat64Problem,
   normalizeInterfaceDraft,
+  othersOf,
   prefixDraft,
   prefixProblem,
+  problemValues,
   routeDraft,
   routeProblem,
   routerAdvertDeleteGroups,
@@ -35,8 +37,8 @@ const RANGES: RouterAdvertCapabilities["ranges"] = {
   reachable_time: { min: 0, max: 3600000 },
   retrans_timer: { min: 0, max: 4294967295 },
   prefix_preferred_lifetime: { min: 0, max: 4294967295 },
-  prefix_valid_lifetime: { min: 1, max: 4294967295 },
-  route_valid_lifetime: { min: 1, max: 4294967295 },
+  prefix_valid_lifetime: { min: 0, max: 4294967295 },
+  route_valid_lifetime: { min: 0, max: 4294967295 },
   nat64prefix_valid_lifetime: { min: 4, max: 65528 },
   name_server_lifetime: { min: 0, max: 7200 },
 };
@@ -518,15 +520,19 @@ describe("checks", () => {
       values: { prefix: "2001:DB8::/64" },
     });
     const p = { ...row, prefix: "2001:db8::/64" };
-    assert.deepEqual(prefixProblem({ ...p, validLifetime: "0" }, [], CAPS_15), {
+    assert.deepEqual(prefixProblem({ ...p, validLifetime: "4294967296" }, [], CAPS_15), {
       key: "prefixValidLifetimeRange",
-      values: { prefix: "2001:db8::/64", min: 1, max: 4294967295, keywords: "infinity" },
+      values: { prefix: "2001:db8::/64", min: 0, max: 4294967295 },
+      lists: { keywords: ["infinity"] },
     });
     assert.deepEqual(prefixProblem({ ...p, preferredLifetime: "forever" }, [], CAPS_15), {
       key: "prefixPreferredLifetimeRange",
-      values: { prefix: "2001:db8::/64", min: 0, max: 4294967295, keywords: "infinity" },
+      values: { prefix: "2001:db8::/64", min: 0, max: 4294967295 },
+      lists: { keywords: ["infinity"] },
     });
     assert.equal(prefixProblem({ ...p, validLifetime: "infinity", preferredLifetime: "infinity" }, [], CAPS_15), null);
+    // 0 is in range for both lifetimes; valid 0 with preferred 0 passes the order check.
+    assert.equal(prefixProblem({ ...p, validLifetime: "0", preferredLifetime: "0" }, [], CAPS_15), null);
   });
 
   it("rejects an effective valid lifetime below the effective preferred lifetime, unset counting as the default", () => {
@@ -567,10 +573,12 @@ describe("checks", () => {
       key: "routeDuplicate",
       values: { route: "2001:db8::/48" },
     });
-    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "0" }, [], CAPS_15), {
+    assert.deepEqual(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "-1" }, [], CAPS_15), {
       key: "routeValidLifetimeRange",
-      values: { route: "2001:db8::/48", min: 1, max: 4294967295, keywords: "infinity" },
+      values: { route: "2001:db8::/48", min: 0, max: 4294967295 },
+      lists: { keywords: ["infinity"] },
     });
+    assert.equal(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "0" }, [], CAPS_15), null);
     assert.equal(routeProblem({ ...row, route: "2001:db8::/48", validLifetime: "infinity" }, [], CAPS_15), null);
   });
 
@@ -581,10 +589,13 @@ describe("checks", () => {
       key: "nat64Invalid",
       values: { prefix: "64:ff9b::1/96" },
     });
-    assert.deepEqual(nat64Problem({ ...row, prefix: "64:ff9b::/80" }, [], CAPS_15, ""), {
+    const lengthProblem = nat64Problem({ ...row, prefix: "64:ff9b::/80" }, [], CAPS_15, "");
+    assert.deepEqual(lengthProblem, {
       key: "nat64Length",
-      values: { prefix: "64:ff9b::/80", lengths: "32, 40, 48, 56, 64, 96" },
+      values: { prefix: "64:ff9b::/80" },
+      lists: { lengths: [32, 40, 48, 56, 64, 96] },
     });
+    assert.deepEqual(problemValues(lengthProblem!, "、"), { prefix: "64:ff9b::/80", lengths: "32、40、48、56、64、96" });
     assert.deepEqual(nat64Problem({ ...row, prefix: "64:FF9B::/96" }, ["64:ff9b::/96"], CAPS_15, ""), {
       key: "nat64Duplicate",
       values: { prefix: "64:FF9B::/96" },
@@ -603,6 +614,25 @@ describe("checks", () => {
       values: { prefix: "64:ff9b::/96", interval: 1200 },
     });
     assert.equal(nat64Problem(n, [], CAPS_15, "1800"), null);
+  });
+
+  it("reports the first problem in the modal's tab order: General, Prefixes, DNS, Routes & NAT64", () => {
+    const badPrefix = [{ ...prefixDraft(null), prefix: "bad" }];
+    const badRoute = [{ ...routeDraft(null), route: "bad" }];
+    // A prefix problem (Prefixes tab) wins over a DNS problem and a route problem.
+    assert.equal(key({ prefixes: badPrefix, nameServer: ["x"], routes: badRoute })?.key, "prefixInvalid");
+    // A DNS problem wins over a route problem.
+    assert.equal(key({ nameServer: ["x"], routes: badRoute })?.key, "nameServerInvalid");
+    // A General problem wins over everything.
+    assert.equal(key({ autoIgnore: ["x"], prefixes: badPrefix })?.key, "autoIgnoreInvalid");
+    // General fields in their on-screen order: hop limit before interval max.
+    assert.equal(key({ hopLimit: "999", intervalMax: "1", nameServerLifetime: "" })?.key, "hopLimitRange");
+  });
+
+  it("othersOf leaves out the edited row and keeps every row for an add row", () => {
+    const rows = ["a", "b", "c"];
+    assert.deepEqual(othersOf(rows, 1, (r) => r), ["a", "c"]);
+    assert.deepEqual(othersOf(rows, null, (r) => r), ["a", "b", "c"]);
   });
 
   it("checks every row on save, naming the row", () => {

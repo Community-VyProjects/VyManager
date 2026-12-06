@@ -29,16 +29,38 @@ describe("router advertisement dialogs", () => {
     });
   }
 
-  it("the interface modal scrolls inside its height cap and renders one error above the tabs", () => {
+  it("the interface modal scrolls inside its height cap and renders one shared error line above the tabs", () => {
     const source = read("RouterAdvertInterfaceModal.tsx");
     assert.match(source, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/);
+    assert.match(source, /<form onSubmit=\{handleSubmit\} noValidate /);
     const modal = source.slice(0, source.indexOf("// ---- Module-level pieces"));
-    const errorBlock = modal.indexOf("{error && (");
+    const errorLine = modal.indexOf("<FormErrorLine message={error} />");
     const tabs = modal.indexOf("<Tabs ");
-    assert.notEqual(errorBlock, -1);
+    assert.notEqual(errorLine, -1);
     assert.notEqual(tabs, -1);
-    assert.ok(errorBlock < tabs);
-    assert.equal(modal.split("{error && (").length, 2);
+    assert.ok(errorLine < tabs);
+    assert.equal(modal.split("<FormErrorLine").length, 2);
+  });
+
+  for (const file of screens) {
+    it(`${file} uses the shared FormErrorLine, not a hand copy`, () => {
+      assert.doesNotMatch(read(file), /AlertCircle/);
+    });
+  }
+
+  it("the delete dialog and the remove-service dialog render the shared error line", () => {
+    assert.match(read("DeleteRouterAdvertInterfaceModal.tsx"), /<FormErrorLine message=\{error\} \/>/);
+    assert.match(read("RouterAdvertContent.tsx"), /<FormErrorLine message=\{removeError\} \/>/);
+  });
+
+  it("joins lists with the catalog separator", () => {
+    for (const file of screens) assert.doesNotMatch(read(file), /\.join\(", "\)/);
+  });
+
+  it("keys tag rows by their tag text", () => {
+    const source = read("RouterAdvertInterfaceModal.tsx");
+    assert.doesNotMatch(source, /key=\{idx\}/);
+    for (const tag of ["p.prefix", "r.route", "n.prefix"]) assert.match(source, new RegExp(`key=\\{${tag.replace(".", "\\.")}\\}`));
   });
 
   it("the page removes the whole service through a confirm dialog", () => {

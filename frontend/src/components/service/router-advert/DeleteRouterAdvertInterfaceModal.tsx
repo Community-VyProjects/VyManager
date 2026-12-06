@@ -12,7 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { routerAdvertService } from "@/lib/api/router-advert";
 import { thrownMessage } from "@/lib/api-error";
 
@@ -79,18 +80,13 @@ export function DeleteRouterAdvertInterfaceModal({
             })}
             {counts.length > 0 && (
               <>
-                {" "}{t("delete.alsoRemove", { items: counts.join(t("delete.separator")) })}
+                {" "}{t("delete.alsoRemove", { items: counts.join(t("shared.separator")) })}
               </>
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>

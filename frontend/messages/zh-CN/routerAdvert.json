@@ -1,4 +1,15 @@
 {
+  "shared": {
+    "separator": "、",
+    "edit": "编辑 {name}",
+    "defaultValue": "{value}（默认）",
+    "dns": "DNS",
+    "decrementLifetime": "递减生存时间",
+    "deprecatePrefix": "关闭时弃用前缀",
+    "noAutonomousFlag": "无自治标志",
+    "noOnLinkFlag": "无在链标志",
+    "noRemoveRoute": "不移除路由"
+  },
   "content": {
     "loadFailed": "加载路由器通告配置失败",
     "title": "路由器通告",
@@ -19,9 +30,6 @@
     "colRoutes": "路由",
     "yes": "是",
     "no": "否",
-    "defaultValue": "{value}（默认）",
-    "editInterface": "编辑 {name}",
-    "deleteInterface": "移除 {name}",
     "emptyTitle": "尚未配置接口",
     "emptyHint": "添加一个监听接口以开始发送路由器通告"
   },
@@ -31,17 +39,11 @@
     "validLt": "有效生存时间",
     "preferredLt": "首选生存时间",
     "flags": "标志",
-    "decrementLifetime": "递减生存时间",
-    "deprecatePrefix": "弃用",
-    "noAutonomous": "无自治",
-    "noOnLink": "无在链",
     "routes": "路由",
     "route": "路由",
     "preference": "优先级",
-    "noRemoveRoute": "不移除",
     "nat64Prefixes": "NAT64 前缀",
     "nat64Prefix": "NAT64 前缀",
-    "dns": "DNS",
     "nameServers": "域名服务器",
     "searchList": "搜索列表",
     "noAdditional": "此接口没有其他配置"
@@ -56,7 +58,6 @@
     "title": "移除路由器通告接口",
     "description": "要移除 <mono>{name}</mono> 的路由器通告配置吗？",
     "alsoRemove": "这也将移除 {items}。",
-    "separator": "、",
     "prefixCount": "{count} 个前缀",
     "routeCount": "{count} 条路由",
     "nat64Count": "{count} 个 NAT64 前缀",
@@ -107,12 +108,10 @@
     "description": "为接口配置路由器通告设置",
     "tabGeneral": "常规",
     "tabPrefixes": "前缀",
-    "tabDns": "DNS",
     "tabRoutes": "路由与 NAT64",
     "interfaceName": "接口名称",
     "timingBehavior": "时间与行为",
     "examplePlaceholder": "例如 {example}",
-    "defaultValue": "默认（{value}）",
     "rangePlaceholder": "{min}–{max}",
     "rangeDefaultPlaceholder": "{min}–{max}（默认 {value}）",
     "lifetimePlaceholder": "{min}–{max} 或 {keywords}（默认 {value}）",
@@ -134,8 +133,6 @@
     "sourceAddresses": "源地址",
     "autoIgnore": "自动忽略前缀",
     "addValue": "添加到{label}",
-    "editRow": "编辑 {name}",
-    "removeRow": "移除 {name}",
     "raPrefixes": "RA 前缀",
     "addPrefix": "添加前缀",
     "noPrefixes": "尚未配置前缀。",
@@ -155,13 +152,7 @@
     "validBadge": "有效 {value}",
     "preferredBadge": "首选 {value}",
     "baseInterface": "基础接口",
-    "decrementLifetime": "递减生存时间",
-    "deprecatePrefix": "关闭时弃用前缀",
-    "noAutonomousFlag": "无自治标志",
-    "noOnLinkFlag": "无在链标志",
     "ipv6Route": "IPv6 路由",
-    "routePreference": "路由优先级",
-    "noRemoveRoute": "不移除路由",
-    "noRemoveBadge": "不移除"
+    "routePreference": "路由优先级"
   }
 }

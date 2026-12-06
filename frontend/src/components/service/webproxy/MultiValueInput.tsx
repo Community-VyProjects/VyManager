@@ -61,19 +61,19 @@ export function MultiValueInput({
     setDraft("");
   };
 
-  const remove = (idx: number) => onChange(values.filter((_, i) => i !== idx));
+  const remove = (value: string) => onChange(values.filter((v) => v !== value));
 
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>{label}</Label>
       {values.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {values.map((v, idx) => (
-            <Badge key={`${v}-${idx}`} variant="secondary" className="font-mono gap-1 pr-1">
+          {values.map((v) => (
+            <Badge key={v} variant="secondary" className="font-mono gap-1 pr-1">
               {v}
               <button
                 type="button"
-                onClick={() => remove(idx)}
+                onClick={() => remove(v)}
                 className="ml-1 hover:text-destructive"
                 aria-label={removeLabel?.(v)}
                 disabled={disabled}

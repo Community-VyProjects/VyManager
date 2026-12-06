@@ -1,4 +1,15 @@
 {
+  "shared": {
+    "separator": ", ",
+    "edit": "Edit {name}",
+    "defaultValue": "{value} (default)",
+    "dns": "DNS",
+    "decrementLifetime": "Decrement Lifetime",
+    "deprecatePrefix": "Deprecate on Shutdown",
+    "noAutonomousFlag": "No Autonomous Flag",
+    "noOnLinkFlag": "No On-Link Flag",
+    "noRemoveRoute": "No Remove Route"
+  },
   "content": {
     "loadFailed": "Failed to load router advertisement configuration",
     "title": "Router Advertisement",
@@ -19,9 +30,6 @@
     "colRoutes": "Routes",
     "yes": "Yes",
     "no": "No",
-    "defaultValue": "{value} (default)",
-    "editInterface": "Edit {name}",
-    "deleteInterface": "Remove {name}",
     "emptyTitle": "No interfaces configured",
     "emptyHint": "Add a listener interface to start sending router advertisements"
   },
@@ -31,17 +39,11 @@
     "validLt": "Valid LT",
     "preferredLt": "Preferred LT",
     "flags": "Flags",
-    "decrementLifetime": "Decrement lifetime",
-    "deprecatePrefix": "Deprecate",
-    "noAutonomous": "No autonomous",
-    "noOnLink": "No on-link",
     "routes": "Routes",
     "route": "Route",
     "preference": "Preference",
-    "noRemoveRoute": "No remove",
     "nat64Prefixes": "NAT64 Prefixes",
     "nat64Prefix": "NAT64 Prefix",
-    "dns": "DNS",
     "nameServers": "Name Servers",
     "searchList": "Search List",
     "noAdditional": "No additional configuration for this interface"
@@ -56,7 +58,6 @@
     "title": "Remove Router Advertisement Interface",
     "description": "Remove router advertisement configuration for <mono>{name}</mono>?",
     "alsoRemove": "This will also remove {items}.",
-    "separator": ", ",
     "prefixCount": "{count, plural, one {# prefix} other {# prefixes}}",
     "routeCount": "{count, plural, one {# route} other {# routes}}",
     "nat64Count": "{count, plural, one {# NAT64 prefix} other {# NAT64 prefixes}}",
@@ -107,12 +108,10 @@
     "description": "Configure router advertisement settings for an interface",
     "tabGeneral": "General",
     "tabPrefixes": "Prefixes",
-    "tabDns": "DNS",
     "tabRoutes": "Routes & NAT64",
     "interfaceName": "Interface Name",
     "timingBehavior": "Timing & Behavior",
     "examplePlaceholder": "e.g. {example}",
-    "defaultValue": "Default ({value})",
     "rangePlaceholder": "{min}–{max}",
     "rangeDefaultPlaceholder": "{min}–{max} (default {value})",
     "lifetimePlaceholder": "{min}–{max} or {keywords} (default {value})",
@@ -134,8 +133,6 @@
     "sourceAddresses": "Source Addresses",
     "autoIgnore": "Auto Ignore Prefixes",
     "addValue": "Add to {label}",
-    "editRow": "Edit {name}",
-    "removeRow": "Remove {name}",
     "raPrefixes": "RA Prefixes",
     "addPrefix": "Add Prefix",
     "noPrefixes": "No prefixes configured.",
@@ -155,13 +152,7 @@
     "validBadge": "valid {value}",
     "preferredBadge": "preferred {value}",
     "baseInterface": "Base Interface",
-    "decrementLifetime": "Decrement Lifetime",
-    "deprecatePrefix": "Deprecate on Shutdown",
-    "noAutonomousFlag": "No Autonomous Flag",
-    "noOnLinkFlag": "No On-Link Flag",
     "ipv6Route": "IPv6 Route",
-    "routePreference": "Route Preference",
-    "noRemoveRoute": "No Remove Route",
-    "noRemoveBadge": "no remove"
+    "routePreference": "Route Preference"
   }
 }

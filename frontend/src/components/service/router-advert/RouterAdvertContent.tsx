@@ -32,7 +32,6 @@ import {
   ChevronDown,
   ChevronRight,
   AlertTriangle,
-  AlertCircle,
   Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
@@ -43,6 +42,7 @@ import {
   type RouterAdvertInterface,
 } from "@/lib/api/router-advert";
 import { thrownMessage } from "@/lib/api-error";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { RouterAdvertInterfaceModal } from "./RouterAdvertInterfaceModal";
 import { DeleteRouterAdvertInterfaceModal } from "./DeleteRouterAdvertInterfaceModal";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -170,7 +170,7 @@ export function RouterAdvertContent() {
   const totalPrefixes = config.interfaces.reduce((s, i) => s + i.prefixes.length, 0);
   const totalRoutes = config.interfaces.reduce((s, i) => s + i.routes.length, 0);
   const configuredNames = config.interfaces.map((i) => i.name);
-  const defaultValue = (value: string) => t("content.defaultValue", { value });
+  const defaultValue = (value: string) => t("shared.defaultValue", { value });
 
   return (
     <>
@@ -339,7 +339,7 @@ export function RouterAdvertContent() {
                                   className="h-7 w-7"
                                   onClick={() => openInterfaceModal(iface)}
                                   disabled={writeBusy}
-                                  aria-label={t("content.editInterface", { name: iface.name })}
+                                  aria-label={t("shared.edit", { name: iface.name })}
                                 >
                                   <Pencil className="h-3.5 w-3.5" />
                                 </Button>
@@ -349,7 +349,7 @@ export function RouterAdvertContent() {
                                   className="h-7 w-7 text-destructive hover:text-destructive"
                                   onClick={() => openDelete(iface)}
                                   disabled={writeBusy}
-                                  aria-label={t("content.deleteInterface", { name: iface.name })}
+                                  aria-label={tc("removeValue", { value: iface.name })}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -428,12 +428,7 @@ export function RouterAdvertContent() {
             <AlertDialogDescription>{t("remove.description")}</AlertDialogDescription>
           </AlertDialogHeader>
 
-          {removeError && (
-            <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{removeError}</p>
-            </div>
-          )}
+          <FormErrorLine message={removeError} />
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={removeSaving}>{tc("cancel")}</AlertDialogCancel>
@@ -462,7 +457,8 @@ function ExpandedDetail({
   defaults: RouterAdvertCapabilities["defaults"];
 }) {
   const t = useTranslations("routerAdvert");
-  const defaultValue = (value: string) => t("content.defaultValue", { value });
+  const separator = t("shared.separator");
+  const defaultValue = (value: string) => t("shared.defaultValue", { value });
   const flagBadge = (label: string, tone: string) => (
     <Badge variant="secondary" className={`text-xs ${tone}`}>
       {label}
@@ -498,10 +494,10 @@ function ExpandedDetail({
                   </TableCell>
                   <TableCell className="py-1.5">
                     <div className="flex gap-1 flex-wrap">
-                      {p.decrement_lifetime && flagBadge(t("detail.decrementLifetime"), "")}
-                      {p.deprecate_prefix && flagBadge(t("detail.deprecatePrefix"), "")}
-                      {p.no_autonomous_flag && flagBadge(t("detail.noAutonomous"), amber)}
-                      {p.no_on_link_flag && flagBadge(t("detail.noOnLink"), amber)}
+                      {p.decrement_lifetime && flagBadge(t("shared.decrementLifetime"), "")}
+                      {p.deprecate_prefix && flagBadge(t("shared.deprecatePrefix"), "")}
+                      {p.no_autonomous_flag && flagBadge(t("shared.noAutonomousFlag"), amber)}
+                      {p.no_on_link_flag && flagBadge(t("shared.noOnLinkFlag"), amber)}
                       {!p.decrement_lifetime && !p.deprecate_prefix && !p.no_autonomous_flag && !p.no_on_link_flag && (
                         <span className="text-xs text-muted-foreground">—</span>
                       )}
@@ -539,7 +535,7 @@ function ExpandedDetail({
                     {r.valid_lifetime ?? defaultValue(defaults.route_valid_lifetime)}
                     {r.no_remove_route && (
                       <Badge variant="secondary" className="ml-2 text-xs bg-blue-500/10 text-blue-600 dark:text-blue-400">
-                        {t("detail.noRemoveRoute")}
+                        {t("shared.noRemoveRoute")}
                       </Badge>
                     )}
                   </TableCell>
@@ -581,19 +577,19 @@ function ExpandedDetail({
       {(iface.name_server.length > 0 || iface.dnssl.length > 0) && (
         <div>
           <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1.5">
-            {t("detail.dns")}
+            {t("shared.dns")}
           </p>
           <div className="space-y-1.5 text-sm">
             {iface.name_server.length > 0 && (
               <div className="flex gap-2">
                 <span className="text-muted-foreground w-28 shrink-0">{t("detail.nameServers")}</span>
-                <span className="font-mono">{iface.name_server.join(", ")}</span>
+                <span className="font-mono">{iface.name_server.join(separator)}</span>
               </div>
             )}
             {iface.dnssl.length > 0 && (
               <div className="flex gap-2">
                 <span className="text-muted-foreground w-28 shrink-0">{t("detail.searchList")}</span>
-                <span>{iface.dnssl.join(", ")}</span>
+                <span>{iface.dnssl.join(separator)}</span>
               </div>
             )}
           </div>

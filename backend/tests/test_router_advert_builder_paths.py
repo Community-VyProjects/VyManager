@@ -212,6 +212,9 @@ def test_capabilities_values_ranges_and_defaults():
         assert caps["ranges"]["interval_max"] == {"min": 4, "max": 1800}
         assert caps["ranges"]["interval_min"] == {"min": 3, "max": 1350}
         assert caps["ranges"]["nat64prefix_valid_lifetime"] == {"min": 4, "max": 65528}
+        # Both labs' validators accept 0 for prefix and route valid-lifetime.
+        assert caps["ranges"]["prefix_valid_lifetime"] == {"min": 0, "max": 4294967295}
+        assert caps["ranges"]["route_valid_lifetime"] == {"min": 0, "max": 4294967295}
         assert caps["defaults"]["interval_max"] == "600"
         assert caps["defaults"]["prefix_valid_lifetime"] == "2592000"
         assert caps["defaults"]["prefix_preferred_lifetime"] == "14400"

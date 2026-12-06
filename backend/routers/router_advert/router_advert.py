@@ -89,7 +89,7 @@ class RouterAdvertBatchOperation(BaseModel):
 
 
 class RouterAdvertBatchGroup(BaseModel):
-    interface: Optional[str] = Field(None, description="RA interface name (every op)")
+    interface: Optional[str] = Field(None, description="RA interface name (every op except delete_router_advert)")
     prefix: Optional[str] = Field(None, description="RA IPv6 prefix (for prefix-level ops)")
     nat64prefix: Optional[str] = Field(None, description="NAT64 IPv6 prefix (for nat64prefix-level ops)")
     route: Optional[str] = Field(None, description="IPv6 route (for route-level ops)")

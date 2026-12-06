@@ -49,7 +49,9 @@ BASE = ["service", "router-advert"]
 PREFERENCE_VALUES = ["low", "medium", "high"]
 LIFETIME_KEYWORDS = ["infinity"]
 
-# val_help ranges both labs share. default-lifetime also takes 0.
+# Validator (syntax:expression) ranges both labs share. default-lifetime also
+# takes 0. Prefix and route valid-lifetime validators accept 0 although
+# val_help starts at 1.
 RANGES: Dict[str, Dict[str, int]] = {
     "default_lifetime": {"min": 4, "max": 9000},
     "hop_limit": {"min": 0, "max": 255},
@@ -59,8 +61,8 @@ RANGES: Dict[str, Dict[str, int]] = {
     "reachable_time": {"min": 0, "max": 3600000},
     "retrans_timer": {"min": 0, "max": 4294967295},
     "prefix_preferred_lifetime": {"min": 0, "max": 4294967295},
-    "prefix_valid_lifetime": {"min": 1, "max": 4294967295},
-    "route_valid_lifetime": {"min": 1, "max": 4294967295},
+    "prefix_valid_lifetime": {"min": 0, "max": 4294967295},
+    "route_valid_lifetime": {"min": 0, "max": 4294967295},
     "nat64prefix_valid_lifetime": {"min": 4, "max": 65528},
 }
 

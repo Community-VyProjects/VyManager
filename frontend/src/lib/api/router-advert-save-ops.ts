@@ -297,14 +297,25 @@ export type RouterAdvertProblemKey =
   | "nat64ValidLifetimeRange"
   | "nat64LifetimeBelowInterval";
 
-/** A keyed error; `values` fill the message (`{min}`/`{max}` come from the capability ranges). */
+/**
+ * A keyed error; `values` fill the message (`{min}`/`{max}` come from the
+ * capability ranges). `lists` are message values the component joins with the
+ * catalog's separator, so this module stays free of display text.
+ */
 export interface RouterAdvertProblem {
   key: RouterAdvertProblemKey;
   values: Record<string, string | number>;
+  lists?: Record<string, readonly (string | number)[]>;
 }
 
 function problem(key: RouterAdvertProblemKey, values: Record<string, string | number> = {}): RouterAdvertProblem {
   return { key, values };
+}
+
+/** The message values of a problem, each list joined with `separator`. */
+export function problemValues(p: RouterAdvertProblem, separator: string): Record<string, string | number> {
+  const joined = Object.fromEntries(Object.entries(p.lists ?? {}).map(([name, list]) => [name, list.join(separator)]));
+  return { ...p.values, ...joined };
 }
 
 function rangeCheck(
@@ -328,7 +339,7 @@ function lifetimeCheck(
   const range = caps.ranges[rangeKey];
   const keywords = caps.values.lifetime_keywords;
   return lifetimeOutOfRange(value, range, keywords)
-    ? problem(key, { ...extra, min: range.min, max: range.max, keywords: keywords.join(", ") })
+    ? { key, values: { ...extra, min: range.min, max: range.max }, lists: { keywords } }
     : null;
 }
 
@@ -378,7 +389,7 @@ export function nat64Problem(
   if (!isIpv6Prefix(n.prefix)) return problem("nat64Invalid", { prefix: n.prefix });
   const lengths = caps.values.nat64_prefix_lengths;
   if (!lengths.includes(Number(n.prefix.split("/")[1]))) {
-    return problem("nat64Length", { prefix: n.prefix, lengths: lengths.join(", ") });
+    return { key: "nat64Length", values: { prefix: n.prefix }, lists: { lengths } };
   }
   if (others.some((o) => ipv6Key(o) === ipv6Key(n.prefix))) return problem("nat64Duplicate", { prefix: n.prefix });
   const range = rangeCheck(caps, row.validLifetime, "nat64prefix_valid_lifetime", "nat64ValidLifetimeRange", {
@@ -410,14 +421,15 @@ function listProblem(
   return null;
 }
 
-function othersOf<T>(rows: readonly T[], index: number, pick: (row: T) => string): string[] {
+/** Every row's tag text except the one at `index` (null: an add row, so every row). */
+export function othersOf<T>(rows: readonly T[], index: number | null, pick: (row: T) => string): string[] {
   return rows.filter((_, i) => i !== index).map(pick);
 }
 
 /**
  * The first reason the interface cannot be saved, or null. Run it on
  * `withPending(draft, pending)` so text left in an add box is checked too.
- * Order follows the tabs: general, DNS, prefixes, routes, NAT64.
+ * Order follows the modal tabs: General, Prefixes, DNS, Routes & NAT64.
  */
 export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdvertProblem | null {
   if (!text(draft.name)) return problem("interfaceRequired");
@@ -429,17 +441,22 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
   }
   const numeric =
     rangeCheck(caps, draft.hopLimit, "hop_limit", "hopLimitRange") ??
-    rangeCheck(caps, draft.intervalMax, "interval_max", "intervalMaxRange") ??
-    rangeCheck(caps, draft.intervalMin, "interval_min", "intervalMinRange") ??
     rangeCheck(caps, draft.linkMtu, "link_mtu", "linkMtuRange") ??
     rangeCheck(caps, draft.reachableTime, "reachable_time", "reachableTimeRange") ??
-    rangeCheck(caps, draft.retransTimer, "retrans_timer", "retransTimerRange");
+    rangeCheck(caps, draft.retransTimer, "retrans_timer", "retransTimerRange") ??
+    rangeCheck(caps, draft.intervalMax, "interval_max", "intervalMaxRange") ??
+    rangeCheck(caps, draft.intervalMin, "interval_min", "intervalMinRange");
   if (numeric) return numeric;
 
   const general =
     listProblem("sourceAddress", draft.sourceAddress, isIpv6Address, "sourceAddressInvalid", "sourceAddressDuplicate") ??
     listProblem("autoIgnore", draft.autoIgnore, isIpv6Prefix, "autoIgnoreInvalid", "autoIgnoreDuplicate");
   if (general) return general;
+
+  for (let i = 0; i < draft.prefixes.length; i++) {
+    const p = prefixProblem(draft.prefixes[i], othersOf(draft.prefixes, i, (r) => r.prefix), caps);
+    if (p) return p;
+  }
 
   const dns = listProblem("nameServer", draft.nameServer, isIpv6Address, "nameServerInvalid", "nameServerDuplicate");
   if (dns) return dns;
@@ -455,10 +472,6 @@ export function interfaceProblem(draft: InterfaceDraft, caps: Caps): RouterAdver
   const dnssl = listProblem("dnssl", draft.dnssl, null, null, "dnsslDuplicate");
   if (dnssl) return dnssl;
 
-  for (let i = 0; i < draft.prefixes.length; i++) {
-    const p = prefixProblem(draft.prefixes[i], othersOf(draft.prefixes, i, (r) => r.prefix), caps);
-    if (p) return p;
-  }
   for (let i = 0; i < draft.routes.length; i++) {
     const p = routeProblem(draft.routes[i], othersOf(draft.routes, i, (r) => r.route), caps);
     if (p) return p;
