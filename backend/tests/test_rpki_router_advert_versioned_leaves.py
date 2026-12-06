@@ -20,7 +20,7 @@ from vyos_builders.router_advert.router_advert_batch_builder import RouterAdvert
 from vyos_builders.rpki.rpki_batch_builder import RpkiBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_builders.vrf.legacy_ops import LEGACY_OPS
-from vyos_mappers.router_advert.router_advert import RouterAdvertMapper
+from vyos_mappers.router_advert.router_advert_versions import RouterAdvertMapperV1_5
 from vyos_mappers.rpki.rpki import RpkiMapper
 from vyos_mappers.vrf.vrf_versions import VrfMapperV1_5
 
@@ -149,8 +149,8 @@ def test_capabilities_follow_version(version, expected):
     assert rpki["cache_servers"]["supported"] is True
 
     ra = RouterAdvertBatchBuilder(version=version).get_capabilities()["features"]
-    assert ra["captive_portal"]["supported"] is expected
-    assert ra["prefix_base_interface"]["supported"] is expected
+    assert ra["captive_portal"] is expected
+    assert ra["prefix_base_interface"] is expected
 
     vrf = VrfBatchBuilder(version=version).get_capabilities()["features"]
     assert vrf["rpki"]["supported"] is expected
@@ -164,16 +164,16 @@ def test_rpki_capability_reads_the_mapper(monkeypatch):
 
 
 def test_ra_capabilities_read_the_mapper(monkeypatch):
-    monkeypatch.setattr(RouterAdvertMapper, "versioned_interface_nodes", lambda self: frozenset())
+    monkeypatch.delattr(RouterAdvertMapperV1_5, "get_interface_captive_portal_path")
     features = RouterAdvertBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert features["captive_portal"]["supported"] is False
-    assert features["prefix_base_interface"]["supported"] is True
+    assert features["captive_portal"] is False
+    assert features["prefix_base_interface"] is True
 
     monkeypatch.undo()
-    monkeypatch.setattr(RouterAdvertMapper, "versioned_prefix_nodes", lambda self: frozenset())
+    monkeypatch.delattr(RouterAdvertMapperV1_5, "get_prefix_base_interface")
     features = RouterAdvertBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert features["captive_portal"]["supported"] is True
-    assert features["prefix_base_interface"]["supported"] is False
+    assert features["captive_portal"] is True
+    assert features["prefix_base_interface"] is False
 
 
 def test_vrf_rpki_capability_reads_the_mapper(monkeypatch):

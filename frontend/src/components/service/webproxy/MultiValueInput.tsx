@@ -16,6 +16,15 @@ interface Props {
   type?: "text" | "number";
   /** Optional fixed options offered as datalist suggestions. */
   suggestions?: string[];
+  /** Id of the add box, for a tied label. */
+  id?: string;
+  /** Controlled add-box text, so a caller can merge text typed but not added on save. */
+  draft?: string;
+  onDraftChange?: (draft: string) => void;
+  /** Accessible names of the icon-only add and remove buttons. */
+  addLabel?: string;
+  removeLabel?: (value: string) => string;
+  disabled?: boolean;
 }
 
 /** Reusable editor for a VyOS multi-value list rendered as removable chips. */
@@ -27,8 +36,19 @@ export function MultiValueInput({
   hint,
   type = "text",
   suggestions,
+  id,
+  draft: controlledDraft,
+  onDraftChange,
+  addLabel,
+  removeLabel,
+  disabled = false,
 }: Props) {
-  const [draft, setDraft] = useState("");
+  const [localDraft, setLocalDraft] = useState("");
+  const draft = controlledDraft ?? localDraft;
+  const setDraft = (next: string) => {
+    if (onDraftChange) onDraftChange(next);
+    else setLocalDraft(next);
+  };
   const listId = suggestions ? `mv-${label.replace(/\s+/g, "-").toLowerCase()}` : undefined;
 
   const add = () => {
@@ -41,17 +61,23 @@ export function MultiValueInput({
     setDraft("");
   };
 
-  const remove = (idx: number) => onChange(values.filter((_, i) => i !== idx));
+  const remove = (value: string) => onChange(values.filter((v) => v !== value));
 
   return (
     <div className="space-y-2">
-      <Label>{label}</Label>
+      <Label htmlFor={id}>{label}</Label>
       {values.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {values.map((v, idx) => (
-            <Badge key={`${v}-${idx}`} variant="secondary" className="font-mono gap-1 pr-1">
+          {values.map((v) => (
+            <Badge key={v} variant="secondary" className="font-mono gap-1 pr-1">
               {v}
-              <button type="button" onClick={() => remove(idx)} className="ml-1 hover:text-destructive">
+              <button
+                type="button"
+                onClick={() => remove(v)}
+                className="ml-1 hover:text-destructive"
+                aria-label={removeLabel?.(v)}
+                disabled={disabled}
+              >
                 <X className="h-3 w-3" />
               </button>
             </Badge>
@@ -60,12 +86,14 @@ export function MultiValueInput({
       )}
       <div className="flex gap-2">
         <Input
+          id={id}
           value={draft}
           type={type}
           list={listId}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}
           className="flex-1 font-mono"
+          disabled={disabled}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -80,7 +108,14 @@ export function MultiValueInput({
             ))}
           </datalist>
         )}
-        <Button type="button" variant="outline" size="icon" onClick={add} disabled={!draft.trim()}>
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          onClick={add}
+          disabled={disabled || !draft.trim()}
+          aria-label={addLabel}
+        >
           <Plus className="h-4 w-4" />
         </Button>
       </div>
