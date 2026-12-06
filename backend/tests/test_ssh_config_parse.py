@@ -1,180 +1,107 @@
-"""SSH GET /config parse lives on the mapper (issue #966)."""
+"""SSH parse_config feeds the router response model.
 
-from vyos_mappers.ssh.ssh_versions import get_ssh_mapper
+The mapper owns the tree walk (vyos_mappers/ssh/config_parse.py); the router
+returns ``SSHConfig(**mapper.parse_config(full_config))``.
+"""
+
+from typing import cast
+
+import pytest
+
+from routers.ssh.ssh import SSHConfig
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.ssh import SSHMapper
+
+ROLLING = "2026.09.23-0027-rolling"
 
 
-def _tree():
+def _tree(cipher_node):
     return {
         "service": {
             "ssh": {
                 "port": ["2222", "22"],
-                "listen-address": {"192.0.2.10": {}, "192.0.2.1": {}},
-                "vrf": "mgmt",
+                "listen-address": ["192.0.2.10", "fe80::1%eth0"],
+                "vrf": ["default"],
                 "disable-host-validation": {},
                 "disable-password-authentication": {},
                 "loglevel": "verbose",
                 "client-keepalive-interval": "60",
-                "ciphers": ["aes256-ctr", "aes128-ctr"],
-                "mac": "hmac-sha2-256",
-                "key-exchange": {
-                    "curve25519-sha256": {},
-                    "diffie-hellman-group14-sha256": {},
-                },
+                cipher_node: ["chacha20-poly1305@openssh.com", "aes256-ctr"],
+                "mac": ["hmac-sha2-256"],
+                "key-exchange": ["curve25519-sha256", "ecdh-sha2-nistp256"],
                 "hostkey-algorithm": ["ssh-ed25519"],
-                "pubkey-accepted-algorithm": ["ssh-ed25519", "rsa-sha2-256"],
-                "trusted-user-ca": "users-ca",
+                "pubkey-accepted-algorithm": ["ssh-ed25519"],
+                "trusted-user-ca": "T-ca",
                 "access-control": {
-                    "allow": {"user": ["bob", "alice"], "group": "vyos"},
-                    "deny": {"user": "root", "group": {"wheel": {}, "sudo": {}}},
+                    "allow": {"user": ["vyos"], "group": ["users"]},
+                    "deny": {"user": ["T-u"], "group": ["tg"]},
                 },
                 "dynamic-protection": {
-                    "allow-from": ["10.0.0.0/8", "192.0.2.0/24"],
-                    "block-time": "600",
-                    "detect-time": "300",
-                    "threshold": "5",
+                    "allow-from": ["192.0.2.0/24"],
+                    "block-time": "300",
+                    "detect-time": "600",
+                    "threshold": "10",
                 },
-                "fido": {"pin-required": {}},
-                "rekey": {"data": "1000", "time": "30"},
+                "fido": {"pin-required": {}, "touch-required": {}},
+                "rekey": {"data": "100", "time": "60"},
             }
         }
     }
 
 
-def _empty():
-    return {
-        "ports": [],
-        "listen_addresses": [],
-        "vrfs": [],
-        "disable_host_validation": False,
-        "disable_password_authentication": False,
-        "loglevel": None,
-        "client_keepalive_interval": None,
-        "ciphers": [],
-        "macs": [],
-        "key_exchanges": [],
-        "hostkey_algorithms": [],
-        "pubkey_accepted_algorithms": [],
-        "trusted_user_ca": None,
+@pytest.mark.parametrize("version, node", [("1.4", "ciphers"), (ROLLING, "cipher")])
+def test_parse_feeds_the_router_model(version, node):
+    mapper = cast(SSHMapper, CommandMapperRegistry.get_mapper("ssh", version))
+    parsed = SSHConfig(**mapper.parse_config(_tree(node))).model_dump()
+    assert parsed == {
+        "configured": True,
+        "ports": ["2222", "22"],
+        "listen_addresses": ["192.0.2.10", "fe80::1%eth0"],
+        "vrfs": ["default"],
+        "disable_host_validation": True,
+        "disable_password_authentication": True,
+        "loglevel": "verbose",
+        "client_keepalive_interval": "60",
+        "ciphers": ["chacha20-poly1305@openssh.com", "aes256-ctr"],
+        "macs": ["hmac-sha2-256"],
+        "key_exchanges": ["curve25519-sha256", "ecdh-sha2-nistp256"],
+        "hostkey_algorithms": ["ssh-ed25519"],
+        "pubkey_accepted_algorithms": ["ssh-ed25519"],
+        "trusted_user_ca": "T-ca",
         "access_control": {
-            "allow_users": [],
-            "allow_groups": [],
-            "deny_users": [],
-            "deny_groups": [],
+            "allow_users": ["vyos"],
+            "allow_groups": ["users"],
+            "deny_users": ["T-u"],
+            "deny_groups": ["tg"],
         },
         "dynamic_protection": {
-            "enabled": False,
-            "allow_from": [],
-            "block_time": None,
-            "detect_time": None,
-            "threshold": None,
+            "enabled": True,
+            "allow_from": ["192.0.2.0/24"],
+            "block_time": "300",
+            "detect_time": "600",
+            "threshold": "10",
         },
-        "fido": {"pin_required": False, "touch_required": False},
-        "rekey": {"data": None, "time": None},
+        "fido": {"pin_required": True, "touch_required": True},
+        "rekey": {"data": "100", "time": "60"},
     }
 
 
-def test_parse_config_is_explicit_and_version_falls_through():
-    mapper = get_ssh_mapper("1.4")
-    assert "parse_config" in type(mapper).__dict__
-    assert mapper.version == "1.4"
-    assert get_ssh_mapper("1.5").version == "1.5"
+def test_parse_reads_only_this_version_cipher_node():
+    tree = {"service": {"ssh": {"ciphers": ["aes256-ctr"]}}}
+    v15 = cast(SSHMapper, CommandMapperRegistry.get_mapper("ssh", ROLLING))
+    assert v15.parse_config(tree)["ciphers"] == []
 
 
-def test_access_control_ciphers_and_protection():
-    parsed = get_ssh_mapper("1.5").parse_config(_tree())
-    assert type(parsed) is dict
-    assert parsed["ports"] == ["22", "2222"]
-    assert parsed["listen_addresses"] == ["192.0.2.1", "192.0.2.10"]
-    assert parsed["vrfs"] == ["mgmt"]
-    assert parsed["disable_host_validation"] is True
-    assert parsed["disable_password_authentication"] is True
-    assert parsed["loglevel"] == "verbose"
-    assert parsed["client_keepalive_interval"] == "60"
-    assert parsed["ciphers"] == ["aes128-ctr", "aes256-ctr"]
-    assert parsed["macs"] == ["hmac-sha2-256"]
-    assert parsed["key_exchanges"] == [
-        "curve25519-sha256",
-        "diffie-hellman-group14-sha256",
-    ]
-    assert parsed["trusted_user_ca"] == "users-ca"
-    assert parsed["access_control"]["allow_users"] == ["alice", "bob"]
-    assert parsed["access_control"]["allow_groups"] == ["vyos"]
-    assert parsed["access_control"]["deny_users"] == ["root"]
-    assert parsed["access_control"]["deny_groups"] == ["sudo", "wheel"]
+def test_parse_bare_nodes_are_present():
+    mapper = cast(SSHMapper, CommandMapperRegistry.get_mapper("ssh", "1.4"))
+    parsed = SSHConfig(**mapper.parse_config({"service": {"ssh": {"dynamic-protection": {}}}})).model_dump()
+    assert parsed["configured"] is True
     assert parsed["dynamic_protection"]["enabled"] is True
-    assert parsed["dynamic_protection"]["allow_from"] == [
-        "10.0.0.0/8",
-        "192.0.2.0/24",
-    ]
-    assert parsed["dynamic_protection"]["threshold"] == "5"
-    assert parsed["fido"] == {"pin_required": True, "touch_required": False}
-    assert parsed["rekey"] == {"data": "1000", "time": "30"}
-    assert get_ssh_mapper("1.4").parse_config(_tree()) == parsed
+    assert parsed["ports"] == []
 
 
-def test_cipher_node_is_preferred_and_plural_still_reads():
-    both = {
-        "service": {
-            "ssh": {
-                "cipher": ["chacha20-poly1305"],
-                "ciphers": ["aes128-ctr"],
-            }
-        }
-    }
-    assert get_ssh_mapper("1.4").parse_config(both)["ciphers"] == [
-        "chacha20-poly1305"
-    ]
-    plural = {"service": {"ssh": {"ciphers": ["aes256-ctr", "aes128-ctr"]}}}
-    assert get_ssh_mapper("1.5").parse_config(plural)["ciphers"] == [
-        "aes128-ctr",
-        "aes256-ctr",
-    ]
-    bare = get_ssh_mapper("1.5").parse_config(
-        {"service": {"ssh": {"dynamic-protection": None}}}
-    )
-    assert bare["dynamic_protection"]["enabled"] is True
-    assert bare["dynamic_protection"]["allow_from"] == []
-
-
-def test_empty_tree():
-    assert get_ssh_mapper("1.4").parse_config({}) == _empty()
-    assert get_ssh_mapper("1.5").parse_config({"service": {}}) == _empty()
-    assert get_ssh_mapper("1.5").parse_config({"service": {"ssh": {}}}) == _empty()
-    assert get_ssh_mapper("1.5").parse_config({"service": {"ssh": "nope"}}) == _empty()
-
-
-
-def test_get_config_returns_mapper_parse(monkeypatch):
-    tree = _tree()
-    expected = get_ssh_mapper("1.5").parse_config(tree)
-
-    async def allow(*_args, **_kwargs):
-        return None
-
-    class FakeService:
-        def get_version(self):
-            return "1.5"
-
-        def get_full_config(self, refresh=False):
-            return tree
-
-    monkeypatch.setattr("routers.ssh.ssh.require_read_permission", allow)
-    monkeypatch.setattr(
-        "routers.ssh.ssh.get_session_vyos_service",
-        lambda _req: FakeService(),
-    )
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from routers.ssh.ssh import router
-
-    app = FastAPI()
-    app.include_router(router)
-    response = TestClient(app).get("/vyos/ssh/config")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["ciphers"] == expected["ciphers"]
-    assert body["access_control"]["allow_users"] == ["alice", "bob"]
-    assert body["dynamic_protection"]["enabled"] is True
-    assert body["fido"]["pin_required"] is True
-    assert body["disable_password_authentication"] is True
+def test_parse_absent_service_has_the_same_shape():
+    mapper = cast(SSHMapper, CommandMapperRegistry.get_mapper("ssh", "1.4"))
+    parsed = SSHConfig(**mapper.parse_config({})).model_dump()
+    assert parsed["configured"] is False
+    assert parsed == SSHConfig(**mapper.parse_config({"service": {"ssh": {}}})).model_dump() | {"configured": False}

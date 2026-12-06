@@ -1,13 +1,12 @@
 """LLDP Service Router.
 
-API endpoints for managing VyOS LLDP (Link Layer Discovery Protocol) configuration.
-
-Version differences:
-  1.4 — per-interface disable is a presence flag (interface <name> disable)
-  1.5 — per-interface mode supports: disable, rx-tx (default), rx, tx
+API endpoints for managing VyOS LLDP (Link Layer Discovery Protocol)
+configuration. The command tree and its version differences (1.4 interface
+``disable``, 1.5 interface ``mode``) live on the mapper (vyos_mappers/lldp);
+this router does not build CLI paths.
 
 Endpoints:
-  GET  /vyos/lldp/capabilities  — version-aware feature flags
+  GET  /vyos/lldp/capabilities  — version-only leaves and value lists
   GET  /vyos/lldp/config        — normalized LLDP configuration
   POST /vyos/lldp/batch         — atomic set/delete operations
 """
@@ -15,15 +14,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.lldp import LLDPMapper
 from vyos_builders.lldp import LLDPBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +51,8 @@ class LLDPLocation(BaseModel):
 class LLDPInterface(BaseModel):
     """Per-interface LLDP configuration."""
     name: str
-    mode: str = "rx-tx"
-    disabled: bool = False
+    mode: Optional[str] = None
+    disable: bool = False
     location: Optional[LLDPLocation] = None
 
 
@@ -67,6 +66,7 @@ class LLDPLegacyProtocols(BaseModel):
 
 class LLDPConfig(BaseModel):
     """Full LLDP service configuration."""
+    configured: bool = False
     management_addresses: List[str] = []
     snmp_enabled: bool = False
     legacy_protocols: LLDPLegacyProtocols = Field(default_factory=LLDPLegacyProtocols)
@@ -101,7 +101,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_lldp_capabilities(request: Request):
-    """Return LLDP feature capabilities based on the VyOS version."""
+    """Return the version-only leaves and value lists for this device."""
     await require_read_permission(request, FeatureGroup.LLDP)
     try:
         service = get_session_vyos_service(request)
@@ -111,6 +111,8 @@ async def get_lldp_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_lldp_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -129,8 +131,10 @@ async def get_lldp_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("lldp", version)
+        mapper = cast(LLDPMapper, CommandMapperRegistry.get_mapper("lldp", version))
         return LLDPConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_lldp_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -149,35 +153,21 @@ async def lldp_batch_configure(http_request: Request, body: LLDPBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = LLDPBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper rejects a leaf this device version does not have.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "LLDP configuration updated"},
+            data={"message": "LLDP configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in lldp_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

@@ -1,13 +1,12 @@
 """SSH Service Router.
 
 API endpoints for managing VyOS SSH (Secure Shell) service configuration.
-
-Version differences:
-  - 1.5 cipher node is "cipher"; 1.4 uses "ciphers".
-  - "fido" and "trusted-user-ca" are 1.5 only (surfaced via capabilities).
+The command tree and its version differences (1.5-only ``fido`` and
+``trusted-user-ca``, the 1.4 ``ciphers`` / 1.5 ``cipher`` node name) live on
+the mapper (vyos_mappers/ssh); this router does not build CLI paths.
 
 Endpoints:
-  GET  /vyos/ssh/capabilities  — version-aware feature flags
+  GET  /vyos/ssh/capabilities  — version-only leaves, value lists, ranges, defaults
   GET  /vyos/ssh/config        — normalized SSH configuration
   POST /vyos/ssh/batch         — atomic set/delete operations
 """
@@ -15,15 +14,15 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Optional, Dict, Any
+from typing import List, Optional, Dict, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.ssh import SSHMapper
 from vyos_builders.ssh import SSHBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 
 logger = logging.getLogger(__name__)
 
@@ -62,6 +61,7 @@ class SSHRekey(BaseModel):
 
 class SSHConfig(BaseModel):
     """Full SSH service configuration."""
+    configured: bool = False
     ports: List[str] = []
     listen_addresses: List[str] = []
     vrfs: List[str] = []
@@ -75,20 +75,17 @@ class SSHConfig(BaseModel):
     hostkey_algorithms: List[str] = []
     pubkey_accepted_algorithms: List[str] = []
     trusted_user_ca: Optional[str] = None
-    access_control: SSHAccessControl = SSHAccessControl()
-    dynamic_protection: SSHDynamicProtection = SSHDynamicProtection()
-    fido: SSHFido = SSHFido()
-    rekey: SSHRekey = SSHRekey()
+    access_control: SSHAccessControl = Field(default_factory=SSHAccessControl)
+    dynamic_protection: SSHDynamicProtection = Field(default_factory=SSHDynamicProtection)
+    fido: SSHFido = Field(default_factory=SSHFido)
+    rekey: SSHRekey = Field(default_factory=SSHRekey)
 
 
 class SSHBatchOperation(BaseModel):
     op: str = Field(..., description="Builder method name")
     value: Optional[str] = Field(
         None,
-        description=(
-            "Argument(s) for the operation. Single-arg methods: plain string. "
-            "Multi-arg methods: comma-separated."
-        ),
+        description="The operation's one argument (a port, address, algorithm or name); omitted for valueless ops.",
     )
 
 
@@ -108,7 +105,7 @@ class VyOSResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_ssh_capabilities(request: Request):
-    """Return SSH feature capabilities based on the VyOS version."""
+    """Return the version-only leaves, value lists, ranges and defaults."""
     await require_read_permission(request, FeatureGroup.SSH)
     try:
         service = get_session_vyos_service(request)
@@ -118,6 +115,8 @@ async def get_ssh_capabilities(request: Request):
             caps["instance_name"] = request.state.instance.get("name")
             caps["instance_id"] = request.state.instance.get("id")
         return caps
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_ssh_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -136,8 +135,10 @@ async def get_ssh_config(http_request: Request, refresh: bool = False):
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("ssh", version)
+        mapper = cast(SSHMapper, CommandMapperRegistry.get_mapper("ssh", version))
         return SSHConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_ssh_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -156,35 +157,21 @@ async def ssh_batch_configure(http_request: Request, body: SSHBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = SSHBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            method = resolve_batch_method(builder, operation.op)
-            sig = inspect.signature(method)
-            params = [p for p in sig.parameters.keys() if p != "self"]
-
-            if len(params) == 0:
-                method()
-            elif len(params) == 1:
-                if operation.value is not None:
-                    method(operation.value)
-                else:
-                    method()
-            elif len(params) >= 2:
-                if operation.value and "," in operation.value:
-                    parts = operation.value.split(",", len(params) - 1)
-                    method(*parts)
-                elif operation.value:
-                    method(operation.value)
+        try:
+            for operation in body.operations:
+                call_comma_batch_op(builder, operation.op, operation.value)
+        except ValueError as exc:
+            # The mapper rejects a leaf this device version does not have.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "SSH configuration updated"},
+            data={"message": "SSH configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
     except Exception:
         logger.exception("Unhandled error in ssh_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

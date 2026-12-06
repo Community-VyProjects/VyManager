@@ -1,15 +1,25 @@
-"""LLDP GET /config parse lives on the mapper (issue #966)."""
+"""LLDP parse_config feeds the router response model.
 
-from vyos_mappers.lldp.lldp_versions import get_lldp_mapper
+The mapper owns the tree walk (vyos_mappers/lldp/config_parse.py); the router
+returns ``LLDPConfig(**mapper.parse_config(full_config))``.
+"""
+
+from typing import cast
+
+from routers.lldp.lldp import LLDPConfig
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.lldp import LLDPMapper
+
+ROLLING = "2026.09.23-0027-rolling"
 
 
-def _tree():
-    return {
+def test_parse_feeds_the_router_model():
+    tree = {
         "service": {
             "lldp": {
-                "management-address": {"10.0.0.2": {}, "10.0.0.1": {}},
+                "management-address": ["192.0.2.1", "2001:db8::7"],
                 "snmp": {},
-                "legacy-protocols": {"cdp": {}, "fdp": {}},
+                "legacy-protocols": {"cdp": {}, "sonmp": {}},
                 "interface": {
                     "eth1": {"disable": {}},
                     "eth0": {
@@ -17,119 +27,72 @@ def _tree():
                         "location": {
                             "coordinate-based": {
                                 "altitude": "10",
-                                "datum": "WGS84",
-                                "latitude": "40.0",
-                                "longitude": "-75.0",
+                                "datum": "NAD83",
+                                "latitude": "37.524449N",
+                                "longitude": "122.267255W",
                             },
-                            "elin": {"5551212": {}},
+                            "elin": "1234567890",
                         },
                     },
-                    "eth2": None,
+                    "all": {"location": {}},
                 },
             }
         }
     }
+    mapper = cast(LLDPMapper, CommandMapperRegistry.get_mapper("lldp", ROLLING))
+    parsed = LLDPConfig(**mapper.parse_config(tree)).model_dump()
+    assert parsed == {
+        "configured": True,
+        "management_addresses": ["192.0.2.1", "2001:db8::7"],
+        "snmp_enabled": True,
+        "legacy_protocols": {"cdp": True, "edp": False, "fdp": False, "sonmp": True},
+        "interfaces": [
+            {
+                "name": "all",
+                "mode": None,
+                "disable": False,
+                "location": {"coordinate_based": None, "elin": None},
+            },
+            {
+                "name": "eth0",
+                "mode": "rx",
+                "disable": False,
+                "location": {
+                    "coordinate_based": {
+                        "altitude": "10",
+                        "datum": "NAD83",
+                        "latitude": "37.524449N",
+                        "longitude": "122.267255W",
+                    },
+                    "elin": "1234567890",
+                },
+            },
+            {"name": "eth1", "mode": None, "disable": True, "location": None},
+        ],
+    }
 
 
-def _empty():
-    return {
+def test_parse_bare_service_is_configured():
+    mapper = cast(LLDPMapper, CommandMapperRegistry.get_mapper("lldp", "1.4"))
+    parsed = LLDPConfig(**mapper.parse_config({"service": {"lldp": {}}})).model_dump()
+    assert parsed["configured"] is True
+    assert parsed["interfaces"] == []
+    assert parsed["legacy_protocols"] == {"cdp": False, "edp": False, "fdp": False, "sonmp": False}
+
+
+def test_parse_absent_service_has_the_same_shape():
+    mapper = cast(LLDPMapper, CommandMapperRegistry.get_mapper("lldp", "1.4"))
+    parsed = LLDPConfig(**mapper.parse_config({})).model_dump()
+    assert parsed == {
+        "configured": False,
         "management_addresses": [],
         "snmp_enabled": False,
-        "legacy_protocols": {
-            "cdp": False,
-            "edp": False,
-            "fdp": False,
-            "sonmp": False,
-        },
+        "legacy_protocols": {"cdp": False, "edp": False, "fdp": False, "sonmp": False},
         "interfaces": [],
     }
 
 
-def test_parse_config_is_explicit_and_version_falls_through():
-    mapper = get_lldp_mapper("1.4")
-    assert "parse_config" in type(mapper).__dict__
-    assert mapper.version == "1.4"
-    assert get_lldp_mapper("1.5").version == "1.5"
-
-
-def test_interface_mode_location_and_legacy_flags():
-    parsed = get_lldp_mapper("1.5").parse_config(_tree())
-    assert type(parsed) is dict
-    assert parsed["management_addresses"] == ["10.0.0.1", "10.0.0.2"]
-    assert parsed["snmp_enabled"] is True
-    assert parsed["legacy_protocols"] == {
-        "cdp": True,
-        "edp": False,
-        "fdp": True,
-        "sonmp": False,
-    }
-    by_name = {iface["name"]: iface for iface in parsed["interfaces"]}
-    assert list(by_name) == ["eth0", "eth1", "eth2"]
-    assert by_name["eth0"]["mode"] == "rx"
-    assert by_name["eth0"]["disabled"] is False
-    assert by_name["eth0"]["location"]["elin"] == "5551212"
-    assert by_name["eth0"]["location"]["coordinate_based"]["datum"] == "WGS84"
-    assert by_name["eth1"]["mode"] == "disable"
-    assert by_name["eth1"]["disabled"] is True
-    assert by_name["eth1"]["location"] is None
-    assert by_name["eth2"] == {
-        "name": "eth2",
-        "mode": "rx-tx",
-        "disabled": False,
-        "location": None,
-    }
-    assert get_lldp_mapper("1.4").parse_config(_tree()) == parsed
-
-
-def test_mode_node_wins_over_disable_flag():
-    tree = {
-        "service": {
-            "lldp": {"interface": {"eth0": {"mode": "tx", "disable": {}}}}
-        }
-    }
-    iface = get_lldp_mapper("1.4").parse_config(tree)["interfaces"][0]
-    assert iface["mode"] == "tx"
-    assert iface["disabled"] is False
-
-
-def test_empty_tree():
-    assert get_lldp_mapper("1.4").parse_config({}) == _empty()
-    assert get_lldp_mapper("1.5").parse_config({"service": {}}) == _empty()
-    assert get_lldp_mapper("1.5").parse_config({"service": {"lldp": {}}}) == _empty()
-
-
-
-def test_get_config_returns_mapper_parse(monkeypatch):
-    tree = _tree()
-    expected = get_lldp_mapper("1.5").parse_config(tree)
-
-    async def allow(*_args, **_kwargs):
-        return None
-
-    class FakeService:
-        def get_version(self):
-            return "1.5"
-
-        def get_full_config(self, refresh=False):
-            return tree
-
-    monkeypatch.setattr("routers.lldp.lldp.require_read_permission", allow)
-    monkeypatch.setattr(
-        "routers.lldp.lldp.get_session_vyos_service",
-        lambda _req: FakeService(),
-    )
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from routers.lldp.lldp import router
-
-    app = FastAPI()
-    app.include_router(router)
-    response = TestClient(app).get("/vyos/lldp/config")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["snmp_enabled"] is True
-    assert body["management_addresses"] == expected["management_addresses"]
-    assert body["interfaces"][0]["location"]["elin"] == "5551212"
-    assert body["interfaces"][1]["disabled"] is True
-    assert body["legacy_protocols"]["fdp"] is True
+def test_parse_single_management_address_string():
+    mapper = cast(LLDPMapper, CommandMapperRegistry.get_mapper("lldp", "1.4"))
+    parsed = mapper.parse_config({"service": {"lldp": {"management-address": "192.0.2.1"}}})
+    assert parsed["management_addresses"] == ["192.0.2.1"]

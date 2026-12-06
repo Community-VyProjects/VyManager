@@ -11,40 +11,56 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { sshService, SSHConfig, SSHCapabilities } from "@/lib/api/ssh";
-import { SSHMultiValueField } from "./SSHMultiValueField";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { sshService, type SSHCapabilities, type SSHConfig } from "@/lib/api/ssh";
+import { sshProblem, type SSHRanges } from "@/lib/api/ssh-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { useSSHProblemMessage, withPending } from "./ssh-form";
 
 interface SSHAuthenticationModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: SSHConfig;
   capabilities: SSHCapabilities;
+  ranges: SSHRanges;
+  /** `pki openssh` names, for `trusted-user-ca`. */
+  openSSHKeyNames: string[];
   onSuccess: () => void;
 }
+
+type AccessList = "allow_users" | "allow_groups" | "deny_users" | "deny_groups";
+
+const EMPTY_DRAFTS: Record<AccessList, string> = {
+  allow_users: "",
+  allow_groups: "",
+  deny_users: "",
+  deny_groups: "",
+};
 
 export function SSHAuthenticationModal({
   open,
   onOpenChange,
   config,
   capabilities,
+  ranges,
+  openSSHKeyNames,
   onSuccess,
 }: SSHAuthenticationModalProps) {
   const t = useTranslations("ssh");
   const tc = useTranslations("common");
-  const fidoSupported = capabilities.features.fido.supported;
-  const caSupported = capabilities.features.trusted_user_ca.supported;
+  const problemMessage = useSSHProblemMessage();
+  const fidoSupported = capabilities.features.fido;
+  const caSupported = capabilities.features.trusted_user_ca;
 
   const [disablePassword, setDisablePassword] = useState(config.disable_password_authentication);
-  const [allowUsers, setAllowUsers] = useState<string[]>(config.access_control.allow_users);
-  const [allowGroups, setAllowGroups] = useState<string[]>(config.access_control.allow_groups);
-  const [denyUsers, setDenyUsers] = useState<string[]>(config.access_control.deny_users);
-  const [denyGroups, setDenyGroups] = useState<string[]>(config.access_control.deny_groups);
+  const [access, setAccess] = useState<Record<AccessList, string[]>>({ ...config.access_control });
+  const [drafts, setDrafts] = useState<Record<AccessList, string>>(EMPTY_DRAFTS);
   const [trustedCa, setTrustedCa] = useState(config.trusted_user_ca ?? "");
   const [pinRequired, setPinRequired] = useState(config.fido.pin_required);
   const [touchRequired, setTouchRequired] = useState(config.fido.touch_required);
@@ -52,157 +68,155 @@ export function SSHAuthenticationModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
   const handleSubmit = async () => {
-    setSubmitting(true);
-    setError(null);
     const next: SSHConfig = {
       ...config,
       disable_password_authentication: disablePassword,
       access_control: {
-        allow_users: allowUsers,
-        allow_groups: allowGroups,
-        deny_users: denyUsers,
-        deny_groups: denyGroups,
+        allow_users: withPending(access.allow_users, drafts.allow_users),
+        allow_groups: withPending(access.allow_groups, drafts.allow_groups),
+        deny_users: withPending(access.deny_users, drafts.deny_users),
+        deny_groups: withPending(access.deny_groups, drafts.deny_groups),
       },
-      trusted_user_ca: caSupported ? trustedCa.trim() || null : config.trusted_user_ca,
-      fido: fidoSupported
-        ? { pin_required: pinRequired, touch_required: touchRequired }
-        : config.fido,
+      trusted_user_ca: caSupported ? trustedCa || null : config.trusted_user_ca,
+      fido: fidoSupported ? { pin_required: pinRequired, touch_required: touchRequired } : config.fido,
     };
+    const problem = sshProblem(next, ranges);
+    if (problem) {
+      setError(problemMessage(problem));
+      return;
+    }
+    setSubmitting(true);
+    setError(null);
     try {
-      await sshService.updateConfig(config, next);
+      await sshService.updateConfig(config, next, capabilities);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError((err as ApiError).message || t("auth.saveFailed"));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const accessField = (key: AccessList, label: string, placeholder: string) => (
+    <MultiValueInput
+      id={`ssh-${key}`}
+      label={label}
+      placeholder={placeholder}
+      values={access[key]}
+      onChange={(values) => {
+        setAccess((prev) => ({ ...prev, [key]: values }));
+        setError(null);
+      }}
+      draft={drafts[key]}
+      onDraftChange={(text) => {
+        setDrafts((prev) => ({ ...prev, [key]: text }));
+        setError(null);
+      }}
+      addLabel={tc("addValue", { label })}
+      removeLabel={(value) => tc("removeValue", { value })}
+    />
+  );
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("content.authAccess")}</DialogTitle>
-          <DialogDescription>
-            {t("auth.description")}
-          </DialogDescription>
+          <DialogDescription>{t("auth.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-5 py-1">
-            <div className="flex items-start gap-3">
-              <Checkbox
-                id="disable-password"
-                checked={disablePassword}
-                onCheckedChange={(c) => setDisablePassword(!!c)}
-              />
-              <Label htmlFor="disable-password" className="cursor-pointer leading-tight">
-                <span className="font-medium">{t("auth.disablePassword")}</span>
-                <span className="block text-xs text-muted-foreground mt-0.5">
-                  {t("auth.disablePasswordHelp")}
-                </span>
-              </Label>
-            </div>
+        <div className="space-y-5 py-1">
+          <div className="flex items-center gap-3">
+            <Checkbox
+              id="ssh-disable-password"
+              checked={disablePassword}
+              onCheckedChange={(checked) => {
+                setDisablePassword(checked === true);
+                setError(null);
+              }}
+            />
+            <Label htmlFor="ssh-disable-password" className="cursor-pointer">
+              {t("auth.disablePassword")}
+            </Label>
+          </div>
 
-            <Separator />
+          <Separator />
 
-            <div className="space-y-4">
-              <p className="text-sm font-medium">{t("auth.accessControl")}</p>
-              <SSHMultiValueField
-                label={t("content.allowUsers")}
-                placeholder={t("auth.allowUsersPlaceholder")}
-                values={allowUsers}
-                onChange={setAllowUsers}
-              />
-              <SSHMultiValueField
-                label={t("content.allowGroups")}
-                placeholder={t("auth.allowGroupsPlaceholder")}
-                values={allowGroups}
-                onChange={setAllowGroups}
-              />
-              <SSHMultiValueField
-                label={t("content.denyUsers")}
-                placeholder={t("auth.denyUsersPlaceholder")}
-                values={denyUsers}
-                onChange={setDenyUsers}
-              />
-              <SSHMultiValueField
-                label={t("content.denyGroups")}
-                placeholder={t("auth.denyGroupsPlaceholder")}
-                values={denyGroups}
-                onChange={setDenyGroups}
-              />
-            </div>
+          <div className="space-y-4">
+            <p className="text-sm font-medium">{t("auth.accessControl")}</p>
+            {accessField("allow_users", t("content.allowUsers"), t("auth.allowUsersPlaceholder"))}
+            {accessField("allow_groups", t("content.allowGroups"), t("auth.allowGroupsPlaceholder"))}
+            {accessField("deny_users", t("content.denyUsers"), t("auth.denyUsersPlaceholder"))}
+            {accessField("deny_groups", t("content.denyGroups"), t("auth.denyGroupsPlaceholder"))}
+          </div>
 
-            {caSupported && (
-              <>
-                <Separator />
-                <div className="space-y-1.5">
-                  <Label htmlFor="trusted-ca" className="text-sm font-medium">
-                    {t("content.trustedUserCa")}
-                  </Label>
-                  <p className="text-xs text-muted-foreground">
-                    {t("auth.trustedCaHelp")}
-                  </p>
-                  <Input
-                    id="trusted-ca"
-                    placeholder={t("auth.trustedCaPlaceholder")}
-                    value={trustedCa}
-                    onChange={(e) => setTrustedCa(e.target.value)}
-                    className="font-mono"
+          {caSupported && (
+            <>
+              <Separator />
+              <div className="space-y-1.5">
+                <Label htmlFor="ssh-trusted-ca" className="text-sm font-medium">
+                  {t("content.trustedUserCa")}
+                </Label>
+                <NamedListSelect
+                  id="ssh-trusted-ca"
+                  value={trustedCa}
+                  names={openSSHKeyNames}
+                  onValueChange={(name) => {
+                    setTrustedCa(name);
+                    setError(null);
+                  }}
+                />
+              </div>
+            </>
+          )}
+
+          {fidoSupported && (
+            <>
+              <Separator />
+              <div className="space-y-3">
+                <p className="text-sm font-medium">{t("auth.fidoKeys")}</p>
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    id="ssh-fido-pin"
+                    checked={pinRequired}
+                    onCheckedChange={(checked) => {
+                      setPinRequired(checked === true);
+                      setError(null);
+                    }}
                   />
+                  <Label htmlFor="ssh-fido-pin" className="cursor-pointer">
+                    {t("auth.requirePin")}
+                  </Label>
                 </div>
-              </>
-            )}
-
-            {fidoSupported && (
-              <>
-                <Separator />
-                <div className="space-y-3">
-                  <p className="text-sm font-medium">{t("auth.fidoKeys")}</p>
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id="fido-pin"
-                      checked={pinRequired}
-                      onCheckedChange={(c) => setPinRequired(!!c)}
-                    />
-                    <Label htmlFor="fido-pin" className="cursor-pointer leading-tight">
-                      <span className="font-medium">{t("auth.requirePin")}</span>
-                      <span className="block text-xs text-muted-foreground mt-0.5">
-                        {t("auth.requirePinHelp")}
-                      </span>
-                    </Label>
-                  </div>
-                  <div className="flex items-start gap-3">
-                    <Checkbox
-                      id="fido-touch"
-                      checked={touchRequired}
-                      onCheckedChange={(c) => setTouchRequired(!!c)}
-                    />
-                    <Label htmlFor="fido-touch" className="cursor-pointer leading-tight">
-                      <span className="font-medium">{t("auth.requireTouch")}</span>
-                      <span className="block text-xs text-muted-foreground mt-0.5">
-                        {t("auth.requireTouchHelp")}
-                      </span>
-                    </Label>
-                  </div>
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    id="ssh-fido-touch"
+                    checked={touchRequired}
+                    onCheckedChange={(checked) => {
+                      setTouchRequired(checked === true);
+                      setError(null);
+                    }}
+                  />
+                  <Label htmlFor="ssh-fido-touch" className="cursor-pointer">
+                    {t("auth.requireTouch")}
+                  </Label>
                 </div>
-              </>
-            )}
-          </div>
-        </ScrollArea>
+              </div>
+            </>
+          )}
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={submitting}>

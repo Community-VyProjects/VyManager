@@ -1,24 +1,40 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   Terminal,
   RefreshCw,
   Pencil,
-  AlertTriangle,
   Plug,
   KeyRound,
   Lock,
   ShieldAlert,
   Check,
   X,
+  Power,
+  Trash2,
+  Loader2,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
-import { sshService, SSHConfig, SSHCapabilities } from "@/lib/api/ssh";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { sshService, type SSHConfig, type SSHCapabilities } from "@/lib/api/ssh";
+import { sshRanges, type SSHRanges } from "@/lib/api/ssh-save-ops";
+import { pkiService } from "@/lib/api/pki";
+import type { ApiError } from "@/lib/types/api";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { SSHConnectionModal } from "./SSHConnectionModal";
@@ -27,6 +43,7 @@ import { SSHAlgorithmsModal } from "./SSHAlgorithmsModal";
 import { SSHProtectionModal } from "./SSHProtectionModal";
 
 type ModalKey = "connection" | "authentication" | "algorithms" | "protection" | null;
+type ServiceAction = "enable" | "remove";
 
 function Dash() {
   return <span className="text-muted-foreground">—</span>;
@@ -40,32 +57,108 @@ export function SSHContent() {
 
   const [config, setConfig] = useState<SSHConfig | null>(null);
   const [capabilities, setCapabilities] = useState<SSHCapabilities | null>(null);
+  const [ranges, setRanges] = useState<SSHRanges | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [openModal, setOpenModal] = useState<ModalKey>(null);
+  const [openSSHKeyNames, setOpenSSHKeyNames] = useState<string[]>([]);
 
-  const loadData = useCallback(async (refreshData = false) => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [cfg, caps] = await Promise.all([
-        sshService.getConfig(refreshData),
-        capabilities ? Promise.resolve(capabilities) : sshService.getCapabilities(),
-      ]);
-      setConfig(cfg);
-      setCapabilities(caps);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("content.loadFailed"));
-    } finally {
-      setLoading(false);
-    }
-    // capabilities fetched once; intentionally excluded from deps
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  // The service action the confirm dialog shows, kept after close so its text
+  // does not flip during the close animation, and the `configured` state it
+  // was opened for: a refresh that changes it closes the dialog.
+  const [serviceAction, setServiceAction] = useState<ServiceAction>("enable");
+  const [serviceOpenFor, setServiceOpenFor] = useState<boolean | null>(null);
+  const [serviceSaving, setServiceSaving] = useState(false);
+  const [serviceError, setServiceError] = useState<string | null>(null);
+
+  const loadData = useCallback(
+    async (refreshData: boolean) => {
+      try {
+        const [cfg, caps] = await Promise.all([
+          sshService.getConfig(refreshData),
+          sshService.getCapabilities(),
+        ]);
+        const bounds = sshRanges(caps);
+        if (!bounds) {
+          setError(t("content.loadFailed"));
+          return;
+        }
+        setConfig(cfg);
+        setCapabilities(caps);
+        setRanges(bounds);
+        setError(null);
+      } catch (err) {
+        setError((err as ApiError).message || t("content.loadFailed"));
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [t],
+  );
 
   useEffect(() => {
-    loadData();
+    void loadData(false);
   }, [loadData]);
+
+  const refresh = () => {
+    setRefreshing(true);
+    return loadData(true);
+  };
+
+  const retry = () => {
+    setLoading(true);
+    void loadData(false);
+  };
+
+  /** The authentication dialog picks `trusted-user-ca` from the `pki openssh` names. */
+  const openAuthentication = async () => {
+    if (capabilities?.features.trusted_user_ca) {
+      try {
+        const pki = await pkiService.getConfig();
+        setOpenSSHKeyNames(pki.openssh.map((key) => key.name));
+      } catch (err) {
+        setOpenSSHKeyNames([]);
+        // A 403 stays silent: the user may not read PKI.
+        if ((err as ApiError).status !== 403) {
+          setError((err as ApiError).message || t("content.loadKeysFailed"));
+        }
+      }
+    }
+    setOpenModal("authentication");
+  };
+
+  const openService = (action: ServiceAction) => {
+    if (!config) return;
+    setServiceError(null);
+    setServiceAction(action);
+    setServiceOpenFor(config.configured);
+  };
+
+  const handleServiceOpenChange = (next: boolean) => {
+    if (!next && serviceSaving) return;
+    if (!next) setServiceOpenFor(null);
+  };
+
+  const handleService = async (event: MouseEvent) => {
+    event.preventDefault();
+    if (!hasWrite) return;
+    setServiceSaving(true);
+    setServiceError(null);
+    try {
+      await sshService.setService(serviceAction === "enable");
+      setServiceOpenFor(null);
+      void refresh();
+    } catch (err) {
+      setServiceError(
+        (err as ApiError).message ||
+          t(serviceAction === "enable" ? "service.enableFailed" : "service.removeFailed"),
+      );
+    } finally {
+      setServiceSaving(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -75,24 +168,35 @@ export function SSHContent() {
     );
   }
 
-  if (error && (!config || !capabilities)) {
+  if (!config || !capabilities || !ranges) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
-        <Button variant="outline" onClick={() => loadData()}>
+        <p className="text-destructive whitespace-pre-wrap">{error ?? t("content.loadFailed")}</p>
+        <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
       </div>
     );
   }
 
-  if (!config || !capabilities) return null;
+  if (serviceOpenFor !== null && serviceOpenFor !== config.configured && !serviceSaving) {
+    setServiceOpenFor(null);
+  }
+  const serviceOpen = serviceOpenFor !== null && serviceOpenFor === config.configured;
 
-  const refresh = () => loadData(true);
+  const defaults = capabilities.defaults;
   const ac = config.access_control;
   const dp = config.dynamic_protection;
-  const fidoSupported = capabilities.features.fido.supported;
-  const caSupported = capabilities.features.trusted_user_ca.supported;
+  const fidoSupported = capabilities.features.fido;
+  const caSupported = capabilities.features.trusted_user_ca;
+  const writeBusy = refreshing || serviceSaving;
+  const closeModal = (open: boolean) => {
+    if (!open) setOpenModal(null);
+  };
+  const seconds = (value: string | null, fallback: string | undefined) =>
+    value
+      ? t("content.seconds", { value })
+      : t("content.defaultValue", { value: t("content.seconds", { value: fallback ?? "" }) });
 
   return (
     <>
@@ -109,56 +213,97 @@ export function SSHContent() {
                   <h1 className="text-2xl font-bold text-foreground">SSH</h1>
                   {!hasWrite && <Badge variant="secondary">{tc("readOnly")}</Badge>}
                 </div>
-                <p className="text-sm text-muted-foreground mt-0.5">
-                  {t("content.subtitle")}
-                </p>
+                <p className="text-sm text-muted-foreground mt-0.5">{t("content.subtitle")}</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={refresh}>
-              <RefreshCw className="h-4 w-4 mr-2" />
-              {tc("refresh")}
-            </Button>
+            <div className="flex items-center gap-2">
+              {hasWrite && !config.configured && (
+                <Button variant="outline" size="sm" onClick={() => openService("enable")} disabled={writeBusy}>
+                  <Power className="h-4 w-4 mr-2" />
+                  {t("service.enable")}
+                </Button>
+              )}
+              {hasWrite && config.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() => openService("remove")}
+                  disabled={writeBusy}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("service.remove")}
+                </Button>
+              )}
+              <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={writeBusy}>
+                <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? "animate-spin" : ""}`} />
+                {tc("refresh")}
+              </Button>
+            </div>
           </div>
 
           {error && (
-            <div className="mt-3 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-              <span className="whitespace-pre-wrap">{error}</span>
+            <div className="mt-3">
+              <FormErrorLine message={error} />
             </div>
           )}
         </div>
 
         {/* Body */}
         <div className="flex-1 p-6 pt-4 overflow-auto space-y-6">
-          {/* Connection */}
+          <SectionCard
+            icon={<Power className="h-4 w-4" />}
+            title={t("content.service")}
+          >
+            <BoolRow
+              label={tc("status")}
+              enabled={config.configured}
+              onText={tc("enabled")}
+              offText={tc("disabled")}
+            />
+          </SectionCard>
+
           <SectionCard
             icon={<Plug className="h-4 w-4" />}
             title={t("content.connection")}
-            hasWrite={hasWrite}
-            onEdit={() => setOpenModal("connection")}
+            onEdit={hasWrite ? () => setOpenModal("connection") : undefined}
+            disabled={writeBusy}
           >
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm">
-              <BadgeField label={t("content.ports")} values={config.ports} empty={t("content.defaultValue", { value: String(capabilities.features.port.default) })} />
+              <BadgeField
+                label={t("content.ports")}
+                values={config.ports}
+                empty={t("content.defaultValue", { value: defaults.port ?? "" })}
+              />
               <BadgeField label={t("content.listenAddresses")} values={config.listen_addresses} empty={t("content.allAddresses")} />
-              <BadgeField label="VRFs" values={config.vrfs} empty={t("content.defaultVrf")} />
-              <Field label={t("content.logLevel")} value={config.loglevel ?? t("content.defaultValue", { value: String(capabilities.features.loglevel.default) })} />
+              <BadgeField label={t("content.vrfs")} values={config.vrfs} empty={t("content.defaultVrf")} />
+              <Field
+                label={t("content.logLevel")}
+                value={config.loglevel ?? t("content.defaultValue", { value: defaults.loglevel ?? "" })}
+              />
               <Field
                 label={t("content.clientKeepalive")}
-                value={config.client_keepalive_interval ? t("content.seconds", { value: String(config.client_keepalive_interval) }) : null}
+                value={config.client_keepalive_interval ? t("content.seconds", { value: config.client_keepalive_interval }) : null}
               />
               <Field
                 label={t("content.rekeyLimit")}
-                value={formatRekey(config, (v) => t("content.minutes", { value: v }))}
+                value={
+                  [
+                    config.rekey.data ? t("content.megabytes", { value: config.rekey.data }) : null,
+                    config.rekey.time ? t("content.minutes", { value: config.rekey.time }) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" / ") || null
+                }
               />
             </dl>
           </SectionCard>
 
-          {/* Authentication & Access */}
           <SectionCard
             icon={<KeyRound className="h-4 w-4" />}
             title={t("content.authAccess")}
-            hasWrite={hasWrite}
-            onEdit={() => setOpenModal("authentication")}
+            onEdit={hasWrite ? () => void openAuthentication() : undefined}
+            disabled={writeBusy}
           >
             <div className="space-y-4">
               <BoolRow
@@ -172,9 +317,7 @@ export function SSHContent() {
                 <BadgeField label={t("content.allowGroups")} values={ac.allow_groups} empty={t("content.any")} />
                 <BadgeField label={t("content.denyUsers")} values={ac.deny_users} empty={tc("none")} />
                 <BadgeField label={t("content.denyGroups")} values={ac.deny_groups} empty={tc("none")} />
-                {caSupported && (
-                  <Field label={t("content.trustedUserCa")} value={config.trusted_user_ca} mono />
-                )}
+                {caSupported && <Field label={t("content.trustedUserCa")} value={config.trusted_user_ca} mono />}
               </dl>
               {fidoSupported && (
                 <div className="flex flex-wrap gap-6 pt-1">
@@ -185,28 +328,26 @@ export function SSHContent() {
             </div>
           </SectionCard>
 
-          {/* Algorithms */}
           <SectionCard
             icon={<Lock className="h-4 w-4" />}
             title={t("content.cryptoAlgorithms")}
-            hasWrite={hasWrite}
-            onEdit={() => setOpenModal("algorithms")}
+            onEdit={hasWrite ? () => setOpenModal("algorithms") : undefined}
+            disabled={writeBusy}
           >
             <div className="space-y-3">
               <BadgeRow label={t("content.ciphers")} values={config.ciphers} />
-              <BadgeRow label="MACs" values={config.macs} />
+              <BadgeRow label={t("content.macs")} values={config.macs} />
               <BadgeRow label={t("content.keyExchange")} values={config.key_exchanges} />
               <BadgeRow label={t("content.hostKeyAlgorithms")} values={config.hostkey_algorithms} />
               <BadgeRow label={t("content.pubkeyAlgorithms")} values={config.pubkey_accepted_algorithms} />
             </div>
           </SectionCard>
 
-          {/* Protection */}
           <SectionCard
             icon={<ShieldAlert className="h-4 w-4" />}
             title={t("content.protection")}
-            hasWrite={hasWrite}
-            onEdit={() => setOpenModal("protection")}
+            onEdit={hasWrite ? () => setOpenModal("protection") : undefined}
+            disabled={writeBusy}
           >
             <div className="space-y-4">
               <BoolRow
@@ -223,9 +364,12 @@ export function SSHContent() {
               />
               {dp.enabled && (
                 <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-3 text-sm pl-1">
-                  <Field label={t("content.threshold")} value={dp.threshold ?? t("content.defaultValue", { value: String(capabilities.features.dynamic_protection.defaults.threshold) })} />
-                  <Field label={t("content.blockTime")} value={dp.block_time ? t("content.seconds", { value: String(dp.block_time) }) : t("content.defaultValue", { value: t("content.seconds", { value: String(capabilities.features.dynamic_protection.defaults.block_time) }) })} />
-                  <Field label={t("content.detectTime")} value={dp.detect_time ? t("content.seconds", { value: String(dp.detect_time) }) : t("content.defaultValue", { value: t("content.seconds", { value: String(capabilities.features.dynamic_protection.defaults.detect_time) }) })} />
+                  <Field
+                    label={t("content.threshold")}
+                    value={dp.threshold ?? t("content.defaultValue", { value: defaults.dynamic_protection_threshold ?? "" })}
+                  />
+                  <Field label={t("content.blockTime")} value={seconds(dp.block_time, defaults.dynamic_protection_block_time)} />
+                  <Field label={t("content.detectTime")} value={seconds(dp.detect_time, defaults.dynamic_protection_detect_time)} />
                   <BadgeField label={t("content.allowFrom")} values={dp.allow_from} empty={tc("none")} />
                 </dl>
               )}
@@ -234,55 +378,83 @@ export function SSHContent() {
         </div>
       </div>
 
-      {/* Modals */}
       {openModal === "connection" && (
         <SSHConnectionModal
           open
-          onOpenChange={(o) => !o && setOpenModal(null)}
+          onOpenChange={closeModal}
           config={config}
           capabilities={capabilities}
-          onSuccess={refresh}
+          ranges={ranges}
+          onSuccess={() => void refresh()}
         />
       )}
       {openModal === "authentication" && (
         <SSHAuthenticationModal
           open
-          onOpenChange={(o) => !o && setOpenModal(null)}
+          onOpenChange={closeModal}
           config={config}
           capabilities={capabilities}
-          onSuccess={refresh}
+          ranges={ranges}
+          openSSHKeyNames={openSSHKeyNames}
+          onSuccess={() => void refresh()}
         />
       )}
       {openModal === "algorithms" && (
         <SSHAlgorithmsModal
           open
-          onOpenChange={(o) => !o && setOpenModal(null)}
+          onOpenChange={closeModal}
           config={config}
           capabilities={capabilities}
-          onSuccess={refresh}
+          ranges={ranges}
+          onSuccess={() => void refresh()}
         />
       )}
       {openModal === "protection" && (
         <SSHProtectionModal
           open
-          onOpenChange={(o) => !o && setOpenModal(null)}
+          onOpenChange={closeModal}
           config={config}
           capabilities={capabilities}
-          onSuccess={refresh}
+          ranges={ranges}
+          onSuccess={() => void refresh()}
         />
       )}
+
+      <AlertDialog open={serviceOpen} onOpenChange={handleServiceOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {serviceAction === "enable" ? t("service.enableTitle") : t("service.removeTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {serviceAction === "enable" ? t("service.enableDescription") : t("service.removeDescription")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+
+          <FormErrorLine message={serviceError} />
+
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={serviceSaving}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleService}
+              disabled={serviceSaving}
+              className={
+                serviceAction === "remove"
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : undefined
+              }
+            >
+              {serviceSaving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+              {serviceAction === "enable" ? t("service.enable") : t("service.remove")}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </>
   );
 }
 
 // ---------------------------------------------------------------- helpers
-
-function formatRekey(config: SSHConfig, minutes: (value: string) => string): string | null {
-  const parts: string[] = [];
-  if (config.rekey.data) parts.push(`${config.rekey.data} MB`);
-  if (config.rekey.time) parts.push(minutes(String(config.rekey.time)));
-  return parts.length > 0 ? parts.join(" / ") : null;
-}
 
 function Field({ label, value, mono }: { label: string; value?: string | null; mono?: boolean }) {
   return (
@@ -301,7 +473,9 @@ function BadgeField({ label, values, empty }: { label: string; values: string[];
         {values.length > 0 ? (
           <div className="flex flex-wrap gap-1.5">
             {values.map((v) => (
-              <Badge key={v} variant="secondary" className="font-mono text-xs">{v}</Badge>
+              <Badge key={v} variant="secondary" className="font-mono text-xs">
+                {v}
+              </Badge>
             ))}
           </div>
         ) : (
@@ -320,7 +494,9 @@ function BadgeRow({ label, values }: { label: string; values: string[] }) {
       {values.length > 0 ? (
         <div className="flex flex-wrap gap-1.5">
           {values.map((v) => (
-            <Badge key={v} variant="secondary" className="font-mono text-xs">{v}</Badge>
+            <Badge key={v} variant="secondary" className="font-mono text-xs">
+              {v}
+            </Badge>
           ))}
         </div>
       ) : (
@@ -364,12 +540,13 @@ function BoolInline({ label, enabled }: { label: string; enabled: boolean }) {
 interface SectionCardProps {
   icon: React.ReactNode;
   title: string;
-  hasWrite: boolean;
-  onEdit: () => void;
+  /** Shown only to writers. */
+  onEdit?: () => void;
+  disabled?: boolean;
   children: React.ReactNode;
 }
 
-function SectionCard({ icon, title, hasWrite, onEdit, children }: SectionCardProps) {
+function SectionCard({ icon, title, onEdit, disabled, children }: SectionCardProps) {
   const tc = useTranslations("common");
   return (
     <Card>
@@ -379,8 +556,8 @@ function SectionCard({ icon, title, hasWrite, onEdit, children }: SectionCardPro
             {icon}
             {title}
           </CardTitle>
-          {hasWrite && (
-            <Button size="sm" variant="outline" onClick={onEdit}>
+          {onEdit && (
+            <Button size="sm" variant="outline" onClick={onEdit} disabled={disabled}>
               <Pencil className="h-4 w-4 mr-1" />
               {tc("edit")}
             </Button>

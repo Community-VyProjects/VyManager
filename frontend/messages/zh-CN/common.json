@@ -24,6 +24,7 @@
   "refresh": "刷新",
   "remove": "移除",
   "removeValue": "移除 {value}",
+  "addValue": "添加到{label}",
   "retry": "重试",
   "save": "保存",
   "saving": "正在保存...",
