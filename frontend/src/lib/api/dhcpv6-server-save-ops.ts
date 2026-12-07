@@ -112,7 +112,7 @@ function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey
 
 /** Shared-network, range and NIS domain names (lab `--regex`, the builder checks the same). */
 const NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
-/** Shared-network description: one line of at most this many characters (the builder checks the same). */
+/** Shared-network description: one line of at most this many UTF-8 bytes (the builder checks the same). */
 const DESCRIPTION_MAX = 255;
 /** Cisco TFTP servers one subnet may list (lab verify, both versions). */
 const CISCO_TFTP_MAX = 2;

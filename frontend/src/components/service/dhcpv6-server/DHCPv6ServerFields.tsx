@@ -64,14 +64,12 @@ export function TextField({
   value,
   onChange,
   disabled = false,
-  maxLength,
 }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
-  maxLength?: number;
 }) {
   return (
     <div className="space-y-2">
@@ -81,7 +79,6 @@ export function TextField({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
-        maxLength={maxLength}
         className="font-mono"
       />
     </div>

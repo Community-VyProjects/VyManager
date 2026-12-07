@@ -461,6 +461,7 @@ def test_builder_rejects_values_the_device_rejects(version, method, args, detail
         ("1.4", "set_static_mapping_duid", M + ("0:1:ab",)),
         ("1.5", "set_static_mapping_duid", M + ("00:01:ab",)),
         ("1.4", "set_network_description", N + ("x" * 255,)),
+        ("1.5", "set_network_description", N + ("中" * 85,)),
         ("1.5", "set_shared_network", ("_a-b.c+d",)),
         ("1.4", "set_static_mapping", S + ("-h_1.x",)),
         ("1.5", "set_static_mapping", S + ("h-1.x",)),
