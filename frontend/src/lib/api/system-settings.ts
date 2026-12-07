@@ -22,7 +22,6 @@ export interface PerformanceOption {
 }
 
 export interface SystemCapabilities {
-  version: string;
   syslog: {
     local_target: string;
     remote_target: string;
@@ -44,16 +43,11 @@ export interface SystemCapabilities {
   features: {
     watchdog: { supported: boolean };
     wireless: { supported: boolean };
-    frr_profile: { supported: boolean };
-    operator_group: { supported: boolean };
+    frr_profile: { supported: boolean; profiles: string[] };
     standalone_sflow: { supported: boolean };
     resource_limits: { supported: boolean };
   };
   performance_options: PerformanceOption[];
-  version_info: {
-    is_1_4: boolean;
-    is_1_5: boolean;
-  };
 }
 
 // ============================================================================

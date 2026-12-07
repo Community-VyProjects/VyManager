@@ -3,7 +3,53 @@
 from pathlib import Path
 from typing import Any
 
+import pytest
+
+from tests.system_config_expected import (
+    EXPECTED_UNCONFIGURED_V1_4,
+    EXPECTED_UNCONFIGURED_V1_5,
+    EXPECTED_V1_4,
+    EXPECTED_V1_5,
+)
+from tests.system_config_samples import TREE_UNCONFIGURED, TREE_V1_4, TREE_V1_5
+from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.system_versions import get_system_mapper
+
+ROLLING = "2026.09.23-0027-rolling"
+
+
+@pytest.mark.parametrize(
+    "version, tree, expected",
+    [
+        ("1.5", TREE_V1_5, EXPECTED_V1_5),
+        (ROLLING, TREE_V1_5, EXPECTED_V1_5),
+        ("1.4", TREE_V1_4, EXPECTED_V1_4),
+        ("1.4.3", TREE_V1_4, EXPECTED_V1_4),
+        ("1.5", TREE_UNCONFIGURED, EXPECTED_UNCONFIGURED_V1_5),
+        ("1.4", TREE_UNCONFIGURED, EXPECTED_UNCONFIGURED_V1_4),
+        ("1.5", {"system": {}}, EXPECTED_UNCONFIGURED_V1_5),
+        ("1.4", {"system": None}, EXPECTED_UNCONFIGURED_V1_4),
+    ],
+)
+def test_sample_tree_parses_into_the_router_model(version, tree, expected):
+    """Every leaf the parse reads, through ``parse_config`` into ``SystemConfig``.
+
+    The expected answers were taken on beta before the mapper reshape, so the
+    reshape cannot change GET /config for either version.
+    """
+    from routers.system.system import SystemConfig
+
+    mapper = get_system_mapper(version)
+    assert type(mapper) is type(CommandMapperRegistry.get_mapper("system", version))
+    assert SystemConfig(**mapper.parse_config(tree)).model_dump() == expected
+
+
+def test_the_two_versions_read_different_keys_from_the_samples():
+    assert EXPECTED_V1_5["syslog"] != EXPECTED_V1_4["syslog"]
+    assert EXPECTED_V1_5["flow_accounting"] != EXPECTED_V1_4["flow_accounting"]
+    assert EXPECTED_V1_5["conntrack_global_timeouts"] is None
+    assert EXPECTED_V1_4["conntrack_global_timeouts"] is not None
+    assert EXPECTED_UNCONFIGURED_V1_5 == EXPECTED_UNCONFIGURED_V1_4
 
 
 def _tree_with_versioned_nodes():

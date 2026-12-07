@@ -1,24 +1,18 @@
+"""Factory for the system option performance mapper.
+
+Both labs have the leaf; only the profile list differs. 1.4 uses the shared
+class, everything else (1.5 and rolling) the 1.5 subclass.
 """
-System Option Performance Mapper - Version-Specific Implementations
-"""
 
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    from ..performance import SystemPerformanceMapper
+from ..performance import SystemPerformanceMapper
+from .v1_5 import SystemPerformanceMapperV1_5
 
 
-def get_system_performance_mapper(version: str) -> "SystemPerformanceMapper":
-    """
-    Factory for the system performance mapper for the given VyOS version.
-    """
-    from .v1_4 import SystemPerformanceMapper_v1_4
-    from .v1_5 import SystemPerformanceMapper_v1_5
-
-    if version.startswith("1.4"):
-        return SystemPerformanceMapper_v1_4(version)
-    # 1.5 and unknown default to 1.5
-    return SystemPerformanceMapper_v1_5(version)
+def get_system_performance_mapper(version: str) -> SystemPerformanceMapper:
+    """Return the shared class on a 1.4 device, else the 1.5 subclass."""
+    if "1.4" in version:
+        return SystemPerformanceMapper(version)
+    return SystemPerformanceMapperV1_5(version)
 
 
-__all__ = ["get_system_performance_mapper"]
+__all__ = ["SystemPerformanceMapperV1_5", "get_system_performance_mapper"]

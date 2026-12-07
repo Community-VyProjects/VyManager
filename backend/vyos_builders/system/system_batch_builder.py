@@ -1,32 +1,56 @@
-"""
-System Batch Builder
+"""System Batch Builder.
 
-Builds VyOS batch operations for all system configuration subsections:
-  - General (hostname, domain, name-server, time-zone)
-  - Login (users, SSH keys, banners, timeout, max-login-session, RADIUS, TACACS)
-  - Syslog (version-aware: local/global, remote/host, file, user, marker)
-  - Conntrack (modules, TCP, table sizes, flow-accounting, log, ignore rules, timeouts)
-  - Config management (revisions, archive)
-  - Static host mapping
-  - Console devices
-  - IP / IPv6 settings
-  - Proxy
-  - Flow accounting (NetFlow, sFlow)
-  - Task scheduler
-  - Update check
-  - FRR (profile, bmp, descriptors, irdp, snmp)
-  - LCD
-  - Logs / logrotate
-  - System options
-  - Acceleration
-  - Watchdog (1.5 only)
-  - Wireless (1.5 only)
-  - Sysctl parameters
+Generates VyOS set/delete operations for ``system``.
+
+Leaves both labs have run on every version. Version-only nodes go through
+``_versioned_path``: the mapper allowlist decides, and a node this device
+lacks raises ``ValueError``, which the batch route answers with a 400. A set
+whose argument names a child node or a tag with a fixed lab list (conntrack
+module, log event, rule family, timeout state, syslog facility and level, FRR
+daemon and profile) is checked against that list and raises ``ValueError``
+too. Deletes skip the list, so a stale value stays deletable; only the rule
+family (``ipv4`` or ``ipv6``, a fixed node) is checked on deletes as well.
+
+The batch route binds the request's ``item_name`` to the first parameter of
+every op. An op on a node that has no name of its own still takes that
+parameter (``module``, ``server``, ``facility`` or ``event``) and ignores it.
 """
 
-from typing import Dict, Any
-from vyos_mappers import CommandMapperRegistry
+from typing import Any, Dict, List, Sequence, cast
+
 from vyos_builders.base import BatchBuilder
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.system.system import (
+    CONNTRACK_LOG_EVENTS,
+    CONNTRACK_LOG_LEVELS,
+    CONNTRACK_LOG_PROTOCOLS,
+    CONNTRACK_RULE_FAMILIES,
+    CONNTRACK_RULE_UDP_STATES,
+    CONNTRACK_TCP_LOOSE,
+    CONNTRACK_TCP_STATES,
+    CONNTRACK_TIMEOUT_NODE,
+    FRR_PROFILE_NODE,
+    FRR_SNMP_DAEMONS,
+    KERNEL_CPU_NODE,
+    KERNEL_DISABLE_HPET_NODE,
+    KERNEL_DISABLE_MCE_NODE,
+    KERNEL_DISABLE_SOFTLOCKUP_NODE,
+    KERNEL_MEMORY_NODE,
+    NETFLOW_FLOW_TIMEOUT_NODE,
+    NETFLOW_SERVER_SOURCE_NODE,
+    NETFLOW_SOURCE_ADDRESS_NODE,
+    OPERATOR_GROUP_NODE,
+    REBOOT_ON_UPGRADE_FAILURE_NODE,
+    RESOURCE_LIMITS_NODE,
+    SFLOW_ENABLE_EGRESS_NODE,
+    SYSLOG_FILE_NODE,
+    SYSLOG_MARKER_DISABLE_NODE,
+    SYSLOG_USER_NODE,
+    TCP_MSS_PROBING,
+    WATCHDOG_NODE,
+    WIRELESS_NODE,
+    SystemMapper,
+)
 
 
 class SystemBatchBuilder(BatchBuilder):
@@ -34,7 +58,7 @@ class SystemBatchBuilder(BatchBuilder):
 
     def __init__(self, version: str):
         super().__init__(version)
-        self.mapper = CommandMapperRegistry.get_mapper("system", version)
+        self.mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", version))
 
     # =========================================================================
     # Core helpers
@@ -43,6 +67,70 @@ class SystemBatchBuilder(BatchBuilder):
     def clear(self) -> "SystemBatchBuilder":
         self._operations.clear()
         return self
+
+    def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
+        """Path for a node only one VyOS version has; ValueError elsewhere."""
+        self.mapper.require_node(node)
+        return getattr(self.mapper, method)(*args)
+
+    @staticmethod
+    def _one_of(value: str, allowed: Sequence[str], label: str) -> str:
+        """A value the lab takes only from a fixed list."""
+        if value not in allowed:
+            raise ValueError(f"Invalid {label}: {value}")
+        return value
+
+    def _family(self, ip_version: str) -> str:
+        return self._one_of(ip_version, CONNTRACK_RULE_FAMILIES, "conntrack rule family")
+
+    def _facility(self, facility: str) -> str:
+        return self._one_of(facility, self.mapper.syslog_facilities(), "syslog facility")
+
+    def _level(self, level: str) -> str:
+        return self._one_of(level, self.mapper.syslog_levels(), "syslog level")
+
+    # =========================================================================
+    # Capabilities
+    # =========================================================================
+
+    def get_capabilities(self) -> Dict[str, Any]:
+        """Flags for the version-only nodes, target names and value lists.
+
+        Read from the mapper. Both labs have the syslog console target and
+        the remote ``format`` leaves, so those two flags are always on.
+        """
+        m = self.mapper
+        nodes = m.versioned_nodes()
+        return {
+            "syslog": {
+                "local_target": m.SYSLOG_LOCAL,
+                "remote_target": m.SYSLOG_REMOTE,
+                "supports_console": True,
+                "supports_file": SYSLOG_FILE_NODE in nodes,
+                "supports_user": SYSLOG_USER_NODE in nodes,
+                "supports_marker_disable": SYSLOG_MARKER_DISABLE_NODE in nodes,
+                "supports_remote_format": True,
+                "facilities": list(m.syslog_facilities()),
+                "levels": list(m.syslog_levels()),
+            },
+            "conntrack": {
+                "available_modules": list(m.conntrack_modules()),
+                "supports_global_timeouts": CONNTRACK_TIMEOUT_NODE in nodes,
+            },
+            "login": {
+                "supports_operator_group": OPERATOR_GROUP_NODE in nodes,
+            },
+            "features": {
+                "watchdog": {"supported": WATCHDOG_NODE in nodes},
+                "wireless": {"supported": WIRELESS_NODE in nodes},
+                "frr_profile": {
+                    "supported": FRR_PROFILE_NODE in nodes,
+                    "profiles": list(m.frr_profiles()),
+                },
+                "standalone_sflow": {"supported": m.sflow_is_standalone()},
+                "resource_limits": {"supported": RESOURCE_LIMITS_NODE in nodes},
+            },
+        }
 
     # =========================================================================
     # General system settings
@@ -221,26 +309,33 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_tacacs(self, server: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_tacacs_path())
 
-    # ---- Operator group ----
+    # ---- Operator group (1.5) ----
 
     def set_operator_group_allow(self, group: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_operator_group_allow_path(group, value))
+        return self.add_set(self._versioned_path(OPERATOR_GROUP_NODE, "get_operator_group_allow_path", group, value))
 
     def delete_operator_group(self, group: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_operator_group_path(group))
+        return self.add_delete(self._versioned_path(OPERATOR_GROUP_NODE, "get_delete_operator_group_path", group))
 
     # =========================================================================
     # Syslog
     # =========================================================================
 
     def set_syslog_local_facility(self, facility: str, level: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_syslog_local_facility_path(facility, level))
+        return self.add_set(
+            self.mapper.get_syslog_local_facility_path(self._facility(facility), self._level(level))
+        )
 
     def delete_syslog_local_facility(self, facility: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_syslog_local_facility_path(facility))
 
+    def delete_syslog_local(self) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_syslog_local_path())
+
     def set_syslog_remote_facility(self, host: str, facility: str, level: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_syslog_remote_facility_path(host, facility, level))
+        return self.add_set(
+            self.mapper.get_syslog_remote_facility_path(host, self._facility(facility), self._level(level))
+        )
 
     def set_syslog_remote_port(self, host: str, port: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_syslog_remote_port_path(host, port))
@@ -261,7 +356,9 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_syslog_remote_format_octet_counted_path(host))
 
     def set_syslog_console_facility(self, facility: str, level: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_syslog_console_facility_path(facility, level))
+        return self.add_set(
+            self.mapper.get_syslog_console_facility_path(self._facility(facility), self._level(level))
+        )
 
     def delete_syslog_console_facility(self, facility: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_syslog_console_facility_path(facility))
@@ -270,7 +367,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_syslog_preserve_fqdn_path())
 
     def delete_syslog_preserve_fqdn(self) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_syslog_preserve_fqdn_path())
+        return self.add_delete(self.mapper.get_syslog_preserve_fqdn_path())
 
     def set_syslog_marker_interval(self, facility: str, interval: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_syslog_marker_interval_path(interval))
@@ -278,30 +375,48 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_syslog_marker_interval(self, facility: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_syslog_marker_interval_path())
 
+    # Marker disable (1.5)
     def set_syslog_marker_disable(self, facility: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_syslog_marker_disable_path())
+        return self.add_set(self._versioned_path(SYSLOG_MARKER_DISABLE_NODE, "get_syslog_marker_disable_path"))
 
     def delete_syslog_marker_disable(self, facility: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_syslog_marker_disable_path())
+        return self.add_delete(self._versioned_path(SYSLOG_MARKER_DISABLE_NODE, "get_syslog_marker_disable_path"))
 
-    # 1.4-only syslog targets
+    # File and user targets (1.4)
     def set_syslog_file_facility(self, filename: str, facility: str, level: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_syslog_file_facility_path(filename, facility, level))
+        return self.add_set(
+            self._versioned_path(
+                SYSLOG_FILE_NODE,
+                "get_syslog_file_facility_path",
+                filename,
+                self._facility(facility),
+                self._level(level),
+            )
+        )
 
     def delete_syslog_file(self, filename: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_syslog_file_path(filename))
+        return self.add_delete(self._versioned_path(SYSLOG_FILE_NODE, "get_delete_syslog_file_path", filename))
 
     def set_syslog_user_facility(self, username: str, facility: str, level: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_syslog_user_facility_path(username, facility, level))
+        return self.add_set(
+            self._versioned_path(
+                SYSLOG_USER_NODE,
+                "get_syslog_user_facility_path",
+                username,
+                self._facility(facility),
+                self._level(level),
+            )
+        )
 
     def delete_syslog_user(self, username: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_syslog_user_path(username))
+        return self.add_delete(self._versioned_path(SYSLOG_USER_NODE, "get_delete_syslog_user_path", username))
 
     # =========================================================================
     # Conntrack
     # =========================================================================
 
     def add_conntrack_module(self, module: str) -> "SystemBatchBuilder":
+        self._one_of(module, self.mapper.conntrack_modules(), "conntrack module")
         return self.add_set(self.mapper.get_conntrack_module_path(module))
 
     def delete_conntrack_module(self, module: str) -> "SystemBatchBuilder":
@@ -317,6 +432,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_conntrack_expect_table_size_path(size))
 
     def set_conntrack_tcp_loose(self, value: str) -> "SystemBatchBuilder":
+        self._one_of(value, CONNTRACK_TCP_LOOSE, "conntrack tcp loose value")
         return self.add_set(self.mapper.get_conntrack_tcp_loose_path(value))
 
     def set_conntrack_tcp_half_open(self, count: str) -> "SystemBatchBuilder":
@@ -333,12 +449,15 @@ class SystemBatchBuilder(BatchBuilder):
 
     # Conntrack log
     def set_conntrack_log_event(self, event: str, protocol: str) -> "SystemBatchBuilder":
+        self._one_of(event, CONNTRACK_LOG_EVENTS, "conntrack log event")
+        self._one_of(protocol, CONNTRACK_LOG_PROTOCOLS, "conntrack log protocol")
         return self.add_set(self.mapper.get_conntrack_log_event_path(event, protocol))
 
     def delete_conntrack_log_event(self, event: str, protocol: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_conntrack_log_event_path(event, protocol))
 
     def set_conntrack_log_level(self, event: str, level: str) -> "SystemBatchBuilder":
+        self._one_of(level, CONNTRACK_LOG_LEVELS, "conntrack log level")
         return self.add_set(self.mapper.get_conntrack_log_level_path(level))
 
     def delete_conntrack_log_level(self, event: str) -> "SystemBatchBuilder":
@@ -358,75 +477,145 @@ class SystemBatchBuilder(BatchBuilder):
 
     # Conntrack ignore rules
     def set_conntrack_ignore_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_path(ip_version, rule))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_path(self._family(ip_version), rule))
 
     def delete_conntrack_ignore_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_conntrack_ignore_rule_path(ip_version, rule))
+        return self.add_delete(self.mapper.get_delete_conntrack_ignore_rule_path(self._family(ip_version), rule))
 
     def set_conntrack_ignore_rule_description(self, ip_version: str, rule: str, desc: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_description_path(ip_version, rule, desc))
+        return self.add_set(
+            self.mapper.get_conntrack_ignore_rule_description_path(self._family(ip_version), rule, desc)
+        )
 
     def set_conntrack_ignore_rule_src_address(self, ip_version: str, rule: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_src_address_path(ip_version, rule, addr))
+        return self.add_set(
+            self.mapper.get_conntrack_ignore_rule_src_address_path(self._family(ip_version), rule, addr)
+        )
 
     def set_conntrack_ignore_rule_src_port(self, ip_version: str, rule: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_src_port_path(ip_version, rule, port))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_src_port_path(self._family(ip_version), rule, port))
 
     def set_conntrack_ignore_rule_dst_address(self, ip_version: str, rule: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_dst_address_path(ip_version, rule, addr))
+        return self.add_set(
+            self.mapper.get_conntrack_ignore_rule_dst_address_path(self._family(ip_version), rule, addr)
+        )
 
     def set_conntrack_ignore_rule_dst_port(self, ip_version: str, rule: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_dst_port_path(ip_version, rule, port))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_dst_port_path(self._family(ip_version), rule, port))
 
     def set_conntrack_ignore_rule_protocol(self, ip_version: str, rule: str, proto: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_protocol_path(ip_version, rule, proto))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_protocol_path(self._family(ip_version), rule, proto))
 
-    def set_conntrack_ignore_rule_inbound_interface(self, ip_version: str, rule: str, iface: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_inbound_interface_path(ip_version, rule, iface))
+    def set_conntrack_ignore_rule_inbound_interface(
+        self, ip_version: str, rule: str, iface: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_ignore_rule_inbound_interface_path(self._family(ip_version), rule, iface)
+        )
 
-    # Conntrack global timeouts (1.4 only — paths return [] on 1.5)
+    # Conntrack global timeouts (1.4)
     def set_conntrack_timeout_icmp(self, module: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_icmp_path(value))
+        return self.add_set(self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_conntrack_timeout_icmp_path", value))
+
+    def delete_conntrack_timeout_icmp(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_delete_conntrack_timeout_icmp_path"))
 
     def set_conntrack_timeout_other(self, module: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_other_path(value))
+        return self.add_set(self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_conntrack_timeout_other_path", value))
+
+    def delete_conntrack_timeout_other(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_delete_conntrack_timeout_other_path"))
 
     def set_conntrack_timeout_tcp(self, state: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_tcp_path(state, value))
+        path = self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_conntrack_timeout_tcp_path", state, value)
+        self._one_of(state, CONNTRACK_TCP_STATES, "conntrack tcp state")
+        return self.add_set(path)
+
+    def delete_conntrack_timeout_tcp(self, state: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_delete_conntrack_timeout_tcp_path", state)
+        )
 
     def set_conntrack_timeout_udp(self, subtype: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_udp_path(subtype, value))
+        path = self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_conntrack_timeout_udp_path", subtype, value)
+        self._one_of(subtype, self.mapper.conntrack_timeout_udp_states(), "conntrack udp state")
+        return self.add_set(path)
+
+    def delete_conntrack_timeout_udp(self, subtype: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(CONNTRACK_TIMEOUT_NODE, "get_delete_conntrack_timeout_udp_path", subtype)
+        )
 
     # Conntrack timeout custom rules
     def set_conntrack_timeout_custom_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_path(ip_version, rule))
+        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_path(self._family(ip_version), rule))
 
     def delete_conntrack_timeout_custom_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_conntrack_timeout_custom_rule_path(ip_version, rule))
+        return self.add_delete(
+            self.mapper.get_delete_conntrack_timeout_custom_rule_path(self._family(ip_version), rule)
+        )
 
-    def set_conntrack_timeout_custom_rule_description(self, ip_version: str, rule: str, desc: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_description_path(ip_version, rule, desc))
+    def set_conntrack_timeout_custom_rule_description(
+        self, ip_version: str, rule: str, desc: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_description_path(self._family(ip_version), rule, desc)
+        )
 
-    def set_conntrack_timeout_custom_rule_src_address(self, ip_version: str, rule: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_src_address_path(ip_version, rule, addr))
+    def set_conntrack_timeout_custom_rule_src_address(
+        self, ip_version: str, rule: str, addr: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_src_address_path(self._family(ip_version), rule, addr)
+        )
 
-    def set_conntrack_timeout_custom_rule_src_port(self, ip_version: str, rule: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_src_port_path(ip_version, rule, port))
+    def set_conntrack_timeout_custom_rule_src_port(
+        self, ip_version: str, rule: str, port: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_src_port_path(self._family(ip_version), rule, port)
+        )
 
-    def set_conntrack_timeout_custom_rule_dst_address(self, ip_version: str, rule: str, addr: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_dst_address_path(ip_version, rule, addr))
+    def set_conntrack_timeout_custom_rule_dst_address(
+        self, ip_version: str, rule: str, addr: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_dst_address_path(self._family(ip_version), rule, addr)
+        )
 
-    def set_conntrack_timeout_custom_rule_dst_port(self, ip_version: str, rule: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_dst_port_path(ip_version, rule, port))
+    def set_conntrack_timeout_custom_rule_dst_port(
+        self, ip_version: str, rule: str, port: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_dst_port_path(self._family(ip_version), rule, port)
+        )
 
-    def set_conntrack_timeout_custom_rule_inbound_interface(self, ip_version: str, rule: str, iface: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_inbound_interface_path(ip_version, rule, iface))
+    def set_conntrack_timeout_custom_rule_inbound_interface(
+        self, ip_version: str, rule: str, iface: str
+    ) -> "SystemBatchBuilder":
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_inbound_interface_path(
+                self._family(ip_version), rule, iface
+            )
+        )
 
-    def set_conntrack_timeout_custom_rule_tcp_state(self, ip_version: str, rule: str, state: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_tcp_state_path(ip_version, rule, state, value))
+    def set_conntrack_timeout_custom_rule_tcp_state(
+        self, ip_version: str, rule: str, state: str, value: str
+    ) -> "SystemBatchBuilder":
+        self._one_of(state, CONNTRACK_TCP_STATES, "conntrack tcp state")
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_tcp_state_path(self._family(ip_version), rule, state, value)
+        )
 
-    def set_conntrack_timeout_custom_rule_udp_state(self, ip_version: str, rule: str, subtype: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_udp_state_path(ip_version, rule, subtype, value))
+    def set_conntrack_timeout_custom_rule_udp_state(
+        self, ip_version: str, rule: str, subtype: str, value: str
+    ) -> "SystemBatchBuilder":
+        self._one_of(subtype, CONNTRACK_RULE_UDP_STATES, "conntrack udp state")
+        return self.add_set(
+            self.mapper.get_conntrack_timeout_custom_rule_udp_state_path(
+                self._family(ip_version), rule, subtype, value
+            )
+        )
 
     # =========================================================================
     # Config management
@@ -450,6 +639,9 @@ class SystemBatchBuilder(BatchBuilder):
 
     def set_static_host(self, hostname: str, ip: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_static_host_inet_path(hostname, ip))
+
+    def delete_static_host_inet(self, hostname: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_static_host_inet_path(hostname))
 
     def delete_static_host(self, hostname: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_static_host_path(hostname))
@@ -477,61 +669,51 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_console_powersave_path())
 
     # =========================================================================
-    # Watchdog (1.5 only)
+    # Watchdog (1.5)
     # =========================================================================
 
     def set_watchdog_timeout(self, timeout: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_watchdog_timeout_path(timeout))
+        return self.add_set(self._versioned_path(WATCHDOG_NODE, "get_watchdog_timeout_path", timeout))
 
     def delete_watchdog_timeout(self) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_watchdog_timeout_path())
+        return self.add_delete(self._versioned_path(WATCHDOG_NODE, "get_delete_watchdog_timeout_path"))
 
     def set_watchdog_reboot_timeout(self, timeout: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_watchdog_reboot_timeout_path(timeout))
+        return self.add_set(self._versioned_path(WATCHDOG_NODE, "get_watchdog_reboot_timeout_path", timeout))
+
+    def set_watchdog_shutdown_timeout(self, timeout: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(WATCHDOG_NODE, "get_watchdog_shutdown_timeout_path", timeout))
+
+    def set_watchdog_module(self, module: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(WATCHDOG_NODE, "get_watchdog_module_path", module))
 
     # =========================================================================
-    # Wireless (1.5 only)
+    # Wireless (1.5)
     # =========================================================================
 
     def set_wireless_country_code(self, code: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_wireless_country_code_path(code))
+        return self.add_set(self._versioned_path(WIRELESS_NODE, "get_wireless_country_code_path", code))
 
     def delete_wireless_country_code(self) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_wireless_country_code_path())
+        return self.add_delete(self._versioned_path(WIRELESS_NODE, "get_delete_wireless_country_code_path"))
 
     # =========================================================================
-    # FRR profile and extensions
+    # FRR profile (1.5) and extensions
     # =========================================================================
 
     def set_frr_profile(self, profile: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_frr_profile_path(profile))
+        path = self._versioned_path(FRR_PROFILE_NODE, "get_frr_profile_path", profile)
+        self._one_of(profile, self.mapper.frr_profiles(), "FRR profile")
+        return self.add_set(path)
 
     def delete_frr_profile(self) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_profile_path())
+        return self.add_delete(self._versioned_path(FRR_PROFILE_NODE, "get_delete_frr_profile_path"))
 
     def set_frr_bmp(self, module: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_frr_bmp_path())
 
     def delete_frr_bmp(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_frr_bmp_path())
-
-    def set_frr_bmp_target(self, name: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_frr_bmp_target_path(name))
-
-    def delete_frr_bmp_target(self, name: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_bmp_target_path(name))
-
-    def set_frr_bmp_target_address(self, name: str, address: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_frr_bmp_target_address_path(name, address))
-
-    def delete_frr_bmp_target_address(self, name: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_bmp_target_address_path(name))
-
-    def set_frr_bmp_target_port(self, name: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_frr_bmp_target_port_path(name, port))
-
-    def delete_frr_bmp_target_port(self, name: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_bmp_target_port_path(name))
 
     def set_frr_descriptors(self, module: str, count: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_frr_descriptors_path(count))
@@ -546,6 +728,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_frr_irdp_path())
 
     def set_frr_snmp_daemon(self, daemon: str) -> "SystemBatchBuilder":
+        self._one_of(daemon, FRR_SNMP_DAEMONS, "FRR SNMP daemon")
         return self.add_set(self.mapper.get_frr_snmp_daemon_path(daemon))
 
     def delete_frr_snmp_daemon(self, daemon: str) -> "SystemBatchBuilder":
@@ -613,8 +796,9 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_ip_tcp_mss_floor(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_ip_tcp_mss_floor_path())
 
-    def set_ip_tcp_mss_probing(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_ip_tcp_mss_probing_path())
+    def set_ip_tcp_mss_probing(self, module: str, mode: str) -> "SystemBatchBuilder":
+        self._one_of(mode, TCP_MSS_PROBING, "TCP MSS probing mode")
+        return self.add_set(self.mapper.get_ip_tcp_mss_probing_path(mode))
 
     def delete_ip_tcp_mss_probing(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_ip_tcp_mss_probing_path())
@@ -752,12 +936,6 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_option_reboot_on_panic(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_option_reboot_on_panic_path())
 
-    def set_option_reboot_on_upgrade_failure(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_reboot_on_upgrade_failure_path())
-
-    def delete_option_reboot_on_upgrade_failure(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_reboot_on_upgrade_failure_path())
-
     def set_option_root_partition_auto_resize(self, module: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_root_partition_auto_resize_path())
 
@@ -776,19 +954,38 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_option_time_format(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_option_time_format_path())
 
+    # Upgrade failure reboot and resource limits (1.5)
+    def set_option_reboot_on_upgrade_failure(self, module: str, minutes: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(REBOOT_ON_UPGRADE_FAILURE_NODE, "get_option_reboot_on_upgrade_failure_path", minutes)
+        )
+
+    def delete_option_reboot_on_upgrade_failure(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(REBOOT_ON_UPGRADE_FAILURE_NODE, "get_delete_option_reboot_on_upgrade_failure_path")
+        )
+
     def set_option_resource_limits_max_map_count(self, module: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_resource_limits_max_map_count_path(value))
+        return self.add_set(
+            self._versioned_path(RESOURCE_LIMITS_NODE, "get_option_resource_limits_max_map_count_path", value)
+        )
 
     def delete_option_resource_limits_max_map_count(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_resource_limits_max_map_count_path())
+        return self.add_delete(
+            self._versioned_path(RESOURCE_LIMITS_NODE, "get_delete_option_resource_limits_max_map_count_path")
+        )
 
     def set_option_resource_limits_shmmax(self, module: str, value: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_resource_limits_shmmax_path(value))
+        return self.add_set(
+            self._versioned_path(RESOURCE_LIMITS_NODE, "get_option_resource_limits_shmmax_path", value)
+        )
 
     def delete_option_resource_limits_shmmax(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_resource_limits_shmmax_path())
+        return self.add_delete(
+            self._versioned_path(RESOURCE_LIMITS_NODE, "get_delete_option_resource_limits_shmmax_path")
+        )
 
-    # Kernel options
+    # Kernel options both labs have
     def set_option_kernel_quiet(self, module: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_kernel_quiet_path())
 
@@ -807,24 +1004,6 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_option_kernel_disable_power_saving(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_option_kernel_disable_power_saving_path())
 
-    def set_option_kernel_disable_hpet(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_disable_hpet_path())
-
-    def delete_option_kernel_disable_hpet(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_disable_hpet_path())
-
-    def set_option_kernel_disable_mce(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_disable_mce_path())
-
-    def delete_option_kernel_disable_mce(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_disable_mce_path())
-
-    def set_option_kernel_disable_softlockup(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_disable_softlockup_path())
-
-    def delete_option_kernel_disable_softlockup(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_disable_softlockup_path())
-
     def set_option_kernel_debug_wireguard(self, module: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_kernel_debug_wireguard_path())
 
@@ -837,47 +1016,86 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_option_kernel_amd_pstate_driver(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_option_kernel_amd_pstate_driver_path())
 
+    # Kernel options (1.5)
+    def set_option_kernel_disable_hpet(self, module: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(KERNEL_DISABLE_HPET_NODE, "get_option_kernel_disable_hpet_path"))
+
+    def delete_option_kernel_disable_hpet(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(KERNEL_DISABLE_HPET_NODE, "get_option_kernel_disable_hpet_path"))
+
+    def set_option_kernel_disable_mce(self, module: str) -> "SystemBatchBuilder":
+        return self.add_set(self._versioned_path(KERNEL_DISABLE_MCE_NODE, "get_option_kernel_disable_mce_path"))
+
+    def delete_option_kernel_disable_mce(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(KERNEL_DISABLE_MCE_NODE, "get_option_kernel_disable_mce_path"))
+
+    def set_option_kernel_disable_softlockup(self, module: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(KERNEL_DISABLE_SOFTLOCKUP_NODE, "get_option_kernel_disable_softlockup_path")
+        )
+
+    def delete_option_kernel_disable_softlockup(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(KERNEL_DISABLE_SOFTLOCKUP_NODE, "get_option_kernel_disable_softlockup_path")
+        )
+
     def set_option_kernel_cpu_disable_nmi_watchdog(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_cpu_disable_nmi_watchdog_path())
+        return self.add_set(
+            self._versioned_path(KERNEL_CPU_NODE, "get_option_kernel_cpu_disable_nmi_watchdog_path")
+        )
 
     def delete_option_kernel_cpu_disable_nmi_watchdog(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_cpu_disable_nmi_watchdog_path())
+        return self.add_delete(
+            self._versioned_path(KERNEL_CPU_NODE, "get_option_kernel_cpu_disable_nmi_watchdog_path")
+        )
 
     def set_option_kernel_cpu_isolate(self, module: str, cpus: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_cpu_isolate_path(cpus))
+        return self.add_set(self._versioned_path(KERNEL_CPU_NODE, "get_option_kernel_cpu_isolate_path", cpus))
 
     def delete_option_kernel_cpu_isolate(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_cpu_isolate_path())
+        return self.add_delete(self._versioned_path(KERNEL_CPU_NODE, "get_delete_option_kernel_cpu_isolate_path"))
 
     def set_option_kernel_cpu_nohz_full(self, module: str, cpus: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_cpu_nohz_full_path(cpus))
+        return self.add_set(self._versioned_path(KERNEL_CPU_NODE, "get_option_kernel_cpu_nohz_full_path", cpus))
 
     def delete_option_kernel_cpu_nohz_full(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_cpu_nohz_full_path())
+        return self.add_delete(self._versioned_path(KERNEL_CPU_NODE, "get_delete_option_kernel_cpu_nohz_full_path"))
 
     def set_option_kernel_cpu_rcu_no_cbs(self, module: str, cpus: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_cpu_rcu_no_cbs_path(cpus))
+        return self.add_set(self._versioned_path(KERNEL_CPU_NODE, "get_option_kernel_cpu_rcu_no_cbs_path", cpus))
 
     def delete_option_kernel_cpu_rcu_no_cbs(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_cpu_rcu_no_cbs_path())
+        return self.add_delete(self._versioned_path(KERNEL_CPU_NODE, "get_delete_option_kernel_cpu_rcu_no_cbs_path"))
 
     def set_option_kernel_memory_default_hugepage_size(self, module: str, size: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_memory_default_hugepage_size_path(size))
+        return self.add_set(
+            self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_default_hugepage_size_path", size)
+        )
 
     def delete_option_kernel_memory_default_hugepage_size(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_memory_default_hugepage_size_path())
+        return self.add_delete(
+            self._versioned_path(KERNEL_MEMORY_NODE, "get_delete_option_kernel_memory_default_hugepage_size_path")
+        )
 
     def set_option_kernel_memory_disable_numa_balancing(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_memory_disable_numa_balancing_path())
+        return self.add_set(
+            self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_disable_numa_balancing_path")
+        )
 
     def delete_option_kernel_memory_disable_numa_balancing(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_memory_disable_numa_balancing_path())
+        return self.add_delete(
+            self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_disable_numa_balancing_path")
+        )
 
     def set_option_kernel_memory_hugepage_size(self, module: str, size: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_option_kernel_memory_hugepage_size_path(size))
+        return self.add_set(
+            self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_hugepage_size_path", size)
+        )
 
     def delete_option_kernel_memory_hugepage_size(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_memory_hugepage_size_path())
+        return self.add_delete(
+            self._versioned_path(KERNEL_MEMORY_NODE, "get_delete_option_kernel_memory_hugepage_size_path")
+        )
 
     # =========================================================================
     # Proxy
@@ -907,12 +1125,6 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_proxy_password(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_proxy_password_path())
 
-    def add_proxy_no_proxy(self, host: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_proxy_no_proxy_path(host))
-
-    def delete_proxy_no_proxy(self, host: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_proxy_no_proxy_path(host))
-
     def delete_proxy(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_proxy_path())
 
@@ -930,7 +1142,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_flow_accounting_interface_path(iface))
 
     def delete_flow_accounting_interface(self, iface: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_flow_accounting_interface_path(iface))
+        return self.add_delete(self.mapper.get_flow_accounting_interface_path(iface))
 
     def set_flow_accounting_netflow_engine_id(self, module: str, engine_id: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_flow_accounting_netflow_engine_id_path(engine_id))
@@ -965,11 +1177,49 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_flow_accounting_netflow_version(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_version_path())
 
+    # One source address for every server (1.4)
+    def set_flow_accounting_netflow_source_address(self, module: str, addr: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(
+                NETFLOW_SOURCE_ADDRESS_NODE, "get_flow_accounting_netflow_source_address_path", addr
+            )
+        )
+
+    def delete_flow_accounting_netflow_source_address(self, module: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(
+                NETFLOW_SOURCE_ADDRESS_NODE, "get_delete_flow_accounting_netflow_source_address_path"
+            )
+        )
+
+    # Flow timeouts and per-server source (1.5)
     def set_flow_accounting_netflow_active_timeout(self, module: str, timeout: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_flow_accounting_netflow_active_timeout_path(timeout))
+        return self.add_set(
+            self._versioned_path(
+                NETFLOW_FLOW_TIMEOUT_NODE, "get_flow_accounting_netflow_active_timeout_path", timeout
+            )
+        )
 
     def set_flow_accounting_netflow_inactive_timeout(self, module: str, timeout: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_flow_accounting_netflow_inactive_timeout_path(timeout))
+        return self.add_set(
+            self._versioned_path(
+                NETFLOW_FLOW_TIMEOUT_NODE, "get_flow_accounting_netflow_inactive_timeout_path", timeout
+            )
+        )
+
+    def set_flow_accounting_netflow_server_source_address(self, server: str, addr: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(
+                NETFLOW_SERVER_SOURCE_NODE, "get_flow_accounting_netflow_server_source_address_path", server, addr
+            )
+        )
+
+    def set_flow_accounting_netflow_server_source_interface(self, server: str, iface: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(
+                NETFLOW_SERVER_SOURCE_NODE, "get_flow_accounting_netflow_server_source_interface_path", server, iface
+            )
+        )
 
     def set_flow_accounting_vrf(self, module: str, vrf: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_flow_accounting_vrf_path(vrf))
@@ -1002,11 +1252,12 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_sflow_drop_monitor_limit(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_sflow_drop_monitor_limit_path())
 
+    # Egress sampling (1.5)
     def set_sflow_enable_egress(self, module: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_sflow_enable_egress_path())
+        return self.add_set(self._versioned_path(SFLOW_ENABLE_EGRESS_NODE, "get_sflow_enable_egress_path"))
 
     def delete_sflow_enable_egress(self, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_sflow_enable_egress_path())
+        return self.add_delete(self._versioned_path(SFLOW_ENABLE_EGRESS_NODE, "get_sflow_enable_egress_path"))
 
     def set_sflow_interface(self, iface: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_sflow_interface_path(iface))
@@ -1030,7 +1281,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_sflow_server_path(server))
 
     def delete_sflow_server(self, server: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_sflow_server_path(server))
+        return self.add_delete(self.mapper.get_sflow_server_path(server))
 
     def set_sflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_sflow_server_port_path(server, port))
@@ -1103,53 +1354,3 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_acceleration_qat(self, module: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_acceleration_qat_path())
-
-    # =========================================================================
-    # Capabilities
-    # =========================================================================
-
-    def get_capabilities(self) -> Dict[str, Any]:
-        is_v14 = self.version.startswith("1.4")
-        is_v15 = not is_v14
-
-        return {
-            "version": self.version,
-            "syslog": {
-                "local_target": "global" if is_v14 else "local",
-                "remote_target": "host" if is_v14 else "remote",
-                "supports_console": self.mapper.supports_syslog_console(),
-                "supports_file": self.mapper.supports_syslog_file(),
-                "supports_user": self.mapper.supports_syslog_user(),
-                "supports_marker_disable": self.mapper.supports_syslog_marker_disable(),
-                "supports_remote_format": self.mapper.supports_syslog_remote_format(),
-                "facilities": [
-                    "all", "auth", "authpriv", "cron", "daemon", "kern", "lpr",
-                    "mail", "mark", "news", "protocols", "security", "syslog",
-                    "user", "uucp",
-                    "local0", "local1", "local2", "local3",
-                    "local4", "local5", "local6", "local7",
-                ],
-                "levels": ["emerg", "alert", "crit", "err", "warning", "notice", "info", "debug"],
-            },
-            "conntrack": {
-                "available_modules": self.mapper.get_available_conntrack_modules(),
-                "supports_global_timeouts": self.mapper.supports_conntrack_global_timeouts(),
-            },
-            "login": {
-                "supports_operator_group": self.mapper.supports_operator_group(),
-            },
-            "features": {
-                "watchdog": {"supported": self.mapper.supports_watchdog()},
-                "wireless": {"supported": self.mapper.supports_wireless()},
-                "frr_profile": {
-                    "supported": self.mapper.supports_frr_profile(),
-                    "profiles": ["datacenter", "traditional", "traditional-with-members"] if is_v15 else [],
-                },
-                "standalone_sflow": {"supported": self.mapper.supports_standalone_sflow()},
-                "resource_limits": {"supported": self.mapper.supports_resource_limits()},
-            },
-            "version_info": {
-                "is_1_4": is_v14,
-                "is_1_5": is_v15,
-            },
-        }

@@ -68,7 +68,7 @@ from .vrf import VrfOspfMapper, VrfOspfv3Mapper, VrfBgpMapper
 from .vrf.vrf_versions import get_vrf_mapper
 from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
 from .system.performance_versions import get_system_performance_mapper
-from .system.system_mapper import SystemMapper
+from .system.system import SystemMapper
 from .system.system_versions import get_system_mapper
 from .system.updates import SystemUpdatesMapper
 from .power import PowerMapper

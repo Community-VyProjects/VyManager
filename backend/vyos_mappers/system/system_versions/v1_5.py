@@ -1,228 +1,211 @@
+"""VyOS 1.5 system mapper.
+
+On 1.5 the local syslog target is ``local`` and remote hosts sit under
+``remote``; ``preserve-fqdn`` and ``marker`` sit directly under ``syslog``; the
+flow-accounting ``interface`` list sits under ``flow-accounting netflow``; the
+sFlow export leaves the screen edits sit under ``sflow``; ``conntrack modules``
+has ``rtsp``; and these nodes exist only here (lab template tree)::
+
+  syslog marker disable
+  login operator-group <name> command-policy allow <command>      multi
+  flow-accounting netflow active-timeout|inactive-timeout <0-2147483647>
+  flow-accounting netflow server <ip> source-address|source-interface <value>
+  sflow enable-egress
+  frr profile <traditional|datacenter>
+  option kernel cpu disable-nmi-watchdog
+  option kernel cpu isolate-cpus|nohz-full|rcu-no-cbs <cpu list>
+  option kernel memory default-hugepage-size <2M|1G>
+  option kernel memory disable-numa-balancing
+  option kernel memory hugepage-size <2M|1G>                      tag
+  option kernel disable-hpet | disable-mce | disable-softlockup
+  option reboot-on-upgrade-failure <5-30>
+  option resource-limits max-map-count <65530-2147483647>
+  option resource-limits shmmax <8589934592-18446744073709551615>
+  watchdog timeout <1-65535>, reboot-timeout|shutdown-timeout <60-65535>, module <name>
+  wireless country-code <iso code>
+
+Path methods do not re-check the node: the builder already called
+``require_node``.
 """
-System Mapper - VyOS 1.5 (Rolling) Additions
 
-Key additions over 1.4:
-- Watchdog support
-- Wireless country code
-- FRR profile selection
-- Login operator groups
-- Syslog 'local' and 'remote' (instead of 'global' and 'host')
-- Syslog marker at top-level (syslog/marker) with disable flag
-- Conntrack RTSP module
-- Syslog console target
-- Standalone top-level sflow
-- resource-limits option
-- reboot-on-upgrade-failure option
-- Extended kernel options (CPU, memory, disable-hpet, etc.)
-"""
+from typing import List, Tuple
 
-from typing import List
+from ..system import CONNTRACK_MODULES, FLOW_ACCOUNTING, SFLOW, SYSLOG, SystemMapper
+
+NETFLOW = FLOW_ACCOUNTING + ["netflow"]
+OPTION = ["system", "option"]
+KERNEL = OPTION + ["kernel"]
+WATCHDOG = ["system", "watchdog"]
+
+# Lab `allowed:` line of frr profile.
+FRR_PROFILES: Tuple[str, ...] = ("traditional", "datacenter")
 
 
-class SystemMapperV1_5:
-    """VyOS 1.5 specific system path additions and overrides."""
+class SystemMapperV1_5(SystemMapper):
+    """VyOS 1.5 system mapper."""
 
-    # =========================================================================
-    # Capability flags
-    # =========================================================================
-
-    def supports_syslog_console(self) -> bool:
-        return True
-
-    def supports_syslog_file(self) -> bool:
-        return False
-
-    def supports_syslog_user(self) -> bool:
-        return False
-
-    def supports_syslog_marker_disable(self) -> bool:
-        return True
-
-    def supports_syslog_remote_format(self) -> bool:
-        return True
-
-    def supports_watchdog(self) -> bool:
-        return True
-
-    def supports_wireless(self) -> bool:
-        return True
-
-    def supports_operator_group(self) -> bool:
-        return True
-
-    def supports_frr_profile(self) -> bool:
-        return True
-
-    def supports_conntrack_global_timeouts(self) -> bool:
-        return False
-
-    def supports_standalone_sflow(self) -> bool:
-        return True
-
-    def supports_resource_limits(self) -> bool:
-        return True
+    SYSLOG_LOCAL = "local"
+    SYSLOG_REMOTE = "remote"
+    SYSLOG_SETTINGS_PARENT: Tuple[str, ...] = ()
+    FLOW_INTERFACE_PARENT: Tuple[str, ...] = ("netflow",)
+    SFLOW_EXPORT_ROOT: Tuple[str, ...] = tuple(SFLOW)
 
     # =========================================================================
-    # Conntrack - 1.5 adds RTSP module
+    # Value lists
     # =========================================================================
 
-    def get_available_conntrack_modules(self) -> List[str]:
-        return ["ftp", "h323", "nfs", "pptp", "rtsp", "sip", "sqlnet", "tftp"]
+    def conntrack_modules(self) -> Tuple[str, ...]:
+        return tuple(sorted((*CONNTRACK_MODULES, "rtsp")))
+
+    def frr_profiles(self) -> Tuple[str, ...]:
+        return FRR_PROFILES
 
     # =========================================================================
-    # Watchdog (1.5 only)
+    # Syslog marker
     # =========================================================================
 
-    def get_watchdog_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "watchdog", "timeout", timeout]
-
-    def get_delete_watchdog_timeout_path(self) -> List[str]:
-        return ["system", "watchdog", "timeout"]
-
-    def get_watchdog_reboot_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "watchdog", "reboot-timeout", timeout]
-
-    def get_watchdog_shutdown_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "watchdog", "shutdown-timeout", timeout]
-
-    def get_watchdog_module_path(self, module: str) -> List[str]:
-        return ["system", "watchdog", "module", module]
+    def get_syslog_marker_disable_path(self) -> List[str]:
+        return SYSLOG + ["marker", "disable"]
 
     # =========================================================================
-    # Wireless (1.5 only)
-    # =========================================================================
-
-    def get_wireless_country_code_path(self, code: str) -> List[str]:
-        return ["system", "wireless", "country-code", code]
-
-    def get_delete_wireless_country_code_path(self) -> List[str]:
-        return ["system", "wireless", "country-code"]
-
-    # =========================================================================
-    # FRR profile (1.5 only)
-    # =========================================================================
-
-    def get_frr_profile_path(self, profile: str) -> List[str]:
-        return ["system", "frr", "profile", profile]
-
-    def get_delete_frr_profile_path(self) -> List[str]:
-        return ["system", "frr", "profile"]
-
-    # =========================================================================
-    # Login operator group (1.5 only)
+    # Login operator group
     # =========================================================================
 
     def get_operator_group_allow_path(self, group: str, value: str) -> List[str]:
-        return ["system", "login", "operator-group", group, "command-policy", "allow", value]
+        return self.get_delete_operator_group_path(group) + ["command-policy", "allow", value]
 
     def get_delete_operator_group_path(self, group: str) -> List[str]:
         return ["system", "login", "operator-group", group]
 
     # =========================================================================
-    # Syslog marker — 1.5: top-level under syslog
+    # NetFlow flow timeouts and per-server source
     # =========================================================================
 
-    def get_syslog_marker_interval_path(self, interval: str) -> List[str]:
-        return ["system", "syslog", "marker", "interval", interval]
+    def get_flow_accounting_netflow_active_timeout_path(self, timeout: str) -> List[str]:
+        return NETFLOW + ["active-timeout", timeout]
 
-    def get_delete_syslog_marker_interval_path(self) -> List[str]:
-        return ["system", "syslog", "marker", "interval"]
+    def get_flow_accounting_netflow_inactive_timeout_path(self, timeout: str) -> List[str]:
+        return NETFLOW + ["inactive-timeout", timeout]
 
-    def get_syslog_marker_disable_path(self) -> List[str]:
-        return ["system", "syslog", "marker", "disable"]
+    def get_flow_accounting_netflow_server_source_address_path(self, server: str, addr: str) -> List[str]:
+        return NETFLOW + ["server", server, "source-address", addr]
 
-    def get_delete_syslog_marker_disable_path(self) -> List[str]:
-        return ["system", "syslog", "marker", "disable"]
-
-    # =========================================================================
-    # sFlow — 1.5: top-level (base class handles these paths already)
-    # =========================================================================
-
-    def get_sflow_config_root(self) -> str:
-        return "sflow"
+    def get_flow_accounting_netflow_server_source_interface_path(self, server: str, iface: str) -> List[str]:
+        return NETFLOW + ["server", server, "source-interface", iface]
 
     # =========================================================================
-    # 1.5-only system options
+    # sFlow egress sampling
     # =========================================================================
 
-    def get_option_reboot_on_upgrade_failure_path(self) -> List[str]:
-        return ["system", "option", "reboot-on-upgrade-failure"]
-
-    def get_delete_option_reboot_on_upgrade_failure_path(self) -> List[str]:
-        return ["system", "option", "reboot-on-upgrade-failure"]
-
-    def get_option_resource_limits_max_map_count_path(self, value: str) -> List[str]:
-        return ["system", "option", "resource-limits", "max-map-count", value]
-
-    def get_delete_option_resource_limits_max_map_count_path(self) -> List[str]:
-        return ["system", "option", "resource-limits", "max-map-count"]
-
-    def get_option_resource_limits_shmmax_path(self, value: str) -> List[str]:
-        return ["system", "option", "resource-limits", "shmmax", value]
-
-    def get_delete_option_resource_limits_shmmax_path(self) -> List[str]:
-        return ["system", "option", "resource-limits", "shmmax"]
+    def get_sflow_enable_egress_path(self) -> List[str]:
+        return SFLOW + ["enable-egress"]
 
     # =========================================================================
-    # 1.5-only kernel options (CPU, memory, extra flags)
+    # FRR profile
+    # =========================================================================
+
+    def get_frr_profile_path(self, profile: str) -> List[str]:
+        return self.get_delete_frr_profile_path() + [profile]
+
+    def get_delete_frr_profile_path(self) -> List[str]:
+        return ["system", "frr", "profile"]
+
+    # =========================================================================
+    # Kernel options
     # =========================================================================
 
     def get_option_kernel_disable_hpet_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-hpet"]
-
-    def get_delete_option_kernel_disable_hpet_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-hpet"]
+        return KERNEL + ["disable-hpet"]
 
     def get_option_kernel_disable_mce_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-mce"]
-
-    def get_delete_option_kernel_disable_mce_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-mce"]
+        return KERNEL + ["disable-mce"]
 
     def get_option_kernel_disable_softlockup_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-softlockup"]
-
-    def get_delete_option_kernel_disable_softlockup_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-softlockup"]
+        return KERNEL + ["disable-softlockup"]
 
     def get_option_kernel_cpu_disable_nmi_watchdog_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "disable-nmi-watchdog"]
-
-    def get_delete_option_kernel_cpu_disable_nmi_watchdog_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "disable-nmi-watchdog"]
+        return KERNEL + ["cpu", "disable-nmi-watchdog"]
 
     def get_option_kernel_cpu_isolate_path(self, cpus: str) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "isolate-cpus", cpus]
+        return self.get_delete_option_kernel_cpu_isolate_path() + [cpus]
 
     def get_delete_option_kernel_cpu_isolate_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "isolate-cpus"]
+        return KERNEL + ["cpu", "isolate-cpus"]
 
     def get_option_kernel_cpu_nohz_full_path(self, cpus: str) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "nohz-full", cpus]
+        return self.get_delete_option_kernel_cpu_nohz_full_path() + [cpus]
 
     def get_delete_option_kernel_cpu_nohz_full_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "nohz-full"]
+        return KERNEL + ["cpu", "nohz-full"]
 
     def get_option_kernel_cpu_rcu_no_cbs_path(self, cpus: str) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "rcu-no-cbs", cpus]
+        return self.get_delete_option_kernel_cpu_rcu_no_cbs_path() + [cpus]
 
     def get_delete_option_kernel_cpu_rcu_no_cbs_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "rcu-no-cbs"]
+        return KERNEL + ["cpu", "rcu-no-cbs"]
 
     def get_option_kernel_memory_default_hugepage_size_path(self, size: str) -> List[str]:
-        return ["system", "option", "kernel", "memory", "default-hugepage-size", size]
+        return self.get_delete_option_kernel_memory_default_hugepage_size_path() + [size]
 
     def get_delete_option_kernel_memory_default_hugepage_size_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "default-hugepage-size"]
+        return KERNEL + ["memory", "default-hugepage-size"]
 
     def get_option_kernel_memory_disable_numa_balancing_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "disable-numa-balancing"]
-
-    def get_delete_option_kernel_memory_disable_numa_balancing_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "disable-numa-balancing"]
+        return KERNEL + ["memory", "disable-numa-balancing"]
 
     def get_option_kernel_memory_hugepage_size_path(self, size: str) -> List[str]:
-        return ["system", "option", "kernel", "memory", "hugepage-size", size]
+        return self.get_delete_option_kernel_memory_hugepage_size_path() + [size]
 
     def get_delete_option_kernel_memory_hugepage_size_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "hugepage-size"]
+        return KERNEL + ["memory", "hugepage-size"]
+
+    # =========================================================================
+    # Upgrade failure reboot and resource limits
+    # =========================================================================
+
+    def get_option_reboot_on_upgrade_failure_path(self, minutes: str) -> List[str]:
+        return self.get_delete_option_reboot_on_upgrade_failure_path() + [minutes]
+
+    def get_delete_option_reboot_on_upgrade_failure_path(self) -> List[str]:
+        return OPTION + ["reboot-on-upgrade-failure"]
+
+    def get_option_resource_limits_max_map_count_path(self, value: str) -> List[str]:
+        return self.get_delete_option_resource_limits_max_map_count_path() + [value]
+
+    def get_delete_option_resource_limits_max_map_count_path(self) -> List[str]:
+        return OPTION + ["resource-limits", "max-map-count"]
+
+    def get_option_resource_limits_shmmax_path(self, value: str) -> List[str]:
+        return self.get_delete_option_resource_limits_shmmax_path() + [value]
+
+    def get_delete_option_resource_limits_shmmax_path(self) -> List[str]:
+        return OPTION + ["resource-limits", "shmmax"]
+
+    # =========================================================================
+    # Watchdog
+    # =========================================================================
+
+    def get_watchdog_timeout_path(self, timeout: str) -> List[str]:
+        return self.get_delete_watchdog_timeout_path() + [timeout]
+
+    def get_delete_watchdog_timeout_path(self) -> List[str]:
+        return WATCHDOG + ["timeout"]
+
+    def get_watchdog_reboot_timeout_path(self, timeout: str) -> List[str]:
+        return WATCHDOG + ["reboot-timeout", timeout]
+
+    def get_watchdog_shutdown_timeout_path(self, timeout: str) -> List[str]:
+        return WATCHDOG + ["shutdown-timeout", timeout]
+
+    def get_watchdog_module_path(self, module: str) -> List[str]:
+        return WATCHDOG + ["module", module]
+
+    # =========================================================================
+    # Wireless
+    # =========================================================================
+
+    def get_wireless_country_code_path(self, code: str) -> List[str]:
+        return self.get_delete_wireless_country_code_path() + [code]
+
+    def get_delete_wireless_country_code_path(self) -> List[str]:
+        return ["system", "wireless", "country-code"]

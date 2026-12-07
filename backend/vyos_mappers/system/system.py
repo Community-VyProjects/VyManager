@@ -1,19 +1,248 @@
-"""
-System Command Mapper - Base
+"""System mapper shared by every VyOS version.
 
-Provides version-agnostic path generation for system configuration.
-Defaults to VyOS 1.5 paths; version-specific classes override where needed.
+Commands both lab template trees have live on this class. A command only one
+version has lives on that version's subclass in ``system_versions``, listed in
+``_VERSIONED_NODES``; the builder calls ``require_node`` before it reads one of
+those paths, so the other version gets a ``ValueError``.
+
+Leaves both labs have in a different place are class constants each subclass
+sets: the syslog targets (1.4 ``global`` and ``host``, 1.5 ``local`` and
+``remote``), the parent of ``preserve-fqdn`` and ``marker`` (1.4 under
+``global``, 1.5 under ``syslog``), the parent of the flow-accounting
+``interface`` list (1.4 ``flow-accounting``, 1.5 ``flow-accounting netflow``)
+and the sFlow export root (1.4 ``flow-accounting sflow``, 1.5 ``sflow``).
+
+Value lists the screen reads are tuples named without ``get_``, so nothing
+mistakes them for a path: the 1.4 list here when 1.5 only adds values, an
+empty tuple here when the leaf does not exist on 1.4.
 """
 
-from typing import List, Optional
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+
 from ..base import BaseFeatureMapper
+
+SYSTEM = ["system"]
+SYSLOG = SYSTEM + ["syslog"]
+FLOW_ACCOUNTING = SYSTEM + ["flow-accounting"]
+# The hsflowd tree. Both labs have it; 1.4 also has ``flow-accounting sflow``.
+SFLOW = SYSTEM + ["sflow"]
+
+# Version-only CLI nodes, below system.
+# 1.4
+SYSLOG_FILE_NODE = "syslog file"
+SYSLOG_USER_NODE = "syslog user"
+CONNTRACK_TIMEOUT_NODE = "conntrack timeout"
+NETFLOW_SOURCE_ADDRESS_NODE = "flow-accounting netflow source-address"
+# 1.5
+SYSLOG_MARKER_DISABLE_NODE = "syslog marker disable"
+OPERATOR_GROUP_NODE = "login operator-group"
+NETFLOW_FLOW_TIMEOUT_NODE = "flow-accounting netflow active-timeout"
+NETFLOW_SERVER_SOURCE_NODE = "flow-accounting netflow server source-address"
+SFLOW_ENABLE_EGRESS_NODE = "sflow enable-egress"
+FRR_PROFILE_NODE = "frr profile"
+KERNEL_CPU_NODE = "option kernel cpu"
+KERNEL_MEMORY_NODE = "option kernel memory"
+KERNEL_DISABLE_HPET_NODE = "option kernel disable-hpet"
+KERNEL_DISABLE_MCE_NODE = "option kernel disable-mce"
+KERNEL_DISABLE_SOFTLOCKUP_NODE = "option kernel disable-softlockup"
+REBOOT_ON_UPGRADE_FAILURE_NODE = "option reboot-on-upgrade-failure"
+RESOURCE_LIMITS_NODE = "option resource-limits"
+WATCHDOG_NODE = "watchdog"
+WIRELESS_NODE = "wireless"
+
+# Lab `allowed:` lists and literal child nodes both labs share.
+SYSLOG_FACILITIES: Tuple[str, ...] = (
+    "auth",
+    "authpriv",
+    "cron",
+    "daemon",
+    "kern",
+    "lpr",
+    "mail",
+    "mark",
+    "news",
+    "syslog",
+    "user",
+    "uucp",
+    "local0",
+    "local1",
+    "local2",
+    "local3",
+    "local4",
+    "local5",
+    "local6",
+    "local7",
+    "all",
+)
+SYSLOG_LEVELS: Tuple[str, ...] = ("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug", "all")
+CONNTRACK_MODULES: Tuple[str, ...] = ("ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp")
+CONNTRACK_LOG_EVENTS: Tuple[str, ...] = ("destroy", "new", "update")
+CONNTRACK_LOG_PROTOCOLS: Tuple[str, ...] = ("icmp", "other", "tcp", "udp")
+CONNTRACK_LOG_LEVELS: Tuple[str, ...] = ("info", "debug")
+CONNTRACK_TCP_LOOSE: Tuple[str, ...] = ("enable", "disable")
+CONNTRACK_RULE_FAMILIES: Tuple[str, ...] = ("ipv4", "ipv6")
+CONNTRACK_TCP_STATES: Tuple[str, ...] = (
+    "close",
+    "close-wait",
+    "established",
+    "fin-wait",
+    "last-ack",
+    "syn-recv",
+    "syn-sent",
+    "time-wait",
+)
+CONNTRACK_RULE_UDP_STATES: Tuple[str, ...] = ("replied", "unreplied")
+FRR_SNMP_DAEMONS: Tuple[str, ...] = ("bgpd", "isisd", "ldpd", "ospf6d", "ospfd", "ripd", "zebra")
+TCP_MSS_PROBING: Tuple[str, ...] = ("on-icmp-black-hole", "force")
 
 
 class SystemMapper(BaseFeatureMapper):
-    """Base system mapper. Uses VyOS 1.5 path conventions."""
+    """Shared mapper for ``system``."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
+    # Set by each version subclass from its lab template tree.
+    # Syslog target nodes: the local log and the tag node of remote hosts.
+    SYSLOG_LOCAL: str
+    SYSLOG_REMOTE: str
+    # Nodes between ``syslog`` and its ``preserve-fqdn`` and ``marker`` leaves.
+    SYSLOG_SETTINGS_PARENT: Tuple[str, ...]
+    # Nodes between ``flow-accounting`` and its ``interface`` list.
+    FLOW_INTERFACE_PARENT: Tuple[str, ...]
+    # Tree the sFlow agent-address, sampling-rate and server ops write.
+    SFLOW_EXPORT_ROOT: Tuple[str, ...]
+
+    # Version-only CLI node -> every path method under it (on a subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        # 1.4
+        SYSLOG_FILE_NODE: ("get_syslog_file_facility_path", "get_delete_syslog_file_path"),
+        SYSLOG_USER_NODE: ("get_syslog_user_facility_path", "get_delete_syslog_user_path"),
+        CONNTRACK_TIMEOUT_NODE: (
+            "get_conntrack_timeout_icmp_path",
+            "get_delete_conntrack_timeout_icmp_path",
+            "get_conntrack_timeout_other_path",
+            "get_delete_conntrack_timeout_other_path",
+            "get_conntrack_timeout_tcp_path",
+            "get_delete_conntrack_timeout_tcp_path",
+            "get_conntrack_timeout_udp_path",
+            "get_delete_conntrack_timeout_udp_path",
+        ),
+        NETFLOW_SOURCE_ADDRESS_NODE: (
+            "get_flow_accounting_netflow_source_address_path",
+            "get_delete_flow_accounting_netflow_source_address_path",
+        ),
+        # 1.5
+        SYSLOG_MARKER_DISABLE_NODE: ("get_syslog_marker_disable_path",),
+        OPERATOR_GROUP_NODE: ("get_operator_group_allow_path", "get_delete_operator_group_path"),
+        NETFLOW_FLOW_TIMEOUT_NODE: (
+            "get_flow_accounting_netflow_active_timeout_path",
+            "get_flow_accounting_netflow_inactive_timeout_path",
+        ),
+        NETFLOW_SERVER_SOURCE_NODE: (
+            "get_flow_accounting_netflow_server_source_address_path",
+            "get_flow_accounting_netflow_server_source_interface_path",
+        ),
+        SFLOW_ENABLE_EGRESS_NODE: ("get_sflow_enable_egress_path",),
+        FRR_PROFILE_NODE: ("get_frr_profile_path", "get_delete_frr_profile_path"),
+        KERNEL_CPU_NODE: (
+            "get_option_kernel_cpu_disable_nmi_watchdog_path",
+            "get_option_kernel_cpu_isolate_path",
+            "get_delete_option_kernel_cpu_isolate_path",
+            "get_option_kernel_cpu_nohz_full_path",
+            "get_delete_option_kernel_cpu_nohz_full_path",
+            "get_option_kernel_cpu_rcu_no_cbs_path",
+            "get_delete_option_kernel_cpu_rcu_no_cbs_path",
+        ),
+        KERNEL_MEMORY_NODE: (
+            "get_option_kernel_memory_default_hugepage_size_path",
+            "get_delete_option_kernel_memory_default_hugepage_size_path",
+            "get_option_kernel_memory_disable_numa_balancing_path",
+            "get_option_kernel_memory_hugepage_size_path",
+            "get_delete_option_kernel_memory_hugepage_size_path",
+        ),
+        KERNEL_DISABLE_HPET_NODE: ("get_option_kernel_disable_hpet_path",),
+        KERNEL_DISABLE_MCE_NODE: ("get_option_kernel_disable_mce_path",),
+        KERNEL_DISABLE_SOFTLOCKUP_NODE: ("get_option_kernel_disable_softlockup_path",),
+        REBOOT_ON_UPGRADE_FAILURE_NODE: (
+            "get_option_reboot_on_upgrade_failure_path",
+            "get_delete_option_reboot_on_upgrade_failure_path",
+        ),
+        RESOURCE_LIMITS_NODE: (
+            "get_option_resource_limits_max_map_count_path",
+            "get_delete_option_resource_limits_max_map_count_path",
+            "get_option_resource_limits_shmmax_path",
+            "get_delete_option_resource_limits_shmmax_path",
+        ),
+        WATCHDOG_NODE: (
+            "get_watchdog_timeout_path",
+            "get_delete_watchdog_timeout_path",
+            "get_watchdog_reboot_timeout_path",
+            "get_watchdog_shutdown_timeout_path",
+            "get_watchdog_module_path",
+        ),
+        WIRELESS_NODE: ("get_wireless_country_code_path", "get_delete_wireless_country_code_path"),
+    }
+
+    # =========================================================================
+    # Version allowlist
+    # =========================================================================
+
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """Version-only nodes this device has.
+
+        A node counts when every path method below it is on this mapper.
+        Capabilities, the builder and the config parse read this set instead
+        of the version string.
+        """
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError(f"system {node} is not supported on this device")
+
+    def sflow_is_standalone(self) -> bool:
+        """True when the sFlow export ops write ``system sflow``, not ``flow-accounting sflow``."""
+        return list(self.SFLOW_EXPORT_ROOT) == SFLOW
+
+    # =========================================================================
+    # Value lists (lab templates)
+    # =========================================================================
+
+    def syslog_facilities(self) -> Tuple[str, ...]:
+        """``facility`` tags (``allowed:`` of every syslog target on both labs)."""
+        return SYSLOG_FACILITIES
+
+    def syslog_levels(self) -> Tuple[str, ...]:
+        """``facility <f> level`` values (``allowed:`` on both labs)."""
+        return SYSLOG_LEVELS
+
+    def conntrack_modules(self) -> Tuple[str, ...]:
+        """Child nodes of ``conntrack modules``. 1.5 adds ``rtsp``."""
+        return CONNTRACK_MODULES
+
+    def frr_profiles(self) -> Tuple[str, ...]:
+        """``frr profile`` values. The leaf does not exist on 1.4."""
+        return ()
+
+    def conntrack_timeout_udp_states(self) -> Tuple[str, ...]:
+        """Child nodes of ``conntrack timeout udp``. The node does not exist on 1.5."""
+        return ()
+
+    # =========================================================================
+    # Config parsing (for READ)
+    # =========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config
+
+        return parse_config(self, full_config)
+
+    def parse_config_management(self, system_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config_management
+
+        return parse_config_management(system_config)
 
     # =========================================================================
     # General system settings
@@ -40,10 +269,10 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "name-server"]
 
     def get_domain_search_path(self, domain: str) -> List[str]:
-        return ["system", "domain-search", "domain", domain]
+        return ["system", "domain-search", domain]
 
     def get_delete_domain_search_path(self, domain: str) -> List[str]:
-        return ["system", "domain-search", "domain", domain]
+        return ["system", "domain-search", domain]
 
     def get_time_zone_path(self, tz: str) -> List[str]:
         return ["system", "time-zone", tz]
@@ -186,96 +415,47 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "login", "tacacs"]
 
     # =========================================================================
-    # Syslog - VyOS 1.5 defaults (local/remote/console)
+    # Syslog (target nodes and the settings parent come from the class constants)
     # =========================================================================
 
     def get_syslog_local_facility_path(self, facility: str, level: str) -> List[str]:
-        """1.5: system syslog local facility <f> level <l>"""
-        return ["system", "syslog", "local", "facility", facility, "level", level]
+        return self.get_delete_syslog_local_facility_path(facility) + ["level", level]
 
     def get_delete_syslog_local_facility_path(self, facility: str) -> List[str]:
-        return ["system", "syslog", "local", "facility", facility]
+        return self.get_delete_syslog_local_path() + ["facility", facility]
 
     def get_delete_syslog_local_path(self) -> List[str]:
-        return ["system", "syslog", "local"]
+        return SYSLOG + [self.SYSLOG_LOCAL]
 
     def get_syslog_remote_facility_path(self, host: str, facility: str, level: str) -> List[str]:
-        """1.5: system syslog remote <host> facility <f> level <l>"""
-        return ["system", "syslog", "remote", host, "facility", facility, "level", level]
+        return self.get_delete_syslog_remote_path(host) + ["facility", facility, "level", level]
 
     def get_syslog_remote_port_path(self, host: str, port: str) -> List[str]:
-        return ["system", "syslog", "remote", host, "port", port]
+        return self.get_delete_syslog_remote_path(host) + ["port", port]
 
     def get_delete_syslog_remote_path(self, host: str) -> List[str]:
-        return ["system", "syslog", "remote", host]
+        return SYSLOG + [self.SYSLOG_REMOTE, host]
 
     def get_syslog_remote_format_include_timezone_path(self, host: str) -> List[str]:
-        """1.5: system syslog remote <host> format include-timezone"""
-        return ["system", "syslog", "remote", host, "format", "include-timezone"]
+        return self.get_delete_syslog_remote_path(host) + ["format", "include-timezone"]
 
     def get_syslog_remote_format_octet_counted_path(self, host: str) -> List[str]:
-        """1.5: system syslog remote <host> format octet-counted"""
-        return ["system", "syslog", "remote", host, "format", "octet-counted"]
+        return self.get_delete_syslog_remote_path(host) + ["format", "octet-counted"]
 
     def get_syslog_console_facility_path(self, facility: str, level: str) -> List[str]:
-        return ["system", "syslog", "console", "facility", facility, "level", level]
+        return self.get_delete_syslog_console_facility_path(facility) + ["level", level]
 
     def get_delete_syslog_console_facility_path(self, facility: str) -> List[str]:
-        return ["system", "syslog", "console", "facility", facility]
+        return SYSLOG + ["console", "facility", facility]
 
     def get_syslog_preserve_fqdn_path(self) -> List[str]:
-        return ["system", "syslog", "preserve-fqdn"]
+        return SYSLOG + [*self.SYSLOG_SETTINGS_PARENT, "preserve-fqdn"]
 
-    def get_delete_syslog_preserve_fqdn_path(self) -> List[str]:
-        return ["system", "syslog", "preserve-fqdn"]
-
-    # Syslog marker (1.5: top-level; 1.4 overrides to put under global)
     def get_syslog_marker_interval_path(self, interval: str) -> List[str]:
-        return ["system", "syslog", "marker", "interval", interval]
+        return self.get_delete_syslog_marker_interval_path() + [interval]
 
     def get_delete_syslog_marker_interval_path(self) -> List[str]:
-        return ["system", "syslog", "marker", "interval"]
-
-    def get_syslog_marker_disable_path(self) -> List[str]:
-        return ["system", "syslog", "marker", "disable"]
-
-    def get_delete_syslog_marker_disable_path(self) -> List[str]:
-        return ["system", "syslog", "marker", "disable"]
-
-    # 1.4-style syslog paths (used by v1_4 override; kept in base for graceful fallback)
-    def get_syslog_file_facility_path(self, filename: str, facility: str, level: str) -> List[str]:
-        return ["system", "syslog", "file", filename, "facility", facility, "level", level]
-
-    def get_delete_syslog_file_path(self, filename: str) -> List[str]:
-        return ["system", "syslog", "file", filename]
-
-    def get_syslog_user_facility_path(self, username: str, facility: str, level: str) -> List[str]:
-        return ["system", "syslog", "user", username, "facility", facility, "level", level]
-
-    def get_delete_syslog_user_path(self, username: str) -> List[str]:
-        return ["system", "syslog", "user", username]
-
-    # Config parsing helpers (version-specific keys override these)
-    def get_syslog_local_config_key(self) -> str:
-        return "local"
-
-    def get_syslog_remote_config_key(self) -> str:
-        return "remote"
-
-    def supports_syslog_console(self) -> bool:
-        return True
-
-    def supports_syslog_file(self) -> bool:
-        return False
-
-    def supports_syslog_user(self) -> bool:
-        return False
-
-    def supports_syslog_marker_disable(self) -> bool:
-        return True
-
-    def supports_syslog_remote_format(self) -> bool:
-        return True
+        return SYSLOG + [*self.SYSLOG_SETTINGS_PARENT, "marker", "interval"]
 
     # =========================================================================
     # Conntrack
@@ -337,82 +517,63 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "conntrack", "log", "timestamp"]
 
     # Conntrack ignore rules
-    def get_conntrack_ignore_rule_path(self, ip_version: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule]
+    def get_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule]
 
-    def get_delete_conntrack_ignore_rule_path(self, ip_version: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule]
+    def get_delete_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule]
 
-    def get_conntrack_ignore_rule_description_path(self, ip_version: str, rule: str, desc: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "description", desc]
+    def get_conntrack_ignore_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "description", desc]
 
-    def get_conntrack_ignore_rule_src_address_path(self, ip_version: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "source", "address", addr]
+    def get_conntrack_ignore_rule_src_address_path(self, af: str, rule: str, addr: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "source", "address", addr]
 
-    def get_conntrack_ignore_rule_src_port_path(self, ip_version: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "source", "port", port]
+    def get_conntrack_ignore_rule_src_port_path(self, af: str, rule: str, port: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "source", "port", port]
 
-    def get_conntrack_ignore_rule_dst_address_path(self, ip_version: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "destination", "address", addr]
+    def get_conntrack_ignore_rule_dst_address_path(self, af: str, rule: str, addr: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "destination", "address", addr]
 
-    def get_conntrack_ignore_rule_dst_port_path(self, ip_version: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "destination", "port", port]
+    def get_conntrack_ignore_rule_dst_port_path(self, af: str, rule: str, port: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "destination", "port", port]
 
-    def get_conntrack_ignore_rule_protocol_path(self, ip_version: str, rule: str, proto: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "protocol", proto]
+    def get_conntrack_ignore_rule_protocol_path(self, af: str, rule: str, proto: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "protocol", proto]
 
-    def get_conntrack_ignore_rule_inbound_interface_path(self, ip_version: str, rule: str, iface: str) -> List[str]:
-        return ["system", "conntrack", "ignore", ip_version, "rule", rule, "inbound-interface", iface]
-
-    # Conntrack global timeouts (1.4 only — base returns paths, v1_4 overrides)
-    def get_conntrack_timeout_icmp_path(self, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "icmp", value]
-
-    def get_conntrack_timeout_other_path(self, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "other", value]
-
-    def get_conntrack_timeout_tcp_path(self, state: str, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "tcp", state, value]
-
-    def get_conntrack_timeout_udp_path(self, subtype: str, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "udp", subtype, value]
+    def get_conntrack_ignore_rule_inbound_interface_path(self, af: str, rule: str, iface: str) -> List[str]:
+        return ["system", "conntrack", "ignore", af, "rule", rule, "inbound-interface", iface]
 
     # Conntrack timeout custom rules
-    def get_conntrack_timeout_custom_rule_path(self, ip_version: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule]
+    def get_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule]
 
-    def get_delete_conntrack_timeout_custom_rule_path(self, ip_version: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule]
+    def get_delete_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule]
 
-    def get_conntrack_timeout_custom_rule_description_path(self, ip_version: str, rule: str, desc: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "description", desc]
+    def get_conntrack_timeout_custom_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "description", desc]
 
-    def get_conntrack_timeout_custom_rule_src_address_path(self, ip_version: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "source", "address", addr]
+    def get_conntrack_timeout_custom_rule_src_address_path(self, af: str, rule: str, addr: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "source", "address", addr]
 
-    def get_conntrack_timeout_custom_rule_src_port_path(self, ip_version: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "source", "port", port]
+    def get_conntrack_timeout_custom_rule_src_port_path(self, af: str, rule: str, port: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "source", "port", port]
 
-    def get_conntrack_timeout_custom_rule_dst_address_path(self, ip_version: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "destination", "address", addr]
+    def get_conntrack_timeout_custom_rule_dst_address_path(self, af: str, rule: str, addr: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "destination", "address", addr]
 
-    def get_conntrack_timeout_custom_rule_dst_port_path(self, ip_version: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "destination", "port", port]
+    def get_conntrack_timeout_custom_rule_dst_port_path(self, af: str, rule: str, port: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "destination", "port", port]
 
-    def get_conntrack_timeout_custom_rule_inbound_interface_path(self, ip_version: str, rule: str, iface: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "inbound-interface", iface]
+    def get_conntrack_timeout_custom_rule_inbound_interface_path(self, af: str, rule: str, iface: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "inbound-interface", iface]
 
-    def get_conntrack_timeout_custom_rule_tcp_state_path(self, ip_version: str, rule: str, state: str, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "protocol", "tcp", state, value]
+    def get_conntrack_timeout_custom_rule_tcp_state_path(self, af: str, rule: str, state: str, value: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "protocol", "tcp", state, value]
 
-    def get_conntrack_timeout_custom_rule_udp_state_path(self, ip_version: str, rule: str, subtype: str, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", ip_version, "rule", rule, "protocol", "udp", subtype, value]
-
-    def get_available_conntrack_modules(self) -> List[str]:
-        return ["ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp"]
-
-    def supports_conntrack_global_timeouts(self) -> bool:
-        return False
+    def get_conntrack_timeout_custom_rule_udp_state_path(self, af: str, rule: str, subtype: str, value: str) -> List[str]:
+        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "protocol", "udp", subtype, value]
 
     # =========================================================================
     # Config management
@@ -466,67 +627,14 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "console", "device", device]
 
     # =========================================================================
-    # Watchdog (1.5 only - base returns paths, support flag overrides check)
+    # FRR extensions
     # =========================================================================
-
-    def get_watchdog_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "watchdog", "timeout", timeout]
-
-    def get_delete_watchdog_timeout_path(self) -> List[str]:
-        return ["system", "watchdog", "timeout"]
-
-    def get_watchdog_reboot_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "watchdog", "reboot-timeout", timeout]
-
-    def supports_watchdog(self) -> bool:
-        return False
-
-    # =========================================================================
-    # Wireless (1.5 only)
-    # =========================================================================
-
-    def get_wireless_country_code_path(self, code: str) -> List[str]:
-        return ["system", "wireless", "country-code", code]
-
-    def get_delete_wireless_country_code_path(self) -> List[str]:
-        return ["system", "wireless", "country-code"]
-
-    def supports_wireless(self) -> bool:
-        return False
-
-    # =========================================================================
-    # FRR profile and extensions
-    # =========================================================================
-
-    def get_frr_profile_path(self, profile: str) -> List[str]:
-        return ["system", "frr", "profile", profile]
-
-    def get_delete_frr_profile_path(self) -> List[str]:
-        return ["system", "frr", "profile"]
 
     def get_frr_bmp_path(self) -> List[str]:
         return ["system", "frr", "bmp"]
 
     def get_delete_frr_bmp_path(self) -> List[str]:
         return ["system", "frr", "bmp"]
-
-    def get_frr_bmp_target_path(self, name: str) -> List[str]:
-        return ["system", "frr", "bmp", "target", name]
-
-    def get_delete_frr_bmp_target_path(self, name: str) -> List[str]:
-        return ["system", "frr", "bmp", "target", name]
-
-    def get_frr_bmp_target_address_path(self, name: str, address: str) -> List[str]:
-        return ["system", "frr", "bmp", "target", name, "address", address]
-
-    def get_delete_frr_bmp_target_address_path(self, name: str) -> List[str]:
-        return ["system", "frr", "bmp", "target", name, "address"]
-
-    def get_frr_bmp_target_port_path(self, name: str, port: str) -> List[str]:
-        return ["system", "frr", "bmp", "target", name, "port", port]
-
-    def get_delete_frr_bmp_target_port_path(self, name: str) -> List[str]:
-        return ["system", "frr", "bmp", "target", name, "port"]
 
     def get_frr_descriptors_path(self, count: str) -> List[str]:
         return ["system", "frr", "descriptors", count]
@@ -545,32 +653,6 @@ class SystemMapper(BaseFeatureMapper):
 
     def get_delete_frr_snmp_daemon_path(self, daemon: str) -> List[str]:
         return ["system", "frr", "snmp", daemon]
-
-    def supports_frr_profile(self) -> bool:
-        return False
-
-    def supports_operator_group(self) -> bool:
-        return False
-
-    # =========================================================================
-    # Login operator group (1.5 only)
-    # =========================================================================
-
-    def get_operator_group_allow_path(self, group: str, value: str) -> List[str]:
-        return ["system", "login", "operator-group", group, "command-policy", "allow", value]
-
-    def get_delete_operator_group_path(self, group: str) -> List[str]:
-        return ["system", "login", "operator-group", group]
-
-    # =========================================================================
-    # Performance option
-    # =========================================================================
-
-    def get_option_performance_path(self, profile: str) -> List[str]:
-        return ["system", "option", "performance", profile]
-
-    def get_delete_option_performance_path(self) -> List[str]:
-        return ["system", "option", "performance"]
 
     # =========================================================================
     # System options
@@ -642,7 +724,7 @@ class SystemMapper(BaseFeatureMapper):
     def get_delete_option_time_format_path(self) -> List[str]:
         return ["system", "option", "time-format"]
 
-    # Kernel options (1.5 adds extra sub-options; base covers what both share)
+    # Kernel options both labs have
     def get_option_kernel_quiet_path(self) -> List[str]:
         return ["system", "option", "kernel", "quiet"]
 
@@ -672,88 +754,6 @@ class SystemMapper(BaseFeatureMapper):
 
     def get_delete_option_kernel_amd_pstate_driver_path(self) -> List[str]:
         return ["system", "option", "kernel", "amd-pstate-driver"]
-
-    def get_option_kernel_disable_hpet_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-hpet"]
-
-    def get_delete_option_kernel_disable_hpet_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-hpet"]
-
-    def get_option_kernel_disable_mce_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-mce"]
-
-    def get_delete_option_kernel_disable_mce_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-mce"]
-
-    def get_option_kernel_disable_softlockup_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-softlockup"]
-
-    def get_delete_option_kernel_disable_softlockup_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-softlockup"]
-
-    def get_option_kernel_cpu_disable_nmi_watchdog_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "disable-nmi-watchdog"]
-
-    def get_delete_option_kernel_cpu_disable_nmi_watchdog_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "disable-nmi-watchdog"]
-
-    def get_option_kernel_cpu_isolate_path(self, cpus: str) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "isolate-cpus", cpus]
-
-    def get_delete_option_kernel_cpu_isolate_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "isolate-cpus"]
-
-    def get_option_kernel_cpu_nohz_full_path(self, cpus: str) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "nohz-full", cpus]
-
-    def get_delete_option_kernel_cpu_nohz_full_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "nohz-full"]
-
-    def get_option_kernel_cpu_rcu_no_cbs_path(self, cpus: str) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "rcu-no-cbs", cpus]
-
-    def get_delete_option_kernel_cpu_rcu_no_cbs_path(self) -> List[str]:
-        return ["system", "option", "kernel", "cpu", "rcu-no-cbs"]
-
-    def get_option_kernel_memory_default_hugepage_size_path(self, size: str) -> List[str]:
-        return ["system", "option", "kernel", "memory", "default-hugepage-size", size]
-
-    def get_delete_option_kernel_memory_default_hugepage_size_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "default-hugepage-size"]
-
-    def get_option_kernel_memory_disable_numa_balancing_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "disable-numa-balancing"]
-
-    def get_delete_option_kernel_memory_disable_numa_balancing_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "disable-numa-balancing"]
-
-    def get_option_kernel_memory_hugepage_size_path(self, size: str) -> List[str]:
-        return ["system", "option", "kernel", "memory", "hugepage-size", size]
-
-    def get_delete_option_kernel_memory_hugepage_size_path(self) -> List[str]:
-        return ["system", "option", "kernel", "memory", "hugepage-size"]
-
-    # 1.5-only options (base returns paths; feature flag controls display)
-    def get_option_reboot_on_upgrade_failure_path(self) -> List[str]:
-        return ["system", "option", "reboot-on-upgrade-failure"]
-
-    def get_delete_option_reboot_on_upgrade_failure_path(self) -> List[str]:
-        return ["system", "option", "reboot-on-upgrade-failure"]
-
-    def get_option_resource_limits_max_map_count_path(self, value: str) -> List[str]:
-        return ["system", "option", "resource-limits", "max-map-count", value]
-
-    def get_delete_option_resource_limits_max_map_count_path(self) -> List[str]:
-        return ["system", "option", "resource-limits", "max-map-count"]
-
-    def get_option_resource_limits_shmmax_path(self, value: str) -> List[str]:
-        return ["system", "option", "resource-limits", "shmmax", value]
-
-    def get_delete_option_resource_limits_shmmax_path(self) -> List[str]:
-        return ["system", "option", "resource-limits", "shmmax"]
-
-    def supports_resource_limits(self) -> bool:
-        return False
 
     # =========================================================================
     # Proxy
@@ -786,14 +786,8 @@ class SystemMapper(BaseFeatureMapper):
     def get_delete_proxy_path(self) -> List[str]:
         return ["system", "proxy"]
 
-    def get_proxy_no_proxy_path(self, host: str) -> List[str]:
-        return ["system", "proxy", "no-proxy", host]
-
-    def get_delete_proxy_no_proxy_path(self, host: str) -> List[str]:
-        return ["system", "proxy", "no-proxy", host]
-
     # =========================================================================
-    # Flow accounting (1.5: interface under netflow; 1.4 overrides)
+    # Flow accounting (the interface list parent comes from the class constant)
     # =========================================================================
 
     def get_flow_accounting_enable_egress_path(self) -> List[str]:
@@ -803,11 +797,7 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "flow-accounting", "enable-egress"]
 
     def get_flow_accounting_interface_path(self, iface: str) -> List[str]:
-        """1.5: interface under netflow; 1.4 override puts it at root."""
-        return ["system", "flow-accounting", "netflow", "interface", iface]
-
-    def get_delete_flow_accounting_interface_path(self, iface: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "interface", iface]
+        return FLOW_ACCOUNTING + [*self.FLOW_INTERFACE_PARENT, "interface", iface]
 
     def get_flow_accounting_netflow_engine_id_path(self, engine_id: str) -> List[str]:
         return ["system", "flow-accounting", "netflow", "engine-id", engine_id]
@@ -836,32 +826,11 @@ class SystemMapper(BaseFeatureMapper):
     def get_flow_accounting_netflow_server_port_path(self, server: str, port: str) -> List[str]:
         return ["system", "flow-accounting", "netflow", "server", server, "port", port]
 
-    def get_flow_accounting_netflow_server_source_address_path(self, server: str, addr: str) -> List[str]:
-        """1.5: source-address per server; 1.4 uses global netflow source-address."""
-        return ["system", "flow-accounting", "netflow", "server", server, "source-address", addr]
-
-    def get_flow_accounting_netflow_server_source_interface_path(self, server: str, iface: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "server", server, "source-interface", iface]
-
     def get_flow_accounting_netflow_version_path(self, version: str) -> List[str]:
         return ["system", "flow-accounting", "netflow", "version", version]
 
     def get_delete_flow_accounting_netflow_version_path(self) -> List[str]:
         return ["system", "flow-accounting", "netflow", "version"]
-
-    # 1.5-only netflow timeouts
-    def get_flow_accounting_netflow_active_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "active-timeout", timeout]
-
-    def get_flow_accounting_netflow_inactive_timeout_path(self, timeout: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "inactive-timeout", timeout]
-
-    # 1.4-only: global source-address under netflow
-    def get_flow_accounting_netflow_source_address_path(self, addr: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "source-address", addr]
-
-    def get_delete_flow_accounting_netflow_source_address_path(self) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "source-address"]
 
     def get_flow_accounting_vrf_path(self, vrf: str) -> List[str]:
         return ["system", "flow-accounting", "vrf", vrf]
@@ -872,19 +841,19 @@ class SystemMapper(BaseFeatureMapper):
     def get_delete_flow_accounting_path(self) -> List[str]:
         return ["system", "flow-accounting"]
 
-    def get_flow_accounting_interface_config_key(self) -> str:
-        """Returns the config key where interfaces are stored for flow-accounting."""
-        return "netflow"
-
     # =========================================================================
-    # sFlow — 1.5: top-level; 1.4: under flow-accounting (override in v1_4)
+    # sFlow
+    #
+    # agent-address, sampling-rate and server sit below SFLOW_EXPORT_ROOT: the
+    # 1.4 screen edits ``flow-accounting sflow``, the 1.5 screen ``sflow``. The
+    # other leaves exist only below ``system sflow``, which both labs have.
     # =========================================================================
 
     def get_sflow_agent_address_path(self, addr: str) -> List[str]:
-        return ["system", "sflow", "agent-address", addr]
+        return self.get_delete_sflow_agent_address_path() + [addr]
 
     def get_delete_sflow_agent_address_path(self) -> List[str]:
-        return ["system", "sflow", "agent-address"]
+        return [*self.SFLOW_EXPORT_ROOT, "agent-address"]
 
     def get_sflow_agent_interface_path(self, iface: str) -> List[str]:
         return ["system", "sflow", "agent-interface", iface]
@@ -897,12 +866,6 @@ class SystemMapper(BaseFeatureMapper):
 
     def get_delete_sflow_drop_monitor_limit_path(self) -> List[str]:
         return ["system", "sflow", "drop-monitor-limit"]
-
-    def get_sflow_enable_egress_path(self) -> List[str]:
-        return ["system", "sflow", "enable-egress"]
-
-    def get_delete_sflow_enable_egress_path(self) -> List[str]:
-        return ["system", "sflow", "enable-egress"]
 
     def get_sflow_interface_path(self, iface: str) -> List[str]:
         return ["system", "sflow", "interface", iface]
@@ -917,19 +880,16 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "sflow", "polling"]
 
     def get_sflow_sampling_rate_path(self, rate: str) -> List[str]:
-        return ["system", "sflow", "sampling-rate", rate]
+        return self.get_delete_sflow_sampling_rate_path() + [rate]
 
     def get_delete_sflow_sampling_rate_path(self) -> List[str]:
-        return ["system", "sflow", "sampling-rate"]
+        return [*self.SFLOW_EXPORT_ROOT, "sampling-rate"]
 
     def get_sflow_server_path(self, server: str) -> List[str]:
-        return ["system", "sflow", "server", server]
-
-    def get_delete_sflow_server_path(self, server: str) -> List[str]:
-        return ["system", "sflow", "server", server]
+        return [*self.SFLOW_EXPORT_ROOT, "server", server]
 
     def get_sflow_server_port_path(self, server: str, port: str) -> List[str]:
-        return ["system", "sflow", "server", server, "port", port]
+        return self.get_sflow_server_path(server) + ["port", port]
 
     def get_sflow_vrf_path(self, vrf: str) -> List[str]:
         return ["system", "sflow", "vrf", vrf]
@@ -939,13 +899,6 @@ class SystemMapper(BaseFeatureMapper):
 
     def get_delete_sflow_path(self) -> List[str]:
         return ["system", "sflow"]
-
-    def get_sflow_config_root(self) -> str:
-        """Config key for sflow — 'sflow' at top level (1.5), overridden for 1.4."""
-        return "sflow"
-
-    def supports_standalone_sflow(self) -> bool:
-        return True
 
     # =========================================================================
     # IP settings
@@ -999,8 +952,8 @@ class SystemMapper(BaseFeatureMapper):
     def get_delete_ip_tcp_mss_floor_path(self) -> List[str]:
         return ["system", "ip", "tcp", "mss", "floor"]
 
-    def get_ip_tcp_mss_probing_path(self) -> List[str]:
-        return ["system", "ip", "tcp", "mss", "probing"]
+    def get_ip_tcp_mss_probing_path(self, mode: str) -> List[str]:
+        return ["system", "ip", "tcp", "mss", "probing", mode]
 
     def get_delete_ip_tcp_mss_probing_path(self) -> List[str]:
         return ["system", "ip", "tcp", "mss", "probing"]

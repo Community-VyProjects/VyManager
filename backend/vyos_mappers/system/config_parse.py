@@ -1,11 +1,17 @@
 """Read-model for system config.
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
-the tree. Version keys come from the mapper (MergedMapper), not from
-hardcoded 1.4/1.5 branches here.
+the tree. Keys that sit in a different place per version come from the
+mapper's class constants and ``versioned_nodes()``, never from the version
+string.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
+
+from .system import CONNTRACK_TIMEOUT_NODE
+
+if TYPE_CHECKING:
+    from .system import SystemMapper
 
 
 def _as_list(val: Any) -> List[Any]:
@@ -22,7 +28,7 @@ def _int(val: Any) -> Optional[int]:
     return int(val) if val else None
 
 
-def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
+def parse_config(mapper: "SystemMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/system/config payload."""
     system_config = full_config.get("system", {}) or {}
     login_raw = system_config.get("login", {}) or {}
@@ -33,7 +39,7 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "domain_search": parse_domain_search(system_config),
         "name_servers": parse_name_servers(system_config),
         "time_zone": system_config.get("time-zone"),
-        "performance": parse_performance(system_config, mapper.version),
+        "performance": parse_performance_option(system_config.get("option") or {}),
         "login": parse_login(system_config),
         "max_login_session": _int(max_ls_raw),
         "login_radius": parse_login_radius(system_config),
@@ -83,17 +89,15 @@ def parse_syslog_facilities(raw: dict) -> List[Dict[str, str]]:
     return facilities
 
 
-def parse_syslog(system_config: dict, mapper) -> Dict[str, Any]:
+def parse_syslog(system_config: dict, mapper: "SystemMapper") -> Dict[str, Any]:
     syslog_raw = system_config.get("syslog", {}) or {}
-    local_key = mapper.get_syslog_local_config_key()
-    remote_key = mapper.get_syslog_remote_config_key()
 
-    local_raw = syslog_raw.get(local_key, {}) or {}
+    local_raw = syslog_raw.get(mapper.SYSLOG_LOCAL, {}) or {}
     local_facilities = parse_syslog_facilities(local_raw)
     preserve_fqdn = "preserve-fqdn" in local_raw or "preserve-fqdn" in syslog_raw
 
     remote_hosts = []
-    remote_raw = syslog_raw.get(remote_key, {}) or {}
+    remote_raw = syslog_raw.get(mapper.SYSLOG_REMOTE, {}) or {}
     if isinstance(remote_raw, dict):
         for host, host_cfg in remote_raw.items():
             if host_cfg is None:
@@ -320,21 +324,34 @@ def parse_domain_search(system_config: dict) -> List[str]:
     return []
 
 
-def parse_performance(system_config: dict, version: str) -> Optional[str]:
-    from .performance_versions import get_system_performance_mapper
+def parse_performance_option(option_config: Dict[str, Any]) -> Optional[str]:
+    """Current profile from the ``system option`` node, or None.
 
-    perf_mapper = get_system_performance_mapper(version)
-    option = system_config.get("option") or {}
-    return perf_mapper.parse_performance(option)
+    ``performance`` is a single value on 1.4 and a list on 1.5; the answer is
+    the first one.
+    """
+    perf_node = option_config.get("performance")
+    if not perf_node:
+        return None
+    if isinstance(perf_node, dict):
+        return next(iter(perf_node))
+    if isinstance(perf_node, list):
+        return perf_node[0]
+    if isinstance(perf_node, str):
+        return perf_node
+    return None
 
 
-def parse_syslog_marker(system_config: dict, mapper) -> Optional[Dict[str, Any]]:
+def _below(raw: Dict[str, Any], parents: Sequence[str]) -> Dict[str, Any]:
+    """The node reached from ``raw`` through ``parents`` (empty when absent)."""
+    for key in parents:
+        raw = raw.get(key, {}) or {}
+    return raw
+
+
+def parse_syslog_marker(system_config: dict, mapper: "SystemMapper") -> Optional[Dict[str, Any]]:
     syslog_raw = system_config.get("syslog", {}) or {}
-    local_key = mapper.get_syslog_local_config_key()
-    if local_key == "global":
-        marker_raw = (syslog_raw.get("global", {}) or {}).get("marker", {}) or {}
-    else:
-        marker_raw = syslog_raw.get("marker", {}) or {}
+    marker_raw = _below(syslog_raw, mapper.SYSLOG_SETTINGS_PARENT).get("marker", {}) or {}
     if not marker_raw:
         return None
     interval = marker_raw.get("interval")
@@ -450,9 +467,9 @@ def parse_conntrack_ignore(system_config: dict) -> List[Dict[str, Any]]:
 
 
 def parse_conntrack_global_timeouts(
-    system_config: dict, mapper
+    system_config: dict, mapper: "SystemMapper"
 ) -> Optional[Dict[str, Any]]:
-    if not mapper.supports_conntrack_global_timeouts():
+    if CONNTRACK_TIMEOUT_NODE not in mapper.versioned_nodes():
         return None
     ct_raw = system_config.get("conntrack", {}) or {}
     timeout_raw = ct_raw.get("timeout", {}) or {}
@@ -767,16 +784,11 @@ def parse_sflow_raw(sflow_raw: dict) -> Dict[str, Any]:
     }
 
 
-def parse_flow_accounting(system_config: dict, mapper) -> Optional[Dict[str, Any]]:
+def parse_flow_accounting(system_config: dict, mapper: "SystemMapper") -> Optional[Dict[str, Any]]:
     fa_raw = system_config.get("flow-accounting", {}) or {}
     if not fa_raw:
         return None
-    iface_key = mapper.get_flow_accounting_interface_config_key()
-    if iface_key == "root":
-        iface_raw = fa_raw.get("interface", [])
-    else:
-        iface_raw = (fa_raw.get("netflow", {}) or {}).get("interface", [])
-    interfaces = _as_list(iface_raw)
+    interfaces = _as_list(_below(fa_raw, mapper.FLOW_INTERFACE_PARENT).get("interface", []))
     netflow_raw = fa_raw.get("netflow", {}) or {}
     netflow = None
     if netflow_raw:
@@ -835,15 +847,15 @@ def parse_flow_accounting(system_config: dict, mapper) -> Optional[Dict[str, Any
             "timeouts": timeouts,
         }
     sflow = None
-    if iface_key == "root":
+    if not mapper.sflow_is_standalone():
         sflow_raw = fa_raw.get("sflow", {}) or {}
         if sflow_raw:
             sflow = parse_sflow_raw(sflow_raw)
     return {"interfaces": interfaces, "netflow": netflow, "sflow": sflow}
 
 
-def parse_sflow(full_config: dict, mapper) -> Optional[Dict[str, Any]]:
-    if mapper.get_sflow_config_root() != "sflow":
+def parse_sflow(full_config: dict, mapper: "SystemMapper") -> Optional[Dict[str, Any]]:
+    if not mapper.sflow_is_standalone():
         return None
     sflow_raw = full_config.get("sflow", {}) or {}
     if not sflow_raw:
