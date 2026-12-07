@@ -1,300 +1,261 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { NhrpTunnel, NhrpCapabilities } from "@/lib/api/nhrp";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFields";
+import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
+import { showService, type InterfaceName } from "@/lib/api/show";
+import {
+  PASS_PHRASE_MAX,
+  nhrpTunnelDraft,
+  nhrpTunnelProblem,
+  type NhrpTunnelDraft,
+} from "@/lib/api/nhrp-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { nhrpProblemArgs } from "./nhrp-form";
 
-interface TunnelFormData {
-  name: string;
-  authentication: string;
-  holding_time: string;
-  mtu: string;
-  network_id: string;
-  redirect: boolean;
-  shortcut: boolean;
-  non_caching: boolean;
-  shortcut_destination: boolean;
-  registration_no_unique: boolean;
-}
-
-const emptyForm: TunnelFormData = {
-  name: "",
-  authentication: "",
-  holding_time: "",
-  mtu: "",
-  network_id: "",
-  redirect: false,
-  shortcut: false,
-  non_caching: false,
-  shortcut_destination: false,
-  registration_no_unique: false,
-};
+type FlagKey = "redirect" | "shortcut" | "nonCaching" | "shortcutDestination" | "registrationNoUnique";
 
 interface NhrpTunnelModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (form: TunnelFormData) => Promise<void>;
-  existingTunnel: NhrpTunnel | null;
+  /** The stored tunnel for an edit, null for an Add. */
+  existing: NhrpTunnel | null;
+  config: NhrpConfig;
   capabilities: NhrpCapabilities;
+  onSuccess: () => void;
 }
 
 export function NhrpTunnelModal({
   open,
   onOpenChange,
-  onSubmit,
-  existingTunnel,
+  existing,
+  config,
   capabilities,
+  onSuccess,
 }: NhrpTunnelModalProps) {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
-  const isEditMode = existingTunnel !== null;
+  const isEdit = existing !== null;
+  const { features, ranges } = capabilities;
 
-  const [form, setForm] = useState<TunnelFormData>(emptyForm);
-  const [loading, setLoading] = useState(false);
+  const [draft, setDraft] = useState<NhrpTunnelDraft>(() => nhrpTunnelDraft(existing));
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      if (existingTunnel) {
-        setForm({
-          name: existingTunnel.name,
-          authentication: existingTunnel.authentication ?? "",
-          holding_time: existingTunnel.holding_time ?? "",
-          mtu: existingTunnel.mtu ?? "",
-          network_id: existingTunnel.network_id ?? "",
-          redirect: existingTunnel.redirect,
-          shortcut: existingTunnel.shortcut,
-          non_caching: existingTunnel.non_caching,
-          shortcut_destination: existingTunnel.shortcut_destination,
-          registration_no_unique: existingTunnel.registration_no_unique,
-        });
-      } else {
-        setForm(emptyForm);
-      }
-      setError(null);
-    }
-  }, [open, existingTunnel]);
+  // An Add offers only tunnel interfaces NHRP does not use yet.
+  const configuredTunnels = config.tunnels.map((tunnel) => tunnel.name);
 
-  const handleClose = () => {
-    if (!loading) onOpenChange(false);
+  // The Add picker's list is loaded here, so a failed load shows as one and not as an empty list.
+  const [interfaces, setInterfaces] = useState<InterfaceName[] | null>(null);
+  const [interfacesError, setInterfacesError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isEdit) return;
+    let active = true;
+    showService
+      .getAllInterfaces()
+      .then((res) => {
+        if (active) setInterfaces(res.interfaces);
+      })
+      .catch((err) => {
+        if (active) setInterfacesError((err as ApiError).message || t("tunnelModal.interfacesFailed"));
+      });
+    return () => {
+      active = false;
+    };
+  }, [isEdit, t]);
+
+  const update = <K extends keyof NhrpTunnelDraft>(key: K, value: NhrpTunnelDraft[K]) => {
+    setDraft((prev) => ({ ...prev, [key]: value }));
+    setError(null);
   };
 
-  const handleSubmit = async () => {
-    if (!isEditMode && !form.name.trim()) {
-      setError(t("tunnelModal.nameRequired"));
-      return;
-    }
-    if (!isEditMode && !/^tun\d+$/.test(form.name.trim())) {
-      setError(t("tunnelModal.nameInvalid"));
-      return;
-    }
-    if (form.authentication && form.authentication.length > 8) {
-      setError(t("tunnelModal.authTooLong"));
-      return;
-    }
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
 
-    setLoading(true);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = nhrpTunnelProblem(existing, draft, capabilities);
+    if (problem) {
+      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
+      return;
+    }
+    setSubmitting(true);
     setError(null);
     try {
-      await onSubmit(form);
+      await nhrpService.saveTunnel(existing, draft, capabilities);
+      onSuccess();
       onOpenChange(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+    } catch (err) {
+      setError((err as ApiError).message || t("tunnelModal.saveFailed"));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
-  const update = (key: keyof TunnelFormData, value: string | boolean) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
-  };
+  const flags: { key: FlagKey; id: string; label: string; supported: boolean }[] = [
+    { key: "redirect", id: "tunnel-redirect", label: t("shared.redirect"), supported: true },
+    { key: "shortcut", id: "tunnel-shortcut", label: t("shared.shortcut"), supported: true },
+    {
+      key: "nonCaching",
+      id: "tunnel-non-caching",
+      label: t("shared.nonCaching"),
+      supported: features.non_caching.supported,
+    },
+    {
+      key: "shortcutDestination",
+      id: "tunnel-shortcut-dest",
+      label: t("shared.shortcutDestination"),
+      supported: features.shortcut_destination.supported,
+    },
+    {
+      key: "registrationNoUnique",
+      id: "tunnel-reg-no-unique",
+      label: t("shared.registrationNoUnique"),
+      supported: features.registration_no_unique.supported,
+    },
+  ];
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>
-            {isEditMode ? t("tunnelModal.editTitle") : t("tunnelModal.addTitle")}
-          </DialogTitle>
+          <DialogTitle>{isEdit ? t("tunnelModal.editTitle") : t("tunnelModal.addTitle")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          {/* Tunnel Name */}
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error ?? interfacesError} />
+
           <div className="space-y-2">
-            <Label htmlFor="tunnel-name">{t("tunnelModal.tunnelName")}</Label>
-            {isEditMode ? (
-              <p className="text-sm font-mono font-medium px-3 py-2 bg-muted rounded-md">
-                {existingTunnel?.name}
-              </p>
-            ) : (
+            <Label htmlFor="tunnel-name">{t("shared.tunnel")}</Label>
+            {/* The tunnel is the tag id, so an edit cannot rename it. */}
+            {!isEdit ? (
               <InterfaceSelect
                 id="tunnel-name"
-                value={form.name}
+                value={draft.name}
                 onValueChange={(v) => update("name", v)}
-                filter={(iface) => /^tun\d+$/.test(iface.name)}
+                interfaces={interfaces ?? []}
+                disabled={interfaces === null}
+                placeholder={interfaces === null && !interfacesError ? tc("loading") : undefined}
+                filter={(iface) => /^tun\d+$/.test(iface.name) && !configuredTunnels.includes(iface.name)}
               />
-            )}
-          </div>
-
-          {/* Authentication */}
-          <div className="space-y-2">
-            <Label htmlFor="tunnel-auth">{t("tunnel.authentication")}</Label>
-            <Input
-              id="tunnel-auth"
-              value={form.authentication}
-              onChange={(e) => update("authentication", e.target.value)}
-              placeholder={t("tunnelModal.authPlaceholder")}
-              maxLength={8}
-            />
-          </div>
-
-          {/* Holding Time */}
-          <div className="space-y-2">
-            <Label htmlFor="tunnel-holdtime">{t("tunnelModal.holdingTimeSeconds")}</Label>
-            <Input
-              id="tunnel-holdtime"
-              value={form.holding_time}
-              onChange={(e) => update("holding_time", e.target.value)}
-              placeholder={tc("optional")}
-              type="number"
-            />
-          </div>
-
-          {/* MTU — 1.5 only */}
-          {capabilities.features.mtu.supported && (
-            <div className="space-y-2">
-              <Label htmlFor="tunnel-mtu">MTU</Label>
-              <Input
-                id="tunnel-mtu"
-                value={form.mtu}
-                onChange={(e) => update("mtu", e.target.value)}
-                placeholder={tc("optional")}
-                type="number"
-              />
-            </div>
-          )}
-
-          {/* Network ID — 1.5 only */}
-          {capabilities.features.network_id.supported && (
-            <div className="space-y-2">
-              <Label htmlFor="tunnel-network-id">{t("tunnel.networkId")}</Label>
-              <Input
-                id="tunnel-network-id"
-                value={form.network_id}
-                onChange={(e) => update("network_id", e.target.value)}
-                placeholder={tc("optional")}
-                type="number"
-              />
-            </div>
-          )}
-
-          {/* Boolean flags */}
-          <div className="space-y-3">
-            <div className="flex items-center gap-3">
-              <Checkbox
-                id="tunnel-redirect"
-                checked={form.redirect}
-                onCheckedChange={(checked) => update("redirect", checked === true)}
-              />
-              <div className="space-y-0.5">
-                <Label htmlFor="tunnel-redirect" className="cursor-pointer">{t("tunnelModal.redirect")}</Label>
-                <p className="text-xs text-muted-foreground">{t("tunnelModal.redirectHelp")}</p>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3">
-              <Checkbox
-                id="tunnel-shortcut"
-                checked={form.shortcut}
-                onCheckedChange={(checked) => update("shortcut", checked === true)}
-              />
-              <div className="space-y-0.5">
-                <Label htmlFor="tunnel-shortcut" className="cursor-pointer">{t("tunnelModal.shortcut")}</Label>
-                <p className="text-xs text-muted-foreground">{t("tunnelModal.shortcutHelp")}</p>
-              </div>
-            </div>
-
-            {capabilities.features.non_caching.supported && (
-              <div className="flex items-center gap-3">
-                <Checkbox
-                  id="tunnel-non-caching"
-                  checked={form.non_caching}
-                  onCheckedChange={(checked) => update("non_caching", checked === true)}
-                />
-                <div className="space-y-0.5">
-                  <Label htmlFor="tunnel-non-caching" className="cursor-pointer">{t("tunnelModal.nonCaching")}</Label>
-                  <p className="text-xs text-muted-foreground">{t("tunnelModal.nonCachingHelp")}</p>
-                </div>
-              </div>
-            )}
-
-            {capabilities.features.shortcut_destination.supported && (
-              <div className="flex items-center gap-3">
-                <Checkbox
-                  id="tunnel-shortcut-dest"
-                  checked={form.shortcut_destination}
-                  onCheckedChange={(checked) => update("shortcut_destination", checked === true)}
-                />
-                <div className="space-y-0.5">
-                  <Label htmlFor="tunnel-shortcut-dest" className="cursor-pointer">{t("tunnelModal.shortcutDestination")}</Label>
-                  <p className="text-xs text-muted-foreground">{t("tunnelModal.shortcutDestinationHelp")}</p>
-                </div>
-              </div>
-            )}
-
-            {capabilities.features.registration_no_unique.supported && (
-              <div className="flex items-center gap-3">
-                <Checkbox
-                  id="tunnel-reg-no-unique"
-                  checked={form.registration_no_unique}
-                  onCheckedChange={(checked) => update("registration_no_unique", checked === true)}
-                />
-                <div className="space-y-0.5">
-                  <Label htmlFor="tunnel-reg-no-unique" className="cursor-pointer">{t("tunnelModal.registrationNoUnique")}</Label>
-                  <p className="text-xs text-muted-foreground">{t("tunnelModal.registrationNoUniqueHelp")}</p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEditMode ? tc("saving") : tc("creating")}
-              </>
-            ) : isEditMode ? (
-              tc("saveChanges")
             ) : (
-              t("tunnelModal.createTunnel")
+              <Input id="tunnel-name" value={draft.name} disabled className="font-mono" />
             )}
-          </Button>
-        </DialogFooter>
+          </div>
+
+          <div className="space-y-2">
+            <Label htmlFor="tunnel-pass-phrase">{t("shared.passPhrase")}</Label>
+            <Input
+              id="tunnel-pass-phrase"
+              type="password"
+              autoComplete="new-password"
+              maxLength={PASS_PHRASE_MAX}
+              value={draft.authentication}
+              onChange={(e) => update("authentication", e.target.value)}
+            />
+          </div>
+
+          <OpenfabricNumberField
+            id="tunnel-holding-time"
+            label={t("shared.holdingTime")}
+            value={draft.holdingTime}
+            range={ranges.holding_time}
+            onChange={(value) => update("holdingTime", value)}
+          />
+
+          {features.mtu.supported && (
+            <OpenfabricNumberField
+              id="tunnel-mtu"
+              label={t("shared.mtu")}
+              value={draft.mtu}
+              range={ranges.mtu}
+              onChange={(value) => update("mtu", value)}
+            />
+          )}
+
+          {features.network_id.supported && (
+            <OpenfabricNumberField
+              id="tunnel-network-id"
+              label={t("shared.networkId")}
+              value={draft.networkId}
+              range={ranges.network_id}
+              onChange={(value) => update("networkId", value)}
+            />
+          )}
+
+          {capabilities.multicast_multi ? (
+            <MultiValueInput
+              id="tunnel-multicast"
+              label={t("shared.multicast")}
+              values={draft.multicast}
+              onChange={(values) => update("multicast", values)}
+              draft={draft.multicastPending}
+              onDraftChange={(pending) => update("multicastPending", pending)}
+              suggestions={capabilities.values.multicast}
+              placeholder={capabilities.multicast_address ? t("eg", { value: "192.0.2.1" }) : undefined}
+              addLabel={tc("addValue", { label: t("shared.multicast") })}
+              removeLabel={(value) => tc("removeValue", { value })}
+              disabled={submitting}
+            />
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="tunnel-multicast">{t("shared.multicast")}</Label>
+              <NamedListSelect
+                id="tunnel-multicast"
+                value={draft.multicast[0] ?? ""}
+                names={capabilities.values.multicast}
+                onValueChange={(value) => update("multicast", value ? [value] : [])}
+              />
+            </div>
+          )}
+
+          <div className="space-y-3">
+            {flags
+              .filter((item) => item.supported)
+              .map((item) => (
+                <div key={item.key} className="flex items-center gap-3">
+                  <Checkbox
+                    id={item.id}
+                    checked={draft[item.key]}
+                    onCheckedChange={(checked) => update(item.key, checked === true)}
+                  />
+                  <Label htmlFor={item.id} className="cursor-pointer">
+                    {item.label}
+                  </Label>
+                </div>
+              ))}
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {isEdit ? tc("saveChanges") : t("shared.addTunnel")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

@@ -24,19 +24,13 @@ VERSIONS = ["1.4.3", "2026.09.23-0027-rolling"]
 FALLBACK_OPS = [
     ("delete_vrf_ospfv3_area_type_stub", "0", "delete", ["area", "0", "area-type", "stub"]),
     ("delete_vrf_ospfv3_area_type_nssa", "0", "delete", ["area", "0", "area-type", "nssa"]),
-    ("set_vrf_ospfv3_parameters_router_id", "192.0.2.1", "set", ["parameters", "router-id", "192.0.2.1"]),
-    ("delete_vrf_ospfv3_parameters_router_id", None, "delete", ["parameters", "router-id"]),
 ]
-
-#: Getters that repeat a path the global builder owns for both verbs, kept
-#: because the VRF OSPFv3 schema sends the leaf under this op name
-#: (``vrf_ospfv3_parameters_router_id``; the global op is ``router_id``).
-SCREEN_NAMED = {"get_ospfv3_parameters_router_id"}
 
 #: (suffix, set value, delete value, path the removed ``get_ospfv3_<suffix>``
 #: built under the VRF OSPFv3 node). The set op queues that path. The delete
 #: op queues it too, without the leaf value when the delete does not take it.
 MOVED = [
+    ("router_id", "192.0.2.1", None, ["parameters", "router-id", "192.0.2.1"]),
     ("area", "0", "0", ["area", "0"]),
     ("area_range", "0,2001:db8::/64", "0,2001:db8::/64", ["area", "0", "range", "2001:db8::/64"]),
     ("area_range_advertise", "0,2001:db8::/64", "0,2001:db8::/64",
@@ -103,8 +97,10 @@ MOVED_SET_ONLY = [
 
 #: Suffixes of removed getters whose path neither lab has (#1669 and the
 #: siblings the path walk found), and of the ``area_area_type_*`` second names
-#: of the ``area_type_*`` leaves.
+#: of the ``area_type_*`` leaves. ``parameters_router_id`` was a second name
+#: of the global ``router_id`` op.
 REMOVED_SUFFIXES = [
+    "parameters_router_id",
     "area_type_stub_default_cost",
     "area_type_nssa_default_cost",
     "area_area_type_stub_default_cost",
@@ -157,7 +153,7 @@ def test_every_mapper_path_has_a_fallback_row():
         if not name.startswith("get_"):
             continue
         params = list(inspect.signature(method).parameters)[1:]
-        samples = {"area": "0", "value": "192.0.2.1"}
+        samples = {"area": "0"}
         path = method("T-V", *[samples[p] for p in params])
         assert tuple(path[len(PREFIX):]) in covered, name
 
@@ -200,14 +196,14 @@ def test_mapper_holds_only_paths_the_global_builder_lacks(version):
         if not name.startswith("get_"):
             continue
         params = list(inspect.signature(method).parameters)[1:]
-        samples = {"area": "0", "value": "192.0.2.1"}
+        samples = {"area": "0"}
         path = tuple(method("T-V", *[samples[p] for p in params])[len(PREFIX):])
         delete_owned = path in glob["delete"] or (params[-1:] == ["value"] and path[:-1] in glob["delete"])
         # A ``_delete`` getter serves only the delete verb.
         set_owned = name.endswith("_delete") or path in glob["set"]
         if set_owned and delete_owned:
             duplicates.add(name)
-    assert duplicates == SCREEN_NAMED
+    assert duplicates == set()
 
 
 @pytest.mark.parametrize("version", VERSIONS)

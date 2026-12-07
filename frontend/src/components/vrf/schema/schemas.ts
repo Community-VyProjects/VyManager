@@ -50,7 +50,7 @@ export const OSPFV3_SCHEMA: SectionSpec[] = [
   {
     title: "Parameters",
     fields: [
-      { op: "vrf_ospfv3_parameters_router_id", label: "Router ID", type: "text", path: ["parameters", "router-id"] },
+      { op: "vrf_ospfv3_router_id", label: "Router ID", type: "text", path: ["parameters", "router-id"] },
       { op: "vrf_ospfv3_auto_cost_reference_bandwidth", label: "Auto-cost ref bandwidth", type: "number", path: ["auto-cost", "reference-bandwidth"] },
       { op: "vrf_ospfv3_log_adjacency_changes", label: "Log adjacency changes", type: "toggle", path: ["log-adjacency-changes"] },
     ],

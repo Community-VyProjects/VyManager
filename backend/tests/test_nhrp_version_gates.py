@@ -149,6 +149,9 @@ def test_capabilities_value_lists_and_ranges():
     assert v15["values"] == {"multicast": ["dynamic"], "map_nbma": ["local"], "nhs_tunnel_ip": ["dynamic"]}
     assert (v14["multicast_multi"], v15["multicast_multi"]) == (False, True)
     assert (v14["multicast_address"], v15["multicast_address"]) == (False, True)
+    assert (v14["map_nbma_required"], v15["map_nbma_required"]) == (True, False)
+    assert (v14["map_prefix_length"], v15["map_prefix_length"]) == (True, False)
+    assert (v14["typed_addresses"], v15["typed_addresses"]) == (False, True)
     assert v14["ranges"] == {}
     assert v15["ranges"] == {
         "holding_time": {"min": 1, "max": 65000},
@@ -176,6 +179,7 @@ def test_capabilities_read_the_allowlist_not_the_version(monkeypatch):
     for flag, node in FLAG_NODES.items():
         assert flags[flag] is (node in NODES_15)
     assert caps["multicast_multi"] is True
+    assert (caps["map_nbma_required"], caps["map_prefix_length"], caps["typed_addresses"]) == (False, False, True)
     builder.set_authentication("tun0", "secret")
     builder.set_mtu("tun0", "1400")
     assert [item["path"][-2:] for item in builder.get_operations()] == [
@@ -183,6 +187,19 @@ def test_capabilities_read_the_allowlist_not_the_version(monkeypatch):
     ]
     with pytest.raises(ValueError, match="^nhrp dynamic-map is not supported on this device$"):
         builder.set_dynamic_map("tun0", "10.1.0.0/24")
+
+
+@pytest.mark.parametrize("fact", ["map_nbma_required", "map_prefix_length", "typed_addresses", "multicast_multi"])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_capability_facts_read_the_mapper(monkeypatch, fact, version):
+    """Each served fact is the mapper method's answer, on either version string."""
+    for answer in (True, False):
+        with monkeypatch.context() as patch:
+            for cls in (NhrpMapperV1_4, NhrpMapperV1_5):
+                if fact in vars(cls):
+                    patch.delattr(cls, fact)
+            patch.setattr(NhrpMapper, fact, lambda self, answer=answer: answer)
+            assert NhrpBatchBuilder(version=version).get_capabilities()[fact] is answer
 
 
 @pytest.mark.parametrize("flag, node, cls, version, op, args", [

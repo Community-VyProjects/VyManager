@@ -30,7 +30,9 @@ Lab commit rules no op enforces (the caller sends the ops together):
        ``nbma-address`` and ``dynamic-map <net>`` needs ``nbma-domain-name``,
        so deleting either leaf alone fails the commit.
   1.5  ``delete protocols nhrp tunnel <t>`` of the last tunnel fails;
-       ``delete protocols nhrp`` commits.
+       ``delete protocols nhrp`` commits. Deleting the last ``map tunnel-ip``
+       or ``nhs tunnel-ip`` entry leaves an empty ``map`` / ``nhs`` node, so
+       the last entry goes with the node delete.
 """
 
 from __future__ import annotations
@@ -167,6 +169,18 @@ class NhrpMapper(BaseFeatureMapper):
         """Keywords the map NBMA leaf takes beside an address."""
         return []
 
+    def map_nbma_required(self) -> bool:
+        """Whether a map commits only with its NBMA leaf."""
+        return False
+
+    def map_prefix_length(self) -> bool:
+        """Whether the map tag value may carry a prefix length."""
+        return False
+
+    def typed_addresses(self) -> bool:
+        """Whether the lab validates the map, NHS and multicast addresses."""
+        return False
+
     def nhs_tunnel_ip_values(self) -> List[str]:
         """Keywords ``nhs tunnel-ip`` takes beside an address. The node is 1.5-only."""
         return []
@@ -244,6 +258,10 @@ class NhrpMapper(BaseFeatureMapper):
     # ========================================================================
     # Static map
     # ========================================================================
+
+    def get_map_root_path(self, tunnel: str) -> List[str]:
+        """The ``map`` node: every map of the tunnel."""
+        return self.get_tunnel_path(tunnel) + [self.MAP_PATH[0]]
 
     def get_map_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
         return self.get_tunnel_path(tunnel) + [*self.MAP_PATH, self._map_tunnel_ip(tunnel_ip)]

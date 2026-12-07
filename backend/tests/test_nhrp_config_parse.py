@@ -93,16 +93,16 @@ def _response(version, tree):
 @pytest.mark.parametrize("version", ["1.4", "1.4.3", "1.5", ROLLING])
 @pytest.mark.parametrize("tree", [{}, {"protocols": {}}, {"protocols": {"bfd": {}}}, {"protocols": None}])
 def test_unconfigured_tree(version, tree):
-    assert get_nhrp_mapper(version).parse_config(tree) == {"configured": False, "enabled": False, "tunnels": []}
-    assert _response(version, tree) == {"configured": False, "enabled": False, "tunnels": []}
+    assert get_nhrp_mapper(version).parse_config(tree) == {"configured": False, "tunnels": []}
+    assert _response(version, tree) == {"configured": False, "tunnels": []}
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("nhrp", [{}, None, {"tunnel": {}}, {"other": {}}])
-def test_present_node_without_tunnels_is_enabled(version, nhrp):
-    """`protocols nhrp {}` parses as {} but the node exists, so it is enabled."""
+def test_present_node_without_tunnels_is_configured(version, nhrp):
+    """`protocols nhrp {}` parses as {} but the node exists, so it is configured."""
     assert _response(version, {"protocols": {"nhrp": nhrp}}) == {
-        "configured": True, "enabled": True, "tunnels": [],
+        "configured": True, "tunnels": [],
     }
 
 
@@ -110,7 +110,6 @@ def test_present_node_without_tunnels_is_enabled(version, nhrp):
 def test_full_1_4_tree(version):
     assert _response(version, _tree_1_4()) == {
         "configured": True,
-        "enabled": True,
         "tunnels": [
             EMPTY_TUNNEL,
             {
@@ -147,7 +146,6 @@ def test_full_1_4_tree(version):
 def test_full_1_5_tree(version):
     assert _response(version, _tree_1_5()) == {
         "configured": True,
-        "enabled": True,
         "tunnels": [
             EMPTY_TUNNEL,
             {

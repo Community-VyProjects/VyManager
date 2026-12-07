@@ -97,6 +97,9 @@ class NhrpBatchBuilder(BatchBuilder):
             },
             "multicast_multi": m.multicast_multi(),
             "multicast_address": m.multicast_address(),
+            "map_nbma_required": m.map_nbma_required(),
+            "map_prefix_length": m.map_prefix_length(),
+            "typed_addresses": m.typed_addresses(),
             "ranges": m.ranges(),
         }
 
@@ -142,6 +145,10 @@ class NhrpBatchBuilder(BatchBuilder):
 
     def delete_map(self, tunnel: str, tunnel_ip: str) -> "NhrpBatchBuilder":
         return self.add_delete(self.m.get_map_delete_path(tunnel, tunnel_ip))
+
+    def delete_all_maps(self, tunnel: str) -> "NhrpBatchBuilder":
+        """Every map of the tunnel, with the ``map`` node."""
+        return self.add_delete(self.m.get_map_root_path(tunnel))
 
     def set_map_nbma(self, tunnel: str, tunnel_ip: str, nbma: str) -> "NhrpBatchBuilder":
         return self.add_set(self.m.get_map_nbma_path(tunnel, tunnel_ip, nbma))

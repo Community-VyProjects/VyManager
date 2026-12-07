@@ -82,10 +82,9 @@ class NhrpConfig(BaseModel):
     """Complete NHRP configuration.
 
     ``configured`` is True when ``protocols nhrp`` exists, also bare or with
-    no tunnel. ``enabled`` carries the same value for the current client.
+    no tunnel.
     """
     configured: bool = False
-    enabled: bool = False
     tunnels: List[NhrpTunnel] = []
 
 

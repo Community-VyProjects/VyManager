@@ -59,6 +59,9 @@ class NhrpMapperV1_5(NhrpMapper):
     def map_nbma_values(self) -> List[str]:
         return list(MAP_NBMA_VALUES)
 
+    def typed_addresses(self) -> bool:
+        return True
+
     def nhs_tunnel_ip_values(self) -> List[str]:
         return list(NHS_TUNNEL_IP_VALUES)
 

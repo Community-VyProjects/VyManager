@@ -41,6 +41,12 @@ class NhrpMapperV1_4(NhrpMapper):
     def multicast_values(self) -> List[str]:
         return list(MULTICAST_VALUES)
 
+    def map_nbma_required(self) -> bool:
+        return True
+
+    def map_prefix_length(self) -> bool:
+        return True
+
     # ========================================================================
     # Map flags
     # ========================================================================

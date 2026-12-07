@@ -39,6 +39,7 @@ COMMON_CASES = [
     ("delete_nhrp", (), "delete", ROOT),
     ("set_tunnel", ("tun0",), "set", TUN),
     ("delete_tunnel", ("tun0",), "delete", TUN),
+    ("delete_all_maps", ("tun0",), "delete", TUN + ["map"]),
     ("set_multicast", ("tun0", "dynamic"), "set", TUN + ["multicast", "dynamic"]),
     ("delete_multicast", ("tun0", "dynamic"), "delete", TUN + ["multicast", "dynamic"]),
     ("delete_all_multicast", ("tun0",), "delete", TUN + ["multicast"]),
@@ -218,6 +219,7 @@ def test_every_builder_op_has_a_golden_row_per_version():
     ("set_redirect", ()),
     ("delete_authentication", ()),
     ("delete_map", ("10.0.0.1",)),
+    ("delete_all_maps", ()),
     ("delete_all_multicast", ()),
 ])
 def test_tunnel_name_follows_the_lab_regex(version, tunnel, method, extra):

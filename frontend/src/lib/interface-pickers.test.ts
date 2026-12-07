@@ -146,7 +146,7 @@ describe("interface-valued fields", () => {
       file: "components/nhrp/NhrpTunnelModal.tsx",
       id: "tunnel-name",
       handler: 'onValueChange={(v) => update("name", v)}',
-      filter: "filter={(iface) => /^tun\\d+$/.test(iface.name)}",
+      filter: "filter={(iface) => /^tun\\d+$/.test(iface.name) && !configuredTunnels.includes(iface.name)}",
     },
   ];
 

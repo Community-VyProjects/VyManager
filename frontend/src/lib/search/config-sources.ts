@@ -316,7 +316,12 @@ export const configSources: ConfigSourceDefinition[] = [
     id: "nhrp",
     feature: "Routing",
     hrefBase: "/routing/infrastructure",
-    fetch: () => nhrpService.getConfig(),
+    fetch: async () => {
+      // `configured` is not a field.
+      const config: Record<string, unknown> = { ...(await nhrpService.getConfig()) };
+      delete config.configured;
+      return config;
+    },
     hrefParams: () => ({ section: "nhrp" }),
   },
   {

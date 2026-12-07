@@ -79,14 +79,7 @@ def test_ui_schema_protocol_ops_resolve():
             getattr(builder, name)
         except AttributeError:
             missing.append(name)
-    # Leaves neither lab has under ``protocols ospfv3`` (#1669). The backend
-    # has no path for them; the VRF OSPFv3 schema may still list them.
-    no_lab_leaf = {
-        "vrf_ospfv3_area_range_cost",
-        "vrf_ospfv3_area_type_nssa_default_cost",
-        "vrf_ospfv3_area_type_stub_default_cost",
-    }
-    assert missing == [verb + op for op in sorted(ops & no_lab_leaf) for verb in ("set_", "delete_")]
+    assert missing == []
 
 
 def test_valued_leaf_deletes_use_parent_node():

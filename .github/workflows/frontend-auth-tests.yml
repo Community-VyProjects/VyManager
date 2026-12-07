@@ -74,6 +74,10 @@ jobs:
         working-directory: frontend
         run: npm run test:openfabric-save
 
+      - name: Run NHRP save op tests
+        working-directory: frontend
+        run: npm run test:nhrp-save
+
       - name: Run power schedule tests
         working-directory: frontend
         run: npm run test:power-schedule

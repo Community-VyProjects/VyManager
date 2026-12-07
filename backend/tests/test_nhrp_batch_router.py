@@ -242,9 +242,8 @@ def test_config_masks_the_pass_phrase(client, commit, version, holding_time):
     assert resp.status_code == 200, resp.text
     assert "s3cr" not in resp.text
     body = resp.json()
-    assert body["enabled"] is True
     assert body["configured"] is True
-    assert set(body) == {"configured", "enabled", "tunnels"}
+    assert set(body) == {"configured", "tunnels"}
     tunnel, tun1 = body["tunnels"]
     assert tunnel["name"] == "tun0"
     assert tunnel["authentication"] == "***"

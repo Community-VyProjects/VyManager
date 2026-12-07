@@ -116,10 +116,9 @@ def parse_config(mapper: "NhrpMapper", full_config: Dict[str, Any]) -> Dict[str,
     # A bare `protocols nhrp {}` parses as {} but the node still exists: 1.4
     # leaves one behind when its last tunnel is deleted.
     if "nhrp" not in protocols:
-        return {"configured": False, "enabled": False, "tunnels": []}
+        return {"configured": False, "tunnels": []}
     tunnels = _children((protocols.get("nhrp") or {}).get("tunnel"))
     return {
         "configured": True,
-        "enabled": True,
         "tunnels": [_parse_tunnel(mapper, name, cfg) for name, cfg in sorted(tunnels.items())],
     }

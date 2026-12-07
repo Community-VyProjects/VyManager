@@ -7,12 +7,9 @@ global ``Ospfv3BatchBuilder`` first, and its mapper owns every path that
 builder serves.
 
 This mapper holds only the op and verb pairs the global builder has no method
-for, which VRF dispatch falls back to by name:
-
-- the delete of ``area <id> area-type stub`` and of ``area-type nssa`` (the
-  global builder deletes the whole ``area-type`` node);
-- ``parameters router-id`` under the op name the VRF screen sends
-  (``parameters_router_id``; the global op is ``router_id``).
+for, which VRF dispatch falls back to by name: the delete of
+``area <id> area-type stub`` and of ``area-type nssa`` (the global builder
+deletes the whole ``area-type`` node).
 """
 
 from typing import List
@@ -35,10 +32,3 @@ class VrfOspfv3Mapper(BaseFeatureMapper):
 
     def get_ospfv3_area_type_nssa_delete(self, name: str, area: str) -> List[str]:
         return self._base(name) + ["area", area, "area-type", "nssa"]
-
-    # ========================================================================
-    # Parameters
-    # ========================================================================
-
-    def get_ospfv3_parameters_router_id(self, name: str, value: str) -> List[str]:
-        return self._base(name) + ["parameters", "router-id", value]
