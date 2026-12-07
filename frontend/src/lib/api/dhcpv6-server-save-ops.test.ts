@@ -263,6 +263,7 @@ describe("server", () => {
     const withRange = (r: DHCPv6AddressRange) => off({ ...ok, address_ranges: [r] });
     assert.equal(serverDisableProblem(withRange(range({ start: "2001:db8:1::1" })), false, V15)?.key, "startNeedsStop");
     assert.equal(serverDisableProblem(withRange(range({ stop: "2001:db8:1::1" })), false, V15)?.key, "stopNeedsStart");
+    assert.equal(serverDisableProblem(withRange(range({ stop: "2001:db8:1::1", prefix: "2001:db8:1::/80" })), false, V15), null);
     assert.equal(serverDisableProblem(withRange(range({})), false, V15)?.key, "rangeEmpty");
     assert.equal(serverDisableProblem(withRange(range({ prefix: "2001:db8:1::/80" })), false, V15), null);
 
@@ -665,6 +666,8 @@ describe("address ranges", () => {
     assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "a,b" }, V15)?.key, "comma");
     assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", start: "2001:db8::1" }, V15)?.key, "startNeedsStop");
     assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", stop: "2001:db8::1" }, V15)?.key, "stopNeedsStart");
+    // The lab commits a stop beside a prefix.
+    assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2", stop: "2001:db8::1", prefix: "2001:db8::/80" }, V15), null);
     assert.equal(addressRangeProblem(cfg, sub, null, { ...base, rangeId: "r2" }, V15)?.key, "rangeEmpty");
     assert.equal(addressRangeProblem({ ...cfg, disabled: true }, sub, null, { ...base, rangeId: "r2" }, V15), null);
     assert.equal(addressRangeProblem(cfg, null, null, { ...base, subnet: "" }, V15)?.key, "required");

@@ -864,10 +864,10 @@ function classicRanges(capabilities: DHCPv6ServerCapabilities): boolean {
   return supported(capabilities, "address_ranges_classic");
 }
 
-/** A 1.5 named range the lab commits: start with stop, or a prefix. */
+/** A 1.5 named range the lab commits: start with stop, or a prefix (a stop beside a prefix is accepted). */
 function namedRangeShapeProblem(start: string, stop: string, prefix: string): DHCPv6Problem | null {
   if (start && !stop) return problem("startNeedsStop", undefined, {}, "basic");
-  if (stop && !start) return problem("stopNeedsStart", undefined, {}, "basic");
+  if (stop && !start && !prefix) return problem("stopNeedsStart", undefined, {}, "basic");
   if (!start && !prefix) return problem("rangeEmpty", undefined, {}, "basic");
   return null;
 }
