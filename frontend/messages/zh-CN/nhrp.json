@@ -1,6 +1,7 @@
 {
   "eg": "例如 {value}",
   "listSeparator": "、",
+  "rangePlaceholder": "{min}-{max}",
   "shared": {
     "addTunnel": "添加隧道",
     "removeNhrp": "移除 NHRP",
@@ -81,7 +82,7 @@
   },
   "deleteDialog": {
     "tunnelTitle": "删除 NHRP 隧道",
-    "tunnelDescription": "确定要删除隧道 <mono>{name}</mono> 吗？这将移除该隧道的映射、NHS 条目以及其他所有 NHRP 设置。",
+    "tunnelDescription": "确定要删除隧道 <mono>{name}</mono> 吗？这将移除该隧道的映射以及其他所有 NHRP 设置。",
     "lastTunnel": "这是唯一的隧道，因此 NHRP 本身也会被移除。",
     "tunnelFailed": "删除隧道失败",
     "mapTitle": "删除静态映射",
@@ -101,11 +102,11 @@
     "tunnelRequired": "请选择隧道接口",
     "passPhraseInvalid": "口令必须为 1 到 {max} 个字符，且不能包含空格",
     "passPhraseMask": "*** 代表已保存的口令，不能设置为口令",
+    "passPhraseRetype": "请清空此字段并输入完整的新口令",
     "holdingTimeRange": "保持时间必须是 {min} 到 {max} 之间的整数",
     "holdingTimeInvalid": "保持时间必须是整数",
     "mtuRange": "MTU 必须是 {min} 到 {max} 之间的整数",
     "networkIdRange": "网络 ID 必须是 {min} 到 {max} 之间的整数",
-    "multicastInvalid": "组播值 {value} 必须是以下之一：{keywords}",
     "multicastAddressInvalid": "组播值 {value} 必须是 IPv4 或 IPv6 地址，或以下之一：{keywords}",
     "tunnelIpRequired": "隧道 IP 为必填项",
     "mapTunnelIpInvalid": "隧道 IP 必须是 IPv4 地址",

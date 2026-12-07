@@ -22,7 +22,6 @@ import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFie
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import {
-  PASS_PHRASE_MAX,
   nhrpTunnelDraft,
   nhrpTunnelProblem,
   type NhrpTunnelDraft,
@@ -58,6 +57,10 @@ export function NhrpTunnelModal({
   const [draft, setDraft] = useState<NhrpTunnelDraft>(() => nhrpTunnelDraft(existing));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // The served bounds as the hint of a number field; none where the lab does not check.
+  const rangeHint = (range: { min: number; max: number } | undefined) =>
+    range ? t("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
 
   // An Add offers only tunnel interfaces NHRP does not use yet.
   const configuredTunnels = config.tunnels.map((tunnel) => tunnel.name);
@@ -169,7 +172,6 @@ export function NhrpTunnelModal({
               id="tunnel-pass-phrase"
               type="password"
               autoComplete="new-password"
-              maxLength={PASS_PHRASE_MAX}
               value={draft.authentication}
               onChange={(e) => update("authentication", e.target.value)}
             />
@@ -180,6 +182,7 @@ export function NhrpTunnelModal({
             label={t("shared.holdingTime")}
             value={draft.holdingTime}
             range={ranges.holding_time}
+            placeholder={rangeHint(ranges.holding_time)}
             onChange={(value) => update("holdingTime", value)}
           />
 
@@ -189,6 +192,7 @@ export function NhrpTunnelModal({
               label={t("shared.mtu")}
               value={draft.mtu}
               range={ranges.mtu}
+              placeholder={rangeHint(ranges.mtu)}
               onChange={(value) => update("mtu", value)}
             />
           )}
@@ -199,6 +203,7 @@ export function NhrpTunnelModal({
               label={t("shared.networkId")}
               value={draft.networkId}
               range={ranges.network_id}
+              placeholder={rangeHint(ranges.network_id)}
               onChange={(value) => update("networkId", value)}
             />
           )}

@@ -96,7 +96,7 @@ export type NhrpFeatureKey =
 
 export type NhrpRangeKey = "holding_time" | "mtu" | "network_id";
 
-export interface NhrpRange {
+interface NhrpRange {
   min: number;
   max: number;
 }
@@ -133,7 +133,7 @@ export interface NhrpBatchOperation {
   value?: string;
 }
 
-export interface VyOSResponse {
+interface VyOSResponse {
   success: boolean;
   data?: Record<string, unknown> | null;
   error?: string | null;

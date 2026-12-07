@@ -86,11 +86,15 @@ def ipv4_address(value: str, label: str) -> str:
 
 
 def number(value: str, label: str, bounds: Dict[str, int]) -> str:
-    """An integer leaf: ASCII digits inside the range the lab commits."""
+    """An integer leaf: ASCII digits inside the range the lab commits.
+
+    ``label`` reads as it does mid-sentence ("MTU", "network ID"); only its
+    first letter is raised where it starts the message.
+    """
     if not value.isascii() or not value.isdigit():
-        raise ValueError(f"Invalid {label.lower()}")
+        raise ValueError(f"Invalid {label}")
     if not bounds["min"] <= int(value) <= bounds["max"]:
-        raise ValueError(f"{label} must be {bounds['min']}-{bounds['max']}")
+        raise ValueError(f"{label[0].upper()}{label[1:]} must be {bounds['min']}-{bounds['max']}")
     return value
 
 
@@ -195,7 +199,7 @@ class NhrpMapper(BaseFeatureMapper):
 
     def _hold_time(self, seconds: str) -> str:
         bounds = self.ranges().get("holding_time")
-        return number(seconds, "Holding time", bounds) if bounds else seconds
+        return number(seconds, "holding time", bounds) if bounds else seconds
 
     def _map_tunnel_ip(self, tunnel_ip: str) -> str:
         """The map tag value; 1.4 commits it with or without a prefix length."""

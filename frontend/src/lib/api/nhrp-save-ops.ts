@@ -43,7 +43,7 @@ type Caps = NhrpCapabilities;
 export const MASKED_SECRET = "***";
 
 /** Lab limit of the pass phrase (`[^\s]{1,8}`). */
-export const PASS_PHRASE_MAX = 8;
+const PASS_PHRASE_MAX = 8;
 
 // The builder's pattern: the six ASCII whitespace characters, counted in code points.
 const PASS_PHRASE = new RegExp(`^[^ \\t\\n\\r\\f\\v]{1,${PASS_PHRASE_MAX}}$`, "u");
@@ -92,9 +92,13 @@ export interface NhrpShortcutTargetDraft {
   holdingTime: string;
 }
 
-/** A secret is sent as typed: blank (after trim) is none, any other text stays untrimmed. */
+/**
+ * A secret is sent as typed: only ASCII whitespace (or nothing) is none, any
+ * other text stays untrimmed. A non-ASCII space is a character the builder
+ * takes, so it is not blank here either.
+ */
 function secretText(value: string): string {
-  return pimText(value) ? value : "";
+  return /^[ \t\n\r\f\v]*$/.test(value) ? "" : value;
 }
 
 /** Trimmed, blank-free and deduplicated values plus the pending add-box text, in entry order. */
@@ -200,15 +204,15 @@ function isWord(value: string): boolean {
 // Save checks
 // ============================================================================
 
-export type NhrpProblemKey =
+type NhrpProblemKey =
   | "tunnelRequired"
   | "passPhraseInvalid"
   | "passPhraseMask"
+  | "passPhraseRetype"
   | "holdingTimeRange"
   | "holdingTimeInvalid"
   | "mtuRange"
   | "networkIdRange"
-  | "multicastInvalid"
   | "multicastAddressInvalid"
   | "tunnelIpRequired"
   | "mapTunnelIpInvalid"
@@ -248,11 +252,13 @@ function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): Nhr
 /**
  * Blank removes the pass phrase. The mask stands for the stored one, so it
  * only means "keep" on a tunnel that has one; typed text equal to it would
- * never be sent.
+ * never be sent. Text typed behind the mask of a stored pass phrase would
+ * write the mask itself as part of the secret.
  */
 function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpProblem | null {
   if (!value) return null;
   if (value === MASKED_SECRET) return original?.authentication ? null : problem("passPhraseMask");
+  if (original?.authentication && value.startsWith(MASKED_SECRET)) return problem("passPhraseRetype");
   return PASS_PHRASE.test(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX });
 }
 
@@ -265,14 +271,12 @@ function holdingTimeProblem(caps: Pick<Caps, "ranges">, value: string): NhrpProb
   return rangeProblem<NhrpRangeKey, NhrpProblemKey>(caps, "holding_time", "holdingTimeRange", value);
 }
 
+/** A new value is a served keyword or an address; only a leaf that takes addresses has free entry. */
 function multicastProblem(values: string[], caps: Caps): NhrpProblem | null {
+  if (!caps.multicast_address) return null;
   const keywords = caps.values.multicast;
-  for (const value of values) {
-    if (keywords.includes(value)) continue;
-    if (!caps.multicast_address) return problem("multicastInvalid", { value, keywords });
-    if (!isAddress(value)) return problem("multicastAddressInvalid", { value, keywords });
-  }
-  return null;
+  const bad = values.find((value) => !keywords.includes(value) && !isAddress(value));
+  return bad === undefined ? null : problem("multicastAddressInvalid", { value: bad, keywords });
 }
 
 /**

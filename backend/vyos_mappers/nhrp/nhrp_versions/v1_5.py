@@ -118,7 +118,7 @@ class NhrpMapperV1_5(NhrpMapper):
 
     def get_network_id_path(self, tunnel: str, network_id: str) -> List[str]:
         return self.get_network_id_base_path(tunnel) + [
-            number(network_id, "Network ID", RANGES["network_id"])
+            number(network_id, "network ID", RANGES["network_id"])
         ]
 
     def get_network_id_base_path(self, tunnel: str) -> List[str]:

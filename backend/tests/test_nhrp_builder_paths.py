@@ -267,7 +267,7 @@ def test_1_4_hold_time_has_no_lab_validator():
 @pytest.mark.parametrize("value, message", [
     ("67", "MTU must be 68-16000"),
     ("16001", "MTU must be 68-16000"),
-    ("big", "Invalid mtu"),
+    ("big", "Invalid MTU"),
 ])
 def test_mtu_range(value, message):
     with pytest.raises(ValueError, match=f"^{message}$"):
@@ -279,10 +279,10 @@ def test_mtu_range(value, message):
 @pytest.mark.parametrize("value, message", [
     ("0", "Network ID must be 1-4294967295"),
     ("4294967296", "Network ID must be 1-4294967295"),
-    ("abc", "Invalid network id"),
-    ("-1", "Invalid network id"),
-    ("1.5", "Invalid network id"),
-    ("٣", "Invalid network id"),
+    ("abc", "Invalid network ID"),
+    ("-1", "Invalid network ID"),
+    ("1.5", "Invalid network ID"),
+    ("٣", "Invalid network ID"),
 ])
 def test_network_id_range(value, message):
     """The 1.5 commit rejects these; the template has no validator."""

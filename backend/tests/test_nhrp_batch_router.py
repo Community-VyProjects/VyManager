@@ -207,7 +207,7 @@ def test_batch_op_of_the_other_version_is_400(client, commit, version, op, value
     ("1.5", "set_nhs", "tun0,local", "Invalid NHS tunnel IP"),
     ("1.5", "set_nhs", "tun0,2001:db8::3", "Invalid NHS tunnel IP"),
     ("1.5", "set_network_id", "tun0,0", "Network ID must be 1-4294967295"),
-    ("1.5", "set_network_id", "tun0,abc", "Invalid network id"),
+    ("1.5", "set_network_id", "tun0,abc", "Invalid network ID"),
 ])
 def test_batch_value_the_lab_rejects_is_400(client, commit, version, op, value, detail):
     commit["version"] = version

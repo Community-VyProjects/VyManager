@@ -1,6 +1,7 @@
 {
   "eg": "e.g. {value}",
   "listSeparator": ", ",
+  "rangePlaceholder": "{min}-{max}",
   "shared": {
     "addTunnel": "Add Tunnel",
     "removeNhrp": "Remove NHRP",
@@ -81,7 +82,7 @@
   },
   "deleteDialog": {
     "tunnelTitle": "Delete NHRP Tunnel",
-    "tunnelDescription": "Are you sure you want to delete tunnel <mono>{name}</mono>? This removes its maps, NHS entries and every other NHRP setting of the tunnel.",
+    "tunnelDescription": "Are you sure you want to delete tunnel <mono>{name}</mono>? This removes its maps and every other NHRP setting of the tunnel.",
     "lastTunnel": "It is the only tunnel, so NHRP itself is removed.",
     "tunnelFailed": "Failed to delete tunnel",
     "mapTitle": "Delete Static Map",
@@ -101,11 +102,11 @@
     "tunnelRequired": "Select a tunnel interface",
     "passPhraseInvalid": "Pass phrase must be 1 to {max} characters without spaces",
     "passPhraseMask": "*** stands for a stored pass phrase and cannot be set as one",
+    "passPhraseRetype": "Clear the field and type the whole new pass phrase",
     "holdingTimeRange": "Holding time must be a whole number from {min} to {max}",
     "holdingTimeInvalid": "Holding time must be a whole number",
     "mtuRange": "MTU must be a whole number from {min} to {max}",
     "networkIdRange": "Network ID must be a whole number from {min} to {max}",
-    "multicastInvalid": "Multicast value {value} must be one of: {keywords}",
     "multicastAddressInvalid": "Multicast value {value} must be an IPv4 or IPv6 address, or one of: {keywords}",
     "tunnelIpRequired": "Tunnel IP is required",
     "mapTunnelIpInvalid": "Tunnel IP must be an IPv4 address",
