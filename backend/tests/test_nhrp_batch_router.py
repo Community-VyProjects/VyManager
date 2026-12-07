@@ -195,8 +195,8 @@ def test_batch_op_of_the_other_version_is_400(client, commit, version, op, value
 @pytest.mark.parametrize("version, op, value, detail", [
     ("1.5", "set_tunnel", "eth0", "Invalid tunnel name"),
     ("1.4", "delete_tunnel", "tun0 x", "Invalid tunnel name"),
-    ("1.5", "set_authentication", "tun0,ninechars", "Pass phrase must be 1-8 characters without whitespace"),
-    ("1.4", "set_authentication", "tun0,a b", "Pass phrase must be 1-8 characters without whitespace"),
+    ("1.5", "set_authentication", "tun0,ninechars", "Pass phrase must be 1-8 bytes (8 ASCII characters) without whitespace"),
+    ("1.4", "set_authentication", "tun0,a b", "Pass phrase must be 1-8 bytes (8 ASCII characters) without whitespace"),
     ("1.5", "set_holding_time", "tun0,0", "Holding time must be 1-65000"),
     ("1.5", "set_mtu", "tun0,9", "MTU must be 68-16000"),
     ("1.5", "set_multicast", "tun0,nhs", "Invalid multicast value"),

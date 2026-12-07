@@ -22,6 +22,7 @@ import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFie
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import {
+  MASKED_SECRET,
   nhrpTunnelDraft,
   nhrpTunnelProblem,
   type NhrpTunnelDraft,
@@ -173,6 +174,10 @@ export function NhrpTunnelModal({
               type="password"
               autoComplete="new-password"
               value={draft.authentication}
+              onFocus={(e) => {
+                // Typing or pasting over the mask replaces it.
+                if (e.target.value === MASKED_SECRET) e.target.select();
+              }}
               onChange={(e) => update("authentication", e.target.value)}
             />
           </div>

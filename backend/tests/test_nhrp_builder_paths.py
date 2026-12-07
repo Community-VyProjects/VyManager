@@ -230,18 +230,25 @@ def test_tunnel_name_follows_the_lab_regex(version, tunnel, method, extra):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("secret", ["ninechars", "has space", "tab\tx", "new\nline"])
-def test_pass_phrase_is_one_to_eight_non_space_characters(version, secret):
+@pytest.mark.parametrize("secret", [
+    "ninechars", "has space", "tab\tx", "new\nline", "a\rb", "a\fb", "a\vb", "",
+    "äääää", "ääääääää", "\U0001F600" * 3, "\U0001F600" * 8, "1234567ä",
+])
+def test_pass_phrase_is_one_to_eight_bytes_without_ascii_whitespace(version, secret):
+    """The lab validator counts UTF-8 bytes; both labs reject each of these at set."""
     builder = NhrpBatchBuilder(version=version)
     with pytest.raises(ValueError) as error:
         builder.set_authentication("tun0", secret)
-    assert str(error.value) == "Pass phrase must be 1-8 characters without whitespace"
+    assert str(error.value) == "Pass phrase must be 1-8 bytes (8 ASCII characters) without whitespace"
     assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("secret", ["a", "12345678", "p@ss,w0r"])
+@pytest.mark.parametrize("secret", [
+    "a", "12345678", "p@ss,w0r", "ääää", "\U0001F600" * 2, "a\u00a0b", "a\u3000b", "\u00a0", "***abcde",
+])
 def test_pass_phrase_accepted(version, secret):
+    """1-8 UTF-8 bytes; a non-ASCII space is not in the lab's whitespace class."""
     assert _run(version, "set_authentication", ("tun0", secret))[0][1][-1] == secret
 
 

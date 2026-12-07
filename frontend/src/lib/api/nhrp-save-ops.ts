@@ -4,7 +4,7 @@
  *
  * Lab rules:
  *   both  The tunnel is an existing `tun<N>` interface. The pass phrase is
- *         1-8 characters without whitespace and loads as the mask.
+ *         1-8 UTF-8 bytes without ASCII whitespace and loads as the mask.
  *   1.4   `map <ip>` needs `nbma-address` and `dynamic-map <net>` needs
  *         `nbma-domain-name`: a create sends both in one batch, an edit
  *         replaces the leaf with a set, and the leaf delete is never sent.
@@ -42,11 +42,17 @@ type Caps = NhrpCapabilities;
 /** What GET /config returns in place of a stored pass phrase. */
 export const MASKED_SECRET = "***";
 
-/** Lab limit of the pass phrase (`[^\s]{1,8}`). */
-const PASS_PHRASE_MAX = 8;
+/** Lab limit of the pass phrase, in UTF-8 bytes: "ääää" commits, "äääää" does not. */
+const PASS_PHRASE_MAX_BYTES = 8;
 
-// The builder's pattern: the six ASCII whitespace characters, counted in code points.
-const PASS_PHRASE = new RegExp(`^[^ \\t\\n\\r\\f\\v]{1,${PASS_PHRASE_MAX}}$`, "u");
+// The lab's whitespace class is ASCII only; the builder uses the same six characters.
+const PASS_PHRASE_SPACE = /[ \t\n\r\f\v]/;
+
+/** The builder's rule: 1-8 UTF-8 bytes, none of them ASCII whitespace. */
+function isPassPhrase(value: string): boolean {
+  const bytes = new TextEncoder().encode(value).length;
+  return bytes >= 1 && bytes <= PASS_PHRASE_MAX_BYTES && !PASS_PHRASE_SPACE.test(value);
+}
 
 // ============================================================================
 // Drafts and the one normalizer the checks and the emits both read
@@ -252,14 +258,17 @@ function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): Nhr
 /**
  * Blank removes the pass phrase. The mask stands for the stored one, so it
  * only means "keep" on a tunnel that has one; typed text equal to it would
- * never be sent. Text typed behind the mask of a stored pass phrase would
- * write the mask itself as part of the secret.
+ * never be sent. On a tunnel with a stored one, text that starts or ends
+ * with the mask is the loaded mask with something typed or pasted around it
+ * (or cannot be told from that), so it is refused, never altered or sent.
  */
 function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpProblem | null {
   if (!value) return null;
   if (value === MASKED_SECRET) return original?.authentication ? null : problem("passPhraseMask");
-  if (original?.authentication && value.startsWith(MASKED_SECRET)) return problem("passPhraseRetype");
-  return PASS_PHRASE.test(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX });
+  if (original?.authentication && (value.startsWith(MASKED_SECRET) || value.endsWith(MASKED_SECRET))) {
+    return problem("passPhraseRetype");
+  }
+  return isPassPhrase(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
 }
 
 /** The served range when the lab has one; plain digits where it does not check (1.4). */

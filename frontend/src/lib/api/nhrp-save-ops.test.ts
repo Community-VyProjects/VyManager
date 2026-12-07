@@ -333,61 +333,77 @@ describe("pass phrase", () => {
     assert.deepEqual(nhrpTunnelOps(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), []);
   });
 
-  it("rejects text typed behind the mask of a stored pass phrase, before the length", () => {
+  it("refuses text around the mask of a stored pass phrase, before the length", () => {
     const retype = { key: "passPhraseRetype" };
-    for (const typed of ["***abcde", "***abcdef", "***a", "*** x", "****"]) {
-      const draft = tunnel({ authentication: typed });
-      assert.deepEqual(nhrpTunnelProblem(TUN_15, draft, CAPS_15), retype, typed);
-      assert.deepEqual(nhrpTunnelProblem(TUN_14, tunnel({ authentication: typed }, TUN_14), CAPS_14), retype, typed);
+    // Typed behind or before the loaded mask, a pasted phrase that starts with it, too long with the prefix.
+    for (const typed of ["***abcde", "ab***", "***pass", "****", "***abcdefgh", "abcdefgh***", "*** x"]) {
+      for (const [from, caps] of [[TUN_14, CAPS_14], [TUN_15, CAPS_15]] as const) {
+        assert.deepEqual(nhrpTunnelProblem(from, tunnel({ authentication: typed }, from), caps), retype, typed);
+      }
     }
     // Exactly the mask keeps the stored one: no problem and nothing sent.
     assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ authentication: MASKED_SECRET }), CAPS_15), null);
     assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ authentication: MASKED_SECRET }), CAPS_15), []);
-    // The mask elsewhere in the text is ordinary text.
-    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ authentication: "a***b" }), CAPS_15), null);
   });
 
-  it("lets a tunnel without a stored pass phrase set one that starts like the mask", () => {
-    const draft = tunnel({ authentication: "***abcde" }, BLANK);
-    assert.equal(nhrpTunnelProblem(BLANK, draft, CAPS_15), null);
-    assert.deepEqual(nhrpTunnelOps(BLANK, draft, CAPS_15), [{ op: "set_authentication", value: "tun9,***abcde" }]);
-    const added = tunnel({ name: "tun3", authentication: "***abcde" }, null);
-    assert.equal(nhrpTunnelProblem(null, added, CAPS_14), null);
+  it("sets text without the mask at either end as typed, and deletes on a cleared field", () => {
+    for (const typed of ["a*b*c*", "**ab", "ab**", "a***b", "**"]) {
+      const draft = tunnel({ authentication: typed });
+      assert.equal(nhrpTunnelProblem(TUN_15, draft, CAPS_15), null, typed);
+      assert.deepEqual(nhrpTunnelOps(TUN_15, draft, CAPS_15), [{ op: "set_authentication", value: `tun0,${typed}` }]);
+    }
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ authentication: "" }), CAPS_15), null);
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ authentication: "" }), CAPS_15), [
+      { op: "delete_authentication", value: "tun0" },
+    ]);
+  });
+
+  it("lets a tunnel without a stored pass phrase set one with the mask at either end", () => {
+    for (const typed of ["***abcde", "ab***", "****"]) {
+      const draft = tunnel({ authentication: typed }, BLANK);
+      assert.equal(nhrpTunnelProblem(BLANK, draft, CAPS_15), null, typed);
+      assert.deepEqual(nhrpTunnelOps(BLANK, draft, CAPS_15), [{ op: "set_authentication", value: `tun9,${typed}` }]);
+    }
+    assert.equal(nhrpTunnelProblem(null, tunnel({ name: "tun3", authentication: "***pass" }, null), CAPS_14), null);
+    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: MASKED_SECRET }, BLANK), CAPS_15), {
+      key: "passPhraseMask",
+    });
     assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ authentication: "***abcdef" }, BLANK), CAPS_15), {
       key: "passPhraseInvalid",
       max: 8,
     });
   });
 
-  it("takes 1 to 8 characters without whitespace", () => {
-    const check = (authentication: string) => nhrpTunnelProblem(TUN_14, tunnel({ authentication }, TUN_14), CAPS_14);
-    const invalid = { key: "passPhraseInvalid", max: 8 };
-    for (const ok of ["a", "12345678", "a,b;c!d", "pässwörd"]) assert.equal(check(ok), null, ok);
-    for (const bad of ["123456789", "a b", " abc", "abc ", "a\tb", "a\nb"]) assert.deepEqual(check(bad), invalid, bad);
+  // The same table as the builder's tests: 1-8 UTF-8 bytes, no ASCII whitespace (both labs).
+  const ACCEPTED = ["a", "12345678", "p@ss,w0r", "ääää", "\u{1F600}".repeat(2), "a\u00a0b", "a\u3000b", "\u00a0", "***abcde"];
+  const REJECTED = [
+    "ninechars", "has space", "tab\tx", "new\nline", "a\rb", "a\fb", "a\vb",
+    "äääää", "ääääääää", "\u{1F600}".repeat(3), "\u{1F600}".repeat(8), "1234567ä",
+  ];
+
+  it("takes 1 to 8 UTF-8 bytes without ASCII whitespace, as the builder does", () => {
+    // Tunnels without a stored pass phrase, so the table's `***abcde` is a phrase and not the mask rule.
+    for (const [stored, caps] of [[TUN_14, CAPS_14], [TUN_15, CAPS_15]] as const) {
+      const from: NhrpTunnel = { ...stored, authentication: null };
+      for (const ok of ACCEPTED) {
+        assert.equal(nhrpTunnelProblem(from, tunnel({ authentication: ok }, from), caps), null, ok);
+        assert.deepEqual(nhrpTunnelOps(from, tunnel({ authentication: ok }, from), caps), [
+          { op: "set_authentication", value: `tun0,${ok}` },
+        ]);
+      }
+      for (const bad of REJECTED) {
+        assert.deepEqual(
+          nhrpTunnelProblem(from, tunnel({ authentication: bad }, from), caps),
+          { key: "passPhraseInvalid", max: 8 },
+          bad,
+        );
+      }
+    }
   });
 
-  it("counts code points and excludes only ASCII whitespace, as the builder does", () => {
-    const check = (authentication: string) => nhrpTunnelProblem(TUN_14, tunnel({ authentication }, TUN_14), CAPS_14);
-    const invalid = { key: "passPhraseInvalid", max: 8 };
-    const eight = "\u{1F600}".repeat(8);
-    assert.equal(eight.length, 16);
-    assert.equal(check(eight), null);
-    assert.deepEqual(nhrpTunnelOps(TUN_14, tunnel({ authentication: eight }, TUN_14), CAPS_14), [
-      { op: "set_authentication", value: `tun0,${eight}` },
-    ]);
-    assert.deepEqual(check("\u{1F600}".repeat(9)), invalid);
-    assert.deepEqual(check(`${"\u{1F600}".repeat(8)}a`), invalid);
-    // U+00A0 and U+3000 are not in the builder's class [ \t\n\r\f\v].
-    for (const ok of ["a\u00a0b", "a\u3000b", "\u00a0"]) {
-      assert.equal(check(ok), null);
-      assert.deepEqual(nhrpTunnelOps(TUN_14, tunnel({ authentication: ok }, TUN_14), CAPS_14), [
-        { op: "set_authentication", value: `tun0,${ok}` },
-      ]);
-    }
-    for (const bad of ["a\fb", "a\vb", "a\rb"]) assert.deepEqual(check(bad), invalid);
-    // Only ASCII whitespace is blank: it removes the stored pass phrase.
+  it("treats only ASCII whitespace as blank, which removes the stored pass phrase", () => {
     for (const blank of ["", " \t\n\r\f\v "]) {
-      assert.equal(check(blank), null);
+      assert.equal(nhrpTunnelProblem(TUN_14, tunnel({ authentication: blank }, TUN_14), CAPS_14), null);
       assert.deepEqual(nhrpTunnelOps(TUN_14, tunnel({ authentication: blank }, TUN_14), CAPS_14), [
         { op: "delete_authentication", value: "tun0" },
       ]);

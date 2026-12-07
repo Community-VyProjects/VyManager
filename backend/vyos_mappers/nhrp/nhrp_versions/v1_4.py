@@ -5,7 +5,7 @@ the builder already called ``require_node``. None of the 1.4-only leaves has a
 lab validator (all ``type: txt``), so their values go to the device as sent;
 the lab commits ``holding-time abc`` and ``map 10.99.0.2/24``.
 
-  cisco-authentication <1-8 non-space>
+  cisco-authentication <1-8 bytes, no ASCII whitespace>
   holding-time <txt>
   map <ip>                          (needs nbma-address to commit)
     nbma-address <txt>

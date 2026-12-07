@@ -59,7 +59,10 @@ REGISTRATION_NO_UNIQUE_NODE = "registration-no-unique"
 
 # Lab regexes (both labs). validate-value matches the whole value.
 _TUNNEL_NAME = re.compile(r"tun[0-9]+")
-_PASS_PHRASE = re.compile(r"[^ \t\n\r\f\v]{1,8}")
+# The pass phrase validator counts UTF-8 bytes, not characters, and its
+# whitespace class is ASCII only: "ääää" (8 bytes) commits, "äääää" does not.
+_PASS_PHRASE = re.compile(r"[^ \t\n\r\f\v]+")
+PASS_PHRASE_MAX_BYTES = 8
 
 
 def address(value: str, label: str) -> str:
@@ -242,8 +245,9 @@ class NhrpMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_authentication_path(self, tunnel: str, secret: str) -> List[str]:
-        if not _PASS_PHRASE.fullmatch(secret):
-            raise ValueError("Pass phrase must be 1-8 characters without whitespace")
+        size = len(secret.encode("utf-8", "surrogatepass"))
+        if not _PASS_PHRASE.fullmatch(secret) or size > PASS_PHRASE_MAX_BYTES:
+            raise ValueError("Pass phrase must be 1-8 bytes (8 ASCII characters) without whitespace")
         return self.get_tunnel_path(tunnel) + [self.AUTHENTICATION_KEY, secret]
 
     def get_authentication_base_path(self, tunnel: str) -> List[str]:

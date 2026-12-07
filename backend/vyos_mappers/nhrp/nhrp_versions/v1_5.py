@@ -3,7 +3,7 @@
 Leaf names and the nodes only 1.5 has. Path methods do not re-check the node:
 the builder already called ``require_node``.
 
-  authentication <1-8 non-space>
+  authentication <1-8 bytes, no ASCII whitespace>
   holdtime <1-65000>
   map tunnel-ip <ipv4>              (commits bare)
     nbma <ipv4|local>
