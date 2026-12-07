@@ -11,8 +11,8 @@ import type { DHCPv6Problem, SubnetDraft } from "@/lib/api/dhcpv6-server-save-op
 /** The translated text of a save-check problem. */
 export function useProblemText(): (problem: DHCPv6Problem) => string {
   const t = useTranslations("dhcpv6Server");
-  return (problem) =>
-    t(`problems.${problem.key}`, {
+  return (problem) => {
+    const message = t(`problems.${problem.key}`, {
       name: "",
       value: "",
       min: 0,
@@ -20,6 +20,8 @@ export function useProblemText(): (problem: DHCPv6Problem) => string {
       ...problem.values,
       label: problem.label ? t(`labels.${problem.label}`) : "",
     });
+    return problem.where ? t("problems.located", { where: problem.where, message }) : message;
+  };
 }
 
 /** A numeric leaf as text (`inputMode="numeric"`), its placeholder the served range. */

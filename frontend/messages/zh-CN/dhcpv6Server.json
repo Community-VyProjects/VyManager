@@ -67,8 +67,9 @@
     "rangeEmpty": "请设置起始和结束地址，或设置前缀",
     "excludedPair": "排除前缀和排除前缀长度必须同时设置",
     "addressRequired": "请至少添加一个 IPv6 地址或 IPv6 前缀",
-    "mappingIdentity": "静态映射 {name} 必须且只能设置 MAC 地址或 DUID 其中之一",
-    "tftpMax": "{label}：每个子网最多 {max} 个"
+    "mappingIdentity": "静态映射必须且只能设置 MAC 地址或 DUID 其中之一",
+    "tftpMax": "{label}：每个子网最多 {max} 个",
+    "located": "{where}：{message}"
   },
   "tabs": {
     "basic": "基本",

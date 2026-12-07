@@ -430,7 +430,7 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         *[
             (version, method, ("LAN", bad) + rest, "Invalid subnet")
             for version in ("1.4", "1.5")
-            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "2001:db8::/64\n", "2001:db8::1/64")
+            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "2001:db8::/64\n", "2001:db8::1/64", "2001:db8::/064", "2001:db8::/")
             for method, rest in (
                 ("set_subnet", ()),
                 ("set_subnet_lease_default", ("60",)),

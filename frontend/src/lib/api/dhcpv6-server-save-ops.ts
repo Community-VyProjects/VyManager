@@ -190,6 +190,8 @@ export interface DHCPv6Problem {
   values: Record<string, string | number>;
   /** The modal tab holding the field. */
   tab?: "basic" | "options";
+  /** The object a server-wide check found the problem on (the modals leave it out). */
+  where?: string;
 }
 
 function problem(
@@ -432,28 +434,29 @@ export function serverProblem(
         ids.set(subnet.subnet_id, subnet.subnet);
       }
       if (subnet.options.cisco_tftp_servers.length > CISCO_TFTP_MAX) {
-        return problem("tftpMax", "ciscoTftpServers", { max: CISCO_TFTP_MAX });
+        return { ...problem("tftpMax", "ciscoTftpServers", { max: CISCO_TFTP_MAX }), where: subnet.subnet };
       }
       if (namedRanges(capabilities)) {
         for (const range of subnet.address_ranges) {
           const p = namedRangeShapeProblem(range.start ?? "", range.stop ?? "", range.prefix ?? "");
-          if (p) return p;
+          if (p) return { ...p, where: `${subnet.subnet} ${range.range_id}` };
         }
       }
       if (pdByPrefix(capabilities)) {
         for (const entry of subnet.prefix_delegations) {
-          if (entry.excluded_prefix && entry.excluded_prefix_length == null) return problem("excludedPair");
+          if (entry.excluded_prefix && entry.excluded_prefix_length == null) {
+            return { ...problem("excludedPair"), where: `${subnet.subnet} ${entry.prefix ?? ""}` };
+          }
         }
       }
       if (mappingNeedsIdentity(capabilities)) {
         for (const mapping of subnet.static_mappings) {
           const p = mappingShapeProblem(
-            mapping.name,
             mapping.mac ?? "",
             mapping.duid ?? "",
             mapping.ipv6_addresses.length + mapping.ipv6_prefixes.length,
           );
-          if (p) return p;
+          if (p) return { ...p, where: `${subnet.subnet} ${mapping.name}` };
         }
       }
     }
@@ -1118,8 +1121,8 @@ function mappingNeedsIdentity(capabilities: DHCPv6ServerCapabilities): boolean {
   return supported(capabilities, "static_mapping_mac") && supported(capabilities, "static_mapping_multi_ipv6");
 }
 
-function mappingShapeProblem(name: string, mac: string, duid: string, addresses: number): DHCPv6Problem | null {
-  if (Boolean(mac) === Boolean(duid)) return problem("mappingIdentity", undefined, { name }, "basic");
+function mappingShapeProblem(mac: string, duid: string, addresses: number): DHCPv6Problem | null {
+  if (Boolean(mac) === Boolean(duid)) return problem("mappingIdentity", undefined, {}, "basic");
   if (addresses === 0) return problem("addressRequired", undefined, {}, "basic");
   return null;
 }
@@ -1192,12 +1195,14 @@ export function staticMappingProblem(
   );
   if (p) return p;
   // 1.4 commits a mapping with only an identifier (or nothing set yet).
+  // The save keeps the chosen identifier only (see `staticMappingOps`).
   if (!config.disabled && mappingNeedsIdentity(capabilities)) {
-    const identity = updated.identifyBy === "mac" ? updated.mac : updated.duid;
-    if (!identity) return problem("required", updated.identifyBy, {}, "basic");
-    if (updated.ipv6Addresses.length === 0 && updated.ipv6Prefixes.length === 0) {
-      return problem("addressRequired", undefined, {}, "basic");
-    }
+    const shape = mappingShapeProblem(
+      updated.identifyBy === "mac" ? updated.mac : "",
+      updated.identifyBy === "duid" ? updated.duid : "",
+      updated.ipv6Addresses.length + updated.ipv6Prefixes.length,
+    );
+    if (shape) return shape;
   }
   return optionsProblem(updated.options, capabilities, "static_mapping");
 }
@@ -1216,15 +1221,14 @@ export function staticMappingOps(
     original?.disabled ?? false, updated.disabled);
 
   if (supported(capabilities, "static_mapping_mac")) {
-    // One identifier: switching deletes the old one in the same batch; an
-    // untouched choice keeps any other leaf the device holds.
-    const switched = original !== null && identityOf(original) !== updated.identifyBy;
+    // One identifier (the lab rejects both): the other one the device holds
+    // is deleted in the same batch.
     if (updated.identifyBy === "mac") {
       leaf(ops, "set_static_mapping_mac", "delete_static_mapping_mac", parts, original?.mac ?? "", updated.mac);
-      if (switched && original?.duid) push(ops, "delete_static_mapping_duid", parts);
+      if (original?.duid) push(ops, "delete_static_mapping_duid", parts);
     } else {
       leaf(ops, "set_static_mapping_duid", "delete_static_mapping_duid", parts, original?.duid ?? "", updated.duid);
-      if (switched && original?.mac) push(ops, "delete_static_mapping_mac", parts);
+      if (original?.mac) push(ops, "delete_static_mapping_mac", parts);
     }
   } else {
     leaf(ops, "set_static_mapping_duid", "delete_static_mapping_duid", parts, original?.duid ?? "", updated.duid);

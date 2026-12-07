@@ -283,7 +283,13 @@ describe("server", () => {
     assert.equal(serverDisableProblem(withMapping(mapping({})), false, V15), null);
     const both = serverDisableProblem(withMapping(mapping({ duid: "00:01" })), false, V15);
     assert.equal(both?.key, "mappingIdentity");
-    assert.deepEqual(both?.values, { name: "h" });
+    assert.equal(both?.where, "2001:db8:1::/64 h");
+    const tftp = off({ ...ok, options: { ...emptyOptions(), cisco_tftp_servers: ["a", "b", "c"] } });
+    assert.equal(serverDisableProblem(tftp, false, V15)?.where, "2001:db8:1::/64");
+    assert.equal(serverDisableProblem(withRange(range({})), false, V15)?.where, "2001:db8:1::/64 r");
+    assert.equal(serverDisableProblem(withPd, false, V15)?.where, "2001:db8:1::/64 2001:db8:100::");
+    const bare = serverDisableProblem(withMapping(mapping({ ipv6_addresses: [] })), false, V15);
+    assert.equal(bare?.where, "2001:db8:1::/64 h");
     assert.equal(serverDisableProblem(withMapping(mapping({ mac: null })), false, V15)?.key, "mappingIdentity");
     assert.equal(serverDisableProblem(withMapping(mapping({ ipv6_addresses: [] })), false, V15)?.key, "addressRequired");
     // 1.4 has no such rules: an identifier-only mapping and a bare 1.4 entry commit.
@@ -764,6 +770,11 @@ describe("static mappings", () => {
       "set_static_mapping_mac",
       "delete_static_mapping_duid",
     ]);
+    // A stored mapping with both identifiers: an untouched choice drops the other one.
+    const twoIds = { ...m15, duid: "00:01" };
+    const kept = staticMappingDraftFromConfig("2001:db8::/64", twoIds, V15);
+    assert.equal(staticMappingProblem(cfg, sub, twoIds, kept, V15), null);
+    assert.deepEqual(names(staticMappingOps("LAN", twoIds, kept, V15)), ["delete_static_mapping_duid"]);
     const prefixed = { ...m15, ipv6_prefixes: ["2001:db8:5::/64"] };
     const dropPrefix = { ...staticMappingDraftFromConfig("2001:db8::/64", prefixed, V15), ipv6Prefixes: [] };
     assert.deepEqual(names(staticMappingOps("LAN", prefixed, dropPrefix, V15)), ["delete_static_mapping_ipv6_prefix_value"]);
@@ -771,7 +782,9 @@ describe("static mappings", () => {
 
   it("requires one identifier and an address or prefix on 1.5 while running", () => {
     const add = { ...staticMappingDraftFromConfig("2001:db8::/64", null, V15), name: "host2" };
-    assert.equal(staticMappingProblem(cfg, sub, null, add, V15)?.key, "required");
+    const noId = staticMappingProblem(cfg, sub, null, add, V15);
+    assert.equal(noId?.key, "mappingIdentity");
+    assert.equal(noId?.where, undefined);
     assert.equal(staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff" }, V15)?.key, "addressRequired");
     assert.equal(
       staticMappingProblem(cfg, sub, null, { ...add, mac: "aa:bb:cc:dd:ee:ff", pendingAddress: "2001:db8::5" }, V15),

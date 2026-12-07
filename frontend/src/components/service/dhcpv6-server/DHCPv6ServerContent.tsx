@@ -943,13 +943,13 @@ export function DHCPv6ServerContent() {
                                     <TableHead>{t("labels.excludedPrefix")}</TableHead>
                                     <TableHead>{t("labels.excludedPrefixLength")}</TableHead>
                                   </>
-                                ) : pdByStart ? (
+                                ) : (
                                   <>
                                     <TableHead>{t("labels.start")}</TableHead>
                                     <TableHead>{t("labels.stop")}</TableHead>
                                     <TableHead>{t("labels.prefixLength")}</TableHead>
                                   </>
-                                ) : null}
+                                )}
                                 {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                               </TableRow>
                             </TableHeader>
@@ -977,7 +977,7 @@ export function DHCPv6ServerContent() {
                                         <Mono value={entry.excluded_prefix_length} />
                                       </TableCell>
                                     </>
-                                  ) : pdByStart ? (
+                                  ) : (
                                     <>
                                       <TableCell className="font-mono">
                                         <Mono value={entry.start} />
@@ -989,7 +989,7 @@ export function DHCPv6ServerContent() {
                                         <Mono value={entry.prefix_length} />
                                       </TableCell>
                                     </>
-                                  ) : null}
+                                  )}
                                   {hasWrite &&
                                     rowActions(
                                       entry.prefix ?? entry.start ?? "",

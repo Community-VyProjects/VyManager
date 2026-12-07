@@ -106,7 +106,8 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     @staticmethod
     def _subnet(subnet: str) -> str:
         """The subnet tag: an IPv6 network ``addr/len`` with no host bits (the lab ipv6-prefix validator)."""
-        if "/" not in subnet or "%" in subnet or "," in subnet:
+        length = subnet.rpartition("/")[2]
+        if "%" in subnet or "," in subnet or not length.isascii() or not length.isdigit() or length != str(int(length)):
             raise ValueError("Invalid subnet")
         try:
             ipaddress.IPv6Network(subnet)
