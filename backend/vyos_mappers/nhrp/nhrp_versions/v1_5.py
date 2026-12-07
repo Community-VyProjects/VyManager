@@ -1,96 +1,132 @@
+"""VyOS 1.5 NHRP mapper.
+
+Leaf names and the nodes only 1.5 has. Path methods do not re-check the node:
+the builder already called ``require_node``.
+
+  authentication <1-8 bytes, no ASCII whitespace>
+  holdtime <1-65000>
+  map tunnel-ip <ipv4>              (commits bare)
+    nbma <ipv4|local>
+  multicast <dynamic|ipv4|ipv6>     (multi)
+  mtu <68-16000>
+  network-id <1-4294967295>         (the commit checks it, not the template)
+  nhs tunnel-ip <ipv4|dynamic>      (commits bare)
+    nbma <ipv4|ipv6>                (multi)
+  registration-no-unique            (valueless)
+
+The templates' address validator also passes IPv6 on the map and on the NHS
+tunnel IP, but FRR rejects that commit, so those are IPv4 only here.
 """
-NHRP Mapper — VyOS 1.5 specific paths
 
-VyOS 1.5 uses:
-  - authentication (not cisco-authentication)
-  - holdtime (not holding-time)
-  - map tunnel-ip {ip} nbma {ip|local}
-  - nhs tunnel-ip {ip|dynamic} nbma {ip} (multi)
-  - mtu, network-id, registration-no-unique
-  - multicast accepts IP addresses or "dynamic" (multi-value)
-  - No dynamic-map, non-caching, shortcut-destination, or shortcut-target
-"""
+from typing import Dict, List
 
-from typing import List
+from ..nhrp import NhrpMapper, address, ipv4_address, number
 
-BASE = ["protocols", "nhrp", "tunnel"]
+# Lab `allowed:` lines.
+MULTICAST_VALUES = ("dynamic",)
+MAP_NBMA_VALUES = ("local",)
+NHS_TUNNEL_IP_VALUES = ("dynamic",)
+
+# Integer ranges the lab enforces (template validator or commit).
+RANGES: Dict[str, Dict[str, int]] = {
+    "holding_time": {"min": 1, "max": 65000},
+    "mtu": {"min": 68, "max": 16000},
+    "network_id": {"min": 1, "max": 4294967295},
+}
 
 
-class NhrpMapperV1_5:
-    """VyOS 1.5 NHRP mapper — version-specific paths."""
+class NhrpMapperV1_5(NhrpMapper):
+    """NHRP mapper for VyOS 1.5."""
 
-    # -----------------------------------------------------------------------
-    # Authentication (authentication in 1.5)
-    # -----------------------------------------------------------------------
+    AUTHENTICATION_KEY = "authentication"
+    HOLD_TIME_KEY = "holdtime"
+    MAP_PATH = ("map", "tunnel-ip")
+    MAP_NBMA_KEY = "nbma"
 
-    def get_authentication_path(self, tunnel: str, value: str) -> List[str]:
-        return BASE + [tunnel, "authentication", value]
+    # ========================================================================
+    # Value lists and ranges
+    # ========================================================================
 
-    def get_authentication_base_path(self, tunnel: str) -> List[str]:
-        return BASE + [tunnel, "authentication"]
+    def multicast_values(self) -> List[str]:
+        return list(MULTICAST_VALUES)
 
-    # -----------------------------------------------------------------------
-    # Holdtime (holdtime in 1.5)
-    # -----------------------------------------------------------------------
+    def multicast_multi(self) -> bool:
+        return True
 
-    def get_holding_time_path(self, tunnel: str, value: str) -> List[str]:
-        return BASE + [tunnel, "holdtime", value]
+    def multicast_address(self) -> bool:
+        return True
 
-    def get_holding_time_base_path(self, tunnel: str) -> List[str]:
-        return BASE + [tunnel, "holdtime"]
+    def map_nbma_values(self) -> List[str]:
+        return list(MAP_NBMA_VALUES)
 
-    # -----------------------------------------------------------------------
-    # Map — 1.5 style: map tunnel-ip {ip} nbma {ip|local}
-    # -----------------------------------------------------------------------
+    def typed_addresses(self) -> bool:
+        return True
 
-    def get_map_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
-        return BASE + [tunnel, "map", "tunnel-ip", tunnel_ip]
+    def nhs_tunnel_ip_values(self) -> List[str]:
+        return list(NHS_TUNNEL_IP_VALUES)
 
-    def get_map_nbma_path(self, tunnel: str, tunnel_ip: str, nbma: str) -> List[str]:
-        return BASE + [tunnel, "map", "tunnel-ip", tunnel_ip, "nbma", nbma]
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        return {key: dict(bounds) for key, bounds in RANGES.items()}
 
-    def get_map_nbma_base_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
-        return BASE + [tunnel, "map", "tunnel-ip", tunnel_ip, "nbma"]
+    # ========================================================================
+    # Value checks
+    # ========================================================================
 
-    # -----------------------------------------------------------------------
-    # NHS — 1.5 only: nhs tunnel-ip {ip|dynamic} nbma {ip}
-    # -----------------------------------------------------------------------
+    def _map_tunnel_ip(self, tunnel_ip: str) -> str:
+        return ipv4_address(tunnel_ip, "map tunnel IP")
+
+    def _map_nbma(self, nbma: str) -> str:
+        return nbma if nbma in MAP_NBMA_VALUES else ipv4_address(nbma, "map NBMA address")
+
+    # ========================================================================
+    # NHS
+    # ========================================================================
 
     def get_nhs_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
-        return BASE + [tunnel, "nhs", "tunnel-ip", tunnel_ip]
+        if tunnel_ip not in NHS_TUNNEL_IP_VALUES:
+            ipv4_address(tunnel_ip, "NHS tunnel IP")
+        return self.get_nhs_delete_path(tunnel, tunnel_ip)
+
+    def get_nhs_delete_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
+        return self.get_nhs_base_path(tunnel) + ["tunnel-ip", tunnel_ip]
 
     def get_nhs_nbma_path(self, tunnel: str, tunnel_ip: str, nbma: str) -> List[str]:
-        return BASE + [tunnel, "nhs", "tunnel-ip", tunnel_ip, "nbma", nbma]
+        return self.get_nhs_path(tunnel, tunnel_ip) + ["nbma", address(nbma, "NHS NBMA address")]
+
+    def get_nhs_nbma_delete_path(self, tunnel: str, tunnel_ip: str, nbma: str) -> List[str]:
+        return self.get_nhs_nbma_base_path(tunnel, tunnel_ip) + [nbma]
 
     def get_nhs_nbma_base_path(self, tunnel: str, tunnel_ip: str) -> List[str]:
-        return BASE + [tunnel, "nhs", "tunnel-ip", tunnel_ip, "nbma"]
+        return self.get_nhs_delete_path(tunnel, tunnel_ip) + ["nbma"]
 
     def get_nhs_base_path(self, tunnel: str) -> List[str]:
-        return BASE + [tunnel, "nhs"]
+        return self.get_tunnel_path(tunnel) + ["nhs"]
 
-    # -----------------------------------------------------------------------
-    # MTU — 1.5 only
-    # -----------------------------------------------------------------------
+    # ========================================================================
+    # MTU
+    # ========================================================================
 
-    def get_mtu_path(self, tunnel: str, value: str) -> List[str]:
-        return BASE + [tunnel, "mtu", value]
+    def get_mtu_path(self, tunnel: str, mtu: str) -> List[str]:
+        return self.get_mtu_base_path(tunnel) + [number(mtu, "MTU", RANGES["mtu"])]
 
     def get_mtu_base_path(self, tunnel: str) -> List[str]:
-        return BASE + [tunnel, "mtu"]
+        return self.get_tunnel_path(tunnel) + ["mtu"]
 
-    # -----------------------------------------------------------------------
-    # Network ID — 1.5 only
-    # -----------------------------------------------------------------------
+    # ========================================================================
+    # Network ID
+    # ========================================================================
 
-    def get_network_id_path(self, tunnel: str, value: str) -> List[str]:
-        return BASE + [tunnel, "network-id", value]
+    def get_network_id_path(self, tunnel: str, network_id: str) -> List[str]:
+        return self.get_network_id_base_path(tunnel) + [
+            number(network_id, "network ID", RANGES["network_id"])
+        ]
 
     def get_network_id_base_path(self, tunnel: str) -> List[str]:
-        return BASE + [tunnel, "network-id"]
+        return self.get_tunnel_path(tunnel) + ["network-id"]
 
-    # -----------------------------------------------------------------------
-    # Registration no-unique — 1.5 only
-    # -----------------------------------------------------------------------
+    # ========================================================================
+    # Registration no-unique
+    # ========================================================================
 
     def get_registration_no_unique_path(self, tunnel: str) -> List[str]:
-        return BASE + [tunnel, "registration-no-unique"]
+        return self.get_tunnel_path(tunnel) + ["registration-no-unique"]

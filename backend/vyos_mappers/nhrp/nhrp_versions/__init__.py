@@ -1,15 +1,8 @@
-"""
-NHRP Mapper Factory
+"""Factory for NHRP mappers.
 
-Returns a MergedMapper that resolves version-specific methods first,
-then falls back to the base NhrpMapper for common paths.
-
-VyOS 1.4 and 1.5 have significant differences in NHRP configuration:
-- Authentication key name (cisco-authentication vs authentication)
-- Hold time key name (holding-time vs holdtime)
-- Map structure (flat vs tunnel-ip nested)
-- 1.4-only: dynamic-map, non-caching, shortcut-destination, shortcut-target
-- 1.5-only: nhs, mtu, network-id, registration-no-unique
+The labs name the pass phrase, hold time and static map differently, and each
+has nodes the other lacks, so both get a subclass of the shared class. A
+rolling string is 1.5. Only a string that contains ``1.4`` is 1.4.
 """
 
 from ..nhrp import NhrpMapper
@@ -17,26 +10,11 @@ from .v1_4 import NhrpMapperV1_4
 from .v1_5 import NhrpMapperV1_5
 
 
-def get_nhrp_mapper(version: str):
-    base = NhrpMapper(version)
-
+def get_nhrp_mapper(version: str) -> NhrpMapper:
+    """Return the NHRP mapper for this device."""
     if "1.4" in version:
-        version_specific = NhrpMapperV1_4()
-    else:
-        # Default to 1.5 for rolling/unknown versions
-        version_specific = NhrpMapperV1_5()
+        return NhrpMapperV1_4(version)
+    return NhrpMapperV1_5(version)
 
-    class MergedMapper:
-        # parse_config must live here. A method on NhrpMapper is bound to
-        # `base`, so 1.4 would still read 1.5 authentication and map keys.
-        def parse_config(self, full_config):
-            from ..config_parse import parse_config as parse_nhrp_config
 
-            return parse_nhrp_config(self, full_config)
-
-        def __getattr__(self, name):
-            if hasattr(version_specific, name):
-                return getattr(version_specific, name)
-            return getattr(base, name)
-
-    return MergedMapper()
+__all__ = ["NhrpMapperV1_4", "NhrpMapperV1_5", "get_nhrp_mapper"]

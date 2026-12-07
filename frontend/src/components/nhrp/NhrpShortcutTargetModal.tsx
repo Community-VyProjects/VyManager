@@ -1,134 +1,124 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
+  DialogFooter,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { AlertCircle, Loader2 } from "lucide-react";
-import { NhrpShortcutTarget } from "@/lib/api/nhrp";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFields";
+import { nhrpService, type NhrpCapabilities, type NhrpShortcutTarget, type NhrpTunnel } from "@/lib/api/nhrp";
+import {
+  nhrpShortcutTargetDraft,
+  nhrpShortcutTargetProblem,
+  type NhrpShortcutTargetDraft,
+} from "@/lib/api/nhrp-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { NhrpTextField } from "./NhrpFormFields";
+import { nhrpProblemArgs } from "./nhrp-form";
 
 interface NhrpShortcutTargetModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSubmit: (target: string, holdingTime: string) => Promise<void>;
-  existingTarget: NhrpShortcutTarget | null;
+  /** The tunnel the shortcut target belongs to. */
+  tunnel: NhrpTunnel;
+  /** The stored target for an edit, null for an Add. */
+  existing: NhrpShortcutTarget | null;
+  capabilities: NhrpCapabilities;
+  onSuccess: () => void;
 }
 
 export function NhrpShortcutTargetModal({
   open,
   onOpenChange,
-  onSubmit,
-  existingTarget,
+  tunnel,
+  existing,
+  capabilities,
+  onSuccess,
 }: NhrpShortcutTargetModalProps) {
   const t = useTranslations("nhrp");
   const tc = useTranslations("common");
-  const isEditMode = existingTarget !== null;
+  const isEdit = existing !== null;
 
-  const [target, setTarget] = useState("");
-  const [holdingTime, setHoldingTime] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [draft, setDraft] = useState<NhrpShortcutTargetDraft>(() => nhrpShortcutTargetDraft(existing));
+  const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setTarget(existingTarget?.target ?? "");
-      setHoldingTime(existingTarget?.holding_time ?? "");
-      setError(null);
-    }
-  }, [open, existingTarget]);
-
-  const handleClose = () => {
-    if (!loading) onOpenChange(false);
+  const update = (patch: Partial<NhrpShortcutTargetDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
   };
 
-  const handleSubmit = async () => {
-    if (!target.trim()) {
-      setError(t("shortcutTargetModal.prefixRequired"));
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = nhrpShortcutTargetProblem(tunnel, existing, draft);
+    if (problem) {
+      setError(t(`validation.${problem.key}`, nhrpProblemArgs(problem, t("listSeparator"))));
       return;
     }
-
-    setLoading(true);
+    setSubmitting(true);
     setError(null);
     try {
-      await onSubmit(target.trim(), holdingTime.trim());
+      await nhrpService.saveShortcutTarget(tunnel.name, existing, draft, capabilities);
+      onSuccess();
       onOpenChange(false);
-    } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+    } catch (err) {
+      setError((err as ApiError).message || t("shortcutTargetModal.saveFailed"));
     } finally {
-      setLoading(false);
+      setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>
-            {isEditMode ? t("shortcutTargetModal.editTitle") : t("shortcutTargetModal.addTitle")}
-          </DialogTitle>
+          <DialogTitle>{isEdit ? t("shortcutTargetModal.editTitle") : t("shortcutTargetModal.addTitle")}</DialogTitle>
+          <DialogDescription>{t("shortcutTargetModal.description", { tunnel: tunnel.name })}</DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label htmlFor="sctarget-prefix">{t("shortcutTargetModal.targetPrefix")}</Label>
-            {isEditMode ? (
-              <p className="text-sm font-mono font-medium px-3 py-2 bg-muted rounded-md">
-                {existingTarget?.target}
-              </p>
-            ) : (
-              <Input
-                id="sctarget-prefix"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-                placeholder={t("shortcutTargetModal.prefixPlaceholder")}
-              />
-            )}
-          </div>
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error} />
 
-          <div className="space-y-2">
-            <Label htmlFor="sctarget-holding-time">{t("tunnelModal.holdingTimeSeconds")}</Label>
-            <Input
-              id="sctarget-holding-time"
-              value={holdingTime}
-              onChange={(e) => setHoldingTime(e.target.value)}
-              placeholder={tc("optional")}
-              type="number"
-            />
-          </div>
-        </div>
+          <NhrpTextField
+            id="sctarget-target"
+            label={t("shared.target")}
+            value={draft.target}
+            placeholder={t("eg", { value: "10.0.0.0/8" })}
+            disabled={isEdit}
+            onChange={(target) => update({ target })}
+          />
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+          <OpenfabricNumberField
+            id="sctarget-holding-time"
+            label={t("shared.holdingTime")}
+            value={draft.holdingTime}
+            range={undefined}
+            onChange={(holdingTime) => update({ holdingTime })}
+          />
 
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEditMode ? tc("saving") : t("adding")}
-              </>
-            ) : isEditMode ? (
-              tc("saveChanges")
-            ) : (
-              t("shortcutTargetModal.addTarget")
-            )}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={submitting}>
+              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
+              {isEdit ? tc("saveChanges") : t("shortcutTargetModal.addTitle")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

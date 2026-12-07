@@ -1,110 +1,130 @@
 {
-  "adding": "正在添加...",
-  "tunnelIpRequired": "隧道 IP 为必填项",
-  "errors": {
-    "loadConfig": "加载 NHRP 配置失败",
-    "deleteTunnel": "删除隧道失败",
-    "deleteMap": "删除映射失败",
-    "deleteNhs": "删除 NHS 条目失败",
-    "deleteDynamicMap": "删除动态映射失败",
-    "deleteShortcutTarget": "删除快捷目标失败",
-    "addMulticast": "添加组播失败",
-    "deleteMulticast": "删除组播失败"
-  },
-  "header": {
-    "subtitle": "下一跳解析协议",
-    "addTunnel": "添加隧道"
-  },
-  "stats": {
+  "eg": "例如 {value}",
+  "listSeparator": "、",
+  "rangePlaceholder": "{min}-{max}",
+  "shared": {
+    "addTunnel": "添加隧道",
+    "removeNhrp": "移除 NHRP",
     "tunnels": "隧道",
     "staticMaps": "静态映射",
     "nhsEntries": "NHS 条目",
     "dynamicMaps": "动态映射",
-    "multicast": "组播"
-  },
-  "empty": {
-    "title": "尚未配置 NHRP 隧道",
-    "hint": "添加一个隧道即可开始"
-  },
-  "tunnel": {
-    "mapCount": "{count} 个映射",
-    "generalSettings": "常规设置",
-    "authentication": "认证",
-    "holdingTime": "保持时间",
-    "networkId": "网络 ID",
     "shortcutTargets": "快捷目标",
-    "noStaticMaps": "尚未配置静态映射",
+    "multicast": "组播",
+    "tunnel": "隧道",
+    "passPhrase": "口令",
+    "holdingTime": "保持时间（秒）",
+    "mtu": "MTU",
+    "networkId": "网络 ID",
     "tunnelIp": "隧道 IP",
     "nbmaAddress": "NBMA 地址",
-    "register": "注册",
-    "yes": "是",
-    "no": "否",
-    "noNhsEntries": "尚未配置 NHS 条目",
-    "nbmaAddresses": "NBMA 地址",
-    "noDynamicMaps": "尚未配置动态映射",
+    "nbmaAddresses": "NBMA 地址列表",
     "network": "网络",
     "nbmaDomainName": "NBMA 域名",
-    "noShortcutTargets": "尚未配置快捷目标",
     "target": "目标",
-    "noneConfigured": "未配置",
-    "multicastPlaceholder": "例如 dynamic 或 NBMA 地址"
+    "redirect": "重定向",
+    "shortcut": "快捷路由",
+    "nonCaching": "不缓存",
+    "shortcutDestination": "快捷目的地",
+    "registrationNoUnique": "注册不设唯一标志",
+    "cisco": "Cisco",
+    "register": "注册",
+    "set": "已设置"
   },
-  "placeholders": {
-    "tunnelIp": "例如 10.0.0.1",
-    "nbma": "例如 192.168.1.1"
+  "content": {
+    "title": "NHRP",
+    "subtitle": "下一跳解析协议",
+    "loadFailed": "加载 NHRP 配置失败",
+    "removeFailed": "移除 NHRP 失败",
+    "removeDescription": "这将删除所有 NHRP 隧道及其映射和设置。",
+    "emptyTitle": "尚未配置 NHRP 隧道",
+    "emptyHint": "添加一个隧道即可开始",
+    "mapCount": "{count} 个映射",
+    "generalSettings": "常规设置",
+    "noStaticMaps": "尚未配置静态映射",
+    "noNhsEntries": "尚未配置 NHS 条目",
+    "noDynamicMaps": "尚未配置动态映射",
+    "noShortcutTargets": "尚未配置快捷目标",
+    "yes": "是",
+    "no": "否",
+    "editItem": "编辑 {name}",
+    "deleteItem": "删除 {name}"
   },
   "tunnelModal": {
-    "nameRequired": "隧道名称为必填项",
-    "nameInvalid": "隧道名称必须符合 tunN 格式（例如 tun0、tun1）",
-    "authTooLong": "认证口令不能超过 8 个字符",
-    "editTitle": "编辑隧道设置",
+    "editTitle": "编辑 NHRP 隧道",
     "addTitle": "添加 NHRP 隧道",
-    "tunnelName": "隧道名称",
-    "authPlaceholder": "口令（最多 8 个字符）",
-    "holdingTimeSeconds": "保持时间（秒）",
-    "redirect": "重定向",
-    "redirectHelp": "启用 Cisco 风格的 NHRP 流量指示报文",
-    "shortcut": "快捷路由",
-    "shortcutHelp": "启用通过 NHRP 创建快捷路由",
-    "nonCaching": "不缓存",
-    "nonCachingHelp": "减少大型 NBMA 子网上的内存占用",
-    "shortcutDestination": "快捷目的地",
-    "shortcutDestinationHelp": "对解析请求返回权威应答",
-    "registrationNoUnique": "注册不设唯一标志",
-    "registrationNoUniqueHelp": "在 NHRP 注册中不设置 unique 标志",
-    "createTunnel": "创建隧道"
+    "saveFailed": "保存隧道失败",
+    "interfacesFailed": "加载隧道接口失败"
   },
   "mapModal": {
     "editTitle": "编辑静态映射",
     "addTitle": "添加静态映射",
-    "ciscoHelp": "兼容 Cisco IOS 对等体",
-    "registerHelp": "启动时发送 NHRP 注册请求",
-    "addMap": "添加映射"
+    "description": "隧道 {tunnel} 上的静态映射。",
+    "saveFailed": "保存静态映射失败"
   },
   "nhsModal": {
     "editTitle": "编辑 NHS 条目",
     "addTitle": "添加 NHS 条目",
-    "tunnelIpPlaceholder": "例如 10.0.0.1 或 dynamic",
-    "addNhs": "添加 NHS"
+    "description": "隧道 {tunnel} 上的下一跳服务器。",
+    "saveFailed": "保存 NHS 条目失败"
   },
   "dynamicMapModal": {
-    "networkRequired": "网络为必填项",
     "editTitle": "编辑动态映射",
     "addTitle": "添加动态映射",
-    "networkPlaceholder": "例如 10.0.0.0/24",
-    "domainPlaceholder": "例如 nhrp.example.com"
+    "description": "隧道 {tunnel} 上的动态映射。",
+    "saveFailed": "保存动态映射失败"
   },
   "shortcutTargetModal": {
-    "prefixRequired": "目标前缀为必填项",
     "editTitle": "编辑快捷目标",
     "addTitle": "添加快捷目标",
-    "targetPrefix": "目标前缀",
-    "prefixPlaceholder": "例如 10.0.0.0/8",
-    "addTarget": "添加目标"
+    "description": "隧道 {tunnel} 上的快捷目标。",
+    "saveFailed": "保存快捷目标失败"
   },
-  "deleteTunnel": {
-    "title": "删除 NHRP 隧道",
-    "description": "确定要删除隧道 <mono>{name}</mono> 吗？这将移除此隧道的所有 NHRP 配置，包括映射、NHS 条目和组播设置。",
-    "confirm": "删除隧道"
+  "deleteDialog": {
+    "tunnelTitle": "删除 NHRP 隧道",
+    "tunnelDescription": "确定要删除隧道 <mono>{name}</mono> 吗？这将移除该隧道的映射以及其他所有 NHRP 设置。",
+    "lastTunnel": "这是唯一的隧道，因此 NHRP 本身也会被移除。",
+    "tunnelFailed": "删除隧道失败",
+    "mapTitle": "删除静态映射",
+    "mapDescription": "确定要删除隧道 <mono>{tunnel}</mono> 上 <mono>{name}</mono> 的静态映射吗？",
+    "mapFailed": "删除静态映射失败",
+    "nhsTitle": "删除 NHS 条目",
+    "nhsDescription": "确定要删除隧道 <mono>{tunnel}</mono> 上的 NHS 条目 <mono>{name}</mono> 吗？",
+    "nhsFailed": "删除 NHS 条目失败",
+    "dynamicMapTitle": "删除动态映射",
+    "dynamicMapDescription": "确定要删除隧道 <mono>{tunnel}</mono> 上 <mono>{name}</mono> 的动态映射吗？",
+    "dynamicMapFailed": "删除动态映射失败",
+    "shortcutTargetTitle": "删除快捷目标",
+    "shortcutTargetDescription": "确定要删除隧道 <mono>{tunnel}</mono> 上的快捷目标 <mono>{name}</mono> 吗？",
+    "shortcutTargetFailed": "删除快捷目标失败"
+  },
+  "validation": {
+    "tunnelRequired": "请选择隧道接口",
+    "passPhraseInvalid": "口令必须为 1 到 {max} 个字节（{max} 个 ASCII 字符），且不能包含空白字符",
+    "passPhraseMask": "*** 代表已保存的口令，不能设置为口令",
+    "passPhraseRetype": "此字段仍包含代表已保存口令的 ***。请清空后输入完整的新口令。如需使用包含 *** 的口令，请先移除已保存的口令并保存。",
+    "holdingTimeRange": "保持时间必须是 {min} 到 {max} 之间的整数",
+    "holdingTimeInvalid": "保持时间必须是整数",
+    "mtuRange": "MTU 必须是 {min} 到 {max} 之间的整数",
+    "networkIdRange": "网络 ID 必须是 {min} 到 {max} 之间的整数",
+    "multicastAddressInvalid": "组播值 {value} 必须是 IPv4 或 IPv6 地址，或以下之一：{keywords}",
+    "tunnelIpRequired": "隧道 IP 为必填项",
+    "mapTunnelIpInvalid": "隧道 IP 必须是 IPv4 地址",
+    "mapTunnelIpPrefixInvalid": "隧道 IP 必须是 IPv4 地址，可带或不带前缀长度",
+    "mapExists": "此隧道已有该隧道 IP 的静态映射",
+    "nbmaRequired": "NBMA 地址为必填项",
+    "nbmaInvalid": "NBMA 地址必须是 IPv4 地址，或以下之一：{keywords}",
+    "nbmaWordInvalid": "NBMA 地址不能包含空格",
+    "nhsTunnelIpInvalid": "隧道 IP 必须是 IPv4 地址，或以下之一：{keywords}",
+    "nhsExists": "此隧道已有该隧道 IP 的 NHS 条目",
+    "nhsNbmaInvalid": "NBMA 地址 {value} 必须是 IPv4 或 IPv6 地址",
+    "networkRequired": "网络为必填项",
+    "networkInvalid": "网络必须是带前缀长度的 IPv4 地址",
+    "dynamicMapExists": "此隧道已有该网络的动态映射",
+    "domainRequired": "NBMA 域名为必填项",
+    "domainInvalid": "NBMA 域名不能包含空格",
+    "targetRequired": "目标为必填项",
+    "targetInvalid": "目标必须是带前缀长度的 IPv4 地址",
+    "targetExists": "此隧道已有该快捷目标"
   }
 }

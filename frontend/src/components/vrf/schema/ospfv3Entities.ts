@@ -4,8 +4,6 @@ import { EntityGroupSpec, SelectOption } from "./types";
 
 const NETWORK_OPTIONS: SelectOption[] = [
   { value: "broadcast", label: "Broadcast" },
-  { value: "non-broadcast", label: "Non-broadcast" },
-  { value: "point-to-multipoint", label: "Point-to-multipoint" },
   { value: "point-to-point", label: "Point-to-point" },
 ];
 const METRIC_TYPE_OPTIONS: SelectOption[] = [
@@ -31,7 +29,6 @@ const AREA_RANGE_GROUP: EntityGroupSpec = {
     {
       title: "Range",
       fields: [
-        { op: "vrf_ospfv3_area_range_cost", label: "Cost", type: "number", path: ["cost"] },
         { op: "vrf_ospfv3_area_range_advertise", label: "Advertise", type: "toggle", path: ["advertise"] },
         { op: "vrf_ospfv3_area_range_not_advertise", label: "Not advertise", type: "toggle", path: ["not-advertise"] },
       ],
@@ -56,7 +53,6 @@ export const OSPFV3_AREA_GROUP: EntityGroupSpec = {
       title: "NSSA",
       fields: [
         { op: "vrf_ospfv3_area_type_nssa", label: "NSSA", type: "toggle", path: ["area-type", "nssa"] },
-        { op: "vrf_ospfv3_area_type_nssa_default_cost", label: "NSSA default cost", type: "number", path: ["area-type", "nssa", "default-cost"] },
         { op: "vrf_ospfv3_area_type_nssa_no_summary", label: "NSSA no-summary", type: "toggle", path: ["area-type", "nssa", "no-summary"] },
         { op: "vrf_ospfv3_area_type_nssa_default_information_originate", label: "NSSA default-info originate", type: "toggle", path: ["area-type", "nssa", "default-information-originate"] },
       ],
@@ -65,7 +61,6 @@ export const OSPFV3_AREA_GROUP: EntityGroupSpec = {
       title: "Stub",
       fields: [
         { op: "vrf_ospfv3_area_type_stub", label: "Stub", type: "toggle", path: ["area-type", "stub"] },
-        { op: "vrf_ospfv3_area_type_stub_default_cost", label: "Stub default cost", type: "number", path: ["area-type", "stub", "default-cost"] },
         { op: "vrf_ospfv3_area_type_stub_no_summary", label: "Stub no-summary", type: "toggle", path: ["area-type", "stub", "no-summary"] },
       ],
     },
