@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -10,188 +10,148 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Loader2, Plus, Trash2, AlertCircle } from "lucide-react";
+import { Label } from "@/components/ui/label";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { Loader2 } from "lucide-react";
 import {
   dhcpv6ServerService,
-  DHCPv6ServerConfig,
-  DHCPv6ServerCapabilities,
+  type DHCPv6ServerCapabilities,
+  type DHCPv6ServerConfig,
 } from "@/lib/api/dhcpv6-server";
+import {
+  globalDraftFromConfig,
+  globalProblem,
+  type GlobalDraft,
+} from "@/lib/api/dhcpv6-server-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { NumberField, useProblemText } from "./DHCPv6ServerFields";
 
 interface Props {
   open: boolean;
+  onOpenChange: (open: boolean) => void;
   config: DHCPv6ServerConfig;
-  caps: DHCPv6ServerCapabilities;
-  onClose: () => void;
+  capabilities: DHCPv6ServerCapabilities;
   onSuccess: () => void;
 }
 
-export function DHCPv6ServerGlobalModal({ open, config, caps, onClose, onSuccess }: Props) {
+export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabilities, onSuccess }: Props) {
   const t = useTranslations("dhcpv6Server");
   const tc = useTranslations("common");
-  const [loading, setLoading] = useState(false);
+  const problemText = useProblemText();
+  const [draft, setDraft] = useState<GlobalDraft>(() => globalDraftFromConfig(config));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const features = capabilities.features;
 
-  const [serverDisabled, setServerDisabled] = useState(false);
-  const [preference, setPreference] = useState("");
-  const [globalNameServers, setGlobalNameServers] = useState<string[]>([]);
-  const [nsInput, setNsInput] = useState("");
-  const [listenInterfaces, setListenInterfaces] = useState<string[]>([]);
-  const [disableRouteAutoinstall, setDisableRouteAutoinstall] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- seed form state when the modal opens
+  const update = (patch: Partial<GlobalDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
     setError(null);
-    setServerDisabled(config.disabled);
-    setPreference(config.preference != null ? String(config.preference) : "");
-    setGlobalNameServers([...config.global_name_servers]);
-    setNsInput("");
-    setListenInterfaces([...config.listen_interfaces]);
-    setDisableRouteAutoinstall(config.disable_route_autoinstall);
-  }, [open, config]);
+  };
 
-  function addNs() {
-    const v = nsInput.trim();
-    if (v && !globalNameServers.includes(v)) {
-      setGlobalNameServers((prev) => [...prev, v]);
-    }
-    setNsInput("");
-  }
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
 
-  function removeNs(ns: string) {
-    setGlobalNameServers((prev) => prev.filter((x) => x !== ns));
-  }
-
-  async function handleSubmit() {
-    setLoading(true);
-    setError(null);
-
-    const prefVal = preference.trim() !== "" ? parseInt(preference.trim(), 10) : null;
-
-    const result = await dhcpv6ServerService.saveGlobalSettings(config, {
-      disabled: serverDisabled,
-      preference: prefVal,
-      global_name_servers: globalNameServers,
-      listen_interfaces: listenInterfaces,
-      disable_route_autoinstall: disableRouteAutoinstall,
-    });
-
-    setLoading(false);
-    if (!result.success) {
-      setError(result.error ?? tc("operationFailed"));
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = globalProblem(config, draft, capabilities);
+    if (problem) {
+      setError(problemText(problem));
       return;
     }
-    onSuccess();
-    onClose();
-  }
+    setSaving(true);
+    setError(null);
+    try {
+      await dhcpv6ServerService.saveGlobal(config, draft, capabilities);
+      onOpenChange(false);
+      onSuccess();
+    } catch (err) {
+      setError((err as ApiError).message || t("global.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const nameServersLabel = t("labels.globalNameServers");
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t("global.title")}</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-2">
-          <div className="space-y-5 py-1">
-            {/* Disable Server */}
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error} />
+
+          <NumberField
+            id="dhcpv6-global-preference"
+            label={t("labels.preference")}
+            value={draft.preference}
+            onChange={(preference) => update({ preference })}
+            range={capabilities.ranges.preference}
+          />
+
+          <MultiValueInput
+            id="dhcpv6-global-name-servers"
+            label={nameServersLabel}
+            values={draft.nameServers}
+            onChange={(nameServers) => update({ nameServers })}
+            draft={draft.pendingNameServer}
+            onDraftChange={(pendingNameServer) => update({ pendingNameServer })}
+            addLabel={tc("addValue", { label: nameServersLabel })}
+            removeLabel={(v) => tc("removeValue", { value: v })}
+          />
+
+          {features.listen_interface?.supported === true && (
+            <div className="space-y-2">
+              <Label htmlFor="dhcpv6-global-listen">{t("labels.listenInterfaces")}</Label>
+              <InterfaceMultiSelect
+                id="dhcpv6-global-listen"
+                values={draft.listenInterfaces}
+                onChange={(listenInterfaces) => update({ listenInterfaces })}
+              />
+            </div>
+          )}
+
+          {features.log_level?.supported === true && (
+            <div className="space-y-2">
+              <Label htmlFor="dhcpv6-global-log-level">{t("labels.logLevel")}</Label>
+              <NamedListSelect
+                id="dhcpv6-global-log-level"
+                value={draft.logLevel}
+                names={capabilities.values.log_level}
+                onValueChange={(logLevel) => update({ logLevel })}
+              />
+            </div>
+          )}
+
+          {features.disable_route_autoinstall?.supported === true && (
             <div className="flex items-center gap-2">
               <Checkbox
-                id="server-disabled"
-                checked={serverDisabled}
-                onCheckedChange={(v) => setServerDisabled(Boolean(v))}
+                id="dhcpv6-global-route-autoinstall"
+                checked={draft.disableRouteAutoinstall}
+                onCheckedChange={(checked) => update({ disableRouteAutoinstall: checked === true })}
               />
-              <Label htmlFor="server-disabled" className="cursor-pointer">{t("global.disableServer")}</Label>
+              <Label htmlFor="dhcpv6-global-route-autoinstall">{t("labels.disableRouteAutoinstall")}</Label>
             </div>
+          )}
 
-            {/* Preference */}
-            <div className="space-y-1.5">
-              <Label htmlFor="preference">{t("global.preference")}</Label>
-              <Input
-                id="preference"
-                type="number"
-                min={0}
-                max={255}
-                placeholder={t("global.preferencePlaceholder")}
-                value={preference}
-                onChange={(e) => setPreference(e.target.value)}
-              />
-            </div>
-
-            {/* Global Name Servers */}
-            <div className="space-y-1.5">
-              <Label>{t("global.nameServers")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  placeholder="2001:db8::1"
-                  value={nsInput}
-                  onChange={(e) => setNsInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addNs())}
-                />
-                <Button type="button" variant="outline" size="icon" onClick={addNs}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              {globalNameServers.length > 0 && (
-                <div className="space-y-1 mt-1">
-                  {globalNameServers.map((ns) => (
-                    <div key={ns} className="flex items-center justify-between px-2 py-1 rounded bg-muted/50 text-sm font-mono">
-                      <span>{ns}</span>
-                      <Button type="button" variant="ghost" size="icon" className="h-5 w-5" onClick={() => removeNs(ns)}>
-                        <Trash2 className="h-3 w-3" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-            {/* Listen Interfaces (1.5 only) */}
-            {caps.features.listen_interface.supported && (
-              <div className="space-y-1.5">
-                <Label>{t("global.listenInterfaces")}</Label>
-                <InterfaceMultiSelect values={listenInterfaces} onChange={setListenInterfaces} />
-              </div>
-            )}
-
-            {/* Disable Route Autoinstall (1.5 only) */}
-            {caps.features.disable_route_autoinstall.supported && (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="disable-route-autoinstall"
-                  checked={disableRouteAutoinstall}
-                  onCheckedChange={(v) => setDisableRouteAutoinstall(Boolean(v))}
-                />
-                <Label htmlFor="disable-route-autoinstall" className="cursor-pointer">
-                  {t("global.disableRouteAutoinstall")}
-                  <span className="ml-1 text-xs text-muted-foreground">{t("global.disableRouteAutoinstallHint")}</span>
-                </Label>
-              </div>
-            )}
-
-            {error && (
-              <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-                <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-              </div>
-            )}
-          </div>
-        </ScrollArea>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-            {tc("save")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {tc("saveChanges")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

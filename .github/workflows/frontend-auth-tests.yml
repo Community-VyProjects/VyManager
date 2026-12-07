@@ -281,3 +281,7 @@ jobs:
       - name: Run DNS forwarding save-op tests
         working-directory: frontend
         run: npm run test:dns-forwarding-save
+
+      - name: Run DHCPv6 server save-op tests
+        working-directory: frontend
+        run: npm run test:dhcpv6-server-save

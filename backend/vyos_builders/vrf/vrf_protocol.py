@@ -273,6 +273,9 @@ def _alias(proto: str, suffix: str) -> str:
             return "subnet_lease_maximum"
         if suffix.startswith("subnet_static_mapping"):
             return suffix[len("subnet_") :]
+        if suffix.startswith("subnet_option_"):
+            # The global subnet option ops carry no ``option_`` in the name.
+            return "subnet_" + suffix[len("subnet_option_") :]
         if suffix.startswith("shared_network_"):
             return "network_" + suffix[len("shared_network_") :]
     return suffix

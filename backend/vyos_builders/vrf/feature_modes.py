@@ -81,8 +81,15 @@ DIRECT = frozenset({
     'dhcpv6:delete:shared_network_interface',
     'dhcpv6:delete:subnet',
     'dhcpv6:delete:subnet_id',
+    'dhcpv6:delete:subnet_interface',
     'dhcpv6:delete:subnet_pd_prefix',
+    'dhcpv6:delete:subnet_pd_prefix_delegated_length',
+    'dhcpv6:delete:subnet_pd_prefix_excluded_prefix',
+    'dhcpv6:delete:subnet_pd_prefix_excluded_prefix_length',
     'dhcpv6:delete:subnet_range',
+    'dhcpv6:delete:subnet_range_prefix',
+    'dhcpv6:delete:subnet_range_start',
+    'dhcpv6:delete:subnet_range_stop',
     'dhcpv6:set:disable',
     'dhcpv6:set:disable_route_autoinstall',
     'dhcpv6:set:listen_interface',
@@ -152,12 +159,5 @@ DIRECT = frozenset({
 DROP = frozenset({
     'dhcp:delete:ddns_tsig_key_algorithm',
     'dhcp:delete:ddns_tsig_key_secret',
-    'dhcpv6:delete:subnet_interface',
-    'dhcpv6:delete:subnet_pd_prefix_delegated_length',
-    'dhcpv6:delete:subnet_pd_prefix_excluded_prefix',
-    'dhcpv6:delete:subnet_pd_prefix_excluded_prefix_length',
-    'dhcpv6:delete:subnet_range_prefix',
-    'dhcpv6:delete:subnet_range_start',
-    'dhcpv6:delete:subnet_range_stop',
 })
 
