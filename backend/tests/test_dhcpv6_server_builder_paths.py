@@ -416,7 +416,9 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("1.5", "set_network_nisplus_domain", N + (".x",), "Invalid NIS+ domain"),
         ("1.4", "set_static_mapping_duid", M + ("000:1",), "Invalid DUID"),
         ("1.5", "set_static_mapping_duid", M + ("0:1",), "Invalid DUID"),
-        ("1.4", "set_network_description", N + ("x" * 256,), "Description must be one line of at most 255 characters"),
+        ("1.4", "set_network_description", N + ("x" * 256,), "Description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("中" * 86,), "Description must be one line of at most 255 bytes"),
+        ("1.5", "set_network_description", N + ("a\nb",), "Description must be one line of at most 255 bytes"),
         *[
             (version, method, S + (bad,) + rest, "Invalid static mapping name")
             for version, bad in (("1.4", "h 1"), ("1.4", "a,b"), ("1.5", "h 1"), ("1.5", "a,b"), ("1.5", "-h"))

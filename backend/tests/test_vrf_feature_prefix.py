@@ -514,6 +514,10 @@ def test_dhcpv6_leaf_deletes_use_the_global_delete_ops():
     builder.delete_vrf_dhcpv6_subnet_interface("blue", "LAN,2001:db8::/64")
     builder.delete_vrf_dhcpv6_subnet_pd_prefix_delegated_length("blue", "LAN,2001:db8::/64,2001:db8:10::")
     builder.delete_vrf_dhcpv6_subnet_range_start("blue", "LAN,2001:db8::/64,r1")
+    builder.delete_vrf_dhcpv6_subnet_pd_prefix_excluded_prefix_length("blue", "LAN,2001:db8::/64,2001:db8:10::")
+    builder.delete_vrf_dhcpv6_subnet_pd_prefix_excluded_prefix("blue", "LAN,2001:db8::/64,2001:db8:10::")
+    builder.delete_vrf_dhcpv6_subnet_range_stop("blue", "LAN,2001:db8::/64,r1")
+    builder.delete_vrf_dhcpv6_subnet_range_prefix("blue", "LAN,2001:db8::/64,r1")
     net = ["vrf", "name", "blue", "service", "dhcpv6-server", "shared-network-name", "LAN"]
     sub = net + ["subnet", "2001:db8::/64"]
     assert [op["path"] for op in builder.get_operations()] == [
@@ -521,6 +525,10 @@ def test_dhcpv6_leaf_deletes_use_the_global_delete_ops():
         sub + ["interface"],
         sub + ["prefix-delegation", "prefix", "2001:db8:10::", "delegated-length"],
         sub + ["range", "r1", "start"],
+        sub + ["prefix-delegation", "prefix", "2001:db8:10::", "excluded-prefix-length"],
+        sub + ["prefix-delegation", "prefix", "2001:db8:10::", "excluded-prefix"],
+        sub + ["range", "r1", "stop"],
+        sub + ["range", "r1", "prefix"],
     ]
 
 

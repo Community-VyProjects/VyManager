@@ -22,7 +22,6 @@ import {
   type DHCPv6SharedNetwork,
 } from "@/lib/api/dhcpv6-server";
 import {
-  DESCRIPTION_MAX,
   networkCreateDraft,
   networkCreateProblem,
   networkDraftFromConfig,
@@ -136,7 +135,6 @@ export function DHCPv6ServerNetworkModal({ open, onOpenChange, network, config, 
                   label={tc("description")}
                   value={draft.description}
                   onChange={(description) => update({ description })}
-                  maxLength={DESCRIPTION_MAX}
                 />
                 {capabilities.features.shared_network_interface?.supported === true && (
                   <div className="space-y-2 col-span-2">

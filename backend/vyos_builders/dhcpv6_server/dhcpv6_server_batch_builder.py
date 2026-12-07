@@ -248,8 +248,9 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_shared_network(self._net(name)))
 
     def set_network_description(self, name: str, desc: str) -> "DHCPv6ServerBatchBuilder":
-        if len(desc) > 255 or "\n" in desc:
-            raise ValueError("Description must be one line of at most 255 characters")
+        # The lab validator counts UTF-8 bytes.
+        if len(desc.encode("utf-8")) > 255 or "\n" in desc:
+            raise ValueError("Description must be one line of at most 255 bytes")
         return self.add_set(self.m.get_shared_network_description(self._net(name), desc))
 
     def delete_network_description(self, name: str) -> "DHCPv6ServerBatchBuilder":

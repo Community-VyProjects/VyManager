@@ -113,7 +113,7 @@ function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey
 /** Shared-network, range and NIS domain names (lab `--regex`, the builder checks the same). */
 const NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 /** Shared-network description: one line of at most this many characters (the builder checks the same). */
-export const DESCRIPTION_MAX = 255;
+const DESCRIPTION_MAX = 255;
 /** Cisco TFTP servers one subnet may list (lab verify, both versions). */
 const CISCO_TFTP_MAX = 2;
 
@@ -597,7 +597,10 @@ function normalizeNetwork<T extends NetworkDraft>(draft: T): T {
 
 function descriptionProblem(description: string): DHCPv6Problem | null {
   if (/[\r\n]/.test(description)) return problem("descriptionOneLine");
-  if ([...description].length > DESCRIPTION_MAX) return problem("descriptionTooLong", undefined, { max: DESCRIPTION_MAX });
+  // The lab validator counts UTF-8 bytes.
+  if (new TextEncoder().encode(description).length > DESCRIPTION_MAX) {
+    return problem("descriptionTooLong", undefined, { max: DESCRIPTION_MAX });
+  }
   return null;
 }
 
@@ -1036,7 +1039,7 @@ export function prefixDelegationProblem(
       numberProblem(updated.excludedPrefixLength, ranges.pd_excluded_prefix_length, "excludedPrefixLength"),
     );
     if (p) return p;
-    if (!config.disabled && Boolean(updated.excludedPrefix) !== Boolean(updated.excludedPrefixLength)) {
+    if (!config.disabled && updated.excludedPrefix && !updated.excludedPrefixLength) {
       return problem("excludedPair");
     }
     return null;
