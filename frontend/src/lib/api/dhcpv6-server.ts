@@ -158,6 +158,8 @@ export interface DHCPv6ServerCapabilities {
   values: { log_level: string[] };
   /** Lab numeric ranges; a version-only leaf is absent on the other version. */
   ranges: Partial<Record<DHCPv6RangeKey, DHCPv6Range>>;
+  /** Lab regexes (full match) for tag names this version checks. */
+  patterns: { static_mapping_name: string };
   instance_name?: string | null;
   instance_id?: string | null;
 }

@@ -126,11 +126,27 @@ function caps(v15: boolean): DHCPv6ServerCapabilities {
           }
         : { pd_start_prefix_length: { min: 32, max: 64 } }),
     },
+    patterns: { static_mapping_name: v15 ? "[A-Za-z0-9][-.A-Za-z0-9]*" : "[-_a-zA-Z0-9.]+" },
   };
 }
 
 const V14 = caps(false);
 const V15 = caps(true);
+
+/** A device with neither range nor prefix-delegation shape. */
+function withoutShapes(base: DHCPv6ServerCapabilities): DHCPv6ServerCapabilities {
+  const off = { supported: false, description: "" };
+  return {
+    ...base,
+    features: {
+      ...base.features,
+      address_ranges_named: off,
+      address_ranges_classic: off,
+      prefix_delegation_v15: off,
+      prefix_delegation_v14: off,
+    },
+  };
+}
 
 function emptyOptions(): DHCPv6Options {
   return {
@@ -230,6 +246,50 @@ describe("server", () => {
     );
     assert.equal(serverDisableProblem(dup, false, V15)?.key, "subnetIdUsed");
   });
+
+  it("enabling rechecks the rules the modals skip while disabled", () => {
+    const off = (sub: DHCPv6Subnet, more: DHCPv6Subnet[] = []) =>
+      config([network("A", [sub]), ...(more.length ? [network("B", more)] : [])], { disabled: true });
+    const ok = subnet("2001:db8:1::/64", { subnet_id: 1 });
+    assert.equal(serverDisableProblem(off(ok), false, V15), null);
+
+    const twice = off(ok, [subnet("2001:DB8:1::/64", { subnet_id: 2 })]);
+    assert.equal(serverDisableProblem(twice, false, V15)?.key, "exists");
+    assert.equal(serverDisableProblem(twice, false, V14)?.key, "exists");
+
+    const range = (patch: Partial<DHCPv6AddressRange>): DHCPv6AddressRange => ({
+      range_id: "r", start: null, stop: null, prefix: null, temporary: false, options: emptyOptions(), ...patch,
+    });
+    const withRange = (r: DHCPv6AddressRange) => off({ ...ok, address_ranges: [r] });
+    assert.equal(serverDisableProblem(withRange(range({ start: "2001:db8:1::1" })), false, V15)?.key, "startNeedsStop");
+    assert.equal(serverDisableProblem(withRange(range({ stop: "2001:db8:1::1" })), false, V15)?.key, "stopNeedsStart");
+    assert.equal(serverDisableProblem(withRange(range({})), false, V15)?.key, "rangeEmpty");
+    assert.equal(serverDisableProblem(withRange(range({ prefix: "2001:db8:1::/80" })), false, V15), null);
+
+    const pd: DHCPv6PrefixDelegation = {
+      prefix: "2001:db8:100::", delegated_length: 64, prefix_length: 48,
+      excluded_prefix: "2001:db8:100::", excluded_prefix_length: null, start: null, stop: null,
+    };
+    const withPd = off({ ...ok, prefix_delegations: [pd] });
+    assert.equal(serverDisableProblem(withPd, false, V15)?.key, "excludedPair");
+    const pdOk = off({ ...ok, prefix_delegations: [{ ...pd, excluded_prefix_length: 72 }] });
+    assert.equal(serverDisableProblem(pdOk, false, V15), null);
+
+    const mapping = (patch: Partial<DHCPv6StaticMapping>): DHCPv6StaticMapping => ({
+      name: "h", disabled: false, duid: null, mac: "00:11:22:33:44:55",
+      ipv6_addresses: ["2001:db8:1::5"], ipv6_prefixes: [], options: emptyOptions(), ...patch,
+    });
+    const withMapping = (m: DHCPv6StaticMapping) => off({ ...ok, static_mappings: [m] });
+    assert.equal(serverDisableProblem(withMapping(mapping({})), false, V15), null);
+    const both = serverDisableProblem(withMapping(mapping({ duid: "00:01" })), false, V15);
+    assert.equal(both?.key, "mappingIdentity");
+    assert.deepEqual(both?.values, { name: "h" });
+    assert.equal(serverDisableProblem(withMapping(mapping({ mac: null })), false, V15)?.key, "mappingIdentity");
+    assert.equal(serverDisableProblem(withMapping(mapping({ ipv6_addresses: [] })), false, V15)?.key, "addressRequired");
+    // 1.4 has no such rules: an identifier-only mapping and a bare 1.4 entry commit.
+    const v14 = { ...ok, subnet_id: null, static_mappings: [mapping({ mac: null, duid: "00:01", ipv6_addresses: [] })] };
+    assert.equal(serverDisableProblem(off(v14), false, V14), null);
+  });
 });
 
 describe("global settings", () => {
@@ -320,6 +380,19 @@ describe("shared networks", () => {
       { op: "set_subnet_interface", value: "LAN,2001:db8::/64,eth1" },
       { op: "set_subnet_id", value: "LAN,2001:db8::/64,1" },
     ]);
+  });
+
+  it("checks the first subnet of a new network against every network", () => {
+    const cfg = config([
+      network("A", [subnet("2001:db8:1::/64", { subnet_id: 1 })]),
+      network("B", [subnet("2001:db8:2::/64", { subnet_id: 2 })]),
+    ]);
+    const draft = networkCreateDraft(V15);
+    draft.name = "C";
+    draft.subnet = { ...draft.subnet, subnet: "2001:db8:2:0::/64", subnetId: "3" };
+    assert.equal(networkCreateProblem(cfg, draft, V15)?.key, "exists");
+    draft.subnet = { ...draft.subnet, subnet: "2001:db8:3::/64" };
+    assert.equal(networkCreateProblem(cfg, draft, V15), null);
   });
 
   it("checks names, commas, existing networks and the first subnet", () => {
@@ -465,6 +538,17 @@ describe("subnets", () => {
     assert.equal(nextSubnetId(cfg), "3");
   });
 
+  it("rejects a new subnet another shared network holds", () => {
+    const other = network("WAN", [subnet("2001:db8:9::/64", { subnet_id: 9 })]);
+    const two = config([net, other]);
+    const add = { ...subnetDraftFromConfig(null, V15), subnet: "2001:DB8:9:0::/64", subnetId: "3" };
+    const p = subnetProblem(two, net, null, add, V15);
+    assert.equal(p?.key, "exists");
+    assert.equal(p?.label, "subnet");
+    assert.equal(subnetProblem(two, net, null, { ...add, subnet: "2001:db8:8::/64" }, V15), null);
+    assert.equal(subnetProblem({ ...two, disabled: true }, net, null, add, V14)?.key, "exists");
+  });
+
   it("refuses to delete the last subnet of a network while running", () => {
     const one = network("LAN", [stored]);
     assert.equal(deleteSubnetProblem(config([one]), one)?.key, "lastSubnet");
@@ -548,6 +632,18 @@ describe("address ranges", () => {
     assert.deepEqual(names(deleteAddressRangeOps("LAN", "2001:db8::/64", start, V14)), ["delete_subnet_addr_range_start"]);
     assert.deepEqual(names(deleteAddressRangeOps("LAN", "2001:db8::/64", prefix, V14)), ["delete_subnet_addr_range_prefix"]);
   });
+
+  it("emits the 1.4 shape only with address_ranges_classic, and neither shape without a flag", () => {
+    const none = withoutShapes(V14);
+    const start: DHCPv6AddressRange = { ...named, range_id: "start_2001:db8::10" };
+    const add = { ...addressRangeDraftFromConfig("2001:db8::/64", null, none), start: "2001:db8::30", stop: "" };
+    assert.deepEqual(addressRangeOps("LAN", null, { ...add, stop: "2001:db8::40" }, none), []);
+    assert.equal(addressRangeProblem(cfg, sub, null, add, none), null);
+    assert.deepEqual(deleteAddressRangeOps("LAN", "2001:db8::/64", start, none), []);
+    const named15 = withoutShapes(V15);
+    assert.deepEqual(addressRangeOps("LAN", null, { ...add, rangeId: "r9", stop: "2001:db8::40" }, named15), []);
+    assert.deepEqual(deleteAddressRangeOps("LAN", "2001:db8::/64", named, named15), []);
+  });
 });
 
 describe("prefix delegation", () => {
@@ -622,6 +718,15 @@ describe("prefix delegation", () => {
     const two = { ...sub14, prefix_delegations: [s1, { ...s1, start: "2001:db8:9::" }] };
     assert.deepEqual(names(deletePrefixDelegationOps("LAN", two, s1)), ["delete_subnet_pd_start"]);
   });
+
+  it("emits the 1.4 start shape only with prefix_delegation_v14, and neither shape without a flag", () => {
+    const none = withoutShapes(V14);
+    const add = { ...prefixDelegationDraftFromConfig("2001:db8::/64", null), start: "2001:db8:2::", stop: "", prefixLength: "" };
+    assert.deepEqual(prefixDelegationOps("LAN", null, { ...add, stop: "2001:db8:2:ff00::", prefixLength: "56" }, none), []);
+    assert.equal(prefixDelegationProblem(cfg, sub, null, add, none), null);
+    const v15add = { ...add, prefix: "2001:db8:200::", delegatedLength: "64", prefixLength: "48" };
+    assert.deepEqual(prefixDelegationOps("LAN", null, v15add, withoutShapes(V15)), []);
+  });
 });
 
 describe("static mappings", () => {
@@ -684,6 +789,27 @@ describe("static mappings", () => {
       "set_static_mapping_ipv6_address",
       "set_static_mapping_captive_portal",
     ]);
+  });
+
+  it("checks the mapping name against the device pattern (full match)", () => {
+    const add = {
+      ...staticMappingDraftFromConfig("2001:db8::/64", null, V15),
+      mac: "aa:bb:cc:dd:ee:ff",
+      pendingAddress: "2001:db8::5",
+    };
+    const key = (name: string, c: DHCPv6ServerCapabilities) => {
+      const p = staticMappingProblem(cfg, sub, null, { ...add, name }, c);
+      return p ? [p.key, p.label] : null;
+    };
+    assert.deepEqual(key("_host", V15), ["invalidName", "mappingName"]);
+    assert.deepEqual(key("host_1", V15), ["invalidName", "mappingName"]);
+    assert.deepEqual(key("host 1", V15), ["invalidName", "mappingName"]);
+    assert.equal(key("host-1.lan", V15), null);
+    const v14 = { ...add, identifyBy: "duid" as const, mac: "" };
+    const key14 = (name: string) => staticMappingProblem(cfg, sub, null, { ...v14, name }, V14)?.key ?? null;
+    assert.equal(key14("_host_1"), null);
+    assert.equal(key14("host 1"), "invalidName");
+    assert.equal(key14("host/1"), "invalidName");
   });
 
   it("1.4: one address and prefix each; a clear deletes the whole leaf", () => {

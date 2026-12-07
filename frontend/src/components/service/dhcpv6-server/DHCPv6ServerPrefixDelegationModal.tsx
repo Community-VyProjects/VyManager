@@ -55,6 +55,7 @@ export function DHCPv6ServerPrefixDelegationModal({
   const problemText = useProblemText();
   const isEdit = entry !== null;
   const byPrefix = capabilities.features.prefix_delegation_v15?.supported === true;
+  const byStart = capabilities.features.prefix_delegation_v14?.supported === true;
   const { ranges } = capabilities;
   const [draft, setDraft] = useState<PrefixDelegationDraft>(() => prefixDelegationDraftFromConfig(subnet, entry));
   const [saving, setSaving] = useState(false);
@@ -99,6 +100,8 @@ export function DHCPv6ServerPrefixDelegationModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error} />
+
           <SubnetPicker
             id="dhcpv6-pd-subnet"
             value={draft.subnet}
@@ -146,7 +149,7 @@ export function DHCPv6ServerPrefixDelegationModal({
                 range={ranges.pd_excluded_prefix_length}
               />
             </div>
-          ) : (
+          ) : byStart ? (
             <div className="grid grid-cols-2 gap-4">
               <TextField
                 id="dhcpv6-pd-start"
@@ -169,9 +172,7 @@ export function DHCPv6ServerPrefixDelegationModal({
                 range={ranges.pd_start_prefix_length}
               />
             </div>
-          )}
-
-          <FormErrorLine message={error} />
+          ) : null}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

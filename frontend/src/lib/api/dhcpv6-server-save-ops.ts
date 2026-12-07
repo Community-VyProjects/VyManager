@@ -90,7 +90,7 @@ function list(values: string[], pending = ""): string[] {
 }
 
 /** One spelling per address, prefix or name: IPv6 lowercased and expanded, names lowercased. */
-export function valueKey(value: string): string {
+function valueKey(value: string): string {
   return canonicalPrefix(text(value));
 }
 
@@ -111,11 +111,11 @@ function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey
 }
 
 /** Shared-network, range and NIS domain names (lab `--regex`, the builder checks the same). */
-export const NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
+const NAME_PATTERN = /^[-_a-zA-Z0-9][\w\-.+]*$/;
 /** Shared-network description: one line of at most this many characters (the builder checks the same). */
 export const DESCRIPTION_MAX = 255;
 /** Cisco TFTP servers one subnet may list (lab verify, both versions). */
-export const CISCO_TFTP_MAX = 2;
+const CISCO_TFTP_MAX = 2;
 
 // ============================================================================
 // Save checks
@@ -146,7 +146,7 @@ export type DHCPv6Label =
   | "ipv6Prefixes"
   | OptionLabel;
 
-export type OptionLabel =
+type OptionLabel =
   | "captivePortal"
   | "capwapController"
   | "domainSearch"
@@ -181,6 +181,7 @@ export type DHCPv6ProblemKey =
   | "rangeEmpty"
   | "excludedPair"
   | "addressRequired"
+  | "mappingIdentity"
   | "tftpMax";
 
 export interface DHCPv6Problem {
@@ -403,9 +404,11 @@ export function removeServerOps(): BatchOperation[] {
 
 /**
  * What the lab's verify demands of a running server (it skips verify while
- * `disable` is set): a shared network, a subnet in every network, on 1.5 a
- * unique subnet-id on every subnet, and at most two Cisco TFTP servers per
- * subnet.
+ * `disable` is set, so the modals skip these rules then too): a shared
+ * network, a subnet in every network, no subnet in two places, on 1.5 a
+ * unique subnet-id on every subnet, complete 1.5 ranges, excluded prefixes
+ * with their length and static mappings with one identifier and an address,
+ * and at most two Cisco TFTP servers per subnet.
  */
 export function serverProblem(
   config: DHCPv6ServerConfig,
@@ -413,9 +416,13 @@ export function serverProblem(
 ): DHCPv6Problem | null {
   if (config.shared_networks.length === 0) return problem("networkRequired");
   const ids = new Map<number, string>();
+  const seen = new Set<string>();
   for (const network of config.shared_networks) {
     if (network.subnets.length === 0) return problem("networkNeedsSubnet", undefined, { name: network.name });
     for (const subnet of network.subnets) {
+      const key = valueKey(subnet.subnet);
+      if (seen.has(key)) return problem("exists", "subnet", { value: subnet.subnet });
+      seen.add(key);
       if (supported(capabilities, "subnet_id")) {
         if (subnet.subnet_id == null) return problem("subnetIdMissing", "subnetId", { name: subnet.subnet });
         const other = ids.get(subnet.subnet_id);
@@ -426,6 +433,28 @@ export function serverProblem(
       }
       if (subnet.options.cisco_tftp_servers.length > CISCO_TFTP_MAX) {
         return problem("tftpMax", "ciscoTftpServers", { max: CISCO_TFTP_MAX });
+      }
+      if (namedRanges(capabilities)) {
+        for (const range of subnet.address_ranges) {
+          const p = namedRangeShapeProblem(range.start ?? "", range.stop ?? "", range.prefix ?? "");
+          if (p) return p;
+        }
+      }
+      if (pdByPrefix(capabilities)) {
+        for (const entry of subnet.prefix_delegations) {
+          if (entry.excluded_prefix && entry.excluded_prefix_length == null) return problem("excludedPair");
+        }
+      }
+      if (mappingNeedsIdentity(capabilities)) {
+        for (const mapping of subnet.static_mappings) {
+          const p = mappingShapeProblem(
+            mapping.name,
+            mapping.mac ?? "",
+            mapping.duid ?? "",
+            mapping.ipv6_addresses.length + mapping.ipv6_prefixes.length,
+          );
+          if (p) return p;
+        }
       }
     }
   }
@@ -691,7 +720,8 @@ export function nextSubnetId(config: DHCPv6ServerConfig): string {
 
 /**
  * `network` is the stored network (null while the Add-network modal creates
- * it); `original` the stored subnet (null on create).
+ * it); `original` the stored subnet (null on create). A new subnet must not
+ * exist in any shared network (the lab rejects a subnet in two networks).
  */
 export function subnetProblem(
   config: DHCPv6ServerConfig,
@@ -703,7 +733,8 @@ export function subnetProblem(
   const updated = normalizeSubnet(draft);
   const { ranges } = capabilities;
   if (!original) {
-    const p = idProblem(updated.subnet, "subnet", network?.subnets.map((s) => s.subnet) ?? []);
+    const existing = config.shared_networks.flatMap((n) => n.subnets.map((s) => s.subnet));
+    const p = idProblem(updated.subnet, "subnet", existing);
     if (p) return { ...p, tab: "basic" };
   }
   if (supported(capabilities, "subnet_id")) {
@@ -817,9 +848,22 @@ function normalizeRange(draft: AddressRangeDraft): AddressRangeDraft {
   };
 }
 
-/** A 1.4 range is the classic `address-range`; 1.5 has named ranges. */
+/** 1.5 has named ranges. */
 function namedRanges(capabilities: DHCPv6ServerCapabilities): boolean {
   return supported(capabilities, "address_ranges_named");
+}
+
+/** 1.4 has the classic `address-range` start and prefix entries. */
+function classicRanges(capabilities: DHCPv6ServerCapabilities): boolean {
+  return supported(capabilities, "address_ranges_classic");
+}
+
+/** A 1.5 named range the lab commits: start with stop, or a prefix. */
+function namedRangeShapeProblem(start: string, stop: string, prefix: string): DHCPv6Problem | null {
+  if (start && !stop) return problem("startNeedsStop", undefined, {}, "basic");
+  if (stop && !start) return problem("stopNeedsStart", undefined, {}, "basic");
+  if (!start && !prefix) return problem("rangeEmpty", undefined, {}, "basic");
+  return null;
 }
 
 export function addressRangeProblem(
@@ -838,12 +882,12 @@ export function addressRangeProblem(
       if (p) return { ...p, tab: "basic" };
     }
     if (!config.disabled) {
-      if (updated.start && !updated.stop) return problem("startNeedsStop", undefined, {}, "basic");
-      if (updated.stop && !updated.start) return problem("stopNeedsStart", undefined, {}, "basic");
-      if (!updated.start && !updated.prefix) return problem("rangeEmpty", undefined, {}, "basic");
+      const p = namedRangeShapeProblem(updated.start, updated.stop, updated.prefix);
+      if (p) return p;
     }
     return optionsProblem(updated.options, capabilities, "range");
   }
+  if (!classicRanges(capabilities)) return null;
   if (updated.kind === "start") {
     if (!original) {
       const p = idProblem(updated.start, "start", stored.map((r) => r.start ?? "").filter(Boolean));
@@ -878,6 +922,7 @@ export function addressRangeOps(
     optionOps(ops, "range", parts, original?.options ?? null, updated.options, capabilities);
     return ops;
   }
+  if (!classicRanges(capabilities)) return ops;
   const kind = original ? (original.start != null ? "start" : "prefix") : updated.kind;
   if (kind === "start") {
     const start = original?.start ?? updated.start;
@@ -899,6 +944,7 @@ export function deleteAddressRangeOps(
 ): BatchOperation[] {
   const ops: BatchOperation[] = [];
   if (namedRanges(capabilities)) push(ops, "delete_subnet_range", [network, subnet, range.range_id]);
+  else if (!classicRanges(capabilities)) return ops;
   else if (range.start != null) push(ops, "delete_subnet_addr_range_start", [network, subnet, range.start]);
   else if (range.prefix != null) push(ops, "delete_subnet_addr_range_prefix", [network, subnet, range.prefix]);
   return ops;
@@ -948,9 +994,14 @@ function normalizePd(draft: PrefixDelegationDraft): PrefixDelegationDraft {
   };
 }
 
-/** 1.5 delegates by `prefix`; 1.4 by `start`. */
+/** 1.5 delegates by `prefix`. */
 function pdByPrefix(capabilities: DHCPv6ServerCapabilities): boolean {
   return supported(capabilities, "prefix_delegation_v15");
+}
+
+/** 1.4 delegates by `start`. */
+function pdByStart(capabilities: DHCPv6ServerCapabilities): boolean {
+  return supported(capabilities, "prefix_delegation_v14");
 }
 
 /**
@@ -987,6 +1038,7 @@ export function prefixDelegationProblem(
     }
     return null;
   }
+  if (!pdByStart(capabilities)) return null;
   if (!original) {
     const p = idProblem(updated.start, "start", stored.map((e) => e.start ?? "").filter(Boolean));
     if (p) return p;
@@ -1017,6 +1069,7 @@ export function prefixDelegationOps(
       numberText(original?.excluded_prefix_length), updated.excludedPrefixLength);
     return ops;
   }
+  if (!pdByStart(capabilities)) return ops;
   const parts = [...base, original?.start ?? updated.start];
   requiredLeaf(ops, "set_subnet_pd_start_stop", parts, original?.stop ?? "", updated.stop);
   requiredLeaf(ops, "set_subnet_pd_start_prefix_length", parts, numberText(original?.prefix_length), updated.prefixLength);
@@ -1058,6 +1111,22 @@ export interface StaticMappingDraft {
   pendingAddress: string;
   pendingPrefix: string;
   options: OptionsDraft;
+}
+
+/** 1.5 mappings carry exactly one of `mac` / `duid` and at least one address or prefix. */
+function mappingNeedsIdentity(capabilities: DHCPv6ServerCapabilities): boolean {
+  return supported(capabilities, "static_mapping_mac") && supported(capabilities, "static_mapping_multi_ipv6");
+}
+
+function mappingShapeProblem(name: string, mac: string, duid: string, addresses: number): DHCPv6Problem | null {
+  if (Boolean(mac) === Boolean(duid)) return problem("mappingIdentity", undefined, { name }, "basic");
+  if (addresses === 0) return problem("addressRequired", undefined, {}, "basic");
+  return null;
+}
+
+/** The lab's full-match syntax for a static-mapping name, from capabilities. */
+function mappingNamePattern(capabilities: DHCPv6ServerCapabilities): RegExp {
+  return new RegExp(`^(?:${capabilities.patterns.static_mapping_name})$`);
 }
 
 function identityOf(mapping: DHCPv6StaticMapping | null): MappingIdentity {
@@ -1108,7 +1177,13 @@ export function staticMappingProblem(
   const updated = normalizeMapping(draft);
   if (!original && !subnet) return problem("required", "subnet", {}, "basic");
   if (!original) {
-    const p = idProblem(updated.name, "mappingName", subnet?.static_mappings.map((m) => m.name) ?? [], null, exact);
+    const p = idProblem(
+      updated.name,
+      "mappingName",
+      subnet?.static_mappings.map((m) => m.name) ?? [],
+      mappingNamePattern(capabilities),
+      exact,
+    );
     if (p) return { ...p, tab: "basic" };
   }
   const p = first(
@@ -1117,11 +1192,9 @@ export function staticMappingProblem(
   );
   if (p) return p;
   // 1.4 commits a mapping with only an identifier (or nothing set yet).
-  if (!config.disabled && supported(capabilities, "static_mapping_multi_ipv6")) {
-    if (supported(capabilities, "static_mapping_mac")) {
-      const identity = updated.identifyBy === "mac" ? updated.mac : updated.duid;
-      if (!identity) return problem("required", updated.identifyBy, {}, "basic");
-    }
+  if (!config.disabled && mappingNeedsIdentity(capabilities)) {
+    const identity = updated.identifyBy === "mac" ? updated.mac : updated.duid;
+    if (!identity) return problem("required", updated.identifyBy, {}, "basic");
     if (updated.ipv6Addresses.length === 0 && updated.ipv6Prefixes.length === 0) {
       return problem("addressRequired", undefined, {}, "basic");
     }

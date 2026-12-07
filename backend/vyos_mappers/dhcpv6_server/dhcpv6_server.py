@@ -7,8 +7,9 @@ reads one of those paths, so the other version gets a ``ValueError``.
 
 Leaves both labs have in a different place are class constants each subclass
 sets: the option container per scope (1.4 ``common-options`` and direct subnet
-options, 1.5 ``option``) and the static-mapping client identifier leaf
-(1.4 ``identifier``, 1.5 ``duid``).
+options, 1.5 ``option``), the static-mapping client identifier leaf
+(1.4 ``identifier``, 1.5 ``duid``) and its regex, and the static-mapping name
+regex.
 
 Option leaves per scope come from ``option_leaves``: the 1.4 lists here, the
 1.5 lists on the subclass. Value lists the screen reads are tuples, so the
@@ -17,7 +18,7 @@ VRF ``PathPrefixMapper`` does not mistake them for a path.
 
 from __future__ import annotations
 
-from typing import Any, Dict, FrozenSet, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, FrozenSet, List, Optional, Sequence, Tuple
 
 from ..base import BaseFeatureMapper
 
@@ -109,6 +110,8 @@ class DHCPv6ServerMapper(BaseFeatureMapper):
     # Static-mapping client identifier leaf and its lab regex.
     DUID_LEAF: str
     DUID_PATTERN: str
+    # Lab regex of the static-mapping tag (matched with fullmatch).
+    MAPPING_PATTERN: str
 
     # Version-only CLI node -> every path method under it (on a subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
@@ -314,14 +317,17 @@ class DHCPv6ServerMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _option_parent(self, scope: str, anchors: Sequence[str]) -> List[str]:
-        """Node the scope's option container sits under."""
-        if scope == SHARED_NETWORK:
-            return self.get_shared_network(*anchors)
-        if scope == SUBNET:
-            return self.get_subnet(*anchors)
-        if scope == STATIC_MAPPING:
-            return self.get_static_mapping(*anchors)
-        raise ValueError(f"dhcpv6-server {scope} options are not supported on this device")
+        """Node the scope's option container sits under.
+
+        ``option_path`` only passes a scope with leaves on this device; the
+        1.5 subclass adds ``range``.
+        """
+        parents: Dict[str, Callable[..., List[str]]] = {
+            SHARED_NETWORK: self.get_shared_network,
+            SUBNET: self.get_subnet,
+            STATIC_MAPPING: self.get_static_mapping,
+        }
+        return parents[scope](*anchors)
 
     def option_path(
         self, scope: str, anchors: Sequence[str], leaf: str, value: Optional[str] = None

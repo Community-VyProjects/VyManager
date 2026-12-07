@@ -87,6 +87,8 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error} />
+
           <NumberField
             id="dhcpv6-global-preference"
             label={t("labels.preference")}
@@ -139,8 +141,6 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
               <Label htmlFor="dhcpv6-global-route-autoinstall">{t("labels.disableRouteAutoinstall")}</Label>
             </div>
           )}
-
-          <FormErrorLine message={error} />
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

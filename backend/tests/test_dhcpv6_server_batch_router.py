@@ -209,6 +209,24 @@ def test_batch_value_the_builder_rejects_is_400(client):
     assert client.executed == []
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("op, value, detail", [
+    ("set_static_mapping", "LAN,2001:db8::/64,h 1", "Invalid static mapping name"),
+    ("set_static_mapping", "LAN,2001:db8::/64,a,b", "Invalid static mapping name"),
+    ("delete_static_mapping_duid", "LAN,2001:db8::/64,a b", "Invalid static mapping name"),
+    ("set_subnet", "LAN,2001:db8::", "Invalid subnet"),
+    ("set_subnet", "LAN,a,b", "Invalid subnet"),
+    ("set_subnet_name_server", "LAN,x,2001:db8::53", "Invalid subnet"),
+])
+def test_batch_bad_mapping_or_subnet_is_400(client, commit, version, op, value, detail):
+    commit["version"] = version
+    resp = _post(client, [{"op": "set_preference", "value": "10"}, {"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+    assert client.device_threads == []
+
+
 @pytest.mark.parametrize("op, value, detail", [
     ("set_listen_interface", "eth0", "dhcpv6-server listen-interface is not supported on this device"),
     ("delete_network_interface", "LAN", "dhcpv6-server shared-network-name interface is not supported on this device"),

@@ -3,7 +3,7 @@
 API endpoints for managing VyOS DHCPv6 server configuration.
 
 Endpoints:
-  GET  /vyos/dhcpv6-server/capabilities  — feature flags, option leaves, value lists and ranges
+  GET  /vyos/dhcpv6-server/capabilities  — feature flags, option leaves, value lists, ranges and name patterns
   GET  /vyos/dhcpv6-server/config        — normalized server configuration
   POST /vyos/dhcpv6-server/batch         — atomic set/delete operations
 """

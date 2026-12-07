@@ -50,6 +50,8 @@ class DHCPv6ServerMapperV1_5(DHCPv6ServerMapper):
     OPTION_CONTAINERS: Dict[str, Tuple[str, ...]] = {scope: ("option",) for scope in OPTION_SCOPES}
     DUID_LEAF = "duid"
     DUID_PATTERN = r"([0-9A-Fa-f]{2}:){0,127}([0-9A-Fa-f]{2})"
+    # The tag's fqdn validator.
+    MAPPING_PATTERN = r"[A-Za-z0-9][-.A-Za-z0-9]*"
 
     # ========================================================================
     # Value lists and ranges

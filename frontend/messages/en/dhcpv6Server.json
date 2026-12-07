@@ -67,6 +67,7 @@
     "rangeEmpty": "Set a start and stop address, or a prefix",
     "excludedPair": "Set the excluded prefix and the excluded prefix length together",
     "addressRequired": "Add at least one IPv6 address or IPv6 prefix",
+    "mappingIdentity": "Static mapping {name} needs exactly one of a MAC address or a DUID",
     "tftpMax": "{label}: a subnet can list at most {max}"
   },
   "tabs": {

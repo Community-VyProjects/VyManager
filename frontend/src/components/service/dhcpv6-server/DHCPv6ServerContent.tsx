@@ -24,6 +24,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   Plus,
   RefreshCw,
@@ -207,9 +208,10 @@ export function DHCPv6ServerContent() {
     return loadData(true);
   };
 
+  /** Re-reads the device (the cached config may be what failed). */
   const retry = () => {
     setLoading(true);
-    void loadData(false);
+    void loadData(true);
   };
 
   if (loading) {
@@ -242,7 +244,11 @@ export function DHCPv6ServerContent() {
   const writeBusy = refreshing;
   const features = caps.features;
   const namedRanges = features.address_ranges_named?.supported === true;
+  const classicRanges = features.address_ranges_classic?.supported === true;
+  const hasRanges = namedRanges || classicRanges;
   const pdByPrefix = features.prefix_delegation_v15?.supported === true;
+  const pdByStart = features.prefix_delegation_v14?.supported === true;
+  const hasPd = pdByPrefix || pdByStart;
   const hasMac = features.static_mapping_mac?.supported === true;
   const currentNetwork =
     (selectedNetwork ? findNetwork(config, selectedNetwork) : null) ?? config.shared_networks[0] ?? null;
@@ -251,10 +257,22 @@ export function DHCPv6ServerContent() {
   const ranges = subnets.flatMap((s) => s.address_ranges.map((range) => ({ subnet: s.subnet, range })));
   const pds = subnets.flatMap((s) => s.prefix_delegations.map((entry) => ({ subnet: s.subnet, entry })));
   const mappings = subnets.flatMap((s) => s.static_mappings.map((mapping) => ({ subnet: s.subnet, mapping })));
-  const shownRanges = ranges.filter((r) => rangeFilter === ALL || r.subnet === rangeFilter);
-  const shownPds = pds.filter((p) => pdFilter === ALL || p.subnet === pdFilter);
-  const shownMappings = mappings.filter((m) => mappingFilter === ALL || m.subnet === mappingFilter);
-  const filterSubnet = (filter: string) => (filter !== ALL && subnetNames.includes(filter) ? filter : "");
+  // A filter whose subnet left the selected network (deleted, or another
+  // network now shown) falls back to all subnets.
+  const liveFilter = (filter: string) => (subnetNames.includes(filter) ? filter : ALL);
+  const rangeSubnet = liveFilter(rangeFilter);
+  const pdSubnet = liveFilter(pdFilter);
+  const mappingSubnet = liveFilter(mappingFilter);
+  if (rangeSubnet !== rangeFilter) setRangeFilter(rangeSubnet);
+  if (pdSubnet !== pdFilter) setPdFilter(pdSubnet);
+  if (mappingSubnet !== mappingFilter) setMappingFilter(mappingSubnet);
+  const shownRanges = ranges.filter((r) => rangeSubnet === ALL || r.subnet === rangeSubnet);
+  const shownPds = pds.filter((p) => pdSubnet === ALL || p.subnet === pdSubnet);
+  const shownMappings = mappings.filter((m) => mappingSubnet === ALL || m.subnet === mappingSubnet);
+  const filterSubnet = (filter: string) => (filter === ALL ? "" : filter);
+  /** The tag a range row is edited and deleted by: the 1.5 name, or the 1.4 start or prefix. */
+  const rangeLabel = (range: DHCPv6AddressRange) =>
+    namedRanges ? range.range_id : (range.prefix ?? range.start ?? range.range_id);
 
   const nextKey = () => setModalKey((k) => k + 1);
   const selectNetwork = (name: string) => {
@@ -394,7 +412,7 @@ export function DHCPv6ServerContent() {
         };
       case "deleteRange":
         return {
-          title: t("delete.range", { name: p.range.prefix ?? p.range.start ?? p.range.range_id }),
+          title: t("delete.range", { name: rangeLabel(p.range) }),
           description: t("delete.description"),
           confirmLabel: tc("delete"),
           failed: t("delete.failed"),
@@ -648,6 +666,17 @@ export function DHCPv6ServerContent() {
 
       {/* Main content */}
       <div className="flex-1 flex flex-col overflow-hidden">
+        {error && (
+          <div className="border-b border-border px-6 py-3 flex items-start gap-2">
+            <div className="flex-1 min-w-0">
+              <FormErrorLine message={error} />
+            </div>
+            <Button variant="outline" size="sm" onClick={() => void refresh()} disabled={refreshing}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", refreshing && "animate-spin")} />
+              {tc("retry")}
+            </Button>
+          </div>
+        )}
         {config.disabled && (
           <div className="border-b border-amber-500/30 bg-amber-500/10 px-6 py-3 flex items-center gap-2 text-amber-600 dark:text-amber-400">
             <AlertCircle className="h-4 w-4 flex-shrink-0" />
@@ -696,16 +725,20 @@ export function DHCPv6ServerContent() {
                     {t("content.tabs.subnets")}
                     <Badge variant="secondary" className="ml-2">{subnets.length}</Badge>
                   </TabsTrigger>
-                  <TabsTrigger value="ranges" className="data-[state=active]:bg-accent">
-                    <Settings2 className="h-4 w-4 mr-2" />
-                    {t("content.tabs.ranges")}
-                    <Badge variant="secondary" className="ml-2">{ranges.length}</Badge>
-                  </TabsTrigger>
-                  <TabsTrigger value="delegation" className="data-[state=active]:bg-accent">
-                    <Link2 className="h-4 w-4 mr-2" />
-                    {t("content.tabs.delegation")}
-                    <Badge variant="secondary" className="ml-2">{pds.length}</Badge>
-                  </TabsTrigger>
+                  {hasRanges && (
+                    <TabsTrigger value="ranges" className="data-[state=active]:bg-accent">
+                      <Settings2 className="h-4 w-4 mr-2" />
+                      {t("content.tabs.ranges")}
+                      <Badge variant="secondary" className="ml-2">{ranges.length}</Badge>
+                    </TabsTrigger>
+                  )}
+                  {hasPd && (
+                    <TabsTrigger value="delegation" className="data-[state=active]:bg-accent">
+                      <Link2 className="h-4 w-4 mr-2" />
+                      {t("content.tabs.delegation")}
+                      <Badge variant="secondary" className="ml-2">{pds.length}</Badge>
+                    </TabsTrigger>
+                  )}
                   <TabsTrigger value="static" className="data-[state=active]:bg-accent">
                     <MapPin className="h-4 w-4 mr-2" />
                     {t("content.tabs.static")}
@@ -739,8 +772,8 @@ export function DHCPv6ServerContent() {
                                 <TableHead>{t("labels.interface")}</TableHead>
                               )}
                               <TableHead>{t("labels.leaseDefault")}</TableHead>
-                              <TableHead>{t("content.tabs.ranges")}</TableHead>
-                              <TableHead>{t("content.tabs.delegation")}</TableHead>
+                              {hasRanges && <TableHead>{t("content.tabs.ranges")}</TableHead>}
+                              {hasPd && <TableHead>{t("content.tabs.delegation")}</TableHead>}
                               <TableHead>{t("content.tabs.static")}</TableHead>
                               <TableHead>{t("labels.nameServers")}</TableHead>
                               {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
@@ -763,12 +796,16 @@ export function DHCPv6ServerContent() {
                                 <TableCell className="font-mono">
                                   <Mono value={subnet.lease_default} />
                                 </TableCell>
-                                <TableCell>
-                                  <Badge variant="outline">{subnet.address_ranges.length}</Badge>
-                                </TableCell>
-                                <TableCell>
-                                  <Badge variant="outline">{subnet.prefix_delegations.length}</Badge>
-                                </TableCell>
+                                {hasRanges && (
+                                  <TableCell>
+                                    <Badge variant="outline">{subnet.address_ranges.length}</Badge>
+                                  </TableCell>
+                                )}
+                                {hasPd && (
+                                  <TableCell>
+                                    <Badge variant="outline">{subnet.prefix_delegations.length}</Badge>
+                                  </TableCell>
+                                )}
                                 <TableCell>
                                   <Badge variant="outline">{subnet.static_mappings.length}</Badge>
                                 </TableCell>
@@ -803,178 +840,182 @@ export function DHCPv6ServerContent() {
               </TabsContent>
 
               {/* Address ranges */}
-              <TabsContent value="ranges" className="flex-1 mt-0 overflow-hidden">
-                <div className="p-6 h-full flex flex-col">
-                  <div className="flex items-center gap-4 mb-4">
-                    {subnetFilter("dhcpv6-range-filter", rangeFilter, setRangeFilter)}
-                    {hasWrite && (
-                      <Button
-                        size="sm"
-                        onClick={() => openRange(filterSubnet(rangeFilter), null)}
-                        disabled={writeBusy || subnets.length === 0}
-                      >
-                        <Plus className="h-4 w-4 mr-2" />
-                        {t("addressRange.addTitle")}
-                      </Button>
-                    )}
-                  </div>
-                  <Card className="flex-1 overflow-hidden">
-                    <ScrollArea className="h-full">
-                      {shownRanges.length === 0 ? (
-                        emptyState(<Settings2 className="h-12 w-12 text-muted-foreground mb-4" />, t("content.noRanges"))
-                      ) : (
-                        <Table>
-                          <TableHeader>
-                            <TableRow className="hover:bg-transparent">
-                              <TableHead>{t("labels.subnet")}</TableHead>
-                              {namedRanges && <TableHead>{t("labels.rangeName")}</TableHead>}
-                              <TableHead>{t("labels.start")}</TableHead>
-                              <TableHead>{t("labels.stop")}</TableHead>
-                              <TableHead>{t("labels.prefix")}</TableHead>
-                              {!namedRanges && <TableHead>{t("labels.temporary")}</TableHead>}
-                              {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {shownRanges.map(({ subnet, range }) => (
-                              <TableRow key={`${subnet}-${range.range_id}`}>
-                                <TableCell>
-                                  <Badge variant="outline" className="font-mono">{subnet}</Badge>
-                                </TableCell>
-                                {namedRanges && <TableCell className="font-mono">{range.range_id}</TableCell>}
-                                <TableCell className="font-mono">
-                                  <Mono value={range.start} />
-                                </TableCell>
-                                <TableCell className="font-mono">
-                                  <Mono value={range.stop} />
-                                </TableCell>
-                                <TableCell className="font-mono">
-                                  <Mono value={range.prefix} />
-                                </TableCell>
-                                {!namedRanges && (
-                                  <TableCell>{range.temporary ? t("content.yes") : <Dash />}</TableCell>
-                                )}
-                                {hasWrite &&
-                                  rowActions(
-                                    range.prefix ?? range.start ?? range.range_id,
-                                    () => openRange(subnet, range),
-                                    () => confirm({ kind: "deleteRange", network: currentNetwork.name, subnet, range }),
-                                  )}
-                              </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
+              {hasRanges && (
+                <TabsContent value="ranges" className="flex-1 mt-0 overflow-hidden">
+                  <div className="p-6 h-full flex flex-col">
+                    <div className="flex items-center gap-4 mb-4">
+                      {subnetFilter("dhcpv6-range-filter", rangeSubnet, setRangeFilter)}
+                      {hasWrite && (
+                        <Button
+                          size="sm"
+                          onClick={() => openRange(filterSubnet(rangeSubnet), null)}
+                          disabled={writeBusy || subnets.length === 0}
+                        >
+                          <Plus className="h-4 w-4 mr-2" />
+                          {t("addressRange.addTitle")}
+                        </Button>
                       )}
-                    </ScrollArea>
-                  </Card>
-                </div>
-              </TabsContent>
+                    </div>
+                    <Card className="flex-1 overflow-hidden">
+                      <ScrollArea className="h-full">
+                        {shownRanges.length === 0 ? (
+                          emptyState(<Settings2 className="h-12 w-12 text-muted-foreground mb-4" />, t("content.noRanges"))
+                        ) : (
+                          <Table>
+                            <TableHeader>
+                              <TableRow className="hover:bg-transparent">
+                                <TableHead>{t("labels.subnet")}</TableHead>
+                                {namedRanges && <TableHead>{t("labels.rangeName")}</TableHead>}
+                                <TableHead>{t("labels.start")}</TableHead>
+                                <TableHead>{t("labels.stop")}</TableHead>
+                                <TableHead>{t("labels.prefix")}</TableHead>
+                                {classicRanges && <TableHead>{t("labels.temporary")}</TableHead>}
+                                {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
+                              </TableRow>
+                            </TableHeader>
+                            <TableBody>
+                              {shownRanges.map(({ subnet, range }) => (
+                                <TableRow key={`${subnet}-${range.range_id}`}>
+                                  <TableCell>
+                                    <Badge variant="outline" className="font-mono">{subnet}</Badge>
+                                  </TableCell>
+                                  {namedRanges && <TableCell className="font-mono">{range.range_id}</TableCell>}
+                                  <TableCell className="font-mono">
+                                    <Mono value={range.start} />
+                                  </TableCell>
+                                  <TableCell className="font-mono">
+                                    <Mono value={range.stop} />
+                                  </TableCell>
+                                  <TableCell className="font-mono">
+                                    <Mono value={range.prefix} />
+                                  </TableCell>
+                                  {classicRanges && (
+                                    <TableCell>{range.temporary ? t("content.yes") : <Dash />}</TableCell>
+                                  )}
+                                  {hasWrite &&
+                                    rowActions(
+                                      rangeLabel(range),
+                                      () => openRange(subnet, range),
+                                      () => confirm({ kind: "deleteRange", network: currentNetwork.name, subnet, range }),
+                                    )}
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </ScrollArea>
+                    </Card>
+                  </div>
+                </TabsContent>
+              )}
 
               {/* Prefix delegation */}
-              <TabsContent value="delegation" className="flex-1 mt-0 overflow-hidden">
-                <div className="p-6 h-full flex flex-col">
-                  <div className="flex items-center gap-4 mb-4">
-                    {subnetFilter("dhcpv6-pd-filter", pdFilter, setPdFilter)}
-                    {hasWrite && (
-                      <Button
-                        size="sm"
-                        onClick={() => openPd(filterSubnet(pdFilter), null)}
-                        disabled={writeBusy || subnets.length === 0}
-                      >
-                        <Plus className="h-4 w-4 mr-2" />
-                        {t("pd.addTitle")}
-                      </Button>
-                    )}
-                  </div>
-                  <Card className="flex-1 overflow-hidden">
-                    <ScrollArea className="h-full">
-                      {shownPds.length === 0 ? (
-                        emptyState(<Link2 className="h-12 w-12 text-muted-foreground mb-4" />, t("content.noDelegations"))
-                      ) : (
-                        <Table>
-                          <TableHeader>
-                            <TableRow className="hover:bg-transparent">
-                              <TableHead>{t("labels.subnet")}</TableHead>
-                              {pdByPrefix ? (
-                                <>
-                                  <TableHead>{t("labels.prefix")}</TableHead>
-                                  <TableHead>{t("labels.delegatedLength")}</TableHead>
-                                  <TableHead>{t("labels.prefixLength")}</TableHead>
-                                  <TableHead>{t("labels.excludedPrefix")}</TableHead>
-                                  <TableHead>{t("labels.excludedPrefixLength")}</TableHead>
-                                </>
-                              ) : (
-                                <>
-                                  <TableHead>{t("labels.start")}</TableHead>
-                                  <TableHead>{t("labels.stop")}</TableHead>
-                                  <TableHead>{t("labels.prefixLength")}</TableHead>
-                                </>
-                              )}
-                              {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {shownPds.map(({ subnet, entry }) => (
-                              <TableRow key={`${subnet}-${entry.prefix ?? entry.start}`}>
-                                <TableCell>
-                                  <Badge variant="outline" className="font-mono">{subnet}</Badge>
-                                </TableCell>
+              {hasPd && (
+                <TabsContent value="delegation" className="flex-1 mt-0 overflow-hidden">
+                  <div className="p-6 h-full flex flex-col">
+                    <div className="flex items-center gap-4 mb-4">
+                      {subnetFilter("dhcpv6-pd-filter", pdSubnet, setPdFilter)}
+                      {hasWrite && (
+                        <Button
+                          size="sm"
+                          onClick={() => openPd(filterSubnet(pdSubnet), null)}
+                          disabled={writeBusy || subnets.length === 0}
+                        >
+                          <Plus className="h-4 w-4 mr-2" />
+                          {t("pd.addTitle")}
+                        </Button>
+                      )}
+                    </div>
+                    <Card className="flex-1 overflow-hidden">
+                      <ScrollArea className="h-full">
+                        {shownPds.length === 0 ? (
+                          emptyState(<Link2 className="h-12 w-12 text-muted-foreground mb-4" />, t("content.noDelegations"))
+                        ) : (
+                          <Table>
+                            <TableHeader>
+                              <TableRow className="hover:bg-transparent">
+                                <TableHead>{t("labels.subnet")}</TableHead>
                                 {pdByPrefix ? (
                                   <>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.prefix} />
-                                    </TableCell>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.delegated_length} />
-                                    </TableCell>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.prefix_length} />
-                                    </TableCell>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.excluded_prefix} />
-                                    </TableCell>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.excluded_prefix_length} />
-                                    </TableCell>
+                                    <TableHead>{t("labels.prefix")}</TableHead>
+                                    <TableHead>{t("labels.delegatedLength")}</TableHead>
+                                    <TableHead>{t("labels.prefixLength")}</TableHead>
+                                    <TableHead>{t("labels.excludedPrefix")}</TableHead>
+                                    <TableHead>{t("labels.excludedPrefixLength")}</TableHead>
                                   </>
-                                ) : (
+                                ) : pdByStart ? (
                                   <>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.start} />
-                                    </TableCell>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.stop} />
-                                    </TableCell>
-                                    <TableCell className="font-mono">
-                                      <Mono value={entry.prefix_length} />
-                                    </TableCell>
+                                    <TableHead>{t("labels.start")}</TableHead>
+                                    <TableHead>{t("labels.stop")}</TableHead>
+                                    <TableHead>{t("labels.prefixLength")}</TableHead>
                                   </>
-                                )}
-                                {hasWrite &&
-                                  rowActions(
-                                    entry.prefix ?? entry.start ?? "",
-                                    () => openPd(subnet, entry),
-                                    () => confirm({ kind: "deletePd", network: currentNetwork.name, subnet, entry }),
-                                  )}
+                                ) : null}
+                                {hasWrite && <TableHead className="text-right">{tc("actions")}</TableHead>}
                               </TableRow>
-                            ))}
-                          </TableBody>
-                        </Table>
-                      )}
-                    </ScrollArea>
-                  </Card>
-                </div>
-              </TabsContent>
+                            </TableHeader>
+                            <TableBody>
+                              {shownPds.map(({ subnet, entry }) => (
+                                <TableRow key={`${subnet}-${entry.prefix ?? entry.start}`}>
+                                  <TableCell>
+                                    <Badge variant="outline" className="font-mono">{subnet}</Badge>
+                                  </TableCell>
+                                  {pdByPrefix ? (
+                                    <>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.prefix} />
+                                      </TableCell>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.delegated_length} />
+                                      </TableCell>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.prefix_length} />
+                                      </TableCell>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.excluded_prefix} />
+                                      </TableCell>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.excluded_prefix_length} />
+                                      </TableCell>
+                                    </>
+                                  ) : pdByStart ? (
+                                    <>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.start} />
+                                      </TableCell>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.stop} />
+                                      </TableCell>
+                                      <TableCell className="font-mono">
+                                        <Mono value={entry.prefix_length} />
+                                      </TableCell>
+                                    </>
+                                  ) : null}
+                                  {hasWrite &&
+                                    rowActions(
+                                      entry.prefix ?? entry.start ?? "",
+                                      () => openPd(subnet, entry),
+                                      () => confirm({ kind: "deletePd", network: currentNetwork.name, subnet, entry }),
+                                    )}
+                                </TableRow>
+                              ))}
+                            </TableBody>
+                          </Table>
+                        )}
+                      </ScrollArea>
+                    </Card>
+                  </div>
+                </TabsContent>
+              )}
 
               {/* Static mappings */}
               <TabsContent value="static" className="flex-1 mt-0 overflow-hidden">
                 <div className="p-6 h-full flex flex-col">
                   <div className="flex items-center gap-4 mb-4">
-                    {subnetFilter("dhcpv6-mapping-filter", mappingFilter, setMappingFilter)}
+                    {subnetFilter("dhcpv6-mapping-filter", mappingSubnet, setMappingFilter)}
                     {hasWrite && (
                       <Button
                         size="sm"
-                        onClick={() => openMapping(filterSubnet(mappingFilter), null)}
+                        onClick={() => openMapping(filterSubnet(mappingSubnet), null)}
                         disabled={writeBusy || subnets.length === 0}
                       >
                         <Plus className="h-4 w-4 mr-2" />

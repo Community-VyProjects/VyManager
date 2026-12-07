@@ -62,6 +62,7 @@ export function DHCPv6ServerAddressRangeModal({
   const problemText = useProblemText();
   const isEdit = range !== null;
   const named = capabilities.features.address_ranges_named?.supported === true;
+  const classic = capabilities.features.address_ranges_classic?.supported === true;
   const [draft, setDraft] = useState<AddressRangeDraft>(() =>
     addressRangeDraftFromConfig(subnet, range, capabilities),
   );
@@ -143,7 +144,7 @@ export function DHCPv6ServerAddressRangeModal({
             />
           </div>
         </div>
-      ) : (
+      ) : classic ? (
         <>
           {!isEdit && (
             <RadioGroup
@@ -197,7 +198,7 @@ export function DHCPv6ServerAddressRangeModal({
             </div>
           )}
         </>
-      )}
+      ) : null}
     </div>
   );
 

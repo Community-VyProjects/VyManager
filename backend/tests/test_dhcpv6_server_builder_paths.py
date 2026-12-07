@@ -317,7 +317,7 @@ def test_capabilities_follow_the_device():
         "static_mapping_mac", "static_mapping_multi_ipv6",
     }
     for caps in (v14, v15):
-        assert set(caps) == {"version", "features", "options", "multi_options", "values", "ranges"}
+        assert set(caps) == {"version", "features", "options", "multi_options", "values", "ranges", "patterns"}
         assert set(caps["features"]) == only_14 | only_15
     for name in only_14:
         assert v14["features"][name]["supported"] is True
@@ -391,13 +391,13 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
     "version, method, args, detail",
     [
         ("1.4", "set_preference", ("256",), "Preference must be 0-255"),
-        ("1.4", "set_preference", ("\uff15",), "Invalid preference"),
-        ("1.4", "set_preference", ("-1",), "Invalid preference"),
+        ("1.4", "set_preference", ("\uff15",), "Invalid Preference"),
+        ("1.4", "set_preference", ("-1",), "Invalid Preference"),
         ("1.4", "set_subnet_lease_default", S + ("0",), "Lease time must be 1-4294967295"),
         ("1.5", "set_subnet_lease_maximum", S + ("4294967296",), "Lease time must be 1-4294967295"),
-        ("1.4", "set_subnet_lease_minimum", S + ("1.5",), "Invalid lease time"),
+        ("1.4", "set_subnet_lease_minimum", S + ("1.5",), "Invalid Lease time"),
         ("1.4", "set_network_info_refresh_time", N + ("0",), "Info refresh time must be 1-4294967295"),
-        ("1.5", "set_static_mapping_info_refresh_time", M + ("x",), "Invalid info refresh time"),
+        ("1.5", "set_static_mapping_info_refresh_time", M + ("x",), "Invalid Info refresh time"),
         ("1.5", "set_subnet_id", S + ("0",), "Subnet ID must be 1-4294967294"),
         ("1.5", "set_subnet_id", S + ("4294967295",), "Subnet ID must be 1-4294967294"),
         ("1.5", "set_subnet_pd_prefix_delegated_length", S + ("2001:db8:10::", "31"), "Delegated length must be 32-96"),
@@ -417,6 +417,27 @@ def test_capabilities_on_1_4_follow_a_mapper_with_the_paths(monkeypatch):
         ("1.4", "set_static_mapping_duid", M + ("000:1",), "Invalid DUID"),
         ("1.5", "set_static_mapping_duid", M + ("0:1",), "Invalid DUID"),
         ("1.4", "set_network_description", N + ("x" * 256,), "Description must be one line of at most 255 characters"),
+        *[
+            (version, method, S + (bad,) + rest, "Invalid static mapping name")
+            for version, bad in (("1.4", "h 1"), ("1.4", "a,b"), ("1.5", "h 1"), ("1.5", "a,b"), ("1.5", "-h"))
+            for method, rest in (
+                ("set_static_mapping", ()),
+                ("delete_static_mapping_duid", ()),
+                ("set_static_mapping_ipv6_address", ("2001:db8::10",)),
+                ("delete_static_mapping_time_zone", ()),
+            )
+        ],
+        *[
+            (version, method, ("LAN", bad) + rest, "Invalid subnet")
+            for version in ("1.4", "1.5")
+            for bad in ("2001:db8::", "x", "a,b", "2001:db8::/129", "fe80::%eth0/64", "2001:db8::/64\n", "2001:db8::1/64")
+            for method, rest in (
+                ("set_subnet", ()),
+                ("set_subnet_lease_default", ("60",)),
+                ("set_subnet_name_server", ("2001:db8::53",)),
+                ("set_static_mapping", ("host1",)),
+            )
+        ],
     ],
 )
 def test_builder_rejects_values_the_device_rejects(version, method, args, detail):
@@ -439,12 +460,68 @@ def test_builder_rejects_values_the_device_rejects(version, method, args, detail
         ("1.5", "set_static_mapping_duid", M + ("00:01:ab",)),
         ("1.4", "set_network_description", N + ("x" * 255,)),
         ("1.5", "set_shared_network", ("_a-b.c+d",)),
+        ("1.4", "set_static_mapping", S + ("-h_1.x",)),
+        ("1.5", "set_static_mapping", S + ("h-1.x",)),
+        ("1.5", "set_subnet", ("LAN", "2001:DB8::/64")),
+        ("1.4", "set_subnet", ("LAN", "::/0")),
     ],
 )
 def test_builder_accepts_lab_bounds(version, method, args):
     builder = DHCPv6ServerBatchBuilder(version=version)
     getattr(builder, method)(*args)
     assert len(builder.get_operations()) == 1
+
+
+def _sample_args(method, **override):
+    """Valid arguments for every parameter of ``method`` (names and values both labs take)."""
+    sample = {"name": "LAN", "subnet": "2001:db8::/64", "mapping": "host1", "range_id": "r1", "duid": "01"}
+    return [override.get(p, sample.get(p, "01")) for p in inspect.signature(method).parameters]
+
+
+def _ops_taking(param):
+    builder = DHCPv6ServerBatchBuilder(version="1.5")
+    return sorted(
+        name
+        for name, method in inspect.getmembers(builder, inspect.ismethod)
+        if re.match(r"^(set|delete|create)_", name) and param in inspect.signature(method).parameters
+    )
+
+
+@pytest.mark.parametrize("version", ["1.4", ROLLING])
+@pytest.mark.parametrize("bad", ["2001:db8::", "x", "a,b"])
+def test_every_op_taking_a_subnet_checks_it(version, bad):
+    ops = _ops_taking("subnet")
+    assert len(ops) > 100
+    for op in ops:
+        builder = DHCPv6ServerBatchBuilder(version=version)
+        method = getattr(builder, op)
+        with pytest.raises(ValueError, match="^Invalid subnet$"):
+            method(*_sample_args(method, subnet=bad))
+        assert builder.get_operations() == [], op
+
+
+@pytest.mark.parametrize("version, bad", [
+    ("1.4", "h 1"), ("1.4", "a,b"), (ROLLING, "h 1"), (ROLLING, "a,b"), (ROLLING, "-h"),
+])
+def test_every_op_taking_a_mapping_checks_it(version, bad):
+    ops = _ops_taking("mapping")
+    assert len(ops) > 30
+    for op in ops:
+        builder = DHCPv6ServerBatchBuilder(version=version)
+        method = getattr(builder, op)
+        with pytest.raises(ValueError, match="^Invalid static mapping name$"):
+            method(*_sample_args(method, mapping=bad))
+        assert builder.get_operations() == [], op
+
+
+@pytest.mark.parametrize("version, pattern", [
+    ("1.4", r"[-_a-zA-Z0-9.]+"),
+    ("1.5", r"[A-Za-z0-9][-.A-Za-z0-9]*"),
+    (ROLLING, r"[A-Za-z0-9][-.A-Za-z0-9]*"),
+])
+def test_capabilities_serve_the_static_mapping_name_pattern(version, pattern):
+    caps = DHCPv6ServerBatchBuilder(version=version).get_capabilities()
+    assert caps["patterns"] == {"static_mapping_name": pattern}
 
 
 def test_static_mapping_ipv6_lists_follow_the_mapper():

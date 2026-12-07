@@ -33,6 +33,7 @@ class DHCPv6ServerMapperV1_4(DHCPv6ServerMapper):
     }
     DUID_LEAF = "identifier"
     DUID_PATTERN = r"([0-9A-Fa-f]{1,2}[:])*([0-9A-Fa-f]{1,2})"
+    MAPPING_PATTERN = r"[-_a-zA-Z0-9.]+"
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {**super().ranges(), **{key: dict(b) for key, b in RANGES_V1_4.items()}}

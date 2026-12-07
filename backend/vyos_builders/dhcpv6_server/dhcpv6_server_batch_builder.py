@@ -6,11 +6,13 @@ Leaves both labs have run on every version. Version-only nodes go through
 ``_versioned_path``: the mapper allowlist decides, and a node this device
 lacks raises ``ValueError``. Option leaves go through the mapper's
 ``option_path``, which raises ``ValueError`` for a leaf the scope lacks on this
-device. Values the lab validators reject (numeric ranges, name and DUID
-regexes, log-level values, description length) raise ``ValueError`` too, so
-the router answers 400 before anything is sent.
+device. Values the lab validators reject (numeric ranges, the shared-network,
+range, static-mapping, NIS domain and DUID regexes, the subnet IPv6 prefix,
+log-level values, description length) raise ``ValueError`` too, so the router
+answers 400 before anything is sent.
 """
 
+import ipaddress
 import re
 from typing import Any, Dict, List, Optional, Sequence, cast
 
@@ -77,7 +79,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         label = _LABELS[key]
         bounds = self.m.ranges()[key]
         if not value.isascii() or not value.isdigit():
-            raise ValueError(f"Invalid {label.lower()}")
+            raise ValueError(f"Invalid {label}")
         if not bounds["min"] <= int(value) <= bounds["max"]:
             raise ValueError(f"{label} must be {bounds['min']}-{bounds['max']}")
         return value
@@ -95,6 +97,23 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     def _range(self, range_id: str) -> str:
         return self._name(range_id, "range name")
 
+    def _mapping(self, mapping: str) -> str:
+        """A static-mapping name the lab checks with the mapper's MAPPING_PATTERN."""
+        if not re.fullmatch(self.m.MAPPING_PATTERN, mapping, re.ASCII):
+            raise ValueError("Invalid static mapping name")
+        return mapping
+
+    @staticmethod
+    def _subnet(subnet: str) -> str:
+        """The subnet tag: an IPv6 network ``addr/len`` with no host bits (the lab ipv6-prefix validator)."""
+        if "/" not in subnet or "%" in subnet or "," in subnet:
+            raise ValueError("Invalid subnet")
+        try:
+            ipaddress.IPv6Network(subnet)
+        except ValueError:
+            raise ValueError("Invalid subnet") from None
+        return subnet
+
     def _option(
         self,
         verb: str,
@@ -105,8 +124,12 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         """Set an option value, or delete it (a multi value, or the leaf)."""
         self._net(anchors[0])
+        if scope != SHARED_NETWORK:
+            self._subnet(anchors[1])
         if scope == RANGE:
             self._range(anchors[2])
+        if scope == STATIC_MAPPING:
+            self._mapping(anchors[2])
         path = self.m.option_path(scope, anchors, leaf, value)
         if value is not None and verb == "set":
             if leaf in _NUMERIC_OPTIONS:
@@ -120,7 +143,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     # -------------------------------------------------------------------------
 
     def get_capabilities(self) -> Dict[str, Any]:
-        """Flags for the version-only nodes, option leaves, value lists and ranges.
+        """Flags for the version-only nodes, option leaves, value lists, ranges and name patterns.
 
         Read from the mapper. Leaves both labs have get no flag.
         """
@@ -162,6 +185,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
             "multi_options": list(m.multi_option_leaves()),
             "values": {"log_level": list(m.log_level_values())},
             "ranges": m.ranges(),
+            "patterns": {"static_mapping_name": m.MAPPING_PATTERN},
         }
 
     # -------------------------------------------------------------------------
@@ -251,55 +275,55 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     # -------------------------------------------------------------------------
 
     def set_subnet(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_set(self.m.get_subnet(self._net(name), subnet))
+        return self.add_set(self.m.get_subnet(self._net(name), self._subnet(subnet)))
 
     def delete_subnet(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_subnet(self._net(name), subnet))
+        return self.add_delete(self.m.get_subnet(self._net(name), self._subnet(subnet)))
 
     def delete_subnet_prefix_delegation(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_subnet_prefix_delegation_delete(self._net(name), subnet))
+        return self.add_delete(self.m.get_subnet_prefix_delegation_delete(self._net(name), self._subnet(subnet)))
 
     def set_subnet_interface(self, name: str, subnet: str, iface: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(SUBNET_INTERFACE_NODE, "get_subnet_interface", self._net(name), subnet, iface)
+            self._versioned_path(SUBNET_INTERFACE_NODE, "get_subnet_interface", self._net(name), self._subnet(subnet), iface)
         )
 
     def delete_subnet_interface(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(SUBNET_INTERFACE_NODE, "get_subnet_interface_delete", self._net(name), subnet)
+            self._versioned_path(SUBNET_INTERFACE_NODE, "get_subnet_interface_delete", self._net(name), self._subnet(subnet))
         )
 
     def set_subnet_id(self, name: str, subnet: str, sid: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(SUBNET_ID_NODE, "get_subnet_id", self._net(name), subnet, sid, number="subnet_id")
+            self._versioned_path(SUBNET_ID_NODE, "get_subnet_id", self._net(name), self._subnet(subnet), sid, number="subnet_id")
         )
 
     def delete_subnet_id(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self._versioned_path(SUBNET_ID_NODE, "get_subnet_id_delete", self._net(name), subnet))
+        return self.add_delete(self._versioned_path(SUBNET_ID_NODE, "get_subnet_id_delete", self._net(name), self._subnet(subnet)))
 
     def set_subnet_lease_default(self, name: str, subnet: str, value: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self.m.get_subnet_lease_default(self._net(name), subnet, self._number("lease_time", value))
+            self.m.get_subnet_lease_default(self._net(name), self._subnet(subnet), self._number("lease_time", value))
         )
 
     def delete_subnet_lease_default(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_subnet_lease_default_delete(self._net(name), subnet))
+        return self.add_delete(self.m.get_subnet_lease_default_delete(self._net(name), self._subnet(subnet)))
 
     def set_subnet_lease_minimum(self, name: str, subnet: str, value: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self.m.get_subnet_lease_minimum(self._net(name), subnet, self._number("lease_time", value))
+            self.m.get_subnet_lease_minimum(self._net(name), self._subnet(subnet), self._number("lease_time", value))
         )
 
     def delete_subnet_lease_minimum(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_subnet_lease_minimum_delete(self._net(name), subnet))
+        return self.add_delete(self.m.get_subnet_lease_minimum_delete(self._net(name), self._subnet(subnet)))
 
     def set_subnet_lease_maximum(self, name: str, subnet: str, value: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self.m.get_subnet_lease_maximum(self._net(name), subnet, self._number("lease_time", value))
+            self.m.get_subnet_lease_maximum(self._net(name), self._subnet(subnet), self._number("lease_time", value))
         )
 
     def delete_subnet_lease_maximum(self, name: str, subnet: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_subnet_lease_maximum_delete(self._net(name), subnet))
+        return self.add_delete(self.m.get_subnet_lease_maximum_delete(self._net(name), self._subnet(subnet)))
 
     # -------------------------------------------------------------------------
     # Named ranges (1.5)
@@ -307,12 +331,12 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def set_subnet_range(self, name: str, subnet: str, range_id: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(RANGE_NODE, "get_subnet_range", self._net(name), subnet, self._range(range_id))
+            self._versioned_path(RANGE_NODE, "get_subnet_range", self._net(name), self._subnet(subnet), self._range(range_id))
         )
 
     def delete_subnet_range(self, name: str, subnet: str, range_id: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(RANGE_NODE, "get_subnet_range", self._net(name), subnet, self._range(range_id))
+            self._versioned_path(RANGE_NODE, "get_subnet_range", self._net(name), self._subnet(subnet), self._range(range_id))
         )
 
     def set_subnet_range_start(
@@ -320,14 +344,14 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
             self._versioned_path(
-                RANGE_NODE, "get_subnet_range_start", self._net(name), subnet, self._range(range_id), start
+                RANGE_NODE, "get_subnet_range_start", self._net(name), self._subnet(subnet), self._range(range_id), start
             )
         )
 
     def delete_subnet_range_start(self, name: str, subnet: str, range_id: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                RANGE_NODE, "get_subnet_range_start_delete", self._net(name), subnet, self._range(range_id)
+                RANGE_NODE, "get_subnet_range_start_delete", self._net(name), self._subnet(subnet), self._range(range_id)
             )
         )
 
@@ -336,14 +360,14 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
             self._versioned_path(
-                RANGE_NODE, "get_subnet_range_stop", self._net(name), subnet, self._range(range_id), stop
+                RANGE_NODE, "get_subnet_range_stop", self._net(name), self._subnet(subnet), self._range(range_id), stop
             )
         )
 
     def delete_subnet_range_stop(self, name: str, subnet: str, range_id: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                RANGE_NODE, "get_subnet_range_stop_delete", self._net(name), subnet, self._range(range_id)
+                RANGE_NODE, "get_subnet_range_stop_delete", self._net(name), self._subnet(subnet), self._range(range_id)
             )
         )
 
@@ -352,14 +376,14 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
             self._versioned_path(
-                RANGE_NODE, "get_subnet_range_prefix", self._net(name), subnet, self._range(range_id), prefix
+                RANGE_NODE, "get_subnet_range_prefix", self._net(name), self._subnet(subnet), self._range(range_id), prefix
             )
         )
 
     def delete_subnet_range_prefix(self, name: str, subnet: str, range_id: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                RANGE_NODE, "get_subnet_range_prefix_delete", self._net(name), subnet, self._range(range_id)
+                RANGE_NODE, "get_subnet_range_prefix_delete", self._net(name), self._subnet(subnet), self._range(range_id)
             )
         )
 
@@ -372,23 +396,23 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
             self._versioned_path(
-                ADDRESS_RANGE_NODE, "get_subnet_addr_range_start_stop", self._net(name), subnet, start, stop
+                ADDRESS_RANGE_NODE, "get_subnet_addr_range_start_stop", self._net(name), self._subnet(subnet), start, stop
             )
         )
 
     def delete_subnet_addr_range_start(self, name: str, subnet: str, start: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(ADDRESS_RANGE_NODE, "get_subnet_addr_range_start", self._net(name), subnet, start)
+            self._versioned_path(ADDRESS_RANGE_NODE, "get_subnet_addr_range_start", self._net(name), self._subnet(subnet), start)
         )
 
     def set_subnet_addr_range_prefix(self, name: str, subnet: str, prefix: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix", self._net(name), subnet, prefix)
+            self._versioned_path(ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix", self._net(name), self._subnet(subnet), prefix)
         )
 
     def delete_subnet_addr_range_prefix(self, name: str, subnet: str, prefix: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix", self._net(name), subnet, prefix)
+            self._versioned_path(ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix", self._net(name), self._subnet(subnet), prefix)
         )
 
     def set_subnet_addr_range_prefix_temporary(
@@ -396,7 +420,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
             self._versioned_path(
-                ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix_temporary", self._net(name), subnet, prefix
+                ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix_temporary", self._net(name), self._subnet(subnet), prefix
             )
         )
 
@@ -405,7 +429,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix_temporary", self._net(name), subnet, prefix
+                ADDRESS_RANGE_NODE, "get_subnet_addr_range_prefix_temporary", self._net(name), self._subnet(subnet), prefix
             )
         )
 
@@ -414,11 +438,11 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     # -------------------------------------------------------------------------
 
     def set_subnet_pd_prefix(self, name: str, subnet: str, prefix: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_set(self._versioned_path(PD_PREFIX_NODE, "get_subnet_pd_prefix", self._net(name), subnet, prefix))
+        return self.add_set(self._versioned_path(PD_PREFIX_NODE, "get_subnet_pd_prefix", self._net(name), self._subnet(subnet), prefix))
 
     def delete_subnet_pd_prefix(self, name: str, subnet: str, prefix: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(PD_PREFIX_NODE, "get_subnet_pd_prefix", self._net(name), subnet, prefix)
+            self._versioned_path(PD_PREFIX_NODE, "get_subnet_pd_prefix", self._net(name), self._subnet(subnet), prefix)
         )
 
     def set_subnet_pd_prefix_delegated_length(
@@ -429,7 +453,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 PD_PREFIX_NODE,
                 "get_subnet_pd_prefix_delegated_length",
                 self._net(name),
-                subnet,
+                self._subnet(subnet),
                 prefix,
                 length,
                 number="pd_delegated_length",
@@ -441,7 +465,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                PD_PREFIX_NODE, "get_subnet_pd_prefix_delegated_length_delete", self._net(name), subnet, prefix
+                PD_PREFIX_NODE, "get_subnet_pd_prefix_delegated_length_delete", self._net(name), self._subnet(subnet), prefix
             )
         )
 
@@ -453,7 +477,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 PD_PREFIX_NODE,
                 "get_subnet_pd_prefix_length",
                 self._net(name),
-                subnet,
+                self._subnet(subnet),
                 prefix,
                 length,
                 number="pd_prefix_length",
@@ -462,7 +486,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
 
     def delete_subnet_pd_prefix_length(self, name: str, subnet: str, prefix: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(PD_PREFIX_NODE, "get_subnet_pd_prefix_length_delete", self._net(name), subnet, prefix)
+            self._versioned_path(PD_PREFIX_NODE, "get_subnet_pd_prefix_length_delete", self._net(name), self._subnet(subnet), prefix)
         )
 
     def set_subnet_pd_prefix_excluded_prefix(
@@ -470,7 +494,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
             self._versioned_path(
-                PD_PREFIX_NODE, "get_subnet_pd_prefix_excluded_prefix", self._net(name), subnet, prefix, excluded
+                PD_PREFIX_NODE, "get_subnet_pd_prefix_excluded_prefix", self._net(name), self._subnet(subnet), prefix, excluded
             )
         )
 
@@ -479,7 +503,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                PD_PREFIX_NODE, "get_subnet_pd_prefix_excluded_prefix_delete", self._net(name), subnet, prefix
+                PD_PREFIX_NODE, "get_subnet_pd_prefix_excluded_prefix_delete", self._net(name), self._subnet(subnet), prefix
             )
         )
 
@@ -491,7 +515,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 PD_PREFIX_NODE,
                 "get_subnet_pd_prefix_excluded_prefix_length",
                 self._net(name),
-                subnet,
+                self._subnet(subnet),
                 prefix,
                 length,
                 number="pd_excluded_prefix_length",
@@ -503,7 +527,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                PD_PREFIX_NODE, "get_subnet_pd_prefix_excluded_prefix_length_delete", self._net(name), subnet, prefix
+                PD_PREFIX_NODE, "get_subnet_pd_prefix_excluded_prefix_length_delete", self._net(name), self._subnet(subnet), prefix
             )
         )
 
@@ -515,11 +539,11 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
         self, name: str, subnet: str, start: str, stop: str
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(PD_START_NODE, "get_subnet_pd_start_stop", self._net(name), subnet, start, stop)
+            self._versioned_path(PD_START_NODE, "get_subnet_pd_start_stop", self._net(name), self._subnet(subnet), start, stop)
         )
 
     def delete_subnet_pd_start(self, name: str, subnet: str, start: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self._versioned_path(PD_START_NODE, "get_subnet_pd_start", self._net(name), subnet, start))
+        return self.add_delete(self._versioned_path(PD_START_NODE, "get_subnet_pd_start", self._net(name), self._subnet(subnet), start))
 
     def set_subnet_pd_start_prefix_length(
         self, name: str, subnet: str, start: str, length: str
@@ -529,7 +553,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
                 PD_START_NODE,
                 "get_subnet_pd_start_prefix_length",
                 self._net(name),
-                subnet,
+                self._subnet(subnet),
                 start,
                 length,
                 number="pd_start_prefix_length",
@@ -541,7 +565,7 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
             self._versioned_path(
-                PD_START_NODE, "get_subnet_pd_start_prefix_length_delete", self._net(name), subnet, start
+                PD_START_NODE, "get_subnet_pd_start_prefix_length_delete", self._net(name), self._subnet(subnet), start
             )
         )
 
@@ -550,73 +574,73 @@ class DHCPv6ServerBatchBuilder(BatchBuilder):
     # -------------------------------------------------------------------------
 
     def set_static_mapping(self, name: str, subnet: str, mapping: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_set(self.m.get_static_mapping(self._net(name), subnet, mapping))
+        return self.add_set(self.m.get_static_mapping(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def delete_static_mapping(self, name: str, subnet: str, mapping: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_static_mapping(self._net(name), subnet, mapping))
+        return self.add_delete(self.m.get_static_mapping(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def set_static_mapping_disable(self, name: str, subnet: str, mapping: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_set(self.m.get_static_mapping_disable(self._net(name), subnet, mapping))
+        return self.add_set(self.m.get_static_mapping_disable(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def delete_static_mapping_disable(self, name: str, subnet: str, mapping: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_static_mapping_disable(self._net(name), subnet, mapping))
+        return self.add_delete(self.m.get_static_mapping_disable(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def set_static_mapping_duid(
         self, name: str, subnet: str, mapping: str, duid: str
     ) -> "DHCPv6ServerBatchBuilder":
         if not re.fullmatch(self.m.DUID_PATTERN, duid, re.ASCII):
             raise ValueError("Invalid DUID")
-        return self.add_set(self.m.get_static_mapping_duid(self._net(name), subnet, mapping, duid))
+        return self.add_set(self.m.get_static_mapping_duid(self._net(name), self._subnet(subnet), self._mapping(mapping), duid))
 
     def delete_static_mapping_duid(self, name: str, subnet: str, mapping: str) -> "DHCPv6ServerBatchBuilder":
-        return self.add_delete(self.m.get_static_mapping_duid_delete(self._net(name), subnet, mapping))
+        return self.add_delete(self.m.get_static_mapping_duid_delete(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def set_static_mapping_ipv6_address(
         self, name: str, subnet: str, mapping: str, addr: str
     ) -> "DHCPv6ServerBatchBuilder":
         """Add an address (1.5 keeps a list; on 1.4 the set replaces the one address)."""
-        return self.add_set(self.m.get_static_mapping_ipv6_address(self._net(name), subnet, mapping, addr))
+        return self.add_set(self.m.get_static_mapping_ipv6_address(self._net(name), self._subnet(subnet), self._mapping(mapping), addr))
 
     def delete_static_mapping_ipv6_address(
         self, name: str, subnet: str, mapping: str
     ) -> "DHCPv6ServerBatchBuilder":
         """Delete every address of the mapping."""
-        return self.add_delete(self.m.get_static_mapping_ipv6_address_delete(self._net(name), subnet, mapping))
+        return self.add_delete(self.m.get_static_mapping_ipv6_address_delete(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def delete_static_mapping_ipv6_address_value(
         self, name: str, subnet: str, mapping: str, addr: str
     ) -> "DHCPv6ServerBatchBuilder":
         """Delete one address and keep the others."""
-        return self.add_delete(self.m.get_static_mapping_ipv6_address(self._net(name), subnet, mapping, addr))
+        return self.add_delete(self.m.get_static_mapping_ipv6_address(self._net(name), self._subnet(subnet), self._mapping(mapping), addr))
 
     def set_static_mapping_ipv6_prefix(
         self, name: str, subnet: str, mapping: str, prefix: str
     ) -> "DHCPv6ServerBatchBuilder":
         """Add a prefix (1.5 keeps a list; on 1.4 the set replaces the one prefix)."""
-        return self.add_set(self.m.get_static_mapping_ipv6_prefix(self._net(name), subnet, mapping, prefix))
+        return self.add_set(self.m.get_static_mapping_ipv6_prefix(self._net(name), self._subnet(subnet), self._mapping(mapping), prefix))
 
     def delete_static_mapping_ipv6_prefix(
         self, name: str, subnet: str, mapping: str
     ) -> "DHCPv6ServerBatchBuilder":
         """Delete every prefix of the mapping."""
-        return self.add_delete(self.m.get_static_mapping_ipv6_prefix_delete(self._net(name), subnet, mapping))
+        return self.add_delete(self.m.get_static_mapping_ipv6_prefix_delete(self._net(name), self._subnet(subnet), self._mapping(mapping)))
 
     def delete_static_mapping_ipv6_prefix_value(
         self, name: str, subnet: str, mapping: str, prefix: str
     ) -> "DHCPv6ServerBatchBuilder":
         """Delete one prefix and keep the others."""
-        return self.add_delete(self.m.get_static_mapping_ipv6_prefix(self._net(name), subnet, mapping, prefix))
+        return self.add_delete(self.m.get_static_mapping_ipv6_prefix(self._net(name), self._subnet(subnet), self._mapping(mapping), prefix))
 
     def set_static_mapping_mac(
         self, name: str, subnet: str, mapping: str, mac: str
     ) -> "DHCPv6ServerBatchBuilder":
         return self.add_set(
-            self._versioned_path(STATIC_MAPPING_MAC_NODE, "get_static_mapping_mac", self._net(name), subnet, mapping, mac)
+            self._versioned_path(STATIC_MAPPING_MAC_NODE, "get_static_mapping_mac", self._net(name), self._subnet(subnet), self._mapping(mapping), mac)
         )
 
     def delete_static_mapping_mac(self, name: str, subnet: str, mapping: str) -> "DHCPv6ServerBatchBuilder":
         return self.add_delete(
-            self._versioned_path(STATIC_MAPPING_MAC_NODE, "get_static_mapping_mac_delete", self._net(name), subnet, mapping)
+            self._versioned_path(STATIC_MAPPING_MAC_NODE, "get_static_mapping_mac_delete", self._net(name), self._subnet(subnet), self._mapping(mapping))
         )
 
     # -------------------------------------------------------------------------
