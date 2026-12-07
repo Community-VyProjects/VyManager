@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -10,10 +10,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -21,195 +19,255 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { Loader2 } from "lucide-react";
 import {
   dhcpv6ServerService,
-  DHCPv6StaticMapping,
-  DHCPv6ServerCapabilities,
+  type DHCPv6ServerCapabilities,
+  type DHCPv6ServerConfig,
+  type DHCPv6SharedNetwork,
+  type DHCPv6StaticMapping,
 } from "@/lib/api/dhcpv6-server";
+import {
+  scopeOptionLeaves,
+  staticMappingDraftFromConfig,
+  staticMappingProblem,
+  type MappingIdentity,
+  type StaticMappingDraft,
+} from "@/lib/api/dhcpv6-server-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
+import { DHCPv6ServerOptionsEditor } from "./DHCPv6ServerOptionsEditor";
 
 interface Props {
   open: boolean;
-  netName: string;
-  subnetCidr: string;
-  availableSubnets?: string[];
-  caps: DHCPv6ServerCapabilities;
+  onOpenChange: (open: boolean) => void;
+  network: DHCPv6SharedNetwork;
+  /** The subnet of the edited mapping, or the one an Add starts with ("" = pick). */
+  subnet: string;
+  /** The stored mapping being edited; null adds one. */
   mapping: DHCPv6StaticMapping | null;
-  onClose: () => void;
+  config: DHCPv6ServerConfig;
+  capabilities: DHCPv6ServerCapabilities;
   onSuccess: () => void;
 }
 
 export function DHCPv6ServerStaticMappingModal({
   open,
-  netName,
-  subnetCidr,
-  availableSubnets,
-  caps,
+  onOpenChange,
+  network,
+  subnet,
   mapping,
-  onClose,
+  config,
+  capabilities,
   onSuccess,
 }: Props) {
   const t = useTranslations("dhcpv6Server");
   const tc = useTranslations("common");
-  const isEditing = mapping !== null;
-  const showMac = caps.features.static_mapping_mac.supported;
-  const duidLabel = showMac ? "DUID" : t("mapping.clientIdentifier");
-
-  const [loading, setLoading] = useState(false);
+  const problemText = useProblemText();
+  const isEdit = mapping !== null;
+  const hasMac = capabilities.features.static_mapping_mac?.supported === true;
+  const multiIpv6 = capabilities.features.static_mapping_multi_ipv6?.supported === true;
+  const [draft, setDraft] = useState<StaticMappingDraft>(() =>
+    staticMappingDraftFromConfig(subnet, mapping, capabilities),
+  );
+  const [tab, setTab] = useState("basic");
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedSubnet, setSelectedSubnet] = useState(subnetCidr);
+  const hasOptions = scopeOptionLeaves(capabilities, "static_mapping").length > 0;
+  const storedSubnet = network.subnets.find((s) => s.subnet === draft.subnet) ?? null;
 
-  const [name, setName] = useState("");
-  const [disabled, setDisabled] = useState(false);
-  const [duid, setDuid] = useState("");
-  const [mac, setMac] = useState("");
-  const [ipv6Address, setIpv6Address] = useState("");
-  const [ipv6Prefix, setIpv6Prefix] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
+  const update = (patch: Partial<StaticMappingDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
     setError(null);
-    setSelectedSubnet(subnetCidr);
-    if (mapping) {
-      setName(mapping.name);
-      setDisabled(mapping.disabled);
-      setDuid(mapping.duid ?? "");
-      setMac(mapping.mac ?? "");
-      setIpv6Address(mapping.ipv6_address ?? "");
-      setIpv6Prefix(mapping.ipv6_prefix ?? "");
-    } else {
-      setName(""); setDisabled(false); setDuid(""); setMac("");
-      setIpv6Address(""); setIpv6Prefix("");
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = staticMappingProblem(config, storedSubnet, mapping, draft, capabilities);
+    if (problem) {
+      setTab(problem.tab ?? "basic");
+      setError(problemText(problem));
+      return;
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- seed form fields when the modal opens
-  }, [open, mapping]);
-
-  async function handleSubmit() {
-    if (!isEditing && !name.trim()) { setError(t("mapping.errors.nameRequired")); return; }
-    setLoading(true);
+    setSaving(true);
     setError(null);
+    try {
+      await dhcpv6ServerService.saveStaticMapping(network.name, mapping, draft, capabilities);
+      onOpenChange(false);
+      onSuccess();
+    } catch (err) {
+      setError((err as ApiError).message || t("mapping.saveFailed"));
+    } finally {
+      setSaving(false);
+    }
+  };
 
-    const updated: DHCPv6StaticMapping = {
-      name: isEditing ? mapping!.name : name.trim(),
-      disabled,
-      duid: duid.trim() || null,
-      mac: mac.trim() || null,
-      ipv6_address: ipv6Address.trim() || null,
-      ipv6_prefix: ipv6Prefix.trim() || null,
-    };
+  const addressesLabel = t("labels.ipv6Addresses");
+  const prefixesLabel = t("labels.ipv6Prefixes");
 
-    if (!selectedSubnet) { setError(t("range.errors.selectSubnet")); setLoading(false); return; }
-    const result = await dhcpv6ServerService.saveStaticMapping(netName, selectedSubnet, mapping, updated);
-    setLoading(false);
-    if (!result.success) { setError(result.error ?? tc("operationFailed")); return; }
-    onSuccess();
-    onClose();
-  }
+  const basic = (
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 gap-4">
+        <SubnetPicker
+          id="dhcpv6-mapping-subnet"
+          value={draft.subnet}
+          subnets={network.subnets}
+          onChange={(value) => update({ subnet: value })}
+          locked={isEdit}
+        />
+        <TextField
+          id="dhcpv6-mapping-name"
+          label={t("labels.mappingName")}
+          value={draft.name}
+          onChange={(name) => update({ name })}
+          disabled={isEdit}
+        />
+      </div>
 
-  return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md">
-        <DialogHeader>
-          <DialogTitle>{isEditing ? t("mapping.editTitle") : t("mapping.addTitle")}</DialogTitle>
-        </DialogHeader>
-
-        <div className="space-y-4 py-1">
-          {!isEditing && availableSubnets && availableSubnets.length > 1 ? (
-            <div className="space-y-1.5">
-              <Label>{t("subnet")}</Label>
-              <Select value={selectedSubnet} onValueChange={setSelectedSubnet}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("selectSubnet")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableSubnets.map(s => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
+      {hasMac ? (
+        <div className="grid grid-cols-2 gap-4">
+          <div className="space-y-2">
+            <Label htmlFor="dhcpv6-mapping-identify-by">{t("labels.identifyBy")}</Label>
+            <Select
+              value={draft.identifyBy}
+              onValueChange={(identifyBy) => update({ identifyBy: identifyBy as MappingIdentity })}
+            >
+              <SelectTrigger id="dhcpv6-mapping-identify-by">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="mac">{t("labels.mac")}</SelectItem>
+                <SelectItem value="duid">{t("labels.duid")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          {draft.identifyBy === "mac" ? (
+            <TextField
+              id="dhcpv6-mapping-mac"
+              label={t("labels.mac")}
+              value={draft.mac}
+              onChange={(mac) => update({ mac })}
+            />
           ) : (
-            <div className="text-xs text-muted-foreground font-mono">
-              {t("networkLine", { network: netName })}{selectedSubnet ? t("subnetSuffix", { subnet: selectedSubnet }) : ""}
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="map-name">{t("mapping.name")}</Label>
-            <Input
-              id="map-name"
-              placeholder="client1"
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              disabled={isEditing}
+            <TextField
+              id="dhcpv6-mapping-duid"
+              label={t("labels.duid")}
+              value={draft.duid}
+              onChange={(duid) => update({ duid })}
             />
-          </div>
-
-          <div className="flex items-center gap-2">
-            <Checkbox
-              id="map-disabled"
-              checked={disabled}
-              onCheckedChange={(v) => setDisabled(Boolean(v))}
-            />
-            <Label htmlFor="map-disabled" className="cursor-pointer">{t("mapping.disable")}</Label>
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="map-duid">{duidLabel}</Label>
-            <Input
-              id="map-duid"
-              placeholder={tc("optional")}
-              value={duid}
-              onChange={(e) => setDuid(e.target.value)}
-            />
-          </div>
-
-          {showMac && (
-            <div className="space-y-1.5">
-              <Label htmlFor="map-mac">{t("mapping.macAddress")}</Label>
-              <Input
-                id="map-mac"
-                placeholder={t("optionalExample", { example: "00:11:22:33:44:55" })}
-                value={mac}
-                onChange={(e) => setMac(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="space-y-1.5">
-            <Label htmlFor="map-addr">{t("mapping.ipv6Address")}</Label>
-            <Input
-              id="map-addr"
-              placeholder={t("optionalExample", { example: "2001:db8::1" })}
-              value={ipv6Address}
-              onChange={(e) => setIpv6Address(e.target.value)}
-            />
-          </div>
-
-          <div className="space-y-1.5">
-            <Label htmlFor="map-prefix">{t("mapping.ipv6Prefix")}</Label>
-            <Input
-              id="map-prefix"
-              placeholder={t("optionalExample", { example: "2001:db8::/64" })}
-              value={ipv6Prefix}
-              onChange={(e) => setIpv6Prefix(e.target.value)}
-            />
-          </div>
-
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
           )}
         </div>
+      ) : (
+        <TextField
+          id="dhcpv6-mapping-identifier"
+          label={t("labels.identifier")}
+          value={draft.duid}
+          onChange={(duid) => update({ duid })}
+        />
+      )}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={loading}>{tc("cancel")}</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-            {isEditing ? tc("save") : t("mapping.addMapping")}
-          </Button>
-        </DialogFooter>
+      {multiIpv6 ? (
+        <>
+          <MultiValueInput
+            id="dhcpv6-mapping-addresses"
+            label={addressesLabel}
+            values={draft.ipv6Addresses}
+            onChange={(ipv6Addresses) => update({ ipv6Addresses })}
+            draft={draft.pendingAddress}
+            onDraftChange={(pendingAddress) => update({ pendingAddress })}
+            addLabel={tc("addValue", { label: addressesLabel })}
+            removeLabel={(v) => tc("removeValue", { value: v })}
+          />
+          <MultiValueInput
+            id="dhcpv6-mapping-prefixes"
+            label={prefixesLabel}
+            values={draft.ipv6Prefixes}
+            onChange={(ipv6Prefixes) => update({ ipv6Prefixes })}
+            draft={draft.pendingPrefix}
+            onDraftChange={(pendingPrefix) => update({ pendingPrefix })}
+            addLabel={tc("addValue", { label: prefixesLabel })}
+            removeLabel={(v) => tc("removeValue", { value: v })}
+          />
+        </>
+      ) : (
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            id="dhcpv6-mapping-address"
+            label={t("labels.ipv6Address")}
+            value={draft.ipv6Addresses[0] ?? ""}
+            onChange={(value) => update({ ipv6Addresses: [value] })}
+          />
+          <TextField
+            id="dhcpv6-mapping-prefix"
+            label={t("labels.ipv6Prefix")}
+            value={draft.ipv6Prefixes[0] ?? ""}
+            onChange={(value) => update({ ipv6Prefixes: [value] })}
+          />
+        </div>
+      )}
+
+      <div className="flex items-center gap-2">
+        <Checkbox
+          id="dhcpv6-mapping-disable"
+          checked={draft.disabled}
+          onCheckedChange={(checked) => update({ disabled: checked === true })}
+        />
+        <Label htmlFor="dhcpv6-mapping-disable">{t("labels.disableMapping")}</Label>
+      </div>
+    </div>
+  );
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
+        <DialogHeader>
+          <DialogTitle>{isEdit ? t("mapping.editTitle") : t("mapping.addTitle")}</DialogTitle>
+        </DialogHeader>
+
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error} />
+
+          {hasOptions ? (
+            <Tabs value={tab} onValueChange={setTab}>
+              <TabsList>
+                <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
+                <TabsTrigger value="options">{t("tabs.options")}</TabsTrigger>
+              </TabsList>
+              <TabsContent value="basic" className="pt-2">
+                {basic}
+              </TabsContent>
+              <TabsContent value="options" className="pt-2">
+                <DHCPv6ServerOptionsEditor
+                  scope="static_mapping"
+                  capabilities={capabilities}
+                  value={draft.options}
+                  onChange={(options) => update({ options })}
+                  idPrefix="dhcpv6-mapping-option"
+                />
+              </TabsContent>
+            </Tabs>
+          ) : (
+            basic
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isEdit ? tc("saveChanges") : tc("add")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

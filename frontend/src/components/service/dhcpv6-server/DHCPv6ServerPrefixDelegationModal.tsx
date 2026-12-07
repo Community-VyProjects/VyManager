@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -10,261 +10,179 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Loader2, AlertCircle } from "lucide-react";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import {
   dhcpv6ServerService,
-  DHCPv6PrefixDelegation,
-  DHCPv6ServerCapabilities,
+  type DHCPv6PrefixDelegation,
+  type DHCPv6ServerCapabilities,
+  type DHCPv6ServerConfig,
+  type DHCPv6SharedNetwork,
 } from "@/lib/api/dhcpv6-server";
+import {
+  prefixDelegationDraftFromConfig,
+  prefixDelegationProblem,
+  type PrefixDelegationDraft,
+} from "@/lib/api/dhcpv6-server-save-ops";
+import type { ApiError } from "@/lib/types/api";
+import { NumberField, SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
 
 interface Props {
   open: boolean;
-  netName: string;
-  subnetCidr: string;
-  availableSubnets?: string[];
-  caps: DHCPv6ServerCapabilities;
-  pd: DHCPv6PrefixDelegation | null;
-  onClose: () => void;
+  onOpenChange: (open: boolean) => void;
+  network: DHCPv6SharedNetwork;
+  /** The subnet of the edited entry, or the one an Add starts with ("" = pick). */
+  subnet: string;
+  /** The stored entry being edited; null adds one. */
+  entry: DHCPv6PrefixDelegation | null;
+  config: DHCPv6ServerConfig;
+  capabilities: DHCPv6ServerCapabilities;
   onSuccess: () => void;
 }
 
 export function DHCPv6ServerPrefixDelegationModal({
   open,
-  netName,
-  subnetCidr,
-  availableSubnets,
-  caps,
-  pd,
-  onClose,
+  onOpenChange,
+  network,
+  subnet,
+  entry,
+  config,
+  capabilities,
   onSuccess,
 }: Props) {
   const t = useTranslations("dhcpv6Server");
   const tc = useTranslations("common");
-  const isEditing = pd !== null;
-  const is15 = caps.features.prefix_delegation_v15.supported;
-  const [loading, setLoading] = useState(false);
+  const problemText = useProblemText();
+  const isEdit = entry !== null;
+  const byPrefix = capabilities.features.prefix_delegation_v15?.supported === true;
+  const { ranges } = capabilities;
+  const [draft, setDraft] = useState<PrefixDelegationDraft>(() => prefixDelegationDraftFromConfig(subnet, entry));
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [selectedSubnet, setSelectedSubnet] = useState(subnetCidr);
+  const storedSubnet = network.subnets.find((s) => s.subnet === draft.subnet) ?? null;
 
-  // 1.5 fields
-  const [prefix, setPrefix] = useState("");
-  const [delegatedLength, setDelegatedLength] = useState("");
-  const [prefixLength, setPrefixLength] = useState("");
-  const [excludedPrefix, setExcludedPrefix] = useState("");
-  const [excludedPrefixLength, setExcludedPrefixLength] = useState("");
-
-  // 1.4 fields
-  const [start, setStart] = useState("");
-  const [stop, setStop] = useState("");
-  const [prefixLength14, setPrefixLength14] = useState("");
-
-  useEffect(() => {
-    if (!open) return;
+  const update = (patch: Partial<PrefixDelegationDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
     setError(null);
-    setSelectedSubnet(subnetCidr);
-    if (pd) {
-      if (is15) {
-        setPrefix(pd.prefix ?? "");
-        setDelegatedLength(pd.delegated_length != null ? String(pd.delegated_length) : "");
-        setPrefixLength(pd.prefix_length != null ? String(pd.prefix_length) : "");
-        setExcludedPrefix(pd.excluded_prefix ?? "");
-        setExcludedPrefixLength(pd.excluded_prefix_length != null ? String(pd.excluded_prefix_length) : "");
-      } else {
-        setStart(pd.start ?? "");
-        setStop(pd.stop ?? "");
-        setPrefixLength14(pd.prefix_length != null ? String(pd.prefix_length) : "");
-      }
-    } else {
-      setPrefix(""); setDelegatedLength(""); setPrefixLength("");
-      setExcludedPrefix(""); setExcludedPrefixLength("");
-      setStart(""); setStop(""); setPrefixLength14("");
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- seed form fields when the modal opens
-  }, [open, pd, is15]);
+  };
 
-  async function handleSubmit() {
-    setLoading(true);
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = prefixDelegationProblem(config, storedSubnet, entry, draft, capabilities);
+    if (problem) {
+      setError(problemText(problem));
+      return;
+    }
+    setSaving(true);
     setError(null);
-
-    let updated: DHCPv6PrefixDelegation;
-
-    if (is15) {
-      if (!prefix.trim()) { setError(t("range.errors.prefixRequired")); setLoading(false); return; }
-      if (!delegatedLength.trim()) { setError(t("pd.errors.delegatedLengthRequired")); setLoading(false); return; }
-      updated = {
-        prefix: prefix.trim(),
-        delegated_length: parseInt(delegatedLength.trim(), 10),
-        prefix_length: prefixLength.trim() !== "" ? parseInt(prefixLength.trim(), 10) : null,
-        excluded_prefix: excludedPrefix.trim() || null,
-        excluded_prefix_length: excludedPrefixLength.trim() !== "" ? parseInt(excludedPrefixLength.trim(), 10) : null,
-        start: null,
-        stop: null,
-      };
-    } else {
-      if (!start.trim() || !stop.trim()) { setError(t("range.errors.startStopRequired")); setLoading(false); return; }
-      updated = {
-        prefix: null,
-        delegated_length: null,
-        prefix_length: prefixLength14.trim() !== "" ? parseInt(prefixLength14.trim(), 10) : null,
-        excluded_prefix: null,
-        excluded_prefix_length: null,
-        start: start.trim(),
-        stop: stop.trim(),
-      };
+    try {
+      await dhcpv6ServerService.savePrefixDelegation(network.name, entry, draft, capabilities);
+      onOpenChange(false);
+      onSuccess();
+    } catch (err) {
+      setError((err as ApiError).message || t("pd.saveFailed"));
+    } finally {
+      setSaving(false);
     }
-
-    if (!selectedSubnet) { setError(t("range.errors.selectSubnet")); setLoading(false); return; }
-    const result = await dhcpv6ServerService.savePrefixDelegation(netName, selectedSubnet, is15, pd, updated);
-    setLoading(false);
-    if (!result.success) { setError(result.error ?? tc("operationFailed")); return; }
-    onSuccess();
-    onClose();
-  }
+  };
 
   return (
-    <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle>{isEditing ? t("pd.editTitle") : t("pd.addTitle")}</DialogTitle>
+          <DialogTitle>{isEdit ? t("pd.editTitle") : t("pd.addTitle")}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1">
-          {!isEditing && availableSubnets && availableSubnets.length > 1 ? (
-            <div className="space-y-1.5">
-              <Label>{t("subnet")}</Label>
-              <Select value={selectedSubnet} onValueChange={setSelectedSubnet}>
-                <SelectTrigger>
-                  <SelectValue placeholder={t("selectSubnet")} />
-                </SelectTrigger>
-                <SelectContent>
-                  {availableSubnets.map(s => (
-                    <SelectItem key={s} value={s}>{s}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <SubnetPicker
+            id="dhcpv6-pd-subnet"
+            value={draft.subnet}
+            subnets={network.subnets}
+            onChange={(value) => update({ subnet: value })}
+            locked={isEdit}
+          />
+
+          {byPrefix ? (
+            <div className="grid grid-cols-2 gap-4">
+              <div className="col-span-2">
+                <TextField
+                  id="dhcpv6-pd-prefix"
+                  label={t("labels.prefix")}
+                  value={draft.prefix}
+                  onChange={(prefix) => update({ prefix })}
+                  disabled={isEdit}
+                />
+              </div>
+              <NumberField
+                id="dhcpv6-pd-delegated-length"
+                label={t("labels.delegatedLength")}
+                value={draft.delegatedLength}
+                onChange={(delegatedLength) => update({ delegatedLength })}
+                range={ranges.pd_delegated_length}
+              />
+              <NumberField
+                id="dhcpv6-pd-prefix-length"
+                label={t("labels.prefixLength")}
+                value={draft.prefixLength}
+                onChange={(prefixLength) => update({ prefixLength })}
+                range={ranges.pd_prefix_length}
+              />
+              <TextField
+                id="dhcpv6-pd-excluded-prefix"
+                label={t("labels.excludedPrefix")}
+                value={draft.excludedPrefix}
+                onChange={(excludedPrefix) => update({ excludedPrefix })}
+              />
+              <NumberField
+                id="dhcpv6-pd-excluded-prefix-length"
+                label={t("labels.excludedPrefixLength")}
+                value={draft.excludedPrefixLength}
+                onChange={(excludedPrefixLength) => update({ excludedPrefixLength })}
+                range={ranges.pd_excluded_prefix_length}
+              />
             </div>
           ) : (
-            <div className="text-xs text-muted-foreground font-mono">
-              {t("networkLine", { network: netName })}{selectedSubnet ? t("subnetSuffix", { subnet: selectedSubnet }) : ""}
+            <div className="grid grid-cols-2 gap-4">
+              <TextField
+                id="dhcpv6-pd-start"
+                label={t("labels.start")}
+                value={draft.start}
+                onChange={(start) => update({ start })}
+                disabled={isEdit}
+              />
+              <TextField
+                id="dhcpv6-pd-stop"
+                label={t("labels.stop")}
+                value={draft.stop}
+                onChange={(stop) => update({ stop })}
+              />
+              <NumberField
+                id="dhcpv6-pd-start-prefix-length"
+                label={t("labels.prefixLength")}
+                value={draft.prefixLength}
+                onChange={(prefixLength) => update({ prefixLength })}
+                range={ranges.pd_start_prefix_length}
+              />
             </div>
           )}
 
-          {is15 ? (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-prefix">{t("range.prefix")}</Label>
-                <Input
-                  id="pd-prefix"
-                  placeholder="2001:db8::/48"
-                  value={prefix}
-                  onChange={(e) => setPrefix(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-delegated-len">{t("pd.delegatedLength")}</Label>
-                <Input
-                  id="pd-delegated-len"
-                  type="number"
-                  min={32}
-                  max={128}
-                  placeholder={t("pd.delegatedLengthPlaceholder")}
-                  value={delegatedLength}
-                  onChange={(e) => setDelegatedLength(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-prefix-len">{t("pd.prefixLengthOptional")}</Label>
-                <Input
-                  id="pd-prefix-len"
-                  type="number"
-                  min={0}
-                  max={128}
-                  placeholder={tc("optional")}
-                  value={prefixLength}
-                  onChange={(e) => setPrefixLength(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-excl-prefix">{t("pd.excludedPrefix")}</Label>
-                <Input
-                  id="pd-excl-prefix"
-                  placeholder="2001:db8::/64"
-                  value={excludedPrefix}
-                  onChange={(e) => setExcludedPrefix(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-excl-len">{t("pd.excludedPrefixLength")}</Label>
-                <Input
-                  id="pd-excl-len"
-                  type="number"
-                  min={0}
-                  max={128}
-                  placeholder={tc("optional")}
-                  value={excludedPrefixLength}
-                  onChange={(e) => setExcludedPrefixLength(e.target.value)}
-                />
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-start">{t("pd.start")}</Label>
-                <Input
-                  id="pd-start"
-                  placeholder="2001:db8::"
-                  value={start}
-                  onChange={(e) => setStart(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd-stop">{t("pd.stop")}</Label>
-                <Input
-                  id="pd-stop"
-                  placeholder="2001:db8::ff"
-                  value={stop}
-                  onChange={(e) => setStop(e.target.value)}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="pd14-prefix-len">{t("pd.prefixLength14")}</Label>
-                <Input
-                  id="pd14-prefix-len"
-                  type="number"
-                  min={32}
-                  max={64}
-                  placeholder={tc("optional")}
-                  value={prefixLength14}
-                  onChange={(e) => setPrefixLength14(e.target.value)}
-                />
-              </div>
-            </>
-          )}
+          <FormErrorLine message={error} />
 
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive flex-shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-            </div>
-          )}
-        </div>
-
-        <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={loading}>{tc("cancel")}</Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-            {isEditing ? tc("save") : t("pd.addDelegation")}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+              {isEdit ? tc("saveChanges") : tc("add")}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
