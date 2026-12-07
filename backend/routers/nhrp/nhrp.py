@@ -2,8 +2,7 @@
 NHRP Protocol Router
 
 API endpoints for managing VyOS NHRP (Next Hop Resolution Protocol) configuration.
-Supports version-aware configuration for VyOS 1.4 and 1.5, which have significant
-structural differences in NHRP templates.
+VyOS 1.4 and 1.5 differ a lot here; the mapper holds the differences.
 
 Endpoints:
   GET  /vyos/nhrp/capabilities  — version-aware feature flags
@@ -14,9 +13,10 @@ Endpoints:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.nhrp import NhrpMapper
 from vyos_builders.nhrp import NhrpBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
@@ -79,7 +79,12 @@ class NhrpTunnel(BaseModel):
 
 
 class NhrpConfig(BaseModel):
-    """Complete NHRP configuration."""
+    """Complete NHRP configuration.
+
+    ``configured`` is True when ``protocols nhrp`` exists, also bare or with
+    no tunnel. ``enabled`` carries the same value for the current client.
+    """
+    configured: bool = False
     enabled: bool = False
     tunnels: List[NhrpTunnel] = []
 
@@ -145,8 +150,9 @@ async def get_nhrp_config(http_request: Request, refresh: bool = False):
     await require_read_permission(http_request, FeatureGroup.NHRP)
     try:
         service = get_session_vyos_service(http_request)
+        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("nhrp", service.get_version())
+        mapper = cast(NhrpMapper, CommandMapperRegistry.get_mapper("nhrp", version))
         return NhrpConfig(**mapper.parse_config(full_config))
     except HTTPException:
         raise
@@ -168,16 +174,13 @@ async def nhrp_batch_configure(http_request: Request, body: NhrpBatchRequest):
         service = get_session_vyos_service(http_request)
         builder = NhrpBatchBuilder(version=service.get_version())
 
-        for operation in body.operations:
-            try:
+        try:
+            for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
-            except AttributeError:
-                # The MergedMapper has no path for an op the other version
-                # owns (nhs on 1.4, dynamic-map on 1.5).
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Operation {operation.op} is not supported on this VyOS version",
-                )
+        except ValueError as exc:
+            # The mapper raises ValueError for a node this version lacks (nhs
+            # on 1.4, dynamic-map on 1.5) and for a value the device rejects.
+            raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)
         return VyOSResponse(

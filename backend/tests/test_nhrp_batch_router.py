@@ -1,4 +1,4 @@
-"""NHRP router: comma-split args, a value on a zero-arg op, missing values, failed commits.
+"""NHRP router: comma-split args, version gates, missing values, failed commits.
 
 A stub service records what the handler sends. Device calls must run off the
 event loop: the app middleware records the loop thread and the stub compares
@@ -15,20 +15,27 @@ from fastapi.testclient import TestClient
 ROUTER = "routers.nhrp.nhrp"
 TUN = ["protocols", "nhrp", "tunnel", "tun0"]
 
-CONFIG = {"protocols": {"nhrp": {"tunnel": {
+CONFIG_1_4 = {"protocols": {"nhrp": {"tunnel": {
     "tun0": {
         "cisco-authentication": "s3cr,t14",
-        "authentication": "s3cr,t15",
         "holding-time": "600",
+        "map": {"10.0.0.1": {"nbma-address": "192.0.2.1", "cisco": {}, "register": {}}},
+        "multicast": "nhs",
+        "non-caching": {},
+    },
+    "tun1": {},
+}}}}
+
+CONFIG_1_5 = {"protocols": {"nhrp": {"tunnel": {
+    "tun0": {
+        "authentication": "s3cr,t15",
         "holdtime": "700",
         "map": {"tunnel-ip": {"10.0.0.2": {"nbma": "192.0.2.2"}}},
         "nhs": {"tunnel-ip": {"10.0.0.3": {"nbma": "192.0.2.3"}}},
-        "multicast": "dynamic",
+        "multicast": ["dynamic", "192.0.2.9"],
         "shortcut": {},
     },
-    "tun1": {
-        "map": {"10.0.0.1": {"nbma-address": "192.0.2.1", "cisco": {}, "register": {}}},
-    },
+    "tun1": {},
 }}}}
 
 
@@ -56,7 +63,7 @@ def client(monkeypatch, commit):
 
         def get_full_config(self, refresh=False):
             device_threads.append(threading.current_thread())
-            return CONFIG
+            return CONFIG_1_4 if "1.4" in commit["version"] else CONFIG_1_5
 
         def execute_batch(self, batch):
             device_threads.append(threading.current_thread())
@@ -93,7 +100,9 @@ def _post(c, operations):
     return c.http.post("/vyos/nhrp/batch", json={"operations": operations})
 
 
-def test_batch_splits_values_onto_builder_args_1_5(client):
+@pytest.mark.parametrize("version", ["1.5", "2026.09.23-0027-rolling"])
+def test_batch_splits_values_onto_builder_args_1_5(client, commit, version):
+    commit["version"] = version
     resp = _post(client, [
         {"op": "set_tunnel", "value": "tun0"},
         {"op": "set_authentication", "value": "tun0,pa,ss"},
@@ -135,41 +144,86 @@ def test_batch_splits_values_onto_builder_args_1_4(client, commit):
     commit["version"] = "1.4.3"
     resp = _post(client, [
         {"op": "set_authentication", "value": "tun0,pa,ss"},
+        {"op": "set_holding_time", "value": "tun0,600"},
         {"op": "set_map_nbma", "value": "tun0,10.0.0.2,192.0.2.2"},
         {"op": "set_map_cisco", "value": "tun0,10.0.0.2"},
         {"op": "set_dynamic_map_nbma_domain", "value": "tun0,10.1.0.0/24,hub.example.com"},
         {"op": "set_shortcut_target_holding_time", "value": "tun0,10.2.0.0/24,300"},
         {"op": "delete_shortcut_target", "value": "tun0,10.3.0.0/24"},
         {"op": "set_non_caching", "value": "tun0"},
+        {"op": "set_multicast", "value": "tun0,nhs"},
     ])
     assert resp.status_code == 200, resp.text
     assert client.executed == [[
         {"op": "set", "path": TUN + ["cisco-authentication", "pa,ss"]},
+        {"op": "set", "path": TUN + ["holding-time", "600"]},
         {"op": "set", "path": TUN + ["map", "10.0.0.2", "nbma-address", "192.0.2.2"]},
         {"op": "set", "path": TUN + ["map", "10.0.0.2", "cisco"]},
         {"op": "set", "path": TUN + ["dynamic-map", "10.1.0.0/24", "nbma-domain-name", "hub.example.com"]},
         {"op": "set", "path": TUN + ["shortcut-target", "10.2.0.0/24", "holding-time", "300"]},
         {"op": "delete", "path": TUN + ["shortcut-target", "10.3.0.0/24"]},
         {"op": "set", "path": TUN + ["non-caching"]},
+        {"op": "set", "path": TUN + ["multicast", "nhs"]},
     ]]
 
 
-@pytest.mark.parametrize("version, op, value", [
-    ("1.4", "set_nhs", "tun0,10.0.0.3"),
-    ("1.4", "set_mtu", "tun0,1400"),
-    ("1.5", "set_dynamic_map", "tun0,10.1.0.0/24"),
-    ("1.5", "set_map_cisco", "tun0,10.0.0.2"),
+@pytest.mark.parametrize("version, op, value, node", [
+    ("1.4", "set_nhs", "tun0,10.0.0.3", "nhs"),
+    ("1.4", "delete_all_nhs", "tun0", "nhs"),
+    ("1.4.3", "set_mtu", "tun0,1400", "mtu"),
+    ("1.4", "delete_network_id", "tun0", "network-id"),
+    ("1.4", "set_registration_no_unique", "tun0", "registration-no-unique"),
+    ("1.5", "set_dynamic_map", "tun0,10.1.0.0/24", "dynamic-map"),
+    ("1.5", "set_map_cisco", "tun0,10.0.0.2", "map cisco"),
+    ("1.5", "delete_map_register", "tun0,10.0.0.2", "map register"),
+    ("1.5", "set_non_caching", "tun0", "non-caching"),
+    ("2026.09.23-0027-rolling", "set_shortcut_destination", "tun0", "shortcut-destination"),
+    ("2026.09.23-0027-rolling", "delete_shortcut_target", "tun0,10.2.0.0/24", "shortcut-target"),
 ])
-def test_batch_op_of_the_other_version_is_400(client, commit, version, op, value):
-    """An op with no path on this version is 400, not a 500, and nothing commits."""
+def test_batch_op_of_the_other_version_is_400(client, commit, version, op, value, node):
+    """The mapper gate answers, not an AttributeError: 400, and nothing commits."""
     commit["version"] = version
     resp = _post(client, [
         {"op": "set_tunnel", "value": "tun0"},
         {"op": op, "value": value},
     ])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Operation {op} is not supported on this VyOS version"
+    assert resp.json()["detail"] == f"nhrp {node} is not supported on this device"
     assert client.executed == []
+
+
+@pytest.mark.parametrize("version, op, value, detail", [
+    ("1.5", "set_tunnel", "eth0", "Invalid tunnel name"),
+    ("1.4", "delete_tunnel", "tun0 x", "Invalid tunnel name"),
+    ("1.5", "set_authentication", "tun0,ninechars", "Pass phrase must be 1-8 characters without whitespace"),
+    ("1.4", "set_authentication", "tun0,a b", "Pass phrase must be 1-8 characters without whitespace"),
+    ("1.5", "set_holding_time", "tun0,0", "Holding time must be 1-65000"),
+    ("1.5", "set_mtu", "tun0,9", "MTU must be 68-16000"),
+    ("1.5", "set_multicast", "tun0,nhs", "Invalid multicast value"),
+    ("1.4", "set_multicast", "tun0,192.0.2.9", "Invalid multicast value"),
+    ("1.5", "set_map_nbma", "tun0,10.0.0.2,hub.example.com", "Invalid map NBMA address"),
+    ("1.5", "set_map_nbma", "tun0,10.0.0.2,2001:db8::2", "Invalid map NBMA address"),
+    ("1.5", "set_map", "tun0,2001:db8::1", "Invalid map tunnel IP"),
+    ("1.5", "set_nhs", "tun0,local", "Invalid NHS tunnel IP"),
+    ("1.5", "set_nhs", "tun0,2001:db8::3", "Invalid NHS tunnel IP"),
+    ("1.5", "set_network_id", "tun0,0", "Network ID must be 1-4294967295"),
+    ("1.5", "set_network_id", "tun0,abc", "Invalid network id"),
+])
+def test_batch_value_the_lab_rejects_is_400(client, commit, version, op, value, detail):
+    commit["version"] = version
+    resp = _post(client, [
+        {"op": "set_redirect", "value": "tun0"},
+        {"op": op, "value": value},
+    ])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+
+
+def test_rejected_pass_phrase_is_not_echoed(client):
+    resp = _post(client, [{"op": "set_authentication", "value": "tun0,topsecret1"}])
+    assert resp.status_code == 400, resp.text
+    assert "topsecret1" not in resp.text
 
 
 def test_device_calls_run_off_the_event_loop(client):
@@ -189,10 +243,13 @@ def test_config_masks_the_pass_phrase(client, commit, version, holding_time):
     assert "s3cr" not in resp.text
     body = resp.json()
     assert body["enabled"] is True
-    tunnel, _tun1 = body["tunnels"]
+    assert body["configured"] is True
+    assert set(body) == {"configured", "enabled", "tunnels"}
+    tunnel, tun1 = body["tunnels"]
     assert tunnel["name"] == "tun0"
     assert tunnel["authentication"] == "***"
     assert tunnel["holding_time"] == holding_time
+    assert tun1["authentication"] is None
     assert client.permissions == [("read", "NHRP")]
 
 
@@ -202,26 +259,41 @@ def test_config_1_5_returns_the_parse(client):
         {"tunnel_ip": "10.0.0.2", "nbma_address": "192.0.2.2", "cisco": False, "register": False},
     ]
     assert tunnel["nhs_entries"] == [{"tunnel_ip": "10.0.0.3", "nbma_addresses": ["192.0.2.3"]}]
-    assert tunnel["multicast"] == ["dynamic"]
+    assert tunnel["multicast"] == ["dynamic", "192.0.2.9"]
     assert tunnel["shortcut"] is True
-    assert tun1["authentication"] is None
+    assert tunnel["non_caching"] is False
     assert tun1["maps"] == []
 
 
 def test_config_1_4_returns_the_flat_map_flags(client, commit):
     """The 1.4 cisco and register flags survive the response model (alias `register`)."""
     commit["version"] = "1.4.3"
-    tun0, tun1 = client.http.get("/vyos/nhrp/config").json()["tunnels"]
+    tun0, _tun1 = client.http.get("/vyos/nhrp/config").json()["tunnels"]
     assert tun0["nhs_entries"] == []
-    assert tun1["maps"] == [
+    assert tun0["multicast"] == ["nhs"]
+    assert tun0["non_caching"] is True
+    assert tun0["maps"] == [
         {"tunnel_ip": "10.0.0.1", "nbma_address": "192.0.2.1", "cisco": True, "register": True},
     ]
 
 
-def test_capabilities_require_read(client):
+@pytest.mark.parametrize("version, nhs, dynamic_map, multi", [
+    ("1.4.3", False, True, False),
+    ("1.5", True, False, True),
+])
+def test_capabilities_require_read(client, commit, version, nhs, dynamic_map, multi):
+    commit["version"] = version
     resp = client.http.get("/vyos/nhrp/capabilities")
     assert resp.status_code == 200, resp.text
-    assert resp.json()["features"]["nhrp"]["supported"] is True
+    body = resp.json()
+    assert body["version"] == version
+    assert "version_info" not in body
+    assert body["features"]["nhrp"] == {
+        "supported": True, "description": "Next Hop Resolution Protocol (NHRP)",
+    }
+    assert body["features"]["nhs"]["supported"] is nhs
+    assert body["features"]["dynamic_map"]["supported"] is dynamic_map
+    assert body["multicast_multi"] is multi
     assert client.permissions == [("read", "NHRP")]
 
 
@@ -275,6 +347,7 @@ def test_batch_short_value_is_400(client, op, value, count):
     ("add_set", "Invalid operation: add_set"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
     ("_private", "Invalid operation: _private"),
+    ("_versioned_path", "Invalid operation: _versioned_path"),
 ])
 def test_batch_unknown_op_is_400(client, op, detail):
     """The detail names the op, never raw exception text."""

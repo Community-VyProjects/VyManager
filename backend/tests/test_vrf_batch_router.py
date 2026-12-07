@@ -126,6 +126,20 @@ def test_unknown_op_is_400(client):
     assert resp.json()["detail"] == "Unknown operation: no_such_op"
 
 
+@pytest.mark.parametrize("op, value", [
+    ("set_vrf_ospfv3_area_type_stub_default_cost", "T-V,0,10"),
+    ("set_vrf_ospfv3_area_type_nssa_default_cost", "T-V,0,10"),
+    ("delete_vrf_ospfv3_area_type_stub_default_cost", "T-V,0"),
+    ("set_vrf_ospfv3_area_range_cost", "T-V,0,2001:db8::/64,10"),
+])
+def test_ospfv3_leaf_no_lab_has_is_400(client, op, value):
+    """``protocols ospfv3`` has no default-cost or range cost on either lab (#1669)."""
+    resp = _post(client, [{"op": "set_vrf_ospfv3_area", "value": "T-V,0"}, {"op": op, "value": value}])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == f"Unknown operation: {op}"
+    assert client.executed == []
+
+
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_unresolvable_protocol_op_is_400(client, commit, version):
     """A packed protocol op whose value fits no mapper path raises

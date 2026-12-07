@@ -241,9 +241,10 @@ CommandMapperRegistry.register_feature("ospf", get_ospf_mapper)
 CommandMapperRegistry.register_feature("ospfv3", Ospfv3Mapper)
 # VRF uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("vrf", get_vrf_mapper)
-# VRF sub-mappers. OSPF takes version so redistribute nhrp can raise on 1.4.
+# VRF sub-mappers: the fallback paths the global OSPF and OSPFv3 builders have
+# no method for.
 CommandMapperRegistry.register_feature("vrf_ospf", VrfOspfMapper)
-CommandMapperRegistry.register_feature("vrf_ospfv3", lambda v: VrfOspfv3Mapper())
+CommandMapperRegistry.register_feature("vrf_ospfv3", VrfOspfv3Mapper)
 # VRF BGP uses a factory for version-specific mappers. VRF IS-IS has no
 # mapper: its ops run the global IS-IS builder.
 CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)

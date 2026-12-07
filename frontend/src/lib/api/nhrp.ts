@@ -70,10 +70,6 @@ export interface NhrpCapabilities {
     shortcut_destination: { supported: boolean; description: string };
     shortcut_target: { supported: boolean; description: string };
   };
-  version_info: {
-    is_1_4: boolean;
-    is_1_5: boolean;
-  };
   instance_name?: string;
   instance_id?: string;
 }
