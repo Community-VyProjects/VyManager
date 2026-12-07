@@ -102,7 +102,7 @@
     "tunnelRequired": "Select a tunnel interface",
     "passPhraseInvalid": "Pass phrase must be 1 to {max} bytes ({max} ASCII characters) without whitespace",
     "passPhraseMask": "*** stands for a stored pass phrase and cannot be set as one",
-    "passPhraseRetype": "The field still holds the *** of the stored pass phrase. Clear it and type the whole new pass phrase. To use one that starts or ends with ***, remove the stored pass phrase and save first.",
+    "passPhraseRetype": "The field still holds the *** of the stored pass phrase. Clear it and type the whole new pass phrase. To use one that contains ***, remove the stored pass phrase and save first.",
     "holdingTimeRange": "Holding time must be a whole number from {min} to {max}",
     "holdingTimeInvalid": "Holding time must be a whole number",
     "mtuRange": "MTU must be a whole number from {min} to {max}",

@@ -335,8 +335,8 @@ describe("pass phrase", () => {
 
   it("refuses text around the mask of a stored pass phrase, before the length", () => {
     const retype = { key: "passPhraseRetype" };
-    // Typed behind or before the loaded mask, a pasted phrase that starts with it, too long with the prefix.
-    for (const typed of ["***abcde", "ab***", "***pass", "****", "***abcdefgh", "abcdefgh***", "*** x"]) {
+    // Typed behind, before or on both sides of the loaded mask, a pasted phrase that holds it, too long with it.
+    for (const typed of ["***abcde", "ab***", "a***b", "***pass", "****", "***abcdefgh", "abcdefgh***", "*** x"]) {
       for (const [from, caps] of [[TUN_14, CAPS_14], [TUN_15, CAPS_15]] as const) {
         assert.deepEqual(nhrpTunnelProblem(from, tunnel({ authentication: typed }, from), caps), retype, typed);
       }
@@ -346,8 +346,8 @@ describe("pass phrase", () => {
     assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ authentication: MASKED_SECRET }), CAPS_15), []);
   });
 
-  it("sets text without the mask at either end as typed, and deletes on a cleared field", () => {
-    for (const typed of ["a*b*c*", "**ab", "ab**", "a***b", "**"]) {
+  it("sets text that does not contain the mask as typed, and deletes on a cleared field", () => {
+    for (const typed of ["a*b*c*", "**ab", "ab**", "a**b*", "**"]) {
       const draft = tunnel({ authentication: typed });
       assert.equal(nhrpTunnelProblem(TUN_15, draft, CAPS_15), null, typed);
       assert.deepEqual(nhrpTunnelOps(TUN_15, draft, CAPS_15), [{ op: "set_authentication", value: `tun0,${typed}` }]);
@@ -358,8 +358,8 @@ describe("pass phrase", () => {
     ]);
   });
 
-  it("lets a tunnel without a stored pass phrase set one with the mask at either end", () => {
-    for (const typed of ["***abcde", "ab***", "****"]) {
+  it("lets a tunnel without a stored pass phrase set one that contains the mask", () => {
+    for (const typed of ["***abcde", "ab***", "a***b", "****"]) {
       const draft = tunnel({ authentication: typed }, BLANK);
       assert.equal(nhrpTunnelProblem(BLANK, draft, CAPS_15), null, typed);
       assert.deepEqual(nhrpTunnelOps(BLANK, draft, CAPS_15), [{ op: "set_authentication", value: `tun9,${typed}` }]);

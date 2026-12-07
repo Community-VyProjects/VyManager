@@ -102,7 +102,7 @@
     "tunnelRequired": "请选择隧道接口",
     "passPhraseInvalid": "口令必须为 1 到 {max} 个字节（{max} 个 ASCII 字符），且不能包含空白字符",
     "passPhraseMask": "*** 代表已保存的口令，不能设置为口令",
-    "passPhraseRetype": "此字段仍包含代表已保存口令的 ***。请清空后输入完整的新口令。如需使用以 *** 开头或结尾的口令，请先移除已保存的口令并保存。",
+    "passPhraseRetype": "此字段仍包含代表已保存口令的 ***。请清空后输入完整的新口令。如需使用包含 *** 的口令，请先移除已保存的口令并保存。",
     "holdingTimeRange": "保持时间必须是 {min} 到 {max} 之间的整数",
     "holdingTimeInvalid": "保持时间必须是整数",
     "mtuRange": "MTU 必须是 {min} 到 {max} 之间的整数",

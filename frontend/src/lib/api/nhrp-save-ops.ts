@@ -258,14 +258,14 @@ function problem(key: NhrpProblemKey, extra: Omit<NhrpProblem, "key"> = {}): Nhr
 /**
  * Blank removes the pass phrase. The mask stands for the stored one, so it
  * only means "keep" on a tunnel that has one; typed text equal to it would
- * never be sent. On a tunnel with a stored one, text that starts or ends
- * with the mask is the loaded mask with something typed or pasted around it
- * (or cannot be told from that), so it is refused, never altered or sent.
+ * never be sent. On a tunnel with a stored one, text that contains the mask
+ * is the loaded mask with something typed or pasted around it (or cannot be
+ * told from that), so it is refused, never altered or sent.
  */
 function passPhraseProblem(original: NhrpTunnel | null, value: string): NhrpProblem | null {
   if (!value) return null;
   if (value === MASKED_SECRET) return original?.authentication ? null : problem("passPhraseMask");
-  if (original?.authentication && (value.startsWith(MASKED_SECRET) || value.endsWith(MASKED_SECRET))) {
+  if (original?.authentication && value.includes(MASKED_SECRET)) {
     return problem("passPhraseRetype");
   }
   return isPassPhrase(value) ? null : problem("passPhraseInvalid", { max: PASS_PHRASE_MAX_BYTES });
