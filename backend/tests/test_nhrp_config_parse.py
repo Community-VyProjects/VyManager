@@ -176,7 +176,11 @@ def test_full_1_5_tree(version):
 
 
 def test_a_leaf_of_the_other_version_is_not_read():
-    """1.4 keys in a 1.5 tree (and the reverse) are ignored, not mixed in."""
+    """1.4 keys in a 1.5 tree are ignored; so are the 1.5-only leaves in a 1.4 tree.
+
+    The reverse half leaves ``maps`` out: 1.4 reads ``map tunnel-ip`` as a map
+    named ``tunnel-ip``.
+    """
     (_, tun1) = _response("1.5", _tree_1_4())["tunnels"]
     assert tun1["authentication"] is None
     assert tun1["holding_time"] is None
@@ -192,6 +196,20 @@ def test_a_leaf_of_the_other_version_is_not_read():
     assert tun1["mtu"] is None
     assert tun1["network_id"] is None
     assert tun1["registration_no_unique"] is False
+
+
+@pytest.mark.parametrize("version, flagged", [("1.4", True), ("1.4.3", True), ("1.5", False), (ROLLING, False)])
+def test_map_flags_are_read_only_where_the_mapper_has_them(version, flagged):
+    """``cisco`` and ``register`` under a map are 1.4 leaves; on 1.5 the same keys are not read."""
+    mapper = get_nhrp_mapper(version)
+    entry: dict = {mapper.MAP_NBMA_KEY: "192.0.2.1", "cisco": {}, "register": {}}
+    maps: dict = {"10.0.0.1": entry}
+    for key in reversed(mapper.MAP_PATH[1:]):
+        maps = {key: maps}
+    tree = {"protocols": {"nhrp": {"tunnel": {"tun0": {mapper.MAP_PATH[0]: maps}}}}}
+    assert _response(version, tree)["tunnels"][0]["maps"] == [
+        {"tunnel_ip": "10.0.0.1", "nbma_address": "192.0.2.1", "cisco": flagged, "register": flagged},
+    ]
 
 
 @pytest.mark.parametrize("version, tree, secret", [

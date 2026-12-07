@@ -333,11 +333,23 @@ def test_multicast_value_follows_the_lab(version, value):
     assert builder.get_operations() == []
 
 
-def test_multicast_delete_takes_a_value_the_set_would_reject():
-    """A value already on the device stays deletable."""
-    assert _run("1.4", "delete_multicast", ("tun0", "192.0.2.9")) == [
-        ("delete", TUN + ["multicast", "192.0.2.9"]),
+@pytest.mark.parametrize("version", ["1.5", ROLLING])
+@pytest.mark.parametrize("value, set_rejects", [
+    ("fe80::1%eth0", True),
+    ("not-an-address", True),
+    ("::ffff:192.0.2.1", False),
+])
+def test_multicast_delete_does_not_check_the_value(version, value, set_rejects):
+    """The multi-value leaf's delete names a stored value, so it is sent unchecked."""
+    assert _run(version, "delete_multicast", ("tun0", value)) == [
+        ("delete", TUN + ["multicast", value]),
     ]
+    builder = NhrpBatchBuilder(version=version)
+    if set_rejects:
+        with pytest.raises(ValueError, match="^Invalid multicast value$"):
+            builder.set_multicast("tun0", value)
+    else:
+        builder.set_multicast("tun0", value)
 
 
 @pytest.mark.parametrize("method, args, message", [

@@ -3,9 +3,11 @@
  * `*Problem` check and post the `*Ops` result through `nhrpService`.
  *
  * Lab rules:
- *   both  The tunnel is an existing `tun<N>` interface. The pass phrase is
- *         1-8 UTF-8 bytes without ASCII whitespace and loads as the mask.
- *   1.4   `map <ip>` needs `nbma-address` and `dynamic-map <net>` needs
+ *   both  The pass phrase is 1-8 UTF-8 bytes without ASCII whitespace and
+ *         loads as the mask.
+ *   1.4   The tunnel must exist as `interfaces tunnel <t>` (1.5 commits NHRP
+ *         without it; the Add picker offers existing `tun<N>` on both).
+ *         `map <ip>` needs `nbma-address` and `dynamic-map <net>` needs
  *         `nbma-domain-name`: a create sends both in one batch, an edit
  *         replaces the leaf with a set, and the leaf delete is never sent.
  *         `multicast` holds one keyword: a set replaces it.

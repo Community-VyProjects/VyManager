@@ -189,7 +189,9 @@ def test_capabilities_read_the_allowlist_not_the_version(monkeypatch):
         builder.set_dynamic_map("tun0", "10.1.0.0/24")
 
 
-@pytest.mark.parametrize("fact", ["map_nbma_required", "map_prefix_length", "typed_addresses", "multicast_multi"])
+@pytest.mark.parametrize("fact", [
+    "map_nbma_required", "map_prefix_length", "typed_addresses", "multicast_multi", "multicast_address",
+])
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_capability_facts_read_the_mapper(monkeypatch, fact, version):
     """Each served fact is the mapper method's answer, on either version string."""
@@ -200,6 +202,28 @@ def test_capability_facts_read_the_mapper(monkeypatch, fact, version):
                     patch.delattr(cls, fact)
             patch.setattr(NhrpMapper, fact, lambda self, answer=answer: answer)
             assert NhrpBatchBuilder(version=version).get_capabilities()[fact] is answer
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("multi, takes_address", [(True, False), (False, True)])
+def test_multicast_address_is_its_own_fact(monkeypatch, version, multi, takes_address):
+    """Served and enforced from ``multicast_address``, with ``multicast_multi`` set the other way."""
+    for cls in (NhrpMapperV1_4, NhrpMapperV1_5):
+        for fact in ("multicast_multi", "multicast_address"):
+            if fact in vars(cls):
+                monkeypatch.delattr(cls, fact)
+    monkeypatch.setattr(NhrpMapper, "multicast_multi", lambda self: multi)
+    monkeypatch.setattr(NhrpMapper, "multicast_address", lambda self: takes_address)
+    builder = NhrpBatchBuilder(version=version)
+    caps = builder.get_capabilities()
+    assert (caps["multicast_multi"], caps["multicast_address"]) == (multi, takes_address)
+    if takes_address:
+        builder.set_multicast("tun0", "192.0.2.9")
+        assert builder.get_operations()[0]["path"][-2:] == ["multicast", "192.0.2.9"]
+    else:
+        with pytest.raises(ValueError, match="^Invalid multicast value$"):
+            builder.set_multicast("tun0", "192.0.2.9")
+        assert builder.get_operations() == []
 
 
 @pytest.mark.parametrize("flag, node, cls, version, op, args", [

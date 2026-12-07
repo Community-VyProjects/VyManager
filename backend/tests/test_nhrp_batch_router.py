@@ -276,6 +276,40 @@ def test_config_1_4_returns_the_flat_map_flags(client, commit):
     ]
 
 
+@pytest.mark.parametrize("route", ["/vyos/nhrp/config", "/vyos/nhrp/capabilities"])
+@pytest.mark.parametrize("failing", ["get_version", "get_session_vyos_service"])
+def test_read_routes_answer_500_without_the_error_text(client, monkeypatch, route, failing):
+    """An unexpected failure is logged and answered as a plain 500."""
+    class Broken:
+        def get_version(self):
+            raise RuntimeError("device password hunter2")
+
+    def service(_req):
+        if failing == "get_session_vyos_service":
+            raise RuntimeError("device password hunter2")
+        return Broken()
+
+    monkeypatch.setattr(f"{ROUTER}.get_session_vyos_service", service)
+    resp = client.http.get(route)
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Internal server error"}
+    assert "hunter2" not in resp.text
+
+
+def test_config_answers_500_when_the_device_read_fails(client, monkeypatch):
+    class Broken:
+        def get_version(self):
+            return "1.5"
+
+        def get_full_config(self, refresh=False):
+            raise RuntimeError("device password hunter2")
+
+    monkeypatch.setattr(f"{ROUTER}.get_session_vyos_service", lambda _req: Broken())
+    resp = client.http.get("/vyos/nhrp/config")
+    assert resp.status_code == 500
+    assert resp.json() == {"detail": "Internal server error"}
+
+
 @pytest.mark.parametrize("version, nhs, dynamic_map, multi", [
     ("1.4.3", False, True, False),
     ("1.5", True, False, True),

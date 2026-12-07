@@ -457,6 +457,45 @@ describe("multicast", () => {
     assert.deepEqual(nhrpTunnelOps(BLANK, tunnel({ multicast: [] }, BLANK), CAPS_14), []);
   });
 
+  it("reads the multicast shape and keywords from the served capabilities", () => {
+    // One fact or list changed at a time on the other version's capabilities.
+    const single15 = { ...CAPS_15, multicast_multi: false };
+    assert.deepEqual(nhrpTunnelOps(TUN_15, tunnel({ multicast: ["192.0.2.7"] }), single15), [
+      { op: "set_multicast", value: "tun0,192.0.2.7" },
+    ]);
+    const multi14 = { ...CAPS_14, multicast_multi: true };
+    assert.deepEqual(nhrpTunnelOps(TUN_14, tunnel({ multicast: ["nhs"] }, TUN_14), multi14), [
+      { op: "delete_multicast", value: "tun0,dynamic" },
+      { op: "set_multicast", value: "tun0,nhs" },
+    ]);
+    const keywordsOnly15 = { ...CAPS_15, multicast_address: false };
+    assert.equal(nhrpTunnelProblem(TUN_15, tunnel({ multicastPending: "host.example" }), keywordsOnly15), null);
+    const address14 = { ...CAPS_14, multicast_address: true };
+    assert.deepEqual(nhrpTunnelProblem(TUN_14, tunnel({ multicast: ["host.example"] }, TUN_14), address14), {
+      key: "multicastAddressInvalid",
+      value: "host.example",
+      keywords: ["dynamic", "nhs"],
+    });
+    assert.equal(nhrpTunnelProblem(TUN_14, tunnel({ multicast: ["nhs"] }, TUN_14), address14), null);
+    const values = (patch: Partial<NhrpCapabilities["values"]>) => ({ ...CAPS_15, values: { ...CAPS_15.values, ...patch } });
+    assert.equal(nhrpTunnelProblem(BLANK, tunnel({ multicast: ["other"] }, BLANK), values({ multicast: ["other"] })), null);
+    assert.deepEqual(nhrpTunnelProblem(BLANK, tunnel({ multicast: ["dynamic"] }, BLANK), values({ multicast: [] })), {
+      key: "multicastAddressInvalid",
+      value: "dynamic",
+      keywords: [],
+    });
+    assert.equal(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: "auto" }), values({ map_nbma: ["auto"] })), null);
+    assert.deepEqual(nhrpMapProblem(TUN_15, MAP_15, map({ nbma: "local" }), values({ map_nbma: ["auto"] })), {
+      key: "nbmaInvalid",
+      keywords: ["auto"],
+    });
+    assert.equal(nhrpNhsProblem(BLANK, null, nhs({ tunnelIp: "any" }, null), values({ nhs_tunnel_ip: ["any"] })), null);
+    assert.deepEqual(nhrpNhsProblem(BLANK, null, nhs({ tunnelIp: "dynamic" }, null), values({ nhs_tunnel_ip: ["any"] })), {
+      key: "nhsTunnelIpInvalid",
+      keywords: ["any"],
+    });
+  });
+
   it("sets and deletes single values on 1.5 and merges text not added yet", () => {
     const draft = tunnel({ multicast: ["dynamic", "2001:db8::9", " 192.0.2.7 "], multicastPending: " 192.0.2.8 " });
     assert.equal(nhrpTunnelProblem(TUN_15, draft, CAPS_15), null);
@@ -556,6 +595,20 @@ describe("static map", () => {
       { op: "set_map_nbma", value: "tun0,10.0.0.2/24,192.0.2.3" },
       { op: "delete_map_cisco", value: "tun0,10.0.0.2/24" },
       { op: "set_map_register", value: "tun0,10.0.0.2/24" },
+    ]);
+  });
+
+  it("deletes each 1.4 flag that was unset, and only that one", () => {
+    const both: NhrpMapEntry = { ...MAP_14, cisco: true, register: true };
+    assert.deepEqual(nhrpMapOps("tun0", both, map({ register: false }, both), CAPS_14), [
+      { op: "delete_map_register", value: "tun0,10.0.0.2/24" },
+    ]);
+    assert.deepEqual(nhrpMapOps("tun0", both, map({ cisco: false }, both), CAPS_14), [
+      { op: "delete_map_cisco", value: "tun0,10.0.0.2/24" },
+    ]);
+    assert.deepEqual(nhrpMapOps("tun0", both, map({ cisco: false, register: false }, both), CAPS_14), [
+      { op: "delete_map_cisco", value: "tun0,10.0.0.2/24" },
+      { op: "delete_map_register", value: "tun0,10.0.0.2/24" },
     ]);
   });
 
