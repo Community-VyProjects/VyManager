@@ -16,7 +16,7 @@ import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
 import { MapPin } from "lucide-react";
 import { systemSettingsService, type StaticHostEntry } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
-import { buildHostMappingCreate, hostMappingProblem } from "./host-mapping-form";
+import { buildHostMappingCreate, hostMappingProblem, invalidHostAddress } from "./host-mapping-form";
 
 interface Props {
   open: boolean;
@@ -55,7 +55,13 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
     const draft = { hostname, inet: inetList, inetInput, aliases, aliasInput };
     const problem = hostMappingProblem(draft, isEdit ? null : existingNames);
     if (problem) {
-      setError(problem === "exists" ? tc("alreadyConfigured", { name: hostname.trim() }) : t(`hostModal.${problem}`));
+      setError(
+        problem === "exists"
+          ? tc("alreadyConfigured", { name: hostname.trim() })
+          : problem === "ipInvalid"
+            ? t("hostModal.ipInvalid", { address: invalidHostAddress(draft) ?? "" })
+            : t(`hostModal.${problem}`),
+      );
       return;
     }
     const create = buildHostMappingCreate(draft);

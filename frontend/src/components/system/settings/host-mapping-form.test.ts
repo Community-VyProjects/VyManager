@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildHostMappingCreate,
   hostMappingProblem,
+  invalidHostAddress,
   listWithDraft,
   type HostMappingDraft,
 } from "./host-mapping-form";
@@ -58,6 +59,12 @@ describe("hostMappingProblem", () => {
     assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1", "300.1.1.1"] })), "ipInvalid");
     assert.equal(hostMappingProblem(draft({ inetInput: "srv" })), "ipInvalid");
     assert.equal(hostMappingProblem(draft({ inet: ["2001:db8::1"] })), null);
+  });
+
+  it("names the first address that is not an IP, the typed value included", () => {
+    assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1", "300.1.1.1"] })), "300.1.1.1");
+    assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1"], inetInput: " srv " })), "srv");
+    assert.equal(invalidHostAddress(draft({ inet: ["10.0.0.1", "2001:db8::1"] })), null);
   });
 });
 

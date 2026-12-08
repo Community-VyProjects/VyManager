@@ -39,7 +39,7 @@
   "hostModal": {
     "hostnameRequired": "主机名为必填项。",
     "ipRequired": "至少需要一个 IP 地址。",
-    "ipInvalid": "每个 IP 地址必须是 IPv4 或 IPv6 地址。",
+    "ipInvalid": "{address} 不是 IPv4 或 IPv6 地址。",
     "saved": "主机映射 {name} 已保存",
     "title": "添加静态主机映射",
     "editTitle": "编辑静态主机映射：{name}",

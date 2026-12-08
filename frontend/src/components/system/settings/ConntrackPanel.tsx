@@ -41,6 +41,7 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
+import { useToast } from "@/hooks/useToast";
 import {
   systemSettingsService,
   conntrackLogOps,
@@ -421,6 +422,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   }, [searchParams]);
 
   const { busy, run } = useSettingsSave(onRefresh);
+  const { toast } = useToast();
 
   // Confirm before removing or turning off.
   const [pending, setPending] = useState<Pending | null>(null);
@@ -433,7 +435,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
   const confirmPending = async () => {
     if (!pending) return;
-    if (await run(pending.send, pending.done, setPendingError)) setPendingOpen(false);
+    if (await run(pending.send, pending.done, setPendingError, tc("deleteFailed"))) setPendingOpen(false);
   };
 
   // Modules: a refusal names the module it was for.
@@ -607,16 +609,30 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     const families = [...new Set(reordered.map((rule) => rule.ip_version))].filter(
       (family) => orderOf(reordered, family).join() !== orderOf(loadedRules(table), family).join(),
     );
+    let renumbered = false;
     const send = async (): Promise<VyOSResponse> => {
       for (const family of families) {
         const result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
         if (!result.success) {
           return { ...result, error: tc("rowError", { name: family, error: result.error || tc("saveFailed") }) };
         }
+        renumbered = true;
       }
       return { success: true };
     };
-    if (await run(send, t("orderSaved"), setReorderError)) setReorderKind(null);
+    const fail = (message: string) => {
+      if (!renumbered) {
+        setReorderError(message);
+        return;
+      }
+      // An earlier family is already renumbered on the device: drop the draft and reload, so a
+      // retry starts from the device order instead of re-sending that family's permutation.
+      toast.error(tc("saveFailed"), message);
+      setReorderKind(null);
+      setReorderError(null);
+      onRefresh();
+    };
+    if (await run(send, t("orderSaved"), fail)) setReorderKind(null);
   };
 
   const ruleBusy = busy || reorderKind !== null;

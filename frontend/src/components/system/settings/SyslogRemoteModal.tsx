@@ -21,6 +21,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Plus, X } from "lucide-react";
 import {
   systemSettingsService,
@@ -73,6 +74,10 @@ export function SyslogRemoteModal({
   const [error, setError] = useState<string | null>(null);
   const remote = kind === "remote";
   const free = facilities.filter((entry) => !draft.facilities.some((chosen) => chosen.facility === entry));
+  // A 1.4 user target names a configured login user (lab `allowed: listNodes system login user`).
+  const loginUsers = config.login.users
+    .map((user) => user.username)
+    .filter((username) => !existingNames.includes(username));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -157,13 +162,23 @@ export function SyslogRemoteModal({
           <div className="grid grid-cols-3 gap-3">
             <div className={remote ? "col-span-2 space-y-2" : "col-span-3 space-y-2"}>
               <Label htmlFor="syslog-target-name">{nameLabel}</Label>
-              <Input
-                id="syslog-target-name"
-                value={draft.name}
-                disabled={!!loaded}
-                onChange={(e) => setDraft({ ...draft, name: e.target.value })}
-                className="font-mono"
-              />
+              {kind === "user" ? (
+                <NamedListSelect
+                  id="syslog-target-name"
+                  value={draft.name}
+                  names={loginUsers}
+                  disabled={!!loaded}
+                  onValueChange={(username) => setDraft({ ...draft, name: username })}
+                />
+              ) : (
+                <Input
+                  id="syslog-target-name"
+                  value={draft.name}
+                  disabled={!!loaded}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  className="font-mono"
+                />
+              )}
             </div>
             {remote && (
               <div className="space-y-2">

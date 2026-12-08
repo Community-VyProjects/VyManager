@@ -39,7 +39,7 @@
   "hostModal": {
     "hostnameRequired": "Hostname is required.",
     "ipRequired": "At least one IP address is required.",
-    "ipInvalid": "Each IP address must be an IPv4 or IPv6 address.",
+    "ipInvalid": "{address} is not an IPv4 or IPv6 address.",
     "saved": "Host mapping {name} saved",
     "title": "Add Static Host Mapping",
     "editTitle": "Edit Static Host Mapping: {name}",

@@ -70,6 +70,7 @@ export function InterfaceSelect({
   const provided = interfaces !== undefined;
   const [fetched, setFetched] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (provided) return;
@@ -79,10 +80,15 @@ export function InterfaceSelect({
     showService
       .getAllInterfaces()
       .then((res) => {
-        if (active) setFetched(res.interfaces);
+        if (!active) return;
+        setFetched(res.interfaces);
+        setFailed(false);
       })
       .catch(() => {
-        if (active) setFetched([]);
+        // A failed load is an error, not an empty interface list.
+        if (!active) return;
+        setFetched([]);
+        setFailed(true);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -93,6 +99,7 @@ export function InterfaceSelect({
   }, [provided]);
 
   let list = provided ? interfaces! : fetched;
+  const loadFailed = !provided && failed;
   if (filter) list = list.filter(filter);
   // A fixed value is its own item, never a stray interface name.
   const fixed = extraOptions?.some((option) => option.value === value) ?? false;
@@ -105,9 +112,20 @@ export function InterfaceSelect({
       disabled={disabled}
     >
       <SelectTrigger id={id} className={className}>
-        <SelectValue placeholder={loading ? t("interfaceSelect.loading") : (placeholder ?? t("interfaceSelect.placeholder"))} />
+        <SelectValue
+          placeholder={
+            loading
+              ? t("interfaceSelect.loading")
+              : loadFailed
+                ? t("interfaceSelect.loadFailed")
+                : (placeholder ?? t("interfaceSelect.placeholder"))
+          }
+        />
       </SelectTrigger>
       <SelectContent>
+        {loadFailed && (
+          <div className="px-2 py-1.5 text-sm text-destructive">{t("interfaceSelect.loadFailed")}</div>
+        )}
         {noneOption && (
           <SelectItem value={toSelectValue(noneOption.value, noneOption.value)}>{noneOption.label}</SelectItem>
         )}
@@ -116,7 +134,7 @@ export function InterfaceSelect({
             {option.label}
           </SelectItem>
         ))}
-        {list.length === 0 && !noneOption && !extraOptions?.length ? (
+        {list.length === 0 && !noneOption && !extraOptions?.length && !loadFailed ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">{emptyText ?? t("interfaceSelect.empty")}</div>
         ) : (
           list.map((iface) => (

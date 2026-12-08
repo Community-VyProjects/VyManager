@@ -50,6 +50,11 @@ export function hostMappingProblem(draft: HostMappingDraft, existing: string[] |
   if (!create.hostname) return "hostnameRequired";
   if (existing && existing.includes(create.hostname)) return "exists";
   if (create.inet.length === 0) return "ipRequired";
-  if (create.inet.some((ip) => !(isValidIPv4(ip) || isValidIPv6(ip)))) return "ipInvalid";
+  if (invalidHostAddress(draft) !== null) return "ipInvalid";
   return null;
+}
+
+/** The first address in the dialog's IP list (typed value included) that is not an IPv4 or IPv6 address. */
+export function invalidHostAddress(draft: HostMappingDraft): string | null {
+  return buildHostMappingCreate(draft).inet.find((ip) => !(isValidIPv4(ip) || isValidIPv6(ip))) ?? null;
 }
