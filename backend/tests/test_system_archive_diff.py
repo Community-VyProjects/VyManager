@@ -93,3 +93,23 @@ def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):
 
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == "Backup file is not a valid VyOS config: blocks are nested too deeply"
+
+
+@pytest.mark.parametrize("depth", [65, 900, 985])
+def test_blocks_nested_past_the_limit_are_a_400_before_the_diff(client, fetched, depth):
+    """Under the parser's recursion limit the parse succeeds; the depth check refuses it before the encoder walks it."""
+    fetched["content"] = "".join(f"n{i} {{\n" for i in range(depth)) + "}\n" * depth
+
+    response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Backup file is not a valid VyOS config: blocks are nested too deeply"
+
+
+def test_blocks_nested_up_to_the_limit_are_diffed(client, fetched):
+    depth = 63
+    fetched["content"] = "".join(f"n{i} {{\n" for i in range(depth)) + "leaf x\n" + "}\n" * depth
+
+    response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
+
+    assert response.status_code == 200, response.text

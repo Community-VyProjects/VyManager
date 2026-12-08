@@ -17,7 +17,7 @@ commit-archive location with a password comes back masked
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
-from .archive_location import MASKED_PASSWORD, archive_locations, mask_archive_location
+from .archive_location import MASKED_SECRET, archive_locations, mask_archive_location
 from .system import (
     CONNTRACK_RULE_FAMILIES,
     CONNTRACK_RULE_UDP_STATES,
@@ -28,9 +28,6 @@ from .system import (
 
 if TYPE_CHECKING:
     from .system import SystemMapper
-
-# Stands in for a secret the device has, as the sibling config routes mask it.
-MASKED_SECRET = MASKED_PASSWORD
 
 
 def _as_list(val: Any) -> List[Any]:

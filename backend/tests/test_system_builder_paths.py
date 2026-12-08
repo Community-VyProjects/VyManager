@@ -71,6 +71,7 @@ COMMON_CASES = [
     ("delete_domain_name", ("_",), "delete", ["system", "domain-name"]),
     ("delete_domain_search", ("_", "example.net"), "delete", ["system", "domain-search", "example.net"]),
     ("delete_flow_accounting", ("_",), "delete", ["system", "flow-accounting"]),
+    ("delete_flow_accounting_netflow", ("_",), "delete", ["system", "flow-accounting", "netflow"]),
     ("delete_flow_accounting_enable_egress", ("_",), "delete", ["system", "flow-accounting", "enable-egress"]),
     ("delete_flow_accounting_netflow_engine_id", ("_",), "delete", ["system", "flow-accounting", "netflow", "engine-id"]),
     ("delete_flow_accounting_netflow_max_flows", ("_",), "delete", ["system", "flow-accounting", "netflow", "max-flows"]),
@@ -321,6 +322,7 @@ V14_CASES = [
     ("delete_flow_accounting_sflow_sampling_rate", ("_",), "delete", ["system", "flow-accounting", "sflow", "sampling-rate"]),
     ("delete_flow_accounting_sflow_server", ("192.0.2.20",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.20"]),
     ("delete_flow_accounting_sflow_server_port", ("192.0.2.20",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.20", "port"]),
+    ("delete_flow_accounting_sflow", ("_",), "delete", ["system", "flow-accounting", "sflow"]),
     ("delete_performance_profile", ("_", "throughput"), "delete", ["system", "option", "performance", "throughput"]),
     ("delete_syslog_file", ("router.log",), "delete", ["system", "syslog", "file", "router.log"]),
     ("delete_syslog_file_facility", ("router.log", "all"), "delete", ["system", "syslog", "file", "router.log", "facility", "all"]),
@@ -901,3 +903,12 @@ def test_an_order_that_is_not_the_configured_numbers_is_refused(order):
 def test_reorder_checks_the_table_and_family(table, family):
     with pytest.raises(ValueError, match="Invalid conntrack rule"):
         SystemBatchBuilder("1.5").reorder_conntrack_rules(table, family, RULES, [10, 20, 30])
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_the_masked_proxy_password_is_never_written(version):
+    """GET /config returns the proxy password as the mask; sending it back must not replace the secret."""
+    builder = SystemBatchBuilder(version=version)
+    with pytest.raises(ValueError, match="not the masked one"):
+        builder.set_proxy_password("_", "***")
+    assert builder.is_empty()

@@ -136,3 +136,6 @@ class SystemMapperV1_4(SystemMapper):
 
     def get_delete_flow_accounting_sflow_server_port_path(self, server: str) -> List[str]:
         return self.get_flow_accounting_sflow_server_path(server) + ["port"]
+
+    def get_delete_flow_accounting_sflow_path(self) -> List[str]:
+        return list(FLOW_ACCOUNTING_SFLOW)

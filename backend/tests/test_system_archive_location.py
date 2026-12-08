@@ -77,7 +77,10 @@ def _client(monkeypatch, service, calls):
         (REAL, MASKED),
         ("ftp://user:p:a:ss@host:2121/dir/", "ftp://user:***@host:2121/dir/"),
         ("http://user:pass@host/a@b", "http://user:***@host/a@b"),
-        ("sftp://user@host/cfg", "sftp://user@host/cfg"),
+        ("sftp://user@host/cfg", "sftp://***@host/cfg"),
+        ("git+https://ghp_token@github.com/o/r.git", "git+https://***@github.com/o/r.git"),
+        ("git+https://user:pw@[bad/path", "git+https://***@[bad/path"),
+        ("ssh://user:pw@[::1/x@y", "ssh://***@y"),
         ("tftp://host/cfg", "tftp://host/cfg"),
         (PLAIN, PLAIN),
         (MASKED, MASKED),
@@ -92,6 +95,15 @@ def test_resolve_takes_the_masked_or_the_real_form():
     assert resolve_archive_location(MASKED, [PLAIN, REAL]) == REAL
     assert resolve_archive_location(REAL, [PLAIN, REAL]) == REAL
     assert resolve_archive_location(PLAIN, [PLAIN, REAL]) == PLAIN
+
+
+def test_resolve_prefers_an_exact_match_over_two_masked_matches():
+    twin = MASKED.replace("***", "different-secret")
+    assert mask_archive_location(twin) == MASKED
+    assert resolve_archive_location(REAL, [REAL, twin]) == REAL
+    assert resolve_archive_location(twin, [REAL, twin]) == twin
+    with pytest.raises(ValueError, match="more than one"):
+        resolve_archive_location(MASKED, [REAL, twin])
 
 
 def test_resolve_refuses_no_match_and_two_matches():

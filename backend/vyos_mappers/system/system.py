@@ -202,6 +202,7 @@ class SystemMapper(BaseFeatureMapper):
             "get_flow_accounting_sflow_server_path",
             "get_flow_accounting_sflow_server_port_path",
             "get_delete_flow_accounting_sflow_server_port_path",
+            "get_delete_flow_accounting_sflow_path",
         ),
         # 1.5
         SYSLOG_MARKER_DISABLE_NODE: ("get_syslog_marker_disable_path",),
@@ -1054,6 +1055,9 @@ class SystemMapper(BaseFeatureMapper):
 
     def get_delete_flow_accounting_netflow_version_path(self) -> List[str]:
         return ["system", "flow-accounting", "netflow", "version"]
+
+    def get_delete_flow_accounting_netflow_path(self) -> List[str]:
+        return ["system", "flow-accounting", "netflow"]
 
     def get_flow_accounting_vrf_path(self, vrf: str) -> List[str]:
         return ["system", "flow-accounting", "vrf", vrf]

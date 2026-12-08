@@ -36,7 +36,7 @@ from typing import Any, Dict, List, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.archive_location import MASKED_PASSWORD
+from vyos_mappers.system.archive_location import MASKED_SECRET
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
     CONNTRACK_LOG_EVENTS,
@@ -869,7 +869,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_commit_revisions_path())
 
     def add_commit_archive_location(self, scope: str, url: str) -> "SystemBatchBuilder":
-        if MASKED_PASSWORD in url:
+        if MASKED_SECRET in url:
             raise ValueError("Archive location must hold the real password, not the masked one")
         return self.add_set(self.mapper.get_commit_archive_location_path(url))
 
@@ -1395,6 +1395,8 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_proxy_username_path())
 
     def set_proxy_password(self, scope: str, password: str) -> "SystemBatchBuilder":
+        if password == MASKED_SECRET:
+            raise ValueError("Proxy password must be the real password, not the masked one")
         return self.add_set(self.mapper.get_proxy_password_path(password))
 
     def delete_proxy_password(self, scope: str) -> "SystemBatchBuilder":
@@ -1530,6 +1532,9 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_flow_accounting_vrf(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_flow_accounting_vrf_path())
 
+    def delete_flow_accounting_netflow(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_path())
+
     def delete_flow_accounting(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_flow_accounting_path())
 
@@ -1647,6 +1652,9 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(
             self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_server_port_path", server)
         )
+
+    def delete_flow_accounting_sflow(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_path"))
 
     # =========================================================================
     # Conntrack rule reorder (the reorder route; not a batch op)

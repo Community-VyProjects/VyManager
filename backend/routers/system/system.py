@@ -49,20 +49,39 @@ router = APIRouter(prefix="/vyos/system", tags=["system"])
 # A config.boot of a large router is a few MB; anything far above that is not a
 # backup the diff should parse.
 MAX_ARCHIVE_DIFF_CHARS = 16 * 1024 * 1024
+# No VyOS config nests anywhere near this deep; a deeper backup is refused
+# before the diff and the response encoder walk it recursively.
+MAX_ARCHIVE_DIFF_DEPTH = 64
+
+
+def _nesting_depth(tree: Any) -> int:
+    """How deep the nested dicts of ``tree`` go (iterative, so any depth is safe)."""
+    deepest = 0
+    stack = [(tree, 1)]
+    while stack:
+        node, depth = stack.pop()
+        if isinstance(node, dict):
+            deepest = max(deepest, depth)
+            stack.extend((child, depth + 1) for child in node.values())
+        elif isinstance(node, list):
+            stack.extend((child, depth) for child in node)
+    return deepest
 
 
 def _diff_backup_against_running(content: str, full_config: Dict[str, Any]) -> tuple:
     """Strict-parse a backup file and diff it against the running config.
 
     CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
-    that is not well formed, and for blocks nested deeper than the recursive
-    parse and diff can walk (no VyOS config nests that deep).
+    that is not well formed, and for blocks nested deeper than
+    ``MAX_ARCHIVE_DIFF_DEPTH`` (no VyOS config nests that deep).
     """
     try:
         backup_config = parse_vyos_config(content, strict=True)
-        return deep_diff(backup_config, full_config)
     except RecursionError:
         raise ValueError("blocks are nested too deeply") from None
+    if _nesting_depth(backup_config) > MAX_ARCHIVE_DIFF_DEPTH:
+        raise ValueError("blocks are nested too deeply")
+    return deep_diff(backup_config, full_config)
 
 
 def _resolve_location(service: Any, full_config: Dict[str, Any], given: str) -> str:
