@@ -142,8 +142,8 @@ describe("named list select", () => {
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
     assert.match(page, /if \(loading && !config\)/);
     assert.match(page, /onClick=\{\(\) => loadData\(true\)\}\s+disabled=\{loading\}/);
-    assert.match(page, /if \(!open && !pageConfirmSaving\)/);
-    assert.equal((page.match(/if \(!open && !bmpSaving\)/g) ?? []).length, 2);
+    assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
+    assert.doesNotMatch(page, /<AlertDialog\b/);
   });
 
   it("offers the lab graceful-restart values and rejects a BGP neighbor or peer group that exists", () => {

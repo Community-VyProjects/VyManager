@@ -75,10 +75,10 @@ import { bfdService } from "@/lib/api/bfd";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import type { ApiError } from "@/lib/types/api";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { IsisInterfaceModal } from "./IsisInterfaceModal";
 import { IsisRedistributeModal } from "./IsisRedistributeModal";
 import { IsisDefaultInfoModal } from "./IsisDefaultInfoModal";
-import { IsisConfirmDialog, type IsisConfirm } from "./IsisConfirmDialog";
 import { IsisTimersCard, IsisSpfDelayCard } from "./IsisTimersCards";
 import { IsisSegmentRoutingCard, IsisTrafficEngineeringCard } from "./IsisAdvancedCards";
 import { IsisFrrCard } from "./IsisFrrCard";
@@ -156,7 +156,13 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const [ifaceModal, setIfaceModal] = useState<Modal<IsisInterface>>(null);
   const [redistModal, setRedistModal] = useState<Modal<{ family: IsisFamily; entry: IsisRedistributeEntry }>>(null);
   const [defaultInfoModal, setDefaultInfoModal] = useState<Modal<{ family: IsisFamily; entry: IsisDefaultInfoEntry }>>(null);
-  const [confirm, setConfirm] = useState<IsisConfirm | null>(null);
+  // The action stays set after close so the dialog text does not change while it animates out.
+  const [confirm, setConfirm] = useState<PageConfirmAction | null>(null);
+  const [confirmOpen, setConfirmOpen] = useState(false);
+  const openConfirm = (action: PageConfirmAction) => {
+    setConfirm(action);
+    setConfirmOpen(true);
+  };
 
   const general = useIsisSection<IsisGeneralForm>(t("page.saveConfigFailed"));
   /** A page action the lab would reject (shown above the tabs). */
@@ -274,13 +280,14 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
       return;
     }
     setActionError(null);
-    setConfirm({
+    openConfirm({
       title: t("delete.interfaceTitle"),
       description: t.rich("delete.interfaceDescription", {
         name: iface.name,
         mono: (chunks) => <strong className="font-mono">{chunks}</strong>,
       }),
       confirmLabel: t("delete.remove"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
         await service.deleteInterface(iface.name);
@@ -290,7 +297,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   };
 
   const confirmDeleteRedistribute = (family: IsisFamily, entry: IsisRedistributeEntry) =>
-    setConfirm({
+    openConfirm({
       title: t("delete.redistributeTitle"),
       description: t.rich("delete.redistributeDescription", {
         protocol: entry.protocol,
@@ -299,6 +306,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         b: (chunks) => <strong>{chunks}</strong>,
       }),
       confirmLabel: t("delete.remove"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
         await service.deleteRedistribute(family, redistEntries[family], entry);
@@ -307,10 +315,11 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     });
 
   const confirmDeleteDefaultInfo = (family: IsisFamily, entry: IsisDefaultInfoEntry) =>
-    setConfirm({
+    openConfirm({
       title: t("delete.defaultInfoTitle"),
       description: t("delete.defaultInfoDescription", { family, level: entry.level }),
       confirmLabel: t("delete.remove"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
         await service.deleteDefaultInfo(family, defaultInfoEntries[family], entry);
@@ -319,10 +328,11 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     });
 
   const confirmDeleteIsis = () =>
-    setConfirm({
+    openConfirm({
       title: t("delete.isisTitle"),
       description: scope ? scope.text.deleteDescription : t("delete.isisDescription"),
       confirmLabel: t("delete.isisTitle"),
+      failedMessage: t("confirm.failed"),
       destructive: true,
       run: async () => {
         await service.deleteIsis();
@@ -994,7 +1004,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                       service={service}
                       canEdit={canChange}
                       setupProblem={setupProblem}
-                      onConfirm={setConfirm}
+                      onConfirm={openConfirm}
                       reload={reload}
                     />
                   )}
@@ -1057,7 +1067,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         />
       )}
 
-      <IsisConfirmDialog confirm={confirm} onClose={() => setConfirm(null)} />
+      <PageConfirmDialog open={confirmOpen} onOpenChange={setConfirmOpen} action={confirm} />
     </>
   );
 }

@@ -61,7 +61,7 @@ import type { ApiError } from "@/lib/types/api";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useProblemText } from "./DHCPv6ServerFields";
-import { DHCPv6ServerConfirmDialog } from "./DHCPv6ServerConfirmDialog";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { DHCPv6ServerGlobalModal } from "./DHCPv6ServerGlobalModal";
 import { DHCPv6ServerNetworkModal } from "./DHCPv6ServerNetworkModal";
 import { DHCPv6ServerSubnetModal } from "./DHCPv6ServerSubnetModal";
@@ -1182,20 +1182,21 @@ export function DHCPv6ServerContent() {
         </>
       )}
 
-      {pending && text && (
-        <DHCPv6ServerConfirmDialog
-          key={`confirm-${modalKey}`}
-          open={confirmOpen}
-          onOpenChange={setConfirmOpen}
-          title={text.title}
-          description={text.description}
-          confirmLabel={text.confirmLabel}
-          failedMessage={text.failed}
-          onConfirm={() => runPending(pending)}
-          onSuccess={afterSave}
-          destructive={pending.kind !== "serverToggle" && pending.kind !== "networkToggle"}
-        />
-      )}
+      <PageConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        action={
+          pending && text && {
+            title: text.title,
+            description: text.description,
+            confirmLabel: text.confirmLabel,
+            failedMessage: text.failed,
+            destructive: pending.kind !== "serverToggle" && pending.kind !== "networkToggle",
+            run: () => runPending(pending),
+            onSuccess: afterSave,
+          }
+        }
+      />
     </div>
   );
 }

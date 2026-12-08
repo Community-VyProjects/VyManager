@@ -8,16 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -36,8 +27,6 @@ import {
   ArrowUpFromLine,
   ArrowDownToLine,
   Network,
-  Loader2,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -62,6 +51,14 @@ type PendingAction =
   | { kind: IgmpToggle; value: boolean }
   | { kind: "remove" };
 
+/** Whether the change a confirm was opened for still applies to the loaded config. */
+function actionCurrent(config: IgmpProxyConfig | null, pending: PendingAction): boolean {
+  if (!config?.configured) return false;
+  if (pending.kind === "disable") return config.disabled !== pending.value;
+  if (pending.kind === "quickleave") return config.disable_quickleave !== pending.value;
+  return true;
+}
+
 export function IgmpProxyContent() {
   const t = useTranslations("igmpProxy");
   const tc = useTranslations("common");
@@ -77,8 +74,6 @@ export function IgmpProxyContent() {
   // Page confirm dialog. The action stays set after close so the text does not change while it animates out.
   const [action, setAction] = useState<PendingAction | null>(null);
   const [actionOpen, setActionOpen] = useState(false);
-  const [actionSaving, setActionSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   // Modal state. Each open bumps the modal's key so it mounts with fresh fields; the subject
   // (edited row, deleted name) stays set after close so the dialog does not change while it animates out.
@@ -155,21 +150,17 @@ export function IgmpProxyContent() {
     if (!config?.configured || !hasWritePermission) return;
     const value = kind === "disable" ? !config.disabled : !config.disable_quickleave;
     setAction({ kind, value });
-    setActionError(null);
     setActionOpen(true);
   };
 
   const openRemove = () => {
     if (!config?.configured || !hasWritePermission) return;
     setAction({ kind: "remove" });
-    setActionError(null);
     setActionOpen(true);
   };
 
-  const handleActionOpenChange = (next: boolean) => {
-    if (next || actionSaving) return;
-    setActionOpen(false);
-  };
+  // A refresh that already applied the change, or removed the proxy, closes the open confirm.
+  if (actionOpen && action && !actionCurrent(config, action)) setActionOpen(false);
 
   const actionFailedKey = (pending: PendingAction) => {
     if (pending.kind === "disable") return "content.updateStatusFailed";
@@ -177,27 +168,14 @@ export function IgmpProxyContent() {
     return "content.removeFailed";
   };
 
-  const handleActionApply = async (event: React.MouseEvent) => {
-    event.preventDefault();
-    if (!action) return;
-    setActionSaving(true);
-    setActionError(null);
-    try {
-      if (action.kind === "disable") {
-        await igmpProxyService.setDisabled(action.value);
-      } else if (action.kind === "quickleave") {
-        await igmpProxyService.setDisableQuickleave(action.value);
-      } else {
-        await igmpProxyService.deleteProxy();
-      }
-    } catch (err) {
-      setActionError((err as ApiError).message || t(actionFailedKey(action)));
-      setActionSaving(false);
-      return;
+  const runAction = async (pending: PendingAction) => {
+    if (pending.kind === "disable") {
+      await igmpProxyService.setDisabled(pending.value);
+    } else if (pending.kind === "quickleave") {
+      await igmpProxyService.setDisableQuickleave(pending.value);
+    } else {
+      await igmpProxyService.deleteProxy();
     }
-    setActionSaving(false);
-    setActionOpen(false);
-    await reload();
   };
 
   const actionDescription = (pending: PendingAction) => {
@@ -629,37 +607,21 @@ export function IgmpProxyContent() {
         onConfirm={handleDeleteInterface}
       />
 
-      <AlertDialog open={actionOpen} onOpenChange={handleActionOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("confirm.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{action && actionDescription(action)}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {actionError && (
-            <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <p className="whitespace-pre-wrap">{actionError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={actionSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleActionApply}
-              disabled={actionSaving}
-              className={
-                action?.kind === "remove"
-                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  : undefined
-              }
-            >
-              {actionSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("confirm.apply")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog
+        open={actionOpen}
+        onOpenChange={setActionOpen}
+        action={
+          action && {
+            title: t("confirm.title"),
+            description: actionDescription(action),
+            confirmLabel: t("confirm.apply"),
+            failedMessage: t(actionFailedKey(action)),
+            destructive: action.kind === "remove",
+            run: () => runAction(action),
+            onSuccess: () => void reload(),
+          }
+        }
+      />
     </>
   );
 }

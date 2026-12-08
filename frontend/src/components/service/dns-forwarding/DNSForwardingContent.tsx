@@ -32,7 +32,7 @@ import { DNSForwardingNameServerModal } from "./DNSForwardingNameServerModal";
 import { DNSForwardingDomainModal } from "./DNSForwardingDomainModal";
 import { DNSForwardingAuthDomainModal } from "./DNSForwardingAuthDomainModal";
 import { DNSForwardingZoneCacheModal } from "./DNSForwardingZoneCacheModal";
-import { DNSForwardingConfirmDialog } from "./DNSForwardingConfirmDialog";
+import { PageConfirmDialog } from "@/components/ui/page-confirm-dialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -702,31 +702,36 @@ export function DNSForwardingContent() {
         />
       )}
 
-      {deleteTarget && (
-        <DNSForwardingConfirmDialog
-          key={`delete-${modalKey}`}
-          open={deleteOpen}
-          onOpenChange={setDeleteOpen}
-          title={deleteTitles[deleteTarget.kind]}
-          description={deleteDescription(deleteTarget)}
-          confirmLabel={tc("delete")}
-          failedMessage={t("delete.failed")}
-          onConfirm={() => runDelete(deleteTarget)}
-          onSuccess={afterSave}
-        />
-      )}
+      <PageConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        action={
+          deleteTarget && {
+            title: deleteTitles[deleteTarget.kind],
+            description: deleteDescription(deleteTarget),
+            confirmLabel: tc("delete"),
+            failedMessage: t("delete.failed"),
+            destructive: true,
+            run: () => runDelete(deleteTarget),
+            onSuccess: afterSave,
+          }
+        }
+      />
 
-      <DNSForwardingConfirmDialog
+      <PageConfirmDialog
         open={removeOpenFor !== null && removeOpenFor === config.configured}
         onOpenChange={(next) => {
           if (!next) setRemoveOpenFor(null);
         }}
-        title={t("service.remove")}
-        description={t("service.removeDescription")}
-        confirmLabel={tc("remove")}
-        failedMessage={t("service.removeFailed")}
-        onConfirm={() => dnsForwardingService.removeForwarding()}
-        onSuccess={afterSave}
+        action={{
+          title: t("service.remove"),
+          description: t("service.removeDescription"),
+          confirmLabel: tc("remove"),
+          failedMessage: t("service.removeFailed"),
+          destructive: true,
+          run: () => dnsForwardingService.removeForwarding(),
+          onSuccess: afterSave,
+        }}
       />
     </>
   );
