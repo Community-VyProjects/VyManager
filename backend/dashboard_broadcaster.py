@@ -619,8 +619,8 @@ class DeviceDataBroadcaster:
                 "type": "qos-stats",
                 "data": {
                     "applied": bool(shaper.interfaces) or bool(cake),
-                    "interfaces": [i.dict() for i in shaper.interfaces],
-                    "cake": [c.dict() for c in cake],
+                    "interfaces": [i.model_dump() for i in shaper.interfaces],
+                    "cake": [c.model_dump() for c in cake],
                 },
             })
         except Exception:
