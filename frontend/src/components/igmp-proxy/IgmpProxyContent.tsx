@@ -68,7 +68,7 @@ export function IgmpProxyContent() {
   const [actionOpen, setActionOpen] = useState(false);
 
   // Modal state. Each open bumps the modal's key so it mounts with fresh fields; the subject
-  // (edited row, deleted name) stays set after close so the dialog does not change while it animates out.
+  // (edited row) stays set after close so the dialog does not change while it animates out.
   const [setupModalOpen, setSetupModalOpen] = useState(false);
   const [setupModalKey, setSetupModalKey] = useState(0);
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
