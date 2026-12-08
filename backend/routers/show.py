@@ -148,10 +148,12 @@ async def get_firewall_statistics(request: Request):
         if zones and not policies:
             try:
                 config = await run_in_threadpool(service.get_full_config, refresh=False)
-                zone_chains = zone_chain_names(config)
-            except Exception:
+            except Exception as e:
+                # Without the zone chains a zones-only viewer would see no
+                # rows, which reads as "no counters".
                 logger.exception("Unable to read zone chain names for statistics filter")
-                zone_chains = {"ipv4": set(), "ipv6": set()}
+                raise HTTPException(status_code=502, detail="Unable to read firewall statistics") from e
+            zone_chains = zone_chain_names(config)
         return filter_firewall_statistics(
             stats,
             policies=policies,
