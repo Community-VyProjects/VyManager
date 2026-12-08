@@ -339,14 +339,17 @@ export function BgpContent() {
   /**
    * Opens the page Cancel / Apply dialog for one change. A refused commit throws, so the dialog
    * stays open with the device error; a successful one reloads the config before it closes.
+   * `clearError` drops the error its section still shows from an earlier attempt once this change runs.
    */
-  const confirmChange = ({ commit, ...action }: Omit<PageConfirmAction, "run"> & { commit: () => Promise<VyOSResponse> }) => {
-    // The new change supersedes an error a section still shows from an earlier attempt.
-    setAfError(null);
-    setBmpError(null);
+  const confirmChange = ({
+    commit,
+    clearError,
+    ...action
+  }: Omit<PageConfirmAction, "run"> & { commit: () => Promise<VyOSResponse>; clearError?: () => void }) => {
     setPageConfirm({
       ...action,
       run: async () => {
+        clearError?.();
         const message = failedSaveMessage(await commit(), action.failedMessage);
         if (message) throw new Error(message);
         await loadData(true);
@@ -361,6 +364,7 @@ export function BgpContent() {
     description: target,
     confirmLabel: tc("save"),
     failedMessage: t("content.saveFailed"),
+    clearError: () => setBmpError(null),
   });
 
   // ==========================================================================
@@ -1318,6 +1322,7 @@ export function BgpContent() {
                                         description: flag,
                                         confirmLabel: tc("save"),
                                         failedMessage: t("content.evpnFlagFailed"),
+                                        clearError: () => setAfError(null),
                                         commit: () => bgpService.setL2vpnEvpnFlag(flag, c === true),
                                       })
                                     }
@@ -1370,6 +1375,7 @@ export function BgpContent() {
                                             confirmLabel: tc("delete"),
                                             failedMessage: t("content.deleteNetworkFailed"),
                                             destructive: true,
+                                            clearError: () => setAfError(null),
                                             commit: () => bgpService.deleteNetwork(selectedAfi, net.prefix),
                                           })
                                         }
@@ -1449,6 +1455,7 @@ export function BgpContent() {
                                             confirmLabel: tc("delete"),
                                             failedMessage: t("content.deleteRedistributeFailed"),
                                             destructive: true,
+                                            clearError: () => setAfError(null),
                                             commit: () => (rd.protocol === "table" && rd.table
                                               ? bgpService.deleteRedistributeTable(selectedAfi, rd.table)
                                               : bgpService.deleteRedistribute(selectedAfi, rd.protocol)),
@@ -1596,6 +1603,7 @@ export function BgpContent() {
                                             confirmLabel: tc("delete"),
                                             failedMessage: t("content.deleteAggregateFailed"),
                                             destructive: true,
+                                            clearError: () => setAfError(null),
                                             commit: () => bgpService.deleteAggregateAddress(selectedAfi, agg.prefix),
                                           })
                                         }
@@ -2204,6 +2212,7 @@ export function BgpContent() {
                               confirmLabel: tc("delete"),
                               failedMessage: t("content.saveFailed"),
                               destructive: true,
+                              clearError: () => setBmpError(null),
                               commit: async () => {
                                 const result = await bgpService.deleteBmpTarget(target.name);
                                 if (result.success !== false) {

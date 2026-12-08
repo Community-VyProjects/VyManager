@@ -567,6 +567,7 @@ export function IgmpProxyContent() {
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Button
+                                aria-label={tc("edit")}
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
@@ -576,6 +577,7 @@ export function IgmpProxyContent() {
                                 <Pencil className="h-4 w-4" />
                               </Button>
                               <Button
+                                aria-label={tc("delete")}
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
