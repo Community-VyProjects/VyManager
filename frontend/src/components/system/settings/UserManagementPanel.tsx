@@ -22,22 +22,28 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Plus, Trash2, UserPlus, Edit2 } from "lucide-react";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, Plus, Trash2, UserPlus, Edit2 } from "lucide-react";
-import { systemSettingsService, type SystemConfig, type SystemCapabilities, type LoginUser } from "@/lib/api/system-settings";
+  leafText,
+  systemSettingsService,
+  type LoginSettingsValues,
+  type LoginSshKey,
+  type LoginUser,
+  type OperatorGroup,
+  type SystemConfig,
+  type SystemCapabilities,
+} from "@/lib/api/system-settings";
+import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
+import { beginSave } from "@/lib/pending-signal";
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
-import { beginSave } from "@/lib/pending-signal";
+import { OperatorGroupModal } from "./OperatorGroupModal";
+import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import { failedSaveMessage } from "./save-results";
+import { LOGIN_TIMEOUT_BOUNDS, MAX_LOGIN_SESSION_BOUNDS } from "./login-form";
+import { rangeProblem } from "./settings-ranges";
 
 interface Props {
   config: SystemConfig;
@@ -46,133 +52,167 @@ interface Props {
   onRefresh: () => void;
 }
 
+/** What a page-level confirm removes. */
+type Removal =
+  | { kind: "user"; username: string }
+  | { kind: "key"; username: string; keyName: string }
+  | { kind: "group"; name: string };
+
+function loginSettingsValues(config: SystemConfig): LoginSettingsValues {
+  return {
+    timeout: leafText(config.login.timeout),
+    maxSessions: leafText(config.max_login_session),
+    preBanner: config.login.banners.pre_login ?? "",
+    postBanner: config.login.banners.post_login ?? "",
+  };
+}
+
 export function UserManagementPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemLogin");
   const tc = useTranslations("common");
   const { toast } = useToast();
 
-  // User CRUD modals
+  // Modals get a fresh key per open so their fields seed from props.
+  const [modalKey, setModalKey] = useState(0);
   const [userModalOpen, setUserModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<LoginUser | null>(null);
-  const [deleteUserTarget, setDeleteUserTarget] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  const [sshModalOpen, setSshModalOpen] = useState(false);
+  const [sshTarget, setSshTarget] = useState<{ user: LoginUser; key: LoginSshKey | null } | null>(null);
+  const [groupModalOpen, setGroupModalOpen] = useState(false);
+  const [editingGroup, setEditingGroup] = useState<OperatorGroup | null>(null);
 
-  // SSH key modal
-  const [sshModalUser, setSshModalUser] = useState<string | null>(null);
+  // Page-level removal confirm; the subject outlives close so the text does not flip.
+  const [removal, setRemoval] = useState<Removal | null>(null);
+  const [removalOpen, setRemovalOpen] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  const [removalError, setRemovalError] = useState<string | null>(null);
 
-  // SSH key delete
-  const [deleteSshTarget, setDeleteSshTarget] = useState<{ username: string; keyName: string } | null>(null);
-  const [deletingSsh, setDeletingSsh] = useState(false);
-
-  // Login settings editing
+  // Login settings (draft saved by Save)
   const [editingLogin, setEditingLogin] = useState(false);
-  const [loginTimeout, setLoginTimeout] = useState<string>(
-    config.login.timeout ? String(config.login.timeout) : ""
-  );
-  const [preBanner, setPreBanner] = useState(config.login.banners.pre_login ?? "");
-  const [postBanner, setPostBanner] = useState(config.login.banners.post_login ?? "");
+  const [loginDraft, setLoginDraft] = useState<LoginSettingsValues>(() => loginSettingsValues(config));
   const [loginSaving, setLoginSaving] = useState(false);
   const [loginError, setLoginError] = useState<string | null>(null);
 
-  const openCreateUser = () => {
-    setEditingUser(null);
-    setUserModalOpen(true);
-  };
+  const supportsOperatorGroups = capabilities.login.supports_operator_group;
+  const groups = config.login.operator_groups;
 
-  const openEditUser = (user: LoginUser) => {
+  const openUserModal = (user: LoginUser | null) => {
     setEditingUser(user);
+    setModalKey((k) => k + 1);
     setUserModalOpen(true);
   };
 
-  const confirmDeleteUser = (username: string) => {
-    setDeleteUserTarget(username);
+  const openSshModal = (user: LoginUser, key: LoginSshKey | null) => {
+    setSshTarget({ user, key });
+    setModalKey((k) => k + 1);
+    setSshModalOpen(true);
   };
 
-  const handleDeleteUser = async () => {
+  const openGroupModal = (group: OperatorGroup | null) => {
+    setEditingGroup(group);
+    setModalKey((k) => k + 1);
+    setGroupModalOpen(true);
+  };
+
+  const askRemoval = (next: Removal) => {
+    setRemoval(next);
+    setRemovalError(null);
+    setRemovalOpen(true);
+  };
+
+  const handleRemove = async () => {
     const staged = beginSave();
-    if (!deleteUserTarget) return;
-    setDeleting(true);
+    if (!removal) return;
+    setRemoving(true);
+    setRemovalError(null);
     try {
-      const result = await systemSettingsService.deleteUser(deleteUserTarget);
-      if (!result.success) {
-        toast.error(t("deleteFailed"), result.error ?? t("users.deleteUserFailed"));
-      } else {
-        if (staged()) toast.staged(t("users.userDeleted"), t("users.userDeletedDetail", { name: deleteUserTarget }));
-        onRefresh();
+      const result =
+        removal.kind === "user"
+          ? await systemSettingsService.deleteUser(removal.username)
+          : removal.kind === "key"
+            ? await systemSettingsService.deleteSshKey(removal.username, removal.keyName)
+            : await systemSettingsService.deleteOperatorGroup(removal.name);
+      const fallback =
+        removal.kind === "user"
+          ? t("users.deleteUserFailed")
+          : removal.kind === "key"
+            ? t("users.deleteKeyFailed")
+            : t("operatorGroups.deleteFailed");
+      const refused = failedSaveMessage(result, fallback);
+      if (refused) {
+        setRemovalError(refused);
+        return;
       }
-    } catch {
-      toast.error(t("deleteFailed"), t("unexpectedError"));
+      const done =
+        removal.kind === "user"
+          ? t("users.userDeleted")
+          : removal.kind === "key"
+            ? t("users.keyRemoved")
+            : t("operatorGroups.deleted");
+      if (staged()) toast.staged(done);
+      setRemovalOpen(false);
+      onRefresh();
+    } catch (err) {
+      setRemovalError(thrownMessage(err, tc("unexpectedError")));
     } finally {
-      setDeleting(false);
-      setDeleteUserTarget(null);
+      setRemoving(false);
     }
   };
 
-  const handleDeleteSshKey = async () => {
-    const staged = beginSave();
-    if (!deleteSshTarget) return;
-    setDeletingSsh(true);
-    try {
-      const result = await systemSettingsService.deleteSshKey(
-        deleteSshTarget.username,
-        deleteSshTarget.keyName
-      );
-      if (!result.success) {
-        toast.error(t("deleteFailed"), result.error ?? t("users.deleteKeyFailed"));
-      } else {
-        if (staged()) toast.staged(t("users.keyRemoved"));
-        onRefresh();
-      }
-    } catch {
-      toast.error(t("deleteFailed"), t("unexpectedError"));
-    } finally {
-      setDeletingSsh(false);
-      setDeleteSshTarget(null);
-    }
+  const startEditingLogin = () => {
+    setLoginDraft(loginSettingsValues(config));
+    setLoginError(null);
+    setEditingLogin(true);
   };
 
   const handleSaveLoginSettings = async () => {
     const staged = beginSave();
-    setLoginSaving(true);
     setLoginError(null);
+    const out = rangeProblem<"sessionTimeout" | "maxLoginSessions">([
+      ["sessionTimeout", loginDraft.timeout, LOGIN_TIMEOUT_BOUNDS],
+      ["maxLoginSessions", loginDraft.maxSessions, MAX_LOGIN_SESSION_BOUNDS],
+    ]);
+    if (out) {
+      setLoginError(tc("rangeError", { field: t(`users.${out.field}`), min: out.min, max: out.max }));
+      return;
+    }
+    setLoginSaving(true);
     try {
-      const timeoutVal = loginTimeout ? parseInt(loginTimeout, 10) : null;
-      const timeoutChanged = timeoutVal !== config.login.timeout;
-      const preBannerChanged = preBanner !== (config.login.banners.pre_login ?? "");
-      const postBannerChanged = postBanner !== (config.login.banners.post_login ?? "");
-
-      if (!timeoutChanged && !preBannerChanged && !postBannerChanged) {
-        setEditingLogin(false);
+      const result = await systemSettingsService.saveLoginSettings(loginSettingsValues(config), loginDraft);
+      const refused = failedSaveMessage(result, t("users.saveLoginFailed"));
+      if (refused) {
+        setLoginError(refused);
         return;
       }
-
-      const result = await systemSettingsService.updateLoginSettings({
-        timeout: timeoutChanged && timeoutVal !== null ? timeoutVal : undefined,
-        clearTimeout: timeoutChanged && timeoutVal === null,
-        preLoginBanner: preBannerChanged && preBanner ? preBanner : undefined,
-        clearPreLoginBanner: preBannerChanged && !preBanner,
-        postLoginBanner: postBannerChanged && postBanner ? postBanner : undefined,
-        clearPostLoginBanner: postBannerChanged && !postBanner,
-      });
-
-      if (!result.success) {
-        setLoginError(result.error ?? t("users.saveLoginFailed"));
-        return;
-      }
-
       if (staged()) toast.staged(t("users.loginSaved"));
       setEditingLogin(false);
       onRefresh();
-    } catch {
-      setLoginError(t("unexpectedError"));
+    } catch (err) {
+      setLoginError(thrownMessage(err, tc("unexpectedError")));
     } finally {
       setLoginSaving(false);
     }
   };
 
+  const notSet = <span className="text-muted-foreground">{tc("notSet")}</span>;
+
+  const removalTitle =
+    removal?.kind === "user"
+      ? t("users.deleteUserTitle")
+      : removal?.kind === "key"
+        ? t("users.removeKeyTitle")
+        : t("operatorGroups.deleteTitle");
+  const strong = (chunks: React.ReactNode) => <strong>{chunks}</strong>;
+  const removalDescription =
+    removal?.kind === "user"
+      ? t.rich("users.deleteUserConfirm", { name: removal.username, strong })
+      : removal?.kind === "key"
+        ? t.rich("users.removeKeyConfirm", { key: removal.keyName, user: removal.username, strong })
+        : t.rich("operatorGroups.deleteConfirm", { name: removal?.kind === "group" ? removal.name : "", strong });
+
   return (
     <div className="space-y-6">
-      {/* Users Table */}
+      {/* Users */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -181,9 +221,9 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
               <CardDescription>{t("users.description")}</CardDescription>
             </div>
             {!isReadOnly && (
-              <Button size="sm" onClick={openCreateUser}>
+              <Button size="sm" onClick={() => openUserModal(null)}>
                 <UserPlus className="h-4 w-4 mr-2" />
-                {t("users.addUser")}
+                {tc("addUser")}
               </Button>
             )}
           </div>
@@ -192,9 +232,9 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>{t("users.username")}</TableHead>
+                <TableHead>{tc("username")}</TableHead>
                 <TableHead>{t("users.fullName")}</TableHead>
-                <TableHead>{t("users.password")}</TableHead>
+                <TableHead>{tc("password")}</TableHead>
                 <TableHead>{t("users.sshKeys")}</TableHead>
                 {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
               </TableRow>
@@ -222,15 +262,29 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                       <div className="flex flex-wrap gap-1">
                         {user.ssh_keys.map((k) => (
                           <div key={k.key_name} className="flex items-center gap-1">
-                            <Badge variant="outline" className="font-mono text-xs">
-                              {k.key_name}
-                              {k.key_type ? ` (${k.key_type})` : ""}
-                            </Badge>
+                            {isReadOnly ? (
+                              <Badge variant="outline" className="font-mono text-xs">
+                                {k.key_name}
+                                {k.key_type ? ` (${k.key_type})` : ""}
+                              </Badge>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => openSshModal(user, k)}
+                                aria-label={t("users.editKey", { key: k.key_name })}
+                              >
+                                <Badge variant="outline" className="font-mono text-xs hover:bg-muted">
+                                  {k.key_name}
+                                  {k.key_type ? ` (${k.key_type})` : ""}
+                                </Badge>
+                              </button>
+                            )}
                             {!isReadOnly && (
                               <button
+                                type="button"
                                 className="text-muted-foreground hover:text-destructive"
-                                onClick={() => setDeleteSshTarget({ username: user.username, keyName: k.key_name })}
-                                title={t("users.removeKey")}
+                                onClick={() => askRemoval({ kind: "key", username: user.username, keyName: k.key_name })}
+                                aria-label={t("users.removeKey")}
                               >
                                 <Trash2 className="h-3 w-3" />
                               </button>
@@ -242,9 +296,10 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                         )}
                         {!isReadOnly && (
                           <button
+                            type="button"
                             className="text-muted-foreground hover:text-primary ml-1"
-                            onClick={() => setSshModalUser(user.username)}
-                            title={t("users.addSshKey")}
+                            onClick={() => openSshModal(user, null)}
+                            aria-label={t("users.addSshKey")}
                           >
                             <Plus className="h-3 w-3" />
                           </button>
@@ -257,7 +312,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                           <Button
                             variant="ghost"
                             size="sm"
-                            onClick={() => openEditUser(user)}
+                            onClick={() => openUserModal(user)}
+                            aria-label={tc("edit")}
                           >
                             <Edit2 className="h-4 w-4" />
                           </Button>
@@ -265,7 +321,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
                             variant="ghost"
                             size="sm"
                             className="text-destructive hover:text-destructive"
-                            onClick={() => confirmDeleteUser(user.username)}
+                            onClick={() => askRemoval({ kind: "user", username: user.username })}
+                            aria-label={tc("delete")}
                           >
                             <Trash2 className="h-4 w-4" />
                           </Button>
@@ -280,7 +337,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         </CardContent>
       </Card>
 
-      {/* Login Settings */}
+      {/* Login settings */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -289,20 +346,19 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
               <CardDescription>{t("users.loginDescription")}</CardDescription>
             </div>
             {!isReadOnly && !editingLogin && (
-              <Button variant="outline" size="sm" onClick={() => {
-                setLoginTimeout(config.login.timeout ? String(config.login.timeout) : "");
-                setPreBanner(config.login.banners.pre_login ?? "");
-                setPostBanner(config.login.banners.post_login ?? "");
-                setLoginError(null);
-                setEditingLogin(true);
-              }}>
+              <Button variant="outline" size="sm" onClick={startEditingLogin}>
                 <Edit2 className="h-4 w-4 mr-2" />
                 {tc("edit")}
               </Button>
             )}
             {editingLogin && (
               <div className="flex gap-2">
-                <Button variant="outline" size="sm" onClick={() => { setEditingLogin(false); setLoginError(null); }} disabled={loginSaving}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => { setEditingLogin(false); setLoginError(null); }}
+                  disabled={loginSaving}
+                >
                   {tc("cancel")}
                 </Button>
                 <Button size="sm" onClick={handleSaveLoginSettings} disabled={loginSaving}>
@@ -313,42 +369,48 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {loginError && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono break-words">{loginError}</pre>
-              </div>
-            </div>
-          )}
+          <FormErrorLine message={loginError} />
           <div className="grid sm:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label>{t("users.sessionTimeout")}</Label>
+              <Label htmlFor="login-timeout">{t("users.sessionTimeout")}</Label>
               {editingLogin ? (
                 <Input
-                  type="number"
-                  min="0"
-                  value={loginTimeout}
-                  onChange={(e) => setLoginTimeout(e.target.value)}
-                  placeholder={tc("notSet")}
+                  id="login-timeout"
+                  inputMode="numeric"
+                  value={loginDraft.timeout}
+                  onChange={(e) => setLoginDraft({ ...loginDraft, timeout: e.target.value })}
+                  placeholder={`${LOGIN_TIMEOUT_BOUNDS.min}-${LOGIN_TIMEOUT_BOUNDS.max}`}
                 />
               ) : (
                 <p className="text-sm font-medium">
-                  {config.login.timeout
-                    ? `${config.login.timeout}s`
-                    : <span className="text-muted-foreground">{tc("notSet")}</span>}
+                  {config.login.timeout != null ? `${config.login.timeout}s` : notSet}
                 </p>
+              )}
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="login-max-sessions">{t("users.maxLoginSessions")}</Label>
+              {editingLogin ? (
+                <Input
+                  id="login-max-sessions"
+                  inputMode="numeric"
+                  value={loginDraft.maxSessions}
+                  onChange={(e) => setLoginDraft({ ...loginDraft, maxSessions: e.target.value })}
+                  placeholder={`${MAX_LOGIN_SESSION_BOUNDS.min}-${MAX_LOGIN_SESSION_BOUNDS.max}`}
+                />
+              ) : (
+                <p className="text-sm font-medium">{config.max_login_session ?? notSet}</p>
               )}
             </div>
           </div>
 
           <div className="grid sm:grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("users.preLoginBanner")}</Label>
+              <Label htmlFor="login-pre-banner">{t("users.preLoginBanner")}</Label>
               {editingLogin ? (
                 <Textarea
-                  value={preBanner}
-                  onChange={(e) => setPreBanner(e.target.value)}
+                  id="login-pre-banner"
+                  value={loginDraft.preBanner}
+                  onChange={(e) => setLoginDraft({ ...loginDraft, preBanner: e.target.value })}
                   placeholder={t("users.preLoginPlaceholder")}
                   rows={3}
                 />
@@ -359,11 +421,12 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
               )}
             </div>
             <div className="space-y-2">
-              <Label>{t("users.postLoginBanner")}</Label>
+              <Label htmlFor="login-post-banner">{t("users.postLoginBanner")}</Label>
               {editingLogin ? (
                 <Textarea
-                  value={postBanner}
-                  onChange={(e) => setPostBanner(e.target.value)}
+                  id="login-post-banner"
+                  value={loginDraft.postBanner}
+                  onChange={(e) => setLoginDraft({ ...loginDraft, postBanner: e.target.value })}
                   placeholder={t("users.postLoginPlaceholder")}
                   rows={3}
                 />
@@ -374,79 +437,125 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
               )}
             </div>
           </div>
-
-          {/* Operator Groups (1.5 only) */}
-          {capabilities.login.supports_operator_group && config.login.operator_groups.length > 0 && (
-            <div className="space-y-2">
-              <Label>{t("users.operatorGroups")}</Label>
-              <div className="flex flex-wrap gap-2">
-                {config.login.operator_groups.map((g) => (
-                  <Badge key={g} variant="secondary">{g}</Badge>
-                ))}
-              </div>
-            </div>
-          )}
         </CardContent>
       </Card>
 
+      {/* Operator groups (versions with ``system login operator-group``) */}
+      {supportsOperatorGroups && (
+        <Card>
+          <CardHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle>{t("users.operatorGroups")}</CardTitle>
+                <CardDescription>{t("operatorGroups.description")}</CardDescription>
+              </div>
+              {!isReadOnly && (
+                <Button size="sm" variant="outline" onClick={() => openGroupModal(null)}>
+                  <Plus className="h-4 w-4 mr-2" />
+                  {t("operatorGroups.addGroup")}
+                </Button>
+              )}
+            </div>
+          </CardHeader>
+          <CardContent>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{tc("name")}</TableHead>
+                  <TableHead>{t("operatorGroups.allow")}</TableHead>
+                  {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {groups.length === 0 ? (
+                  <TableRow>
+                    <TableCell colSpan={isReadOnly ? 2 : 3} className="text-center text-muted-foreground py-6">
+                      {t("operatorGroups.empty")}
+                    </TableCell>
+                  </TableRow>
+                ) : (
+                  groups.map((group) => (
+                    <TableRow key={group.name}>
+                      <TableCell className="font-mono font-medium">{group.name}</TableCell>
+                      <TableCell>
+                        <div className="flex flex-wrap gap-1">
+                          {group.allow.map((cmd) => (
+                            <Badge key={cmd} variant="outline" className="font-mono text-xs">{cmd}</Badge>
+                          ))}
+                        </div>
+                      </TableCell>
+                      {!isReadOnly && (
+                        <TableCell className="text-right">
+                          <div className="flex justify-end gap-2">
+                            <Button variant="ghost" size="sm" onClick={() => openGroupModal(group)} aria-label={tc("edit")}>
+                              <Edit2 className="h-4 w-4" />
+                            </Button>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              onClick={() => askRemoval({ kind: "group", name: group.name })}
+                              aria-label={tc("delete")}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </div>
+                        </TableCell>
+                      )}
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
       {/* Modals */}
       <UserModal
+        key={`user-${modalKey}`}
         open={userModalOpen}
         onOpenChange={setUserModalOpen}
         user={editingUser}
+        existingNames={config.login.users.map((u) => u.username)}
         onSuccess={onRefresh}
       />
 
-      {sshModalUser && (
+      {sshTarget && (
         <SshKeyModal
-          open={!!sshModalUser}
-          onOpenChange={(open) => { if (!open) setSshModalUser(null); }}
-          username={sshModalUser}
+          key={`ssh-${modalKey}`}
+          open={sshModalOpen}
+          onOpenChange={setSshModalOpen}
+          username={sshTarget.user.username}
+          sshKey={sshTarget.key}
+          existingNames={sshTarget.user.ssh_keys.map((k) => k.key_name)}
+          keyTypes={capabilities.values.ssh_key_types}
           onSuccess={onRefresh}
         />
       )}
 
-      <AlertDialog open={!!deleteUserTarget} onOpenChange={(o: boolean) => { if (!o) setDeleteUserTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("users.deleteUserTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("users.deleteUserConfirm", { name: deleteUserTarget ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDeleteUser}
-              disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleting ? t("users.deleting") : tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {supportsOperatorGroups && (
+        <OperatorGroupModal
+          key={`group-${modalKey}`}
+          open={groupModalOpen}
+          onOpenChange={setGroupModalOpen}
+          group={editingGroup}
+          existingNames={groups.map((g) => g.name)}
+          onSuccess={onRefresh}
+        />
+      )}
 
-      <AlertDialog open={!!deleteSshTarget} onOpenChange={(o: boolean) => { if (!o) setDeleteSshTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("users.removeKeyTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("users.removeKeyConfirm", { key: deleteSshTarget?.keyName ?? "", user: deleteSshTarget?.username ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingSsh}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDeleteSshKey}
-              disabled={deletingSsh}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deletingSsh ? t("users.removing") : t("users.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsConfirmDialog
+        open={removalOpen}
+        title={removalTitle}
+        description={removalDescription}
+        actionLabel={removal?.kind === "user" ? tc("delete") : tc("remove")}
+        busyLabel={removal?.kind === "user" ? tc("deleting") : tc("removing")}
+        busy={removing}
+        error={removalError}
+        onCancel={() => setRemovalOpen(false)}
+        onConfirm={handleRemove}
+      />
     </div>
   );
 }

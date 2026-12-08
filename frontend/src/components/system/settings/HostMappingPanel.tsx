@@ -19,24 +19,18 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { MapPin, Plus, Trash2 } from "lucide-react";
+import { Edit2, MapPin, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
+  type StaticHostEntry,
   type SystemConfig,
 } from "@/lib/api/system-settings";
+import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
-import { HostMappingModal } from "./HostMappingModal";
 import { beginSave } from "@/lib/pending-signal";
+import { HostMappingModal } from "./HostMappingModal";
+import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import { failedSaveMessage } from "./save-results";
 
 interface Props {
   config: SystemConfig;
@@ -48,27 +42,46 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemGeneral");
   const tc = useTranslations("common");
   const { toast } = useToast();
+  const [modalKey, setModalKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editing, setEditing] = useState<StaticHostEntry | null>(null);
+  // The subject outlives close so the dialog text does not flip during the animation.
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+
+  const openModal = (entry: StaticHostEntry | null) => {
+    setEditing(entry);
+    setModalKey((k) => k + 1);
+    setModalOpen(true);
+  };
+
+  const askDelete = (hostname: string) => {
+    setDeleteTarget(hostname);
+    setDeleteError(null);
+    setDeleteOpen(true);
+  };
 
   const handleDelete = async () => {
     const staged = beginSave();
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       const result = await systemSettingsService.deleteStaticHost(deleteTarget);
-      if (!result.success) {
-        toast.error(t("hostMap.deleteFailed"), result.error ?? t("hostMap.deleteFailedDetail"));
-      } else {
-        if (staged()) toast.staged(t("hostMap.removed"));
-        onRefresh();
+      const refused = failedSaveMessage(result, t("hostMap.deleteFailedDetail"));
+      if (refused) {
+        setDeleteError(refused);
+        return;
       }
-    } catch {
-      toast.error(t("hostMap.deleteFailed"), t("unexpectedError"));
+      if (staged()) toast.staged(t("hostMap.removed"));
+      setDeleteOpen(false);
+      onRefresh();
+    } catch (err) {
+      setDeleteError(thrownMessage(err, tc("unexpectedError")));
     } finally {
       setDeleting(false);
-      setDeleteTarget(null);
     }
   };
 
@@ -81,12 +94,10 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
               <MapPin className="h-5 w-5" />
               {t("hostMap.title")}
             </CardTitle>
-            <CardDescription>
-              {t("hostMap.description")}
-            </CardDescription>
+            <CardDescription>{t("hostMap.description")}</CardDescription>
           </div>
           {!isReadOnly && (
-            <Button size="sm" onClick={() => setModalOpen(true)}>
+            <Button size="sm" onClick={() => openModal(null)}>
               <Plus className="h-4 w-4 mr-2" />
               {t("hostMap.addMapping")}
             </Button>
@@ -106,10 +117,7 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
           <TableBody>
             {config.static_host_mapping.length === 0 ? (
               <TableRow>
-                <TableCell
-                  colSpan={isReadOnly ? 3 : 4}
-                  className="text-center text-muted-foreground py-6"
-                >
+                <TableCell colSpan={isReadOnly ? 3 : 4} className="text-center text-muted-foreground py-6">
                   {t("hostMap.empty")}
                 </TableCell>
               </TableRow>
@@ -142,14 +150,20 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
                   </TableCell>
                   {!isReadOnly && (
                     <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => setDeleteTarget(entry.hostname)}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </Button>
+                      <div className="flex justify-end gap-1">
+                        <Button variant="ghost" size="sm" onClick={() => openModal(entry)} aria-label={tc("edit")}>
+                          <Edit2 className="h-4 w-4" />
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="text-destructive hover:text-destructive"
+                          onClick={() => askDelete(entry.hostname)}
+                          aria-label={tc("delete")}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
                     </TableCell>
                   )}
                 </TableRow>
@@ -160,34 +174,28 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
       </CardContent>
 
       <HostMappingModal
+        key={modalKey}
         open={modalOpen}
         onOpenChange={setModalOpen}
+        entry={editing}
+        existingNames={config.static_host_mapping.map((h) => h.hostname)}
         onSuccess={onRefresh}
       />
 
-      <AlertDialog
-        open={!!deleteTarget}
-        onOpenChange={(o: boolean) => { if (!o) setDeleteTarget(null); }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("hostMap.removeTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("hostMap.removeConfirm", { name: deleteTarget ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleDelete}
-              disabled={deleting}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              {deleting ? t("hostMap.removing") : t("hostMap.remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsConfirmDialog
+        open={deleteOpen}
+        title={t("hostMap.removeTitle")}
+        description={t.rich("hostMap.removeConfirm", {
+          name: deleteTarget ?? "",
+          strong: (chunks) => <strong>{chunks}</strong>,
+        })}
+        actionLabel={tc("remove")}
+        busyLabel={tc("removing")}
+        busy={deleting}
+        error={deleteError}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+      />
     </Card>
   );
 }

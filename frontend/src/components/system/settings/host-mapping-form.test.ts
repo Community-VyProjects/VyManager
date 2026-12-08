@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import {
   buildHostMappingCreate,
   hostMappingProblem,
-  staticHostListWithDraft,
+  listWithDraft,
   type HostMappingDraft,
 } from "./host-mapping-form";
 
@@ -16,16 +16,16 @@ const draft = (over: Partial<HostMappingDraft> = {}): HostMappingDraft => ({
   ...over,
 });
 
-describe("staticHostListWithDraft", () => {
+describe("listWithDraft", () => {
   it("adds a typed value, trimmed, after those already added", () => {
-    assert.deepEqual(staticHostListWithDraft([], " 10.0.0.1 "), ["10.0.0.1"]);
-    assert.deepEqual(staticHostListWithDraft(["10.0.0.1"], "10.0.0.2"), ["10.0.0.1", "10.0.0.2"]);
+    assert.deepEqual(listWithDraft([], " 10.0.0.1 "), ["10.0.0.1"]);
+    assert.deepEqual(listWithDraft(["10.0.0.1"], "10.0.0.2"), ["10.0.0.1", "10.0.0.2"]);
   });
 
   it("leaves the list as is for a blank value or one already in it", () => {
-    assert.deepEqual(staticHostListWithDraft(["10.0.0.1"], "  "), ["10.0.0.1"]);
-    assert.deepEqual(staticHostListWithDraft(["10.0.0.1"], " 10.0.0.1"), ["10.0.0.1"]);
-    assert.deepEqual(staticHostListWithDraft([], ""), []);
+    assert.deepEqual(listWithDraft(["10.0.0.1"], "  "), ["10.0.0.1"]);
+    assert.deepEqual(listWithDraft(["10.0.0.1"], " 10.0.0.1"), ["10.0.0.1"]);
+    assert.deepEqual(listWithDraft([], ""), []);
   });
 });
 
@@ -45,6 +45,19 @@ describe("hostMappingProblem", () => {
   it("asks for the hostname first", () => {
     assert.equal(hostMappingProblem(draft({ hostname: "  " })), "hostnameRequired");
     assert.equal(hostMappingProblem(draft({ hostname: "", inetInput: "10.0.0.1" })), "hostnameRequired");
+  });
+
+  it("refuses an Add of a configured host name, trimmed", () => {
+    assert.equal(hostMappingProblem(draft({ hostname: " srv.local ", inet: ["10.0.0.1"] }), ["srv.local"]), "hostnameExists");
+    assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1"] }), ["other.local"]), null);
+    // Editing passes no names: the host is its own.
+    assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1"] }), null), null);
+  });
+
+  it("refuses an address that is neither IPv4 nor IPv6, typed or added", () => {
+    assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1", "300.1.1.1"] })), "ipInvalid");
+    assert.equal(hostMappingProblem(draft({ inetInput: "srv" })), "ipInvalid");
+    assert.equal(hostMappingProblem(draft({ inet: ["2001:db8::1"] })), null);
   });
 });
 

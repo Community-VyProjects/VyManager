@@ -1,5 +1,7 @@
-// Pure draft logic of the Add Static Host Mapping dialog, kept free of React
+// Pure draft logic of the static host mapping dialog, kept free of React
 // so it can be unit-tested (host-mapping-form.test.ts).
+
+import { isValidIPv4, isValidIPv6 } from "@/lib/validators/firewall";
 
 export interface HostMappingDraft {
   hostname: string;
@@ -12,7 +14,7 @@ export interface HostMappingDraft {
 }
 
 /** Keys under `hostModal` in the systemGeneral messages. */
-export type HostMappingProblem = "hostnameRequired" | "ipRequired";
+export type HostMappingProblem = "hostnameRequired" | "hostnameExists" | "ipRequired" | "ipInvalid";
 
 export interface HostMappingCreate {
   hostname: string;
@@ -24,23 +26,30 @@ export interface HostMappingCreate {
  * Fold a typed-but-not-added value into the list. A blank draft, or one
  * already in the list, leaves the list as is.
  */
-export function staticHostListWithDraft(items: string[], draft: string): string[] {
+export function listWithDraft(items: string[], draft: string): string[] {
   const text = draft.trim();
   return text && !items.includes(text) ? [...items, text] : items;
 }
 
-/** What the dialog would create, with the values still in its two fields. */
+/** What the dialog would save, with the values still in its two fields. */
 export function buildHostMappingCreate(draft: HostMappingDraft): HostMappingCreate {
   return {
     hostname: draft.hostname.trim(),
-    inet: staticHostListWithDraft(draft.inet, draft.inetInput),
-    aliases: staticHostListWithDraft(draft.aliases, draft.aliasInput),
+    inet: listWithDraft(draft.inet, draft.inetInput),
+    aliases: listWithDraft(draft.aliases, draft.aliasInput),
   };
 }
 
-export function hostMappingProblem(draft: HostMappingDraft): HostMappingProblem | null {
+/**
+ * `existing` holds the configured host names when adding (null when editing): an Add of a
+ * configured name would merge into it. The lab needs at least one address on every host, so an
+ * edit cannot remove the last one (Delete removes the host).
+ */
+export function hostMappingProblem(draft: HostMappingDraft, existing: string[] | null = null): HostMappingProblem | null {
   const create = buildHostMappingCreate(draft);
   if (!create.hostname) return "hostnameRequired";
+  if (existing && existing.includes(create.hostname)) return "hostnameExists";
   if (create.inet.length === 0) return "ipRequired";
+  if (create.inet.some((ip) => !(isValidIPv4(ip) || isValidIPv6(ip)))) return "ipInvalid";
   return null;
 }

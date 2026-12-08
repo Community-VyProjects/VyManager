@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Card,
@@ -12,23 +12,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import {
   Table,
@@ -38,15 +29,54 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { AlertCircle, Edit2, Plus, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import { VrfSelect } from "@/components/ui/vrf-select";
+import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
-  type SystemConfig,
+  flowAccountingBatch,
+  flowAccountingDeleteBatch,
+  flowAccountingDraft,
+  netflowBatch,
+  netflowDraft,
+  netflowServerBatch,
+  netflowServerDeleteBatch,
+  netflowServerDraft,
+  sflowBatch,
+  sflowDeleteBatch,
+  sflowDraft,
+  sflowExport,
+  sflowServerBatch,
+  sflowServerDeleteBatch,
+  type NetflowServer,
+  type NetflowServerDraft,
+  type SflowDraft,
+  type SystemBatch,
   type SystemCapabilities,
+  type SystemConfig,
 } from "@/lib/api/system-settings";
-import { showService } from "@/lib/api/show";
+import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
+import { failedSaveMessage } from "./save-results";
+import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import {
+  NETFLOW_FLOW_TIMEOUT_RANGE,
+  NETFLOW_SERVER_PORT_RANGE,
+  NETFLOW_U32_RANGE,
+  SFLOW_DROP_MONITOR_LIMIT_RANGE,
+  SFLOW_POLLING_RANGE,
+  SFLOW_SAMPLING_RATE_RANGE,
+  SFLOW_SERVER_PORT_RANGE,
+  validEngineId,
+  validName,
+  validToken,
+  type SaveBatches,
+} from "./log-flow-form";
+import { rangeProblem } from "./settings-ranges";
 
 interface Props {
   config: SystemConfig;
@@ -55,282 +85,511 @@ interface Props {
   onRefresh: () => void;
 }
 
-const NETFLOW_VERSIONS = ["5", "9", "10"];
+/** A confirm before a change that removes something on the router. */
+interface Pending {
+  title: string;
+  message: string;
+  batch: SystemBatch;
+  done: string;
+}
+
+type CollectorKind = "netflow" | "sflow";
+
+/** A label and either an input (editing) or the loaded value. */
+function ValueField({
+  id,
+  label,
+  editing,
+  value,
+  loaded,
+  numeric = false,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  editing: boolean;
+  value: string;
+  loaded: string;
+  numeric?: boolean;
+  onChange: (value: string) => void;
+}) {
+  const tc = useTranslations("common");
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id} className="text-xs">{label}</Label>
+      {editing ? (
+        <Input
+          id={id}
+          inputMode={numeric ? "numeric" : undefined}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          className="font-mono text-sm"
+        />
+      ) : (
+        <p id={id} className="text-sm font-medium font-mono">
+          {loaded || <span className="text-muted-foreground font-sans">{tc("notSet")}</span>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+interface CollectorModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  kind: CollectorKind;
+  /** The collector edited, or null to add one. */
+  loaded: NetflowServerDraft | null;
+  existing: string[];
+  /** NetFlow server source-address / source-interface (1.5). */
+  serverSourceNode: boolean;
+  /** Set when a new collector cannot be saved yet (1.4 sFlow export needs a flow accounting interface). */
+  blocked: string | null;
+  saving: boolean;
+  save: SaveBatches;
+}
+
+/** Add or edit a NetFlow or sFlow collector; only changed leaves are sent. */
+function CollectorModal({ open, onOpenChange, kind, loaded, existing, serverSourceNode, blocked, saving, save }: CollectorModalProps) {
+  const t = useTranslations("systemFlowArchive");
+  const tc = useTranslations("common");
+  const [draft, setDraft] = useState<NetflowServerDraft>(loaded ?? netflowServerDraft(null));
+  const [error, setError] = useState<string | null>(null);
+  const portRange = kind === "netflow" ? NETFLOW_SERVER_PORT_RANGE : SFLOW_SERVER_PORT_RANGE;
+  const sourceFields = kind === "netflow" && serverSourceNode;
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const submit = async () => {
+    const server = draft.server.trim();
+    if (!validName(server)) {
+      setError(t("flow.serverRequired"));
+      return;
+    }
+    if (!loaded && existing.includes(server)) {
+      setError(t("flow.serverExists", { server }));
+      return;
+    }
+    if (!loaded && blocked) {
+      setError(blocked);
+      return;
+    }
+    const problem = rangeProblem([[tc("port"), draft.port, portRange]]);
+    if (problem) {
+      setError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
+      return;
+    }
+    if (sourceFields && !validToken(draft.sourceAddress)) {
+      setError(tc("noSpacesOrCommas", { field: tc("sourceAddress") }));
+      return;
+    }
+    setError(null);
+    const after = { ...draft, server };
+    const batch = kind === "netflow"
+      ? netflowServerBatch(loaded, after, serverSourceNode)
+      : sflowServerBatch(loaded, after);
+    if (await save([batch], t("flow.serverSaved", { server }), setError)) onOpenChange(false);
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>
+            {kind === "netflow"
+              ? (loaded ? t("flow.editNetflowServer") : t("flow.addNetflowServer"))
+              : (loaded ? t("flow.editSflowServer") : t("flow.addSflowServer"))}
+          </DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <FormErrorLine message={error} />
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2 space-y-1">
+              <Label htmlFor="collector-server" className="text-xs">{tc("server")}</Label>
+              <Input
+                id="collector-server"
+                value={draft.server}
+                disabled={!!loaded}
+                onChange={(e) => setDraft({ ...draft, server: e.target.value })}
+                className="font-mono text-sm"
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="collector-port" className="text-xs">{tc("port")}</Label>
+              <Input
+                id="collector-port"
+                inputMode="numeric"
+                value={draft.port}
+                onChange={(e) => setDraft({ ...draft, port: e.target.value })}
+              />
+            </div>
+          </div>
+          {sourceFields && (
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="collector-source-address" className="text-xs">{tc("sourceAddress")}</Label>
+                <Input
+                  id="collector-source-address"
+                  value={draft.sourceAddress}
+                  onChange={(e) => setDraft({ ...draft, sourceAddress: e.target.value })}
+                  className="font-mono text-sm"
+                />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="collector-source-interface" className="text-xs">{t("flow.sourceInterface")}</Label>
+                <InterfaceSelect
+                  id="collector-source-interface"
+                  value={draft.sourceInterface}
+                  onValueChange={(sourceInterface) => setDraft({ ...draft, sourceInterface })}
+                  noneOption={{ label: tc("none"), value: "" }}
+                  className="font-mono text-sm"
+                />
+              </div>
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
+          <Button onClick={submit} disabled={saving}>{saving ? tc("saving") : tc("save")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemFlowArchive");
   const tc = useTranslations("common");
+  const tg = useTranslations("systemGeneral");
   const { toast } = useToast();
-  const supportsStandaloneSflow = capabilities.features.standalone_sflow.supported;
+  const nodes = capabilities.versioned_nodes;
+  const standalone = capabilities.features.standalone_sflow.supported;
+  const netflowSourceNode = nodes["flow-accounting netflow source-address"] === true;
+  const netflowTimeoutNode = nodes["flow-accounting netflow active-timeout"] === true;
+  const serverSourceNode = nodes["flow-accounting netflow server source-address"] === true;
+  const sflowEgressNode = nodes["sflow enable-egress"] === true;
 
-  const [availableInterfaces, setAvailableInterfaces] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => {
-    showService
-      .getAllInterfaces()
-      .then((res) => setAvailableInterfaces(res.interfaces.map((i) => i.name).sort()))
-      .catch(() => {});
-  }, []);
-
-  // ── Interfaces ────────────────────────────────────────────────────────────
-
-  const flowIfaces = config.flow_accounting?.interfaces ?? [];
-  const [addingIface, setAddingIface] = useState(false);
-  const [ifaceValue, setIfaceValue] = useState("_none");
-  const [ifaceSaving, setIfaceSaving] = useState(false);
-  const [ifaceError, setIfaceError] = useState<string | null>(null);
-  const [deleteIface, setDeleteIface] = useState<string | null>(null);
-  const [deletingIface, setDeletingIface] = useState(false);
-
-  const handleAddIface = async () => {
+  const save = async (batches: SystemBatch[], done: string, fail: (message: string) => void) => {
     const staged = beginSave();
-    if (!ifaceValue || ifaceValue === "_none") { setIfaceError(t("flow.selectInterfaceRequired")); return; }
-    setIfaceSaving(true); setIfaceError(null);
+    setBusy(true);
     try {
-      const result = await systemSettingsService.addFlowAccountingInterface(ifaceValue);
-      if (!result.success) { setIfaceError(result.error ?? t("flow.addInterfaceFailed")); return; }
-      if (staged()) toast.staged(t("flow.interfaceAdded"));
-      setAddingIface(false); setIfaceValue("_none"); onRefresh();
-    } catch { setIfaceError(t("unexpectedError")); }
-    finally { setIfaceSaving(false); }
+      const failed = failedSaveMessage(await systemSettingsService.applyBatches(batches), tc("saveFailed"));
+      if (failed) {
+        fail(failed);
+        return false;
+      }
+      if (staged()) toast.staged(done);
+      onRefresh();
+      return true;
+    } catch (err) {
+      fail(thrownMessage(err, tc("unexpectedError")));
+      return false;
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleDeleteIface = async () => {
-    const staged = beginSave();
-    if (!deleteIface) return;
-    setDeletingIface(true);
-    try {
-      const result = await systemSettingsService.deleteFlowAccountingInterface(deleteIface);
-      if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("flow.removeInterfaceFailed"));
-      else { if (staged()) toast.staged(t("flow.interfaceRemoved")); onRefresh(); }
-    } catch { toast.error(t("error"), t("unexpectedError")); }
-    finally { setDeletingIface(false); setDeleteIface(null); }
+  // Confirm before removing.
+  const [pending, setPending] = useState<Pending | null>(null);
+  const [pendingOpen, setPendingOpen] = useState(false);
+  const [pendingError, setPendingError] = useState<string | null>(null);
+  const ask = (next: Pending) => {
+    setPending(next);
+    setPendingError(null);
+    setPendingOpen(true);
+  };
+  const confirmPending = async () => {
+    if (!pending) return;
+    if (await save([pending.batch], pending.done, setPendingError)) setPendingOpen(false);
   };
 
-  // ── NetFlow Config ─────────────────────────────────────────────────────────
+  const askRemoveFlowAccounting = () =>
+    ask({
+      title: t("flow.removeFlow"),
+      message: t("flow.removeFlowConfirm"),
+      batch: flowAccountingDeleteBatch(),
+      done: t("flow.flowRemoved"),
+    });
 
-  const nf = config.flow_accounting?.netflow;
-  const [editingNf, setEditingNf] = useState(false);
-  const [nfVersion, setNfVersion] = useState(nf?.version ?? "");
-  const [nfEngineId, setNfEngineId] = useState(nf?.engine_id != null ? String(nf.engine_id) : "");
-  const [nfMaxFlows, setNfMaxFlows] = useState(nf?.max_flows != null ? String(nf.max_flows) : "");
-  const [nfSamplingRate, setNfSamplingRate] = useState(nf?.sampling_rate != null ? String(nf.sampling_rate) : "");
-  const [nfSourceAddr, setNfSourceAddr] = useState(nf?.source_address ?? "");
-  const [nfSaving, setNfSaving] = useState(false);
-  const [nfError, setNfError] = useState<string | null>(null);
+  // Flow accounting: interfaces, egress, VRF
+  const flowConfigured = config.flow_accounting !== null;
+  const loadedFlow = flowAccountingDraft(config);
+  const [editingFlow, setEditingFlow] = useState(false);
+  const [flow, setFlow] = useState(loadedFlow);
+  const [flowError, setFlowError] = useState<string | null>(null);
 
-  const startEditNf = () => {
-    setNfVersion(nf?.version ?? "");
-    setNfEngineId(nf?.engine_id != null ? String(nf.engine_id) : "");
-    setNfMaxFlows(nf?.max_flows != null ? String(nf.max_flows) : "");
-    setNfSamplingRate(nf?.sampling_rate != null ? String(nf.sampling_rate) : "");
-    setNfSourceAddr(nf?.source_address ?? "");
-    setNfError(null);
-    setEditingNf(true);
+  const saveFlow = async () => {
+    const used = flowConfigured || flow.enableEgress || flow.vrf.trim() !== "";
+    if (used && flow.interfaces.length === 0) {
+      setFlowError(flowConfigured ? t("flow.lastInterface") : t("flow.interfaceRequired"));
+      return;
+    }
+    setFlowError(null);
+    if (await save([flowAccountingBatch(loadedFlow, flow)], t("flow.flowSaved"), setFlowError)) setEditingFlow(false);
   };
 
-  const handleSaveNf = async () => {
-    const staged = beginSave();
-    setNfSaving(true); setNfError(null);
-    try {
-      const result = await systemSettingsService.saveNetflowConfig({
-        version: nfVersion || null,
-        clearVersion: !nfVersion && !!nf?.version,
-        engineId: nfEngineId ? parseInt(nfEngineId, 10) : null,
-        clearEngineId: !nfEngineId && nf?.engine_id != null,
-        maxFlows: nfMaxFlows ? parseInt(nfMaxFlows, 10) : null,
-        clearMaxFlows: !nfMaxFlows && nf?.max_flows != null,
-        samplingRate: nfSamplingRate ? parseInt(nfSamplingRate, 10) : null,
-        clearSamplingRate: !nfSamplingRate && nf?.sampling_rate != null,
-        sourceAddress: nfSourceAddr || null,
-        clearSourceAddress: !nfSourceAddr && !!nf?.source_address,
+  // NetFlow settings
+  const netflow = config.flow_accounting?.netflow ?? null;
+  const loadedNetflow = netflowDraft(config);
+  const [editingNetflow, setEditingNetflow] = useState(false);
+  const [nf, setNf] = useState(loadedNetflow);
+  const [netflowError, setNetflowError] = useState<string | null>(null);
+
+  const saveNetflow = async () => {
+    if (!validEngineId(nf.engineId)) {
+      setNetflowError(t("flow.engineIdInvalid"));
+      return;
+    }
+    if (netflowSourceNode && !validToken(nf.sourceAddress)) {
+      setNetflowError(tc("noSpacesOrCommas", { field: tc("sourceAddress") }));
+      return;
+    }
+    const problem = rangeProblem([
+      [t("flow.maxFlows"), nf.maxFlows, NETFLOW_U32_RANGE],
+      [t("flow.samplingRate"), nf.samplingRate, NETFLOW_U32_RANGE],
+      ...(netflowTimeoutNode
+        ? ([
+            [t("flow.activeTimeout"), nf.activeTimeout, NETFLOW_FLOW_TIMEOUT_RANGE],
+            [t("flow.inactiveTimeout"), nf.inactiveTimeout, NETFLOW_FLOW_TIMEOUT_RANGE],
+          ] as [string, string, typeof NETFLOW_FLOW_TIMEOUT_RANGE][])
+        : []),
+    ]);
+    if (problem) {
+      setNetflowError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
+      return;
+    }
+    setNetflowError(null);
+    const batch = netflowBatch(loadedNetflow, nf, { sourceAddress: netflowSourceNode, timeouts: netflowTimeoutNode });
+    if (await save([batch], t("flow.netflowSaved"), setNetflowError)) setEditingNetflow(false);
+  };
+
+  // sFlow settings
+  const sflowExported = sflowExport(config, standalone);
+  const loadedSflow = sflowDraft(config, standalone);
+  const [editingSflow, setEditingSflow] = useState(false);
+  const [sf, setSf] = useState<SflowDraft>(loadedSflow);
+  const [sflowError, setSflowError] = useState<string | null>(null);
+  /** 1.4: the sFlow export leaves sit under flow-accounting, which needs an interface. */
+  const exportNeedsFlow = !standalone && loadedFlow.interfaces.length === 0 ? t("flow.exportNeedsFlowInterface") : null;
+
+  const saveSflow = async () => {
+    const systemLeaves = [sf.agentInterface, sf.dropMonitorLimit, sf.polling, sf.vrf, ...(standalone ? [sf.agentAddress, sf.samplingRate] : [])];
+    const systemUsed = config.sflow !== null || sf.enableEgress || systemLeaves.some((value) => value.trim() !== "");
+    if (systemUsed && sf.interfaces.length === 0) {
+      setSflowError(config.sflow !== null ? t("flow.lastSflowInterface") : t("flow.sflowInterfaceRequired"));
+      return;
+    }
+    const exportChanged = sf.agentAddress.trim() !== loadedSflow.agentAddress || sf.samplingRate.trim() !== loadedSflow.samplingRate;
+    if (exportNeedsFlow && exportChanged && (sf.agentAddress.trim() || sf.samplingRate.trim())) {
+      setSflowError(exportNeedsFlow);
+      return;
+    }
+    if (!validToken(sf.agentAddress)) {
+      setSflowError(tc("noSpacesOrCommas", { field: t("flow.agentAddress") }));
+      return;
+    }
+    const problem = rangeProblem([
+      [t("flow.dropMonitorLimit"), sf.dropMonitorLimit, SFLOW_DROP_MONITOR_LIMIT_RANGE],
+      [t("flow.polling"), sf.polling, SFLOW_POLLING_RANGE],
+      [t("flow.samplingRate"), sf.samplingRate, SFLOW_SAMPLING_RATE_RANGE],
+    ]);
+    if (problem) {
+      setSflowError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
+      return;
+    }
+    setSflowError(null);
+    if (await save([sflowBatch(loadedSflow, sf, sflowEgressNode)], t("flow.sflowSaved"), setSflowError)) setEditingSflow(false);
+  };
+
+  // Collector modal
+  const [collectorKind, setCollectorKind] = useState<CollectorKind>("netflow");
+  const [collectorLoaded, setCollectorLoaded] = useState<NetflowServerDraft | null>(null);
+  const [collectorOpen, setCollectorOpen] = useState(false);
+  const [collectorKey, setCollectorKey] = useState(0);
+  const openCollector = (kind: CollectorKind, loaded: NetflowServerDraft | null) => {
+    setCollectorKind(kind);
+    setCollectorLoaded(loaded);
+    setCollectorKey((key) => key + 1);
+    setCollectorOpen(true);
+  };
+  const netflowServers = netflow?.servers ?? [];
+  const sflowServers = sflowExported?.servers ?? [];
+
+  const askRemoveCollector = (kind: CollectorKind, server: string) => {
+    if (kind === "sflow") {
+      ask({
+        title: t("flow.removeSflowTitle"),
+        message: t("flow.removeCollectorConfirm", { server }),
+        batch: sflowServerDeleteBatch(server),
+        done: t("flow.serverRemoved", { server }),
       });
-      if (!result.success) { setNfError(result.error ?? t("flow.saveNetflowFailed")); return; }
-      if (staged()) toast.staged(t("flow.netflowSaved"));
-      setEditingNf(false); onRefresh();
-    } catch { setNfError(t("unexpectedError")); }
-    finally { setNfSaving(false); }
+      return;
+    }
+    const batch = netflowServerDeleteBatch(config, server);
+    const removesAll = batch.ops.some((op) => op.op === "delete_flow_accounting");
+    ask({
+      title: removesAll ? t("flow.removeFlow") : t("flow.removeNetflowTitle"),
+      message: removesAll ? t("flow.lastServerConfirm", { server }) : t("flow.removeCollectorConfirm", { server }),
+      batch,
+      done: removesAll ? t("flow.flowRemoved") : t("flow.serverRemoved", { server }),
+    });
   };
 
-  // ── NetFlow Servers ────────────────────────────────────────────────────────
+  const editButtons = (editing: boolean, start: () => void, cancel: () => void, submit: () => void) =>
+    !isReadOnly && (
+      editing ? (
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={cancel} disabled={busy}>{tc("cancel")}</Button>
+          <Button size="sm" onClick={submit} disabled={busy}>{busy ? tc("saving") : tc("save")}</Button>
+        </div>
+      ) : (
+        <Button variant="outline" size="sm" onClick={start} disabled={busy}>
+          <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
+        </Button>
+      )
+    );
 
-  const nfServers = nf?.servers ?? [];
-  const [addingNfServer, setAddingNfServer] = useState(false);
-  const [nfSrvIp, setNfSrvIp] = useState("");
-  const [nfSrvPort, setNfSrvPort] = useState("");
-  const [nfSrvSaving, setNfSrvSaving] = useState(false);
-  const [nfSrvError, setNfSrvError] = useState<string | null>(null);
-  const [deleteNfSrv, setDeleteNfSrv] = useState<string | null>(null);
-  const [deletingNfSrv, setDeletingNfSrv] = useState(false);
-
-  const handleAddNfServer = async () => {
-    const staged = beginSave();
-    if (!nfSrvIp.trim()) { setNfSrvError(t("flow.serverIpRequired")); return; }
-    setNfSrvSaving(true); setNfSrvError(null);
-    try {
-      const result = await systemSettingsService.addNetflowServer(
-        nfSrvIp.trim(),
-        nfSrvPort ? parseInt(nfSrvPort, 10) : null,
-      );
-      if (!result.success) { setNfSrvError(result.error ?? t("flow.addServerFailed")); return; }
-      if (staged()) toast.staged(t("flow.netflowServerAdded"));
-      setAddingNfServer(false); setNfSrvIp(""); setNfSrvPort(""); onRefresh();
-    } catch { setNfSrvError(t("unexpectedError")); }
-    finally { setNfSrvSaving(false); }
+  const collectorTable = (kind: CollectorKind) => {
+    const servers: NetflowServer[] = kind === "netflow"
+      ? netflowServers
+      : sflowServers.map((server) => ({ source_address: null, source_interface: null, ...server }));
+    const sources = kind === "netflow" && serverSourceNode;
+    const columns = 2 + (sources ? 2 : 0) + (isReadOnly ? 0 : 1);
+    return (
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{tc("server")}</TableHead>
+            <TableHead>{tc("port")}</TableHead>
+            {sources && <TableHead>{tc("sourceAddress")}</TableHead>}
+            {sources && <TableHead>{t("flow.sourceInterface")}</TableHead>}
+            {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {servers.length === 0 ? (
+            <TableRow>
+              <TableCell colSpan={columns} className="text-center text-muted-foreground py-6">
+                {kind === "netflow" ? t("flow.noNetflowCollectors") : t("flow.noSflowCollectors")}
+              </TableCell>
+            </TableRow>
+          ) : (
+            servers.map((server) => (
+              <TableRow key={server.server}>
+                <TableCell className="font-mono">{server.server}</TableCell>
+                <TableCell>{server.port ?? <span className="text-muted-foreground">{tc("default")}</span>}</TableCell>
+                {sources && (
+                  <TableCell className="font-mono">{server.source_address ?? "—"}</TableCell>
+                )}
+                {sources && (
+                  <TableCell className="font-mono">{server.source_interface ?? "—"}</TableCell>
+                )}
+                {!isReadOnly && (
+                  <TableCell className="text-right">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      aria-label={tc("edit")}
+                      onClick={() =>
+                        openCollector(kind, netflowServerDraft(server))
+                      }
+                    >
+                      <Edit2 className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={busy}
+                      aria-label={tc("removeValue", { value: server.server })}
+                      className="text-destructive hover:text-destructive"
+                      onClick={() => askRemoveCollector(kind, server.server)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </TableCell>
+                )}
+              </TableRow>
+            ))
+          )}
+        </TableBody>
+      </Table>
+    );
   };
-
-  const handleDeleteNfServer = async () => {
-    const staged = beginSave();
-    if (!deleteNfSrv) return;
-    setDeletingNfSrv(true);
-    try {
-      const result = await systemSettingsService.deleteNetflowServer(deleteNfSrv);
-      if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("flow.removeServerFailed"));
-      else { if (staged()) toast.staged(t("flow.netflowServerRemoved")); onRefresh(); }
-    } catch { toast.error(t("error"), t("unexpectedError")); }
-    finally { setDeletingNfSrv(false); setDeleteNfSrv(null); }
-  };
-
-  // ── sFlow Config ───────────────────────────────────────────────────────────
-
-  const sfConfig = supportsStandaloneSflow ? config.sflow : config.flow_accounting?.sflow;
-  const [editingSf, setEditingSf] = useState(false);
-  const [sfAgentAddr, setSfAgentAddr] = useState(sfConfig?.agent_address ?? "");
-  const [sfSamplingRate, setSfSamplingRate] = useState(sfConfig?.sampling_rate != null ? String(sfConfig.sampling_rate) : "");
-  const [sfSaving, setSfSaving] = useState(false);
-  const [sfError, setSfError] = useState<string | null>(null);
-
-  const startEditSf = () => {
-    setSfAgentAddr(sfConfig?.agent_address ?? "");
-    setSfSamplingRate(sfConfig?.sampling_rate != null ? String(sfConfig.sampling_rate) : "");
-    setSfError(null);
-    setEditingSf(true);
-  };
-
-  const handleSaveSf = async () => {
-    const staged = beginSave();
-    setSfSaving(true); setSfError(null);
-    try {
-      const result = await systemSettingsService.saveSflowConfig({
-        agentAddress: sfAgentAddr || null,
-        clearAgentAddress: !sfAgentAddr && !!sfConfig?.agent_address,
-        samplingRate: sfSamplingRate ? parseInt(sfSamplingRate, 10) : null,
-        clearSamplingRate: !sfSamplingRate && sfConfig?.sampling_rate != null,
-      });
-      if (!result.success) { setSfError(result.error ?? t("flow.saveSflowFailed")); return; }
-      if (staged()) toast.staged(t("flow.sflowSaved"));
-      setEditingSf(false); onRefresh();
-    } catch { setSfError(t("unexpectedError")); }
-    finally { setSfSaving(false); }
-  };
-
-  // ── sFlow Servers ──────────────────────────────────────────────────────────
-
-  const sfServers = sfConfig?.servers ?? [];
-  const [addingSfServer, setAddingSfServer] = useState(false);
-  const [sfSrvIp, setSfSrvIp] = useState("");
-  const [sfSrvPort, setSfSrvPort] = useState("");
-  const [sfSrvSaving, setSfSrvSaving] = useState(false);
-  const [sfSrvError, setSfSrvError] = useState<string | null>(null);
-  const [deleteSfSrv, setDeleteSfSrv] = useState<string | null>(null);
-  const [deletingSfSrv, setDeletingSfSrv] = useState(false);
-
-  const handleAddSfServer = async () => {
-    const staged = beginSave();
-    if (!sfSrvIp.trim()) { setSfSrvError(t("flow.serverIpRequired")); return; }
-    setSfSrvSaving(true); setSfSrvError(null);
-    try {
-      const result = await systemSettingsService.addSflowServer(
-        sfSrvIp.trim(),
-        sfSrvPort ? parseInt(sfSrvPort, 10) : null,
-      );
-      if (!result.success) { setSfSrvError(result.error ?? t("flow.addServerFailed")); return; }
-      if (staged()) toast.staged(t("flow.sflowServerAdded"));
-      setAddingSfServer(false); setSfSrvIp(""); setSfSrvPort(""); onRefresh();
-    } catch { setSfSrvError(t("unexpectedError")); }
-    finally { setSfSrvSaving(false); }
-  };
-
-  const handleDeleteSfServer = async () => {
-    const staged = beginSave();
-    if (!deleteSfSrv) return;
-    setDeletingSfSrv(true);
-    try {
-      const result = await systemSettingsService.deleteSflowServer(deleteSfSrv);
-      if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("flow.removeServerFailed"));
-      else { if (staged()) toast.staged(t("flow.sflowServerRemoved")); onRefresh(); }
-    } catch { toast.error(t("error"), t("unexpectedError")); }
-    finally { setDeletingSfSrv(false); setDeleteSfSrv(null); }
-  };
-
-  // ── Render ─────────────────────────────────────────────────────────────────
 
   return (
     <div className="space-y-6">
-      {/* Interfaces */}
+      {/* Flow accounting */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle>{t("flow.interfacesTitle")}</CardTitle>
+              <CardTitle>{tg("page.tabs.flowAccounting")}</CardTitle>
               <CardDescription>{t("flow.interfacesDescription")}</CardDescription>
             </div>
-            {!isReadOnly && !addingIface && (
-              <Button size="sm" variant="outline" onClick={() => setAddingIface(true)}>
-                <Plus className="h-4 w-4 mr-2" />{tc("addInterface")}
-              </Button>
-            )}
+            <div className="flex gap-2">
+              {!isReadOnly && flowConfigured && !editingFlow && (
+                <Button variant="outline" size="sm" disabled={busy} className="text-destructive" onClick={askRemoveFlowAccounting}>
+                  <Trash2 className="h-4 w-4 mr-2" />{t("flow.removeFlow")}
+                </Button>
+              )}
+              {editButtons(
+                editingFlow,
+                () => { setFlow(loadedFlow); setFlowError(null); setEditingFlow(true); },
+                () => { setEditingFlow(false); setFlowError(null); },
+                saveFlow,
+              )}
+            </div>
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {addingIface && (
-            <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
-              {ifaceError && (
-                <div className="rounded border border-destructive/20 bg-destructive/10 p-2 flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-                  <pre className="text-xs text-destructive whitespace-pre-wrap font-mono">{ifaceError}</pre>
-                </div>
-              )}
-              <div className="flex gap-2 items-end">
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("flow.interface")}</Label>
-                  <Select value={ifaceValue} onValueChange={setIfaceValue}>
-                    <SelectTrigger className="w-48 font-mono text-sm">
-                      <SelectValue placeholder={tc("selectInterface")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="_none">{t("flow.selectInterfaceEllipsis")}</SelectItem>
-                      {availableInterfaces.map((i) => (
-                        <SelectItem key={i} value={i}>{i}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button size="sm" onClick={handleAddIface} disabled={ifaceSaving}>{ifaceSaving ? t("adding") : tc("add")}</Button>
-                <Button size="sm" variant="outline" onClick={() => { setAddingIface(false); setIfaceError(null); }}>{tc("cancel")}</Button>
+          <FormErrorLine message={flowError} />
+          <div className="space-y-2">
+            <Label htmlFor="flow-interfaces" className="text-xs">{t("flow.interfaces")}</Label>
+            {editingFlow ? (
+              <InterfaceMultiSelect
+                id="flow-interfaces"
+                values={flow.interfaces}
+                onChange={(interfaces) => setFlow({ ...flow, interfaces })}
+              />
+            ) : loadedFlow.interfaces.length === 0 ? (
+              <p id="flow-interfaces" className="text-sm text-muted-foreground">{t("flow.noInterfaces")}</p>
+            ) : (
+              <div id="flow-interfaces" className="flex flex-wrap gap-2">
+                {loadedFlow.interfaces.map((name) => <Badge key={name} variant="secondary" className="font-mono">{name}</Badge>)}
               </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="flow-enable-egress"
+                checked={editingFlow ? flow.enableEgress : loadedFlow.enableEgress}
+                disabled={!editingFlow}
+                onCheckedChange={(value) => setFlow({ ...flow, enableEgress: value === true })}
+              />
+              <Label htmlFor="flow-enable-egress">{t("flow.enableEgress")}</Label>
             </div>
-          )}
-          {flowIfaces.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("flow.noInterfaces")}</p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {flowIfaces.map((iface) => (
-                <div key={iface} className="flex items-center gap-1">
-                  <Badge variant="secondary" className="font-mono">{iface}</Badge>
-                  {!isReadOnly && (
-                    <button className="text-destructive hover:text-destructive/80 ml-1" onClick={() => setDeleteIface(iface)}>
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              ))}
+            <div className="space-y-2">
+              <Label htmlFor="flow-vrf" className="text-xs">{tc("vrf")}</Label>
+              {editingFlow ? (
+                <VrfSelect id="flow-vrf" value={flow.vrf} onValueChange={(vrf) => setFlow({ ...flow, vrf })} />
+              ) : (
+                <p id="flow-vrf" className="text-sm font-medium font-mono">
+                  {loadedFlow.vrf || <span className="text-muted-foreground font-sans">{tc("none")}</span>}
+                </p>
+              )}
             </div>
-          )}
+          </div>
         </CardContent>
       </Card>
 
-      {/* NetFlow Config */}
+      {/* NetFlow settings */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -338,79 +597,96 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
               <CardTitle>{t("flow.netflowTitle")}</CardTitle>
               <CardDescription>{t("flow.netflowDescription")}</CardDescription>
             </div>
-            {!isReadOnly && (
-              editingNf ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setEditingNf(false); setNfError(null); }} disabled={nfSaving}>{tc("cancel")}</Button>
-                  <Button size="sm" onClick={handleSaveNf} disabled={nfSaving}>{nfSaving ? tc("saving") : tc("save")}</Button>
-                </div>
-              ) : (
-                <Button variant="outline" size="sm" onClick={startEditNf}>
-                  <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-                </Button>
-              )
+            {editButtons(
+              editingNetflow,
+              () => { setNf(loadedNetflow); setNetflowError(null); setEditingNetflow(true); },
+              () => { setEditingNetflow(false); setNetflowError(null); },
+              saveNetflow,
             )}
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {nfError && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 flex items-start gap-2">
-              <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-              <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{nfError}</pre>
-            </div>
-          )}
+          <FormErrorLine message={netflowError} />
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div className="space-y-2">
-              <Label className="text-xs">{t("flow.version")}</Label>
-              {editingNf ? (
-                <Select value={nfVersion || "_none"} onValueChange={(v) => setNfVersion(v === "_none" ? "" : v)}>
-                  <SelectTrigger><SelectValue placeholder={tc("notSet")} /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="_none">{tc("notSet")}</SelectItem>
-                    {NETFLOW_VERSIONS.map((v) => <SelectItem key={v} value={v}>v{v}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+              <Label htmlFor="netflow-version" className="text-xs">{t("flow.version")}</Label>
+              {editingNetflow ? (
+                <NamedListSelect
+                  id="netflow-version"
+                  value={nf.version}
+                  names={capabilities.values.netflow_versions}
+                  onValueChange={(version) => setNf({ ...nf, version })}
+                  noneLabel={tc("default")}
+                />
               ) : (
-                <p className="text-sm font-medium">{nf?.version ? `v${nf.version}` : <span className="text-muted-foreground">{tc("notSet")}</span>}</p>
+                <p id="netflow-version" className="text-sm font-medium font-mono">
+                  {loadedNetflow.version || <span className="text-muted-foreground font-sans">{tc("default")}</span>}
+                </p>
               )}
             </div>
-            <div className="space-y-2">
-              <Label className="text-xs">{t("flow.engineId")}</Label>
-              {editingNf ? (
-                <Input type="number" min="0" value={nfEngineId} onChange={(e) => setNfEngineId(e.target.value)} placeholder="0" />
-              ) : (
-                <p className="text-sm font-medium">{nf?.engine_id != null ? nf.engine_id : <span className="text-muted-foreground">{tc("notSet")}</span>}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs">{t("flow.maxFlows")}</Label>
-              {editingNf ? (
-                <Input type="number" min="0" value={nfMaxFlows} onChange={(e) => setNfMaxFlows(e.target.value)} placeholder="8192" />
-              ) : (
-                <p className="text-sm font-medium">{nf?.max_flows != null ? nf.max_flows.toLocaleString() : <span className="text-muted-foreground">{tc("default")}</span>}</p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label className="text-xs">{t("flow.samplingRate")}</Label>
-              {editingNf ? (
-                <Input type="number" min="0" value={nfSamplingRate} onChange={(e) => setNfSamplingRate(e.target.value)} placeholder="1000" />
-              ) : (
-                <p className="text-sm font-medium">{nf?.sampling_rate != null ? `1:${nf.sampling_rate}` : <span className="text-muted-foreground">{tc("notSet")}</span>}</p>
-              )}
-            </div>
-            <div className="space-y-2 sm:col-span-2">
-              <Label className="text-xs">{t("flow.sourceAddress")}</Label>
-              {editingNf ? (
-                <Input value={nfSourceAddr} onChange={(e) => setNfSourceAddr(e.target.value)} placeholder="192.0.2.1" className="font-mono text-sm" />
-              ) : (
-                <p className="text-sm font-medium font-mono">{nf?.source_address ?? <span className="text-muted-foreground">{tc("notSet")}</span>}</p>
-              )}
-            </div>
+            <ValueField
+              id="netflow-engine-id"
+              label={t("flow.engineId")}
+              editing={editingNetflow}
+              value={nf.engineId}
+              loaded={loadedNetflow.engineId}
+              onChange={(engineId) => setNf({ ...nf, engineId })}
+            />
+            <ValueField
+              id="netflow-max-flows"
+              label={t("flow.maxFlows")}
+              editing={editingNetflow}
+              numeric
+              value={nf.maxFlows}
+              loaded={loadedNetflow.maxFlows}
+              onChange={(maxFlows) => setNf({ ...nf, maxFlows })}
+            />
+            <ValueField
+              id="netflow-sampling-rate"
+              label={t("flow.samplingRate")}
+              editing={editingNetflow}
+              numeric
+              value={nf.samplingRate}
+              loaded={loadedNetflow.samplingRate}
+              onChange={(samplingRate) => setNf({ ...nf, samplingRate })}
+            />
+            {netflowSourceNode && (
+              <ValueField
+                id="netflow-source-address"
+                label={tc("sourceAddress")}
+                editing={editingNetflow}
+                value={nf.sourceAddress}
+                loaded={loadedNetflow.sourceAddress}
+                onChange={(sourceAddress) => setNf({ ...nf, sourceAddress })}
+              />
+            )}
+            {netflowTimeoutNode && (
+              <>
+                <ValueField
+                  id="netflow-active-timeout"
+                  label={t("flow.activeTimeout")}
+                  editing={editingNetflow}
+                  numeric
+                  value={nf.activeTimeout}
+                  loaded={loadedNetflow.activeTimeout}
+                  onChange={(activeTimeout) => setNf({ ...nf, activeTimeout })}
+                />
+                <ValueField
+                  id="netflow-inactive-timeout"
+                  label={t("flow.inactiveTimeout")}
+                  editing={editingNetflow}
+                  numeric
+                  value={nf.inactiveTimeout}
+                  loaded={loadedNetflow.inactiveTimeout}
+                  onChange={(inactiveTimeout) => setNf({ ...nf, inactiveTimeout })}
+                />
+              </>
+            )}
           </div>
         </CardContent>
       </Card>
 
-      {/* NetFlow Servers */}
+      {/* NetFlow collectors */}
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
@@ -418,234 +694,189 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
               <CardTitle>{t("flow.netflowCollectors")}</CardTitle>
               <CardDescription>{t("flow.netflowCollectorsDescription")}</CardDescription>
             </div>
-            {!isReadOnly && !addingNfServer && (
-              <Button size="sm" variant="outline" onClick={() => setAddingNfServer(true)}>
-                <Plus className="h-4 w-4 mr-2" />{t("flow.addServer")}
+            {!isReadOnly && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => openCollector("netflow", null)}>
+                <Plus className="h-4 w-4 mr-2" />{tc("addServer")}
               </Button>
             )}
           </div>
         </CardHeader>
-        <CardContent className="space-y-4">
-          {addingNfServer && (
-            <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
-              {nfSrvError && (
-                <div className="rounded border border-destructive/20 bg-destructive/10 p-2 flex items-start gap-2">
-                  <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-                  <pre className="text-xs text-destructive whitespace-pre-wrap font-mono">{nfSrvError}</pre>
-                </div>
-              )}
-              <div className="flex gap-2 items-end flex-wrap">
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("flow.serverIp")}</Label>
-                  <Input value={nfSrvIp} onChange={(e) => setNfSrvIp(e.target.value)} placeholder="203.0.113.1" className="w-44 font-mono text-sm" />
-                </div>
-                <div className="space-y-1">
-                  <Label className="text-xs">{t("port")}</Label>
-                  <Input type="number" value={nfSrvPort} onChange={(e) => setNfSrvPort(e.target.value)} placeholder="2055" className="w-24" />
-                </div>
-                <Button size="sm" onClick={handleAddNfServer} disabled={nfSrvSaving}>{nfSrvSaving ? t("adding") : tc("add")}</Button>
-                <Button size="sm" variant="outline" onClick={() => { setAddingNfServer(false); setNfSrvError(null); }}>{tc("cancel")}</Button>
-              </div>
+        <CardContent>{collectorTable("netflow")}</CardContent>
+      </Card>
+
+      {/* sFlow settings */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>{t("flow.sflowTitle")}</CardTitle>
+              <CardDescription>{t("flow.sflowDescription")}</CardDescription>
             </div>
-          )}
-          {nfServers.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("flow.noNetflowCollectors")}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("flow.server")}</TableHead>
-                  <TableHead>{t("port")}</TableHead>
-                  {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {nfServers.map((srv) => (
-                  <TableRow key={srv.server}>
-                    <TableCell className="font-mono">{srv.server}</TableCell>
-                    <TableCell>{srv.port ?? <span className="text-muted-foreground">{tc("default")}</span>}</TableCell>
-                    {!isReadOnly && (
-                      <TableCell className="text-right">
-                        <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteNfSrv(srv.server)}>
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
+            <div className="flex gap-2">
+              {!isReadOnly && config.sflow !== null && !editingSflow && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={busy}
+                  className="text-destructive"
+                  onClick={() =>
+                    ask({
+                      title: t("flow.removeSflow"),
+                      message: t("flow.removeSflowConfirm"),
+                      batch: sflowDeleteBatch(),
+                      done: t("flow.sflowRemoved"),
+                    })
+                  }
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />{t("flow.removeSflow")}
+                </Button>
+              )}
+              {editButtons(
+                editingSflow,
+                () => { setSf(loadedSflow); setSflowError(null); setEditingSflow(true); },
+                () => { setEditingSflow(false); setSflowError(null); },
+                saveSflow,
+              )}
+            </div>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <FormErrorLine message={sflowError} />
+          <div className="space-y-2">
+            <Label htmlFor="sflow-interfaces" className="text-xs">{t("flow.interfaces")}</Label>
+            {editingSflow ? (
+              <InterfaceMultiSelect
+                id="sflow-interfaces"
+                values={sf.interfaces}
+                onChange={(interfaces) => setSf({ ...sf, interfaces })}
+              />
+            ) : loadedSflow.interfaces.length === 0 ? (
+              <p id="sflow-interfaces" className="text-sm text-muted-foreground">{t("flow.noInterfaces")}</p>
+            ) : (
+              <div id="sflow-interfaces" className="flex flex-wrap gap-2">
+                {loadedSflow.interfaces.map((name) => <Badge key={name} variant="secondary" className="font-mono">{name}</Badge>)}
+              </div>
+            )}
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <ValueField
+              id="sflow-agent-address"
+              label={t("flow.agentAddress")}
+              editing={editingSflow}
+              value={sf.agentAddress}
+              loaded={loadedSflow.agentAddress}
+              onChange={(agentAddress) => setSf({ ...sf, agentAddress })}
+            />
+            <div className="space-y-2">
+              <Label htmlFor="sflow-agent-interface" className="text-xs">{t("flow.agentInterface")}</Label>
+              {editingSflow ? (
+                <InterfaceSelect
+                  id="sflow-agent-interface"
+                  value={sf.agentInterface}
+                  onValueChange={(agentInterface) => setSf({ ...sf, agentInterface })}
+                  noneOption={{ label: tc("none"), value: "" }}
+                  className="font-mono text-sm"
+                />
+              ) : (
+                <p id="sflow-agent-interface" className="text-sm font-medium font-mono">
+                  {loadedSflow.agentInterface || <span className="text-muted-foreground font-sans">{tc("notSet")}</span>}
+                </p>
+              )}
+            </div>
+            <ValueField
+              id="sflow-sampling-rate"
+              label={t("flow.samplingRate")}
+              editing={editingSflow}
+              numeric
+              value={sf.samplingRate}
+              loaded={loadedSflow.samplingRate}
+              onChange={(samplingRate) => setSf({ ...sf, samplingRate })}
+            />
+            <ValueField
+              id="sflow-polling"
+              label={t("flow.polling")}
+              editing={editingSflow}
+              numeric
+              value={sf.polling}
+              loaded={loadedSflow.polling}
+              onChange={(polling) => setSf({ ...sf, polling })}
+            />
+            <ValueField
+              id="sflow-drop-monitor-limit"
+              label={t("flow.dropMonitorLimit")}
+              editing={editingSflow}
+              numeric
+              value={sf.dropMonitorLimit}
+              loaded={loadedSflow.dropMonitorLimit}
+              onChange={(dropMonitorLimit) => setSf({ ...sf, dropMonitorLimit })}
+            />
+            <div className="space-y-2">
+              <Label htmlFor="sflow-vrf" className="text-xs">{tc("vrf")}</Label>
+              {editingSflow ? (
+                <VrfSelect id="sflow-vrf" value={sf.vrf} onValueChange={(vrf) => setSf({ ...sf, vrf })} />
+              ) : (
+                <p id="sflow-vrf" className="text-sm font-medium font-mono">
+                  {loadedSflow.vrf || <span className="text-muted-foreground font-sans">{tc("none")}</span>}
+                </p>
+              )}
+            </div>
+            {sflowEgressNode && (
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="sflow-enable-egress"
+                  checked={editingSflow ? sf.enableEgress : loadedSflow.enableEgress}
+                  disabled={!editingSflow}
+                  onCheckedChange={(value) => setSf({ ...sf, enableEgress: value === true })}
+                />
+                <Label htmlFor="sflow-enable-egress">{t("flow.enableEgress")}</Label>
+              </div>
+            )}
+          </div>
         </CardContent>
       </Card>
 
-      {/* sFlow — shown only when standalone sFlow is supported */}
-      {supportsStandaloneSflow && (
-        <>
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle>{t("flow.sflowTitle")}</CardTitle>
-                  <CardDescription>{t("flow.sflowDescription")}</CardDescription>
-                </div>
-                {!isReadOnly && (
-                  editingSf ? (
-                    <div className="flex gap-2">
-                      <Button variant="outline" size="sm" onClick={() => { setEditingSf(false); setSfError(null); }} disabled={sfSaving}>{tc("cancel")}</Button>
-                      <Button size="sm" onClick={handleSaveSf} disabled={sfSaving}>{sfSaving ? tc("saving") : tc("save")}</Button>
-                    </div>
-                  ) : (
-                    <Button variant="outline" size="sm" onClick={startEditSf}>
-                      <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-                    </Button>
-                  )
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {sfError && (
-                <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3 flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                  <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{sfError}</pre>
-                </div>
-              )}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label className="text-xs">{t("flow.agentAddress")}</Label>
-                  {editingSf ? (
-                    <Input value={sfAgentAddr} onChange={(e) => setSfAgentAddr(e.target.value)} placeholder="192.0.2.1" className="font-mono text-sm" />
-                  ) : (
-                    <p className="text-sm font-medium font-mono">{sfConfig?.agent_address ?? <span className="text-muted-foreground">{tc("notSet")}</span>}</p>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  <Label className="text-xs">{t("flow.samplingRate")}</Label>
-                  {editingSf ? (
-                    <Input type="number" min="0" value={sfSamplingRate} onChange={(e) => setSfSamplingRate(e.target.value)} placeholder="1000" />
-                  ) : (
-                    <p className="text-sm font-medium">{sfConfig?.sampling_rate != null ? `1:${sfConfig.sampling_rate}` : <span className="text-muted-foreground">{tc("notSet")}</span>}</p>
-                  )}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+      {/* sFlow collectors */}
+      <Card>
+        <CardHeader>
+          <div className="flex items-center justify-between">
+            <div>
+              <CardTitle>{t("flow.sflowCollectors")}</CardTitle>
+              <CardDescription>{t("flow.sflowCollectorsDescription")}</CardDescription>
+            </div>
+            {!isReadOnly && (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => openCollector("sflow", null)}>
+                <Plus className="h-4 w-4 mr-2" />{tc("addServer")}
+              </Button>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>{collectorTable("sflow")}</CardContent>
+      </Card>
 
-          <Card>
-            <CardHeader>
-              <div className="flex items-center justify-between">
-                <div>
-                  <CardTitle>{t("flow.sflowCollectors")}</CardTitle>
-                  <CardDescription>{t("flow.sflowCollectorsDescription")}</CardDescription>
-                </div>
-                {!isReadOnly && !addingSfServer && (
-                  <Button size="sm" variant="outline" onClick={() => setAddingSfServer(true)}>
-                    <Plus className="h-4 w-4 mr-2" />{t("flow.addServer")}
-                  </Button>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-4">
-              {addingSfServer && (
-                <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
-                  {sfSrvError && (
-                    <div className="rounded border border-destructive/20 bg-destructive/10 p-2 flex items-start gap-2">
-                      <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-                      <pre className="text-xs text-destructive whitespace-pre-wrap font-mono">{sfSrvError}</pre>
-                    </div>
-                  )}
-                  <div className="flex gap-2 items-end flex-wrap">
-                    <div className="space-y-1">
-                      <Label className="text-xs">{t("flow.serverIp")}</Label>
-                      <Input value={sfSrvIp} onChange={(e) => setSfSrvIp(e.target.value)} placeholder="203.0.113.1" className="w-44 font-mono text-sm" />
-                    </div>
-                    <div className="space-y-1">
-                      <Label className="text-xs">{t("port")}</Label>
-                      <Input type="number" value={sfSrvPort} onChange={(e) => setSfSrvPort(e.target.value)} placeholder="6343" className="w-24" />
-                    </div>
-                    <Button size="sm" onClick={handleAddSfServer} disabled={sfSrvSaving}>{sfSrvSaving ? t("adding") : tc("add")}</Button>
-                    <Button size="sm" variant="outline" onClick={() => { setAddingSfServer(false); setSfSrvError(null); }}>{tc("cancel")}</Button>
-                  </div>
-                </div>
-              )}
-              {sfServers.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{t("flow.noSflowCollectors")}</p>
-              ) : (
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{t("flow.server")}</TableHead>
-                      <TableHead>{t("port")}</TableHead>
-                      {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {sfServers.map((srv) => (
-                      <TableRow key={srv.server}>
-                        <TableCell className="font-mono">{srv.server}</TableCell>
-                        <TableCell>{srv.port ?? <span className="text-muted-foreground">{tc("default")}</span>}</TableCell>
-                        {!isReadOnly && (
-                          <TableCell className="text-right">
-                            <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteSfSrv(srv.server)}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </TableCell>
-                        )}
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              )}
-            </CardContent>
-          </Card>
-        </>
-      )}
+      <CollectorModal
+        key={collectorKey}
+        open={collectorOpen}
+        onOpenChange={setCollectorOpen}
+        kind={collectorKind}
+        loaded={collectorLoaded}
+        existing={(collectorKind === "netflow" ? netflowServers : sflowServers).map((server) => server.server)}
+        serverSourceNode={serverSourceNode}
+        blocked={collectorKind === "sflow" ? exportNeedsFlow : null}
+        saving={busy}
+        save={save}
+      />
 
-      {/* Delete dialogs */}
-      <AlertDialog open={!!deleteIface} onOpenChange={(o) => { if (!o) setDeleteIface(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("flow.removeInterfaceTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t.rich("flow.removeInterfaceConfirm", { name: deleteIface ?? "", strong: (chunks) => <strong>{chunks}</strong> })}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingIface}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteIface} disabled={deletingIface} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {deletingIface ? t("removing") : t("remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={!!deleteNfSrv} onOpenChange={(o) => { if (!o) setDeleteNfSrv(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("flow.removeNetflowTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t.rich("flow.removeNetflowConfirm", { name: deleteNfSrv ?? "", strong: (chunks) => <strong>{chunks}</strong> })}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingNfSrv}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteNfServer} disabled={deletingNfSrv} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {deletingNfSrv ? t("removing") : t("remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={!!deleteSfSrv} onOpenChange={(o) => { if (!o) setDeleteSfSrv(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("flow.removeSflowTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>{t.rich("flow.removeSflowConfirm", { name: deleteSfSrv ?? "", strong: (chunks) => <strong>{chunks}</strong> })}</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletingSfSrv}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDeleteSfServer} disabled={deletingSfSrv} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {deletingSfSrv ? t("removing") : t("remove")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsConfirmDialog
+        open={pendingOpen}
+        title={pending?.title ?? ""}
+        description={pending?.message ?? ""}
+        actionLabel={tc("apply")}
+        busyLabel={tc("removing")}
+        busy={busy}
+        error={pendingError}
+        onCancel={() => setPendingOpen(false)}
+        onConfirm={() => void confirmPending()}
+      />
     </div>
   );
 }

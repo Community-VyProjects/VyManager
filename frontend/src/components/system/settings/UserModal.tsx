@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -12,88 +12,81 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertCircle, UserPlus, Edit2 } from "lucide-react";
+import { Checkbox } from "@/components/ui/checkbox";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { failedSaveMessage } from "./save-results";
+import { UserPlus, Edit2 } from "lucide-react";
 import { systemSettingsService, type LoginUser } from "@/lib/api/system-settings";
+import { thrownMessage } from "@/lib/api-error";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  user?: LoginUser | null; // null = create mode
+  /** null = create mode */
+  user: LoginUser | null;
+  /** Configured user names, refused on create (an Add would merge into the user). */
+  existingNames: string[];
   onSuccess: () => void;
 }
 
-export function UserModal({ open, onOpenChange, user, onSuccess }: Props) {
+/** The page passes a fresh `key` on every open, so the fields seed from the props. */
+export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }: Props) {
   const t = useTranslations("systemLogin");
   const tc = useTranslations("common");
   const isEdit = !!user;
-  const [username, setUsername] = useState("");
-  const [fullName, setFullName] = useState("");
+  const [username, setUsername] = useState(user?.username ?? "");
+  const [fullName, setFullName] = useState(user?.full_name ?? "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
+  const [encrypted, setEncrypted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setUsername(user?.username ?? "");
-      setFullName(user?.full_name ?? "");
-      setPassword("");
-      setConfirmPassword("");
-      setError(null);
-    }
-  }, [open, user]);
-
-  const handleClose = () => {
-    setError(null);
-    onOpenChange(false);
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!isEdit && !username.trim()) {
+    const name = username.trim();
+    if (!isEdit && !name) {
       setError(t("userModal.usernameRequired"));
       return;
     }
-    if (password && password !== confirmPassword) {
+    if (!isEdit && existingNames.includes(name)) {
+      setError(t("userModal.usernameExists", { name }));
+      return;
+    }
+    if (password && !encrypted && password !== confirmPassword) {
       setError(t("userModal.passwordMismatch"));
       return;
     }
 
     setLoading(true);
     try {
-      let result;
-      if (isEdit) {
-        result = await systemSettingsService.updateUser(
-          user!.username,
-          fullName || null,
-          password || null,
-        );
-      } else {
-        result = await systemSettingsService.createUser(
-          username.trim(),
-          fullName || undefined,
-          password || undefined,
-        );
-      }
-
-      if (!result.success) {
-        setError(result.error ?? tc("operationFailed"));
+      const values = { fullName, password, encrypted };
+      const result = user
+        ? await systemSettingsService.updateUser(user, values)
+        : await systemSettingsService.createUser(name, values);
+      const refused = failedSaveMessage(result, tc("operationFailed"));
+      if (refused) {
+        setError(refused);
         return;
       }
-
-      handleClose();
+      onOpenChange(false);
       onSuccess();
-    } catch {
-      setError(t("unexpectedError"));
+    } catch (err) {
+      setError(thrownMessage(err, tc("unexpectedError")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-[480px]">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -105,34 +98,22 @@ export function UserModal({ open, onOpenChange, user, onSuccess }: Props) {
             ) : (
               <>
                 <UserPlus className="h-5 w-5" />
-                {t("users.addUser")}
+                {tc("addUser")}
               </>
             )}
           </DialogTitle>
           <DialogDescription>
-            {isEdit
-              ? t("userModal.editDescription")
-              : t("userModal.createDescription")}
+            {isEdit ? t("userModal.editDescription") : t("userModal.createDescription")}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          {error && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono break-words">
-                  {error}
-                </pre>
-              </div>
-            </div>
-          )}
+          <FormErrorLine message={error} />
 
-          {/* Username — only editable when creating */}
           <div className="space-y-2">
-            <Label htmlFor="username">{t("users.username")}</Label>
+            <Label htmlFor="user-username">{tc("username")}</Label>
             <Input
-              id="username"
+              id="user-username"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               disabled={isEdit}
@@ -142,11 +123,10 @@ export function UserModal({ open, onOpenChange, user, onSuccess }: Props) {
             />
           </div>
 
-          {/* Full Name */}
           <div className="space-y-2">
-            <Label htmlFor="fullname">{t("userModal.fullNameOptional")}</Label>
+            <Label htmlFor="user-fullname">{t("userModal.fullNameOptional")}</Label>
             <Input
-              id="fullname"
+              id="user-fullname"
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
               placeholder={t("userModal.fullNamePlaceholder")}
@@ -154,26 +134,35 @@ export function UserModal({ open, onOpenChange, user, onSuccess }: Props) {
             />
           </div>
 
-          {/* Password */}
           <div className="space-y-2">
-            <Label htmlFor="password">
+            <Label htmlFor="user-password">
               {isEdit ? t("userModal.newPassword") : t("userModal.passwordOptional")}
             </Label>
             <Input
-              id="password"
-              type="password"
+              id="user-password"
+              type={encrypted ? "text" : "password"}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              placeholder={encrypted ? "$6$..." : "••••••••"}
               autoComplete="new-password"
+              className={encrypted ? "font-mono" : undefined}
             />
           </div>
 
-          {password && (
+          <div className="flex items-center gap-2">
+            <Checkbox
+              id="user-password-encrypted"
+              checked={encrypted}
+              onCheckedChange={(v) => setEncrypted(v === true)}
+            />
+            <Label htmlFor="user-password-encrypted">{t("userModal.encryptedPassword")}</Label>
+          </div>
+
+          {password && !encrypted && (
             <div className="space-y-2">
-              <Label htmlFor="confirm-password">{t("userModal.confirmPassword")}</Label>
+              <Label htmlFor="user-confirm-password">{t("userModal.confirmPassword")}</Label>
               <Input
-                id="confirm-password"
+                id="user-confirm-password"
                 type="password"
                 value={confirmPassword}
                 onChange={(e) => setConfirmPassword(e.target.value)}
@@ -184,7 +173,7 @@ export function UserModal({ open, onOpenChange, user, onSuccess }: Props) {
           )}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}
             </Button>
             <Button type="submit" disabled={loading}>

@@ -1,0 +1,51 @@
+// Save checks of the Advanced and IP settings cards: the lab val_help ranges and value shapes.
+
+import type { NumberBounds } from "./settings-ranges";
+
+export const COMMIT_REVISIONS_BOUNDS: NumberBounds = { min: 1, max: 65535 };
+export const WATCHDOG_TIMEOUT_BOUNDS: NumberBounds = { min: 1, max: 65535 };
+/** ``reboot-timeout`` and ``shutdown-timeout``. */
+export const WATCHDOG_ACTION_TIMEOUT_BOUNDS: NumberBounds = { min: 60, max: 65535 };
+export const FRR_DESCRIPTORS_BOUNDS: NumberBounds = { min: 1024, max: 8192 };
+export const TCP_MSS_BOUNDS: NumberBounds = { min: 48, max: 1460 };
+export const LOG_MAX_SIZE_BOUNDS: NumberBounds = { min: 1, max: 1024 };
+export const LOG_ROTATE_BOUNDS: NumberBounds = { min: 1, max: 100 };
+export const PORT_BOUNDS: NumberBounds = { min: 1, max: 65535 };
+export const REBOOT_ON_UPGRADE_FAILURE_BOUNDS: NumberBounds = { min: 1, max: 30 };
+export const KERNEL_CPU_BOUNDS: NumberBounds = { min: 0, max: 511 };
+export const HUGEPAGE_COUNT_BOUNDS: NumberBounds = { min: 0, max: 4294967295 };
+/** The resource-limit value that lets the kernel decide. */
+export const AUTO_LIMIT = "auto";
+/** ``auto`` or a number in these ranges; shmmax is a u64, so both are compared as bigint. */
+export const MAX_MAP_COUNT_BOUNDS = { min: BigInt(65530), max: BigInt(2147483647) };
+export const SHMMAX_BOUNDS = { min: BigInt("8589934592"), max: BigInt("18446744073709551615") };
+
+const DIGITS = /^[0-9]+$/;
+
+/** Blank, ``auto`` or a whole number in the bigint range. */
+export function optionalAutoOrRange(text: string, bounds: { min: bigint; max: bigint }): boolean {
+  const value = text.trim();
+  if (!value || value === AUTO_LIMIT) return true;
+  if (!DIGITS.test(value)) return false;
+  const n = BigInt(value);
+  return n >= bounds.min && n <= bounds.max;
+}
+
+/** Blank, one CPU (``3``) or a range (``1-3``), each 0-511, the range ascending. */
+export function optionalCpuSet(text: string): boolean {
+  const value = text.trim();
+  if (!value) return true;
+  const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(value);
+  if (!match) return false;
+  const start = Number(match[1]);
+  const end = match[2] === undefined ? start : Number(match[2]);
+  return (
+    start >= KERNEL_CPU_BOUNDS.min && end <= KERNEL_CPU_BOUNDS.max && start <= end
+  );
+}
+
+/** A typed proxy password that would be mistaken for (or mixed with) the stored mask. */
+export function maskedSecretProblem(stored: string, typed: string, mask: string): boolean {
+  if (typed === stored) return false;
+  return typed.includes(mask);
+}

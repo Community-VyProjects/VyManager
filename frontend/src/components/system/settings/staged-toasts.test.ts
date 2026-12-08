@@ -30,7 +30,7 @@ describe("system settings toasts", () => {
       assert.equal(count(source, "if (staged()) toast.staged("), all, name);
       staged += all;
     }
-    assert.equal(staged, 57);
+    assert.equal(staged, 18);
   });
 
   it("mark where the save begins as the handler's first statement, before anything is sent", () => {

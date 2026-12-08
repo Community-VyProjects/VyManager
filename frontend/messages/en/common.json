@@ -82,5 +82,25 @@
     "vlans": "VLANs",
     "warning": "warning"
   },
-  "clear": "Clear"
+  "clear": "Clear",
+  "unexpectedError": "An unexpected error occurred",
+  "saveFailed": "Save failed",
+  "deleteFailed": "Delete failed",
+  "removing": "Removing…",
+  "port": "Port",
+  "alreadyConfigured": "{name} is already configured.",
+  "rangeError": "{field} must be a whole number from {min} to {max}.",
+  "timeoutSeconds": "Timeout (s)",
+  "username": "Username",
+  "password": "Password",
+  "apply": "Apply",
+  "sourceAddress": "Source Address",
+  "noSpacesOrCommas": "{field} cannot contain spaces or commas",
+  "error": "Error",
+  "vrf": "VRF",
+  "addServer": "Add Server",
+  "server": "Server",
+  "timezone": "Timezone",
+  "addUser": "Add User",
+  "notConfigured": "Not configured"
 }

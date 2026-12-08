@@ -419,7 +419,7 @@ export function ArchiveRestoreModal({
     } catch (err: unknown) {
       // Keep the backend's reason, e.g. the 409 naming who started a
       // pending commit-confirm on this router.
-      toast.error(t("error"), thrownMessage(err, t("archive.restoreUnexpected")));
+      toast.error(tc("error"), thrownMessage(err, t("archive.restoreUnexpected")));
     } finally {
       setRestoring(false);
       setShowConfirm(false);

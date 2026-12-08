@@ -1,0 +1,368 @@
+"use client";
+
+import { useTranslations } from "next-intl";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import {
+  systemSettingsService,
+  frrOps,
+  frrValues,
+  lcdOps,
+  lcdValues,
+  logsOps,
+  logsValues,
+  proxyOps,
+  proxyValues,
+  updateCheckOps,
+  updateCheckValues,
+  watchdogOps,
+  watchdogValues,
+  wirelessOps,
+  PROXY_PASSWORD_MASK,
+} from "@/lib/api/system-settings";
+import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
+import type { AdvancedCardProps } from "./SystemOptionCards";
+import {
+  FRR_DESCRIPTORS_BOUNDS,
+  LOG_MAX_SIZE_BOUNDS,
+  LOG_ROTATE_BOUNDS,
+  PORT_BOUNDS,
+  WATCHDOG_ACTION_TIMEOUT_BOUNDS,
+  WATCHDOG_TIMEOUT_BOUNDS,
+  maskedSecretProblem,
+} from "./advanced-form";
+import { rangeProblem } from "./settings-ranges";
+
+export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const tc = useTranslations("common");
+  const card = useCardDraft({
+    loaded: watchdogValues(config),
+    opsOf: watchdogOps,
+    save: (before, after) => systemSettingsService.saveWatchdog(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [tc("timeoutSeconds"), draft.timeout, WATCHDOG_TIMEOUT_BOUNDS],
+        [t("watchdog.rebootTimeout"), draft.rebootTimeout, WATCHDOG_ACTION_TIMEOUT_BOUNDS],
+        [t("watchdog.shutdownTimeout"), draft.shutdownTimeout, WATCHDOG_ACTION_TIMEOUT_BOUNDS],
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("watchdog.saved"),
+    onRefresh,
+  });
+  const { shown, editing, update } = card;
+  return (
+    <EditableCard title={t("watchdog.title")} card={card} canEdit={canEdit} className="flex flex-col">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <TextField
+          id="watchdog-timeout"
+          label={tc("timeoutSeconds")}
+          value={shown.timeout}
+          editing={editing}
+          numeric
+          placeholder={t("rangePlaceholder", { ...WATCHDOG_TIMEOUT_BOUNDS })}
+          onChange={(timeout) => update({ timeout })}
+        />
+        <TextField
+          id="watchdog-module"
+          label={t("watchdog.module")}
+          value={shown.module}
+          editing={editing}
+          onChange={(module) => update({ module })}
+        />
+        <TextField
+          id="watchdog-reboot-timeout"
+          label={t("watchdog.rebootTimeout")}
+          value={shown.rebootTimeout}
+          editing={editing}
+          numeric
+          placeholder={t("rangePlaceholder", { ...WATCHDOG_ACTION_TIMEOUT_BOUNDS })}
+          onChange={(rebootTimeout) => update({ rebootTimeout })}
+        />
+        <TextField
+          id="watchdog-shutdown-timeout"
+          label={t("watchdog.shutdownTimeout")}
+          value={shown.shutdownTimeout}
+          editing={editing}
+          numeric
+          placeholder={t("rangePlaceholder", { ...WATCHDOG_ACTION_TIMEOUT_BOUNDS })}
+          onChange={(shutdownTimeout) => update({ shutdownTimeout })}
+        />
+      </div>
+    </EditableCard>
+  );
+}
+
+export function WirelessCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const card = useCardDraft({
+    loaded: { countryCode: config.wireless_country_code ?? "" },
+    opsOf: (before, after) => wirelessOps(before.countryCode, after.countryCode),
+    save: (before, after) => systemSettingsService.saveWirelessCountryCode(before.countryCode, after.countryCode),
+    check: () => null,
+    savedToast: t("wireless.saved"),
+    onRefresh,
+  });
+  return (
+    <EditableCard title={t("wireless.title")} card={card} canEdit={canEdit} className="flex flex-col">
+      <ListField
+        id="wireless-country-code"
+        label={t("wireless.countryCode")}
+        value={card.shown.countryCode}
+        names={capabilities.values.wireless_country_codes}
+        editing={card.editing}
+        onChange={(countryCode) => card.update({ countryCode })}
+      />
+    </EditableCard>
+  );
+}
+
+export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const tc = useTranslations("common");
+  const { features, values } = capabilities;
+  const card = useCardDraft({
+    loaded: frrValues(config),
+    opsOf: frrOps,
+    save: (before, after) => systemSettingsService.saveFrr(before, after),
+    check: (draft) => {
+      const range = rangeProblem([[t("frr.descriptors"), draft.descriptors, FRR_DESCRIPTORS_BOUNDS]]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("frr.saved"),
+    onRefresh,
+  });
+  const { shown, editing, update } = card;
+  // A configured daemon missing from the lab list stays visible so it can be removed.
+  const daemons = [...values.frr_snmp_daemons, ...shown.snmp.filter((d) => !values.frr_snmp_daemons.includes(d))];
+  return (
+    <EditableCard title={t("frr.title")} card={card} canEdit={canEdit}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {features.frr_profile.supported && (
+          <ListField
+            id="frr-profile"
+            label={t("frr.profile")}
+            value={shown.profile}
+            names={features.frr_profile.profiles}
+            editing={editing}
+            onChange={(profile) => update({ profile })}
+          />
+        )}
+        <TextField
+          id="frr-descriptors"
+          label={t("frr.descriptors")}
+          value={shown.descriptors}
+          editing={editing}
+          numeric
+          placeholder={t("rangePlaceholder", { ...FRR_DESCRIPTORS_BOUNDS })}
+          onChange={(descriptors) => update({ descriptors })}
+        />
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-8">
+        <FlagField id="frr-bmp" label={t("frr.bmp")} checked={shown.bmp} editing={editing} onChange={(bmp) => update({ bmp })} />
+        <FlagField id="frr-irdp" label={t("frr.irdp")} checked={shown.irdp} editing={editing} onChange={(irdp) => update({ irdp })} />
+      </div>
+      <div className="space-y-2">
+        <p className="text-xs font-semibold uppercase text-muted-foreground">{t("frr.snmp")}</p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-y-2 gap-x-6">
+          {daemons.map((daemon) => (
+            <div key={daemon} className="flex items-center gap-2">
+              <Checkbox
+                id={`frr-snmp-${daemon}`}
+                checked={shown.snmp.includes(daemon)}
+                disabled={!editing}
+                onCheckedChange={(v) =>
+                  update({ snmp: v === true ? [...shown.snmp, daemon] : shown.snmp.filter((d) => d !== daemon) })
+                }
+              />
+              <Label htmlFor={`frr-snmp-${daemon}`} className="font-mono font-normal">
+                {daemon}
+              </Label>
+            </div>
+          ))}
+        </div>
+      </div>
+    </EditableCard>
+  );
+}
+
+export function LcdCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const card = useCardDraft({
+    loaded: lcdValues(config),
+    opsOf: lcdOps,
+    save: (before, after) => systemSettingsService.saveLcd(before, after),
+    check: () => null,
+    savedToast: t("lcd.saved"),
+    onRefresh,
+  });
+  const { shown, editing, update } = card;
+  return (
+    <EditableCard title={t("lcd.title")} card={card} canEdit={canEdit} className="flex flex-col">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        <ListField
+          id="lcd-model"
+          label={t("lcd.model")}
+          value={shown.model}
+          names={capabilities.values.lcd_models}
+          editing={editing}
+          onChange={(model) => update({ model })}
+        />
+        <TextField
+          id="lcd-device"
+          label={t("device")}
+          value={shown.device}
+          editing={editing}
+          placeholder="ttyS1"
+          onChange={(device) => update({ device })}
+        />
+      </div>
+    </EditableCard>
+  );
+}
+
+export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const tc = useTranslations("common");
+  const card = useCardDraft({
+    loaded: logsValues(config),
+    opsOf: logsOps,
+    save: (before, after) => systemSettingsService.saveLogs(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [t("logs.field", { log: "atop", field: t("logs.maxSize") }), draft.atopMaxSize, LOG_MAX_SIZE_BOUNDS],
+        [t("logs.field", { log: "atop", field: t("logs.rotateCount") }), draft.atopRotate, LOG_ROTATE_BOUNDS],
+        [t("logs.field", { log: "messages", field: t("logs.maxSize") }), draft.messagesMaxSize, LOG_MAX_SIZE_BOUNDS],
+        [t("logs.field", { log: "messages", field: t("logs.rotateCount") }), draft.messagesRotate, LOG_ROTATE_BOUNDS],
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("logs.saved"),
+    onRefresh,
+  });
+  const { shown, editing, update } = card;
+  const logs = [
+    { log: "atop", size: "atopMaxSize", rotate: "atopRotate" },
+    { log: "messages", size: "messagesMaxSize", rotate: "messagesRotate" },
+  ] as const;
+  return (
+    <EditableCard title={t("logs.title")} card={card} canEdit={canEdit}>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+        {logs.map(({ log, size, rotate }) => (
+          <div key={log} className="rounded-lg border p-3 space-y-2">
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground font-mono">{log}</p>
+            <div className="grid grid-cols-2 gap-3">
+              <TextField
+                id={`logs-${log}-max-size`}
+                label={t("logs.maxSize")}
+                value={shown[size]}
+                editing={editing}
+                numeric
+                placeholder={t("rangePlaceholder", { ...LOG_MAX_SIZE_BOUNDS })}
+                onChange={(value) => update({ [size]: value })}
+              />
+              <TextField
+                id={`logs-${log}-rotate`}
+                label={t("logs.rotateCount")}
+                value={shown[rotate]}
+                editing={editing}
+                numeric
+                placeholder={t("rangePlaceholder", { ...LOG_ROTATE_BOUNDS })}
+                onChange={(value) => update({ [rotate]: value })}
+              />
+            </div>
+          </div>
+        ))}
+      </div>
+    </EditableCard>
+  );
+}
+
+export function UpdateCheckCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const card = useCardDraft({
+    loaded: updateCheckValues(config),
+    opsOf: updateCheckOps,
+    save: (before, after) => systemSettingsService.saveUpdateCheck(before, after),
+    // The lab refuses auto-check without a URL ("URL is required!").
+    check: (draft) => (draft.autoCheck && !draft.url.trim() ? t("uc.urlRequired") : null),
+    savedToast: t("uc.saved"),
+    onRefresh,
+  });
+  const { shown, editing, update } = card;
+  return (
+    <EditableCard title={t("uc.title")} card={card} canEdit={canEdit} className="flex flex-col">
+      <TextField
+        id="uc-url"
+        label={t("uc.checkUrl")}
+        value={shown.url}
+        editing={editing}
+        onChange={(url) => update({ url })}
+      />
+      <FlagField
+        id="uc-auto-check"
+        label={t("uc.autoCheck")}
+        checked={shown.autoCheck}
+        editing={editing}
+        onChange={(autoCheck) => update({ autoCheck })}
+      />
+    </EditableCard>
+  );
+}
+
+export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+  const t = useTranslations("systemAdvanced");
+  const tc = useTranslations("common");
+  const loaded = proxyValues(config);
+  const card = useCardDraft({
+    loaded,
+    opsOf: proxyOps,
+    save: (before, after) => systemSettingsService.saveProxy(before, after),
+    check: (draft) => {
+      if (maskedSecretProblem(loaded.password, draft.password, PROXY_PASSWORD_MASK)) return t("proxy.passwordMask");
+      const range = rangeProblem([[tc("port"), draft.port, PORT_BOUNDS]]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("proxy.saved"),
+    onRefresh,
+  });
+  const { shown, editing, update } = card;
+  return (
+    <EditableCard title={t("proxy.title")} card={card} canEdit={canEdit} className="flex flex-col">
+      <div className="grid grid-cols-3 gap-3">
+        <div className="col-span-2">
+          <TextField id="proxy-url" label={t("proxy.url")} value={shown.url} editing={editing} onChange={(url) => update({ url })} />
+        </div>
+        <TextField
+          id="proxy-port"
+          label={tc("port")}
+          value={shown.port}
+          editing={editing}
+          numeric
+          placeholder={t("rangePlaceholder", { ...PORT_BOUNDS })}
+          onChange={(port) => update({ port })}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <TextField
+          id="proxy-username"
+          label={tc("username")}
+          value={shown.username}
+          editing={editing}
+          onChange={(username) => update({ username })}
+        />
+        <TextField
+          id="proxy-password"
+          label={tc("password")}
+          value={shown.password}
+          editing={editing}
+          type="password"
+          autoComplete="new-password"
+          selectAllWhen={loaded.password ? PROXY_PASSWORD_MASK : undefined}
+          onChange={(password) => update({ password })}
+        />
+      </div>
+    </EditableCard>
+  );
+}

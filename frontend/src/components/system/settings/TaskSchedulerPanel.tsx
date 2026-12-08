@@ -28,25 +28,22 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Clock, Edit2, Plus, Trash2 } from "lucide-react";
 import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
-import { AlertCircle, Clock, Edit2, Plus, Trash2 } from "lucide-react";
-import {
+  leafText,
   systemSettingsService,
   type SystemConfig,
   type SystemCapabilities,
   type TaskSchedulerTask,
+  type TaskValues,
 } from "@/lib/api/system-settings";
+import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
+import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import { failedSaveMessage } from "./save-results";
+import { taskProblem } from "./login-form";
 
 interface Props {
   config: SystemConfig;
@@ -55,98 +52,193 @@ interface Props {
   onRefresh: () => void;
 }
 
+interface TaskModalProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** null = add a task */
+  task: TaskSchedulerTask | null;
+  /** Configured task names, refused on add. */
+  existingNames: string[];
+  onSuccess: () => void;
+}
+
+/** The panel passes a fresh `key` on every open, so the fields seed from the props. */
+function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskModalProps) {
+  const t = useTranslations("systemSyslog");
+  const tc = useTranslations("common");
+  const { toast } = useToast();
+  const [name, setName] = useState(task?.name ?? "");
+  const [values, setValues] = useState<TaskValues>({
+    crontabSpec: leafText(task?.crontab_spec),
+    interval: leafText(task?.interval),
+    executablePath: leafText(task?.executable_path),
+    executableArguments: leafText(task?.executable_arguments),
+  });
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const update = (patch: Partial<TaskValues>) => setValues((prev) => ({ ...prev, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const handleSave = async () => {
+    const staged = beginSave();
+    setError(null);
+    const problem = taskProblem({ name, interval: values.interval }, task ? null : existingNames);
+    if (problem) {
+      setError(t(`scheduler.${problem}`));
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await systemSettingsService.saveTask(task?.name ?? name.trim(), task, values);
+      const refused = failedSaveMessage(result, task ? t("scheduler.updateFailed") : t("scheduler.createFailed"));
+      if (refused) {
+        setError(refused);
+        return;
+      }
+      if (staged()) toast.staged(task ? t("scheduler.updated") : t("scheduler.created"));
+      onOpenChange(false);
+      onSuccess();
+    } catch (err) {
+      setError(thrownMessage(err, tc("unexpectedError")));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>{task ? t("scheduler.editTask") : t("scheduler.addTask")}</DialogTitle>
+          <DialogDescription>
+            {task ? t("scheduler.editingDescription", { name: task.name }) : t("scheduler.createDescription")}
+          </DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 py-2">
+          <FormErrorLine message={error} />
+          <div className="space-y-2">
+            <Label htmlFor="task-name">{t("scheduler.taskName")}</Label>
+            <Input
+              id="task-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="backup-config"
+              disabled={!!task}
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-2">
+              <Label htmlFor="task-crontab">{t("scheduler.cronExpression")}</Label>
+              <Input
+                id="task-crontab"
+                value={values.crontabSpec}
+                // interval and crontab-spec exclude each other on the router
+                onChange={(e) => update(e.target.value ? { crontabSpec: e.target.value, interval: "" } : { crontabSpec: "" })}
+                placeholder="0 2 * * *"
+                className="font-mono text-sm"
+              />
+              <p className="text-xs text-muted-foreground">{t("scheduler.cronHint")}</p>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="task-interval">{t("scheduler.interval")}</Label>
+              <Input
+                id="task-interval"
+                value={values.interval}
+                onChange={(e) => update(e.target.value ? { interval: e.target.value, crontabSpec: "" } : { interval: "" })}
+                placeholder="1d, 4h, 30m"
+                className="font-mono text-sm"
+              />
+              <p className="text-xs text-muted-foreground">{t("scheduler.intervalHint")}</p>
+            </div>
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="task-path">{t("scheduler.executablePath")}</Label>
+            <Input
+              id="task-path"
+              value={values.executablePath}
+              onChange={(e) => update({ executablePath: e.target.value })}
+              placeholder="/config/scripts/backup.sh"
+              className="font-mono text-sm"
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="task-arguments">{t("scheduler.arguments")}</Label>
+            <Input
+              id="task-arguments"
+              value={values.executableArguments}
+              onChange={(e) => update({ executableArguments: e.target.value })}
+              // eslint-disable-next-line vymanager/no-untranslated-text -- example value
+              placeholder="--verbose --output /var/log/backup.log"
+              className="font-mono text-sm"
+            />
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>{tc("cancel")}</Button>
+          <Button onClick={handleSave} disabled={saving}>
+            {saving ? tc("saving") : task ? tc("saveChanges") : t("scheduler.createTask")}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
   const { toast } = useToast();
 
-  const [taskModalOpen, setTaskModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState<TaskSchedulerTask | null>(null);
 
-  // Form state
-  const [formName, setFormName] = useState("");
-  const [formCron, setFormCron] = useState("");
-  const [formInterval, setFormInterval] = useState("");
-  const [formExecPath, setFormExecPath] = useState("");
-  const [formExecArgs, setFormExecArgs] = useState("");
-  const [formSaving, setFormSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-
-  // Delete
+  // The subject outlives close so the dialog text does not flip during the animation.
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  const openCreate = () => {
-    setEditingTask(null);
-    setFormName("");
-    setFormCron("");
-    setFormInterval("");
-    setFormExecPath("");
-    setFormExecArgs("");
-    setFormError(null);
-    setTaskModalOpen(true);
-  };
+  const tasks = config.task_scheduler;
 
-  const openEdit = (task: TaskSchedulerTask) => {
+  const openModal = (task: TaskSchedulerTask | null) => {
     setEditingTask(task);
-    setFormName(task.name);
-    setFormCron(task.crontab_spec ?? "");
-    setFormInterval(task.interval ?? "");
-    setFormExecPath(task.executable_path ?? "");
-    setFormExecArgs(task.executable_arguments ?? "");
-    setFormError(null);
-    setTaskModalOpen(true);
+    setModalKey((k) => k + 1);
+    setModalOpen(true);
   };
 
-  const handleSave = async () => {
-    const staged = beginSave();
-    if (!formName.trim()) { setFormError(t("scheduler.nameRequired")); return; }
-    setFormSaving(true);
-    setFormError(null);
-    try {
-      if (editingTask) {
-        const result = await systemSettingsService.updateTask(formName.trim(), {
-          cronSpec: formCron || null,
-          clearCronSpec: !formCron,
-          interval: formInterval || null,
-          clearInterval: !formInterval,
-          execPath: formExecPath || null,
-          clearExecPath: !formExecPath,
-          execArgs: formExecArgs || null,
-          clearExecArgs: !formExecArgs,
-        });
-        if (!result.success) { setFormError(result.error ?? t("scheduler.updateFailed")); return; }
-        if (staged()) toast.staged(t("scheduler.updated"));
-      } else {
-        const result = await systemSettingsService.createTask(
-          formName.trim(),
-          formCron || null,
-          formInterval || null,
-          formExecPath || null,
-          formExecArgs || null,
-        );
-        if (!result.success) { setFormError(result.error ?? t("scheduler.createFailed")); return; }
-        if (staged()) toast.staged(t("scheduler.created"));
-      }
-      setTaskModalOpen(false);
-      onRefresh();
-    } catch { setFormError(t("unexpectedError")); }
-    finally { setFormSaving(false); }
+  const askDelete = (name: string) => {
+    setDeleteTarget(name);
+    setDeleteError(null);
+    setDeleteOpen(true);
   };
 
   const handleDelete = async () => {
     const staged = beginSave();
     if (!deleteTarget) return;
     setDeleting(true);
+    setDeleteError(null);
     try {
       const result = await systemSettingsService.deleteTask(deleteTarget);
-      if (!result.success) toast.error(t("deleteFailed"), result.error ?? t("scheduler.deleteFailed"));
-      else { if (staged()) toast.staged(t("scheduler.deleted")); onRefresh(); }
-    } catch { toast.error(t("error"), t("unexpectedError")); }
-    finally { setDeleting(false); setDeleteTarget(null); }
+      const refused = failedSaveMessage(result, t("scheduler.deleteFailed"));
+      if (refused) {
+        setDeleteError(refused);
+        return;
+      }
+      if (staged()) toast.staged(t("scheduler.deleted"));
+      setDeleteOpen(false);
+      onRefresh();
+    } catch (err) {
+      setDeleteError(thrownMessage(err, tc("unexpectedError")));
+    } finally {
+      setDeleting(false);
+    }
   };
-
-  const tasks = config.task_scheduler ?? [];
 
   return (
     <div className="space-y-6">
@@ -158,12 +250,10 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
                 <Clock className="h-5 w-5" />
                 {t("scheduler.title")}
               </CardTitle>
-              <CardDescription>
-                {t("scheduler.description")}
-              </CardDescription>
+              <CardDescription>{t("scheduler.description")}</CardDescription>
             </div>
             {!isReadOnly && (
-              <Button size="sm" onClick={openCreate}>
+              <Button size="sm" onClick={() => openModal(null)}>
                 <Plus className="h-4 w-4 mr-2" />{t("scheduler.addTask")}
               </Button>
             )}
@@ -209,10 +299,16 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
                     {!isReadOnly && (
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" onClick={() => openEdit(task)}>
+                          <Button variant="ghost" size="sm" onClick={() => openModal(task)} aria-label={tc("edit")}>
                             <Edit2 className="h-4 w-4" />
                           </Button>
-                          <Button variant="ghost" size="sm" className="text-destructive hover:text-destructive" onClick={() => setDeleteTarget(task.name)}>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            className="text-destructive hover:text-destructive"
+                            onClick={() => askDelete(task.name)}
+                            aria-label={tc("delete")}
+                          >
                             <Trash2 className="h-4 w-4" />
                           </Button>
                         </div>
@@ -226,101 +322,29 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
         </CardContent>
       </Card>
 
-      {/* Create / Edit Modal */}
-      <Dialog open={taskModalOpen} onOpenChange={(o) => { if (!o) setTaskModalOpen(false); }}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{editingTask ? t("scheduler.editTask") : t("scheduler.addTask")}</DialogTitle>
-            <DialogDescription>
-              {editingTask ? t("scheduler.editingDescription", { name: editingTask.name }) : t("scheduler.createDescription")}
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            {formError && (
-              <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-                <div className="flex items-start gap-2">
-                  <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                  <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{formError}</pre>
-                </div>
-              </div>
-            )}
-            <div className="space-y-2">
-              <Label>{t("scheduler.taskName")} <span className="text-destructive">*</span></Label>
-              <Input
-                value={formName}
-                onChange={(e) => setFormName(e.target.value)}
-                placeholder="backup-config"
-                disabled={!!editingTask}
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>{t("scheduler.cronExpression")}</Label>
-                <Input
-                  value={formCron}
-                  onChange={(e) => { setFormCron(e.target.value); if (e.target.value) setFormInterval(""); }}
-                  placeholder="0 2 * * *"
-                  className="font-mono text-sm"
-                />
-                <p className="text-xs text-muted-foreground">{t("scheduler.cronHint")}</p>
-              </div>
-              <div className="space-y-2">
-                <Label>{t("scheduler.interval")}</Label>
-                <Input
-                  value={formInterval}
-                  onChange={(e) => { setFormInterval(e.target.value); if (e.target.value) setFormCron(""); }}
-                  placeholder="1d, 4h, 30m"
-                  className="font-mono text-sm"
-                />
-                <p className="text-xs text-muted-foreground">{t("scheduler.intervalHint")}</p>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label>{t("scheduler.executablePath")}</Label>
-              <Input
-                value={formExecPath}
-                onChange={(e) => setFormExecPath(e.target.value)}
-                placeholder="/config/scripts/backup.sh"
-                className="font-mono text-sm"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("scheduler.arguments")}</Label>
-              <Input
-                value={formExecArgs}
-                onChange={(e) => setFormExecArgs(e.target.value)}
-                // eslint-disable-next-line vymanager/no-untranslated-text -- example value
-                placeholder="--verbose --output /var/log/backup.log"
-                className="font-mono text-sm"
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setTaskModalOpen(false)} disabled={formSaving}>{tc("cancel")}</Button>
-            <Button onClick={handleSave} disabled={formSaving}>
-              {formSaving ? tc("saving") : editingTask ? tc("saveChanges") : t("scheduler.createTask")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <TaskModal
+        key={modalKey}
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        task={editingTask}
+        existingNames={tasks.map((task) => task.name)}
+        onSuccess={onRefresh}
+      />
 
-      {/* Delete confirmation */}
-      <AlertDialog open={!!deleteTarget} onOpenChange={(o) => { if (!o) setDeleteTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("scheduler.deleteTitle")}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t.rich("scheduler.deleteConfirm", { name: deleteTarget ?? "", strong: (chunks) => <strong>{chunks}</strong> })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deleting}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleDelete} disabled={deleting} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {deleting ? t("scheduler.deleting") : tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <SettingsConfirmDialog
+        open={deleteOpen}
+        title={t("scheduler.deleteTitle")}
+        description={t.rich("scheduler.deleteConfirm", {
+          name: deleteTarget ?? "",
+          strong: (chunks) => <strong>{chunks}</strong>,
+        })}
+        actionLabel={tc("delete")}
+        busyLabel={tc("deleting")}
+        busy={deleting}
+        error={deleteError}
+        onCancel={() => setDeleteOpen(false)}
+        onConfirm={handleDelete}
+      />
     </div>
   );
 }
