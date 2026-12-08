@@ -319,7 +319,7 @@ describe("dummyProblem", () => {
       assert.equal(key(loaded, form, {}, c), null);
       assert.deepEqual(dummyUpdateOps(loaded, form, c), [{ op: "set_interface_description", value: "edited" }]);
     }
-    // Re-adding one, or adding a new one, is still checked.
+    // Adding a new value with host bits is still checked.
     assert.equal(
       key(loaded, edit(loaded, (f) => f.ipv6_address_eui64.push("2001:db8:1::1/64"))),
       "eui64Invalid",
