@@ -95,6 +95,7 @@ import {
   CONNTRACK_TIMEOUT_RANGE,
   conntrackIgnoreProblem,
   nextRuleNumber,
+  validPortList,
   validToken,
 } from "./log-flow-form";
 import { rangeProblem, type NumberBounds } from "./settings-ranges";
@@ -246,13 +247,20 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
     const tokens: [string, string][] = [
       [t("protocol"), draft.protocol],
       [tc("sourceAddress"), draft.sourceAddress],
-      [t("sourcePort"), draft.sourcePort],
       [t("destinationAddress"), draft.destinationAddress],
-      [t("destinationPort"), draft.destinationPort],
     ];
     const badToken = tokens.find(([, value]) => !validToken(value));
     if (badToken) {
       setError(tc("noSpacesOrCommas", { field: badToken[0] }));
+      return;
+    }
+    const ports: [string, string][] = [
+      [t("sourcePort"), draft.sourcePort],
+      [t("destinationPort"), draft.destinationPort],
+    ];
+    const badPort = ports.find(([, value]) => !validPortList(value));
+    if (badPort) {
+      setError(tc("noSpaces", { field: badPort[0] }));
       return;
     }
     const ignoreProblem = kind === "ignore" ? conntrackIgnoreProblem(draft) : null;

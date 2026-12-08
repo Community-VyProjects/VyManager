@@ -24,6 +24,7 @@ from .system import (
     CONNTRACK_TCP_STATES,
     CONNTRACK_TIMEOUT_NODE,
     FLOW_ACCOUNTING_SFLOW_NODE,
+    SYSLOG_DEFAULT_LEVEL,
 )
 
 if TYPE_CHECKING:
@@ -194,7 +195,7 @@ def parse_login_tacacs(system_config: dict) -> Optional[Dict[str, Any]]:
 
 def parse_syslog_facilities(raw: dict) -> List[Dict[str, str]]:
     return [
-        {"facility": name, "level": cfg.get("level") or "info"}
+        {"facility": name, "level": cfg.get("level") or SYSLOG_DEFAULT_LEVEL}
         for name, cfg in _entries(raw, "facility").items()
     ]
 
@@ -542,7 +543,7 @@ def parse_kernel_options(kernel_raw: Dict[str, Any]) -> Dict[str, Any]:
 def parse_options(system_config: dict) -> Optional[Dict[str, Any]]:
     """Every ``system option`` leaf an op writes; None when none is set.
 
-    ``performance`` has its own top-level key and its own mapper.
+    ``performance`` has its own top-level key (``parse_performance_option``).
     """
     option_raw = {key: value for key, value in _node(system_config, "option").items() if key != "performance"}
     if not option_raw:

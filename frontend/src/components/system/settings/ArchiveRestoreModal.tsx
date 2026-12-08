@@ -299,8 +299,9 @@ export function ArchiveRestoreModal({
   const canSeeDiff = canRead(FeatureGroup.CONFIGURATION);
   const cannotRestore = isReadOnly || !canWrite(FeatureGroup.CONFIGURATION);
 
+  // The parent keys this modal by location, so every location starts from fresh state.
+  const [filesLoading, setFilesLoading] = useState(location !== null);
   const [files, setFiles] = useState<ArchiveFile[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
   const [filesError, setFilesError] = useState<"archive.noFiles" | "archive.listFailed" | null>(null);
   // The backend's reason when the list failed (a changed SSH host key, say).
   const [filesErrorDetail, setFilesErrorDetail] = useState<string | null>(null);
@@ -309,35 +310,24 @@ export function ArchiveRestoreModal({
   const [selected, setSelected] = useState<string | null>(null);
   const [manualFilename, setManualFilename] = useState("");
 
-  const [diff, setDiff] = useState<ConfigDiff | null>(null);
-  const [diffLoading, setDiffLoading] = useState(false);
-  const [diffError, setDiffError] = useState<string | null>(null);
+  // The last diff answer and the file it is for; a different file reads as still loading.
+  const [diffResult, setDiffResult] = useState<{ filename: string; diff: ConfigDiff | null; error: string | null } | null>(null);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
-
   const activeFilename = selected ?? (manualFilename.trim() || null);
+  const diffFilename = location && activeFilename && canSeeDiff ? activeFilename : null;
+  const currentDiff = diffResult && diffResult.filename === diffFilename ? diffResult : null;
+  const diff = currentDiff?.diff ?? null;
+  const diffError = currentDiff?.error ?? null;
+  const diffLoading = diffFilename !== null && currentDiff === null;
 
-
-  // Load file list when location changes
+  // Load the file list once for this location.
   useEffect(() => {
-    if (!location) {
-      setFiles([]);
-      setFilesError(null);
-      setFilesErrorDetail(null);
-      setSelected(null);
-      setManualFilename("");
-      setDiff(null);
-      setDiffError(null);
-      setSearch("");
-      return;
-    }
-    // A slow list for an earlier location must not land on this one.
+    if (!location) return;
+    // A list that answers after the modal closed must not land.
     const token = { cancelled: false };
-    setFilesLoading(true);
-    setFilesError(null);
-    setFilesErrorDetail(null);
     systemSettingsService
       .listArchiveFiles(location)
       .then((r) => {
@@ -360,40 +350,27 @@ export function ArchiveRestoreModal({
     };
   }, [location]);
 
-  // Fetch diff whenever active filename changes
+  // Fetch the diff of the active file.
   useEffect(() => {
-    if (!location || !activeFilename || !canSeeDiff) {
-      setDiff(null);
-      setDiffError(null);
-      setDiffLoading(false);
-      return;
-    }
-
+    if (!location || !diffFilename) return;
     const token = { cancelled: false };
-    setDiff(null);
-    setDiffError(null);
-    setDiffLoading(true);
-
     systemSettingsService
-      .getArchiveDiff(location, activeFilename)
+      .getArchiveDiff(location, diffFilename)
       .then((d) => {
-        if (!token.cancelled) setDiff(d);
+        if (!token.cancelled) setDiffResult({ filename: diffFilename, diff: d, error: null });
       })
       .catch((err: unknown) => {
         if (!token.cancelled) {
           // apiClient throws a plain object, not an Error; thrownMessage reads
           // its message and gives the fallback for an empty one.
-          setDiffError(thrownMessage(err, DIFF_LOAD_FAILED));
+          setDiffResult({ filename: diffFilename, diff: null, error: thrownMessage(err, DIFF_LOAD_FAILED) });
         }
-      })
-      .finally(() => {
-        if (!token.cancelled) setDiffLoading(false);
       });
 
     return () => {
       token.cancelled = true;
     };
-  }, [location, activeFilename, canSeeDiff]);
+  }, [location, diffFilename]);
 
   const handleRestore = async () => {
     if (!location || !activeFilename) return;

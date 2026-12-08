@@ -49,6 +49,8 @@ class SystemMapperV1_4(SystemMapper):
             **super().value_ranges(),
             "flow_accounting_sflow_sampling_rate": (0, 4294967295),
             "flow_accounting_sflow_server_port": (1025, 65535),
+            # ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here).
+            "syslog_marker_interval": (1, 4294967295),
         }
 
     # =========================================================================

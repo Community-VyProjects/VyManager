@@ -97,6 +97,7 @@ class SystemMapperV1_5(SystemMapper):
             **super().value_ranges(),
             "conntrack_log_queue_size": (100, 2147483647),
             "hugepage_count": (1, 100000),
+            "syslog_marker_interval": (1, 65535),
         }
 
     # =========================================================================

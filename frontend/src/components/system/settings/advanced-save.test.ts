@@ -280,8 +280,8 @@ describe("advanced settings emits", () => {
 
 describe("advanced settings save checks", () => {
   it("checks CPU sets and auto-or-range limits", () => {
-    for (const good of ["", "0", "511", "1-3", "3-3"]) assert.equal(optionalCpuSet(good), true, good);
-    for (const bad of ["512", "3-1", "1-512", "1,2", "a", "-1"]) assert.equal(optionalCpuSet(bad), false, bad);
+    for (const good of ["", "0", "511", "1-3", "3-3", "1,2", "1,2-5,7"]) assert.equal(optionalCpuSet(good), true, good);
+    for (const bad of ["512", "3-1", "1-512", "1,512", "1,3-1", "1,", ",1", "1, 2", "a", "-1"]) assert.equal(optionalCpuSet(bad), false, bad);
     assert.equal(optionalAutoOrRange("auto", SHMMAX_BOUNDS), true);
     assert.equal(optionalAutoOrRange("18446744073709551615", SHMMAX_BOUNDS), true);
     assert.equal(optionalAutoOrRange("18446744073709551616", SHMMAX_BOUNDS), false);

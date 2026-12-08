@@ -99,6 +99,7 @@
   "sourceAddress": "Source Address",
   "sourceInterface": "Source Interface",
   "noSpacesOrCommas": "{field} cannot contain spaces or commas",
+  "noSpaces": "{field} cannot contain spaces",
   "error": "Error",
   "vrf": "VRF",
   "addServer": "Add Server",

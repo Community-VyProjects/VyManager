@@ -95,7 +95,7 @@ CAPS_V1_5 = {
 
 
 V14_NODES = {
-    "conntrack timeout",
+    "conntrack timeout icmp/other/tcp/udp",
     "flow-accounting netflow source-address",
     "flow-accounting sflow",
     "syslog file",
@@ -464,7 +464,7 @@ def _batch(client, item, *ops):
         ("1.4", "_", "set_option_resource_limits_shmmax", "8589934592", "option resource-limits"),
         ("1.4", "_", "set_syslog_marker_disable", None, "syslog marker disable"),
         ("1.5", "router.log", "set_syslog_file_facility", "kern,info", "syslog file"),
-        ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout"),
+        ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout icmp/other/tcp/udp"),
         (ROLLING, "_", "set_flow_accounting_netflow_source_address", "192.0.2.1", "flow-accounting netflow source-address"),
         (ROLLING, "_", "set_flow_accounting_sflow_agent_address", "192.0.2.1", "flow-accounting sflow"),
     ],

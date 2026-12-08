@@ -193,6 +193,7 @@ export function ConfigManagementCard({ config, canEdit, onRefresh }: Props) {
         onConfirm={() => void handleRemoveArchive()}
       />
       <ArchiveRestoreModal
+        key={browseTarget ?? ""}
         location={browseTarget}
         onClose={() => setBrowseTarget(null)}
         onRestored={onRefresh}

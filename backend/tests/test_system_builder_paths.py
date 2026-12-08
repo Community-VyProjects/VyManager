@@ -791,6 +791,7 @@ RANGE_OPS = [
     ("set_flow_accounting_sflow_sampling_rate", ("_", "{}"), "flow_accounting_sflow_sampling_rate"),
     ("set_flow_accounting_sflow_server_port", ("192.0.2.20", "{}"), "flow_accounting_sflow_server_port"),
     ("set_option_kernel_memory_hugepage_count", ("2M", "{}"), "hugepage_count"),
+    ("set_syslog_marker_interval", ("_", "{}"), "syslog_marker_interval"),
 ]
 
 # Lab val_help / syntax bounds per version; None where the leaf does not exist.
@@ -804,6 +805,7 @@ LAB_RANGES = {
         "sflow_server_port": (1, 65535),
         "flow_accounting_sflow_sampling_rate": (0, 4294967295),
         "flow_accounting_sflow_server_port": (1025, 65535),
+        "syslog_marker_interval": (1, 4294967295),
     },
     "1.5": {
         "conntrack_log_queue_size": (100, 2147483647),
@@ -813,6 +815,7 @@ LAB_RANGES = {
         "sflow_drop_monitor_limit": (1, 65535),
         "sflow_server_port": (1, 65535),
         "hugepage_count": (1, 100000),
+        "syslog_marker_interval": (1, 65535),
     },
 }
 

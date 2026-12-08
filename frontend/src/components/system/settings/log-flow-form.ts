@@ -7,7 +7,6 @@
 import { inRange, type NumberBounds } from "./settings-ranges";
 
 export const SYSLOG_PORT_RANGE: NumberBounds = { min: 1, max: 65535 };
-export const SYSLOG_MARKER_INTERVAL_RANGE: NumberBounds = { min: 1, max: 65535 };
 
 export const CONNTRACK_TABLE_SIZE_RANGE: NumberBounds = { min: 1, max: 50000000 };
 export const CONNTRACK_HASH_SIZE_RANGE: NumberBounds = { min: 1024, max: 50000000 };
@@ -30,6 +29,15 @@ export function validName(text: string): boolean {
 export function validToken(text: string): boolean {
   const value = text.trim();
   return value === "" || /^[^\s,]+$/.test(value);
+}
+
+/**
+ * A port list (``port-multi``: ``!22,telnet,http,123,1001-1005``) sent as an op's last value part,
+ * so its commas survive the batch split: no whitespace only.
+ */
+export function validPortList(text: string): boolean {
+  const value = text.trim();
+  return value === "" || /^\S+$/.test(value);
 }
 
 /** NetFlow `engine-id`: `0-255`, `0-255:0-255`, or a u32. */

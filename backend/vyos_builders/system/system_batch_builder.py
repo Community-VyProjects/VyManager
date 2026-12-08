@@ -493,6 +493,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_syslog_preserve_fqdn_path())
 
     def set_syslog_marker_interval(self, scope: str, interval: str) -> "SystemBatchBuilder":
+        self._in_range(interval, "syslog_marker_interval", "syslog marker interval")
         return self.add_set(self.mapper.get_syslog_marker_interval_path(interval))
 
     def delete_syslog_marker_interval(self, scope: str) -> "SystemBatchBuilder":

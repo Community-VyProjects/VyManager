@@ -11,7 +11,8 @@ export const TCP_MSS_BOUNDS: NumberBounds = { min: 48, max: 1460 };
 export const LOG_MAX_SIZE_BOUNDS: NumberBounds = { min: 1, max: 1024 };
 export const LOG_ROTATE_BOUNDS: NumberBounds = { min: 1, max: 100 };
 export const PORT_BOUNDS: NumberBounds = { min: 1, max: 65535 };
-export const REBOOT_ON_UPGRADE_FAILURE_BOUNDS: NumberBounds = { min: 1, max: 30 };
+/** Lab syntax ``numeric --range 5-30`` (its val_help says 1-30, which the commit refuses). */
+export const REBOOT_ON_UPGRADE_FAILURE_BOUNDS: NumberBounds = { min: 5, max: 30 };
 export const KERNEL_CPU_BOUNDS: NumberBounds = { min: 0, max: 511 };
 /** The resource-limit value that lets the kernel decide. */
 export const AUTO_LIMIT = "auto";
@@ -30,17 +31,20 @@ export function optionalAutoOrRange(text: string, bounds: { min: bigint; max: bi
   return n >= bounds.min && n <= bounds.max;
 }
 
-/** Blank, one CPU (``3``) or a range (``1-3``), each 0-511, the range ascending. */
+/**
+ * Blank, or a comma list of CPUs (``3``) and ranges (``1-3``), each 0-511 and each range ascending
+ * (lab val_help: "1", "4-7", "1,2-5,7").
+ */
 export function optionalCpuSet(text: string): boolean {
   const value = text.trim();
   if (!value) return true;
-  const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(value);
-  if (!match) return false;
-  const start = Number(match[1]);
-  const end = match[2] === undefined ? start : Number(match[2]);
-  return (
-    start >= KERNEL_CPU_BOUNDS.min && end <= KERNEL_CPU_BOUNDS.max && start <= end
-  );
+  return value.split(",").every((part) => {
+    const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(part);
+    if (!match) return false;
+    const start = Number(match[1]);
+    const end = match[2] === undefined ? start : Number(match[2]);
+    return start >= KERNEL_CPU_BOUNDS.min && end <= KERNEL_CPU_BOUNDS.max && start <= end;
+  });
 }
 
 /** A typed proxy password that would be mistaken for (or mixed with) the stored mask. */

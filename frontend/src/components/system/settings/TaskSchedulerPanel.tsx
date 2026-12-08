@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -211,7 +210,6 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
                 <Clock className="h-5 w-5" />
                 {t("scheduler.title")}
               </CardTitle>
-              <CardDescription>{t("scheduler.description")}</CardDescription>
             </div>
             {!isReadOnly && (
               <Button size="sm" onClick={() => openModal(null)}>

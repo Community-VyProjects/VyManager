@@ -57,7 +57,6 @@
     "created": "任务已创建",
     "deleted": "任务已删除",
     "title": "任务计划",
-    "description": "使用 cron 表达式或间隔来计划周期性任务。",
     "addTask": "添加任务",
     "schedule": "计划",
     "executable": "可执行文件",

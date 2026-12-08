@@ -43,7 +43,6 @@ import {
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, FlagField, TextField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
-import { SYSLOG_MARKER_INTERVAL_RANGE } from "./log-flow-form";
 import { rangeProblem } from "./settings-ranges";
 
 interface Props {
@@ -379,6 +378,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
     supports_marker_disable,
     supports_remote_format,
   } = capabilities.syslog;
+  const markerIntervalRange = capabilities.ranges.syslog_marker_interval;
 
   const { busy, run } = useSettingsSave(onRefresh);
 
@@ -399,7 +399,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
     opsOf: (before, after) => syslogSettingsOps(before, after, supports_marker_disable),
     save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, supports_marker_disable),
     check: (draft) => {
-      const range = rangeProblem([[t("syslog.markerInterval"), draft.markerInterval, SYSLOG_MARKER_INTERVAL_RANGE]]);
+      const range = rangeProblem([[t("syslog.markerInterval"), draft.markerInterval, markerIntervalRange]]);
       return range ? tc("rangeError", { ...range }) : null;
     },
     savedToast: t("syslog.settingsSaved"),
@@ -535,7 +535,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
             label={t("syslog.markerInterval")}
             value={settings.shown.markerInterval}
             editing={settings.editing}
-            bounds={SYSLOG_MARKER_INTERVAL_RANGE}
+            bounds={markerIntervalRange}
             onChange={(markerInterval) => settings.update({ markerInterval })}
           />
           {supports_marker_disable && (

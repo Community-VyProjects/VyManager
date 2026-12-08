@@ -31,6 +31,7 @@ export interface SystemRanges {
   sflow_polling: NumberRange;
   sflow_drop_monitor_limit: NumberRange;
   sflow_server_port: NumberRange;
+  syslog_marker_interval: NumberRange;
   /** 1.4 only */
   flow_accounting_sflow_sampling_rate?: NumberRange;
   /** 1.4 only */
@@ -475,7 +476,7 @@ export interface SystemOptions {
   disable_usb_autosuspend: boolean;
   reboot_on_panic: boolean;
   root_partition_auto_resize: boolean;
-  /** Minutes (1-30), 1.5 only */
+  /** Minutes (5-30), 1.5 only */
   reboot_on_upgrade_failure: number | null;
   kernel: KernelOptions | null;
   resource_limits: ResourceLimits | null;

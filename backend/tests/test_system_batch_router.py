@@ -136,7 +136,7 @@ def test_a_blank_item_name_is_422(client, service, item_name):
     "version, item, op, value, detail",
     [
         ("1.4", "_", "set_watchdog_timeout", "30", "system watchdog is not supported on this device"),
-        ("1.5", "_", "set_conntrack_timeout_icmp", "30", "system conntrack timeout is not supported on this device"),
+        ("1.5", "_", "set_conntrack_timeout_icmp", "30", "system conntrack timeout icmp/other/tcp/udp is not supported on this device"),
         ("1.5", "_", "set_option_keyboard_layout", "be", "Invalid keyboard layout: be"),
         ("1.4", "_", "set_lcd_model", "mtc-s16209x", "Invalid LCD model: mtc-s16209x"),
         ("1.5", "ip", "set_conntrack_ignore_rule", "10", "Invalid conntrack rule family: ip"),

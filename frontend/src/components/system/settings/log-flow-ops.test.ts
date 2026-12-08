@@ -41,6 +41,7 @@ import {
   faSflowProblem,
   sflowProblem,
   validEngineId,
+  validPortList,
   validToken,
 } from "./log-flow-form";
 
@@ -406,5 +407,9 @@ describe("form checks", () => {
     assert.equal(validToken("192.0.2.1"), true);
     assert.equal(validToken("a b"), false);
     assert.equal(validToken("a,b"), false);
+    // A port list keeps its commas (lab port-multi); only whitespace is refused.
+    assert.equal(validPortList("!22,telnet,http,123,1001-1005"), true);
+    assert.equal(validPortList(""), true);
+    assert.equal(validPortList("22, 80"), false);
   });
 });

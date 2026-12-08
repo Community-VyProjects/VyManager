@@ -13,8 +13,8 @@ import {
 import { EditableCard, ListField, TextField, ValuesField, useCardDraft } from "./EditableCard";
 import { listWithDraft } from "./host-mapping-form";
 
-/** IANA zone names the browser knows; the lab's `time-zone` list is the same tz database. */
-const TIME_ZONES: string[] = Intl.supportedValuesOf("timeZone");
+/** The browser zones plus UTC, which the lab list has and `Intl` leaves out. */
+const TIME_ZONES: string[] = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((zone) => zone !== "UTC")];
 
 interface Props {
   config: SystemConfig;

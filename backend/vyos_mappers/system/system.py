@@ -36,7 +36,7 @@ SFLOW = SYSTEM + ["sflow"]
 # 1.4
 SYSLOG_FILE_NODE = "syslog file"
 SYSLOG_USER_NODE = "syslog user"
-CONNTRACK_TIMEOUT_NODE = "conntrack timeout"
+CONNTRACK_TIMEOUT_NODE = "conntrack timeout icmp/other/tcp/udp"
 NETFLOW_SOURCE_ADDRESS_NODE = "flow-accounting netflow source-address"
 FLOW_ACCOUNTING_SFLOW_NODE = "flow-accounting sflow"
 # 1.5
@@ -81,6 +81,8 @@ SYSLOG_FACILITIES: Tuple[str, ...] = (
     "all",
 )
 SYSLOG_LEVELS: Tuple[str, ...] = ("emerg", "alert", "crit", "err", "warning", "notice", "info", "debug", "all")
+# The level a facility uses when none is set (lab val_help: "err; Error messages (default)").
+SYSLOG_DEFAULT_LEVEL = "err"
 CONNTRACK_MODULES: Tuple[str, ...] = ("ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp")
 CONNTRACK_LOG_EVENTS: Tuple[str, ...] = ("destroy", "new", "update")
 CONNTRACK_LOG_PROTOCOLS: Tuple[str, ...] = ("icmp", "other", "tcp", "udp")
