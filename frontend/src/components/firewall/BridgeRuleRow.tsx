@@ -1,5 +1,6 @@
 "use client";
 
+import type { ReactNode } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { useTranslations } from "next-intl";
@@ -14,9 +15,11 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { BridgeRule } from "@/lib/api/firewall-bridge";
+import { GROUP_TYPE_FIELDS, groupField, type BridgeGroupType, type BridgeSide } from "@/lib/api/firewall-bridge-save-ops";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import type { ColumnDef } from "@/hooks/useColumnVisibility";
 import { cn } from "@/lib/utils";
+import { isActionOption } from "./bridge-firewall-form";
 
 const DEFAULT_BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "source",      label: "Source" },
@@ -25,35 +28,53 @@ const DEFAULT_BRIDGE_COLUMNS: ColumnDef[] = [
   { id: "interface",   label: "Interface" },
 ];
 
+const GROUP_TYPES = Object.keys(GROUP_TYPE_FIELDS) as BridgeGroupType[];
+
 interface BridgeRuleRowProps {
   rule: BridgeRule;
   showProtocol: boolean;
   onEdit: (rule: BridgeRule) => void;
   onDelete: (rule: BridgeRule) => void;
+  /** Hides Edit and Delete (read-only user). */
+  canWrite: boolean;
+  /** Disables Edit and Delete (a reorder or reload is pending). */
+  actionsDisabled: boolean;
   visibleOrderedColumns?: ColumnDef[];
+  /** Configured groups (any type), for the member tooltip. */
   groups?: FirewallGroup[];
 }
 
-export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrderedColumns = DEFAULT_BRIDGE_COLUMNS, groups = [] }: BridgeRuleRowProps) {
+export function BridgeRuleRow({
+  rule,
+  showProtocol,
+  onEdit,
+  onDelete,
+  canWrite,
+  actionsDisabled,
+  visibleOrderedColumns = DEFAULT_BRIDGE_COLUMNS,
+  groups = [],
+}: BridgeRuleRowProps) {
   const t = useTranslations("firewallBridge");
   const tc = useTranslations("common");
+  const list = (values: string[]) => values.join(t("listSeparator"));
+
   const getGroupMembers = (groupName: string): string[] => {
     const cleanName = groupName.startsWith("!") ? groupName.substring(1) : groupName;
     return groups.find((g) => g.name === cleanName)?.members || [];
   };
 
-  const renderGroupBadge = (name: string, isPort?: boolean) => {
+  const renderGroupBadge = (key: string, name: string, isPort?: boolean) => {
     const inv = name.startsWith("!");
     const display = inv ? name.substring(1) : name;
     const members = getGroupMembers(name);
     return (
-      <TooltipProvider key={name}>
+      <TooltipProvider key={key}>
         <Tooltip>
           <TooltipTrigger asChild>
             <Badge
               variant="outline"
               className={cn(
-                "text-xs cursor-help",
+                "text-xs cursor-help w-fit",
                 inv && "bg-orange-500/10 text-orange-500 border-orange-500/20",
                 !inv && isPort && "bg-blue-500/10 text-blue-500 border-blue-500/20"
               )}
@@ -66,8 +87,8 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
               <p className="font-semibold text-xs mb-2">{inv ? t("ruleRow.notGroup", { name: display }) : display}</p>
               {members.length > 0 ? (
                 <div className="flex flex-wrap gap-1 max-h-40 overflow-y-auto">
-                  {members.map((m, i) => (
-                    <code key={i} className="text-xs font-mono px-1.5 py-0.5 rounded bg-muted/60 whitespace-nowrap">{m}</code>
+                  {members.map((m) => (
+                    <code key={m} className="text-xs font-mono px-1.5 py-0.5 rounded bg-muted/60 whitespace-nowrap">{m}</code>
                   ))}
                 </div>
               ) : (
@@ -79,6 +100,7 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
       </TooltipProvider>
     );
   };
+
   const {
     attributes,
     listeners,
@@ -94,9 +116,8 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
     opacity: isDragging ? 0.5 : 1,
   };
 
-  // Format action badge
   const getActionBadge = () => {
-    const action = rule.action || "accept";
+    const action = rule.action || "";
     const actionColors: Record<string, string> = {
       accept: "bg-green-500/10 text-green-500 border-green-500/20",
       drop: "bg-red-500/10 text-red-500 border-red-500/20",
@@ -104,63 +125,75 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
       jump: "bg-purple-500/10 text-purple-500 border-purple-500/20",
       notrack: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
     };
+    const label = !action ? t("actionOptions.notSet") : isActionOption(action) ? t(`actionOptions.${action}`) : action;
+    const target = action === "jump" ? rule.jump_target : action === "queue" ? rule.queue : null;
 
     return (
-      <Badge variant="outline" className={`capitalize ${actionColors[action] || ""}`}>
-        {action === "jump" && rule.jump_target ? (
+      <Badge variant="outline" className={actionColors[action] || ""}>
+        {target ? (
           <span className="inline-flex items-center gap-1">
-            {action}
+            {label}
             <ArrowRight className="h-3 w-3 shrink-0" />
-            {rule.jump_target}
+            {target}
           </span>
         ) : (
-          action
+          label
         )}
       </Badge>
     );
   };
 
-  // Format source info (MAC and/or IP)
-  const formatSource = () => {
-    const items: React.ReactNode[] = [];
+  const formatSide = (side: BridgeSide) => {
+    const items: ReactNode[] = [];
+    const mac = rule[`${side}_mac`];
+    const macMask = rule[`${side}_mac_mask`];
+    const address = rule[`${side}_address`];
+    const addressMask = rule[`${side}_address_mask`];
+    const port = rule[`${side}_port`];
 
-    if (rule.source_mac) {
+    if (mac) {
       items.push(
         <div key="mac" className="font-mono text-xs">
-          {rule.source_mac}
+          {mac}
+          {macMask && <span className="text-muted-foreground"> {t("ruleRow.mask", { mask: macMask })}</span>}
         </div>
       );
     }
 
-    if (rule.source_address) {
-      const isNegated = rule.source_address.startsWith("!");
-      const addr = isNegated ? rule.source_address.slice(1) : rule.source_address;
+    if (address) {
+      const isNegated = address.startsWith("!");
       items.push(
         <div key="ip" className="font-mono text-xs flex items-center gap-1">
           {isNegated && <span className="text-red-500 font-bold">!</span>}
-          <span>{addr}</span>
+          <span>{isNegated ? address.slice(1) : address}</span>
+          {addressMask && <span className="text-muted-foreground">{t("ruleRow.mask", { mask: addressMask })}</span>}
+        </div>
+      );
+    } else if (addressMask) {
+      items.push(
+        <div key="ip-mask" className="font-mono text-xs text-muted-foreground">
+          {t("ruleRow.mask", { mask: addressMask })}
         </div>
       );
     }
 
-    if (rule.source_group_address) items.push(renderGroupBadge(rule.source_group_address));
-    if (rule.source_group_network) items.push(renderGroupBadge(rule.source_group_network));
-    if (rule.source_group_mac) items.push(renderGroupBadge(rule.source_group_mac));
+    for (const type of GROUP_TYPES) {
+      const name = rule[groupField(side, type) as keyof BridgeRule];
+      if (typeof name === "string" && name) items.push(renderGroupBadge(type, name, type === "port-group"));
+    }
 
-    if (rule.source_port) {
+    if (port) {
       items.push(
         <div key="port" className="text-xs text-muted-foreground">
-          {t("ruleRow.port", { port: rule.source_port })}
+          {t("ruleRow.port", { port })}
         </div>
       );
     }
 
-    if (rule.source_group_port) items.push(renderGroupBadge(rule.source_group_port, true));
-
-    if (rule.vlan_id) {
+    if (side === "source" && rule.vlan_id) {
       items.push(
-        <Badge key="vlan" variant="secondary" className="text-xs">
-          VLAN {rule.vlan_id}
+        <Badge key="vlan" variant="secondary" className="text-xs w-fit">
+          {t("columns.vlan")} {rule.vlan_id}
         </Badge>
       );
     }
@@ -172,51 +205,6 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
     return <div className="flex flex-col gap-0.5">{items}</div>;
   };
 
-  // Format destination info (MAC and/or IP)
-  const formatDestination = () => {
-    const items: React.ReactNode[] = [];
-
-    if (rule.destination_mac) {
-      items.push(
-        <div key="mac" className="font-mono text-xs">
-          {rule.destination_mac}
-        </div>
-      );
-    }
-
-    if (rule.destination_address) {
-      const isNegated = rule.destination_address.startsWith("!");
-      const addr = isNegated ? rule.destination_address.slice(1) : rule.destination_address;
-      items.push(
-        <div key="ip" className="font-mono text-xs flex items-center gap-1">
-          {isNegated && <span className="text-red-500 font-bold">!</span>}
-          <span>{addr}</span>
-        </div>
-      );
-    }
-
-    if (rule.destination_group_address) items.push(renderGroupBadge(rule.destination_group_address));
-    if (rule.destination_group_network) items.push(renderGroupBadge(rule.destination_group_network));
-    if (rule.destination_group_mac) items.push(renderGroupBadge(rule.destination_group_mac));
-
-    if (rule.destination_port) {
-      items.push(
-        <div key="port" className="text-xs text-muted-foreground">
-          {t("ruleRow.port", { port: rule.destination_port })}
-        </div>
-      );
-    }
-
-    if (rule.destination_group_port) items.push(renderGroupBadge(rule.destination_group_port, true));
-
-    if (items.length === 0) {
-      return <span className="text-muted-foreground text-sm">{t("any")}</span>;
-    }
-
-    return <div className="flex flex-col gap-0.5">{items}</div>;
-  };
-
-  // Format protocol
   const formatProtocol = () => {
     if (!rule.protocol) {
       return <span className="text-muted-foreground text-sm">{t("any")}</span>;
@@ -228,7 +216,6 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
     );
   };
 
-  // Format interfaces
   const formatInterfaces = () => {
     const hasAny = rule.inbound_interface || rule.inbound_interface_group || rule.outbound_interface || rule.outbound_interface_group;
     if (!hasAny) {
@@ -236,11 +223,11 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
     }
 
     const inbound = rule.inbound_interface_group
-      ? renderGroupBadge(rule.inbound_interface_group)
+      ? renderGroupBadge("in", rule.inbound_interface_group)
       : <span className="font-mono">{rule.inbound_interface || "*"}</span>;
 
     const outbound = rule.outbound_interface_group
-      ? renderGroupBadge(rule.outbound_interface_group)
+      ? renderGroupBadge("out", rule.outbound_interface_group)
       : <span className="font-mono">{rule.outbound_interface || "*"}</span>;
 
     return (
@@ -252,14 +239,14 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
     );
   };
 
-  // Build tooltip content with description and extra info
+  // Description and the leaves no column shows.
   const getTooltipContent = () => {
     const items: string[] = [];
+    const field = (label: string, value: string | null | undefined) => {
+      if (value) items.push(t("ruleRow.tooltipField", { label, value }));
+    };
 
-    if (rule.description) {
-      items.push(rule.description);
-    }
-
+    if (rule.description) items.push(rule.description);
     if (rule.limit_rate) {
       items.push(
         rule.limit_burst
@@ -267,23 +254,48 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
           : t("ruleRow.tooltipRateLimit", { rate: rule.limit_rate })
       );
     }
-
     if (rule.time_starttime || rule.time_stoptime) {
       items.push(t("ruleRow.tooltipTime", { start: rule.time_starttime || "00:00:00", stop: rule.time_stoptime || "23:59:59" }));
     }
-
-    if (rule.time_weekdays) {
-      items.push(t("ruleRow.tooltipDays", { days: rule.time_weekdays }));
-    }
-
-    if (rule.ethernet_type) {
-      items.push(t("ruleRow.tooltipEthernet", { type: rule.ethernet_type }));
-    }
+    if (rule.time_weekdays) items.push(t("ruleRow.tooltipDays", { days: rule.time_weekdays }));
+    if (rule.ethernet_type) items.push(t("ruleRow.tooltipEthernet", { type: rule.ethernet_type }));
+    field(t("ruleModal.packetType"), rule.packet_type);
+    field(t("ruleModal.state"), list(rule.state));
+    field(t("ruleModal.connectionStatusNat"), rule.connection_status_nat);
+    field(t("ruleModal.mark"), rule.mark);
+    field(t("ruleModal.connectionMark"), list(rule.connection_mark));
+    field(t("ruleModal.dscp"), list(rule.dscp));
+    field(t("ruleModal.dscpExclude"), list(rule.dscp_exclude));
+    field(t("ruleModal.packetLength"), list(rule.packet_length));
+    field(t("ruleModal.packetLengthExclude"), list(rule.packet_length_exclude));
+    field(t("ruleModal.ttlEq"), rule.ttl_eq);
+    field(t("ruleModal.ttlGt"), rule.ttl_gt);
+    field(t("ruleModal.ttlLt"), rule.ttl_lt);
+    field(t("ruleModal.hopEq"), rule.hop_limit_eq);
+    field(t("ruleModal.hopGt"), rule.hop_limit_gt);
+    field(t("ruleModal.hopLt"), rule.hop_limit_lt);
+    if (rule.fragment_match_frag) items.push(t("ruleModal.matchFrag"));
+    if (rule.fragment_match_non_frag) items.push(t("ruleModal.matchNonFrag"));
+    field(t("ruleModal.tcpMss"), rule.tcp_mss);
+    field(t("ruleModal.queueOptions"), list(rule.queue_options));
+    field(t("ruleModal.logLevel"), rule.log_options_level);
+    field(t("ruleModal.logGroup"), rule.log_options_group);
+    field(t("ruleModal.logQueueThreshold"), rule.log_options_queue_threshold);
+    field(t("ruleModal.logSnapshotLength"), rule.log_options_snapshot_length);
+    if (rule.last_used) items.push(t("ruleModal.lastUsed"));
+    field(t("ruleModal.setDscp"), rule.set_dscp);
+    field(t("ruleModal.setMark"), rule.set_mark);
+    field(t("ruleModal.setConnectionMark"), rule.set_connection_mark);
+    field(t("ruleModal.setTtl"), rule.set_ttl);
+    field(t("ruleModal.setHopLimit"), rule.set_hop_limit);
+    field(t("ruleModal.setTcpMss"), rule.set_tcp_mss);
 
     return items.length > 0 ? items.join("\n") : null;
   };
 
   const tooltipContent = getTooltipContent();
+  const icmp = [rule.icmp_type_name, rule.icmp_type, rule.icmp_code].filter(Boolean).join("/");
+  const icmpv6 = [rule.icmpv6_type_name, rule.icmpv6_type, rule.icmpv6_code].filter(Boolean).join("/");
 
   return (
     <TableRow ref={setNodeRef} style={style} className="group">
@@ -292,6 +304,7 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
           {...attributes}
           {...listeners}
           className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"
+          aria-label={t("ruleRow.dragHandle", { number: String(rule.rule_number) })}
         >
           <GripVertical className="h-4 w-4" />
         </button>
@@ -332,9 +345,9 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
       {visibleOrderedColumns.map((col) => {
         switch (col.id) {
           case "source":
-            return <TableCell key="source">{formatSource()}</TableCell>;
+            return <TableCell key="source">{formatSide("source")}</TableCell>;
           case "destination":
-            return <TableCell key="destination">{formatDestination()}</TableCell>;
+            return <TableCell key="destination">{formatSide("destination")}</TableCell>;
           case "protocol":
             return showProtocol ? <TableCell key="protocol">{formatProtocol()}</TableCell> : null;
           case "interface":
@@ -390,9 +403,9 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
           case "limit":
             return (
               <TableCell key="limit">
-                {rule.limit_rate ? (
+                {rule.limit_rate || rule.limit_burst ? (
                   <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
-                    {rule.limit_rate}{rule.limit_burst ? ` / ${rule.limit_burst}` : ""}
+                    {rule.limit_rate || "-"}{rule.limit_burst ? ` / ${rule.limit_burst}` : ""}
                   </code>
                 ) : (
                   <span className="text-sm text-muted-foreground">-</span>
@@ -424,10 +437,11 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
           case "icmpType":
             return (
               <TableCell key="icmpType">
-                {rule.icmp_type_name || rule.icmpv6_type_name ? (
-                  <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
-                    {rule.icmp_type_name || rule.icmpv6_type_name}
-                  </code>
+                {icmp || icmpv6 ? (
+                  <div className="flex flex-col gap-0.5">
+                    {icmp && <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">{icmp}</code>}
+                    {icmpv6 && <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">{icmpv6}</code>}
+                  </div>
                 ) : (
                   <span className="text-sm text-muted-foreground">-</span>
                 )}
@@ -436,10 +450,16 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
           case "tcpFlags":
             return (
               <TableCell key="tcpFlags">
-                {rule.tcp_flags || rule.tcp_flags_not ? (
+                {rule.tcp_flags.length || rule.tcp_flags_not.length ? (
                   <div className="flex flex-col gap-0.5">
-                    {rule.tcp_flags && <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">{rule.tcp_flags}</code>}
-                    {rule.tcp_flags_not && <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">!{rule.tcp_flags_not}</code>}
+                    {rule.tcp_flags.length > 0 && (
+                      <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">{list(rule.tcp_flags)}</code>
+                    )}
+                    {rule.tcp_flags_not.length > 0 && (
+                      <code className="text-xs bg-muted/50 px-2 py-1 rounded font-mono">
+                        {t("ruleRow.notGroup", { name: list(rule.tcp_flags_not) })}
+                      </code>
+                    )}
                   </div>
                 ) : (
                   <span className="text-sm text-muted-foreground">-</span>
@@ -451,25 +471,30 @@ export function BridgeRuleRow({ rule, showProtocol, onEdit, onDelete, visibleOrd
         }
       })}
       <TableCell className="text-right">
-        <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onEdit(rule)}
-            className="h-7 px-2"
-          >
-            <Pencil className="h-3.5 w-3.5 mr-1" />
-            {tc("edit")}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => onDelete(rule)}
-            className="h-7 px-2 text-destructive hover:text-destructive"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-          </Button>
-        </div>
+        {canWrite && (
+          <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onEdit(rule)}
+              disabled={actionsDisabled}
+              className="h-7 px-2"
+            >
+              <Pencil className="h-3.5 w-3.5 mr-1" />
+              {tc("edit")}
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => onDelete(rule)}
+              disabled={actionsDisabled}
+              className="h-7 px-2 text-destructive hover:text-destructive"
+              aria-label={tc("delete")}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+        )}
       </TableCell>
     </TableRow>
   );
