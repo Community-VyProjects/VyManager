@@ -38,6 +38,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/system", tags=["system"])
 
+# A config.boot of a large router is a few MB; anything far above that is not a
+# backup the diff should parse.
+MAX_ARCHIVE_DIFF_CHARS = 16 * 1024 * 1024
+
+
+def _diff_backup_against_running(content: str, full_config: Dict[str, Any]) -> tuple:
+    """Strict-parse a backup file and diff it against the running config.
+
+    CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
+    that is not well formed.
+    """
+    backup_config = parse_vyos_config(content, strict=True)
+    return deep_diff(backup_config, full_config)
+
 
 # =============================================================================
 # Pydantic models — Response
@@ -850,12 +864,18 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
-        try:
-            backup_config = parse_vyos_config(content)
-        except Exception as exc:
-            raise HTTPException(status_code=422, detail=f"Failed to parse backup file: {exc}")
+        if len(content) > MAX_ARCHIVE_DIFF_CHARS:
+            raise HTTPException(status_code=413, detail="Backup file is too large to compare")
 
-        added, removed, modified = deep_diff(backup_config, full_config)
+        try:
+            added, removed, modified = await run_in_threadpool(
+                _diff_backup_against_running, content, full_config
+            )
+        except ValueError as exc:
+            # Strict parse: a stray brace or an unclosed quote is refused
+            # instead of diffing a truncated tree. The message names only the
+            # fault, never file content.
+            raise HTTPException(status_code=400, detail=f"Backup file is not a valid VyOS config: {exc}")
 
         return {
             "has_changes": bool(added or removed or modified),
