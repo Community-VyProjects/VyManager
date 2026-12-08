@@ -336,15 +336,18 @@ def test_isis_capabilities_read_mapper_allowlists():
     }
     assert v14["lsp_timer_checks"] is False
     assert v15["lsp_timer_checks"] is True
-    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync"}
+    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync", "redistribute"}
     # The global tree commits router-level ldp-sync on both labs.
     assert v14["features"]["ldp_sync"]["supported"] is True
     assert v15["features"]["ldp_sync"]["supported"] is True
-    assert "babel" in v14["redistribute_protocols"]["ipv4"]
-    assert "nhrp" not in v14["redistribute_protocols"]["ipv4"]
-    assert "nhrp" in v15["redistribute_protocols"]["ipv4"]
-    assert "connected" in v14["redistribute_protocols"]["ipv6"]
-    assert "nhrp" not in v14["redistribute_protocols"]["ipv6"]
+    assert "redistribute_protocols" not in v14
+    redist_14 = v14["features"]["redistribute"]["protocols"]
+    redist_15 = v15["features"]["redistribute"]["protocols"]
+    assert "babel" in redist_14["ipv4"]
+    assert "nhrp" not in redist_14["ipv4"]
+    assert "nhrp" in redist_15["ipv4"]
+    assert "connected" in redist_14["ipv6"]
+    assert "nhrp" not in redist_14["ipv6"]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

@@ -376,18 +376,14 @@ class BabelBatchBuilder(BatchBuilder):
                 "redistribute": {
                     "supported": True,
                     "description": "Route redistribution into Babel",
+                    "protocols": {
+                        "ipv4": sorted(self._mapper().redistribute_ipv4_protocols()),
+                        "ipv6": sorted(self._mapper().redistribute_ipv6_protocols()),
+                    },
                 },
                 "distribute_list": {
                     "supported": True,
                     "description": "Distribute lists for route filtering",
                 },
-                "redistribute_nhrp": {
-                    "supported": "nhrp" in self._mapper().redistribute_ipv4_protocols(),
-                    "description": "Redistribute NHRP routes",
-                },
-            },
-            "redistribute_protocols": {
-                "ipv4": sorted(self._mapper().redistribute_ipv4_protocols()),
-                "ipv6": sorted(self._mapper().redistribute_ipv6_protocols()),
             },
         }

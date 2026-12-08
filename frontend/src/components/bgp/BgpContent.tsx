@@ -654,9 +654,9 @@ export function BgpContent() {
   const afLeaves = capabilities?.address_family_leaves?.global?.[selectedAfi] ?? [];
   const peerGroupMembers = peerGroupMembersOf(config?.neighbors ?? []);
   const afRedistributeAll = (selectedAfi === "ipv6-unicast"
-    ? capabilities?.redistribute_protocols?.["ipv6-unicast"]
+    ? capabilities?.features.redistribute.protocols["ipv6-unicast"]
     : selectedAfi === "ipv4-unicast"
-      ? capabilities?.redistribute_protocols?.["ipv4-unicast"]
+      ? capabilities?.features.redistribute.protocols["ipv4-unicast"]
       : []) ?? [];
   const redistributeProtocols = afRedistributeAll.filter((p) => !currentAf?.redistribute.some((r) => r.protocol === p));
 

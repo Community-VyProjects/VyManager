@@ -153,7 +153,7 @@ def test_gate_reads_the_global_mapper_not_the_version(monkeypatch):
         _run_vrf("1.5", "set_redistribute_ipv4", ["nhrp", "level-1"])
     capabilities = VrfBatchBuilder("1.5").get_capabilities()["isis"]
     assert capabilities["features"]["te_export"]["supported"] is False
-    assert "nhrp" not in capabilities["redistribute_protocols"]["ipv4"]
+    assert "nhrp" not in capabilities["features"]["redistribute"]["protocols"]["ipv4"]
 
     for name, member in moved.items():
         monkeypatch.setattr(IsisMapper, name, member, raising=False)
@@ -166,7 +166,7 @@ def test_gate_reads_the_global_mapper_not_the_version(monkeypatch):
     ]
     capabilities = VrfBatchBuilder("1.4").get_capabilities()["isis"]
     assert capabilities["features"]["te_export"]["supported"] is True
-    assert "nhrp" in capabilities["redistribute_protocols"]["ipv4"]
+    assert "nhrp" in capabilities["features"]["redistribute"]["protocols"]["ipv4"]
 
 
 @pytest.mark.parametrize("name, value", [

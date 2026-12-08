@@ -108,9 +108,10 @@ def test_nhrp_capability_reads_the_mapper(monkeypatch):
         lambda self: BabelMapper.redistribute_ipv6_protocols(self),
     )
     caps = BabelBatchBuilder(version="1.5").get_capabilities()
-    assert caps["features"]["redistribute_nhrp"]["supported"] is False
-    assert "nhrp" not in caps["redistribute_protocols"]["ipv4"]
-    assert "nhrp" not in caps["redistribute_protocols"]["ipv6"]
+    assert "redistribute_nhrp" not in caps["features"]
+    assert "redistribute_protocols" not in caps
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv4"]
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv6"]
     builder = BabelBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):
         builder.set_redistribute_ipv4("nhrp")

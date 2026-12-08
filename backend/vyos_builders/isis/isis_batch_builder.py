@@ -65,6 +65,14 @@ class IsisBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "Router-level LDP-IGP synchronization",
                 },
+                "redistribute": {
+                    "supported": True,
+                    "description": "Route redistribution per address family",
+                    "protocols": {
+                        "ipv4": sorted(self.m.redistribute_ipv4_protocols()),
+                        "ipv6": sorted(self.m.redistribute_ipv6_protocols()),
+                    },
+                },
             },
             "lsp_refresh_interval": {"min": lsp_refresh_min, "max": lsp_refresh_max},
             "lsp_timer_defaults": self.m.lsp_timer_defaults(),
@@ -74,10 +82,6 @@ class IsisBatchBuilder(BatchBuilder):
             "srv6_node_msd_types": self.m.srv6_node_msd_types(),
             "lfa_priority_limit_values": self.m.lfa_priority_limit_values(),
             "lfa_tiebreaker_values": self.m.lfa_tiebreaker_values(),
-            "redistribute_protocols": {
-                "ipv4": sorted(self.m.redistribute_ipv4_protocols()),
-                "ipv6": sorted(self.m.redistribute_ipv6_protocols()),
-            },
         }
 
     # -----------------------------------------------------------------------

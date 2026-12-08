@@ -1425,9 +1425,13 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": True,
                     "description": "Path attribute filtering (discard/treat-as-withdraw)",
                 },
-                "redistribute_nhrp": {
-                    "supported": "nhrp" in self.m.redistribute_ipv4_protocols(),
-                    "description": "Redistribute NHRP routes (VyOS 1.5+)",
+                "redistribute": {
+                    "supported": True,
+                    "description": "Route redistribution per address family",
+                    "protocols": {
+                        "ipv4-unicast": sorted(self.m.redistribute_ipv4_protocols()),
+                        "ipv6-unicast": sorted(self.m.redistribute_ipv6_protocols()),
+                    },
                 },
                 "l2vpn_evpn_control_flags": {
                     "supported": bool(self.m.l2vpn_evpn_control_flags()),
@@ -1454,10 +1458,6 @@ class BgpBatchBuilder(BatchBuilder):
                 "input_queue_limit": {"supported": "input-queue-limit" in nodes},
                 "output_queue_limit": {"supported": "output-queue-limit" in nodes},
                 "update_delay": {"supported": "update-delay establish-wait" in nodes},
-            },
-            "redistribute_protocols": {
-                "ipv4-unicast": sorted(self.m.redistribute_ipv4_protocols()),
-                "ipv6-unicast": sorted(self.m.redistribute_ipv6_protocols()),
             },
             "redistribute_table_afis": sorted(self.m.redistribute_table_afis()),
             "maximum_paths_afis": sorted(self.m.maximum_paths_afis()),

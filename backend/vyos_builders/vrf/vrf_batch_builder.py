@@ -283,9 +283,10 @@ class VrfBatchBuilder(BatchBuilder):
                     } <= ospf_nodes,
                     "description": "OSPF retransmit-window on interfaces and virtual-links",
                 },
-                "ospf_redistribute_nhrp": {
-                    "supported": "nhrp" in ospf.redistribute_protocols(),
-                    "description": "OSPF redistribute NHRP (VyOS 1.5+ only)",
+                "ospf_redistribute": {
+                    "supported": True,
+                    "description": "OSPF route redistribution within VRF",
+                    "protocols": ospf.redistribute_protocol_list(),
                 },
                 "bgp_redistribute_nhrp": {
                     "supported": "nhrp" in vrf_bgp.redistribute_ipv4_protocols(),

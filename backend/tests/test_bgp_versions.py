@@ -93,8 +93,10 @@ def test_nhrp_capability_reads_the_mapper(monkeypatch):
         lambda self: BgpMapper.redistribute_ipv6_protocols(self),
     )
     caps = BgpBatchBuilder(version="1.5").get_capabilities()
-    assert caps["features"]["redistribute_nhrp"]["supported"] is False
-    assert "nhrp" not in caps["redistribute_protocols"]["ipv4-unicast"]
+    assert "redistribute_nhrp" not in caps["features"]
+    assert "redistribute_protocols" not in caps
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv4-unicast"]
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv6-unicast"]
     assert "version_info" not in caps
     builder = BgpBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):

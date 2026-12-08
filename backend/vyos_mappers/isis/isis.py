@@ -455,19 +455,17 @@ class IsisMapper(BaseFeatureMapper):
 
     # -----------------------------------------------------------------------
     # Redistribute IPv4 / IPv6
-    # Sets check the protocol allowlist. Deletes check only the address
-    # family, so a protocol this device no longer lists stays deletable.
+    # Sets and deletes check the protocol allowlist of the address family.
     # -----------------------------------------------------------------------
 
     def _redistribute_protocol(self, af: str, protocol: str) -> List[str]:
-        self._redistribute_protocols(af)
+        self._require_redistribute(af, protocol)
         return BASE + ["redistribute", af, protocol]
 
     def _redistribute(self, af: str, protocol: str, level: str) -> List[str]:
         return self._redistribute_protocol(af, protocol) + [level]
 
     def get_redistribute_path(self, af: str, protocol: str, level: str) -> List[str]:
-        self._require_redistribute(af, protocol)
         return self._redistribute(af, protocol, level)
 
     def get_redistribute_delete_path(self, af: str, protocol: str, level: str) -> List[str]:
@@ -479,14 +477,12 @@ class IsisMapper(BaseFeatureMapper):
         return self._redistribute_protocol(af, protocol)
 
     def get_redistribute_metric_path(self, af: str, protocol: str, level: str, val: str) -> List[str]:
-        self._require_redistribute(af, protocol)
         return self._redistribute(af, protocol, level) + ["metric", val]
 
     def get_redistribute_metric_delete_path(self, af: str, protocol: str, level: str) -> List[str]:
         return self._redistribute(af, protocol, level) + ["metric"]
 
     def get_redistribute_route_map_path(self, af: str, protocol: str, level: str, route_map: str) -> List[str]:
-        self._require_redistribute(af, protocol)
         return self._redistribute(af, protocol, level) + ["route-map", route_map]
 
     def get_redistribute_route_map_delete_path(self, af: str, protocol: str, level: str) -> List[str]:

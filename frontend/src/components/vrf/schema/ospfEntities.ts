@@ -13,16 +13,6 @@ const METRIC_TYPE_OPTIONS: SelectOption[] = [
   { value: "1", label: "Type 1" },
   { value: "2", label: "Type 2" },
 ];
-const REDIST_PROTOS: SelectOption[] = [
-  { value: "babel", label: "Babel" },
-  { value: "bgp", label: "BGP" },
-  { value: "connected", label: "Connected" },
-  { value: "isis", label: "IS-IS" },
-  { value: "kernel", label: "Kernel" },
-  { value: "nhrp", label: "NHRP" },
-  { value: "rip", label: "RIP" },
-  { value: "static", label: "Static" },
-];
 
 const INTERFACE_MD5_GROUP: EntityGroupSpec = {
   label: "MD5 Key",
@@ -189,7 +179,8 @@ export const OSPF_REDISTRIBUTE_GROUP: EntityGroupSpec = {
   label: "Redistribute",
   rawKey: "redistribute",
   createOp: "vrf_ospf_redistribute",
-  fixedIds: REDIST_PROTOS,
+  // The sources are the device's list (capabilities.features.ospf_redistribute); VrfOspfTab fills them.
+  fixedIds: [],
   schema: [
     {
       title: "Redistribute",

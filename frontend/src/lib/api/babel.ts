@@ -65,13 +65,12 @@ export interface BabelCapabilities {
   features: {
     interfaces: { supported: boolean; description: string };
     parameters: { supported: boolean; description: string };
-    redistribute: { supported: boolean; description: string };
+    redistribute: {
+      supported: boolean;
+      description: string;
+      protocols: { ipv4: string[]; ipv6: string[] };
+    };
     distribute_list: { supported: boolean; description: string };
-    redistribute_nhrp: { supported: boolean; description: string };
-  };
-  redistribute_protocols: {
-    ipv4: string[];
-    ipv6: string[];
   };
   instance_name?: string;
   instance_id?: string;

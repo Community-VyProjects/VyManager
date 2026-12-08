@@ -243,8 +243,10 @@ export interface IsisLspTimerDefaults {
 
 export interface IsisCapabilities {
   version: string;
-  /** One entry per gate of isis-feature-flags.ts (``ldp_sync`` is off below a VRF). */
-  features: Record<keyof IsisFeatureFlags, IsisFeature>;
+  /** One entry per gate of isis-feature-flags.ts (``ldp_sync`` is off below a VRF), plus redistribute. */
+  features: Record<keyof IsisFeatureFlags, IsisFeature> & {
+    redistribute: IsisFeature & { protocols: { ipv4: string[]; ipv6: string[] } };
+  };
   lsp_refresh_interval: { min: number; max: number };
   /** FRR defaults of the LSP timers (the same on both versions). */
   lsp_timer_defaults: IsisLspTimerDefaults;
@@ -255,10 +257,6 @@ export interface IsisCapabilities {
   srv6_node_msd_types: string[];
   lfa_priority_limit_values: string[];
   lfa_tiebreaker_values: string[];
-  redistribute_protocols: {
-    ipv4: string[];
-    ipv6: string[];
-  };
   instance_name?: string | null;
   instance_id?: string | number | null;
 }

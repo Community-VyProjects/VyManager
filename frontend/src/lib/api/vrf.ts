@@ -286,7 +286,7 @@ export interface VrfCapabilities {
     static_route_bfd_source_profile: VrfFeatureFlag;
     static_route_dhcp_interface_multi: VrfFeatureFlag;
     ospf_retransmit_window: VrfFeatureFlag;
-    ospf_redistribute_nhrp: VrfFeatureFlag;
+    ospf_redistribute: VrfFeatureFlag & { protocols: string[] };
     bgp_redistribute_nhrp: VrfFeatureFlag;
     l2vpn_evpn_control_flags: VrfFeatureFlag;
   };
