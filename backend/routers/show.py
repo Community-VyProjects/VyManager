@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
+from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.system.updates import SystemUpdatesMapper
 from fastapi_permissions import has_permission, require_any_read_permission, require_read_permission
 from org_scope import request_scoped_conn
@@ -98,9 +99,10 @@ async def get_hardware_sensors(request: Request):
     try:
         service = get_live_vyos_service(request)
         gql = await _fetch_graphql_hardware(service)
-        if gql is None:
+        payload = build_hardware_status(gql) if gql is not None else None
+        if payload is None:
             raise HTTPException(status_code=502, detail="Unable to read hardware sensors")
-        return build_hardware_status(gql)
+        return payload
     except HTTPException:
         raise
     except Exception as e:
@@ -180,9 +182,13 @@ async def _fetch_graphql_hardware(service) -> Optional[dict]:
     """Fetch hardware sensors through VyOS GraphQL."""
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = {"query": "{ " + " ".join(hardware_gql_fields(json.dumps(api_key))) + " }"}
 
     try:
+        mapper = cast(
+            SystemEnvironmentMapper,
+            CommandMapperRegistry.get_mapper("system_environment", service.get_version() or ""),
+        )
+        payload = {"query": "{ " + " ".join(hardware_gql_fields(json.dumps(api_key), mapper)) + " }"}
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:

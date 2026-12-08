@@ -70,6 +70,7 @@ from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
 from .system.system import SystemMapper
 from .system.system_versions import get_system_mapper
 from .system.updates import SystemUpdatesMapper
+from .system.environment import SystemEnvironmentMapper
 from .power import PowerMapper
 from .high_availability import HighAvailabilityMapper
 from .high_availability.high_availability_versions import get_high_availability_mapper
@@ -251,6 +252,8 @@ CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)
 CommandMapperRegistry.register_feature("system", get_system_mapper)
 # Op-mode show system updates; both versions have it
 CommandMapperRegistry.register_feature("system_updates", SystemUpdatesMapper)
+# Op-mode show environment sensors; both versions have it
+CommandMapperRegistry.register_feature("system_environment", SystemEnvironmentMapper)
 # Op-mode reboot, poweroff and show reboot; both versions have them
 CommandMapperRegistry.register_feature("power", PowerMapper)
 # High Availability uses factory for version-specific mappers
@@ -348,6 +351,7 @@ __all__ = [
     "CommandMapperRegistry",
     "SystemMapper",
     "SystemUpdatesMapper",
+    "SystemEnvironmentMapper",
     "PowerMapper",
     "EthernetInterfaceMapper",
     "DummyInterfaceMapper",

@@ -112,7 +112,7 @@ def test_successful_fast_cycle_still_broadcasts_counters(monkeypatch):
         return None
 
     async def counters(*args, **kwargs):
-        return {"InterfaceCounters": {"data": {"result": []}}}
+        return {"InterfaceCounters": {"success": True, "data": {"result": []}}}
 
     monkeypatch.setattr(pump, "_fetch_graphql_dashboard", miss)
     monkeypatch.setattr(pump, "_fetch_graphql_fast", counters)

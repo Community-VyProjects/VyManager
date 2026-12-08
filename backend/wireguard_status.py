@@ -10,21 +10,30 @@ WireGuard router reads the same summary and key output; neither owns this syntax
 import re
 from typing import Any, Optional, Tuple
 
+from gql_show import gql_text
+
+# Alias of the ``ShowConfig`` field that reads every WireGuard interface.
+WG_CONFIG_ALIAS = "WireGuardConfig"
+
 # Shape check for a base64 WireGuard key (a real key is 43 characters and ``=``).
 _WG_KEY = re.compile(r"[A-Za-z0-9+/=]{43,44}", re.ASCII)
+
+
+def wireguard_configured(full_config) -> bool:
+    """True when any WireGuard interface is configured (gates the dashboard fetch).
+
+    ``ShowConfig`` on an absent ``interfaces wireguard`` is ``success: false``
+    ("Configuration under specified path is empty") on both labs, so the
+    unconfigured case is decided here and a failed read stays a failure.
+    """
+    interfaces = (full_config or {}).get("interfaces", {}) or {}
+    return bool(interfaces.get("wireguard"))
 
 
 def _wg_alias(iface_name: str) -> str:
     """Return a valid GraphQL alias for a WireGuard interface name, e.g. 'WGStatus_wg0'."""
     safe = re.sub(r"[^_a-zA-Z0-9]", "_", iface_name)
     return f"WGStatus_{safe}"
-
-
-def _gql_result(gql: dict, key: str):
-    """Safely extract ``data.result`` from a named GraphQL alias."""
-    entry = gql.get(key) or {}
-    data = entry.get("data") or {}
-    return data.get("result")
 
 
 def _parse_vyos_text_config(text: str) -> dict:
@@ -92,24 +101,20 @@ def _parse_vyos_text_config(text: str) -> dict:
     return result
 
 
-def _collect_wg_from_gql(gql: dict, parsed_config: Optional[dict] = None) -> dict:
+def _collect_wg_from_gql(gql: dict, parsed_config: dict) -> dict:
     """
     Build the wireguard-peers SSE payload entirely from GraphQL data.
 
     Uses:
-      * ``WireGuardConfig`` alias — static peer definitions (from ShowConfig)
+      * ``parsed_config`` — static peer definitions (the ``WireGuardConfig``
+        ``ShowConfig`` alias, already parsed by the caller)
       * ``WGStatus_<name>`` aliases — per-interface live handshake / transfer data
-        (from ``Show(data: {path: ["interfaces","wireguard","<name>","summary"]})``)
+        (``Show`` on ``WireGuardMapper.get_interface_summary_show_path``)
 
-    ``parsed_config`` may be supplied by the caller to avoid re-parsing the config
-    text when it has already been parsed in the same cycle.
+    A summary whose ``Show`` failed adds no live data for that interface.
 
     No pyvyos ``show`` calls are made.
     """
-    if parsed_config is None:
-        config_text = _gql_result(gql, "WireGuardConfig") or ""
-        parsed_config = _parse_vyos_text_config(config_text)
-
     wg_ifaces: dict = parsed_config.get("wireguard") or {}
     if not isinstance(wg_ifaces, dict):
         wg_ifaces = {}
@@ -119,7 +124,7 @@ def _collect_wg_from_gql(gql: dict, parsed_config: Optional[dict] = None) -> dic
     # because WireGuard public keys are globally unique.
     all_peer_status: dict = {}
     for iface_name in wg_ifaces:
-        status_text = _gql_result(gql, _wg_alias(iface_name)) or ""
+        status_text = gql_text(gql, _wg_alias(iface_name))
         if status_text:
             all_peer_status.update(parse_wg_summary(status_text))
 

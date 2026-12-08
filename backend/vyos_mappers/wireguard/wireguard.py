@@ -32,6 +32,10 @@ class WireGuardMapper(BaseFeatureMapper):
     # Interface Commands
     # ========================================================================
 
+    def get_interfaces_path(self) -> List[str]:
+        """Config path of every WireGuard interface (``interfaces wireguard``)."""
+        return ["interfaces", "wireguard"]
+
     def get_interface_path(self, interface: str) -> List[str]:
         """Get base path for WireGuard interface."""
         return ["interfaces", "wireguard", interface]
