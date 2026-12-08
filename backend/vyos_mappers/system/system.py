@@ -92,6 +92,8 @@ CONNTRACK_TCP_STATES: Tuple[str, ...] = (
     "time-wait",
 )
 CONNTRACK_RULE_UDP_STATES: Tuple[str, ...] = ("replied", "unreplied")
+# Children of ``conntrack timeout custom <af> rule <n> protocol``.
+CONNTRACK_RULE_PROTOCOLS: Tuple[str, ...] = ("tcp", "udp")
 FRR_SNMP_DAEMONS: Tuple[str, ...] = ("bgpd", "isisd", "ldpd", "ospf6d", "ospfd", "ripd", "zebra")
 TCP_MSS_PROBING: Tuple[str, ...] = ("on-icmp-black-hole", "force")
 SECURITY_MODES: Tuple[str, ...] = ("mandatory", "optional")
@@ -147,8 +149,16 @@ class SystemMapper(BaseFeatureMapper):
     # Version-only CLI node -> every path method under it (on a subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         # 1.4
-        SYSLOG_FILE_NODE: ("get_syslog_file_facility_path", "get_delete_syslog_file_path"),
-        SYSLOG_USER_NODE: ("get_syslog_user_facility_path", "get_delete_syslog_user_path"),
+        SYSLOG_FILE_NODE: (
+            "get_syslog_file_facility_path",
+            "get_delete_syslog_file_facility_path",
+            "get_delete_syslog_file_path",
+        ),
+        SYSLOG_USER_NODE: (
+            "get_syslog_user_facility_path",
+            "get_delete_syslog_user_facility_path",
+            "get_delete_syslog_user_path",
+        ),
         CONNTRACK_TIMEOUT_NODE: (
             "get_conntrack_timeout_icmp_path",
             "get_delete_conntrack_timeout_icmp_path",
@@ -499,7 +509,10 @@ class SystemMapper(BaseFeatureMapper):
         return SYSLOG + [self.SYSLOG_LOCAL]
 
     def get_syslog_remote_facility_path(self, host: str, facility: str, level: str) -> List[str]:
-        return self.get_delete_syslog_remote_path(host) + ["facility", facility, "level", level]
+        return self.get_delete_syslog_remote_facility_path(host, facility) + ["level", level]
+
+    def get_delete_syslog_remote_facility_path(self, host: str, facility: str) -> List[str]:
+        return self.get_delete_syslog_remote_path(host) + ["facility", facility]
 
     def get_syslog_remote_port_path(self, host: str, port: str) -> List[str]:
         return self.get_delete_syslog_remote_port_path(host) + [port]
@@ -700,7 +713,7 @@ class SystemMapper(BaseFeatureMapper):
         return self.get_delete_conntrack_timeout_custom_rule_tcp_state_path(af, rule, state) + [value]
 
     def get_delete_conntrack_timeout_custom_rule_tcp_state_path(self, af: str, rule: str, state: str) -> List[str]:
-        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["protocol", "tcp", state]
+        return self.get_delete_conntrack_timeout_custom_rule_protocol_path(af, rule, "tcp") + [state]
 
     def get_conntrack_timeout_custom_rule_udp_state_path(
         self, af: str, rule: str, subtype: str, value: str
@@ -708,7 +721,10 @@ class SystemMapper(BaseFeatureMapper):
         return self.get_delete_conntrack_timeout_custom_rule_udp_state_path(af, rule, subtype) + [value]
 
     def get_delete_conntrack_timeout_custom_rule_udp_state_path(self, af: str, rule: str, subtype: str) -> List[str]:
-        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["protocol", "udp", subtype]
+        return self.get_delete_conntrack_timeout_custom_rule_protocol_path(af, rule, "udp") + [subtype]
+
+    def get_delete_conntrack_timeout_custom_rule_protocol_path(self, af: str, rule: str, protocol: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["protocol", protocol]
 
     # =========================================================================
     # Config management

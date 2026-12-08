@@ -1,7 +1,7 @@
 """VyOS 1.5 system option performance mapper.
 
 The 1.5 lab ``allowed:`` line of ``system option performance`` has five
-profiles and neither of the two 1.4 names.
+profiles and neither of the two 1.4 names, and the leaf is ``multi:``.
 """
 
 from typing import List
@@ -20,3 +20,6 @@ class SystemPerformanceMapperV1_5(SystemPerformanceMapper):
             ("virtual-host", "Virtual host", "Tune for running guest virtual machines"),
             ("virtual-guest", "Virtual guest", "Tune for running inside a virtual machine"),
         ]
+
+    def performance_is_multi(self) -> bool:
+        return True

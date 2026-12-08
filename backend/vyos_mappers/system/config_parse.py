@@ -440,14 +440,13 @@ def parse_watchdog(system_config: dict) -> Optional[Dict[str, Any]]:
     }
 
 
-def parse_performance_option(option_config: Dict[str, Any]) -> Optional[str]:
-    """Current profile from the ``system option`` node, or None.
+def parse_performance_option(option_config: Dict[str, Any]) -> List[str]:
+    """Every configured profile from the ``system option`` node, [] when unset.
 
-    ``performance`` is a single value on 1.4 and a list on 1.5; the answer is
-    the first one.
+    ``performance`` is a single value on 1.4 and ``multi:`` on 1.5; both parse
+    as a list so no 1.5 profile is dropped.
     """
-    values = _as_list(option_config.get("performance"))
-    return values[0] if values else None
+    return _as_list(option_config.get("performance"))
 
 
 # =============================================================================

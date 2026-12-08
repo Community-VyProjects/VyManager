@@ -2,10 +2,12 @@
 
 Both labs have ``system option performance <profile>``. The profile list here
 is the 1.4 lab ``allowed:`` line; the 1.5 subclass in ``performance_versions``
-returns the 1.5 line.
+returns the 1.5 line. The leaf holds one profile on 1.4 and is ``multi:`` on
+1.5 (``performance_is_multi``), so it parses as a list on both and a profile
+delete names its value.
 """
 
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Tuple
 
 from ..base import BaseFeatureMapper
 
@@ -26,6 +28,14 @@ class SystemPerformanceMapper(BaseFeatureMapper):
     def get_performance_delete_path(self) -> List[str]:
         return ["system", "option", "performance"]
 
+    def get_delete_performance_profile_path(self, profile: str) -> List[str]:
+        """One profile of the leaf (the only one on 1.4, one of several on 1.5)."""
+        return self.get_performance_set_path(profile)
+
+    def performance_is_multi(self) -> bool:
+        """True where the lab leaf is ``multi:`` (several profiles at once)."""
+        return False
+
     # ========================================================================
     # Value list (lab `allowed:` line)
     # ========================================================================
@@ -44,8 +54,8 @@ class SystemPerformanceMapper(BaseFeatureMapper):
     # Config parsing (for READ)
     # ========================================================================
 
-    def parse_performance(self, option_config: Dict[str, Any]) -> Optional[str]:
-        """Current profile from the ``system option`` node, or None."""
+    def parse_performance(self, option_config: Dict[str, Any]) -> List[str]:
+        """Every configured profile from the ``system option`` node, [] when unset."""
         from .config_parse import parse_performance_option
 
         return parse_performance_option(option_config)

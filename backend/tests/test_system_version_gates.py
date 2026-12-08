@@ -62,6 +62,11 @@ CAPS_V1_4 = {
         "standalone_sflow": {"supported": False},
         "resource_limits": {"supported": False},
     },
+    "performance_options": [
+        {"value": "throughput", "label": "Throughput", "description": "Tune for maximum network throughput"},
+        {"value": "latency", "label": "Latency", "description": "Tune for low network latency"},
+    ],
+    "performance_multi": False,
 }
 
 CAPS_V1_5 = {
@@ -88,6 +93,14 @@ CAPS_V1_5 = {
         "standalone_sflow": {"supported": True},
         "resource_limits": {"supported": True},
     },
+    "performance_options": [
+        {"value": "network-throughput", "label": "Network throughput", "description": "Tune for maximum network throughput"},
+        {"value": "network-latency", "label": "Network latency", "description": "Tune for low network latency"},
+        {"value": "power-save", "label": "Power save", "description": "Tune for low power consumption"},
+        {"value": "virtual-host", "label": "Virtual host", "description": "Tune for running guest virtual machines"},
+        {"value": "virtual-guest", "label": "Virtual guest", "description": "Tune for running inside a virtual machine"},
+    ],
+    "performance_multi": True,
 }
 
 
@@ -499,23 +512,22 @@ def test_batch_does_not_know_the_ops_of_paths_no_lab_has(monkeypatch, op):
 
 
 # -----------------------------------------------------------------------------
-# Convenience routes
+# What the convenience routes did, through /batch
 # -----------------------------------------------------------------------------
 
 
-def test_general_settings_route_builds_one_batch_per_version(monkeypatch):
+def test_general_settings_go_in_one_batch_per_version(monkeypatch):
     for version, profile in (("1.4", "throughput"), (ROLLING, "network-latency")):
         service = SystemService(version)
-        response = system_client(monkeypatch, service).post(
-            "/vyos/system/general",
-            json={
-                "hostname": "edge1",
-                "clear_domain_name": True,
-                "time_zone": "UTC",
-                "performance": profile,
-                "name_servers_add": ["192.0.2.53"],
-                "name_servers_remove": ["192.0.2.54"],
-            },
+        response = _batch(
+            system_client(monkeypatch, service),
+            "_",
+            ("set_hostname", "edge1"),
+            ("delete_domain_name", None),
+            ("set_time_zone", "UTC"),
+            ("set_performance", profile),
+            ("delete_name_server", "192.0.2.54"),
+            ("add_name_server", "192.0.2.53"),
         )
         assert response.status_code == 200, response.text
         assert service.batches == [
@@ -530,12 +542,50 @@ def test_general_settings_route_builds_one_batch_per_version(monkeypatch):
         ]
 
 
-def test_login_settings_route_builds_one_batch(monkeypatch):
+@pytest.mark.parametrize("version, profile", [("1.4", "network-latency"), (ROLLING, "latency")])
+def test_the_other_versions_performance_profile_is_a_400(monkeypatch, version, profile):
+    service = SystemService(version)
+    response = _batch(system_client(monkeypatch, service), "_", ("set_hostname", "edge1"), ("set_performance", profile))
+    assert response.status_code == 400
+    assert response.json()["detail"] == f"Invalid performance profile: {profile}"
+    assert service.batches == []
+
+
+@pytest.mark.parametrize("version", ["1.4", ROLLING])
+def test_clearing_the_performance_profile(monkeypatch, version):
+    service = SystemService(version)
+    response = _batch(system_client(monkeypatch, service), "_", ("delete_performance", None))
+    assert response.status_code == 200, response.text
+    assert service.batches == [[{"op": "delete", "path": ["system", "option", "performance"]}]]
+
+
+def test_one_1_5_profile_is_deleted_by_value(monkeypatch):
+    """1.5 ``option performance`` is ``multi:``: dropping one profile keeps the others."""
+    service = SystemService(ROLLING)
+    response = _batch(
+        system_client(monkeypatch, service),
+        "_",
+        ("delete_performance_profile", "power-save"),
+        ("set_performance", "virtual-guest"),
+    )
+    assert response.status_code == 200, response.text
+    assert service.batches == [
+        [
+            {"op": "delete", "path": ["system", "option", "performance", "power-save"]},
+            {"op": "set", "path": ["system", "option", "performance", "virtual-guest"]},
+        ]
+    ]
+
+
+def test_login_settings_go_in_one_batch(monkeypatch):
     for version in ("1.4", "1.5"):
         service = SystemService(version)
-        response = system_client(monkeypatch, service).post(
-            "/vyos/system/login-settings",
-            json={"timeout": 600, "pre_login_banner": "Hello", "clear_post_login_banner": True},
+        response = _batch(
+            system_client(monkeypatch, service),
+            "_",
+            ("set_login_timeout", "600"),
+            ("set_pre_login_banner", "Hello"),
+            ("delete_post_login_banner", None),
         )
         assert response.status_code == 200, response.text
         assert service.batches == [
@@ -547,58 +597,40 @@ def test_login_settings_route_builds_one_batch(monkeypatch):
         ]
 
 
-def test_watchdog_settings_route_on_1_5(monkeypatch):
+def test_watchdog_settings_on_1_5(monkeypatch):
     service = SystemService(ROLLING)
-    response = system_client(monkeypatch, service).post(
-        "/vyos/system/watchdog-settings", json={"timeout": 30, "reboot_timeout": 120}
+    response = _batch(
+        system_client(monkeypatch, service),
+        "_",
+        ("set_watchdog_timeout", "30"),
+        ("set_watchdog_reboot_timeout", "120"),
+        ("delete_watchdog_shutdown_timeout", None),
     )
     assert response.status_code == 200, response.text
     assert service.batches == [
         [
             {"op": "set", "path": ["system", "watchdog", "timeout", "30"]},
             {"op": "set", "path": ["system", "watchdog", "reboot-timeout", "120"]},
+            {"op": "delete", "path": ["system", "watchdog", "shutdown-timeout"]},
         ]
     ]
 
 
-def test_watchdog_settings_route_clears_the_reboot_timeout(monkeypatch):
-    service = SystemService(ROLLING)
-    response = system_client(monkeypatch, service).post(
-        "/vyos/system/watchdog-settings", json={"clear_timeout": True, "clear_reboot_timeout": True}
-    )
-    assert response.status_code == 200, response.text
-    assert service.batches == [
-        [
-            {"op": "delete", "path": ["system", "watchdog", "timeout"]},
-            {"op": "delete", "path": ["system", "watchdog", "reboot-timeout"]},
-        ]
-    ]
-
-
-def test_watchdog_settings_route_on_1_4_sends_nothing(monkeypatch):
-    """The route does not catch the builder's ValueError, so 1.4 answers 500.
-
-    Beta sent ``system watchdog timeout`` to the 1.4 device, which has no such
-    node and rejected the commit.
-    """
+def test_watchdog_settings_on_1_4_are_a_400_and_nothing_is_sent(monkeypatch):
+    """1.4 has no ``system watchdog``: the builder's gate answers 400 before any commit."""
     service = SystemService("1.4")
-    response = system_client(monkeypatch, service).post("/vyos/system/watchdog-settings", json={"timeout": 30})
-    assert response.status_code == 500
+    response = _batch(system_client(monkeypatch, service), "_", ("set_watchdog_timeout", "30"))
+    assert response.status_code == 400
+    assert response.json()["detail"] == "system watchdog is not supported on this device"
     assert service.batches == []
 
 
-def test_capabilities_route_adds_the_performance_options(monkeypatch):
-    for version, caps, values in (
-        ("1.4.3", CAPS_V1_4, ["throughput", "latency"]),
-        (
-            ROLLING,
-            CAPS_V1_5,
-            ["network-throughput", "network-latency", "power-save", "virtual-host", "virtual-guest"],
-        ),
-    ):
+def test_capabilities_route_returns_the_builder_capabilities(monkeypatch):
+    """The route adds nothing: the performance profiles and multi flag come from the builder."""
+    for version, caps in (("1.4.3", CAPS_V1_4), (ROLLING, CAPS_V1_5)):
         response = system_client(monkeypatch, SystemService(version)).get("/vyos/system/capabilities")
         assert response.status_code == 200, response.text
         body = response.json()
-        assert [option["value"] for option in body.pop("performance_options")] == values
+        assert body == SystemBatchBuilder(version=version).get_capabilities()
         assert {key: body[key] for key in caps} == caps
         assert set(body) == set(caps) | {"versioned_nodes", "values"}

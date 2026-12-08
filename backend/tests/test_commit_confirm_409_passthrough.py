@@ -38,9 +38,11 @@ ROUTES = [
             "rules": [{"old_number": 10, "new_number": 20, "rule_data": {"rule_number": 10, "action": "permit", "regex": "65000"}}],
         },
     ),
-    ("routers.system.system", "/vyos/system/general", {"hostname": "r1"}),
-    ("routers.system.system", "/vyos/system/login-settings", {"timeout": 600}),
-    ("routers.system.system", "/vyos/system/watchdog-settings", {"timeout": 30}),
+    (
+        "routers.system.system",
+        "/vyos/system/batch",
+        {"item_name": "_", "operations": [{"op": "set_hostname", "value": "r1"}]},
+    ),
     (
         "routers.interfaces.ethernet",
         "/vyos/ethernet/batch",
@@ -235,9 +237,7 @@ def test_no_router_catches_the_409_around_a_commit():
         "mpls_batch_configure",
         "igmp_proxy_batch_configure",
         "reorder_as_path_list_rules",
-        "update_general_settings",
-        "update_login_settings",
-        "update_watchdog_settings",
+        "system_batch_configure",
         "configure_interface_batch",
         "confirm_commit",
     } <= inspected_functions

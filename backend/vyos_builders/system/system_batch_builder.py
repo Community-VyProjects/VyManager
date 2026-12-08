@@ -35,12 +35,14 @@ from typing import Any, Dict, List, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.system.performance import SystemPerformanceMapper
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
     CONNTRACK_LOG_EVENTS,
     CONNTRACK_LOG_LEVELS,
     CONNTRACK_LOG_PROTOCOLS,
     CONNTRACK_RULE_FAMILIES,
+    CONNTRACK_RULE_PROTOCOLS,
     CONNTRACK_RULE_UDP_STATES,
     CONNTRACK_TCP_LOOSE,
     CONNTRACK_TCP_STATES,
@@ -86,6 +88,9 @@ class SystemBatchBuilder(BatchBuilder):
     def __init__(self, version: str):
         super().__init__(version)
         self.mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", version))
+        self.performance_mapper = cast(
+            SystemPerformanceMapper, CommandMapperRegistry.get_mapper("system_performance", version)
+        )
 
     # =========================================================================
     # Core helpers
@@ -127,9 +132,12 @@ class SystemBatchBuilder(BatchBuilder):
         the remote ``format`` leaves, so those two flags are always on.
         ``versioned_nodes`` maps every version-only CLI node to whether this
         device has it; ``values`` holds the lab ``allowed:`` list of every
-        leaf a set op checks.
+        leaf a set op checks. ``performance_options`` and ``performance_multi``
+        come from the system_performance mapper: the profile list, and whether
+        the leaf takes several profiles (1.5) or one (1.4).
         """
         m = self.mapper
+        pm = self.performance_mapper
         nodes = m.versioned_nodes()
         return {
             "syslog": {
@@ -185,6 +193,11 @@ class SystemBatchBuilder(BatchBuilder):
                 "netflow_versions": list(NETFLOW_VERSIONS),
                 "wireless_country_codes": list(m.wireless_country_codes()),
             },
+            "performance_options": [
+                {"value": value, "label": label, "description": description}
+                for value, label, description in pm.get_valid_performance_options()
+            ],
+            "performance_multi": pm.performance_is_multi(),
         }
 
     # =========================================================================
@@ -223,6 +236,23 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_time_zone(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_time_zone_path())
+
+    # ``system option performance``: the profile list differs per version, so
+    # the paths and the list come from the system_performance mapper.
+    def set_performance(self, scope: str, profile: str) -> "SystemBatchBuilder":
+        pm = self.performance_mapper
+        self._one_of(profile, pm.get_valid_performance_values(), "performance profile")
+        return self.add_set(pm.get_performance_set_path(profile))
+
+    def delete_performance(self, scope: str) -> "SystemBatchBuilder":
+        """Every profile (the whole leaf)."""
+        return self.add_delete(self.performance_mapper.get_performance_delete_path())
+
+    def delete_performance_profile(self, scope: str, profile: str) -> "SystemBatchBuilder":
+        """One profile; on 1.5 (``multi:``) the others stay."""
+        pm = self.performance_mapper
+        self._one_of(profile, pm.get_valid_performance_values(), "performance profile")
+        return self.add_delete(pm.get_delete_performance_profile_path(profile))
 
     # =========================================================================
     # Login / Users
@@ -421,6 +451,9 @@ class SystemBatchBuilder(BatchBuilder):
             self.mapper.get_syslog_remote_facility_path(host, self._facility(facility), self._level(level))
         )
 
+    def delete_syslog_remote_facility(self, host: str, facility: str) -> "SystemBatchBuilder":
+        return self.add_delete(self.mapper.get_delete_syslog_remote_facility_path(host, facility))
+
     def set_syslog_remote_port(self, host: str, port: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_syslog_remote_port_path(host, port))
 
@@ -481,6 +514,11 @@ class SystemBatchBuilder(BatchBuilder):
             )
         )
 
+    def delete_syslog_file_facility(self, filename: str, facility: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_FILE_NODE, "get_delete_syslog_file_facility_path", filename, facility)
+        )
+
     def delete_syslog_file(self, filename: str) -> "SystemBatchBuilder":
         return self.add_delete(self._versioned_path(SYSLOG_FILE_NODE, "get_delete_syslog_file_path", filename))
 
@@ -493,6 +531,11 @@ class SystemBatchBuilder(BatchBuilder):
                 self._facility(facility),
                 self._level(level),
             )
+        )
+
+    def delete_syslog_user_facility(self, username: str, facility: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(SYSLOG_USER_NODE, "get_delete_syslog_user_facility_path", username, facility)
         )
 
     def delete_syslog_user(self, username: str) -> "SystemBatchBuilder":
@@ -769,6 +812,15 @@ class SystemBatchBuilder(BatchBuilder):
             self.mapper.get_delete_conntrack_timeout_custom_rule_inbound_interface_path(
                 self._family(ip_version), rule
             )
+        )
+
+    def delete_conntrack_timeout_custom_rule_protocol(
+        self, ip_version: str, rule: str, protocol: str
+    ) -> "SystemBatchBuilder":
+        """Drop every tcp or udp timeout of a rule (the whole ``protocol <p>`` node)."""
+        self._one_of(protocol, CONNTRACK_RULE_PROTOCOLS, "conntrack rule protocol")
+        return self.add_delete(
+            self.mapper.get_delete_conntrack_timeout_custom_rule_protocol_path(self._family(ip_version), rule, protocol)
         )
 
     def set_conntrack_timeout_custom_rule_tcp_state(

@@ -279,9 +279,6 @@ DHCPV6_SERVER_OFFLOADED = [
 ]
 
 SYSTEM_OFFLOADED = [
-    ("update_general_settings", "routers/system/system.py", "execute_batch", 1),
-    ("update_login_settings", "routers/system/system.py", "execute_batch", 1),
-    ("update_watchdog_settings", "routers/system/system.py", "execute_batch", 1),
     ("list_archive_files_endpoint", "routers/system/system.py", "get_full_config", 1),
     ("get_archive_diff", "routers/system/system.py", "get_full_config", 1),
     ("restore_config", "routers/system/system.py", "get_full_config", 1),

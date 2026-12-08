@@ -48,13 +48,19 @@ class SystemMapperV1_4(SystemMapper):
     # =========================================================================
 
     def get_syslog_file_facility_path(self, filename: str, facility: str, level: str) -> List[str]:
-        return self.get_delete_syslog_file_path(filename) + ["facility", facility, "level", level]
+        return self.get_delete_syslog_file_facility_path(filename, facility) + ["level", level]
+
+    def get_delete_syslog_file_facility_path(self, filename: str, facility: str) -> List[str]:
+        return self.get_delete_syslog_file_path(filename) + ["facility", facility]
 
     def get_delete_syslog_file_path(self, filename: str) -> List[str]:
         return SYSLOG + ["file", filename]
 
     def get_syslog_user_facility_path(self, username: str, facility: str, level: str) -> List[str]:
-        return self.get_delete_syslog_user_path(username) + ["facility", facility, "level", level]
+        return self.get_delete_syslog_user_facility_path(username, facility) + ["level", level]
+
+    def get_delete_syslog_user_facility_path(self, username: str, facility: str) -> List[str]:
+        return self.get_delete_syslog_user_path(username) + ["facility", facility]
 
     def get_delete_syslog_user_path(self, username: str) -> List[str]:
         return SYSLOG + ["user", username]

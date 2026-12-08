@@ -19,7 +19,6 @@ from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.performance import SystemPerformanceMapper
 from vyos_mappers.system.system import SystemMapper
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
@@ -476,7 +475,7 @@ class SystemConfig(BaseModel):
     domain_search: List[str] = Field(default_factory=list)
     name_servers: List[str] = Field(default_factory=list)
     time_zone: Optional[str] = None
-    performance: Optional[str] = None
+    performance: List[str] = Field(default_factory=list)
     # Login
     login: LoginConfig = Field(default_factory=LoginConfig)
     max_login_session: Optional[int] = None
@@ -560,38 +559,6 @@ class VyOSResponse(BaseModel):
     error: Optional[str] = None
 
 
-class GeneralSettingsRequest(BaseModel):
-    """Atomic update for all general system settings in one VyOS commit."""
-    hostname: Optional[str] = None
-    clear_hostname: bool = False
-    domain_name: Optional[str] = None
-    clear_domain_name: bool = False
-    time_zone: Optional[str] = None
-    clear_time_zone: bool = False
-    performance: Optional[str] = None
-    clear_performance: bool = False
-    name_servers_add: List[str] = Field(default_factory=list)
-    name_servers_remove: List[str] = Field(default_factory=list)
-
-
-class LoginSettingsRequest(BaseModel):
-    """Atomic update for login timeout and banners in one VyOS commit."""
-    timeout: Optional[int] = None
-    clear_timeout: bool = False
-    pre_login_banner: Optional[str] = None
-    clear_pre_login_banner: bool = False
-    post_login_banner: Optional[str] = None
-    clear_post_login_banner: bool = False
-
-
-class WatchdogSettingsRequest(BaseModel):
-    """Atomic update for watchdog timeout and reboot-timeout in one VyOS commit."""
-    timeout: Optional[int] = None
-    clear_timeout: bool = False
-    reboot_timeout: Optional[int] = None
-    clear_reboot_timeout: bool = False
-
-
 class ConfigRestoreRequest(BaseModel):
     """Request to restore config from an archive location."""
     archive_location: str = Field(..., description="Archive URL (must be in device config)")
@@ -600,175 +567,7 @@ class ConfigRestoreRequest(BaseModel):
 
 
 # =============================================================================
-# Endpoint 0: General settings (single atomic commit)
-# =============================================================================
-
-
-@router.post("/general", response_model=VyOSResponse)
-async def update_general_settings(
-    http_request: Request,
-    body: GeneralSettingsRequest,
-) -> VyOSResponse:
-    """
-    Update all general system settings in a single VyOS commit.
-
-    Combines hostname, domain, timezone, performance, and name-server changes
-    into one atomic operation.
-    """
-    await require_write_permission(http_request, FeatureGroup.SYSTEM)
-    try:
-        service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-
-        if body.hostname:
-            builder.set_hostname(GLOBAL_ITEM, body.hostname)
-        elif body.clear_hostname:
-            builder.delete_hostname(GLOBAL_ITEM)
-
-        if body.domain_name:
-            builder.set_domain_name(GLOBAL_ITEM, body.domain_name)
-        elif body.clear_domain_name:
-            builder.delete_domain_name(GLOBAL_ITEM)
-
-        if body.time_zone:
-            builder.set_time_zone(GLOBAL_ITEM, body.time_zone)
-        elif body.clear_time_zone:
-            builder.delete_time_zone(GLOBAL_ITEM)
-
-        # Performance uses its own mapper but ops go into the same builder/commit
-        perf_mapper = cast(SystemPerformanceMapper, CommandMapperRegistry.get_mapper("system_performance", version))
-        if body.performance:
-            builder.add_set(perf_mapper.get_performance_set_path(body.performance))
-        elif body.clear_performance:
-            builder.add_delete(perf_mapper.get_performance_delete_path())
-
-        for ns in body.name_servers_remove:
-            builder.delete_name_server(GLOBAL_ITEM, ns)
-        for ns in body.name_servers_add:
-            builder.add_name_server(GLOBAL_ITEM, ns)
-
-        if builder.is_empty():
-            return VyOSResponse(success=True, data={"message": "No changes to apply"})
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "General settings updated"} if response.status == 200 else None,
-            error=response.error if response.error else None,
-        )
-    except HTTPException:
-        # Includes the 409 execute_batch raises while a commit-confirm is pending.
-        raise
-    except Exception:
-        logger.exception("Unhandled error in update_general_settings")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# =============================================================================
-# Endpoint 0b: Login settings (single atomic commit)
-# =============================================================================
-
-
-@router.post("/login-settings", response_model=VyOSResponse)
-async def update_login_settings(
-    http_request: Request,
-    body: LoginSettingsRequest,
-) -> VyOSResponse:
-    """
-    Update login timeout and banners in a single VyOS commit.
-
-    Combines timeout, pre-login banner, and post-login banner changes into
-    one atomic operation.
-    """
-    await require_write_permission(http_request, FeatureGroup.SYSTEM)
-    try:
-        service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-
-        if body.timeout is not None:
-            builder.set_login_timeout(GLOBAL_ITEM, str(body.timeout))
-        elif body.clear_timeout:
-            builder.delete_login_timeout(GLOBAL_ITEM)
-
-        if body.pre_login_banner is not None:
-            builder.set_pre_login_banner(GLOBAL_ITEM, body.pre_login_banner)
-        elif body.clear_pre_login_banner:
-            builder.delete_pre_login_banner(GLOBAL_ITEM)
-
-        if body.post_login_banner is not None:
-            builder.set_post_login_banner(GLOBAL_ITEM, body.post_login_banner)
-        elif body.clear_post_login_banner:
-            builder.delete_post_login_banner(GLOBAL_ITEM)
-
-        if builder.is_empty():
-            return VyOSResponse(success=True, data={"message": "No changes to apply"})
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "Login settings updated"} if response.status == 200 else None,
-            error=response.error if response.error else None,
-        )
-    except HTTPException:
-        # Includes the 409 execute_batch raises while a commit-confirm is pending.
-        raise
-    except Exception:
-        logger.exception("Unhandled error in update_login_settings")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# =============================================================================
-# Endpoint 0c: Watchdog settings (single atomic commit)
-# =============================================================================
-
-
-@router.post("/watchdog-settings", response_model=VyOSResponse)
-async def update_watchdog_settings(
-    http_request: Request,
-    body: WatchdogSettingsRequest,
-) -> VyOSResponse:
-    """
-    Update watchdog timeout and reboot-timeout in a single VyOS commit.
-
-    Combines both timeout fields into one atomic operation.
-    """
-    await require_write_permission(http_request, FeatureGroup.SYSTEM)
-    try:
-        service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-
-        if body.timeout is not None:
-            builder.set_watchdog_timeout(GLOBAL_ITEM, str(body.timeout))
-        elif body.clear_timeout:
-            builder.delete_watchdog_timeout(GLOBAL_ITEM)
-
-        if body.reboot_timeout is not None:
-            builder.set_watchdog_reboot_timeout(GLOBAL_ITEM, str(body.reboot_timeout))
-        elif body.clear_reboot_timeout:
-            builder.delete_watchdog_reboot_timeout(GLOBAL_ITEM)
-
-        if builder.is_empty():
-            return VyOSResponse(success=True, data={"message": "No changes to apply"})
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "Watchdog settings updated"} if response.status == 200 else None,
-            error=response.error if response.error else None,
-        )
-    except HTTPException:
-        # Includes the 409 execute_batch raises while a commit-confirm is pending.
-        raise
-    except Exception:
-        logger.exception("Unhandled error in update_watchdog_settings")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# =============================================================================
-# Endpoint 0d: List archive files
+# Endpoint 0a: List archive files
 # =============================================================================
 
 
@@ -815,7 +614,7 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
 
 
 # =============================================================================
-# Endpoint 0e: Diff current config vs a remote archive backup
+# Endpoint 0b: Diff current config vs a remote archive backup
 # =============================================================================
 
 
@@ -898,7 +697,7 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
 
 
 # =============================================================================
-# Endpoint 0f: Restore config from archive
+# Endpoint 0c: Restore config from archive
 # =============================================================================
 
 
@@ -974,25 +773,14 @@ async def get_system_capabilities(request: Request) -> Dict[str, Any]:
     - Know which syslog model is active (local vs global, remote vs host)
     - Know which version-only nodes this device has (``versioned_nodes``)
     - Fill every fixed-value dropdown from the lab lists (``values``)
-    - Show the correct performance profile options
+    - Show the performance profiles and a single or multi picker
     - Show available conntrack modules
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
         service = get_session_vyos_service(request)
         version = service.get_version()
-        builder = SystemBatchBuilder(version=version)
-        caps = builder.get_capabilities()
-
-        # Merge performance capabilities
-        perf_mapper = cast(SystemPerformanceMapper, CommandMapperRegistry.get_mapper("system_performance", version))
-        perf_options = perf_mapper.get_valid_performance_options()
-        caps["performance_options"] = [
-            {"value": v, "label": label, "description": desc}
-            for v, label, desc in perf_options
-        ]
-
-        return caps
+        return SystemBatchBuilder(version=version).get_capabilities()
     except HTTPException:
         raise
     except Exception:

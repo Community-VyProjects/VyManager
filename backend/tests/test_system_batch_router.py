@@ -157,21 +157,6 @@ def test_a_refused_commit_answers_success_false_and_no_data(client, service):
     assert response.json() == {"success": False, "data": None, "error": "Commit failed"}
 
 
-@pytest.mark.parametrize(
-    "path, body",
-    [
-        ("/vyos/system/general", {"hostname": "edge1"}),
-        ("/vyos/system/login-settings", {"timeout": 600}),
-        ("/vyos/system/watchdog-settings", {"timeout": 30}),
-    ],
-)
-def test_a_refused_commit_on_a_convenience_route_answers_no_data(client, service, path, body):
-    service.status, service.error = 400, "Commit failed"
-    response = client.post(path, json=body)
-    assert response.status_code == 200
-    assert response.json() == {"success": False, "data": None, "error": "Commit failed"}
-
-
 def test_an_empty_batch_stays_a_500(client, service):
     response = client.post("/vyos/system/batch", json={"item_name": "_", "operations": []})
     assert response.status_code == 500
@@ -179,9 +164,6 @@ def test_an_empty_batch_stays_a_500(client, service):
 
 
 ROUTES = [
-    ("post", "/vyos/system/general", {"json": {"hostname": "edge1"}}),
-    ("post", "/vyos/system/login-settings", {"json": {"timeout": 600}}),
-    ("post", "/vyos/system/watchdog-settings", {"json": {"timeout": 30}}),
     ("get", "/vyos/system/config/archive-files", {"params": {"archive_location": "sftp://b/cfg/"}}),
     (
         "get",

@@ -20,13 +20,13 @@ V1_5_PROFILES = ["network-throughput", "network-latency", "power-save", "virtual
 @pytest.mark.parametrize(
     ("performance_node", "expected"),
     [
-        ({"network-throughput": {}}, "network-throughput"),
-        ("network-throughput", "network-throughput"),
-        (["network-throughput"], "network-throughput"),
-        (["network-latency", "power-save"], "network-latency"),
-        ([], None),
-        ({}, None),
-        (None, None),
+        ({"network-throughput": {}}, ["network-throughput"]),
+        ("network-throughput", ["network-throughput"]),
+        (["network-throughput"], ["network-throughput"]),
+        (["network-latency", "power-save"], ["network-latency", "power-save"]),
+        ([], []),
+        ({}, []),
+        (None, []),
     ],
 )
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -37,7 +37,15 @@ def test_parse_performance_shapes(version, performance_node, expected):
 
 
 def test_parse_performance_without_the_leaf():
-    assert SystemPerformanceMapper("1.4").parse_performance({}) is None
+    assert SystemPerformanceMapper("1.4").parse_performance({}) == []
+
+
+@pytest.mark.parametrize(
+    "version, multi", [("1.4", False), ("1.4.3", False), ("1.5", True), (ROLLING, True)]
+)
+def test_the_leaf_is_single_on_1_4_and_multi_on_1_5(version, multi):
+    """Lab: ``option performance`` has ``multi:`` on 1.5 only."""
+    assert get_system_performance_mapper(version).performance_is_multi() is multi
 
 
 @pytest.mark.parametrize(
@@ -65,6 +73,7 @@ def test_paths_are_the_same_on_both_versions(version):
     mapper = get_system_performance_mapper(version)
     assert mapper.get_performance_set_path("latency") == ["system", "option", "performance", "latency"]
     assert mapper.get_performance_delete_path() == ["system", "option", "performance"]
+    assert mapper.get_delete_performance_profile_path("latency") == ["system", "option", "performance", "latency"]
 
 
 def test_only_the_1_5_subclass_file_exists():
@@ -74,9 +83,10 @@ def test_only_the_1_5_subclass_file_exists():
     assert Path(inspect.getfile(SystemPerformanceMapper)).name == "performance.py"
 
 
-def test_the_subclass_only_overrides_the_profile_list():
+def test_the_subclass_only_overrides_the_profile_list_and_the_multi_flag():
     assert [name for name in vars(SystemPerformanceMapperV1_5) if not name.startswith("_")] == [
-        "get_valid_performance_options"
+        "get_valid_performance_options",
+        "performance_is_multi",
     ]
     assert "__init__" not in vars(SystemPerformanceMapper)
     assert "__init__" not in vars(SystemPerformanceMapperV1_5)

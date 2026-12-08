@@ -58,6 +58,7 @@ COMMON_CASES = [
     ("delete_conntrack_timeout_custom_rule_dst_address", ("ipv4", "10"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "destination", "address"]),
     ("delete_conntrack_timeout_custom_rule_dst_port", ("ipv4", "10"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "destination", "port"]),
     ("delete_conntrack_timeout_custom_rule_inbound_interface", ("ipv4", "10"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "inbound-interface"]),
+    ("delete_conntrack_timeout_custom_rule_protocol", ("ipv4", "10", "tcp"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "protocol", "tcp"]),
     ("delete_conntrack_timeout_custom_rule_src_address", ("ipv4", "10"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "source", "address"]),
     ("delete_conntrack_timeout_custom_rule_src_port", ("ipv4", "10"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "source", "port"]),
     ("delete_conntrack_timeout_custom_rule_tcp_state", ("ipv4", "10", "established"), "delete", ["system", "conntrack", "timeout", "custom", "ipv4", "rule", "10", "protocol", "tcp", "established"]),
@@ -122,6 +123,7 @@ COMMON_CASES = [
     ("delete_option_ssh_client_source_interface", ("_",), "delete", ["system", "option", "ssh-client", "source-interface"]),
     ("delete_option_startup_beep", ("_",), "delete", ["system", "option", "startup-beep"]),
     ("delete_option_time_format", ("_",), "delete", ["system", "option", "time-format"]),
+    ("delete_performance", ("_",), "delete", ["system", "option", "performance"]),
     ("delete_post_login_banner", ("_",), "delete", ["system", "login", "banner", "post-login"]),
     ("delete_pre_login_banner", ("_",), "delete", ["system", "login", "banner", "pre-login"]),
     ("delete_proxy", ("_",), "delete", ["system", "proxy"]),
@@ -305,26 +307,31 @@ V14_CASES = [
     ("delete_conntrack_timeout_udp", ("_", "stream"), "delete", ["system", "conntrack", "timeout", "udp", "stream"]),
     ("delete_flow_accounting_interface", ("_", "eth1"), "delete", ["system", "flow-accounting", "interface", "eth1"]),
     ("delete_flow_accounting_netflow_source_address", ("_",), "delete", ["system", "flow-accounting", "netflow", "source-address"]),
+    ("delete_performance_profile", ("_", "throughput"), "delete", ["system", "option", "performance", "throughput"]),
     ("delete_sflow_agent_address", ("_",), "delete", ["system", "flow-accounting", "sflow", "agent-address"]),
     ("delete_sflow_sampling_rate", ("_",), "delete", ["system", "flow-accounting", "sflow", "sampling-rate"]),
     ("delete_sflow_server", ("192.0.2.8",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.8"]),
     ("delete_sflow_server_port", ("192.0.2.8",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.8", "port"]),
     ("delete_syslog_file", ("router.log",), "delete", ["system", "syslog", "file", "router.log"]),
+    ("delete_syslog_file_facility", ("router.log", "all"), "delete", ["system", "syslog", "file", "router.log", "facility", "all"]),
     ("delete_syslog_local", ("_",), "delete", ["system", "syslog", "global"]),
     ("delete_syslog_local_facility", ("all",), "delete", ["system", "syslog", "global", "facility", "all"]),
     ("delete_syslog_marker_interval", ("_",), "delete", ["system", "syslog", "global", "marker", "interval"]),
     ("delete_syslog_preserve_fqdn", ("_",), "delete", ["system", "syslog", "global", "preserve-fqdn"]),
     ("delete_syslog_remote", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10"]),
+    ("delete_syslog_remote_facility", ("192.0.2.10", "all"), "delete", ["system", "syslog", "host", "192.0.2.10", "facility", "all"]),
     ("delete_syslog_remote_format_include_timezone", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "format", "include-timezone"]),
     ("delete_syslog_remote_format_octet_counted", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "format", "octet-counted"]),
     ("delete_syslog_remote_port", ("192.0.2.10",), "delete", ["system", "syslog", "host", "192.0.2.10", "port"]),
     ("delete_syslog_user", ("alice",), "delete", ["system", "syslog", "user", "alice"]),
+    ("delete_syslog_user_facility", ("alice", "auth"), "delete", ["system", "syslog", "user", "alice", "facility", "auth"]),
     ("set_conntrack_timeout_icmp", ("_", "30"), "set", ["system", "conntrack", "timeout", "icmp", "30"]),
     ("set_conntrack_timeout_other", ("_", "600"), "set", ["system", "conntrack", "timeout", "other", "600"]),
     ("set_conntrack_timeout_tcp", ("_", "established", "7440"), "set", ["system", "conntrack", "timeout", "tcp", "established", "7440"]),
     ("set_conntrack_timeout_udp", ("_", "stream", "180"), "set", ["system", "conntrack", "timeout", "udp", "stream", "180"]),
     ("set_flow_accounting_interface", ("_", "eth1"), "set", ["system", "flow-accounting", "interface", "eth1"]),
     ("set_flow_accounting_netflow_source_address", ("_", "192.0.2.1"), "set", ["system", "flow-accounting", "netflow", "source-address", "192.0.2.1"]),
+    ("set_performance", ("_", "throughput"), "set", ["system", "option", "performance", "throughput"]),
     ("set_sflow_agent_address", ("_", "10.0.0.1"), "set", ["system", "flow-accounting", "sflow", "agent-address", "10.0.0.1"]),
     ("set_sflow_sampling_rate", ("_", "512"), "set", ["system", "flow-accounting", "sflow", "sampling-rate", "512"]),
     ("set_sflow_server", ("192.0.2.8",), "set", ["system", "flow-accounting", "sflow", "server", "192.0.2.8"]),
@@ -362,6 +369,7 @@ V15_CASES = [
     ("delete_option_reboot_on_upgrade_failure", ("_",), "delete", ["system", "option", "reboot-on-upgrade-failure"]),
     ("delete_option_resource_limits_max_map_count", ("_",), "delete", ["system", "option", "resource-limits", "max-map-count"]),
     ("delete_option_resource_limits_shmmax", ("_",), "delete", ["system", "option", "resource-limits", "shmmax"]),
+    ("delete_performance_profile", ("_", "network-throughput"), "delete", ["system", "option", "performance", "network-throughput"]),
     ("delete_sflow_agent_address", ("_",), "delete", ["system", "sflow", "agent-address"]),
     ("delete_sflow_enable_egress", ("_",), "delete", ["system", "sflow", "enable-egress"]),
     ("delete_sflow_sampling_rate", ("_",), "delete", ["system", "sflow", "sampling-rate"]),
@@ -373,6 +381,7 @@ V15_CASES = [
     ("delete_syslog_marker_interval", ("_",), "delete", ["system", "syslog", "marker", "interval"]),
     ("delete_syslog_preserve_fqdn", ("_",), "delete", ["system", "syslog", "preserve-fqdn"]),
     ("delete_syslog_remote", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10"]),
+    ("delete_syslog_remote_facility", ("192.0.2.10", "all"), "delete", ["system", "syslog", "remote", "192.0.2.10", "facility", "all"]),
     ("delete_syslog_remote_format_include_timezone", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "format", "include-timezone"]),
     ("delete_syslog_remote_format_octet_counted", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "format", "octet-counted"]),
     ("delete_syslog_remote_port", ("192.0.2.10",), "delete", ["system", "syslog", "remote", "192.0.2.10", "port"]),
@@ -402,6 +411,7 @@ V15_CASES = [
     ("set_option_reboot_on_upgrade_failure", ("_", "10"), "set", ["system", "option", "reboot-on-upgrade-failure", "10"]),
     ("set_option_resource_limits_max_map_count", ("_", "262144"), "set", ["system", "option", "resource-limits", "max-map-count", "262144"]),
     ("set_option_resource_limits_shmmax", ("_", "8589934592"), "set", ["system", "option", "resource-limits", "shmmax", "8589934592"]),
+    ("set_performance", ("_", "network-throughput"), "set", ["system", "option", "performance", "network-throughput"]),
     ("set_sflow_agent_address", ("_", "10.0.0.1"), "set", ["system", "sflow", "agent-address", "10.0.0.1"]),
     ("set_sflow_enable_egress", ("_",), "set", ["system", "sflow", "enable-egress"]),
     ("set_sflow_sampling_rate", ("_", "512"), "set", ["system", "sflow", "sampling-rate", "512"]),
@@ -473,6 +483,8 @@ def test_the_version_only_lists_are_not_empty():
     assert "set_watchdog_timeout" in V15_ONLY
     assert "set_frr_profile" in V15_ONLY
     assert "set_syslog_marker_disable" in V15_ONLY
+    assert "delete_syslog_file_facility" in V14_ONLY
+    assert "delete_syslog_user_facility" in V14_ONLY
 
 
 def test_a_leaf_in_both_version_lists_has_a_different_path_per_version():
@@ -482,6 +494,9 @@ def test_a_leaf_in_both_version_lists_has_a_different_path_per_version():
     assert "set_syslog_local_facility" in moved
     assert "set_flow_accounting_interface" in moved
     assert "set_sflow_server" in moved
+    assert "delete_syslog_remote_facility" in moved
+    assert "set_performance" in moved
+    assert "delete_performance_profile" in moved
     for method in moved:
         assert v14[method] != v15[method], method
 
@@ -539,6 +554,10 @@ BAD_VALUES = [
     ("set_syslog_local_facility", ("kern", "verbose")),
     ("set_syslog_remote_facility", ("192.0.2.10", "protocols", "info")),
     ("set_syslog_console_facility", ("kern", "trace")),
+    ("delete_conntrack_timeout_custom_rule_protocol", ("ipv4", "10", "icmp")),
+    ("delete_conntrack_timeout_custom_rule_protocol", ("ip", "10", "tcp")),
+    ("set_performance", ("_", "turbo")),
+    ("delete_performance_profile", ("_", "turbo")),
 ]
 
 
@@ -584,6 +603,26 @@ def test_version_lists_reject_the_other_versions_values():
         SystemBatchBuilder(version="1.4").set_conntrack_timeout_tcp("_", "open", "30")
     with pytest.raises(ValueError, match="Invalid syslog facility"):
         SystemBatchBuilder(version="1.4").set_syslog_file_facility("router.log", "security", "info")
+    with pytest.raises(ValueError, match="^Invalid performance profile: network-latency$"):
+        SystemBatchBuilder(version="1.4").set_performance("_", "network-latency")
+    with pytest.raises(ValueError, match="^Invalid performance profile: latency$"):
+        SystemBatchBuilder(version="1.5").set_performance("_", "latency")
+    with pytest.raises(ValueError, match="^Invalid performance profile: power-save$"):
+        SystemBatchBuilder(version="1.4").delete_performance_profile("_", "power-save")
+
+
+@pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
+def test_performance_profiles_are_the_performance_mappers(version):
+    """``set_performance`` takes exactly the profiles the system_performance mapper lists."""
+    from vyos_mappers.system.performance_versions import get_system_performance_mapper
+
+    for profile in get_system_performance_mapper(version).get_valid_performance_values():
+        assert _run(version, "set_performance", ("_", profile)) == [
+            ("set", ["system", "option", "performance", profile])
+        ]
+        assert _run(version, "delete_performance_profile", ("_", profile)) == [
+            ("delete", ["system", "option", "performance", profile])
+        ]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
