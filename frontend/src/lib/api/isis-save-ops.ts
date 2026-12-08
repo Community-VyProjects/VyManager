@@ -94,7 +94,7 @@ function firstDuplicate(values: Scalar[]): string | null {
 }
 
 // ============================================================================
-// Allowed values (lab `allowed:` lists)
+// Fixed level and address-family node names
 // ============================================================================
 
 /** Levels of redistribute, default-information and global fast-reroute entries. */
