@@ -96,7 +96,7 @@
   },
   "deleteProfile": {
     "title": "删除 BFD 配置文件",
-    "description": "确定要删除 BFD 配置文件 <mono>{name}</mono> 吗？只要仍有对等体在使用此配置文件，路由器就会拒绝删除。",
+    "description": "确定要删除 BFD 配置文件 <mono>{name}</mono> 吗？请先修改仍在使用它的对等体，否则提交会被拒绝。",
     "confirm": "删除配置文件"
   }
 }

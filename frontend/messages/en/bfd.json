@@ -96,7 +96,7 @@
   },
   "deleteProfile": {
     "title": "Delete BFD Profile",
-    "description": "Are you sure you want to delete the BFD profile <mono>{name}</mono>? The router rejects the delete while a peer still uses this profile.",
+    "description": "Are you sure you want to delete the BFD profile <mono>{name}</mono>? Change the peers that still use it first, or the commit is rejected.",
     "confirm": "Delete Profile"
   }
 }
