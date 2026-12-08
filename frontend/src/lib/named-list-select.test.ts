@@ -133,17 +133,9 @@ describe("named list select", () => {
       assert.match(src, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
       assert.match(src, /type="password"\s+autoComplete="new-password"/, file);
     }
-    for (const file of ["src/components/bgp/DeleteBgpNeighborModal.tsx", "src/components/bgp/DeleteBgpPeerGroupModal.tsx"]) {
-      const src = readFileSync(join(FRONTEND, file), "utf8");
-      assert.match(src, /if \(loading\) return;/, file);
-      assert.match(src, /<AlertDialog open=\{open\} onOpenChange=\{handleOpenChange\}>/, file);
-      assert.doesNotMatch(src, /useEffect/, file);
-    }
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
     assert.match(page, /if \(loading && !config\)/);
     assert.match(page, /onClick=\{\(\) => loadData\(true\)\}\s+disabled=\{loading\}/);
-    assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
-    assert.doesNotMatch(page, /<AlertDialog\b/);
   });
 
   it("offers the lab graceful-restart values and rejects a BGP neighbor or peer group that exists", () => {
@@ -173,9 +165,9 @@ describe("named list select", () => {
 
   it("keeps the BGP edit target while the modal saves and rejects duplicate page adds", () => {
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
-    for (const handler of ["handleUpdateNeighbor", "handleDeleteNeighbor", "handleUpdatePeerGroup", "handleDeletePeerGroup"]) {
+    for (const handler of ["handleUpdateNeighbor", "handleUpdatePeerGroup"]) {
       const body = page.slice(page.indexOf(`const ${handler}`), page.indexOf("};", page.indexOf(`const ${handler}`)));
-      assert.doesNotMatch(body, /set(Editing|Deleting)(Neighbor|PeerGroup)\(null\)/, handler);
+      assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
     assert.match(page, /\}, \[t\]\);/);
     assert.match(page, /content\.networkExists/);

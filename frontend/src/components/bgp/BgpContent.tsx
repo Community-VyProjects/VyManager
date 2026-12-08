@@ -59,8 +59,6 @@ import { bfdService } from "@/lib/api/bfd";
 import { staticRoutesService } from "@/lib/api/static-routes";
 import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
-import { DeleteBgpNeighborModal } from "./DeleteBgpNeighborModal";
-import { DeleteBgpPeerGroupModal } from "./DeleteBgpPeerGroupModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
 import { thrownMessage } from "@/lib/api-error";
@@ -159,12 +157,10 @@ export function BgpContent() {
   // Neighbor modal state
   const [neighborModalOpen, setNeighborModalOpen] = useState(false);
   const [editingNeighbor, setEditingNeighbor] = useState<BgpNeighbor | null>(null);
-  const [deletingNeighbor, setDeletingNeighbor] = useState<string | null>(null);
 
   // Peer group modal state
   const [peerGroupModalOpen, setPeerGroupModalOpen] = useState(false);
   const [editingPeerGroup, setEditingPeerGroup] = useState<BgpPeerGroup | null>(null);
-  const [deletingPeerGroup, setDeletingPeerGroup] = useState<{ name: string; members: number } | null>(null);
 
   // Overview edit state
   const [overviewEditing, setOverviewEditing] = useState(false);
@@ -337,6 +333,37 @@ export function BgpContent() {
   };
 
   // ==========================================================================
+  // Page confirm
+  // ==========================================================================
+
+  /**
+   * Opens the page Cancel / Apply dialog for one change. A refused commit throws, so the dialog
+   * stays open with the device error; a successful one reloads the config before it closes.
+   */
+  const confirmChange = ({ commit, ...action }: Omit<PageConfirmAction, "run"> & { commit: () => Promise<VyOSResponse> }) => {
+    // The new change supersedes an error a section still shows from an earlier attempt.
+    setAfError(null);
+    setBmpError(null);
+    setPageConfirm({
+      ...action,
+      run: async () => {
+        const message = failedSaveMessage(await commit(), action.failedMessage);
+        if (message) throw new Error(message);
+        await loadData(true);
+      },
+    });
+    setPageConfirmOpen(true);
+  };
+
+  /** The dialog text of a change to one BMP target's settings. */
+  const bmpChange = (target: string) => ({
+    title: t("content.applyChange"),
+    description: target,
+    confirmLabel: tc("save"),
+    failedMessage: t("content.saveFailed"),
+  });
+
+  // ==========================================================================
   // Neighbor handlers
   // ==========================================================================
 
@@ -350,14 +377,6 @@ export function BgpContent() {
   const handleUpdateNeighbor = async (neighbor: BgpNeighbor) => {
     if (!editingNeighbor) return;
     const result = await bgpService.updateNeighbor(editingNeighbor, neighbor);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
-  };
-
-  const handleDeleteNeighbor = async () => {
-    if (!deletingNeighbor) return;
-    const result = await bgpService.deleteNeighbor(deletingNeighbor);
     const message = failedSaveMessage(result, t("content.saveFailed"));
     if (message) throw new Error(message);
     await loadData(true);
@@ -382,14 +401,6 @@ export function BgpContent() {
     await loadData(true);
   };
 
-  const handleDeletePeerGroup = async () => {
-    if (!deletingPeerGroup) return;
-    const result = await bgpService.deletePeerGroup(deletingPeerGroup.name);
-    const message = failedSaveMessage(result, t("content.saveFailed"));
-    if (message) throw new Error(message);
-    await loadData(true);
-  };
-
   // ==========================================================================
   // Address Family handlers
   // ==========================================================================
@@ -400,45 +411,6 @@ export function BgpContent() {
   const isL2vpnEvpn = selectedAfi === "l2vpn-evpn";
   const evpnFlags = capabilities?.features.l2vpn_evpn_control_flags?.flags ?? [];
   const evpnFlagsSupported = Boolean(capabilities?.features.l2vpn_evpn_control_flags?.supported);
-
-  /** Opens the page Cancel / Apply dialog for one change. */
-  const openPageConfirm = (action: PageConfirmAction) => {
-    setPageConfirm(action);
-    setPageConfirmOpen(true);
-  };
-
-  /** Runs one address-family change from the page confirm; a refused commit throws so the dialog shows it. */
-  const runAfChange = async (commit: () => Promise<VyOSResponse>, fallback: string) => {
-    setAfSaving(true);
-    setAfError(null);
-    try {
-      const message = failedSaveMessage(await commit(), fallback);
-      if (message) throw new Error(message);
-      await loadData(true);
-    } finally {
-      setAfSaving(false);
-    }
-  };
-
-  const handleToggleEvpnFlag = (flag: string, enabled: boolean) =>
-    runAfChange(() => bgpService.setL2vpnEvpnFlag(flag, enabled), t("content.evpnFlagFailed"));
-
-  /** Opens the page confirm for one BMP target change; a refused commit throws so the dialog shows it. */
-  const confirmBmpChange = (target: string, commit: () => Promise<VyOSResponse>, remove = false) => {
-    setBmpError(null);
-    openPageConfirm({
-      title: t(remove ? "content.bmp.deleteTarget" : "content.bmp.applyChange"),
-      description: target,
-      confirmLabel: tc(remove ? "delete" : "save"),
-      failedMessage: t("content.saveFailed"),
-      destructive: remove,
-      run: async () => {
-        const message = failedSaveMessage(await commit(), t("content.saveFailed"));
-        if (message) throw new Error(message);
-        await loadData(true);
-      },
-    });
-  };
 
   const handleAddNetwork = async () => {
     const prefix = afNetworkPrefix.trim();
@@ -469,9 +441,6 @@ export function BgpContent() {
       setAfSaving(false);
     }
   };
-
-  const handleDeleteNetwork = (prefix: string) =>
-    runAfChange(() => bgpService.deleteNetwork(selectedAfi, prefix), t("content.deleteNetworkFailed"));
 
   /** Shows the range error and returns false when the redistribute metric is outside the lab range. */
   const redistributeMetricOk = (): boolean => {
@@ -523,14 +492,6 @@ export function BgpContent() {
     }
   };
 
-  const handleDeleteRedistribute = (protocol: string, table?: string) =>
-    runAfChange(
-      () => (protocol === "table" && table
-        ? bgpService.deleteRedistributeTable(selectedAfi, table)
-        : bgpService.deleteRedistribute(selectedAfi, protocol)),
-      t("content.deleteRedistributeFailed"),
-    );
-
   const handleAddAggregate = async () => {
     const prefix = afAggPrefix.trim();
     if (!prefix) return;
@@ -562,9 +523,6 @@ export function BgpContent() {
       setAfSaving(false);
     }
   };
-
-  const handleDeleteAggregate = (prefix: string) =>
-    runAfChange(() => bgpService.deleteAggregateAddress(selectedAfi, prefix), t("content.deleteAggregateFailed"));
 
   const handleSaveMaximumPaths = async () => {
     const ebgp = maximumPathCount(afMaxEbgp);
@@ -1117,7 +1075,19 @@ export function BgpContent() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingNeighbor(neighbor.address)}
+                                    onClick={() =>
+                                      confirmChange({
+                                        title: t("deleteNeighbor.title"),
+                                        description: t.rich("deleteNeighbor.description", {
+                                          address: neighbor.address,
+                                          mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+                                        }),
+                                        confirmLabel: t("deleteNeighbor.confirm"),
+                                        failedMessage: t("content.saveFailed"),
+                                        destructive: true,
+                                        commit: () => bgpService.deleteNeighbor(neighbor.address),
+                                      })
+                                    }
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1253,7 +1223,32 @@ export function BgpContent() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
-                                      onClick={() => setDeletingPeerGroup({ name: pg.name, members: memberCount })}
+                                      onClick={() =>
+                                        confirmChange({
+                                          title: t("deletePeerGroup.title"),
+                                          description: (
+                                            <>
+                                              {t.rich("deletePeerGroup.description", {
+                                                name: pg.name,
+                                                mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+                                              })}
+                                              {memberCount > 0 && (
+                                                <>
+                                                  {" "}
+                                                  {t.rich("deletePeerGroup.membersWarning", {
+                                                    count: memberCount,
+                                                    b: (chunks) => <span className="font-semibold">{chunks}</span>,
+                                                  })}
+                                                </>
+                                              )}
+                                            </>
+                                          ),
+                                          confirmLabel: t("deletePeerGroup.confirm"),
+                                          failedMessage: t("content.saveFailed"),
+                                          destructive: true,
+                                          commit: () => bgpService.deletePeerGroup(pg.name),
+                                        })
+                                      }
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -1318,12 +1313,12 @@ export function BgpContent() {
                                     checked={checked}
                                     disabled={afSaving || !hasWritePermission}
                                     onCheckedChange={(c) =>
-                                      openPageConfirm({
-                                        title: t("content.bmp.applyChange"),
+                                      confirmChange({
+                                        title: t("content.applyChange"),
                                         description: flag,
                                         confirmLabel: tc("save"),
                                         failedMessage: t("content.evpnFlagFailed"),
-                                        run: () => handleToggleEvpnFlag(flag, c === true),
+                                        commit: () => bgpService.setL2vpnEvpnFlag(flag, c === true),
                                       })
                                     }
                                   />
@@ -1369,13 +1364,13 @@ export function BgpContent() {
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
                                         onClick={() =>
-                                          openPageConfirm({
-                                            title: t("content.bmp.applyChange"),
+                                          confirmChange({
+                                            title: t("content.applyChange"),
                                             description: net.prefix,
                                             confirmLabel: tc("delete"),
                                             failedMessage: t("content.deleteNetworkFailed"),
                                             destructive: true,
-                                            run: () => handleDeleteNetwork(net.prefix),
+                                            commit: () => bgpService.deleteNetwork(selectedAfi, net.prefix),
                                           })
                                         }
                                         disabled={afSaving}
@@ -1448,13 +1443,15 @@ export function BgpContent() {
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
                                         onClick={() =>
-                                          openPageConfirm({
-                                            title: t("content.bmp.applyChange"),
+                                          confirmChange({
+                                            title: t("content.applyChange"),
                                             description: rd.protocol === "table" ? `${t("content.af.table")} ${rd.table}` : rd.protocol,
                                             confirmLabel: tc("delete"),
                                             failedMessage: t("content.deleteRedistributeFailed"),
                                             destructive: true,
-                                            run: () => handleDeleteRedistribute(rd.protocol, rd.table ?? undefined),
+                                            commit: () => (rd.protocol === "table" && rd.table
+                                              ? bgpService.deleteRedistributeTable(selectedAfi, rd.table)
+                                              : bgpService.deleteRedistribute(selectedAfi, rd.protocol)),
                                           })
                                         }
                                         disabled={afSaving}
@@ -1593,13 +1590,13 @@ export function BgpContent() {
                                         size="icon"
                                         className="h-8 w-8 text-destructive hover:text-destructive"
                                         onClick={() =>
-                                          openPageConfirm({
-                                            title: t("content.bmp.applyChange"),
+                                          confirmChange({
+                                            title: t("content.applyChange"),
                                             description: agg.prefix,
                                             confirmLabel: tc("delete"),
                                             failedMessage: t("content.deleteAggregateFailed"),
                                             destructive: true,
-                                            run: () => handleDeleteAggregate(agg.prefix),
+                                            commit: () => bgpService.deleteAggregateAddress(selectedAfi, agg.prefix),
                                           })
                                         }
                                         disabled={afSaving}
@@ -2200,7 +2197,27 @@ export function BgpContent() {
                       <div className="flex items-center justify-between">
                         <p className="text-sm font-mono">{target.name}</p>
                         {hasWritePermission && (
-                          <Button size="sm" variant="ghost" aria-label={tc("delete")} disabled={bmpSaving} onClick={() => confirmBmpChange(target.name, () => bgpService.deleteBmpTarget(target.name), true)}>
+                          <Button size="sm" variant="ghost" aria-label={tc("delete")} disabled={bmpSaving} onClick={() =>
+                            confirmChange({
+                              title: t("content.bmp.deleteTarget"),
+                              description: target.name,
+                              confirmLabel: tc("delete"),
+                              failedMessage: t("content.saveFailed"),
+                              destructive: true,
+                              commit: async () => {
+                                const result = await bgpService.deleteBmpTarget(target.name);
+                                if (result.success !== false) {
+                                  // A target re-created under this name starts from its loaded values.
+                                  setBmpEdits((prev) => {
+                                    const next = { ...prev };
+                                    delete next[target.name];
+                                    return next;
+                                  });
+                                }
+                                return result;
+                              },
+                            })
+                          }>
                             <Trash2 className="h-4 w-4" />
                           </Button>
                         )}
@@ -2278,7 +2295,7 @@ export function BgpContent() {
                           checked={target.mirror}
                           disabled={!hasWritePermission || bmpSaving}
                           onCheckedChange={(checked) =>
-                            confirmBmpChange(target.name, () => bgpService.saveBmpTarget(target, { ...target, mirror: checked === true }))
+                            confirmChange({ ...bmpChange(target.name), commit: () => bgpService.saveBmpTarget(target, { ...target, mirror: checked === true }) })
                           }
                         />
                         <Label htmlFor={`bmp-mirror-${target.name}`}>{t("content.bmp.mirror")}</Label>
@@ -2291,7 +2308,7 @@ export function BgpContent() {
                             disabled={!hasWritePermission || bmpSaving}
                             noneOption={{ label: tc("none"), value: "" }}
                             onValueChange={(value) =>
-                              confirmBmpChange(target.name, () => bgpService.setBmpSourceInterface(target.name, value || null))
+                              confirmChange({ ...bmpChange(target.name), commit: () => bgpService.setBmpSourceInterface(target.name, value || null) })
                             }
                           />
                         </div>
@@ -2307,7 +2324,7 @@ export function BgpContent() {
                                   checked={target.monitors.some((item) => item.afi === afi && item.policy === policy)}
                                   disabled={!hasWritePermission || bmpSaving}
                                   onCheckedChange={(checked) =>
-                                    confirmBmpChange(target.name, () => bgpService.setBmpMonitor(target.name, afi, policy, checked === true))
+                                    confirmChange({ ...bmpChange(target.name), commit: () => bgpService.setBmpMonitor(target.name, afi, policy, checked === true) })
                                   }
                                 />
                                 <Label htmlFor={`bmp-${target.name}-${afi}-${policy}`}>{policy}</Label>
@@ -2344,13 +2361,6 @@ export function BgpContent() {
         onSubmit={editingNeighbor ? handleUpdateNeighbor : handleCreateNeighbor}
       />
 
-      <DeleteBgpNeighborModal
-        open={!!deletingNeighbor}
-        onOpenChange={(open) => { if (!open) setDeletingNeighbor(null); }}
-        neighborAddress={deletingNeighbor ?? ""}
-        onConfirm={handleDeleteNeighbor}
-      />
-
       <BgpPeerGroupModal
         open={peerGroupModalOpen}
         onOpenChange={(open) => {
@@ -2365,14 +2375,6 @@ export function BgpContent() {
         routeMapNames={routeMapNames}
         bfdProfileNames={bfdProfileNames}
         onSubmit={editingPeerGroup ? handleUpdatePeerGroup : handleCreatePeerGroup}
-      />
-
-      <DeleteBgpPeerGroupModal
-        open={!!deletingPeerGroup}
-        onOpenChange={(open) => { if (!open) setDeletingPeerGroup(null); }}
-        peerGroupName={deletingPeerGroup?.name ?? ""}
-        memberCount={deletingPeerGroup?.members ?? 0}
-        onConfirm={handleDeletePeerGroup}
       />
 
       <PageConfirmDialog open={pageConfirmOpen} onOpenChange={setPageConfirmOpen} action={pageConfirm} />

@@ -22,6 +22,9 @@ const REMOVED_COPIES = [
   "src/components/isis/IsisConfirmDialog.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerConfirmDialog.tsx",
   "src/components/service/dns-forwarding/DNSForwardingConfirmDialog.tsx",
+  "src/components/bgp/DeleteBgpNeighborModal.tsx",
+  "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
+  "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
 ];
 
 describe("page confirm dialog", () => {
@@ -44,8 +47,16 @@ describe("page confirm dialog", () => {
       const src = read(file);
       assert.match(src, /import \{ PageConfirmDialog(, type PageConfirmAction)? \} from "@\/components\/ui\/page-confirm-dialog";/, file);
       assert.doesNotMatch(src, /<AlertDialog\b/, file);
-      assert.doesNotMatch(src, /ConfirmDialog"/, file);
+      assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal/, file);
     }
     assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
+  });
+
+  it("keeps the BGP page confirm open on a refused commit", () => {
+    const page = read("src/components/bgp/BgpContent.tsx");
+    const helper = page.slice(page.indexOf("const confirmChange = "), page.indexOf("setPageConfirmOpen(true);", page.indexOf("const confirmChange = ")));
+    assert.match(helper, /const message = failedSaveMessage\(await commit\(\), action\.failedMessage\);\n\s*if \(message\) throw new Error\(message\);\n\s*await loadData\(true\);/);
+    assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
+    assert.equal(page.match(/setPageConfirm\(/g)?.length, 1);
   });
 });

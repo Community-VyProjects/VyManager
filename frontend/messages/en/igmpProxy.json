@@ -35,8 +35,7 @@
   "deleteModal": {
     "failed": "Failed to delete interface",
     "title": "Remove Interface",
-    "description": "Are you sure you want to remove <mono>{name}</mono> from the IGMP proxy configuration? This will remove the interface role, threshold, alt-subnets, and whitelist entries.",
-    "removing": "Removing..."
+    "description": "Are you sure you want to remove <mono>{name}</mono> from the IGMP proxy configuration? This will remove the interface role, threshold, alt-subnets, and whitelist entries."
   },
   "interfaceModal": {
     "interfaceRequired": "Interface is required",

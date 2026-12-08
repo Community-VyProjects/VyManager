@@ -235,7 +235,6 @@ export function DNSForwardingContent() {
   };
   const openDelete = (kind: DeleteKind, name: string) => {
     setDeleteTarget({ kind, name });
-    nextKey();
     setDeleteOpen(true);
   };
 

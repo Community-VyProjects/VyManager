@@ -313,7 +313,6 @@ export function DHCPv6ServerContent() {
   };
   const confirm = (next: Pending) => {
     setPending(next);
-    nextKey();
     setConfirmOpen(true);
   };
 
