@@ -20,188 +20,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Edit,
-  FileJson,
-  Loader2,
-  Minus,
-  Plus,
-  Search,
-} from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { FileJson, Loader2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { systemSettingsService, type ArchiveFile } from "@/lib/api/system-settings";
 import type { ConfigDiff } from "@/lib/api/config";
-import { generateCommands, renderValue } from "@/components/config/config-diff-commands";
+import { ConfigDiffView } from "@/components/config/ConfigDiffView";
 import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { failedSaveMessage } from "./save-results";
-
-// ---------------------------------------------------------------------------
-// DiffPanel — the right-hand side
-// ---------------------------------------------------------------------------
-
-function DiffPanel({ diff }: { diff: ConfigDiff }) {
-  const t = useTranslations("systemFlowArchive");
-  const { added, removed, modified, summary } = diff;
-  const hasAdded = summary.added > 0;
-  const hasRemoved = summary.removed > 0;
-  const hasModified = summary.modified > 0;
-  const defaultTab = hasAdded ? "added" : hasRemoved ? "removed" : hasModified ? "modified" : "commands";
-
-  return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Summary badges */}
-      <div className="flex items-center gap-3 pb-3 flex-shrink-0">
-        {hasAdded && (
-          <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
-            <Plus className="h-3 w-3 mr-1" />
-            {t("archive.addedBadge", { count: summary.added })}
-          </Badge>
-        )}
-        {hasRemoved && (
-          <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
-            <Minus className="h-3 w-3 mr-1" />
-            {t("archive.removedBadge", { count: summary.removed })}
-          </Badge>
-        )}
-        {hasModified && (
-          <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
-            <Edit className="h-3 w-3 mr-1" />
-            {t("archive.modifiedBadge", { count: summary.modified })}
-          </Badge>
-        )}
-        {!hasAdded && !hasRemoved && !hasModified && (
-          <span className="text-sm text-muted-foreground">{t("archive.noDifferences")}</span>
-        )}
-      </div>
-
-      {/* Tabs */}
-      <Tabs defaultValue={defaultTab} className="flex-1 overflow-hidden flex flex-col">
-        <TabsList className="grid w-full grid-cols-4 flex-shrink-0">
-          <TabsTrigger value="added" disabled={!hasAdded}>
-            {t("archive.addedTab", { count: summary.added })}
-          </TabsTrigger>
-          <TabsTrigger value="removed" disabled={!hasRemoved}>
-            {t("archive.removedTab", { count: summary.removed })}
-          </TabsTrigger>
-          <TabsTrigger value="modified" disabled={!hasModified}>
-            {t("archive.modifiedTab", { count: summary.modified })}
-          </TabsTrigger>
-          <TabsTrigger value="commands">{t("archive.commands")}</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="added" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            <div className="space-y-2 pr-2">
-              {Object.entries(added).map(([path, value]) => (
-                <div key={path} className="p-2 rounded-lg bg-green-500/5 border border-green-500/20">
-                  <div className="flex items-start gap-2">
-                    <Plus className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 overflow-hidden">
-                      <p className="text-xs font-semibold text-green-600 break-all">{path}</p>
-                      <div className="mt-1 text-xs">{renderValue(value)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="removed" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            <div className="space-y-2 pr-2">
-              {Object.entries(removed).map(([path, value]) => (
-                <div key={path} className="p-2 rounded-lg bg-red-500/5 border border-red-500/20">
-                  <div className="flex items-start gap-2">
-                    <Minus className="h-4 w-4 text-red-600 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 overflow-hidden">
-                      <p className="text-xs font-semibold text-red-600 break-all">{path}</p>
-                      <div className="mt-1 text-xs line-through opacity-60">{renderValue(value)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="modified" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            <div className="space-y-2 pr-2">
-              {Object.entries(modified).map(([path, change]) => (
-                <div key={path} className="p-2 rounded-lg bg-yellow-500/5 border border-yellow-500/20">
-                  <div className="flex items-start gap-2">
-                    <Edit className="h-4 w-4 text-yellow-600 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 overflow-hidden">
-                      <p className="text-xs font-semibold text-yellow-600 break-all">{path}</p>
-                      <div className="mt-1 space-y-1">
-                        <div>
-                          <span className="text-xs font-semibold text-red-600">{t("archive.old")}</span>
-                          <span className="text-xs line-through opacity-60">
-                            {renderValue((change as { old: unknown; new: unknown }).old)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs font-semibold text-green-600">{t("archive.new")}</span>
-                          <span className="text-xs">
-                            {renderValue((change as { old: unknown; new: unknown }).new)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="commands" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            {(() => {
-              const cmds = [
-                ...generateCommands(added, "added"),
-                ...generateCommands(modified, "modified"),
-                ...generateCommands(removed, "removed"),
-              ];
-              return cmds.length === 0 ? (
-                <div className="text-center py-6 text-muted-foreground text-sm">{t("archive.noCommands")}</div>
-              ) : (
-                <div className="space-y-0.5 pr-2">
-                  {cmds.map((cmd, i) => (
-                    <div
-                      key={i}
-                      className={cn(
-                        "px-2 py-1 rounded font-mono text-xs",
-                        cmd.startsWith("set")
-                          ? "bg-green-500/5 text-green-700 dark:text-green-400"
-                          : "bg-red-500/5 text-red-700 dark:text-red-400"
-                      )}
-                    >
-                      {cmd}
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
-          </ScrollArea>
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
 const DIFF_LOAD_FAILED = "__diff_load_failed__";
@@ -456,7 +287,7 @@ export function ArchiveRestoreModal({
               )}
 
               {activeFilename && !diffLoading && diff && (
-                <DiffPanel diff={diff} />
+                <ConfigDiffView diff={diff} />
               )}
 
               {activeFilename && !canSeeDiff && (

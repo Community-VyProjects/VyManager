@@ -65,17 +65,6 @@
     "noSflowCollectors": "未配置 sFlow 收集器。"
   },
   "archive": {
-    "addedBadge": "新增 {count}",
-    "removedBadge": "删除 {count}",
-    "modifiedBadge": "修改 {count}",
-    "noDifferences": "与当前配置无差异",
-    "addedTab": "新增 ({count})",
-    "removedTab": "删除 ({count})",
-    "modifiedTab": "修改 ({count})",
-    "commands": "命令",
-    "old": "旧：",
-    "new": "新：",
-    "noCommands": "没有可显示的命令",
     "noFiles": "未找到备份文件。此协议可能不支持目录列表——请在下方手动输入文件名。",
     "listFailed": "列出此归档位置中的文件失败。",
     "diffFailed": "加载此备份的差异失败。",

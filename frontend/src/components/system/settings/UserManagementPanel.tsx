@@ -20,8 +20,6 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Trash2, UserPlus, Edit2 } from "lucide-react";
 import {
-  loginSettingsOps,
-  loginSettingsValues,
   systemSettingsService,
   type LoginSshKey,
   type LoginUser,
@@ -29,12 +27,12 @@ import {
   type SystemConfig,
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
+import { loginSettingsOps, loginSettingsValues } from "@/lib/api/system-save-ops";
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
 import { OperatorGroupModal } from "./OperatorGroupModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { LOGIN_TIMEOUT_BOUNDS, MAX_LOGIN_SESSION_BOUNDS } from "./login-form";
 import { rangeProblem } from "./settings-ranges";
 
 interface Props {
@@ -75,8 +73,8 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
     save: (before, after) => systemSettingsService.saveLoginSettings(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [t("users.sessionTimeout"), draft.timeout, LOGIN_TIMEOUT_BOUNDS],
-        [t("users.maxLoginSessions"), draft.maxSessions, MAX_LOGIN_SESSION_BOUNDS],
+        [t("users.sessionTimeout"), draft.timeout, capabilities.ranges.login_timeout],
+        [t("users.maxLoginSessions"), draft.maxSessions, capabilities.ranges.max_login_session],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -274,7 +272,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
             label={t("users.sessionTimeout")}
             value={login.shown.timeout}
             editing={login.editing}
-            bounds={LOGIN_TIMEOUT_BOUNDS}
+            bounds={capabilities.ranges.login_timeout}
             onChange={(timeout) => login.update({ timeout })}
           />
           <TextField
@@ -282,7 +280,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
             label={t("users.maxLoginSessions")}
             value={login.shown.maxSessions}
             editing={login.editing}
-            bounds={MAX_LOGIN_SESSION_BOUNDS}
+            bounds={capabilities.ranges.max_login_session}
             onChange={(maxSessions) => login.update({ maxSessions })}
           />
         </div>

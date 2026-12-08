@@ -14,7 +14,8 @@
     "noModified": "No items modified",
     "old": "Old:",
     "new": "New:",
-    "noCommands": "No commands to show"
+    "noCommands": "No commands to show",
+    "noDifferences": "No differences from current config"
   },
   "banner": {
     "commitConfirmTitle": "Commit-Confirm Active — confirm before changes revert",

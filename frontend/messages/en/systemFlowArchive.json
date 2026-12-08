@@ -65,17 +65,6 @@
     "noSflowCollectors": "No sFlow collectors configured."
   },
   "archive": {
-    "addedBadge": "{count} Added",
-    "removedBadge": "{count} Removed",
-    "modifiedBadge": "{count} Modified",
-    "noDifferences": "No differences from current config",
-    "addedTab": "Added ({count})",
-    "removedTab": "Removed ({count})",
-    "modifiedTab": "Modified ({count})",
-    "commands": "Commands",
-    "old": "Old: ",
-    "new": "New: ",
-    "noCommands": "No commands to show",
     "noFiles": "No backup files found. This protocol may not support directory listing — enter a filename manually below.",
     "listFailed": "Failed to list files at this archive location.",
     "diffFailed": "Failed to load diff for this backup.",

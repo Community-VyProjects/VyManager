@@ -74,7 +74,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[540px]" aria-describedby={undefined}>
+      <DialogContent className="sm:max-w-[540px] max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Key className="h-5 w-5" />

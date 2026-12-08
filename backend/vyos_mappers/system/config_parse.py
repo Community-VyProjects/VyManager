@@ -19,10 +19,10 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
 from .archive_location import MASKED_SECRET, archive_locations, mask_archive_location
 from .system import (
+    CONNTRACK_GLOBAL_TIMEOUT_NODES,
     CONNTRACK_RULE_FAMILIES,
     CONNTRACK_RULE_UDP_STATES,
     CONNTRACK_TCP_STATES,
-    CONNTRACK_TIMEOUT_NODE,
     FLOW_ACCOUNTING_SFLOW_NODE,
     SYSLOG_DEFAULT_LEVEL,
 )
@@ -321,7 +321,7 @@ def _states(raw: Dict[str, Any], states: Sequence[str]) -> Dict[str, Optional[in
 
 
 def parse_conntrack_global_timeouts(system_config: dict, mapper: "SystemMapper") -> Optional[Dict[str, Any]]:
-    if CONNTRACK_TIMEOUT_NODE not in mapper.versioned_nodes():
+    if not mapper.versioned_nodes().intersection(CONNTRACK_GLOBAL_TIMEOUT_NODES):
         return None
     timeout_raw = _node(_node(system_config, "conntrack"), "timeout")
     icmp = timeout_raw.get("icmp")
@@ -601,7 +601,7 @@ def _netflow_timeouts(timeout_raw: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """The 1.4 ``netflow timeout`` node (read only; no op writes it)."""
     if not timeout_raw:
         return None
-    keys = ("expiry-interval", "flow-generic", "icmp", "max-active-life", "tcp-fin", "tcp-generic", "udp")
+    keys = ("expiry-interval", "flow-generic", "icmp", "max-active-life", "tcp-fin", "tcp-generic", "tcp-rst", "udp")
     return {key.replace("-", "_"): _int(timeout_raw.get(key)) for key in keys}
 
 

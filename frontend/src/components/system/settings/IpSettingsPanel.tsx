@@ -3,16 +3,12 @@
 import { useTranslations } from "next-intl";
 import {
   systemSettingsService,
-  ipOps,
-  ipValues,
-  ipv6Ops,
-  ipv6Values,
   type SystemConfig,
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
+import { ipOps, ipValues, ipv6Ops, ipv6Values } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
-import { TCP_MSS_BOUNDS } from "./advanced-form";
 import { rangeProblem } from "./settings-ranges";
 
 interface Props {
@@ -35,8 +31,8 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
     save: (before, after) => systemSettingsService.saveIpSettings(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [t("ip.tcpMssBase"), draft.tcpMssBase, TCP_MSS_BOUNDS],
-        [t("ip.tcpMssFloor"), draft.tcpMssFloor, TCP_MSS_BOUNDS],
+        [t("ip.tcpMssBase"), draft.tcpMssBase, capabilities.ranges.ip_tcp_mss_base],
+        [t("ip.tcpMssFloor"), draft.tcpMssFloor, capabilities.ranges.ip_tcp_mss_floor],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -90,7 +86,7 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
             label={t("ip.tcpMssBase")}
             value={ip.shown.tcpMssBase}
             editing={ip.editing}
-            bounds={TCP_MSS_BOUNDS}
+            bounds={capabilities.ranges.ip_tcp_mss_base}
             onChange={(tcpMssBase) => ip.update({ tcpMssBase })}
           />
           <TextField
@@ -98,7 +94,7 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
             label={t("ip.tcpMssFloor")}
             value={ip.shown.tcpMssFloor}
             editing={ip.editing}
-            bounds={TCP_MSS_BOUNDS}
+            bounds={capabilities.ranges.ip_tcp_mss_floor}
             onChange={(tcpMssFloor) => ip.update({ tcpMssFloor })}
           />
         </div>

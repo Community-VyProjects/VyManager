@@ -38,14 +38,26 @@ SFLOW = SYSTEM + ["sflow"]
 # 1.4
 SYSLOG_FILE_NODE = "syslog file"
 SYSLOG_USER_NODE = "syslog user"
-CONNTRACK_TIMEOUT_NODE = "conntrack timeout icmp/other/tcp/udp"
+CONNTRACK_TIMEOUT_ICMP_NODE = "conntrack timeout icmp"
+CONNTRACK_TIMEOUT_OTHER_NODE = "conntrack timeout other"
+CONNTRACK_TIMEOUT_TCP_NODE = "conntrack timeout tcp"
+CONNTRACK_TIMEOUT_UDP_NODE = "conntrack timeout udp"
+# The 1.4 global ``conntrack timeout`` leaves (``custom`` beside them is on both labs).
+CONNTRACK_GLOBAL_TIMEOUT_NODES: Tuple[str, ...] = (
+    CONNTRACK_TIMEOUT_ICMP_NODE,
+    CONNTRACK_TIMEOUT_OTHER_NODE,
+    CONNTRACK_TIMEOUT_TCP_NODE,
+    CONNTRACK_TIMEOUT_UDP_NODE,
+)
 NETFLOW_SOURCE_ADDRESS_NODE = "flow-accounting netflow source-address"
 FLOW_ACCOUNTING_SFLOW_NODE = "flow-accounting sflow"
 # 1.5
 SYSLOG_MARKER_DISABLE_NODE = "syslog marker disable"
 OPERATOR_GROUP_NODE = "login operator-group"
-NETFLOW_FLOW_TIMEOUT_NODE = "flow-accounting netflow active-timeout"
-NETFLOW_SERVER_SOURCE_NODE = "flow-accounting netflow server source-address"
+NETFLOW_ACTIVE_TIMEOUT_NODE = "flow-accounting netflow active-timeout"
+NETFLOW_INACTIVE_TIMEOUT_NODE = "flow-accounting netflow inactive-timeout"
+NETFLOW_SERVER_SOURCE_ADDRESS_NODE = "flow-accounting netflow server source-address"
+NETFLOW_SERVER_SOURCE_INTERFACE_NODE = "flow-accounting netflow server source-interface"
 SFLOW_ENABLE_EGRESS_NODE = "sflow enable-egress"
 FRR_PROFILE_NODE = "frr profile"
 KERNEL_CPU_NODE = "option kernel cpu"
@@ -142,22 +154,66 @@ AMD_PSTATE_DRIVERS: Tuple[str, ...] = ("active", "passive", "guided")
 LCD_MODELS: Tuple[str, ...] = ("cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec")
 # ``option performance`` on 1.4 (one value); 1.5 has other names and is ``multi:``.
 PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
-# The rule tables a conntrack reorder walks: name -> node below ``conntrack``.
+# ``conntrack ignore <af> rule <n> protocol`` on 1.4 (``allowed:`` list_protocols.sh on the lab);
+# 1.5 adds ``all`` and ``tcp_udp``.
+CONNTRACK_IGNORE_PROTOCOLS: Tuple[str, ...] = tuple(
+    """
+    ip hopopt icmp igmp ggp ipencap st tcp egp igp pup udp hmp xns-idp rdp iso-tp4 dccp xtp ddp idpr-cmtp ipv6
+    ipv6-route ipv6-frag idrp rsvp gre esp ah skip ipv6-icmp ipv6-nonxt ipv6-opts rspf vmtp eigrp ospf ax.25 ipip
+    etherip encap pim ipcomp vrrp l2tp isis sctp fc mobility-header udplite mpls-in-ip manet hip shim6 wesp rohc
+    ethernet mptcp
+    """.split()
+)
+# The rule tables a conntrack reorder walks (``conntrack ignore`` and ``conntrack timeout custom``).
 CONNTRACK_RULE_TABLES: Tuple[str, ...] = ("ignore", "timeout")
 
-# (min, max) of the numeric leaves the screen checks, from the lab val_help /
-# syntax ranges. Every leaf both labs have is here with its 1.4 bounds; a
-# subclass adds its version-only leaves and overrides the bounds that differ.
+# (min, max) of every numeric leaf a set op writes, from the lab ``syntax:expression``
+# ranges (``numeric --range``), or val_help where it is tighter. Every leaf both labs
+# have with the same bounds is here; a subclass adds its version-only leaves and
+# overrides the bounds that differ.
 VALUE_RANGES: Dict[str, Tuple[int, int]] = {
+    "commit_revisions": (1, 65535),
+    "conntrack_expect_table_size": (1, 50000000),
+    "conntrack_hash_size": (1024, 50000000),
     # conntrack log queue-size: val_help (the error text) says 100; 1.5 raises the max.
     "conntrack_log_queue_size": (100, 999999),
+    # ``conntrack ignore`` and ``conntrack timeout custom`` rule numbers.
+    "conntrack_rule": (1, 999999),
+    "conntrack_table_size": (1, 50000000),
+    "conntrack_tcp_half_open": (1, 2147483647),
+    "conntrack_tcp_max_retrans": (1, 255),
+    # Every ``conntrack timeout`` state value: custom rule tcp/udp states (both labs) and the
+    # 1.4 global icmp/other/tcp/udp leaves.
+    "conntrack_timeout": (1, 21474836),
+    "frr_descriptors": (1024, 8192),
     "ip_import_table": (1, 252),
+    "ip_tcp_mss_base": (48, 1460),
+    "ip_tcp_mss_floor": (48, 1460),
+    "login_timeout": (5, 604800),
+    "logrotate_atop_max_size": (1, 1024),
+    "logrotate_atop_rotate": (1, 100),
+    "logrotate_messages_max_size": (1, 1024),
+    "logrotate_messages_rotate": (1, 100),
+    "max_login_session": (1, 65536),
+    # ``netflow engine-id``: a u32, or ``<0-255>:<0-255>`` (each part ``netflow_engine_id_part``).
+    "netflow_engine_id": (0, 4294967295),
+    "netflow_engine_id_part": (0, 255),
+    "netflow_max_flows": (0, 4294967295),
+    "netflow_sampling_rate": (0, 4294967295),
+    "netflow_server_port": (1025, 65535),
+    "proxy_port": (1, 65535),
+    "radius_server_port": (1, 65535),
+    "radius_server_priority": (1, 255),
+    "radius_server_timeout": (1, 240),
     "sflow_sampling_rate": (1, 65535),
     "sflow_polling": (1, 600),
     "sflow_drop_monitor_limit": (1, 65535),
     "sflow_server_port": (1, 65535),
     # 1.4 ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here); 1.5 caps it.
     "syslog_marker_interval": (1, 4294967295),
+    "syslog_remote_port": (1, 65535),
+    "tacacs_server_port": (1, 65535),
+    "tacacs_timeout": (1, 240),
 }
 
 
@@ -186,16 +242,10 @@ class SystemMapper(BaseFeatureMapper):
             "get_delete_syslog_user_facility_path",
             "get_delete_syslog_user_path",
         ),
-        CONNTRACK_TIMEOUT_NODE: (
-            "get_conntrack_timeout_icmp_path",
-            "get_delete_conntrack_timeout_icmp_path",
-            "get_conntrack_timeout_other_path",
-            "get_delete_conntrack_timeout_other_path",
-            "get_conntrack_timeout_tcp_path",
-            "get_delete_conntrack_timeout_tcp_path",
-            "get_conntrack_timeout_udp_path",
-            "get_delete_conntrack_timeout_udp_path",
-        ),
+        CONNTRACK_TIMEOUT_ICMP_NODE: ("get_conntrack_timeout_icmp_path", "get_delete_conntrack_timeout_icmp_path"),
+        CONNTRACK_TIMEOUT_OTHER_NODE: ("get_conntrack_timeout_other_path", "get_delete_conntrack_timeout_other_path"),
+        CONNTRACK_TIMEOUT_TCP_NODE: ("get_conntrack_timeout_tcp_path", "get_delete_conntrack_timeout_tcp_path"),
+        CONNTRACK_TIMEOUT_UDP_NODE: ("get_conntrack_timeout_udp_path", "get_delete_conntrack_timeout_udp_path"),
         NETFLOW_SOURCE_ADDRESS_NODE: (
             "get_flow_accounting_netflow_source_address_path",
             "get_delete_flow_accounting_netflow_source_address_path",
@@ -213,15 +263,19 @@ class SystemMapper(BaseFeatureMapper):
         # 1.5
         SYSLOG_MARKER_DISABLE_NODE: ("get_syslog_marker_disable_path",),
         OPERATOR_GROUP_NODE: ("get_operator_group_allow_path", "get_delete_operator_group_path"),
-        NETFLOW_FLOW_TIMEOUT_NODE: (
+        NETFLOW_ACTIVE_TIMEOUT_NODE: (
             "get_flow_accounting_netflow_active_timeout_path",
             "get_delete_flow_accounting_netflow_active_timeout_path",
+        ),
+        NETFLOW_INACTIVE_TIMEOUT_NODE: (
             "get_flow_accounting_netflow_inactive_timeout_path",
             "get_delete_flow_accounting_netflow_inactive_timeout_path",
         ),
-        NETFLOW_SERVER_SOURCE_NODE: (
+        NETFLOW_SERVER_SOURCE_ADDRESS_NODE: (
             "get_flow_accounting_netflow_server_source_address_path",
             "get_delete_flow_accounting_netflow_server_source_address_path",
+        ),
+        NETFLOW_SERVER_SOURCE_INTERFACE_NODE: (
             "get_flow_accounting_netflow_server_source_interface_path",
             "get_delete_flow_accounting_netflow_server_source_interface_path",
         ),
@@ -321,6 +375,10 @@ class SystemMapper(BaseFeatureMapper):
     def lcd_models(self) -> Tuple[str, ...]:
         """``lcd model`` values. 1.5 adds a model."""
         return LCD_MODELS
+
+    def conntrack_ignore_protocols(self) -> Tuple[str, ...]:
+        """``conntrack ignore`` rule ``protocol`` values. 1.5 adds ``all`` and ``tcp_udp``."""
+        return CONNTRACK_IGNORE_PROTOCOLS
 
     def hugepage_sizes(self) -> Tuple[str, ...]:
         """``option kernel memory (default-)hugepage-size`` values. The leaves do not exist on 1.4."""

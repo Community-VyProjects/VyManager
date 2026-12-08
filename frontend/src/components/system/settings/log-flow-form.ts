@@ -1,24 +1,9 @@
 /**
- * Bounds and save checks of the syslog, conntrack, flow accounting and sFlow
- * forms. Bounds are the lab `val_help` ranges; a blank field means "unset".
- * Leaves whose range differs by version come from `capabilities.ranges`.
+ * Save checks of the syslog, conntrack, flow accounting and sFlow forms. Numeric bounds come from
+ * the capabilities `ranges`; a blank field means "unset".
  */
 
 import { inRange, type NumberBounds } from "./settings-ranges";
-
-export const SYSLOG_PORT_RANGE: NumberBounds = { min: 1, max: 65535 };
-
-export const CONNTRACK_TABLE_SIZE_RANGE: NumberBounds = { min: 1, max: 50000000 };
-export const CONNTRACK_HASH_SIZE_RANGE: NumberBounds = { min: 1024, max: 50000000 };
-export const CONNTRACK_EXPECT_TABLE_SIZE_RANGE: NumberBounds = { min: 1, max: 50000000 };
-export const CONNTRACK_TCP_HALF_OPEN_RANGE: NumberBounds = { min: 1, max: 2147483647 };
-export const CONNTRACK_TCP_MAX_RETRANS_RANGE: NumberBounds = { min: 1, max: 255 };
-export const CONNTRACK_TIMEOUT_RANGE: NumberBounds = { min: 1, max: 21474836 };
-
-/** `max-flows` and `sampling-rate`: a u32. */
-export const NETFLOW_U32_RANGE: NumberBounds = { min: 0, max: 4294967295 };
-export const NETFLOW_FLOW_TIMEOUT_RANGE: NumberBounds = { min: 0, max: 2147483647 };
-export const NETFLOW_SERVER_PORT_RANGE: NumberBounds = { min: 1025, max: 65535 };
 
 /** A tag name (host, file, user, collector): not blank, no whitespace. */
 export function validName(text: string): boolean {
@@ -40,13 +25,13 @@ export function validPortList(text: string): boolean {
   return value === "" || /^\S+$/.test(value);
 }
 
-/** NetFlow `engine-id`: `0-255`, `0-255:0-255`, or a u32. */
-export function validEngineId(text: string): boolean {
+/** NetFlow `engine-id`: a number in `whole`, or `<a>:<b>` with each part in `part`. */
+export function validEngineId(text: string, bounds: { whole: NumberBounds; part: NumberBounds }): boolean {
   const value = text.trim();
   if (value === "") return true;
-  const pair = /^([0-9]{1,3}):([0-9]{1,3})$/.exec(value);
-  if (pair) return Number(pair[1]) <= 255 && Number(pair[2]) <= 255;
-  return inRange(value, NETFLOW_U32_RANGE);
+  const pair = /^([0-9]+):([0-9]+)$/.exec(value);
+  if (pair) return inRange(pair[1], bounds.part) && inRange(pair[2], bounds.part);
+  return inRange(value, bounds.whole);
 }
 
 /** Keys under `flow` in the systemFlowArchive messages. */

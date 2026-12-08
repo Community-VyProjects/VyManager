@@ -1,28 +1,11 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import {
-  systemSettingsService,
-  kernelOps,
-  kernelValues,
-  leafText,
-  systemOptionOps,
-  systemOptionValues,
-  type SystemCapabilities,
-  type SystemConfig,
-} from "@/lib/api/system-settings";
+import { systemSettingsService, type SystemCapabilities, type SystemConfig } from "@/lib/api/system-settings";
+import { kernelOps, kernelValues, leafText, systemOptionOps, systemOptionValues } from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, InterfaceField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
-import {
-  AUTO_LIMIT,
-  KERNEL_CPU_BOUNDS,
-  MAX_MAP_COUNT_BOUNDS,
-  REBOOT_ON_UPGRADE_FAILURE_BOUNDS,
-  SHMMAX_BOUNDS,
-  optionalAutoOrRange,
-  optionalCpuSet,
-  systemOptionProblem,
-} from "./advanced-form";
+import { AUTO_LIMIT, bigMax, optionalAutoOrRange, optionalCpuSet, systemOptionProblem } from "./advanced-form";
 import { rangeProblem } from "./settings-ranges";
 
 export interface AdvancedCardProps {
@@ -44,7 +27,7 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
       const problem = systemOptionProblem(draft);
       if (problem) return t(`opts.${problem}`);
       const range = rangeProblem([
-        [t("opts.rebootOnUpgradeFailure"), draft.rebootOnUpgradeFailure, REBOOT_ON_UPGRADE_FAILURE_BOUNDS],
+        [t("opts.rebootOnUpgradeFailure"), draft.rebootOnUpgradeFailure, capabilities.ranges.reboot_on_upgrade_failure],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -108,7 +91,7 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
             label={t("opts.rebootOnUpgradeFailure")}
             value={shown.rebootOnUpgradeFailure}
             editing={editing}
-            bounds={REBOOT_ON_UPGRADE_FAILURE_BOUNDS}
+            bounds={capabilities.ranges.reboot_on_upgrade_failure}
             onChange={(rebootOnUpgradeFailure) => update({ rebootOnUpgradeFailure })}
           />
         </div>
@@ -161,21 +144,22 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
     opsOf: kernelOps,
     save: (before, after) => systemSettingsService.saveKernelOptions(before, after),
     check: (draft) => {
+      const cpuRange = capabilities.ranges.kernel_cpu;
       const cpuFields = [
         [draft.isolateCpus, t("kernel.isolateCpus")],
         [draft.nohzFull, t("kernel.nohzFull")],
         [draft.rcuNoCbs, t("kernel.rcuNoCbs")],
       ] as const;
       for (const [text, field] of cpuFields) {
-        if (!optionalCpuSet(text)) return t("errors.cpuSet", { field, max: KERNEL_CPU_BOUNDS.max });
+        if (cpuRange && !optionalCpuSet(text, cpuRange)) return t("errors.cpuSet", { field, max: cpuRange.max });
       }
       const limits = [
-        [draft.maxMapCount, MAX_MAP_COUNT_BOUNDS, t("kernel.maxMapCount")],
-        [draft.shmmax, SHMMAX_BOUNDS, t("kernel.shmmax")],
+        [draft.maxMapCount, capabilities.ranges.resource_limits_max_map_count, t("kernel.maxMapCount")],
+        [draft.shmmax, capabilities.ranges.resource_limits_shmmax, t("kernel.shmmax")],
       ] as const;
       for (const [text, bounds, field] of limits) {
-        if (!optionalAutoOrRange(text, bounds)) {
-          return t("errors.autoOrRange", { field, min: bounds.min.toString(), max: bounds.max.toString() });
+        if (bounds && !optionalAutoOrRange(text, bounds)) {
+          return t("errors.autoOrRange", { field, min: BigInt(bounds.min).toString(), max: bigMax(bounds).toString() });
         }
       }
       return null;

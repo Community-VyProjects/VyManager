@@ -3,8 +3,8 @@
 import { useTranslations } from "next-intl";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { systemSettingsService } from "@/lib/api/system-settings";
 import {
-  systemSettingsService,
   frrOps,
   frrValues,
   lcdOps,
@@ -19,23 +19,14 @@ import {
   watchdogValues,
   wirelessOps,
   SECRET_MASK,
-} from "@/lib/api/system-settings";
+} from "@/lib/api/system-save-ops";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import type { AdvancedCardProps } from "./SystemOptionCards";
-import {
-  FRR_DESCRIPTORS_BOUNDS,
-  LOG_MAX_SIZE_BOUNDS,
-  LOG_ROTATE_BOUNDS,
-  PORT_BOUNDS,
-  WATCHDOG_ACTION_TIMEOUT_BOUNDS,
-  WATCHDOG_TIMEOUT_BOUNDS,
-  lcdProblem,
-  maskedSecretProblem,
-  proxyProblem,
-} from "./advanced-form";
+import { lcdProblem, maskedSecretProblem, proxyProblem } from "./advanced-form";
 import { rangeProblem } from "./settings-ranges";
 
-export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+export function WatchdogCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
+  const { ranges } = capabilities;
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
   const card = useCardDraft({
@@ -44,9 +35,9 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
     save: (before, after) => systemSettingsService.saveWatchdog(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [tc("timeoutSeconds"), draft.timeout, WATCHDOG_TIMEOUT_BOUNDS],
-        [t("watchdog.rebootTimeout"), draft.rebootTimeout, WATCHDOG_ACTION_TIMEOUT_BOUNDS],
-        [t("watchdog.shutdownTimeout"), draft.shutdownTimeout, WATCHDOG_ACTION_TIMEOUT_BOUNDS],
+        [tc("timeoutSeconds"), draft.timeout, ranges.watchdog_timeout],
+        [t("watchdog.rebootTimeout"), draft.rebootTimeout, ranges.watchdog_reboot_timeout],
+        [t("watchdog.shutdownTimeout"), draft.shutdownTimeout, ranges.watchdog_shutdown_timeout],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -62,7 +53,7 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
           label={tc("timeoutSeconds")}
           value={shown.timeout}
           editing={editing}
-          bounds={WATCHDOG_TIMEOUT_BOUNDS}
+          bounds={ranges.watchdog_timeout}
           onChange={(timeout) => update({ timeout })}
         />
         <TextField
@@ -77,7 +68,7 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
           label={t("watchdog.rebootTimeout")}
           value={shown.rebootTimeout}
           editing={editing}
-          bounds={WATCHDOG_ACTION_TIMEOUT_BOUNDS}
+          bounds={ranges.watchdog_reboot_timeout}
           onChange={(rebootTimeout) => update({ rebootTimeout })}
         />
         <TextField
@@ -85,7 +76,7 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
           label={t("watchdog.shutdownTimeout")}
           value={shown.shutdownTimeout}
           editing={editing}
-          bounds={WATCHDOG_ACTION_TIMEOUT_BOUNDS}
+          bounds={ranges.watchdog_shutdown_timeout}
           onChange={(shutdownTimeout) => update({ shutdownTimeout })}
         />
       </div>
@@ -126,7 +117,7 @@ export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
     opsOf: frrOps,
     save: (before, after) => systemSettingsService.saveFrr(before, after),
     check: (draft) => {
-      const range = rangeProblem([[t("frr.descriptors"), draft.descriptors, FRR_DESCRIPTORS_BOUNDS]]);
+      const range = rangeProblem([[t("frr.descriptors"), draft.descriptors, capabilities.ranges.frr_descriptors]]);
       return range ? tc("rangeError", { ...range }) : null;
     },
     savedToast: t("frr.saved"),
@@ -153,7 +144,7 @@ export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
           label={t("frr.descriptors")}
           value={shown.descriptors}
           editing={editing}
-          bounds={FRR_DESCRIPTORS_BOUNDS}
+          bounds={capabilities.ranges.frr_descriptors}
           onChange={(descriptors) => update({ descriptors })}
         />
       </div>
@@ -223,7 +214,8 @@ export function LcdCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
   );
 }
 
-export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+export function LogsCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
+  const { ranges } = capabilities;
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
   const card = useCardDraft({
@@ -232,10 +224,10 @@ export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
     save: (before, after) => systemSettingsService.saveLogs(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [t("logs.field", { log: "atop", field: t("logs.maxSize") }), draft.atopMaxSize, LOG_MAX_SIZE_BOUNDS],
-        [t("logs.field", { log: "atop", field: t("logs.rotateCount") }), draft.atopRotate, LOG_ROTATE_BOUNDS],
-        [t("logs.field", { log: "messages", field: t("logs.maxSize") }), draft.messagesMaxSize, LOG_MAX_SIZE_BOUNDS],
-        [t("logs.field", { log: "messages", field: t("logs.rotateCount") }), draft.messagesRotate, LOG_ROTATE_BOUNDS],
+        [t("logs.field", { log: "atop", field: t("logs.maxSize") }), draft.atopMaxSize, ranges.logrotate_atop_max_size],
+        [t("logs.field", { log: "atop", field: t("logs.rotateCount") }), draft.atopRotate, ranges.logrotate_atop_rotate],
+        [t("logs.field", { log: "messages", field: t("logs.maxSize") }), draft.messagesMaxSize, ranges.logrotate_messages_max_size],
+        [t("logs.field", { log: "messages", field: t("logs.rotateCount") }), draft.messagesRotate, ranges.logrotate_messages_rotate],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -259,7 +251,7 @@ export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
                 label={t("logs.maxSize")}
                 value={shown[size]}
                 editing={editing}
-                bounds={LOG_MAX_SIZE_BOUNDS}
+                bounds={ranges[`logrotate_${log}_max_size`]}
                 onChange={(value) => update({ [size]: value })}
               />
               <TextField
@@ -267,7 +259,7 @@ export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
                 label={t("logs.rotateCount")}
                 value={shown[rotate]}
                 editing={editing}
-                bounds={LOG_ROTATE_BOUNDS}
+                bounds={ranges[`logrotate_${log}_rotate`]}
                 onChange={(value) => update({ [rotate]: value })}
               />
             </div>
@@ -310,7 +302,7 @@ export function UpdateCheckCard({ config, canEdit, onRefresh }: AdvancedCardProp
   );
 }
 
-export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
+export function ProxyCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
   const loaded = proxyValues(config);
@@ -322,7 +314,7 @@ export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
       if (maskedSecretProblem(loaded.password, draft.password, SECRET_MASK)) return t("proxy.passwordMask");
       const problem = proxyProblem(draft);
       if (problem) return t(`proxy.${problem}`);
-      const range = rangeProblem([[tc("port"), draft.port, PORT_BOUNDS]]);
+      const range = rangeProblem([[tc("port"), draft.port, capabilities.ranges.proxy_port]]);
       return range ? tc("rangeError", { ...range }) : null;
     },
     savedToast: t("proxy.saved"),
@@ -340,7 +332,7 @@ export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
           label={tc("port")}
           value={shown.port}
           editing={editing}
-          bounds={PORT_BOUNDS}
+          bounds={capabilities.ranges.proxy_port}
           onChange={(port) => update({ port })}
         />
       </div>

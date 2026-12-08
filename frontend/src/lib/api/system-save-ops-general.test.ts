@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { generalOps, systemSettingsService, type GeneralValues } from "@/lib/api/system-settings";
+import { generalOps, type GeneralValues } from "./system-save-ops";
+import { systemSettingsService } from "./system-settings";
 
 const loaded = (over: Partial<GeneralValues> = {}): GeneralValues => ({
   hostname: "vyos",

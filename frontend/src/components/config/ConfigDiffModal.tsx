@@ -7,14 +7,10 @@ import {
   DialogTitle,
   DialogDescription,
 } from "@/components/ui/dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Plus, Minus, Edit, FileJson } from "lucide-react";
+import { FileJson } from "lucide-react";
 import type { ConfigDiff } from "@/lib/api/config";
 import { useTranslations } from "next-intl";
-import { cn } from "@/lib/utils";
-import { generateCommands, renderValue } from "./config-diff-commands";
+import { ConfigDiffView } from "./ConfigDiffView";
 
 interface ConfigDiffModalProps {
   open: boolean;
@@ -25,11 +21,6 @@ interface ConfigDiffModalProps {
 export function ConfigDiffModal({ open, onOpenChange, diff }: ConfigDiffModalProps) {
   const t = useTranslations("configChanges");
   if (!diff) return null;
-
-  const { added, removed, modified, summary } = diff;
-  const hasAdded = summary.added > 0;
-  const hasRemoved = summary.removed > 0;
-  const hasModified = summary.modified > 0;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -43,189 +34,9 @@ export function ConfigDiffModal({ open, onOpenChange, diff }: ConfigDiffModalPro
             {t("diff.description")}
           </DialogDescription>
         </DialogHeader>
-
-        <div className="flex items-center gap-4 py-2">
-          {hasAdded && (
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
-                <Plus className="h-3 w-3 mr-1" />
-                {t("diff.addedBadge", { count: summary.added })}
-              </Badge>
-            </div>
-          )}
-          {hasRemoved && (
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
-                <Minus className="h-3 w-3 mr-1" />
-                {t("diff.removedBadge", { count: summary.removed })}
-              </Badge>
-            </div>
-          )}
-          {hasModified && (
-            <div className="flex items-center gap-2">
-              <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
-                <Edit className="h-3 w-3 mr-1" />
-                {t("diff.modifiedBadge", { count: summary.modified })}
-              </Badge>
-            </div>
-          )}
+        <div className="flex-1 min-h-0 pt-2">
+          <ConfigDiffView diff={diff} />
         </div>
-
-        <Tabs defaultValue={hasAdded ? "added" : hasRemoved ? "removed" : hasModified ? "modified" : "commands"} className="flex-1 overflow-hidden flex flex-col">
-          <TabsList className="grid w-full grid-cols-4">
-            <TabsTrigger value="added" disabled={!hasAdded}>
-              {t("diff.tabAdded", { count: summary.added })}
-            </TabsTrigger>
-            <TabsTrigger value="removed" disabled={!hasRemoved}>
-              {t("diff.tabRemoved", { count: summary.removed })}
-            </TabsTrigger>
-            <TabsTrigger value="modified" disabled={!hasModified}>
-              {t("diff.tabModified", { count: summary.modified })}
-            </TabsTrigger>
-            <TabsTrigger value="commands">
-              {t("diff.tabCommands")}
-            </TabsTrigger>
-          </TabsList>
-
-          {/* Added Tab */}
-          <TabsContent value="added" className="flex-1 overflow-hidden mt-4">
-            <ScrollArea className="h-[calc(80vh-280px)]">
-              {Object.keys(added).length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  {t("diff.noAdded")}
-                </div>
-              ) : (
-                <div className="space-y-3 pr-4">
-                  {Object.entries(added).map(([path, value]) => (
-                    <div
-                      key={path}
-                      className="p-3 rounded-lg bg-green-500/5 border border-green-500/20"
-                    >
-                      <div className="flex items-start gap-2">
-                        <Plus className="h-4 w-4 text-green-600 mt-1 flex-shrink-0" />
-                        <div className="flex-1 overflow-hidden">
-                          <p className="text-sm font-semibold text-green-600 break-all">
-                            {path}
-                          </p>
-                          <div className="mt-2 text-sm">
-                            {renderValue(value)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </ScrollArea>
-          </TabsContent>
-
-          {/* Removed Tab */}
-          <TabsContent value="removed" className="flex-1 overflow-hidden mt-4">
-            <ScrollArea className="h-[calc(80vh-280px)]">
-              {Object.keys(removed).length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  {t("diff.noRemoved")}
-                </div>
-              ) : (
-                <div className="space-y-3 pr-4">
-                  {Object.entries(removed).map(([path, value]) => (
-                    <div
-                      key={path}
-                      className="p-3 rounded-lg bg-red-500/5 border border-red-500/20"
-                    >
-                      <div className="flex items-start gap-2">
-                        <Minus className="h-4 w-4 text-red-600 mt-1 flex-shrink-0" />
-                        <div className="flex-1 overflow-hidden">
-                          <p className="text-sm font-semibold text-red-600 break-all">
-                            {path}
-                          </p>
-                          <div className="mt-2 text-sm line-through opacity-60">
-                            {renderValue(value)}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </ScrollArea>
-          </TabsContent>
-
-          {/* Modified Tab */}
-          <TabsContent value="modified" className="flex-1 overflow-hidden mt-4">
-            <ScrollArea className="h-[calc(80vh-280px)]">
-              {Object.keys(modified).length === 0 ? (
-                <div className="text-center py-8 text-muted-foreground">
-                  {t("diff.noModified")}
-                </div>
-              ) : (
-                <div className="space-y-3 pr-4">
-                  {(Object.entries(modified) as [string, { old: unknown; new: unknown }][]).map(([path, change]) => (
-                    <div
-                      key={path}
-                      className="p-3 rounded-lg bg-yellow-500/5 border border-yellow-500/20"
-                    >
-                      <div className="flex items-start gap-2">
-                        <Edit className="h-4 w-4 text-yellow-600 mt-1 flex-shrink-0" />
-                        <div className="flex-1 overflow-hidden">
-                          <p className="text-sm font-semibold text-yellow-600 break-all">
-                            {path}
-                          </p>
-                          <div className="mt-2 space-y-2">
-                            <div>
-                              <span className="text-xs font-semibold text-red-600">{t("diff.old")}</span>
-                              <div className="text-sm line-through opacity-60">
-                                {renderValue(change.old)}
-                              </div>
-                            </div>
-                            <div>
-                              <span className="text-xs font-semibold text-green-600">{t("diff.new")}</span>
-                              <div className="text-sm">
-                                {renderValue(change.new)}
-                              </div>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </ScrollArea>
-          </TabsContent>
-
-          {/* Commands Tab */}
-          <TabsContent value="commands" className="flex-1 overflow-hidden mt-4">
-            <ScrollArea className="h-[calc(80vh-280px)]">
-              {(() => {
-                const cmds = [
-                  ...generateCommands(added, "added"),
-                  ...generateCommands(modified, "modified"),
-                  ...generateCommands(removed, "removed"),
-                ];
-                return cmds.length === 0 ? (
-                  <div className="text-center py-8 text-muted-foreground">{t("diff.noCommands")}</div>
-                ) : (
-                  <div className="space-y-1 pr-4">
-                    {cmds.map((cmd, i) => (
-                      <div
-                        key={i}
-                        className={cn(
-                          "px-3 py-1.5 rounded font-mono text-sm",
-                          cmd.startsWith("set")
-                            ? "bg-green-500/5 text-green-700 dark:text-green-400"
-                            : "bg-red-500/5 text-red-700 dark:text-red-400"
-                        )}
-                      >
-                        {cmd}
-                      </div>
-                    ))}
-                  </div>
-                );
-              })()}
-            </ScrollArea>
-          </TabsContent>
-        </Tabs>
       </DialogContent>
     </Dialog>
   );

@@ -1,18 +1,6 @@
 // Save checks of the login, RADIUS / TACACS+, operator group and task scheduler forms, kept free of
-// React so they can be unit-tested (login-form.test.ts). Bounds are the lab val_help ranges.
-
-import type { NumberBounds } from "./settings-ranges";
-
-/** ``system login timeout`` (u32:5-604800). */
-export const LOGIN_TIMEOUT_BOUNDS: NumberBounds = { min: 5, max: 604800 };
-/** ``system login max-login-session`` (u32:1-65536). */
-export const MAX_LOGIN_SESSION_BOUNDS: NumberBounds = { min: 1, max: 65536 };
-/** RADIUS / TACACS+ server ``port`` (u32:1-65535). */
-export const AUTH_PORT_BOUNDS: NumberBounds = { min: 1, max: 65535 };
-/** RADIUS server ``priority`` (u32:1-255). */
-export const RADIUS_PRIORITY_BOUNDS: NumberBounds = { min: 1, max: 255 };
-/** RADIUS server ``timeout`` and TACACS+ ``timeout`` (u32:1-240). */
-export const AUTH_TIMEOUT_BOUNDS: NumberBounds = { min: 1, max: 240 };
+// React so they can be unit-tested (login-form.test.ts). Numeric bounds come from the capabilities
+// `ranges`.
 
 /** Keys under `sshModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type SshKeyProblem = "keyNameRequired" | "keyNameComma" | "exists" | "keyTypeRequired" | "keyDataRequired";

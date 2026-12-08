@@ -29,13 +29,12 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Clock, Edit2, Plus, Trash2 } from "lucide-react";
 import {
-  leafText,
   systemSettingsService,
   type SystemConfig,
   type SystemCapabilities,
   type TaskSchedulerTask,
-  type TaskValues,
 } from "@/lib/api/system-settings";
+import { leafText, type TaskValues } from "@/lib/api/system-save-ops";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { useSettingsSave } from "./EditableCard";
 import { taskProblem } from "./login-form";
@@ -91,7 +90,7 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
+      <DialogContent className="sm:max-w-lg max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{task ? t("scheduler.editTask") : t("scheduler.addTask")}</DialogTitle>
         </DialogHeader>

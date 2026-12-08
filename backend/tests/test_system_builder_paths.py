@@ -781,41 +781,125 @@ def test_global_leaves_take_no_server():
 # -----------------------------------------------------------------------------
 
 RANGE_OPS = [
-    # (op, args with {} for the value, range key)
-    ("set_conntrack_log_queue_size", ("_", "{}"), "conntrack_log_queue_size"),
-    ("set_ip_import_table", ("{}",), "ip_import_table"),
-    ("set_sflow_sampling_rate", ("_", "{}"), "sflow_sampling_rate"),
-    ("set_sflow_polling", ("_", "{}"), "sflow_polling"),
-    ("set_sflow_drop_monitor_limit", ("_", "{}"), "sflow_drop_monitor_limit"),
-    ("set_sflow_server_port", ("192.0.2.8", "{}"), "sflow_server_port"),
-    ("set_flow_accounting_sflow_sampling_rate", ("_", "{}"), "flow_accounting_sflow_sampling_rate"),
-    ("set_flow_accounting_sflow_server_port", ("192.0.2.20", "{}"), "flow_accounting_sflow_server_port"),
-    ("set_option_kernel_memory_hugepage_count", ("2M", "{}"), "hugepage_count"),
-    ("set_syslog_marker_interval", ("_", "{}"), "syslog_marker_interval"),
+    # (op, args with {} for the value, range key, the only lab version with the op or None)
+    ("set_commit_revisions", ("_", "{}"), "commit_revisions", None),
+    ("set_conntrack_expect_table_size", ("_", "{}"), "conntrack_expect_table_size", None),
+    ("set_conntrack_hash_size", ("_", "{}"), "conntrack_hash_size", None),
+    ("set_conntrack_log_queue_size", ("_", "{}"), "conntrack_log_queue_size", None),
+    ("set_conntrack_ignore_rule", ("ipv4", "{}"), "conntrack_rule", None),
+    ("set_conntrack_timeout_custom_rule", ("ipv6", "{}"), "conntrack_rule", None),
+    ("set_conntrack_table_size", ("_", "{}"), "conntrack_table_size", None),
+    ("set_conntrack_tcp_half_open", ("_", "{}"), "conntrack_tcp_half_open", None),
+    ("set_conntrack_tcp_max_retrans", ("_", "{}"), "conntrack_tcp_max_retrans", None),
+    ("set_conntrack_timeout_custom_rule_tcp_state", ("ipv4", "10", "established", "{}"), "conntrack_timeout", None),
+    ("set_conntrack_timeout_custom_rule_udp_state", ("ipv4", "10", "replied", "{}"), "conntrack_timeout", None),
+    ("set_conntrack_timeout_icmp", ("_", "{}"), "conntrack_timeout", "1.4"),
+    ("set_conntrack_timeout_other", ("_", "{}"), "conntrack_timeout", "1.4"),
+    ("set_conntrack_timeout_tcp", ("_", "close", "{}"), "conntrack_timeout", "1.4"),
+    ("set_conntrack_timeout_udp", ("_", "stream", "{}"), "conntrack_timeout", "1.4"),
+    ("set_frr_descriptors", ("_", "{}"), "frr_descriptors", None),
+    ("set_ip_import_table", ("{}",), "ip_import_table", None),
+    ("set_ip_tcp_mss_base", ("_", "{}"), "ip_tcp_mss_base", None),
+    ("set_ip_tcp_mss_floor", ("_", "{}"), "ip_tcp_mss_floor", None),
+    ("set_login_timeout", ("_", "{}"), "login_timeout", None),
+    ("set_logrotate_atop_max_size", ("_", "{}"), "logrotate_atop_max_size", None),
+    ("set_logrotate_atop_rotate", ("_", "{}"), "logrotate_atop_rotate", None),
+    ("set_logrotate_messages_max_size", ("_", "{}"), "logrotate_messages_max_size", None),
+    ("set_logrotate_messages_rotate", ("_", "{}"), "logrotate_messages_rotate", None),
+    ("set_max_login_session", ("_", "{}"), "max_login_session", None),
+    ("set_flow_accounting_netflow_engine_id", ("_", "{}"), "netflow_engine_id", None),
+    ("set_flow_accounting_netflow_max_flows", ("_", "{}"), "netflow_max_flows", None),
+    ("set_flow_accounting_netflow_sampling_rate", ("_", "{}"), "netflow_sampling_rate", None),
+    ("set_flow_accounting_netflow_server_port", ("192.0.2.40", "{}"), "netflow_server_port", None),
+    ("set_flow_accounting_netflow_active_timeout", ("_", "{}"), "netflow_active_timeout", "1.5"),
+    ("set_flow_accounting_netflow_inactive_timeout", ("_", "{}"), "netflow_inactive_timeout", "1.5"),
+    ("set_proxy_port", ("_", "{}"), "proxy_port", None),
+    ("set_radius_server_port", ("192.0.2.5", "{}"), "radius_server_port", None),
+    ("set_radius_server_priority", ("192.0.2.5", "{}"), "radius_server_priority", None),
+    ("set_radius_server_timeout", ("192.0.2.5", "{}"), "radius_server_timeout", None),
+    ("set_sflow_sampling_rate", ("_", "{}"), "sflow_sampling_rate", None),
+    ("set_sflow_polling", ("_", "{}"), "sflow_polling", None),
+    ("set_sflow_drop_monitor_limit", ("_", "{}"), "sflow_drop_monitor_limit", None),
+    ("set_sflow_server_port", ("192.0.2.8", "{}"), "sflow_server_port", None),
+    ("set_syslog_marker_interval", ("_", "{}"), "syslog_marker_interval", None),
+    ("set_syslog_remote_port", ("192.0.2.30", "{}"), "syslog_remote_port", None),
+    ("set_tacacs_server_port", ("192.0.2.6", "{}"), "tacacs_server_port", None),
+    ("set_tacacs_timeout", ("_", "{}"), "tacacs_timeout", None),
+    ("set_flow_accounting_sflow_sampling_rate", ("_", "{}"), "flow_accounting_sflow_sampling_rate", "1.4"),
+    ("set_flow_accounting_sflow_server_port", ("192.0.2.20", "{}"), "flow_accounting_sflow_server_port", "1.4"),
+    ("set_option_kernel_cpu_isolate", ("_", "{}"), "kernel_cpu", "1.5"),
+    ("set_option_kernel_cpu_nohz_full", ("_", "{}"), "kernel_cpu", "1.5"),
+    ("set_option_kernel_cpu_rcu_no_cbs", ("_", "{}"), "kernel_cpu", "1.5"),
+    ("set_option_kernel_memory_hugepage_count", ("2M", "{}"), "hugepage_count", "1.5"),
+    ("set_option_reboot_on_upgrade_failure", ("_", "{}"), "reboot_on_upgrade_failure", "1.5"),
+    ("set_option_resource_limits_max_map_count", ("_", "{}"), "resource_limits_max_map_count", "1.5"),
+    ("set_option_resource_limits_shmmax", ("_", "{}"), "resource_limits_shmmax", "1.5"),
+    ("set_watchdog_timeout", ("_", "{}"), "watchdog_timeout", "1.5"),
+    ("set_watchdog_reboot_timeout", ("_", "{}"), "watchdog_reboot_timeout", "1.5"),
+    ("set_watchdog_shutdown_timeout", ("_", "{}"), "watchdog_shutdown_timeout", "1.5"),
 ]
 
-# Lab val_help / syntax bounds per version; None where the leaf does not exist.
+# Lab bounds both versions share (``syntax:expression`` ``numeric --range``, grep-4/grep-5.txt).
+SHARED_RANGES = {
+    "commit_revisions": (1, 65535),
+    "conntrack_expect_table_size": (1, 50000000),
+    "conntrack_hash_size": (1024, 50000000),
+    "conntrack_rule": (1, 999999),
+    "conntrack_table_size": (1, 50000000),
+    "conntrack_tcp_half_open": (1, 2147483647),
+    "conntrack_tcp_max_retrans": (1, 255),
+    "conntrack_timeout": (1, 21474836),
+    "frr_descriptors": (1024, 8192),
+    "ip_import_table": (1, 252),
+    "ip_tcp_mss_base": (48, 1460),
+    "ip_tcp_mss_floor": (48, 1460),
+    "login_timeout": (5, 604800),
+    "logrotate_atop_max_size": (1, 1024),
+    "logrotate_atop_rotate": (1, 100),
+    "logrotate_messages_max_size": (1, 1024),
+    "logrotate_messages_rotate": (1, 100),
+    "max_login_session": (1, 65536),
+    "netflow_engine_id": (0, 4294967295),
+    "netflow_engine_id_part": (0, 255),
+    "netflow_max_flows": (0, 4294967295),
+    "netflow_sampling_rate": (0, 4294967295),
+    "netflow_server_port": (1025, 65535),
+    "proxy_port": (1, 65535),
+    "radius_server_port": (1, 65535),
+    "radius_server_priority": (1, 255),
+    "radius_server_timeout": (1, 240),
+    "sflow_sampling_rate": (1, 65535),
+    "sflow_polling": (1, 600),
+    "sflow_drop_monitor_limit": (1, 65535),
+    "sflow_server_port": (1, 65535),
+    "syslog_remote_port": (1, 65535),
+    "tacacs_server_port": (1, 65535),
+    "tacacs_timeout": (1, 240),
+}
+
+# Lab val_help / syntax bounds per version; absent where the leaf does not exist.
 LAB_RANGES = {
     "1.4": {
+        **SHARED_RANGES,
         "conntrack_log_queue_size": (100, 999999),
-        "ip_import_table": (1, 252),
-        "sflow_sampling_rate": (1, 65535),
-        "sflow_polling": (1, 600),
-        "sflow_drop_monitor_limit": (1, 65535),
-        "sflow_server_port": (1, 65535),
         "flow_accounting_sflow_sampling_rate": (0, 4294967295),
         "flow_accounting_sflow_server_port": (1025, 65535),
         "syslog_marker_interval": (1, 4294967295),
     },
     "1.5": {
+        **SHARED_RANGES,
         "conntrack_log_queue_size": (100, 2147483647),
-        "ip_import_table": (1, 252),
-        "sflow_sampling_rate": (1, 65535),
-        "sflow_polling": (1, 600),
-        "sflow_drop_monitor_limit": (1, 65535),
-        "sflow_server_port": (1, 65535),
         "hugepage_count": (1, 100000),
+        "kernel_cpu": (0, 511),
+        "netflow_active_timeout": (0, 2147483647),
+        "netflow_inactive_timeout": (0, 2147483647),
+        "reboot_on_upgrade_failure": (5, 30),
+        "resource_limits_max_map_count": (65530, 2147483647),
+        "resource_limits_shmmax": (8589934592, 18446744073709551615),
         "syslog_marker_interval": (1, 65535),
+        "watchdog_reboot_timeout": (60, 65535),
+        "watchdog_shutdown_timeout": (60, 65535),
+        "watchdog_timeout": (1, 65535),
     },
 }
 
@@ -827,20 +911,43 @@ def test_capabilities_ranges_are_the_lab_bounds(version):
     assert ranges == {key: {"min": low, "max": high} for key, (low, high) in expected.items()}
 
 
+def test_every_numeric_set_op_is_range_checked():
+    """Every range key is exercised by a RANGE_OPS row (the engine-id pair part below)."""
+    keys = {key for _, _, key, _ in RANGE_OPS} | {"netflow_engine_id_part"}
+    assert keys == set(LAB_RANGES["1.4"]) | set(LAB_RANGES["1.5"])
+
+
 @pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
-@pytest.mark.parametrize("method, args, key", RANGE_OPS)
-def test_a_set_checks_its_range(version, method, args, key):
-    bounds = LAB_RANGES["1.4" if "1.4" in version else "1.5"].get(key)
-    if bounds is None:
+@pytest.mark.parametrize("method, args, key, only", RANGE_OPS)
+def test_a_set_checks_its_range(version, method, args, key, only):
+    lab = "1.4" if "1.4" in version else "1.5"
+    if only not in (None, lab):
         with pytest.raises(ValueError, match="not supported on this device"):
             getattr(SystemBatchBuilder(version), method)(*[a.format(5) for a in args])
         return
-    low, high = bounds
+    low, high = LAB_RANGES[lab][key]
     for value in (low, high):
         assert _run(version, method, tuple(a.format(value) for a in args))
     for value in (str(low - 1) if low else "-1", str(high + 1), "ten"):
         with pytest.raises(ValueError, match=f"expected {low}-{high}"):
             getattr(SystemBatchBuilder(version), method)(*[a.format(value) for a in args])
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_netflow_engine_id_takes_a_pair_of_0_to_255(version):
+    assert _run(version, "set_flow_accounting_netflow_engine_id", ("_", "255:0"))
+    for value in ("256:1", "1:256", "1:", ":1", "a:b"):
+        with pytest.raises(ValueError, match="expected 0-255"):
+            SystemBatchBuilder(version).set_flow_accounting_netflow_engine_id("_", value)
+
+
+def test_resource_limits_take_auto_and_cpu_lists_take_ranges():
+    assert _run("1.5", "set_option_resource_limits_max_map_count", ("_", "auto"))
+    assert _run("1.5", "set_option_resource_limits_shmmax", ("_", "auto"))
+    assert _run("1.5", "set_option_kernel_cpu_isolate", ("_", "1,2-5,511"))
+    for value in ("1,512", "1-512", "1,", "1, 2"):
+        with pytest.raises(ValueError, match="expected 0-511"):
+            SystemBatchBuilder("1.5").set_option_kernel_cpu_isolate("_", value)
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

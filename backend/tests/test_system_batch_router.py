@@ -136,10 +136,20 @@ def test_a_blank_item_name_is_422(client, service, item_name):
     "version, item, op, value, detail",
     [
         ("1.4", "_", "set_watchdog_timeout", "30", "system watchdog is not supported on this device"),
-        ("1.5", "_", "set_conntrack_timeout_icmp", "30", "system conntrack timeout icmp/other/tcp/udp is not supported on this device"),
+        ("1.5", "_", "set_conntrack_timeout_icmp", "30", "system conntrack timeout icmp is not supported on this device"),
         ("1.5", "_", "set_option_keyboard_layout", "be", "Invalid keyboard layout: be"),
         ("1.4", "_", "set_lcd_model", "mtc-s16209x", "Invalid LCD model: mtc-s16209x"),
         ("1.5", "ip", "set_conntrack_ignore_rule", "10", "Invalid conntrack rule family: ip"),
+        # A set outside the lab range (ValueError from ``_in_range``) is a 400 too.
+        (
+            "1.5",
+            "_",
+            "set_option_reboot_on_upgrade_failure",
+            "4",
+            "Invalid reboot-on-upgrade-failure minutes: 4 (expected 5-30)",
+        ),
+        ("1.4", "_", "set_proxy_port", "70000", "Invalid proxy port: 70000 (expected 1-65535)"),
+        ("1.4", "_", "set_conntrack_timeout_icmp", "0", "Invalid conntrack icmp timeout: 0 (expected 1-21474836)"),
     ],
 )
 def test_a_mapper_value_error_is_400_and_nothing_is_sent(monkeypatch, version, item, op, value, detail):

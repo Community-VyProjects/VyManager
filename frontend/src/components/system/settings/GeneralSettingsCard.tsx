@@ -3,13 +3,8 @@
 import { useTranslations } from "next-intl";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import {
-  generalOps,
-  systemSettingsService,
-  type GeneralValues,
-  type SystemConfig,
-  type SystemCapabilities,
-} from "@/lib/api/system-settings";
+import { systemSettingsService, type SystemConfig, type SystemCapabilities } from "@/lib/api/system-settings";
+import { generalOps, type GeneralValues } from "@/lib/api/system-save-ops";
 import { EditableCard, ListField, TextField, ValuesField, useCardDraft } from "./EditableCard";
 import { listWithDraft } from "./host-mapping-form";
 

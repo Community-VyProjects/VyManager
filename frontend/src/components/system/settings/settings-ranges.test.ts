@@ -1,9 +1,12 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { inRange, optionalInRange, rangeProblem } from "./settings-ranges";
-import { TCP_MSS_BOUNDS } from "./advanced-form";
-import { CONNTRACK_HASH_SIZE_RANGE } from "./log-flow-form";
-import { AUTH_PORT_BOUNDS, LOGIN_TIMEOUT_BOUNDS } from "./login-form";
+
+// Capabilities `ranges` of the labs (`ip tcp-mss`, `conntrack hash-size`, `login timeout`, RADIUS port).
+const TCP_MSS_BOUNDS = { min: 48, max: 1460 };
+const CONNTRACK_HASH_SIZE_RANGE = { min: 1024, max: 50000000 };
+const LOGIN_TIMEOUT_BOUNDS = { min: 5, max: 604800 };
+const AUTH_PORT_BOUNDS = { min: 1, max: 65535 };
 
 describe("inRange", () => {
   it("accepts only whole numbers inside the lab range", () => {
@@ -52,5 +55,9 @@ describe("rangeProblem", () => {
       min: 48,
       max: 1460,
     });
+  });
+
+  it("skips a field without bounds (a leaf the device lacks)", () => {
+    assert.equal(rangeProblem([["a", "999999", undefined]]), null);
   });
 });

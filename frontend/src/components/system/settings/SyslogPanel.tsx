@@ -31,15 +31,17 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
-  syslogSettingsOps,
-  syslogSettingsValues,
   type SyslogFacility,
-  type SyslogFacilityTarget,
-  type SyslogTargetKind,
   type SystemConfig,
   type SystemCapabilities,
   type VyOSResponse,
 } from "@/lib/api/system-settings";
+import {
+  syslogSettingsOps,
+  syslogSettingsValues,
+  type SyslogFacilityTarget,
+  type SyslogTargetKind,
+} from "@/lib/api/system-save-ops";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, FlagField, TextField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
@@ -547,6 +549,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         existingNames={existingNames}
         facilities={facilities}
         levels={levels}
+        portRange={capabilities.ranges.syslog_remote_port}
         saving={busy}
         run={run}
       />

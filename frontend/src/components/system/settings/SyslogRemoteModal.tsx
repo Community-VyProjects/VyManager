@@ -25,15 +25,13 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Plus, X } from "lucide-react";
 import {
   systemSettingsService,
-  syslogTargetValues,
   type SyslogFacility,
-  type SyslogTargetKind,
-  type SyslogTargetValues,
   type SystemConfig,
 } from "@/lib/api/system-settings";
+import { syslogTargetValues, type SyslogTargetKind, type SyslogTargetValues } from "@/lib/api/system-save-ops";
 import type { SettingsRun } from "./EditableCard";
-import { SYSLOG_PORT_RANGE, validName } from "./log-flow-form";
-import { rangeProblem } from "./settings-ranges";
+import { validName } from "./log-flow-form";
+import { rangeProblem, type NumberBounds } from "./settings-ranges";
 
 interface Props {
   open: boolean;
@@ -45,6 +43,8 @@ interface Props {
   existingNames: string[];
   facilities: string[];
   levels: string[];
+  /** Remote host `port` bounds (capabilities `ranges`). */
+  portRange: NumberBounds;
   saving: boolean;
   /** The panel's save (useSettingsSave). */
   run: SettingsRun;
@@ -60,6 +60,7 @@ export function SyslogRemoteModal({
   existingNames,
   facilities,
   levels,
+  portRange,
   saving,
   run,
 }: Props) {
@@ -122,7 +123,7 @@ export function SyslogRemoteModal({
       setError(t("targetModal.facilityRequired"));
       return;
     }
-    const range = remote ? rangeProblem([[tc("port"), draft.port, SYSLOG_PORT_RANGE]]) : null;
+    const range = remote ? rangeProblem([[tc("port"), draft.port, portRange]]) : null;
     if (range) {
       setError(tc("rangeError", { ...range }));
       return;
@@ -185,7 +186,7 @@ export function SyslogRemoteModal({
                   id="syslog-target-port"
                   inputMode="numeric"
                   value={draft.port}
-                  placeholder={tc("rangePlaceholder", { ...SYSLOG_PORT_RANGE })}
+                  placeholder={tc("rangePlaceholder", { ...portRange })}
                   onChange={(e) => setDraft({ ...draft, port: e.target.value })}
                 />
               </div>

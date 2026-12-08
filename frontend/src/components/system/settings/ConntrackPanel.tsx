@@ -40,11 +40,19 @@ import {
 } from "@/components/ui/table";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { thrownMessage } from "@/lib/api-error";
 import {
   systemSettingsService,
+  type ConntrackIgnoreRule,
+  type ConntrackTimeoutCustomRule,
+  type SystemCapabilities,
+  type SystemConfig,
+  type VyOSResponse,
+} from "@/lib/api/system-settings";
+import {
   conntrackLogOps,
   conntrackLogValues,
   conntrackRuleValues,
@@ -54,14 +62,9 @@ import {
   conntrackTcpValues,
   conntrackTimeoutsOps,
   conntrackTimeoutsValues,
-  type ConntrackIgnoreRule,
   type ConntrackRuleKind,
   type ConntrackRuleValues,
-  type ConntrackTimeoutCustomRule,
-  type SystemCapabilities,
-  type SystemConfig,
-  type VyOSResponse,
-} from "@/lib/api/system-settings";
+} from "@/lib/api/system-save-ops";
 import {
   DndContext,
   closestCenter,
@@ -89,12 +92,6 @@ import {
   type SettingsRun,
 } from "./EditableCard";
 import {
-  CONNTRACK_EXPECT_TABLE_SIZE_RANGE,
-  CONNTRACK_HASH_SIZE_RANGE,
-  CONNTRACK_TABLE_SIZE_RANGE,
-  CONNTRACK_TCP_HALF_OPEN_RANGE,
-  CONNTRACK_TCP_MAX_RETRANS_RANGE,
-  CONNTRACK_TIMEOUT_RANGE,
   conntrackIgnoreProblem,
   nextRuleNumber,
   validPortList,
@@ -206,14 +203,31 @@ interface RuleModalProps {
   rule: AnyRule | null;
   rules: AnyRule[];
   families: string[];
+  /** Ignore rule `protocol` values (capabilities `values`). */
+  protocols: string[];
   tcpStates: string[];
   udpStates: string[];
+  /** Timeout state value bounds (capabilities `ranges`). */
+  timeoutRange: NumberBounds;
   saving: boolean;
   run: SettingsRun;
 }
 
 /** Add or edit an ignore rule or a custom timeout rule. Only changed leaves are sent. */
-function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, tcpStates, udpStates, saving, run }: RuleModalProps) {
+function ConntrackRuleModal({
+  open,
+  onOpenChange,
+  kind,
+  rule,
+  rules,
+  families,
+  protocols,
+  tcpStates,
+  udpStates,
+  timeoutRange,
+  saving,
+  run,
+}: RuleModalProps) {
   const t = useTranslations("systemConntrack");
   const tc = useTranslations("common");
   const firstFamily = families[0] ?? "";
@@ -276,7 +290,7 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
         setError(t("rule.stateRequired"));
         return;
       }
-      const problem = rangeProblem(states.map((state): [string, string, NumberBounds] => [state, draft.states[state] ?? "", CONNTRACK_TIMEOUT_RANGE]));
+      const problem = rangeProblem(states.map((state): [string, string, NumberBounds] => [state, draft.states[state] ?? "", timeoutRange]));
       if (problem) {
         setError(tc("rangeError", { ...problem }));
         return;
@@ -333,11 +347,11 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
           {kind === "ignore" && (
             <div className="space-y-1">
               <Label htmlFor="ct-rule-protocol" className="text-xs">{t("protocol")}</Label>
-              <Input
+              <NamedListSelect
                 id="ct-rule-protocol"
                 value={draft.protocol}
-                onChange={(e) => setDraft({ ...draft, protocol: e.target.value })}
-                className="font-mono text-sm"
+                names={protocols}
+                onValueChange={(protocol) => setDraft({ ...draft, protocol })}
               />
             </div>
           )}
@@ -387,7 +401,7 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
                       id={`ct-rule-state-${state}`}
                       inputMode="numeric"
                       value={draft.states[state] ?? ""}
-                      placeholder={tc("rangePlaceholder", { ...CONNTRACK_TIMEOUT_RANGE })}
+                      placeholder={tc("rangePlaceholder", { ...timeoutRange })}
                       onChange={(e) => setDraft({ ...draft, states: { ...draft.states, [state]: e.target.value } })}
                     />
                   </div>
@@ -466,9 +480,9 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     save: (before, after) => systemSettingsService.saveConntrackSizes(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [t("sizes.tableSize"), draft.tableSize, CONNTRACK_TABLE_SIZE_RANGE],
-        [t("sizes.hashSize"), draft.hashSize, CONNTRACK_HASH_SIZE_RANGE],
-        [t("sizes.expectTableSize"), draft.expectTableSize, CONNTRACK_EXPECT_TABLE_SIZE_RANGE],
+        [t("sizes.tableSize"), draft.tableSize, ranges.conntrack_table_size],
+        [t("sizes.hashSize"), draft.hashSize, ranges.conntrack_hash_size],
+        [t("sizes.expectTableSize"), draft.expectTableSize, ranges.conntrack_expect_table_size],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -481,8 +495,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     save: (before, after) => systemSettingsService.saveConntrackTcp(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [t("tcp.halfOpen"), draft.tcpHalfOpen, CONNTRACK_TCP_HALF_OPEN_RANGE],
-        [t("tcp.maxRetrans"), draft.tcpMaxRetrans, CONNTRACK_TCP_MAX_RETRANS_RANGE],
+        [t("tcp.halfOpen"), draft.tcpHalfOpen, ranges.conntrack_tcp_half_open],
+        [t("tcp.maxRetrans"), draft.tcpMaxRetrans, ranges.conntrack_tcp_max_retrans],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -523,26 +537,32 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     if (await run(send, t("log.added"), setEventError)) setAddingEvent(false);
   };
 
-  // Global timeouts (1.4)
+  // Global timeouts (1.4): each field shows where the device has its node.
   const tcpStates = values.conntrack_tcp_states;
   const udpTimeoutStates = values.conntrack_timeout_udp_states;
+  const timeoutNodes = {
+    tcp: capabilities.versioned_nodes["conntrack timeout tcp"] === true,
+    udp: capabilities.versioned_nodes["conntrack timeout udp"] === true,
+    icmp: capabilities.versioned_nodes["conntrack timeout icmp"] === true,
+    other: capabilities.versioned_nodes["conntrack timeout other"] === true,
+  };
   const timeouts = useCardDraft({
     loaded: conntrackTimeoutsValues(config, tcpStates, udpTimeoutStates),
     opsOf: conntrackTimeoutsOps,
     save: (before, after) => systemSettingsService.saveConntrackTimeouts(before, after),
     check: (draft) => {
       const range = rangeProblem([
-        [t("states.icmp"), draft.icmp, CONNTRACK_TIMEOUT_RANGE],
-        [t("states.other"), draft.other, CONNTRACK_TIMEOUT_RANGE],
+        [t("states.icmp"), draft.icmp, ranges.conntrack_timeout],
+        [t("states.other"), draft.other, ranges.conntrack_timeout],
         ...tcpStates.map((state): [string, string, NumberBounds] => [
           t("global.tcpState", { state }),
           draft.tcp[state] ?? "",
-          CONNTRACK_TIMEOUT_RANGE,
+          ranges.conntrack_timeout,
         ]),
         ...udpTimeoutStates.map((state): [string, string, NumberBounds] => [
           t("global.udpState", { state }),
           draft.udp[state] ?? "",
-          CONNTRACK_TIMEOUT_RANGE,
+          ranges.conntrack_timeout,
         ]),
       ]);
       return range ? tc("rangeError", { ...range }) : null;
@@ -744,7 +764,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             label={t("sizes.tableSize")}
             value={sizes.shown.tableSize}
             editing={sizes.editing}
-            bounds={CONNTRACK_TABLE_SIZE_RANGE}
+            bounds={ranges.conntrack_table_size}
             onChange={(tableSize) => sizes.update({ tableSize })}
           />
           <TextField
@@ -752,7 +772,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             label={t("sizes.hashSize")}
             value={sizes.shown.hashSize}
             editing={sizes.editing}
-            bounds={CONNTRACK_HASH_SIZE_RANGE}
+            bounds={ranges.conntrack_hash_size}
             onChange={(hashSize) => sizes.update({ hashSize })}
           />
           <TextField
@@ -760,7 +780,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             label={t("sizes.expectTableSize")}
             value={sizes.shown.expectTableSize}
             editing={sizes.editing}
-            bounds={CONNTRACK_EXPECT_TABLE_SIZE_RANGE}
+            bounds={ranges.conntrack_expect_table_size}
             onChange={(expectTableSize) => sizes.update({ expectTableSize })}
           />
           <FlagField
@@ -789,7 +809,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             label={t("tcp.halfOpen")}
             value={tcp.shown.tcpHalfOpen}
             editing={tcp.editing}
-            bounds={CONNTRACK_TCP_HALF_OPEN_RANGE}
+            bounds={ranges.conntrack_tcp_half_open}
             onChange={(tcpHalfOpen) => tcp.update({ tcpHalfOpen })}
           />
           <TextField
@@ -797,7 +817,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             label={t("tcp.maxRetrans")}
             value={tcp.shown.tcpMaxRetrans}
             editing={tcp.editing}
-            bounds={CONNTRACK_TCP_MAX_RETRANS_RANGE}
+            bounds={ranges.conntrack_tcp_max_retrans}
             onChange={(tcpMaxRetrans) => tcp.update({ tcpMaxRetrans })}
           />
         </div>
@@ -920,54 +940,61 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       </EditableCard>
 
       {/* Global timeouts (1.4) */}
-      {capabilities.versioned_nodes["conntrack timeout icmp/other/tcp/udp"] && (
+      {(timeoutNodes.tcp || timeoutNodes.udp || timeoutNodes.icmp || timeoutNodes.other) && (
         <EditableCard title={t("global.title")} card={timeouts} canEdit={canEdit}>
-          <div>
-            <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.tcp")}</p>
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-              {tcpStates.map((state) => (
-                <TextField
-                  key={state}
-                  id={`ct-timeout-tcp-${state}`}
-                  label={state}
-                  value={timeouts.shown.tcp[state] ?? ""}
-                  editing={timeouts.editing}
-                  bounds={CONNTRACK_TIMEOUT_RANGE}
-                  onChange={(value) => timeouts.update({ tcp: { ...timeouts.shown.tcp, [state]: value } })}
-                />
-              ))}
+          {timeoutNodes.tcp && (
+            <div>
+              <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.tcp")}</p>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+                {tcpStates.map((state) => (
+                  <TextField
+                    key={state}
+                    id={`ct-timeout-tcp-${state}`}
+                    label={state}
+                    value={timeouts.shown.tcp[state] ?? ""}
+                    editing={timeouts.editing}
+                    bounds={ranges.conntrack_timeout}
+                    onChange={(value) => timeouts.update({ tcp: { ...timeouts.shown.tcp, [state]: value } })}
+                  />
+                ))}
+              </div>
             </div>
-          </div>
+          )}
           <div>
             <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.udpIcmpOther")}</p>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {udpTimeoutStates.map((state) => (
+              {timeoutNodes.udp &&
+                udpTimeoutStates.map((state) => (
+                  <TextField
+                    key={state}
+                    id={`ct-timeout-udp-${state}`}
+                    label={t("global.udpState", { state })}
+                    value={timeouts.shown.udp[state] ?? ""}
+                    editing={timeouts.editing}
+                    bounds={ranges.conntrack_timeout}
+                    onChange={(value) => timeouts.update({ udp: { ...timeouts.shown.udp, [state]: value } })}
+                  />
+                ))}
+              {timeoutNodes.icmp && (
                 <TextField
-                  key={state}
-                  id={`ct-timeout-udp-${state}`}
-                  label={t("global.udpState", { state })}
-                  value={timeouts.shown.udp[state] ?? ""}
+                  id="ct-timeout-icmp"
+                  label={t("states.icmp")}
+                  value={timeouts.shown.icmp}
                   editing={timeouts.editing}
-                  bounds={CONNTRACK_TIMEOUT_RANGE}
-                  onChange={(value) => timeouts.update({ udp: { ...timeouts.shown.udp, [state]: value } })}
+                  bounds={ranges.conntrack_timeout}
+                  onChange={(icmp) => timeouts.update({ icmp })}
                 />
-              ))}
-              <TextField
-                id="ct-timeout-icmp"
-                label={t("states.icmp")}
-                value={timeouts.shown.icmp}
-                editing={timeouts.editing}
-                bounds={CONNTRACK_TIMEOUT_RANGE}
-                onChange={(icmp) => timeouts.update({ icmp })}
-              />
-              <TextField
-                id="ct-timeout-other"
-                label={t("states.other")}
-                value={timeouts.shown.other}
-                editing={timeouts.editing}
-                bounds={CONNTRACK_TIMEOUT_RANGE}
-                onChange={(other) => timeouts.update({ other })}
-              />
+              )}
+              {timeoutNodes.other && (
+                <TextField
+                  id="ct-timeout-other"
+                  label={t("states.other")}
+                  value={timeouts.shown.other}
+                  editing={timeouts.editing}
+                  bounds={ranges.conntrack_timeout}
+                  onChange={(other) => timeouts.update({ other })}
+                />
+              )}
             </div>
           </div>
         </EditableCard>
@@ -984,8 +1011,10 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         rule={ruleEdited}
         rules={loadedRules(ruleKind)}
         families={values.conntrack_rule_families}
+        protocols={values.conntrack_ignore_protocols}
         tcpStates={tcpStates}
         udpStates={values.conntrack_rule_udp_states}
+        timeoutRange={ranges.conntrack_timeout}
         saving={busy}
         run={run}
       />

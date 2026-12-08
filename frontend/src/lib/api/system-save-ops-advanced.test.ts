@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { systemSettingsService } from "./system-settings";
 import {
   SECRET_MASK,
   configManagementOps,
@@ -11,7 +12,6 @@ import {
   logsOps,
   proxyOps,
   systemOptionOps,
-  systemSettingsService,
   updateCheckOps,
   watchdogOps,
   wirelessOps,
@@ -25,16 +25,7 @@ import {
   type SystemOptionValues,
   type UpdateCheckValues,
   type WatchdogValues,
-} from "@/lib/api/system-settings";
-import {
-  SHMMAX_BOUNDS,
-  lcdProblem,
-  maskedSecretProblem,
-  optionalAutoOrRange,
-  optionalCpuSet,
-  proxyProblem,
-  systemOptionProblem,
-} from "./advanced-form";
+} from "./system-save-ops";
 
 // Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
 // Wireless, FRR, IP / IPv6, LCD, Logs, Proxy, Update check, Acceleration, Config management).
@@ -253,13 +244,9 @@ describe("advanced settings emits", () => {
     assert.deepEqual(proxyOps(stored, { ...stored, password: " new pw" }), [
       { op: "set_proxy_password", value: " new pw" },
     ]);
-    // Typed as the mask with nothing stored: the save check refuses it, the emit sends nothing.
+    // Typed as the mask with nothing stored: the save check refuses it (advanced-form.test.ts), the emit sends nothing.
     const none = { ...stored, password: "" };
     assert.deepEqual(proxyOps(none, { ...none, password: SECRET_MASK }), []);
-    assert.equal(maskedSecretProblem("", SECRET_MASK, SECRET_MASK), true);
-    assert.equal(maskedSecretProblem(SECRET_MASK, `${SECRET_MASK}x`, SECRET_MASK), true);
-    assert.equal(maskedSecretProblem(SECRET_MASK, SECRET_MASK, SECRET_MASK), false);
-    assert.equal(maskedSecretProblem(SECRET_MASK, "fresh", SECRET_MASK), false);
   });
 
   it("removes one archive location by the masked string it was shown as, never the whole node", async () => {
@@ -275,46 +262,5 @@ describe("advanced settings emits", () => {
       { op: "delete_frr_snmp_daemon", value: "bgpd" },
       { op: "set_frr_snmp_daemon", value: "ospfd" },
     ]);
-  });
-});
-
-describe("advanced settings save checks", () => {
-  it("checks CPU sets and auto-or-range limits", () => {
-    for (const good of ["", "0", "511", "1-3", "3-3", "1,2", "1,2-5,7"]) assert.equal(optionalCpuSet(good), true, good);
-    for (const bad of ["512", "3-1", "1-512", "1,512", "1,3-1", "1,", ",1", "1, 2", "a", "-1"]) assert.equal(optionalCpuSet(bad), false, bad);
-    assert.equal(optionalAutoOrRange("auto", SHMMAX_BOUNDS), true);
-    assert.equal(optionalAutoOrRange("18446744073709551615", SHMMAX_BOUNDS), true);
-    assert.equal(optionalAutoOrRange("18446744073709551616", SHMMAX_BOUNDS), false);
-    assert.equal(optionalAutoOrRange("8589934591", SHMMAX_BOUNDS), false);
-  });
-
-  it("http-client source-address and source-interface exclude each other", () => {
-    assert.equal(systemOptionProblem({ httpSourceAddress: "192.0.2.1", httpSourceInterface: "eth0" }), "httpSourceExclusive");
-    assert.equal(systemOptionProblem({ httpSourceAddress: "", httpSourceInterface: "eth0" }), null);
-    assert.equal(systemOptionProblem({ httpSourceAddress: "192.0.2.1", httpSourceInterface: "" }), null);
-  });
-
-  it("a proxy needs its url and port once any leaf is set; username and password go together (the mask counts)", () => {
-    const empty = { url: "", port: "", username: "", password: "" };
-    assert.equal(proxyProblem(empty), null);
-    assert.equal(proxyProblem({ ...empty, url: "http://proxy" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, port: "3128" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, username: "u", password: "p" }), "urlPortRequired");
-    assert.equal(proxyProblem({ ...empty, username: "u", password: SECRET_MASK }), "urlPortRequired");
-    const reachable = { ...empty, url: "http://proxy", port: "3128" };
-    assert.equal(proxyProblem(reachable), null);
-    assert.equal(proxyProblem({ ...reachable, username: "u" }), "credentialsTogether");
-    assert.equal(proxyProblem({ ...reachable, password: "p" }), "credentialsTogether");
-    assert.equal(proxyProblem({ ...reachable, username: "u", password: SECRET_MASK }), null);
-    assert.equal(proxyProblem({ ...reachable, username: "", password: SECRET_MASK }), "credentialsTogether");
-  });
-
-  it("an LCD device needs a model, and every model but sdec needs a device", () => {
-    assert.equal(lcdProblem({ model: "", device: "ttyS1" }), "modelRequired");
-    assert.equal(lcdProblem({ model: "cfa-533", device: "" }), "deviceRequired");
-    assert.equal(lcdProblem({ model: "hd44780", device: "" }), "deviceRequired");
-    assert.equal(lcdProblem({ model: "sdec", device: "" }), null);
-    assert.equal(lcdProblem({ model: "cfa-533", device: "ttyS1" }), null);
-    assert.equal(lcdProblem({ model: "", device: "" }), null);
   });
 });

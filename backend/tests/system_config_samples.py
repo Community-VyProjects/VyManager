@@ -241,6 +241,7 @@ _FLOW_V1_4: Dict[str, Any] = {
             "max-active-life": "604800",
             "tcp-fin": "301",
             "tcp-generic": "3601",
+            "tcp-rst": "120",
             "udp": "302",
         },
     },

@@ -14,22 +14,23 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
-  radiusGlobalOps,
-  radiusGlobalValues,
   systemSettingsService,
-  tacacsGlobalOps,
-  tacacsGlobalValues,
-  type RadiusGlobalValues,
   type RadiusServer,
   type SystemConfig,
   type SystemCapabilities,
   type TacacsServer,
 } from "@/lib/api/system-settings";
+import {
+  radiusGlobalOps,
+  radiusGlobalValues,
+  tacacsGlobalOps,
+  tacacsGlobalValues,
+  type RadiusGlobalValues,
+} from "@/lib/api/system-save-ops";
 import { AuthServerModal, type AuthProtocol } from "./AuthServerModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, ListField, TextField, ValuesField, VrfField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { listWithDraft } from "./host-mapping-form";
-import { AUTH_TIMEOUT_BOUNDS } from "./login-form";
 import { rangeProblem } from "./settings-ranges";
 
 interface Props {
@@ -87,7 +88,7 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
     opsOf: tacacsGlobalOps,
     save: (before, after) => systemSettingsService.saveTacacsGlobal(before, after),
     check: (draft) => {
-      const range = rangeProblem([[tc("timeoutSeconds"), draft.timeout, AUTH_TIMEOUT_BOUNDS]]);
+      const range = rangeProblem([[tc("timeoutSeconds"), draft.timeout, capabilities.ranges.tacacs_timeout]]);
       return range ? tc("rangeError", { ...range }) : null;
     },
     savedToast: t("auth.tacacsSaved"),
@@ -341,7 +342,7 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
                 label={tc("timeoutSeconds")}
                 value={tacacsCard.shown.timeout}
                 editing={tacacsCard.editing}
-                bounds={AUTH_TIMEOUT_BOUNDS}
+                bounds={capabilities.ranges.tacacs_timeout}
                 onChange={(timeout) => tacacsCard.update({ timeout })}
               />
             </div>
@@ -356,6 +357,7 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
         onOpenChange={setModalOpen}
         server={modalServer}
         servers={serversOf(modalProtocol)}
+        ranges={capabilities.ranges}
         onSuccess={onRefresh}
       />
 

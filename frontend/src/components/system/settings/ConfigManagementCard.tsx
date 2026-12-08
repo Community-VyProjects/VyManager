@@ -9,19 +9,18 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { FolderOpen, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
-  configManagementOps,
-  configManagementValues,
-  SECRET_MASK,
   type SystemConfig,
 } from "@/lib/api/system-settings";
+import { configManagementOps, configManagementValues, SECRET_MASK } from "@/lib/api/system-save-ops";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
-import { COMMIT_REVISIONS_BOUNDS } from "./advanced-form";
-import { rangeProblem } from "./settings-ranges";
+import { rangeProblem, type NumberBounds } from "./settings-ranges";
 
 interface Props {
   config: SystemConfig;
+  /** `config-management commit-revisions` bounds (capabilities `ranges`). */
+  commitRevisionsRange: NumberBounds;
   canEdit: boolean;
   onRefresh: () => void;
 }
@@ -31,7 +30,7 @@ interface Props {
  * (`user:***@`); that masked string names it to the delete op, the file list, the diff and the
  * restore, and the router resolves it.
  */
-export function ConfigManagementCard({ config, canEdit, onRefresh }: Props) {
+export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, onRefresh }: Props) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
   const locations = config.config_management.archive_locations;
@@ -41,7 +40,7 @@ export function ConfigManagementCard({ config, canEdit, onRefresh }: Props) {
     opsOf: configManagementOps,
     save: (before, after) => systemSettingsService.saveConfigManagement(before, after),
     check: (draft) => {
-      const range = rangeProblem([[t("cm.commitRevisions"), draft.commitRevisions, COMMIT_REVISIONS_BOUNDS]]);
+      const range = rangeProblem([[t("cm.commitRevisions"), draft.commitRevisions, commitRevisionsRange]]);
       return range ? tc("rangeError", { ...range }) : null;
     },
     savedToast: t("cm.saved"),
@@ -101,7 +100,7 @@ export function ConfigManagementCard({ config, canEdit, onRefresh }: Props) {
           label={t("cm.commitRevisions")}
           value={card.shown.commitRevisions}
           editing={card.editing}
-          bounds={COMMIT_REVISIONS_BOUNDS}
+          bounds={commitRevisionsRange}
           onChange={(commitRevisions) => card.update({ commitRevisions })}
         />
       </div>

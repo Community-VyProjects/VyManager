@@ -16,7 +16,7 @@ from vyos_builders.system.system_batch_builder import SystemBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system import config_parse, system_versions
 from vyos_mappers.system.system import (
-    CONNTRACK_TIMEOUT_NODE,
+    CONNTRACK_GLOBAL_TIMEOUT_NODES,
     FLOW_ACCOUNTING_SFLOW_NODE,
     SYSLOG_FILE_NODE,
     WATCHDOG_NODE,
@@ -65,7 +65,10 @@ CAPS_V1_5 = {
 
 
 V14_NODES = {
-    "conntrack timeout icmp/other/tcp/udp",
+    "conntrack timeout icmp",
+    "conntrack timeout other",
+    "conntrack timeout tcp",
+    "conntrack timeout udp",
     "flow-accounting netflow source-address",
     "flow-accounting sflow",
     "syslog file",
@@ -73,7 +76,9 @@ V14_NODES = {
 }
 V15_NODES = {
     "flow-accounting netflow active-timeout",
+    "flow-accounting netflow inactive-timeout",
     "flow-accounting netflow server source-address",
+    "flow-accounting netflow server source-interface",
     "frr profile",
     "login operator-group",
     "option kernel cpu",
@@ -116,6 +121,13 @@ SHARED_VALUES = {
     "netflow_versions": ["5", "9", "10"],
 }  # fmt: skip
 LCD_MODELS_V1_4 = ["cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec"]
+# ``conntrack ignore`` rule protocol: list_protocols.sh on both labs (1.5 adds all, tcp_udp).
+IGNORE_PROTOCOLS_V1_4 = """
+ip hopopt icmp igmp ggp ipencap st tcp egp igp pup udp hmp xns-idp rdp iso-tp4 dccp xtp ddp idpr-cmtp ipv6
+ipv6-route ipv6-frag idrp rsvp gre esp ah skip ipv6-icmp ipv6-nonxt ipv6-opts rspf vmtp eigrp ospf ax.25 ipip
+etherip encap pim ipcomp vrrp l2tp isis sctp fc mobility-header udplite mpls-in-ip manet hip shim6 wesp rohc
+ethernet mptcp
+""".split()
 
 
 # -----------------------------------------------------------------------------
@@ -247,11 +259,13 @@ def test_value_lists_per_version(version):
     assert {key: values[key] for key in SHARED_VALUES} == SHARED_VALUES
     if "1.4" in version:
         assert values["lcd_models"] == LCD_MODELS_V1_4
+        assert values["conntrack_ignore_protocols"] == IGNORE_PROTOCOLS_V1_4
         assert values["conntrack_timeout_udp_states"] == ["other", "stream"]
         assert values["hugepage_sizes"] == [] and values["wireless_country_codes"] == []
         assert values["performance_profiles"] == ["throughput", "latency"]
     else:
         assert values["lcd_models"] == LCD_MODELS_V1_4 + ["mtc-s16209x"]
+        assert values["conntrack_ignore_protocols"] == ["all", "tcp_udp"] + IGNORE_PROTOCOLS_V1_4
         assert values["conntrack_timeout_udp_states"] == []
         assert values["hugepage_sizes"] == ["2M", "1G"]
         codes = values["wireless_country_codes"]
@@ -261,6 +275,7 @@ def test_value_lists_per_version(version):
         ]  # fmt: skip
     assert set(values) == set(SHARED_VALUES) | {
         "lcd_models",
+        "conntrack_ignore_protocols",
         "conntrack_timeout_udp_states",
         "hugepage_sizes",
         "wireless_country_codes",
@@ -409,7 +424,7 @@ def test_parse_reads_keys_from_the_mapper_not_the_version(monkeypatch):
         monkeypatch.setattr(type(mapper), "SYSLOG_SETTINGS_PARENT", ("here",))
         monkeypatch.setattr(type(mapper), "FLOW_INTERFACE_PARENT", ("x",))
         monkeypatch.setattr(
-            mapper, "versioned_nodes", lambda: frozenset({CONNTRACK_TIMEOUT_NODE, FLOW_ACCOUNTING_SFLOW_NODE})
+            mapper, "versioned_nodes", lambda: frozenset({*CONNTRACK_GLOBAL_TIMEOUT_NODES, FLOW_ACCOUNTING_SFLOW_NODE})
         )
         parsed = mapper.parse_config(tree)
         assert parsed["syslog"]["local_facilities"] == [{"facility": "kern", "level": "err"}]
@@ -448,7 +463,16 @@ def _batch(client, item, *ops):
         ("1.4", "_", "set_option_resource_limits_shmmax", "8589934592", "option resource-limits"),
         ("1.4", "_", "set_syslog_marker_disable", None, "syslog marker disable"),
         ("1.5", "router.log", "set_syslog_file_facility", "kern,info", "syslog file"),
-        ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout icmp/other/tcp/udp"),
+        ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout tcp"),
+        ("1.5", "_", "set_conntrack_timeout_icmp", "30", "conntrack timeout icmp"),
+        ("1.4", "_", "set_flow_accounting_netflow_inactive_timeout", "15", "flow-accounting netflow inactive-timeout"),
+        (
+            "1.4",
+            "192.0.2.40",
+            "set_flow_accounting_netflow_server_source_interface",
+            "eth0",
+            "flow-accounting netflow server source-interface",
+        ),
         (ROLLING, "_", "set_flow_accounting_netflow_source_address", "192.0.2.1", "flow-accounting netflow source-address"),
         (ROLLING, "_", "set_flow_accounting_sflow_agent_address", "192.0.2.1", "flow-accounting sflow"),
     ],
@@ -466,6 +490,21 @@ def test_batch_answers_400_for_a_value_outside_the_lab_list(monkeypatch):
     response = _batch(system_client(monkeypatch, service), "_", ("add_conntrack_module", "rtsp"))
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid conntrack module: rtsp"
+    assert service.batches == []
+
+
+@pytest.mark.parametrize(
+    "version, item, op, value, detail",
+    [
+        ("1.4", "ipv4", "set_conntrack_ignore_rule_protocol", "10,tcp_udp", "Invalid conntrack ignore protocol: tcp_udp"),
+        ("1.5", "ipv4", "set_conntrack_ignore_rule_protocol", "10,bogus", "Invalid conntrack ignore protocol: bogus"),
+    ],
+)
+def test_batch_answers_400_for_an_ignore_protocol_outside_the_lab_list(monkeypatch, version, item, op, value, detail):
+    service = SystemService(version)
+    response = _batch(system_client(monkeypatch, service), item, (op, value))
+    assert response.status_code == 400
+    assert response.json()["detail"] == detail
     assert service.batches == []
 
 

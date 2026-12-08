@@ -431,6 +431,7 @@ class NetflowTimeouts(BaseModel):
     max_active_life: Optional[int] = None
     tcp_fin: Optional[int] = None
     tcp_generic: Optional[int] = None
+    tcp_rst: Optional[int] = None
     udp: Optional[int] = None
 
 

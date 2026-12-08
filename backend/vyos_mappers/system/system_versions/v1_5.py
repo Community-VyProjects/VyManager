@@ -31,7 +31,15 @@ Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List, Tuple
 
-from ..system import CONNTRACK_MODULES, FLOW_ACCOUNTING, LCD_MODELS, SFLOW, SYSLOG, SystemMapper
+from ..system import (
+    CONNTRACK_IGNORE_PROTOCOLS,
+    CONNTRACK_MODULES,
+    FLOW_ACCOUNTING,
+    LCD_MODELS,
+    SFLOW,
+    SYSLOG,
+    SystemMapper,
+)
 
 NETFLOW = FLOW_ACCOUNTING + ["netflow"]
 OPTION = ["system", "option"]
@@ -80,6 +88,9 @@ class SystemMapperV1_5(SystemMapper):
     def lcd_models(self) -> Tuple[str, ...]:
         return (*LCD_MODELS, "mtc-s16209x")
 
+    def conntrack_ignore_protocols(self) -> Tuple[str, ...]:
+        return ("all", "tcp_udp", *CONNTRACK_IGNORE_PROTOCOLS)
+
     def hugepage_sizes(self) -> Tuple[str, ...]:
         return HUGEPAGE_SIZES
 
@@ -97,7 +108,19 @@ class SystemMapperV1_5(SystemMapper):
             **super().value_ranges(),
             "conntrack_log_queue_size": (100, 2147483647),
             "hugepage_count": (1, 100000),
+            # Each CPU number of ``option kernel cpu`` isolate-cpus / nohz-full / rcu-no-cbs.
+            "kernel_cpu": (0, 511),
+            "netflow_active_timeout": (0, 2147483647),
+            "netflow_inactive_timeout": (0, 2147483647),
+            # syntax ``numeric --range 5-30`` (val_help says 1-30; the commit refuses 4).
+            "reboot_on_upgrade_failure": (5, 30),
+            # ``auto`` or a number in these ranges.
+            "resource_limits_max_map_count": (65530, 2147483647),
+            "resource_limits_shmmax": (8589934592, 18446744073709551615),
             "syslog_marker_interval": (1, 65535),
+            "watchdog_reboot_timeout": (60, 65535),
+            "watchdog_shutdown_timeout": (60, 65535),
+            "watchdog_timeout": (1, 65535),
         }
 
     # =========================================================================

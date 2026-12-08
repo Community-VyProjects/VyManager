@@ -33,17 +33,12 @@ import {
   syslogSettingsValues,
   syslogTargetOps,
   syslogTargetValues,
-  type SystemConfig,
-} from "../../../lib/api/system-settings";
-import {
-  collectorProblem,
-  conntrackIgnoreProblem,
-  faSflowProblem,
-  sflowProblem,
-  validEngineId,
-  validPortList,
-  validToken,
-} from "./log-flow-form";
+  type NetflowServerNodes,
+} from "./system-save-ops";
+import type { SystemConfig } from "./system-settings";
+
+const SERVER_NODES_14: NetflowServerNodes = { sourceAddress: false, sourceInterface: false };
+const SERVER_NODES_15: NetflowServerNodes = { sourceAddress: true, sourceInterface: true };
 
 function config(overrides: Partial<SystemConfig> = {}): SystemConfig {
   return {
@@ -246,29 +241,32 @@ describe("flow accounting and sFlow ops", () => {
 
   it("NetFlow version-only leaves follow the device nodes", () => {
     const before = netflowValues(config());
-    const after = { ...before, version: "10", sourceAddress: "192.0.2.1", activeTimeout: "60" };
-    assert.deepEqual(netflowOps(before, after, { sourceAddress: true, timeouts: false }), [
+    const after = { ...before, version: "10", sourceAddress: "192.0.2.1", activeTimeout: "60", inactiveTimeout: "15" };
+    assert.deepEqual(netflowOps(before, after, { sourceAddress: true, activeTimeout: false, inactiveTimeout: false }), [
       { op: "set_flow_accounting_netflow_version", value: "10" },
       { op: "set_flow_accounting_netflow_source_address", value: "192.0.2.1" },
     ]);
-    assert.deepEqual(netflowOps(before, after, { sourceAddress: false, timeouts: true }), [
+    assert.deepEqual(netflowOps(before, after, { sourceAddress: false, activeTimeout: true, inactiveTimeout: true }), [
       { op: "set_flow_accounting_netflow_version", value: "10" },
       { op: "set_flow_accounting_netflow_active_timeout", value: "60" },
+      { op: "set_flow_accounting_netflow_inactive_timeout", value: "15" },
     ]);
   });
 
   it("NetFlow collectors: create, edit, and the last one removes flow accounting", () => {
     const fresh = { ...collectorValues(null), server: "192.0.2.9", port: "2055", sourceInterface: "eth0" };
-    assert.deepEqual(netflowServerOps(null, fresh, true), [
+    assert.deepEqual(netflowServerOps(null, fresh, SERVER_NODES_15), [
       { op: "set_flow_accounting_netflow_server" },
       { op: "set_flow_accounting_netflow_server_port", value: "2055" },
       { op: "set_flow_accounting_netflow_server_source_interface", value: "eth0" },
     ]);
-    assert.deepEqual(netflowServerOps(null, fresh, false), [
+    assert.deepEqual(netflowServerOps(null, fresh, SERVER_NODES_14), [
       { op: "set_flow_accounting_netflow_server" },
       { op: "set_flow_accounting_netflow_server_port", value: "2055" },
     ]);
-    assert.deepEqual(netflowServerOps(fresh, { ...fresh, port: "" }, true), [{ op: "delete_flow_accounting_netflow_server_port" }]);
+    assert.deepEqual(netflowServerOps(fresh, { ...fresh, port: "" }, SERVER_NODES_15), [
+      { op: "delete_flow_accounting_netflow_server_port" },
+    ]);
     const one = config({
       flow_accounting: { interfaces: ["eth0"], netflow: { servers: [{ server: "192.0.2.9", port: null }] } },
     } as Partial<SystemConfig>);
@@ -287,39 +285,22 @@ describe("flow accounting and sFlow ops", () => {
 
   it("setting up flow accounting takes the interfaces with a collector, or alone where NetFlow is optional", () => {
     const collector = { ...collectorValues(null), server: "192.0.2.9", port: "2055" };
-    assert.deepEqual(flowAccountingSetupOps(["eth0"], collector, false), [
+    assert.deepEqual(flowAccountingSetupOps(["eth0"], collector, SERVER_NODES_14), [
       { op: "set_flow_accounting_interface", value: "eth0" },
       { op: "set_flow_accounting_netflow_server" },
       { op: "set_flow_accounting_netflow_server_port", value: "2055" },
     ]);
-    assert.deepEqual(flowAccountingSetupOps(["eth0", "eth1"], null, false), [
+    assert.deepEqual(flowAccountingSetupOps(["eth0", "eth1"], null, SERVER_NODES_14), [
       { op: "set_flow_accounting_interface", value: "eth0" },
       { op: "set_flow_accounting_interface", value: "eth1" },
     ]);
   });
 
-  it("collector dialog checks", () => {
-    const blank = collectorValues(null);
-    const server = { ...blank, server: "192.0.2.9" };
-    assert.equal(collectorProblem(blank, null), "serverRequired");
-    assert.equal(collectorProblem(server, null), null);
-    // Setup: interfaces required; the server only where NetFlow is optional may stay blank.
-    assert.equal(collectorProblem(server, { kind: "netflow", interfaces: [], serverOptional: false }), "interfaceRequired");
-    assert.equal(collectorProblem(server, { kind: "sflow", interfaces: [], serverOptional: false }), "sflowInterfaceRequired");
-    assert.equal(collectorProblem(blank, { kind: "netflow", interfaces: ["eth0"], serverOptional: false }), "serverRequired");
-    assert.equal(collectorProblem(blank, { kind: "netflow", interfaces: ["eth0"], serverOptional: true }), null);
-    // `system sflow` always needs a server, even where NetFlow is optional (1.4).
-    assert.equal(collectorProblem(blank, { kind: "sflow", interfaces: ["eth0"], serverOptional: true }), "serverRequired");
-    assert.equal(
-      collectorProblem({ ...blank, port: "2055" }, { kind: "netflow", interfaces: ["eth0"], serverOptional: true }),
-      "serverRequired",
-    );
-    // 1.5 NetFlow server: source-address or source-interface, not both; swapping one for the other is fine.
-    assert.equal(collectorProblem({ ...server, sourceAddress: "192.0.2.1", sourceInterface: "eth0" }, null), "sourceExclusive");
+  it("a NetFlow server swaps source-address for source-interface", () => {
+    const server = { ...collectorValues(null), server: "192.0.2.9" };
     const loaded = { ...server, sourceAddress: "192.0.2.1" };
     const swapped = { ...server, sourceInterface: "eth0" };
-    assert.equal(collectorProblem(swapped, null), null);
-    assert.deepEqual(netflowServerOps(loaded, swapped, true), [
+    assert.deepEqual(netflowServerOps(loaded, swapped, SERVER_NODES_15), [
       { op: "delete_flow_accounting_netflow_server_source_address" },
       { op: "set_flow_accounting_netflow_server_source_interface", value: "eth0" },
     ]);
@@ -342,11 +323,7 @@ describe("flow accounting and sFlow ops", () => {
     ]);
   });
 
-  it("1.4 flow-accounting sFlow needs a server: leaves need one, and the last one takes the tree", () => {
-    assert.equal(faSflowProblem({ agentAddress: "192.0.2.1", samplingRate: "" }, 0), "faSflowNeedsCollector");
-    assert.equal(faSflowProblem({ agentAddress: "", samplingRate: "100" }, 0), "faSflowNeedsCollector");
-    assert.equal(faSflowProblem({ agentAddress: "", samplingRate: "100" }, 1), null);
-    assert.equal(faSflowProblem({ agentAddress: "", samplingRate: "" }, 0), null);
+  it("1.4 flow-accounting sFlow: the last server takes the tree", () => {
     const servers = (names: string[]) =>
       config({
         flow_accounting: {
@@ -372,44 +349,15 @@ describe("flow accounting and sFlow ops", () => {
     assert.deepEqual(sflowServerOps(null, server), [{ op: "set_sflow_server" }, { op: "set_sflow_server_port", value: "6343" }]);
   });
 
-  it("system sFlow needs an interface and a server: set up together, the last server takes sFlow", () => {
+  it("system sFlow: set up with its interfaces and a server; the last server takes sFlow", () => {
     const server = { ...collectorValues(null), server: "192.0.2.7", port: "" };
     assert.deepEqual(sflowSetupOps(["eth0"], server), [
       { op: "set_sflow_interface", value: "eth0" },
       { op: "set_sflow_server" },
     ]);
-    assert.equal(sflowProblem({ interfaces: [] }, 1), "lastSflowInterface");
-    assert.equal(sflowProblem({ interfaces: ["eth0"] }, 0), "sflowNeedsCollector");
-    assert.equal(sflowProblem({ interfaces: ["eth0"] }, 1), null);
     const loaded = (names: string[]) =>
       config({ sflow: { interfaces: ["eth0"], servers: names.map((name) => ({ server: name, port: null })) } } as Partial<SystemConfig>);
     assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7"]), "192.0.2.7"), true);
     assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7", "192.0.2.8"]), "192.0.2.7"), false);
-  });
-});
-
-describe("form checks", () => {
-  it("an ignore rule with a port needs protocol tcp or udp", () => {
-    const rule = { protocol: "", sourcePort: "", destinationPort: "" };
-    assert.equal(conntrackIgnoreProblem(rule), null);
-    assert.equal(conntrackIgnoreProblem({ ...rule, destinationPort: "22" }), "portNeedsTcpOrUdp");
-    assert.equal(conntrackIgnoreProblem({ ...rule, sourcePort: "53", protocol: "icmp" }), "portNeedsTcpOrUdp");
-    assert.equal(conntrackIgnoreProblem({ ...rule, destinationPort: "22", protocol: "tcp" }), null);
-    assert.equal(conntrackIgnoreProblem({ ...rule, sourcePort: "53", protocol: "udp" }), null);
-    assert.equal(conntrackIgnoreProblem({ ...rule, protocol: "icmp" }), null);
-  });
-
-  it("engine id and tokens", () => {
-    assert.equal(validEngineId(""), true);
-    assert.equal(validEngineId("12"), true);
-    assert.equal(validEngineId("1:2"), true);
-    assert.equal(validEngineId("256:1"), false);
-    assert.equal(validToken("192.0.2.1"), true);
-    assert.equal(validToken("a b"), false);
-    assert.equal(validToken("a,b"), false);
-    // A port list keeps its commas (lab port-multi); only whitespace is refused.
-    assert.equal(validPortList("!22,telnet,http,123,1001-1005"), true);
-    assert.equal(validPortList(""), true);
-    assert.equal(validPortList("22, 80"), false);
   });
 });

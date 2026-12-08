@@ -32,6 +32,13 @@ import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
+  type NetflowServer,
+  type SflowServer,
+  type SystemCapabilities,
+  type SystemConfig,
+  type VyOSResponse,
+} from "@/lib/api/system-settings";
+import {
   collectorValues,
   faSflowServerRemovesSflow,
   flowAccountingOps,
@@ -45,12 +52,9 @@ import {
   sflowServerRemovesSflow,
   sflowValues,
   type CollectorValues,
-  type NetflowServer,
-  type SflowServer,
-  type SystemCapabilities,
-  type SystemConfig,
-  type VyOSResponse,
-} from "@/lib/api/system-settings";
+  type NetflowNodes,
+  type NetflowServerNodes,
+} from "@/lib/api/system-save-ops";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import {
   EditableCard,
@@ -65,9 +69,6 @@ import {
   type SettingsRun,
 } from "./EditableCard";
 import {
-  NETFLOW_FLOW_TIMEOUT_RANGE,
-  NETFLOW_SERVER_PORT_RANGE,
-  NETFLOW_U32_RANGE,
   collectorProblem,
   faSflowProblem,
   sflowProblem,
@@ -108,8 +109,8 @@ interface CollectorModalProps {
   create: boolean;
   /** Setting up flow accounting without a NetFlow collector is allowed (1.4). */
   serverOptional: boolean;
-  /** NetFlow server source-address / source-interface (1.5). */
-  serverSourceNode: boolean;
+  /** NetFlow server source-address / source-interface leaves this device has (1.5). */
+  serverNodes: NetflowServerNodes;
   /** Absent where the device lacks the leaf (the card is hidden there). */
   portRange: NumberBounds | undefined;
   /** Set when a new collector cannot be saved yet (its tree needs an interface first). */
@@ -127,7 +128,7 @@ function CollectorModal({
   existing,
   create,
   serverOptional,
-  serverSourceNode,
+  serverNodes,
   portRange,
   blocked,
   saving,
@@ -138,7 +139,8 @@ function CollectorModal({
   const [draft, setDraft] = useState<CollectorValues>(loaded ?? collectorValues(null));
   const [interfaces, setInterfaces] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const sourceFields = kind === "netflow" && serverSourceNode;
+  const sourceAddressField = kind === "netflow" && serverNodes.sourceAddress;
+  const sourceInterfaceField = kind === "netflow" && serverNodes.sourceInterface;
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -170,7 +172,7 @@ function CollectorModal({
       setError(tc("rangeError", { ...range }));
       return;
     }
-    if (sourceFields && !validToken(draft.sourceAddress)) {
+    if (sourceAddressField && !validToken(draft.sourceAddress)) {
       setError(tc("noSpacesOrCommas", { field: tc("sourceAddress") }));
       return;
     }
@@ -178,8 +180,8 @@ function CollectorModal({
     const after = { ...draft, server };
     const send = () => {
       if (create && kind === "sflow") return systemSettingsService.createSflow(interfaces, after);
-      if (create) return systemSettingsService.createFlowAccounting(interfaces, server ? after : null, serverSourceNode);
-      if (kind === "netflow") return systemSettingsService.saveNetflowServer(loaded, after, serverSourceNode);
+      if (create) return systemSettingsService.createFlowAccounting(interfaces, server ? after : null, serverNodes);
+      if (kind === "netflow") return systemSettingsService.saveNetflowServer(loaded, after, serverNodes);
       if (kind === "sflow") return systemSettingsService.saveSflowServer(loaded, after);
       return systemSettingsService.saveFlowAccountingSflowServer(loaded, after);
     };
@@ -199,7 +201,7 @@ function CollectorModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-md" aria-describedby={undefined}>
+      <DialogContent className="sm:max-w-md max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -233,27 +235,31 @@ function CollectorModal({
               />
             </div>
           </div>
-          {sourceFields && (
+          {(sourceAddressField || sourceInterfaceField) && (
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label htmlFor="collector-source-address" className="text-xs">{tc("sourceAddress")}</Label>
-                <Input
-                  id="collector-source-address"
-                  value={draft.sourceAddress}
-                  onChange={(e) => setDraft({ ...draft, sourceAddress: e.target.value })}
-                  className="font-mono text-sm"
-                />
-              </div>
-              <div className="space-y-1">
-                <Label htmlFor="collector-source-interface" className="text-xs">{tc("sourceInterface")}</Label>
-                <InterfaceSelect
-                  id="collector-source-interface"
-                  value={draft.sourceInterface}
-                  onValueChange={(sourceInterface) => setDraft({ ...draft, sourceInterface })}
-                  noneOption={{ label: tc("none"), value: "" }}
-                  className="font-mono text-sm"
-                />
-              </div>
+              {sourceAddressField && (
+                <div className="space-y-1">
+                  <Label htmlFor="collector-source-address" className="text-xs">{tc("sourceAddress")}</Label>
+                  <Input
+                    id="collector-source-address"
+                    value={draft.sourceAddress}
+                    onChange={(e) => setDraft({ ...draft, sourceAddress: e.target.value })}
+                    className="font-mono text-sm"
+                  />
+                </div>
+              )}
+              {sourceInterfaceField && (
+                <div className="space-y-1">
+                  <Label htmlFor="collector-source-interface" className="text-xs">{tc("sourceInterface")}</Label>
+                  <InterfaceSelect
+                    id="collector-source-interface"
+                    value={draft.sourceInterface}
+                    onValueChange={(sourceInterface) => setDraft({ ...draft, sourceInterface })}
+                    noneOption={{ label: tc("none"), value: "" }}
+                    className="font-mono text-sm"
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -271,9 +277,15 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const tc = useTranslations("common");
   const tg = useTranslations("systemGeneral");
   const { versioned_nodes: nodes, ranges } = capabilities;
-  const netflowSourceNode = nodes["flow-accounting netflow source-address"] === true;
-  const netflowTimeoutNode = nodes["flow-accounting netflow active-timeout"] === true;
-  const serverSourceNode = nodes["flow-accounting netflow server source-address"] === true;
+  const netflowNodes: NetflowNodes = {
+    sourceAddress: nodes["flow-accounting netflow source-address"] === true,
+    activeTimeout: nodes["flow-accounting netflow active-timeout"] === true,
+    inactiveTimeout: nodes["flow-accounting netflow inactive-timeout"] === true,
+  };
+  const serverNodes: NetflowServerNodes = {
+    sourceAddress: nodes["flow-accounting netflow server source-address"] === true,
+    sourceInterface: nodes["flow-accounting netflow server source-interface"] === true,
+  };
   const faSflowNode = nodes["flow-accounting sflow"] === true;
   const sflowEgressNode = nodes["sflow enable-egress"] === true;
   const netflowOptional = capabilities.netflow_optional === true;
@@ -312,23 +324,22 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const netflowServers = config.flow_accounting?.netflow?.servers ?? [];
   const netflow = useCardDraft({
     loaded: netflowValues(config),
-    opsOf: (before, after) => netflowOps(before, after, { sourceAddress: netflowSourceNode, timeouts: netflowTimeoutNode }),
-    save: (before, after) =>
-      systemSettingsService.saveNetflow(before, after, { sourceAddress: netflowSourceNode, timeouts: netflowTimeoutNode }),
+    opsOf: (before, after) => netflowOps(before, after, netflowNodes),
+    save: (before, after) => systemSettingsService.saveNetflow(before, after, netflowNodes),
     check: (draft) => {
       if (needsFlowInterface) return needsFlowInterface;
       if (netflowServers.length === 0) return t("flow.netflowNeedsCollector");
-      if (!validEngineId(draft.engineId)) return t("flow.engineIdInvalid");
-      if (netflowSourceNode && !validToken(draft.sourceAddress)) return tc("noSpacesOrCommas", { field: tc("sourceAddress") });
+      if (!validEngineId(draft.engineId, { whole: ranges.netflow_engine_id, part: ranges.netflow_engine_id_part })) {
+        return t("flow.engineIdInvalid");
+      }
+      if (netflowNodes.sourceAddress && !validToken(draft.sourceAddress)) {
+        return tc("noSpacesOrCommas", { field: tc("sourceAddress") });
+      }
       const range = rangeProblem([
-        [t("flow.maxFlows"), draft.maxFlows, NETFLOW_U32_RANGE],
-        [t("flow.samplingRate"), draft.samplingRate, NETFLOW_U32_RANGE],
-        ...(netflowTimeoutNode
-          ? ([
-              [t("flow.activeTimeout"), draft.activeTimeout, NETFLOW_FLOW_TIMEOUT_RANGE],
-              [t("flow.inactiveTimeout"), draft.inactiveTimeout, NETFLOW_FLOW_TIMEOUT_RANGE],
-            ] as [string, string, NumberBounds][])
-          : []),
+        [t("flow.maxFlows"), draft.maxFlows, ranges.netflow_max_flows],
+        [t("flow.samplingRate"), draft.samplingRate, ranges.netflow_sampling_rate],
+        [t("flow.activeTimeout"), draft.activeTimeout, netflowNodes.activeTimeout ? ranges.netflow_active_timeout : undefined],
+        [t("flow.inactiveTimeout"), draft.inactiveTimeout, netflowNodes.inactiveTimeout ? ranges.netflow_inactive_timeout : undefined],
       ]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -392,7 +403,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
     ({ netflow: netflowServers, sflow: sflowServers, faSflow: faSflowServers })[kind];
   const portRangeOf = (kind: CollectorKind): NumberBounds | undefined =>
     ({
-      netflow: NETFLOW_SERVER_PORT_RANGE,
+      netflow: ranges.netflow_server_port,
       sflow: ranges.sflow_server_port,
       faSflow: ranges.flow_accounting_sflow_server_port,
     })[kind];
@@ -434,8 +445,9 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
 
   const collectorCard = (kind: CollectorKind, title: string, empty: string) => {
     const servers = serversOf(kind);
-    const sources = kind === "netflow" && serverSourceNode;
-    const columns = 2 + (sources ? 2 : 0) + (isReadOnly ? 0 : 1);
+    const sourceAddresses = kind === "netflow" && serverNodes.sourceAddress;
+    const sourceInterfaces = kind === "netflow" && serverNodes.sourceInterface;
+    const columns = 2 + Number(sourceAddresses) + Number(sourceInterfaces) + (isReadOnly ? 0 : 1);
     return (
       <Card>
         <CardHeader>
@@ -454,8 +466,8 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
               <TableRow>
                 <TableHead>{tc("server")}</TableHead>
                 <TableHead>{tc("port")}</TableHead>
-                {sources && <TableHead>{tc("sourceAddress")}</TableHead>}
-                {sources && <TableHead>{tc("sourceInterface")}</TableHead>}
+                {sourceAddresses && <TableHead>{tc("sourceAddress")}</TableHead>}
+                {sourceInterfaces && <TableHead>{tc("sourceInterface")}</TableHead>}
                 {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
               </TableRow>
             </TableHeader>
@@ -473,8 +485,8 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
                     <TableRow key={row.server}>
                       <TableCell className="font-mono">{row.server}</TableCell>
                       <TableCell>{row.port || <span className="text-muted-foreground">{tc("default")}</span>}</TableCell>
-                      {sources && <TableCell className="font-mono">{row.sourceAddress || "—"}</TableCell>}
-                      {sources && <TableCell className="font-mono">{row.sourceInterface || "—"}</TableCell>}
+                      {sourceAddresses && <TableCell className="font-mono">{row.sourceAddress || "—"}</TableCell>}
+                      {sourceInterfaces && <TableCell className="font-mono">{row.sourceInterface || "—"}</TableCell>}
                       {!isReadOnly && (
                         <TableCell className="text-right">
                           <Button
@@ -587,7 +599,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
             label={t("flow.maxFlows")}
             value={netflow.shown.maxFlows}
             editing={netflow.editing}
-            bounds={NETFLOW_U32_RANGE}
+            bounds={ranges.netflow_max_flows}
             onChange={(maxFlows) => netflow.update({ maxFlows })}
           />
           <TextField
@@ -595,10 +607,10 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
             label={t("flow.samplingRate")}
             value={netflow.shown.samplingRate}
             editing={netflow.editing}
-            bounds={NETFLOW_U32_RANGE}
+            bounds={ranges.netflow_sampling_rate}
             onChange={(samplingRate) => netflow.update({ samplingRate })}
           />
-          {netflowSourceNode && (
+          {netflowNodes.sourceAddress && (
             <TextField
               id="netflow-source-address"
               label={tc("sourceAddress")}
@@ -607,25 +619,25 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
               onChange={(sourceAddress) => netflow.update({ sourceAddress })}
             />
           )}
-          {netflowTimeoutNode && (
-            <>
-              <TextField
-                id="netflow-active-timeout"
-                label={t("flow.activeTimeout")}
-                value={netflow.shown.activeTimeout}
-                editing={netflow.editing}
-                bounds={NETFLOW_FLOW_TIMEOUT_RANGE}
-                onChange={(activeTimeout) => netflow.update({ activeTimeout })}
-              />
-              <TextField
-                id="netflow-inactive-timeout"
-                label={t("flow.inactiveTimeout")}
-                value={netflow.shown.inactiveTimeout}
-                editing={netflow.editing}
-                bounds={NETFLOW_FLOW_TIMEOUT_RANGE}
-                onChange={(inactiveTimeout) => netflow.update({ inactiveTimeout })}
-              />
-            </>
+          {netflowNodes.activeTimeout && (
+            <TextField
+              id="netflow-active-timeout"
+              label={t("flow.activeTimeout")}
+              value={netflow.shown.activeTimeout}
+              editing={netflow.editing}
+              bounds={ranges.netflow_active_timeout}
+              onChange={(activeTimeout) => netflow.update({ activeTimeout })}
+            />
+          )}
+          {netflowNodes.inactiveTimeout && (
+            <TextField
+              id="netflow-inactive-timeout"
+              label={t("flow.inactiveTimeout")}
+              value={netflow.shown.inactiveTimeout}
+              editing={netflow.editing}
+              bounds={ranges.netflow_inactive_timeout}
+              onChange={(inactiveTimeout) => netflow.update({ inactiveTimeout })}
+            />
           )}
         </div>
       </EditableCard>
@@ -758,7 +770,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         existing={serversOf(collectorKind).map((server) => server.server)}
         create={(collectorKind === "netflow" && !flowConfigured) || (collectorKind === "sflow" && !sflowConfigured)}
         serverOptional={netflowOptional}
-        serverSourceNode={serverSourceNode}
+        serverNodes={serverNodes}
         portRange={portRangeOf(collectorKind)}
         blocked={collectorKind === "faSflow" ? needsFlowInterface : null}
         saving={busy}
