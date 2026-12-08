@@ -7,14 +7,19 @@ them only as the text table behind ``Show(path: ["firewall", "statistics"])``.
 import json
 import logging
 import re
-from typing import List, Optional
+from typing import List, Optional, cast
 
 import httpx
 from pydantic import BaseModel, Field
 
+from gql_show import gql_text, show_field
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.firewall import FirewallStatisticsMapper
+
 logger = logging.getLogger(__name__)
 
 FIREWALL_STATS_INTEREST = "firewall-statistics"
+FIREWALL_STATS_ALIAS = "FirewallStatistics"
 TOP_FIREWALL_HITS = 10
 
 _RULESET_HEADER = re.compile(r'^(ipv4|ipv6|bridge) Firewall "([^"]+)"\s*$')
@@ -44,16 +49,12 @@ class FirewallHitsResponse(BaseModel):
     total: int = 0
 
 
-def firewall_gql_fields(key_literal: str) -> List[str]:
-    """GraphQL alias for ``show firewall statistics``.
+def firewall_gql_fields(key_literal: str, mapper: FirewallStatisticsMapper) -> List[str]:
+    """GraphQL alias for ``show firewall statistics`` on the mapper's op path.
 
     ``key_literal`` must already be ``json.dumps(api_key)``.
     """
-    return [
-        "FirewallStatistics: Show(data: {"
-        f"key: {key_literal}, path: [\"firewall\", \"statistics\"]"
-        "}) { success errors data { result } }"
-    ]
+    return [show_field(FIREWALL_STATS_ALIAS, key_literal, mapper.get_statistics_show_path())]
 
 
 def chain_key(quoted: str) -> tuple[str, bool]:
@@ -299,12 +300,17 @@ def firewall_hits_for_viewer(
 async def fetch_firewall_statistics_text(service) -> Optional[str]:
     """Fetch the statistics table. ``None`` means the query failed.
 
-    An empty ruleset is a successful string (often just the header), not None.
+    A ``Show`` that comes back ``success: false`` is a failed read. An empty
+    ruleset is a successful string (often just the header), not None.
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = {"query": "{ " + " ".join(firewall_gql_fields(json.dumps(api_key))) + " }"}
     try:
+        mapper = cast(
+            FirewallStatisticsMapper,
+            CommandMapperRegistry.get_mapper("firewall_statistics", service.get_version() or ""),
+        )
+        payload = {"query": "{ " + " ".join(firewall_gql_fields(json.dumps(api_key), mapper)) + " }"}
         async with httpx.AsyncClient(verify=service.config.verify, timeout=20.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:
@@ -313,14 +319,7 @@ async def fetch_firewall_statistics_text(service) -> Optional[str]:
         body = resp.json()
         if body.get("errors"):
             logger.warning("GraphQL firewall statistics errors: %s", body["errors"])
-        node = (body.get("data") or {}).get("FirewallStatistics") or {}
-        if node.get("success") is False:
-            logger.warning("GraphQL firewall statistics op failed: %s", node.get("errors"))
-            return None
-        result = (node.get("data") or {}).get("result")
-        if not isinstance(result, str):
-            return None
-        return result
+        return gql_text(body.get("data"), FIREWALL_STATS_ALIAS)
     except Exception as exc:
         if isinstance(exc, httpx.TimeoutException):
             logger.warning("GraphQL firewall statistics fetch timed out")

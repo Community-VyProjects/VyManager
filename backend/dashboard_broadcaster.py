@@ -431,20 +431,22 @@ class DeviceDataBroadcaster:
         # Whether IPSec is configured (gates the show ipsec connections fetch).
         self._ipsec_configured: Optional[bool] = None
         # Whether service pppoe-server is configured (gates the sessions fetch).
-        self._pppoe_configured: bool = False
+        self._pppoe_configured: Optional[bool] = None
         self._pppoe_task: Optional[asyncio.Task] = None
         # Transceiver DDM runs on its own task: one ``ethtool --module-info`` per
         # physical port, so its cost grows with port count and must never ride
         # the shared query. Interest-gated like PPPoE sessions.
         self._transceiver_task: Optional[asyncio.Task] = None
-        self._transceiver_interfaces: list[str] = []
+        # Physical Ethernet ports; None until the first config read.
+        self._transceiver_interfaces: Optional[list[str]] = None
         self._transceiver_pending: list[str] = []
         self._last_transceiver_query_time: float = 0.0
         # Firewall statistics walks every nft ruleset. Interest-gated and kept
         # off the shared query so a dashboard without the hits card pays nothing.
         self._firewall_task: Optional[asyncio.Task] = None
         self._last_firewall_query_time: float = 0.0
-        self._zone_chains: dict[str, set[str]] = {"ipv4": set(), "ipv6": set()}
+        # Zone chain names; None until the first config read.
+        self._zone_chains: Optional[dict[str, set[str]]] = None
 
     # ------------------------------------------------------------------
     # Public API
@@ -533,7 +535,9 @@ class DeviceDataBroadcaster:
 
         SystemStatus carries memory, version and load, so its failure keeps the
         last snapshot. A failed CPU or Storage read reuses the last good CPU
-        count or disk list; with none yet the event waits for one.
+        count or disk list; with none yet the disk list is empty and the load
+        percentages are unknown (``None``), and memory, version and uptime
+        still go out.
         """
         try:
             sys_result = gql_result(gql, "SystemStatus")
@@ -543,15 +547,18 @@ class DeviceDataBroadcaster:
                 self._last_cpu_count = cpu_result.get("count", 1)
             if isinstance(storage_result, (dict, list)):
                 self._last_disk = parse_gql_storage(storage_result)
-            if not isinstance(sys_result, dict) or self._last_cpu_count is None or self._last_disk is None:
+            if not isinstance(sys_result, dict):
                 return
+            load = parse_gql_load(sys_result.get("uptime") or {}, self._last_cpu_count or 1)
+            if self._last_cpu_count is None:
+                load = {**load, "load_1min": None, "load_5min": None, "load_15min": None}
             self._push_to_all({
                 "type": "system-info",
                 "data": {
                     "memory": parse_gql_memory(sys_result.get("ram") or {}),
                     "version": parse_gql_version(sys_result.get("version") or {}),
-                    "disk": self._last_disk,
-                    "load": parse_gql_load(sys_result.get("uptime") or {}, self._last_cpu_count),
+                    "disk": self._last_disk if self._last_disk is not None else [],
+                    "load": load,
                 },
             })
         except Exception:
@@ -798,6 +805,9 @@ class DeviceDataBroadcaster:
                 return
             if not self._has_interest("pppoe-sessions"):
                 return
+            if self._pppoe_configured is None:
+                # No config read yet: nothing is known about the server.
+                return
             if not self._pppoe_configured:
                 self._push_to_all({
                     "type": "pppoe-sessions",
@@ -850,6 +860,9 @@ class DeviceDataBroadcaster:
             now = asyncio.get_event_loop().time()
             if (now - self._last_transceiver_query_time) < _TRANSCEIVER_MIN_INTERVAL:
                 return
+            if self._transceiver_interfaces is None:
+                # No config read yet: the port list is unknown.
+                return
             if not self._transceiver_interfaces:
                 # No physical Ethernet ports configured: nothing to sweep.
                 self._push_to_all({
@@ -887,15 +900,16 @@ class DeviceDataBroadcaster:
                     text = None
                 self._firewall_task = None
                 self._last_firewall_query_time = asyncio.get_event_loop().time()
-                if text is not None:
+                if text is not None and self._zone_chains is not None:
+                    zone_chains = self._zone_chains
                     parsed = parse_firewall_statistics(text)
                     self._push_to_all({
                         "type": FIREWALL_STATS_INTEREST,
                         "data": {
                             "rules": [rule.model_dump() for rule in parsed.rules],
                             "zone_chains": {
-                                "ipv4": sorted(self._zone_chains.get("ipv4") or []),
-                                "ipv6": sorted(self._zone_chains.get("ipv6") or []),
+                                "ipv4": sorted(zone_chains.get("ipv4") or []),
+                                "ipv6": sorted(zone_chains.get("ipv6") or []),
                             },
                         },
                     })
@@ -905,6 +919,9 @@ class DeviceDataBroadcaster:
             if not self._has_interest(FIREWALL_STATS_INTEREST):
                 return
             if self._firewall_task is not None:
+                return
+            if self._zone_chains is None:
+                # No config read yet: the zone chains are unknown.
                 return
             now = asyncio.get_event_loop().time()
             if (now - self._last_firewall_query_time) < _FIREWALL_STATS_MIN_INTERVAL:

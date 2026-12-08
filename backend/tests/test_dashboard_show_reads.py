@@ -21,11 +21,13 @@ from fastapi import HTTPException, Request
 
 import dashboard_broadcaster as pump
 import routers.show as show_router
+from firewall_statistics import fetch_firewall_statistics_text, firewall_gql_fields
 from gql_show import gql_errors, gql_result, gql_text, op_field, show_field
 from hardware_status import build_hardware_status, hardware_gql_fields, hardware_read_failed
 from transceiver_status import transceiver_gql_fields
 from vrrp_status import build_vrrp_status, vrrp_gql_fields
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.firewall import FirewallStatisticsMapper
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
@@ -131,15 +133,27 @@ def test_mapper_op_paths(version):
     env = _mapper("system_environment", SystemEnvironmentMapper, version)
     wg = _mapper("wireguard", WireGuardMapper, version)
     catalog = _mapper("interface_catalog", InterfaceCatalogMapper, version)
+    firewall = _mapper("firewall_statistics", FirewallStatisticsMapper, version)
     assert ha.get_vrrp_show_path() == ["vrrp"]
     assert env.get_sensors_show_path() == ["environment", "sensors"]
     assert wg.get_interface_summary_show_path("wg0") == ["interfaces", "wireguard", "wg0", "summary"]
     assert catalog.get_ethernet_transceiver_show_path("eth0") == ["interfaces", "ethernet", "eth0", "transceiver"]
+    assert firewall.get_statistics_show_path() == ["firewall", "statistics"]
 
 
-def test_system_environment_is_one_class_for_every_version():
+def test_op_mode_mappers_are_one_class_for_every_version():
     for version in VERSIONS:
         assert type(_mapper("system_environment", SystemEnvironmentMapper, version)) is SystemEnvironmentMapper
+        assert type(_mapper("firewall_statistics", FirewallStatisticsMapper, version)) is FirewallStatisticsMapper
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_firewall_statistics_field_is_the_old_query(version):
+    """The move onto the mapper does not change what the device receives."""
+    mapper = _mapper("firewall_statistics", FirewallStatisticsMapper, version)
+    assert firewall_gql_fields('"key"', mapper) == [
+        'FirewallStatistics: Show(data: {key: "key", path: ["firewall", "statistics"]}) ' + SELECTION
+    ]
 
 
 @pytest.mark.parametrize("version", VERSIONS)
@@ -227,10 +241,15 @@ def test_every_path_comes_from_the_registered_mapper(monkeypatch):
         def get_ethernet_transceiver_show_path(self, interface):
             return ["tagged-transceiver", interface]
 
+    class TaggedFirewall(FirewallStatisticsMapper):
+        def get_statistics_show_path(self):
+            return ["tagged-firewall"]
+
     monkeypatch.setitem(CommandMapperRegistry._features, "high_availability", TaggedHa)
     monkeypatch.setitem(CommandMapperRegistry._features, "system_environment", TaggedEnv)
     monkeypatch.setitem(CommandMapperRegistry._features, "wireguard", TaggedWg)
     monkeypatch.setitem(CommandMapperRegistry._features, "interface_catalog", TaggedCatalog)
+    monkeypatch.setitem(CommandMapperRegistry._features, "firewall_statistics", TaggedFirewall)
 
     query = pump._build_gql_payload("key", "1.4", include_vrrp=True)["query"]
     assert '["tagged-vrrp"]' in query
@@ -240,9 +259,11 @@ def test_every_path_comes_from_the_registered_mapper(monkeypatch):
     asyncio.run(pump._fetch_gql_transceivers(_Service(), ["eth0"]))
     asyncio.run(show_router._fetch_graphql_hardware(_Service()))
     asyncio.run(pump._fetch_gql_wg_status(_Service(), ["wg0"]))
+    asyncio.run(fetch_firewall_statistics_text(_Service()))
     assert '["tagged-transceiver", "eth0"]' in client.queries[0]
     assert '["tagged-sensors"]' in client.queries[1]
     assert '["tagged-summary", "wg0"]' in client.queries[2]
+    assert '["tagged-firewall"]' in client.queries[3]
 
     broadcaster, _pushed = _pump()
     asyncio.run(broadcaster._refresh_config_state())
@@ -257,6 +278,7 @@ def test_no_touched_builder_writes_an_op_path_list():
         "transceiver_status.py": {"transceiver_gql_fields"},
         "dashboard_broadcaster.py": {"_build_gql_payload", "_build_gql_wg_status_payload"},
         "routers/show.py": {"_fetch_graphql_hardware"},
+        "firewall_statistics.py": {"firewall_gql_fields", "fetch_firewall_statistics_text"},
     }
     for rel, names in targets.items():
         tree = ast.parse((ROOT / rel).read_text())
@@ -406,15 +428,24 @@ def test_good_shared_reads_push_their_events():
 def test_system_info_reuses_the_last_cpu_count_and_disk(failed):
     broadcaster, pushed = _pump()
     broadcaster._broadcast_system_info({**GOOD_SLOW, failed: FAILED})
-    # No good value yet: wait for one rather than push a made-up count or disk.
-    assert pushed == []
+    # No good value yet: memory, version and uptime still go out; the failed
+    # part is empty (disk) or unknown (load percentages), never made up.
+    assert len(pushed) == 1
+    early = pushed[0]["data"]
+    assert early["load"]["uptime"] == 60
+    if failed == "CPU":
+        assert early["load"]["load_1min"] is None
+        assert early["disk"][0]["filesystem"] == "/dev/xvda3"
+    else:
+        assert early["disk"] == []
+        assert early["load"]["load_1min"] == 50.0
 
     broadcaster._broadcast_system_info(GOOD_SLOW)
     first = pushed[-1]["data"]
     assert first["disk"][0]["filesystem"] == "/dev/xvda3"
     assert first["load"]["load_1min"] == 50.0  # 1.0 over 2 CPUs
     broadcaster._broadcast_system_info({**GOOD_SLOW, failed: FAILED})
-    assert len(pushed) == 2
+    assert len(pushed) == 3
     assert pushed[-1]["data"]["disk"] == first["disk"]
     assert pushed[-1]["data"]["load"] == first["load"]
 
@@ -601,6 +632,21 @@ def test_wireguard_status_fetch_drops_failed_interfaces(monkeypatch):
     assert result == {"WGStatus_wg0": _ok("peer: x\n")}
 
 
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ({"data": {"FirewallStatistics": FAILED}}, None),
+        ({"data": {"FirewallStatistics": {"data": {"result": "text"}}}}, None),
+        ({"errors": [{"message": "boom"}], "data": None}, None),
+        ({"data": {"FirewallStatistics": _ok("")}}, ""),
+        ({"data": {"FirewallStatistics": _ok("ipv4 Firewall \"forward filter\"\n")}}, "ipv4 Firewall \"forward filter\"\n"),
+    ],
+)
+def test_firewall_statistics_failed_show_is_none(monkeypatch, body, expected):
+    _client(monkeypatch, body)
+    assert asyncio.run(fetch_firewall_statistics_text(_Service())) == expected
+
+
 @pytest.mark.parametrize("body", [{"errors": [{"message": "boom"}], "data": None}, {}])
 def test_status_fetches_without_data_are_a_miss(monkeypatch, body):
     _client(monkeypatch, body)
@@ -655,17 +701,58 @@ def test_slow_cycle_without_a_config_read_pushes_no_feature_payload(monkeypatch)
 
     broadcaster = pump.DeviceDataBroadcaster("instance", service=Unreadable())
     queue: asyncio.Queue = asyncio.Queue(maxsize=64)
-    broadcaster._subscribers.append((queue, frozenset()))
+    broadcaster._subscribers.append(
+        (queue, frozenset({"pppoe-sessions", "transceiver-health", "firewall-statistics"}))
+    )
+    started = []
 
     async def fetch(service, **kwargs):
         return GOOD_SLOW
 
+    def never(name):
+        async def fetcher(*_args, **_kwargs):
+            started.append(name)
+            return None
+
+        return fetcher
+
     monkeypatch.setattr(pump, "_fetch_graphql_dashboard", fetch)
+    monkeypatch.setattr(pump, "load_pppoe_sessions", never("pppoe"))
+    monkeypatch.setattr(pump, "_fetch_gql_transceivers", never("transceiver"))
+    monkeypatch.setattr(pump, "fetch_firewall_statistics_text", never("firewall"))
     _run_cycles(broadcaster, 1, monkeypatch)
     types = set()
     while not queue.empty():
         types.add(queue.get_nowait()["type"])
-    assert types.isdisjoint({"wireguard-peers", "vrrp-status", "bgp-status", "ipsec-status", "openvpn-status"})
+    assert types.isdisjoint({
+        "wireguard-peers", "vrrp-status", "bgp-status", "ipsec-status", "openvpn-status",
+        "pppoe-sessions", "transceiver-health", "firewall-statistics",
+    })
+    assert started == []
+    assert broadcaster._pppoe_task is None
+    assert broadcaster._transceiver_task is None
+    assert broadcaster._firewall_task is None
+
+
+def test_firewall_statistics_reply_waits_for_the_zone_chains():
+    async def scenario():
+        broadcaster, pushed = _pump()
+
+        async def text():
+            return ""
+
+        broadcaster._firewall_task = asyncio.create_task(text())
+        await broadcaster._firewall_task
+        broadcaster._handle_firewall_cycle(start=False)
+        assert pushed == []  # zone chains never read
+
+        broadcaster._zone_chains = {"ipv4": {"ZONE-A"}, "ipv6": set()}
+        broadcaster._firewall_task = asyncio.create_task(text())
+        await broadcaster._firewall_task
+        broadcaster._handle_firewall_cycle(start=False)
+        assert pushed[-1]["data"]["zone_chains"] == {"ipv4": ["ZONE-A"], "ipv6": []}
+
+    asyncio.run(scenario())
 
 
 def test_stream_looks_up_the_pump_where_it_subscribes():

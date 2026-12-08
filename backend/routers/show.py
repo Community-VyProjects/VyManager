@@ -516,7 +516,8 @@ async def dashboard_stream(
     that runs a single set of VyOS GraphQL queries.
 
     Fast data  (interface counters): every 3 s.
-    Slow data  (system info and WG config): every 15 s.
+    Slow data  (system info, hardware sensors and the config-derived gates,
+    including the WireGuard interfaces from the cached config): every 15 s.
     PPPoE sessions when requested: every 3 s.
     WG live peers: background task, 15 s minimum between queries.
 
