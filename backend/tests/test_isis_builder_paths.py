@@ -359,6 +359,19 @@ def test_isis_capabilities_read_mapper_allowlists():
     ("delete_sr_srv6_node_msd", ("max-foo",)),
     ("delete_frr_lfa_priority_limit_all_levels", ("urgent",)),
     ("delete_frr_lfa_tiebreaker_index_all_levels", ("random", "1")),
+    # Level children are level-1 and level-2 only (level-1-2 is a global level value).
+    ("set_redistribute_ipv4", ("bgp", "level-1-2")),
+    ("delete_redistribute_ipv4", ("bgp", "level-3")),
+    ("set_redistribute_ipv6_metric", ("connected", "level-1-2", "5")),
+    ("delete_redistribute_ipv4_route_map", ("bgp", "x")),
+    ("set_default_info_ipv4", ("level-1-2",)),
+    ("delete_default_info_ipv6_metric", ("level-3",)),
+    ("set_frr_lfa_priority_limit", ("critical", "level-1-2")),
+    ("set_frr_lfa_tiebreaker_index", ("downstream", "1", "level-3")),
+    ("set_frr_lfa_remote_prefix_list", ("FOO", "level-1-2")),
+    ("delete_frr_lfa_remote_prefix_list", ("FOO", "level-3")),
+    ("set_level", ("level-2-only",)),
+    ("set_interface_circuit_type", ("eth0", "level-2")),
 ])
 def test_builder_rejects_values_the_lab_does_not_allow(version, method, args):
     builder = IsisBatchBuilder(version=version)

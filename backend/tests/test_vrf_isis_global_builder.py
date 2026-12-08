@@ -31,6 +31,7 @@ VERSIONS = ["1.4", "1.5", "2026.09.23-0027-rolling"]
 SAMPLES = {
     "protocol": "bgp",
     "level": "level-1",
+    "circuit_type": "level-1-2",
     "priority": "critical",
     "tb_type": "downstream",
     "msd_type": "max-end-d",

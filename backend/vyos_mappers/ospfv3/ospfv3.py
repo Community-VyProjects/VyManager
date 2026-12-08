@@ -30,6 +30,10 @@ class Ospfv3Mapper(BaseFeatureMapper):
     def redistribute_protocol_list(self) -> List[str]:
         return ["babel", "bgp", "connected", "isis", "kernel", "ripng", "static"]
 
+    def _require_redistribute(self, protocol: str) -> None:
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported on this device")
+
     def network_types(self) -> List[str]:
         return ["broadcast", "point-to-point"]
 
@@ -55,6 +59,7 @@ class Ospfv3Mapper(BaseFeatureMapper):
         return ["protocols", "ospfv3", "interface", iface]
 
     def _redistribute(self, protocol: str) -> List[str]:
+        self._require_redistribute(protocol)
         return ["protocols", "ospfv3", "redistribute", protocol]
 
     # ========================================================================

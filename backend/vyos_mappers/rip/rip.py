@@ -3,7 +3,7 @@
 The command tree is the same on VyOS 1.4 and 1.5 except ``redistribute nhrp``,
 which only 1.5 has (``rip_versions/v1_5.py``).
 """
-from typing import Any, Dict, FrozenSet, List
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 
@@ -19,12 +19,12 @@ class RipMapper(BaseFeatureMapper):
     def _rip(self) -> List[str]:
         return ["protocols", "rip"]
 
-    def redistribute_protocols(self) -> FrozenSet[str]:
+    def redistribute_protocol_list(self) -> List[str]:
         """``protocols rip redistribute`` sources on this device."""
-        return self._REDISTRIBUTE
+        return sorted(self._REDISTRIBUTE)
 
     def _require_redistribute(self, protocol: str) -> None:
-        if protocol not in self.redistribute_protocols():
+        if protocol not in self.redistribute_protocol_list():
             raise ValueError(f"redistribute {protocol} is not supported on this device")
 
     # ========================================================================

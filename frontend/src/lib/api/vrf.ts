@@ -7,6 +7,7 @@
 
 import { apiClient } from "./client";
 import { IsisService, type BatchOperation, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
+import type { OspfCapabilities } from "./ospf";
 import type { StaticRoute } from "./static-routes";
 import {
   deleteStaticRouteOps,
@@ -286,10 +287,11 @@ export interface VrfCapabilities {
     static_route_bfd_source_profile: VrfFeatureFlag;
     static_route_dhcp_interface_multi: VrfFeatureFlag;
     ospf_retransmit_window: VrfFeatureFlag;
-    ospf_redistribute: VrfFeatureFlag & { protocols: string[] };
     bgp_redistribute_nhrp: VrfFeatureFlag;
     l2vpn_evpn_control_flags: VrfFeatureFlag;
   };
+  /** VRF OSPF runs the global OSPF builder: these are its capabilities. */
+  ospf: OspfCapabilities;
   /** VRF IS-IS runs the global IS-IS builder: these are its capabilities. */
   isis: IsisCapabilities;
   instance_name?: string;

@@ -107,7 +107,7 @@ export function VrfOspfTab({ vrf, capabilities, canWrite, onRefresh }: VrfOspfTa
         OSPF_INTERFACE_GROUP,
         {
           ...OSPF_REDISTRIBUTE_GROUP,
-          fixedIds: (capabilities.features.ospf_redistribute?.protocols ?? []).map((p) => ({ value: p, label: p })),
+          fixedIds: capabilities.ospf.features.redistribute.protocols.map((p) => ({ value: p, label: p })),
         },
         OSPF_SUMMARY_ADDRESS_GROUP,
         OSPF_NEIGHBOR_GROUP,

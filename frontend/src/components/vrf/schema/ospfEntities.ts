@@ -179,7 +179,7 @@ export const OSPF_REDISTRIBUTE_GROUP: EntityGroupSpec = {
   label: "Redistribute",
   rawKey: "redistribute",
   createOp: "vrf_ospf_redistribute",
-  // The sources are the device's list (capabilities.features.ospf_redistribute); VrfOspfTab fills them.
+  // The sources are the global OSPF builder's list (capabilities.ospf.features.redistribute); VrfOspfTab fills them.
   fixedIds: [],
   schema: [
     {

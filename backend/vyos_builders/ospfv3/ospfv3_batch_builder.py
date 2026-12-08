@@ -98,11 +98,6 @@ class Ospfv3BatchBuilder(BatchBuilder):
     def m(self) -> Ospfv3Mapper:
         return cast(Ospfv3Mapper, self.mappers[self.mapper_key])
 
-    def _protocol(self, protocol: str) -> str:
-        if protocol not in self.m.redistribute_protocol_list():
-            raise ValueError(f"redistribute {protocol} is not supported")
-        return protocol
-
     def _metric_type(self, value: str) -> str:
         text = str(value).strip()
         if text not in self.m.metric_types():
@@ -293,28 +288,28 @@ class Ospfv3BatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_redistribute(self, protocol: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_redistribute(self._protocol(protocol)))
+        return self.add_set(self.m.get_redistribute(protocol))
 
     def set_redistribute_metric(self, protocol: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric(self._protocol(protocol), _number("metric", value)))
+        return self.add_set(self.m.get_redistribute_metric(protocol, _number("metric", value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "Ospfv3BatchBuilder":
-        return self.add_delete(self.m.get_redistribute_metric_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
 
     def set_redistribute_metric_type(self, protocol: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric_type(self._protocol(protocol), self._metric_type(value)))
+        return self.add_set(self.m.get_redistribute_metric_type(protocol, self._metric_type(value)))
 
     def delete_redistribute_metric_type(self, protocol: str) -> "Ospfv3BatchBuilder":
-        return self.add_delete(self.m.get_redistribute_metric_type_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_metric_type_delete(protocol))
 
     def set_redistribute_route_map(self, protocol: str, value: str) -> "Ospfv3BatchBuilder":
-        return self.add_set(self.m.get_redistribute_route_map(self._protocol(protocol), value))
+        return self.add_set(self.m.get_redistribute_route_map(protocol, value))
 
     def delete_redistribute_route_map(self, protocol: str) -> "Ospfv3BatchBuilder":
-        return self.add_delete(self.m.get_redistribute_route_map_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_route_map_delete(protocol))
 
     def delete_redistribute(self, protocol: str) -> "Ospfv3BatchBuilder":
-        return self.add_delete(self.m.get_redistribute_delete(self._protocol(protocol)))
+        return self.add_delete(self.m.get_redistribute_delete(protocol))
 
     # ========================================================================
     # Default Information

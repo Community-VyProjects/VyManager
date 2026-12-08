@@ -16,6 +16,7 @@ from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.isis.isis_batch_builder import IsisBatchBuilder
 from vyos_builders.ospf.ospf_batch_builder import OspfBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
+from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.babel.babel_versions import get_babel_mapper
 from vyos_mappers.bgp.bgp_versions import get_bgp_mapper
 from vyos_mappers.firewall.zones_versions import get_firewall_zones_mapper
@@ -103,6 +104,25 @@ def test_isis_15_redistribute_nhrp_deletes(getter, args, tail):
     isis = get_isis_mapper("1.5")
     path = getattr(isis, getter)("ipv4", "nhrp", *args)
     assert path == ["protocols", "isis", "redistribute", "ipv4", "nhrp", *tail]
+
+
+_SINGLE_FAMILY_REDISTRIBUTE_GETTERS = [
+    ("get_redistribute", ()),
+    ("get_redistribute_delete", ()),
+    ("get_redistribute_metric", ("5",)),
+    ("get_redistribute_metric_delete", ()),
+    ("get_redistribute_route_map", ("RM",)),
+    ("get_redistribute_route_map_delete", ()),
+]
+
+
+@pytest.mark.parametrize("mapper_key, protocol", [("ripng", "ospf"), ("ospfv3", "ospf"), ("ospfv3", "nhrp")])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("getter, args", _SINGLE_FAMILY_REDISTRIBUTE_GETTERS)
+def test_ripng_ospfv3_redistribute_getters_check_the_allowlist(mapper_key, protocol, version, getter, args):
+    mapper = CommandMapperRegistry.get_mapper(mapper_key, version)
+    with pytest.raises(ValueError, match=f"redistribute {protocol} is not supported on this device"):
+        getattr(mapper, getter)(protocol, *args)
 
 
 def test_ospf_14_rejects_redistribute_nhrp():

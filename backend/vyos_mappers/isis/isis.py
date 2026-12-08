@@ -20,6 +20,12 @@ class IsisMapper(BaseFeatureMapper):
     # ``redistribute <af> <protocol>`` both labs have.
     _REDIST_IPV4 = frozenset({"babel", "bgp", "connected", "kernel", "ospf", "rip", "static"})
     _REDIST_IPV6 = frozenset({"babel", "bgp", "connected", "kernel", "ospf6", "ripng", "static"})
+    # Level children of redistribute, default-information originate and the
+    # fast-reroute priority-limit, tiebreaker index and remote prefix-list nodes.
+    _ROUTE_LEVELS = ["level-1", "level-2"]
+    # ``allowed:`` of ``level`` and of ``interface <if> circuit-type`` (both labs).
+    _LEVELS = ["level-1", "level-1-2", "level-2"]
+    _CIRCUIT_TYPES = ["level-1", "level-1-2", "level-2-only"]
 
     # Version-only nodes, each with the path methods below it. The methods
     # live on the version subclass; the builder calls ``require_node`` before
@@ -153,6 +159,10 @@ class IsisMapper(BaseFeatureMapper):
         if value not in allowed:
             raise ValueError(f"{kind} {value} is not supported on this device")
 
+    def _route_level(self, level: str) -> str:
+        self._require_choice("level", level, self._ROUTE_LEVELS)
+        return level
+
     # -----------------------------------------------------------------------
     # Delete the entire IS-IS process
     # -----------------------------------------------------------------------
@@ -175,6 +185,7 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_level_path(self, level: str) -> List[str]:
+        self._require_choice("level", level, self._LEVELS)
         return BASE + ["level", level]
 
     def get_level_delete_path(self) -> List[str]:
@@ -337,7 +348,7 @@ class IsisMapper(BaseFeatureMapper):
         return BASE + ["fast-reroute", "lfa", "local", "priority-limit", priority]
 
     def get_frr_lfa_priority_limit_path(self, priority: str, level: str) -> List[str]:
-        return self.get_frr_lfa_priority_limit_name_path(priority) + [level]
+        return self.get_frr_lfa_priority_limit_name_path(priority) + [self._route_level(level)]
 
     def get_frr_lfa_tiebreaker_index_name_path(self, tb_type: str, index: str) -> List[str]:
         """``tiebreaker <type> index <n>``; a bare one still holds index n in verify."""
@@ -347,14 +358,14 @@ class IsisMapper(BaseFeatureMapper):
     def get_frr_lfa_tiebreaker_index_path(
         self, tb_type: str, index: str, level: str
     ) -> List[str]:
-        return self.get_frr_lfa_tiebreaker_index_name_path(tb_type, index) + [level]
+        return self.get_frr_lfa_tiebreaker_index_name_path(tb_type, index) + [self._route_level(level)]
 
     def get_frr_lfa_remote_prefix_list_name_path(self, prefix_list: str) -> List[str]:
         """Bare ``remote prefix-list <name>``: FRR applies it on every level."""
         return BASE + ["fast-reroute", "lfa", "remote", "prefix-list", prefix_list]
 
     def get_frr_lfa_remote_prefix_list_path(self, prefix_list: str, level: str) -> List[str]:
-        return self.get_frr_lfa_remote_prefix_list_name_path(prefix_list) + [level]
+        return self.get_frr_lfa_remote_prefix_list_name_path(prefix_list) + [self._route_level(level)]
 
     # -----------------------------------------------------------------------
     # Interface
@@ -367,6 +378,7 @@ class IsisMapper(BaseFeatureMapper):
         return self._interface(iface)
 
     def get_interface_circuit_type_path(self, iface: str, circuit_type: str) -> List[str]:
+        self._require_choice("circuit-type", circuit_type, self._CIRCUIT_TYPES)
         return self._interface(iface) + ["circuit-type", circuit_type]
 
     def get_interface_circuit_type_delete_path(self, iface: str) -> List[str]:
@@ -463,7 +475,7 @@ class IsisMapper(BaseFeatureMapper):
         return BASE + ["redistribute", af, protocol]
 
     def _redistribute(self, af: str, protocol: str, level: str) -> List[str]:
-        return self._redistribute_protocol(af, protocol) + [level]
+        return self._redistribute_protocol(af, protocol) + [self._route_level(level)]
 
     def get_redistribute_path(self, af: str, protocol: str, level: str) -> List[str]:
         return self._redistribute(af, protocol, level)
@@ -498,7 +510,7 @@ class IsisMapper(BaseFeatureMapper):
         return BASE + ["default-information", "originate", af]
 
     def get_default_info_path(self, af: str, level: str) -> List[str]:
-        return self.get_default_info_family_path(af) + [level]
+        return self.get_default_info_family_path(af) + [self._route_level(level)]
 
     def get_default_info_always_path(self, af: str, level: str) -> List[str]:
         return self.get_default_info_path(af, level) + ["always"]

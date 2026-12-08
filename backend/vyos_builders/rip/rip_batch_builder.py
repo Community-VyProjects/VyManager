@@ -68,7 +68,7 @@ class RipBatchBuilder(BatchBuilder):
                 "redistribute": {
                     "supported": True,
                     "description": "Redistribute routes from other protocols into RIP",
-                    "protocols": sorted(self._mapper().redistribute_protocols()),
+                    "protocols": self._mapper().redistribute_protocol_list(),
                 },
                 "timers": {
                     "supported": True,

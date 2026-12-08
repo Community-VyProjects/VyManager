@@ -188,8 +188,8 @@ def test_mapper_classes_have_no_init_override():
 
 
 def test_redistribute_allowlist_matches_the_labs():
-    assert sorted(RipMapper("1.5").redistribute_protocols()) == LAB_REDISTRIBUTE_1_4
-    assert sorted(RipMapperV1_5("1.4").redistribute_protocols()) == sorted(LAB_REDISTRIBUTE_1_4 + ["nhrp"])
+    assert RipMapper("1.5").redistribute_protocol_list() == LAB_REDISTRIBUTE_1_4
+    assert RipMapperV1_5("1.4").redistribute_protocol_list() == sorted(LAB_REDISTRIBUTE_1_4 + ["nhrp"])
 
 
 @pytest.mark.parametrize("version, expected", [
@@ -203,7 +203,7 @@ def test_capabilities_read_the_mapper_allowlist(version, expected):
 
 
 def test_capabilities_follow_the_mapper_not_the_version(monkeypatch):
-    monkeypatch.setattr(RipMapper, "redistribute_protocols", lambda self: frozenset({"bgp", "nhrp"}))
+    monkeypatch.setattr(RipMapper, "redistribute_protocol_list", lambda self: ["bgp", "nhrp"])
     caps = RipBatchBuilder("1.4").get_capabilities()
     assert caps["features"]["redistribute"]["protocols"] == ["bgp", "nhrp"]
 
