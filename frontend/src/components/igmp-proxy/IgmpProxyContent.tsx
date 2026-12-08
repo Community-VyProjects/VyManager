@@ -49,15 +49,18 @@ import { IgmpProxySetupModal } from "./IgmpProxySetupModal";
 import { IgmpProxyInterfaceModal } from "./IgmpProxyInterfaceModal";
 import { DeleteIgmpProxyInterfaceModal } from "./DeleteIgmpProxyInterfaceModal";
 import { igmpEffectiveRole } from "./igmp-proxy-form";
+import type { IgmpToggle } from "@/lib/api/igmp-proxy-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import type { ApiError } from "@/lib/types/api";
 
-/** A page toggle waiting for Cancel / Apply; `value` is the state it turns the leaf to. */
-interface PendingToggle {
-  kind: "disable" | "quickleave";
-  value: boolean;
-}
+/**
+ * A page action waiting for Cancel / Apply. For a toggle, `value` is the state it turns the
+ * flag to; `remove` deletes all of `protocols igmp-proxy`.
+ */
+type PendingAction =
+  | { kind: IgmpToggle; value: boolean }
+  | { kind: "remove" };
 
 export function IgmpProxyContent() {
   const t = useTranslations("igmpProxy");
@@ -71,11 +74,11 @@ export function IgmpProxyContent() {
   const [error, setError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
-  // Global settings confirm dialog. The toggle stays set after close so the text does not change while it animates out.
-  const [toggle, setToggle] = useState<PendingToggle | null>(null);
-  const [toggleOpen, setToggleOpen] = useState(false);
-  const [toggleSaving, setToggleSaving] = useState(false);
-  const [toggleError, setToggleError] = useState<string | null>(null);
+  // Page confirm dialog. The action stays set after close so the text does not change while it animates out.
+  const [action, setAction] = useState<PendingAction | null>(null);
+  const [actionOpen, setActionOpen] = useState(false);
+  const [actionSaving, setActionSaving] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // Modal state. Each open bumps the modal's key so it mounts with fresh fields; the subject
   // (edited row, deleted name) stays set after close so the dialog does not change while it animates out.
@@ -117,6 +120,7 @@ export function IgmpProxyContent() {
   };
 
   // Stats
+  const configured = !!config?.configured;
   const totalInterfaces = config?.interfaces.length ?? 0;
   // An interface with no role leaf is downstream on the router, so count it as one.
   const roles = (config?.interfaces ?? []).map((i) => igmpEffectiveRole(i.role));
@@ -144,47 +148,60 @@ export function IgmpProxyContent() {
   );
 
   // ==========================================================================
-  // Global settings handlers
+  // Page action handlers
   // ==========================================================================
 
-  const openToggle = (kind: PendingToggle["kind"]) => {
-    if (!config || !hasWritePermission) return;
+  const openToggle = (kind: IgmpToggle) => {
+    if (!config?.configured || !hasWritePermission) return;
     const value = kind === "disable" ? !config.disabled : !config.disable_quickleave;
-    setToggle({ kind, value });
-    setToggleError(null);
-    setToggleOpen(true);
+    setAction({ kind, value });
+    setActionError(null);
+    setActionOpen(true);
   };
 
-  const handleToggleOpenChange = (next: boolean) => {
-    if (next || toggleSaving) return;
-    setToggleOpen(false);
+  const openRemove = () => {
+    if (!config?.configured || !hasWritePermission) return;
+    setAction({ kind: "remove" });
+    setActionError(null);
+    setActionOpen(true);
   };
 
-  const handleToggleApply = async (event: React.MouseEvent) => {
+  const handleActionOpenChange = (next: boolean) => {
+    if (next || actionSaving) return;
+    setActionOpen(false);
+  };
+
+  const actionFailedKey = (pending: PendingAction) => {
+    if (pending.kind === "disable") return "content.updateStatusFailed";
+    if (pending.kind === "quickleave") return "content.updateQuickleaveFailed";
+    return "content.removeFailed";
+  };
+
+  const handleActionApply = async (event: React.MouseEvent) => {
     event.preventDefault();
-    if (!toggle) return;
-    setToggleSaving(true);
-    setToggleError(null);
+    if (!action) return;
+    setActionSaving(true);
+    setActionError(null);
     try {
-      if (toggle.kind === "disable") {
-        await igmpProxyService.setDisabled(toggle.value);
+      if (action.kind === "disable") {
+        await igmpProxyService.setDisabled(action.value);
+      } else if (action.kind === "quickleave") {
+        await igmpProxyService.setDisableQuickleave(action.value);
       } else {
-        await igmpProxyService.setDisableQuickleave(toggle.value);
+        await igmpProxyService.deleteProxy();
       }
     } catch (err) {
-      setToggleError(
-        (err as ApiError).message ||
-          t(toggle.kind === "disable" ? "content.updateStatusFailed" : "content.updateQuickleaveFailed")
-      );
-      setToggleSaving(false);
+      setActionError((err as ApiError).message || t(actionFailedKey(action)));
+      setActionSaving(false);
       return;
     }
-    setToggleSaving(false);
-    setToggleOpen(false);
+    setActionSaving(false);
+    setActionOpen(false);
     await reload();
   };
 
-  const toggleDescription = (pending: PendingToggle) => {
+  const actionDescription = (pending: PendingAction) => {
+    if (pending.kind === "remove") return t("confirm.removeProxy");
     if (pending.kind === "disable") {
       return pending.value ? t("confirm.disableProxy") : t("confirm.enableProxy");
     }
@@ -301,15 +318,29 @@ export function IgmpProxyContent() {
                 {t("content.subtitle")}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={reload}
-              disabled={refreshing}
-            >
-              <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
-              {tc("refresh")}
-            </Button>
+            <div className="flex items-center gap-2">
+              {hasWritePermission && config?.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={openRemove}
+                  disabled={refreshing}
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.removeProxy")}
+                </Button>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={reload}
+                disabled={refreshing}
+              >
+                <RefreshCw className={`h-4 w-4 mr-2${refreshing ? " animate-spin" : ""}`} />
+                {tc("refresh")}
+              </Button>
+            </div>
           </div>
 
           {error && (
@@ -327,9 +358,9 @@ export function IgmpProxyContent() {
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <Checkbox
                       id="igmp-proxy-enabled"
-                      checked={!config?.disabled}
+                      checked={configured && !config?.disabled}
                       onCheckedChange={() => openToggle("disable")}
-                      disabled={!hasWritePermission || refreshing}
+                      disabled={!hasWritePermission || refreshing || !configured}
                     />
                     <div className="min-w-0">
                       <label
@@ -339,7 +370,7 @@ export function IgmpProxyContent() {
                         {t("content.proxyEnabled")}
                       </label>
                       <p className="text-xs text-muted-foreground">
-                        {config?.disabled ? tc("disabled") : t("content.active")}
+                        {!configured ? tc("notConfigured") : config?.disabled ? tc("disabled") : t("content.active")}
                       </p>
                     </div>
                   </div>
@@ -354,9 +385,9 @@ export function IgmpProxyContent() {
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <Checkbox
                       id="igmp-quickleave"
-                      checked={!config?.disable_quickleave}
+                      checked={configured && !config?.disable_quickleave}
                       onCheckedChange={() => openToggle("quickleave")}
-                      disabled={!hasWritePermission || refreshing}
+                      disabled={!hasWritePermission || refreshing || !configured}
                     />
                     <div className="min-w-0">
                       <label
@@ -366,7 +397,7 @@ export function IgmpProxyContent() {
                         {t("content.quickleave")}
                       </label>
                       <p className="text-xs text-muted-foreground">
-                        {config?.disable_quickleave ? tc("disabled") : tc("enabled")}
+                        {!configured ? tc("notConfigured") : config?.disable_quickleave ? tc("disabled") : tc("enabled")}
                       </p>
                     </div>
                   </div>
@@ -587,7 +618,7 @@ export function IgmpProxyContent() {
         open={interfaceModalOpen}
         onOpenChange={setInterfaceModalOpen}
         existingInterface={editingInterface}
-        configured={config?.interfaces ?? []}
+        configuredInterfaces={config?.interfaces ?? []}
         onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
       />
 
@@ -598,24 +629,32 @@ export function IgmpProxyContent() {
         onConfirm={handleDeleteInterface}
       />
 
-      <AlertDialog open={toggleOpen} onOpenChange={handleToggleOpenChange}>
+      <AlertDialog open={actionOpen} onOpenChange={handleActionOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{t("confirm.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{toggle && toggleDescription(toggle)}</AlertDialogDescription>
+            <AlertDialogDescription>{action && actionDescription(action)}</AlertDialogDescription>
           </AlertDialogHeader>
 
-          {toggleError && (
+          {actionError && (
             <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
               <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <p className="whitespace-pre-wrap">{toggleError}</p>
+              <p className="whitespace-pre-wrap">{actionError}</p>
             </div>
           )}
 
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={toggleSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleToggleApply} disabled={toggleSaving}>
-              {toggleSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            <AlertDialogCancel disabled={actionSaving}>{tc("cancel")}</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={handleActionApply}
+              disabled={actionSaving}
+              className={
+                action?.kind === "remove"
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : undefined
+              }
+            >
+              {actionSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {t("confirm.apply")}
             </AlertDialogAction>
           </AlertDialogFooter>

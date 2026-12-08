@@ -20,13 +20,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2, Plus, X } from "lucide-react";
 import type { IgmpProxyInterface } from "@/lib/api/igmp-proxy";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { ApiError } from "@/lib/types/api";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { IGMP_DEFAULT_ROLE, IGMP_THRESHOLD, igmpThreshold } from "./igmp-proxy-form";
+import { IGMP_DEFAULT_ROLE } from "./igmp-proxy-form";
+import { IGMP_THRESHOLD, igmpThreshold, withPendingEntry } from "@/lib/api/igmp-proxy-save-ops";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 
 interface IgmpProxyInterfaceModalProps {
@@ -35,7 +35,7 @@ interface IgmpProxyInterfaceModalProps {
   onSubmit: (iface: IgmpProxyInterface) => Promise<void>;
   existingInterface?: IgmpProxyInterface | null;
   /** Interfaces already under the IGMP proxy: the add picker leaves them out, and only one may be upstream. */
-  configured: IgmpProxyInterface[];
+  configuredInterfaces: IgmpProxyInterface[];
 }
 
 /** The parent remounts this modal (new `key`) on every open, so the fields start from the props. */
@@ -44,7 +44,7 @@ export function IgmpProxyInterfaceModal({
   onOpenChange,
   onSubmit,
   existingInterface,
-  configured,
+  configuredInterfaces,
 }: IgmpProxyInterfaceModalProps) {
   const t = useTranslations("igmpProxy");
   const tc = useTranslations("common");
@@ -66,9 +66,9 @@ export function IgmpProxyInterfaceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const configuredNames = configured.map((i) => i.name);
+  const configuredNames = configuredInterfaces.map((i) => i.name);
   // VyOS allows one upstream interface.
-  const upstreamTaken = configured.some(
+  const upstreamTaken = configuredInterfaces.some(
     (i) => i.role === "upstream" && i.name !== existingInterface?.name
   );
 
@@ -85,7 +85,7 @@ export function IgmpProxyInterfaceModal({
     handleClose();
   };
 
-  const validateForm = (): string | null => {
+  const validateForm = (alt: string[], wl: string[]): string | null => {
     if (!name) {
       return t("interfaceModal.interfaceRequired");
     }
@@ -94,15 +94,15 @@ export function IgmpProxyInterfaceModal({
       return t("interfaceModal.thresholdRange", IGMP_THRESHOLD);
     }
 
-    for (const subnet of altSubnets) {
+    for (const subnet of alt) {
       if (!isIPv4Prefix(subnet)) {
         return t("interfaceModal.invalidAltSubnet", { value: subnet });
       }
     }
 
-    for (const wl of whitelists) {
-      if (!isIPv4Prefix(wl)) {
-        return t("interfaceModal.invalidWhitelist", { value: wl });
+    for (const entry of wl) {
+      if (!isIPv4Prefix(entry)) {
+        return t("interfaceModal.invalidWhitelist", { value: entry });
       }
     }
 
@@ -142,7 +142,10 @@ export function IgmpProxyInterfaceModal({
   };
 
   const handleSubmit = async () => {
-    const validationError = validateForm();
+    // An entry typed but not added with + is saved too, not dropped.
+    const alt = withPendingEntry(altSubnets, newAltSubnet);
+    const wl = withPendingEntry(whitelists, newWhitelist);
+    const validationError = validateForm(alt, wl);
     if (validationError) {
       setError(validationError);
       return;
@@ -156,8 +159,8 @@ export function IgmpProxyInterfaceModal({
         name,
         role: role === NONE_SENTINEL ? null : role,
         threshold: threshold.trim() ? igmpThreshold(threshold) : null,
-        alt_subnets: altSubnets,
-        whitelists: whitelists,
+        alt_subnets: alt,
+        whitelists: wl,
       };
 
       await onSubmit(iface);
@@ -171,7 +174,7 @@ export function IgmpProxyInterfaceModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("interfaceModal.editTitle") : tc("addInterface")}
@@ -183,154 +186,152 @@ export function IgmpProxyInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-6 pb-2">
-            {/* Interface Name */}
-            <div className="space-y-2">
-              <Label>{t("interface")}</Label>
-              {isEditMode ? (
-                <Input
-                  value={name}
-                  disabled
-                  className="bg-muted font-mono"
-                />
-              ) : (
-                <InterfaceSelect
-                  value={name}
-                  onValueChange={setName}
-                  filter={(iface) => !configuredNames.includes(iface.name)}
-                  placeholder={tc("selectInterface")}
-                />
-              )}
-            </div>
-
-            {/* Role */}
-            <div className="space-y-2">
-              <Label>{t("interfaceModal.role")}</Label>
-              <Select value={role} onValueChange={setRole}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>
-                    {t("interfaceModal.roleDefault", { role: t(IGMP_DEFAULT_ROLE) })}
-                  </SelectItem>
-                  {!upstreamTaken && <SelectItem value="upstream">{t("upstream")}</SelectItem>}
-                  <SelectItem value="downstream">{t("downstream")}</SelectItem>
-                  <SelectItem value="disabled">{tc("disabled")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Threshold */}
-            <div className="space-y-2">
-              <Label htmlFor="igmp-iface-threshold">{t("ttlThreshold")}</Label>
+        <div className="space-y-6 pb-2">
+          {/* Interface Name */}
+          <div className="space-y-2">
+            <Label>{t("interface")}</Label>
+            {isEditMode ? (
               <Input
-                id="igmp-iface-threshold"
-                type="number"
-                value={threshold}
-                onChange={(e) => setThreshold(e.target.value)}
-                placeholder={t("thresholdPlaceholder")}
-                min={IGMP_THRESHOLD.min}
-                max={IGMP_THRESHOLD.max}
+                value={name}
+                disabled
+                className="bg-muted font-mono"
               />
-            </div>
+            ) : (
+              <InterfaceSelect
+                value={name}
+                onValueChange={setName}
+                filter={(iface) => !configuredNames.includes(iface.name)}
+                placeholder={tc("selectInterface")}
+              />
+            )}
+          </div>
 
-            {/* Alt Subnets */}
-            <div className="space-y-3">
-              <Label>{t("alternateSubnets")}</Label>
+          {/* Role */}
+          <div className="space-y-2">
+            <Label>{t("interfaceModal.role")}</Label>
+            <Select value={role} onValueChange={setRole}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={NONE_SENTINEL}>
+                  {t("interfaceModal.roleDefault", { role: t(IGMP_DEFAULT_ROLE) })}
+                </SelectItem>
+                {!upstreamTaken && <SelectItem value="upstream">{t("upstream")}</SelectItem>}
+                <SelectItem value="downstream">{t("downstream")}</SelectItem>
+                <SelectItem value="disabled">{tc("disabled")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
 
-              {altSubnets.length > 0 && (
-                <div className="space-y-2">
-                  {altSubnets.map((subnet, index) => (
-                    <div key={subnet} className="flex items-center gap-2">
-                      <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
-                        {subnet}
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
-                        onClick={() => handleRemoveAltSubnet(index)}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
+          {/* Threshold */}
+          <div className="space-y-2">
+            <Label htmlFor="igmp-iface-threshold">{t("ttlThreshold")}</Label>
+            <Input
+              id="igmp-iface-threshold"
+              type="number"
+              value={threshold}
+              onChange={(e) => setThreshold(e.target.value)}
+              placeholder={t("thresholdPlaceholder")}
+              min={IGMP_THRESHOLD.min}
+              max={IGMP_THRESHOLD.max}
+            />
+          </div>
+
+          {/* Alt Subnets */}
+          <div className="space-y-3">
+            <Label>{t("alternateSubnets")}</Label>
+
+            {altSubnets.length > 0 && (
+              <div className="space-y-2">
+                {altSubnets.map((subnet, index) => (
+                  <div key={subnet} className="flex items-center gap-2">
+                    <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
+                      {subnet}
                     </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <Input
-                  value={newAltSubnet}
-                  onChange={(e) => setNewAltSubnet(e.target.value)}
-                  placeholder={t("altSubnetPlaceholder")}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddAltSubnet();
-                    }
-                  }}
-                />
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="shrink-0"
-                  onClick={handleAddAltSubnet}
-                >
-                  <Plus className="h-4 w-4" />
-                </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                      onClick={() => handleRemoveAltSubnet(index)}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
               </div>
-            </div>
+            )}
 
-            {/* Whitelists */}
-            <div className="space-y-3">
-              <Label>{t("whitelist")}</Label>
-
-              {whitelists.length > 0 && (
-                <div className="space-y-2">
-                  {whitelists.map((wl, index) => (
-                    <div key={wl} className="flex items-center gap-2">
-                      <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
-                        {wl}
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
-                        onClick={() => handleRemoveWhitelist(index)}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <div className="flex items-center gap-2">
-                <Input
-                  value={newWhitelist}
-                  onChange={(e) => setNewWhitelist(e.target.value)}
-                  placeholder={t("whitelistPlaceholder")}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      handleAddWhitelist();
-                    }
-                  }}
-                />
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="shrink-0"
-                  onClick={handleAddWhitelist}
-                >
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
+            <div className="flex items-center gap-2">
+              <Input
+                value={newAltSubnet}
+                onChange={(e) => setNewAltSubnet(e.target.value)}
+                placeholder={t("altSubnetPlaceholder")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddAltSubnet();
+                  }
+                }}
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                onClick={handleAddAltSubnet}
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
             </div>
           </div>
-        </ScrollArea>
+
+          {/* Whitelists */}
+          <div className="space-y-3">
+            <Label>{t("whitelist")}</Label>
+
+            {whitelists.length > 0 && (
+              <div className="space-y-2">
+                {whitelists.map((wl, index) => (
+                  <div key={wl} className="flex items-center gap-2">
+                    <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
+                      {wl}
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                      onClick={() => handleRemoveWhitelist(index)}
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex items-center gap-2">
+              <Input
+                value={newWhitelist}
+                onChange={(e) => setNewWhitelist(e.target.value)}
+                placeholder={t("whitelistPlaceholder")}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    handleAddWhitelist();
+                  }
+                }}
+              />
+              <Button
+                variant="outline"
+                size="icon"
+                className="shrink-0"
+                onClick={handleAddWhitelist}
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+        </div>
 
         {/* Error Display */}
         {error && (

@@ -147,6 +147,10 @@ jobs:
         working-directory: frontend
         run: npm run test:pim6-save
 
+      - name: Run IGMP proxy save op tests
+        working-directory: frontend
+        run: npm run test:igmp-proxy-save
+
       - name: Run conntrack-sync save op tests
         working-directory: frontend
         run: npm run test:conntrack-sync-save

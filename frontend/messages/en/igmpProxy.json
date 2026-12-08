@@ -14,6 +14,8 @@
     "loadFailed": "Failed to load IGMP proxy configuration",
     "updateStatusFailed": "Failed to update proxy status",
     "updateQuickleaveFailed": "Failed to update quickleave setting",
+    "removeFailed": "Failed to remove the IGMP proxy",
+    "removeProxy": "Remove IGMP Proxy",
     "title": "IGMP Proxy",
     "subtitle": "Proxy multicast traffic between upstream and downstream networks",
     "proxyEnabled": "Proxy Enabled",
@@ -22,7 +24,7 @@
     "statInterfaces": "Interfaces",
     "searchInterfaces": "Search interfaces...",
     "noInterfaces": "No interfaces configured",
-    "noInterfacesHint": "IGMP proxy requires at least one upstream and one downstream interface. Use the setup wizard to configure both at once.",
+    "noInterfacesHint": "IGMP proxy requires exactly one upstream and at least one downstream interface. Use the setup wizard to configure both at once.",
     "noMatch": "No interfaces match \"{query}\"",
     "colInterface": "Interface",
     "colRole": "Role",
@@ -57,7 +59,7 @@
     "invalidUpstreamAltSubnet": "Invalid upstream alt-subnet: {value}. Use CIDR notation (e.g., 10.0.0.0/8)",
     "invalidWhitelist": "Invalid whitelist: {value}. Use CIDR notation (e.g., 239.0.0.0/8)",
     "entryExists": "Entry already exists",
-    "description": "IGMP proxy requires at least one upstream and one downstream interface. Configure both to get started.",
+    "description": "IGMP proxy requires exactly one upstream and at least one downstream interface. Configure both to get started.",
     "upstreamInterface": "Upstream Interface",
     "downstreamInterface": "Downstream Interface",
     "settingUp": "Setting up..."
@@ -68,6 +70,7 @@
     "disableProxy": "Disable the IGMP proxy?",
     "enableProxy": "Enable the IGMP proxy?",
     "disableQuickleave": "Disable quickleave?",
-    "enableQuickleave": "Enable quickleave?"
+    "enableQuickleave": "Enable quickleave?",
+    "removeProxy": "Remove the whole IGMP proxy configuration, including every interface?"
   }
 }
