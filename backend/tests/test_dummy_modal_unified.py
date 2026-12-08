@@ -6,8 +6,6 @@ They are now DummyModal with existing?: DummyInterface | null.
 
 from pathlib import Path
 
-from tests.en_message import en_message
-
 REPO = Path(__file__).resolve().parents[2]
 COMP = REPO / "frontend/src/components/interfaces"
 PAGE = REPO / "frontend/src/app/network/interfaces/page.tsx"
@@ -28,9 +26,10 @@ def test_unified_modal_has_existing_and_both_ops():
     assert "const isEdit = !!existing" in text
     assert "createInterface" in text
     assert "updateInterface" in text
-    assert 't("modal.nameImmutable")' in text
-    assert en_message(REPO, "dummy.json", "modal.nameImmutable") == "Interface name cannot be changed."
-    assert "disabled={isEdit}" in text
+    # The name is locked on edit through the shared identity helper.
+    assert "const lockedName = lockedIdentity(existing, (i) => i.name, form.name)" in text
+    assert "value={lockedName.value}" in text
+    assert "disabled={lockedName.disabled}" in text
 
 
 def test_interfaces_page_uses_unified_modal():

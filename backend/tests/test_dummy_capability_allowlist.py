@@ -5,7 +5,6 @@ validateTmplPath: ``interfaces dummy dum0 mac`` and ``netns`` are INVALID on
 1.5 subclass. Capabilities and builder ops read that set.
 """
 
-import re
 from pathlib import Path
 
 import pytest
@@ -171,9 +170,7 @@ def test_batch_rejects_mac_on_1_4_without_commit():
 
 def test_modal_gates_mac_and_netns_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.mac?.supported" in text
-    assert "capabilities?.features.netns?.supported" in text
-    assert re.search(r"capabilities\?\.features\.mac\?\.supported && \(", text)
-    assert re.search(r"capabilities\?\.features\.netns\?\.supported && \(", text)
+    assert 'const hasMac = dummySupports(capabilities, "mac")' in text
+    assert 'const hasNetns = dummySupports(capabilities, "netns")' in text
     assert "version_info" not in text
     assert "is_1_5" not in text

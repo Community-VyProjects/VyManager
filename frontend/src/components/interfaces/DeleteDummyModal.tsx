@@ -1,19 +1,21 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { dummyService, type DummyInterface } from "@/lib/api/dummy";
-import { ApiError } from "@/lib/types/api";
+import { thrownMessage } from "@/lib/api-error";
 
 interface DeleteDummyModalProps {
   open: boolean;
@@ -22,6 +24,7 @@ interface DeleteDummyModalProps {
   interfaceData: DummyInterface | null;
 }
 
+/** The page passes a `key` that changes per open, so no error survives from the last open. */
 export function DeleteDummyModal({
   open,
   onOpenChange,
@@ -33,24 +36,24 @@ export function DeleteDummyModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleDelete = async () => {
-    if (!interfaceData) return;
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
+  const handleDelete = async (event: MouseEvent) => {
+    // The action would close the dialog at once; it closes only after the commit lands.
+    event.preventDefault();
+    if (!interfaceData) return;
     setLoading(true);
     setError(null);
-
     try {
-      const result = await dummyService.deleteInterface(interfaceData.name);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("delete.failed"));
-      }
+      // A rejected commit throws, so the dialog stays open with the device error.
+      await dummyService.deleteInterface(interfaceData.name);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(thrownMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -59,45 +62,36 @@ export function DeleteDummyModal({
   if (!interfaceData) return null;
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-destructive" />
             {t("delete.title", { name: interfaceData.name })}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
-            <p>
-              {t("delete.confirm")}
-            </p>
-            <div className="rounded-lg bg-muted/50 border p-3 mt-2">
-              <p className="text-sm text-muted-foreground">
+            <span className="block">{t("delete.confirm")}</span>
+            {(interfaceData.addresses.length > 0 || interfaceData.description) && (
+              <span className="block rounded-lg bg-muted/50 border p-3 mt-2 text-sm text-muted-foreground">
                 {interfaceData.addresses.length > 0 && (
                   <>{t("delete.addressCount", { count: interfaceData.addresses.length })}</>
                 )}
-                {interfaceData.description && (
-                  <> &middot; {interfaceData.description}</>
-                )}
-              </p>
-            </div>
+                {interfaceData.addresses.length > 0 && interfaceData.description && <> &middot; </>}
+                {interfaceData.description}
+              </span>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
+          <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
+          <AlertDialogAction
+            onClick={handleDelete}
             disabled={loading}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            {tc("cancel")}
-          </Button>
-          <Button variant="destructive" onClick={handleDelete} disabled={loading}>
             {loading ? (
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" />
@@ -106,7 +100,7 @@ export function DeleteDummyModal({
             ) : (
               tc("deleteInterface")
             )}
-          </Button>
+          </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
