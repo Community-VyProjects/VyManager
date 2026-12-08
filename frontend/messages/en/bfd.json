@@ -1,5 +1,6 @@
 {
   "content": {
+    "title": "BFD",
     "loadConfigFailed": "Failed to load BFD configuration",
     "loadLiveFailed": "Failed to load live BFD sessions",
     "subtitle": "Bidirectional Forwarding Detection for rapid failure detection",
@@ -21,6 +22,9 @@
     "shutdown": "Shutdown",
     "echo": "Echo",
     "passive": "Passive",
+    "vrf": "VRF",
+    "vrfBadge": "VRF: {vrf}",
+    "milliseconds": "{value} ms",
     "liveDescription": "Running BFD sessions from the routing daemon, including dynamic peers created by protocols (BGP/OSPF) with BFD enabled. Read-only.",
     "noLiveSessions": "No active BFD sessions",
     "noLiveSessionsHint": "Dynamic sessions appear here when a routing protocol negotiates BFD with a neighbor",
@@ -44,65 +48,55 @@
   "form": {
     "statusAndMode": "Status & Mode",
     "passiveMode": "Passive Mode",
-    "passiveHelp": "Wait for the remote peer to initiate the BFD session.",
     "echoMode": "Echo Mode",
-    "echoModeHelp": "Enable BFD echo mode for faster failure detection.",
     "timerIntervals": "Timer Intervals",
     "transmitInterval": "Transmit Interval (ms)",
     "receiveInterval": "Receive Interval (ms)",
     "echoInterval": "Echo Interval (ms)",
     "advanced": "Advanced",
     "minimumTtl": "Minimum TTL",
-    "minimumTtlHelp": "Minimum TTL for incoming BFD multihop packets (1-254)."
+    "defaultPlaceholder": "Default: {value}"
   },
   "validation": {
-    "transmitRange": "Transmit interval must be between 10 and 60000 ms",
-    "receiveRange": "Receive interval must be between 10 and 60000 ms",
-    "echoRange": "Echo interval must be between 10 and 60000 ms",
-    "multiplierRange": "Multiplier must be between 2 and 255",
-    "minTtlRange": "Minimum TTL must be between 1 and 254",
-    "minTtlRequiresMultihop": "Multihop must be enabled when minimum TTL is set"
-  },
-  "peerModal": {
     "addressRequired": "Peer address is required",
     "addressInvalid": "Peer address must be a valid IPv4 or IPv6 address",
+    "nameRequired": "Profile name is required",
+    "nameInvalid": "Profile name must be 1-32 characters: letters, digits, hyphens and underscores",
+    "sourceAddressInvalid": "Source address must be a valid IPv4 or IPv6 address",
+    "ipv6SourceAddressRequired": "An IPv6 peer needs a source address",
+    "linkLocalSourceRequired": "A link-local peer needs both a source address and a source interface",
+    "multihopSourceAddressRequired": "A multihop peer needs a source address",
+    "multihopEchoMode": "Echo mode cannot be used on a multihop peer",
+    "multihopSourceInterface": "A multihop peer cannot have a source interface"
+  },
+  "errors": {
+    "savePeer": "Failed to save the BFD peer",
+    "saveProfile": "Failed to save the BFD profile"
+  },
+  "peerModal": {
     "editTitle": "Edit BFD Peer",
     "addTitle": "Add BFD Peer",
     "editDescription": "Modify the BFD peer configuration for {address}.",
     "addDescription": "Configure a new BFD peer for bidirectional forwarding detection.",
     "addressPlaceholder": "e.g. 192.0.2.1 or 2001:db8::1",
-    "addressHelp": "IPv4 or IPv6 address of the BFD peer.",
-    "shutdownHelp": "Administratively disable this BFD peer.",
-    "multihopHelp": "Enable multihop BFD session (required for minimum TTL).",
-    "profilePlaceholder": "Select profile (optional)",
-    "profileHelp": "Apply a BFD profile to this peer.",
-    "sourceAddress": "Source Address",
-    "sourceAddressPlaceholder": "e.g. 192.0.2.10",
-    "sourceAddressHelp": "Source IP address for BFD packets.",
-    "sourceInterface": "Source Interface",
-    "sourceInterfaceHelp": "Source interface for BFD packets.",
-    "vrfHelp": "VRF instance for this BFD peer."
+    "sourceAddressPlaceholder": "e.g. 192.0.2.10"
   },
   "profileModal": {
-    "nameRequired": "Profile name is required",
-    "nameInvalid": "Profile name must be 1-32 characters, alphanumeric and hyphens only",
     "editTitle": "Edit BFD Profile",
     "createTitle": "Create BFD Profile",
     "editDescription": "Modify the BFD profile configuration for \"{name}\".",
     "createDescription": "Configure a reusable BFD timer profile that peers can reference.",
-    "nameHelp": "Alphanumeric and hyphens only, 1-32 characters.",
-    "shutdownHelp": "Administratively disable this profile. Peers using it will not establish BFD sessions.",
-    "minimumTtlHelp": "Minimum Time To Live (1-254). Used to restrict BFD packets to a certain number of hops.",
+    "namePlaceholder": "e.g. fast_detect",
     "createProfile": "Create Profile"
   },
   "deletePeer": {
     "title": "Delete BFD Peer",
-    "description": "Are you sure you want to delete the BFD peer session with <mono>{address}</mono>? This will remove the BFD session and may affect routing protocol convergence.",
+    "description": "Are you sure you want to delete the BFD peer session with <mono>{name}</mono>? This will remove the BFD session and may affect routing protocol convergence.",
     "confirm": "Delete Peer"
   },
   "deleteProfile": {
     "title": "Delete BFD Profile",
-    "description": "Are you sure you want to delete the BFD profile <mono>{name}</mono>? Peers using this profile will lose their profile configuration.",
+    "description": "Are you sure you want to delete the BFD profile <mono>{name}</mono>? The router rejects the delete while a peer still uses this profile.",
     "confirm": "Delete Profile"
   }
 }

@@ -1,5 +1,6 @@
 {
   "content": {
+    "title": "BFD",
     "loadConfigFailed": "加载 BFD 配置失败",
     "loadLiveFailed": "加载实时 BFD 会话失败",
     "subtitle": "双向转发检测（BFD），用于快速检测故障",
@@ -21,6 +22,9 @@
     "shutdown": "已关闭",
     "echo": "回显",
     "passive": "被动",
+    "vrf": "VRF",
+    "vrfBadge": "VRF：{vrf}",
+    "milliseconds": "{value} 毫秒",
     "liveDescription": "来自路由守护进程的运行中 BFD 会话，包括由启用了 BFD 的协议（BGP/OSPF）创建的动态对等体。只读。",
     "noLiveSessions": "没有活动的 BFD 会话",
     "noLiveSessionsHint": "当路由协议与邻居协商 BFD 时，动态会话会显示在这里",
@@ -44,65 +48,55 @@
   "form": {
     "statusAndMode": "状态与模式",
     "passiveMode": "被动模式",
-    "passiveHelp": "等待远端对等体发起 BFD 会话。",
     "echoMode": "回显模式",
-    "echoModeHelp": "启用 BFD 回显模式以更快地检测故障。",
     "timerIntervals": "定时器间隔",
     "transmitInterval": "发送间隔（毫秒）",
     "receiveInterval": "接收间隔（毫秒）",
     "echoInterval": "回显间隔（毫秒）",
     "advanced": "高级",
     "minimumTtl": "最小 TTL",
-    "minimumTtlHelp": "传入的 BFD 多跳报文的最小 TTL（1-254）。"
+    "defaultPlaceholder": "默认：{value}"
   },
   "validation": {
-    "transmitRange": "发送间隔必须介于 10 到 60000 毫秒之间",
-    "receiveRange": "接收间隔必须介于 10 到 60000 毫秒之间",
-    "echoRange": "回显间隔必须介于 10 到 60000 毫秒之间",
-    "multiplierRange": "检测倍数必须介于 2 到 255 之间",
-    "minTtlRange": "最小 TTL 必须介于 1 到 254 之间",
-    "minTtlRequiresMultihop": "设置最小 TTL 时必须启用多跳"
-  },
-  "peerModal": {
     "addressRequired": "对等体地址为必填项",
     "addressInvalid": "对等体地址必须是有效的 IPv4 或 IPv6 地址",
+    "nameRequired": "配置文件名称为必填项",
+    "nameInvalid": "配置文件名称必须为 1-32 个字符，只能包含字母、数字、连字符和下划线",
+    "sourceAddressInvalid": "源地址必须是有效的 IPv4 或 IPv6 地址",
+    "ipv6SourceAddressRequired": "IPv6 对等体需要设置源地址",
+    "linkLocalSourceRequired": "链路本地对等体需要同时设置源地址和源接口",
+    "multihopSourceAddressRequired": "多跳对等体需要设置源地址",
+    "multihopEchoMode": "多跳对等体不能使用回显模式",
+    "multihopSourceInterface": "多跳对等体不能设置源接口"
+  },
+  "errors": {
+    "savePeer": "保存 BFD 对等体失败",
+    "saveProfile": "保存 BFD 配置文件失败"
+  },
+  "peerModal": {
     "editTitle": "编辑 BFD 对等体",
     "addTitle": "添加 BFD 对等体",
     "editDescription": "修改 {address} 的 BFD 对等体配置。",
     "addDescription": "配置一个新的 BFD 对等体，用于双向转发检测。",
     "addressPlaceholder": "例如 192.0.2.1 或 2001:db8::1",
-    "addressHelp": "BFD 对等体的 IPv4 或 IPv6 地址。",
-    "shutdownHelp": "以管理方式禁用此 BFD 对等体。",
-    "multihopHelp": "启用多跳 BFD 会话（设置最小 TTL 时必需）。",
-    "profilePlaceholder": "选择配置文件（可选）",
-    "profileHelp": "为此对等体应用 BFD 配置文件。",
-    "sourceAddress": "源地址",
-    "sourceAddressPlaceholder": "例如 192.0.2.10",
-    "sourceAddressHelp": "BFD 报文的源 IP 地址。",
-    "sourceInterface": "源接口",
-    "sourceInterfaceHelp": "BFD 报文的源接口。",
-    "vrfHelp": "此 BFD 对等体所属的 VRF 实例。"
+    "sourceAddressPlaceholder": "例如 192.0.2.10"
   },
   "profileModal": {
-    "nameRequired": "配置文件名称为必填项",
-    "nameInvalid": "配置文件名称必须为 1-32 个字符，只能包含字母、数字和连字符",
     "editTitle": "编辑 BFD 配置文件",
     "createTitle": "创建 BFD 配置文件",
     "editDescription": "修改“{name}”的 BFD 配置文件。",
     "createDescription": "配置一个可供对等体引用的可复用 BFD 定时器配置文件。",
-    "nameHelp": "只能包含字母、数字和连字符，1-32 个字符。",
-    "shutdownHelp": "以管理方式禁用此配置文件。使用它的对等体将不会建立 BFD 会话。",
-    "minimumTtlHelp": "最小生存时间（TTL，1-254）。用于将 BFD 报文限制在一定跳数之内。",
+    "namePlaceholder": "例如 fast_detect",
     "createProfile": "创建配置文件"
   },
   "deletePeer": {
     "title": "删除 BFD 对等体",
-    "description": "确定要删除与 <mono>{address}</mono> 的 BFD 对等体会话吗？这将移除该 BFD 会话，并可能影响路由协议收敛。",
+    "description": "确定要删除与 <mono>{name}</mono> 的 BFD 对等体会话吗？这将移除该 BFD 会话，并可能影响路由协议收敛。",
     "confirm": "删除对等体"
   },
   "deleteProfile": {
     "title": "删除 BFD 配置文件",
-    "description": "确定要删除 BFD 配置文件 <mono>{name}</mono> 吗？使用此配置文件的对等体将失去其配置文件设置。",
+    "description": "确定要删除 BFD 配置文件 <mono>{name}</mono> 吗？只要仍有对等体在使用此配置文件，路由器就会拒绝删除。",
     "confirm": "删除配置文件"
   }
 }
