@@ -128,10 +128,14 @@ def parse_vrrp_summary(text: str) -> List[VrrpGroupStatus]:
     return groups
 
 
+def vrrp_status_payload(groups: List[VrrpGroupStatus]) -> dict:
+    """The ``vrrp-status`` SSE payload for these groups (none when VRRP is not configured)."""
+    return {"groups": [g.model_dump() for g in groups], "total": len(groups)}
+
+
 def build_vrrp_status(gql: dict) -> Optional[dict]:
     """Build the ``vrrp-status`` SSE payload, or ``None`` when ``show vrrp`` failed."""
     text = gql_text(gql, VRRP_ALIAS)
     if text is None:
         return None
-    groups = parse_vrrp_summary(text)
-    return {"groups": [g.model_dump() for g in groups], "total": len(groups)}
+    return vrrp_status_payload(parse_vrrp_summary(text))

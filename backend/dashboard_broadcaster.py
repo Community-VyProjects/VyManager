@@ -23,7 +23,7 @@ from firewall_statistics import (
     zone_chain_names,
 )
 from gql_show import gql_result, gql_text, op_field, show_field
-from hardware_status import build_hardware_status, hardware_gql_fields
+from hardware_status import build_hardware_status, hardware_gql_fields, hardware_read_failed
 from interface_show import parse_gql_interface_counters
 from ipsec_status import build_ipsec_status, ipsec_configured, ipsec_gql_fields
 from openvpn_status import build_openvpn_status, openvpn_configured, openvpn_gql_fields
@@ -41,19 +41,13 @@ from transceiver_status import (
     transceiver_fetch_timeout,
     transceiver_gql_fields,
 )
-from vrrp_status import build_vrrp_status, vrrp_configured, vrrp_gql_fields
+from vrrp_status import build_vrrp_status, vrrp_configured, vrrp_gql_fields, vrrp_status_payload
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.wireguard import WireGuardMapper
-from wireguard_status import (
-    WG_CONFIG_ALIAS,
-    _collect_wg_from_gql,
-    _parse_vyos_text_config,
-    _wg_alias,
-    wireguard_configured,
-)
+from wireguard_status import _collect_wg_from_gql, _wg_alias
 
 logger = logging.getLogger(__name__)
 
@@ -74,16 +68,15 @@ def _interface_counters_field(k: str) -> str:
     return op_field("InterfaceCounters", "ShowCountersInterfaces", k)
 
 
-def _build_gql_payload(api_key: str, version: str, include_wireguard: bool, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> dict:
+def _build_gql_payload(api_key: str, version: str, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> dict:
     """
     Build the JSON body for the slow dashboard GraphQL query.
 
-    Includes CPU, storage, system status, interface counters, QoS stats, and
-    (when ``include_wireguard``) the static WireGuard config for interface
-    discovery. Per-interface WireGuard *live status* is intentionally excluded —
-    it is fetched concurrently by ``_fetch_gql_wg_status`` so it cannot slow down
-    the fast data path. Op and config paths come from each feature's mapper for
-    ``version``.
+    Includes CPU, storage, system status, interface counters, QoS stats, hardware
+    sensors and the gated VRRP / BGP / IPsec status. WireGuard interfaces come
+    from the cached config; their *live status* is fetched concurrently by
+    ``_fetch_gql_wg_status`` so it cannot slow down the fast data path. Op paths
+    come from each feature's mapper for ``version``.
     """
     k = json.dumps(api_key)  # safely quoted/escaped string literal
     fields = [
@@ -104,9 +97,6 @@ def _build_gql_payload(api_key: str, version: str, include_wireguard: bool, cake
         fields += bgp_gql_fields(k)
     if include_ipsec:
         fields += ipsec_gql_fields(k)
-    if include_wireguard:
-        wireguard = cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", version))
-        fields.append(show_field(WG_CONFIG_ALIAS, k, wireguard.get_interfaces_path(), op="ShowConfig"))
     return {"query": "{ " + " ".join(fields) + " }"}
 
 
@@ -141,7 +131,7 @@ def _log_live_gql_failure(label: str, exc: BaseException) -> None:
     logger.exception("%s failed", label)
 
 
-async def _fetch_graphql_dashboard(service, include_wireguard: bool, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> Optional[dict]:
+async def _fetch_graphql_dashboard(service, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> Optional[dict]:
     """
     Fire a single GraphQL POST for the full dashboard data.
 
@@ -153,7 +143,7 @@ async def _fetch_graphql_dashboard(service, include_wireguard: bool, cake_target
 
     try:
         payload = _build_gql_payload(
-            api_key, service.get_version() or "", include_wireguard, cake_targets, include_vrrp, include_bgp, include_ipsec
+            api_key, service.get_version() or "", cake_targets, include_vrrp, include_bgp, include_ipsec
         )
         async with httpx.AsyncClient(verify=verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
@@ -162,9 +152,8 @@ async def _fetch_graphql_dashboard(service, include_wireguard: bool, cake_target
             return None
         body = resp.json()
         if "errors" in body:
-            # Log but don't abort — GraphQL returns partial data alongside field errors.
-            # This lets an unknown optional operation (e.g. WireGuardStatus) fail without
-            # breaking the rest of the dashboard data.
+            # Log but don't abort — GraphQL returns partial data alongside field
+            # errors; each alias that came back null reads as a failed read.
             logger.warning("GraphQL response has field errors: %s", body["errors"])
         return body.get("data")
     except Exception as exc:
@@ -398,8 +387,12 @@ class DeviceDataBroadcaster:
     instead of each running their own VyOS query loop.
 
     Fast data (interface counters): fetched every 3 s.
-    Slow data (CPU, RAM, disk, WireGuard config): fetched every 15 s.
+    Slow data (CPU, RAM, disk, sensors, gated feature status): fetched every 15 s.
     WireGuard live peer status: background task, minimum 15 s between queries.
+
+    A failed read keeps the card's last snapshot. A feature the config read
+    says is not configured gets its empty payload; before the first config
+    read its gate is ``None`` and nothing is read or pushed for it.
     """
 
     def __init__(self, key: str, service) -> None:
@@ -409,11 +402,16 @@ class DeviceDataBroadcaster:
         self._task: Optional[asyncio.Task] = None
         self._wg_task: Optional[asyncio.Task] = None
         self._last_wg_status: dict = {}
-        self._cached_wg_ifaces: list[str] = []
         self._last_wg_query_time: float = 0.0
-        # Whether any WireGuard interface is configured (gates the ShowConfig
-        # read). None until the first config read: the read then still runs.
-        self._wireguard_configured: Optional[bool] = None
+        # ``WireGuardMapper.parse_config`` of the cached config; None until the
+        # first config read.
+        self._wireguard_config: Optional[dict] = None
+        # Last good CPU count and disk list, so one failed sub-read of the
+        # system-info card does not stop memory, version and load.
+        self._last_cpu_count: Optional[int] = None
+        self._last_disk: Optional[list] = None
+        # True once a hardware-sensors payload was pushed.
+        self._hardware_pushed: bool = False
         # OpenVPN status runs on its own task (ShowOpenvpn is slow/erratic) so it
         # never stalls the fast counters/QoS query.
         self._openvpn_task: Optional[asyncio.Task] = None
@@ -423,14 +421,15 @@ class DeviceDataBroadcaster:
         # Cake interfaces (interface, policy) discovered from config; refreshed on
         # the slow cycle and used to build per-cake GraphQL aliases each cycle.
         self._cached_cake_targets: list = []
+        # Config gates: None until the first config read.
         # Whether OpenVPN is configured (gates the ShowOpenvpn fetch).
-        self._openvpn_configured: bool = False
+        self._openvpn_configured: Optional[bool] = None
         # Whether any VRRP group is configured (gates the show vrrp fetch).
-        self._vrrp_configured: bool = False
+        self._vrrp_configured: Optional[bool] = None
         # Whether BGP is configured (gates the show bgp summary fetch).
-        self._bgp_configured: bool = False
+        self._bgp_configured: Optional[bool] = None
         # Whether IPSec is configured (gates the show ipsec connections fetch).
-        self._ipsec_configured: bool = False
+        self._ipsec_configured: Optional[bool] = None
         # Whether service pppoe-server is configured (gates the sessions fetch).
         self._pppoe_configured: bool = False
         self._pppoe_task: Optional[asyncio.Task] = None
@@ -530,73 +529,81 @@ class DeviceDataBroadcaster:
             self._push_to_all({"type": "error", "data": {"channel": "interface-counters", "message": "Parse failed"}})
 
     def _broadcast_system_info(self, gql: dict) -> None:
+        """Push system-info from the slow query.
+
+        SystemStatus carries memory, version and load, so its failure keeps the
+        last snapshot. A failed CPU or Storage read reuses the last good CPU
+        count or disk list; with none yet the event waits for one.
+        """
         try:
             sys_result = gql_result(gql, "SystemStatus")
             cpu_result = gql_result(gql, "CPU")
             storage_result = gql_result(gql, "Storage")
-            if not isinstance(sys_result, dict) or not isinstance(cpu_result, dict) or storage_result is None:
-                # A failed read keeps the last snapshot instead of empty values.
+            if isinstance(cpu_result, dict):
+                self._last_cpu_count = cpu_result.get("count", 1)
+            if isinstance(storage_result, (dict, list)):
+                self._last_disk = parse_gql_storage(storage_result)
+            if not isinstance(sys_result, dict) or self._last_cpu_count is None or self._last_disk is None:
                 return
-            cpu_count = cpu_result.get("count", 1)
             self._push_to_all({
                 "type": "system-info",
                 "data": {
                     "memory": parse_gql_memory(sys_result.get("ram") or {}),
                     "version": parse_gql_version(sys_result.get("version") or {}),
-                    "disk": parse_gql_storage(storage_result),
-                    "load": parse_gql_load(sys_result.get("uptime") or {}, cpu_count),
+                    "disk": self._last_disk,
+                    "load": parse_gql_load(sys_result.get("uptime") or {}, self._last_cpu_count),
                 },
             })
         except Exception:
             logger.exception("Broadcaster: system-info parse error")
             self._push_to_all({"type": "error", "data": {"channel": "system-info", "message": "Parse failed"}})
 
-    def _handle_wg_cycle(self, gql: dict, configured: Optional[bool]) -> None:
+    def _handle_wg_cycle(self) -> None:
         """Push WireGuard peers and drive the live summary task.
 
-        ``configured`` is the config gate the query was built with (``None``
-        before the first config read). Without WireGuard the card gets an empty
-        list; a failed ``ShowConfig`` keeps the last snapshot instead.
+        The interfaces and peers come from the cached config
+        (``self._wireguard_config``); nothing is pushed before the first config
+        read. Without WireGuard the card gets an empty list.
         """
         try:
-            if configured is False:
+            config = self._wireguard_config
+            if config is None:
+                return
+            names = [iface["name"] for iface in config.get("interfaces") or []]
+            if not names:
                 if self._wg_task is not None:
                     self._wg_task.cancel()
                     self._wg_task = None
-                self._cached_wg_ifaces = []
                 self._last_wg_status = {}
                 self._push_to_all({"type": "wireguard-peers", "data": {"interfaces": [], "total": 0}})
                 return
-            config_text = gql_text(gql, WG_CONFIG_ALIAS)
-            if config_text is None:
-                return
-            parsed_config = _parse_vyos_text_config(config_text)
-            self._cached_wg_ifaces = list((parsed_config.get("wireguard") or {}).keys())
 
             # Collect completed WG task. A failed request keeps the last good
             # status; a failed interface is already left out of the result.
-            if self._wg_task is not None and self._wg_task.done():
-                try:
-                    result = self._wg_task.result()
-                except Exception:
-                    logger.exception("Broadcaster: WireGuard status fetch error")
-                    result = None
+            task = self._wg_task
+            if task is not None and task.done():
+                result = None
+                if not task.cancelled():
+                    try:
+                        result = task.result()
+                    except Exception:
+                        logger.exception("Broadcaster: WireGuard status fetch error")
                 if result is not None:
                     self._last_wg_status = {**self._last_wg_status, **result}
                 self._wg_task = None
                 self._last_wg_query_time = asyncio.get_event_loop().time()
+            # Only the configured interfaces keep a summary.
+            current = {_wg_alias(name) for name in names}
+            self._last_wg_status = {
+                alias: node for alias, node in self._last_wg_status.items() if alias in current
+            }
 
             # Start new WG task if cooldown elapsed
             now = asyncio.get_event_loop().time()
-            if (self._wg_task is None
-                    and self._cached_wg_ifaces
-                    and (now - self._last_wg_query_time) >= _WG_MIN_INTERVAL):
-                self._wg_task = asyncio.create_task(
-                    _fetch_gql_wg_status(self._service, self._cached_wg_ifaces)
-                )
+            if self._wg_task is None and (now - self._last_wg_query_time) >= _WG_MIN_INTERVAL:
+                self._wg_task = asyncio.create_task(_fetch_gql_wg_status(self._service, names))
 
-            merged_gql = {**gql, **self._last_wg_status}
-            wg_payload = _collect_wg_from_gql(merged_gql, parsed_config)
+            wg_payload = _collect_wg_from_gql(self._last_wg_status, config)
             self._push_to_all({"type": "wireguard-peers", "data": wg_payload})
         except Exception:
             logger.exception("Broadcaster: wireguard-peers error")
@@ -628,12 +635,22 @@ class DeviceDataBroadcaster:
             self._push_to_all({"type": "error", "data": {"channel": "qos-stats", "message": "Parse failed"}})
 
     async def _refresh_config_state(self) -> None:
-        """Refresh config-derived gates (cake interfaces, OpenVPN presence)."""
+        """Refresh every config-derived gate from the cached config.
+
+        Cake targets, the OpenVPN / VRRP / BGP / IPsec / PPPoE gates, the
+        WireGuard interfaces (through ``WireGuardMapper.parse_config``), the
+        physical Ethernet ports and the zone chain names. A failed read keeps
+        the previous values.
+        """
         try:
             cfg = await run_in_threadpool(self._service.get_full_config, refresh=False)
+            wireguard = cast(
+                WireGuardMapper,
+                CommandMapperRegistry.get_mapper("wireguard", self._service.get_version() or ""),
+            )
             self._cached_cake_targets = find_cake_targets(cfg)
             self._openvpn_configured = openvpn_configured(cfg)
-            self._wireguard_configured = wireguard_configured(cfg)
+            self._wireguard_config = wireguard.parse_config(cfg)
             self._vrrp_configured = vrrp_configured(cfg)
             self._bgp_configured = bgp_configured(cfg)
             self._ipsec_configured = ipsec_configured(cfg)
@@ -644,23 +661,47 @@ class DeviceDataBroadcaster:
         except Exception:
             logger.exception("Broadcaster: config-state refresh error")
 
+    def _push_unconfigured(self) -> None:
+        """Give each card whose feature is not configured its empty payload.
+
+        A gate that is still ``None`` (no config read yet) pushes nothing. The
+        BGP, IPsec and OpenVPN builders return their empty payload for a
+        result with no op node.
+        """
+        if self._vrrp_configured is False:
+            self._push_to_all({"type": "vrrp-status", "data": vrrp_status_payload([])})
+        if self._bgp_configured is False:
+            self._push_to_all({"type": "bgp-status", "data": build_bgp_status({})})
+        if self._ipsec_configured is False:
+            self._push_to_all({"type": "ipsec-status", "data": build_ipsec_status({})})
+        if self._openvpn_configured is False:
+            if self._openvpn_task is not None:
+                self._openvpn_task.cancel()
+                self._openvpn_task = None
+            self._last_openvpn_status = {}
+            self._openvpn_fetched = False
+            self._push_to_all({"type": "openvpn-status", "data": build_openvpn_status({})})
+
     def _handle_openvpn_cycle(self) -> None:
         """Drive the concurrent OpenVPN status fetch and push the latest snapshot.
 
         Mirrors ``_handle_wg_cycle``: collect a completed fetch, start a new one
         when the cooldown has elapsed, and push the last good snapshot every cycle.
         ``ShowOpenvpn`` is slow/erratic, so it runs off the shared query path here.
-        Only pushes once a first result has arrived, so the card shows "Loading…"
-        rather than flashing an empty list before the initial fetch returns.
+        Only pushes once a first successful result has arrived, so the card shows
+        "Loading…" rather than flashing an empty list before then.
         """
         try:
-            # Collect a completed fetch. A failed one keeps the last snapshot.
-            if self._openvpn_task is not None and self._openvpn_task.done():
-                try:
-                    result = self._openvpn_task.result()
-                except Exception:
-                    logger.exception("Broadcaster: OpenVPN status fetch error")
-                    result = None
+            # Collect a completed fetch. A failed or cancelled one keeps the
+            # last snapshot.
+            task = self._openvpn_task
+            if task is not None and task.done():
+                result = None
+                if not task.cancelled():
+                    try:
+                        result = task.result()
+                    except Exception:
+                        logger.exception("Broadcaster: OpenVPN status fetch error")
                 if result is not None:
                     self._last_openvpn_status = result
                     self._openvpn_fetched = True
@@ -713,12 +754,17 @@ class DeviceDataBroadcaster:
     def _broadcast_hardware(self, gql: dict) -> None:
         """Parse hardware sensor readings from the shared GraphQL result and push an event.
 
-        A failed ``show environment sensors`` keeps the last snapshot.
+        A failed ``show environment sensors`` keeps the last snapshot; before
+        the first good reading it pushes the failure in ``error`` so the card
+        does not wait forever.
         """
         try:
             payload = build_hardware_status(gql)
             if payload is not None:
+                self._hardware_pushed = True
                 self._push_to_all({"type": "hardware-sensors", "data": payload})
+            elif not self._hardware_pushed:
+                self._push_to_all({"type": "hardware-sensors", "data": hardware_read_failed(gql)})
         except Exception:
             logger.exception("Broadcaster: hardware-sensors parse error")
             self._push_to_all({"type": "error", "data": {"channel": "hardware-sensors", "message": "Parse failed"}})
@@ -909,16 +955,14 @@ class DeviceDataBroadcaster:
                     # Refresh config-derived gates before building the query.
                     await self._refresh_config_state()
                     targets = self._cached_cake_targets
-                    wireguard = self._wireguard_configured
-                    vrrp = self._vrrp_configured
-                    bgp = self._bgp_configured
-                    ipsec = self._ipsec_configured
-                    # Full query: counters + system info + QoS + VRRP + BGP + IPSec + WireGuard
-                    gql = await _fetch_graphql_dashboard(self._service, include_wireguard=wireguard is not False, cake_targets=targets, include_vrrp=vrrp, include_bgp=bgp, include_ipsec=ipsec)
+                    vrrp = self._vrrp_configured is True
+                    bgp = self._bgp_configured is True
+                    ipsec = self._ipsec_configured is True
+                    # Full query: counters + system info + QoS + sensors + VRRP + BGP + IPSec
+                    gql = await _fetch_graphql_dashboard(self._service, cake_targets=targets, include_vrrp=vrrp, include_bgp=bgp, include_ipsec=ipsec)
                     if gql is not None:
                         self._broadcast_interface_counters(gql)
                         self._broadcast_system_info(gql)
-                        self._handle_wg_cycle(gql, wireguard)
                         self._broadcast_qos(gql, targets)
                         self._broadcast_hardware(gql)
                         if vrrp:
@@ -928,6 +972,10 @@ class DeviceDataBroadcaster:
                         if ipsec:
                             self._broadcast_ipsec(gql)
                     # A missed sample keeps the last snapshot. A timeout is not a card error.
+                    self._push_unconfigured()
+                    # WireGuard peers come from the config; the live summary
+                    # runs on its own task.
+                    self._handle_wg_cycle()
                 else:
                     # Fast query: interface counters + QoS
                     targets = self._cached_cake_targets

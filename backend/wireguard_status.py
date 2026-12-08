@@ -1,33 +1,20 @@
 """WireGuard op-mode text parsers.
 
-VyOS returns WireGuard config, ``show interfaces wireguard <name> summary``,
+VyOS returns ``show interfaces wireguard <name> summary``,
 ``show interfaces wireguard <name> public-key`` and ``generate pki wireguard ...``
 as text. Typed GraphQL ops do not cover the peer
 table. The live broadcaster folds the parsed peers into the SSE payload, and the
 WireGuard router reads the same summary and key output; neither owns this syntax.
+The configured interfaces come from ``WireGuardMapper.parse_config``.
 """
 
 import re
-from typing import Any, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from gql_show import gql_text
 
-# Alias of the ``ShowConfig`` field that reads every WireGuard interface.
-WG_CONFIG_ALIAS = "WireGuardConfig"
-
 # Shape check for a base64 WireGuard key (a real key is 43 characters and ``=``).
 _WG_KEY = re.compile(r"[A-Za-z0-9+/=]{43,44}", re.ASCII)
-
-
-def wireguard_configured(full_config) -> bool:
-    """True when any WireGuard interface is configured (gates the dashboard fetch).
-
-    ``ShowConfig`` on an absent ``interfaces wireguard`` is ``success: false``
-    ("Configuration under specified path is empty") on both labs, so the
-    unconfigured case is decided here and a failed read stays a failure.
-    """
-    interfaces = (full_config or {}).get("interfaces", {}) or {}
-    return bool(interfaces.get("wireguard"))
 
 
 def _wg_alias(iface_name: str) -> str:
@@ -36,117 +23,40 @@ def _wg_alias(iface_name: str) -> str:
     return f"WGStatus_{safe}"
 
 
-def _parse_vyos_text_config(text: str) -> dict:
+def _collect_wg_from_gql(gql: dict, config: Dict[str, Any]) -> dict:
     """
-    Parse VyOS ``show configuration`` text format into a nested dict.
-
-    Handles the following line patterns:
-      ``key value {``   → {key: {value: <nested block>}}  (named block)
-      ``key {``         → {key: <nested block>}            (unnamed block)
-      ``key value``     → {key: "value"}
-      ``key``           → {key: True}   (boolean flag, e.g. ``disable``)
-
-    Repeated simple keys become a list so multiple ``allowed-ips`` lines
-    are collected as ``["10.0.0.0/8", "192.168.1.0/24"]``.
-    Repeated named blocks (e.g. two ``wireguard wgN {`` entries) are merged
-    into the same parent dict under key ``wireguard``.
-    """
-    lines = [l.strip() for l in text.splitlines() if l.strip() and not l.strip().startswith("#")]
-
-    def _set(d: dict, key: str, value: Any) -> None:
-        """Append value to list if key already exists, otherwise set it."""
-        if key in d:
-            existing = d[key]
-            if isinstance(existing, list):
-                existing.append(value)
-            else:
-                d[key] = [existing, value]
-        else:
-            d[key] = value
-
-    def _parse_block(pos: int) -> tuple:
-        block: dict = {}
-        while pos < len(lines):
-            line = lines[pos]
-            if line == "}":
-                return block, pos + 1
-            if line.endswith("{"):
-                header = line[:-1].strip()
-                parts = header.split(None, 1)
-                if len(parts) == 0:
-                    pos += 1
-                    continue
-                if len(parts) == 1:
-                    # ``key {``
-                    key = parts[0]
-                    nested, pos = _parse_block(pos + 1)
-                    _set(block, key, nested)
-                else:
-                    # ``key value {``
-                    key, subkey = parts[0], parts[1].strip("\"'")
-                    nested, pos = _parse_block(pos + 1)
-                    if key not in block or not isinstance(block[key], dict):
-                        block[key] = {}
-                    block[key][subkey] = nested
-            else:
-                parts = line.split(None, 1)
-                if len(parts) == 1:
-                    block[parts[0]] = True
-                else:
-                    _set(block, parts[0], parts[1].strip("\"'"))
-                pos += 1
-        return block, pos
-
-    result, _ = _parse_block(0)
-    return result
-
-
-def _collect_wg_from_gql(gql: dict, parsed_config: dict) -> dict:
-    """
-    Build the wireguard-peers SSE payload entirely from GraphQL data.
+    Build the wireguard-peers SSE payload.
 
     Uses:
-      * ``parsed_config`` — static peer definitions (the ``WireGuardConfig``
-        ``ShowConfig`` alias, already parsed by the caller)
-      * ``WGStatus_<name>`` aliases — per-interface live handshake / transfer data
-        (``Show`` on ``WireGuardMapper.get_interface_summary_show_path``)
+      * ``config`` — ``WireGuardMapper.parse_config`` of the router config
+        (interfaces and their configured peers)
+      * ``WGStatus_<name>`` aliases in ``gql`` — per-interface live handshake /
+        transfer data (``Show`` on ``WireGuardMapper.get_interface_summary_show_path``)
 
     A summary whose ``Show`` failed adds no live data for that interface.
 
     No pyvyos ``show`` calls are made.
     """
-    wg_ifaces: dict = parsed_config.get("wireguard") or {}
-    if not isinstance(wg_ifaces, dict):
-        wg_ifaces = {}
+    wg_ifaces: list = config.get("interfaces") or []
 
     # Collect live peer status from per-interface aliases.
     # Each alias is keyed by public key; merging across all interfaces is safe
     # because WireGuard public keys are globally unique.
     all_peer_status: dict = {}
-    for iface_name in wg_ifaces:
-        status_text = gql_text(gql, _wg_alias(iface_name))
+    for iface in wg_ifaces:
+        status_text = gql_text(gql, _wg_alias(iface["name"]))
         if status_text:
             all_peer_status.update(parse_wg_summary(status_text))
 
     interfaces = []
-    for iface_name, iface_cfg in wg_ifaces.items():
-        if not isinstance(iface_cfg, dict):
-            continue
-
+    for iface in wg_ifaces:
         config_peers: dict = {}
-        for peer_name, peer_cfg in (iface_cfg.get("peer") or {}).items():
-            if not isinstance(peer_cfg, dict):
-                continue
-            pub_key = peer_cfg.get("public-key", "") or ""
-            allowed = peer_cfg.get("allowed-ips", [])
-            if isinstance(allowed, str):
-                allowed = [allowed]
-            elif not isinstance(allowed, list):
-                allowed = []
+        for peer in iface.get("peers") or []:
+            pub_key = peer.get("public_key") or ""
             config_peers[pub_key] = {
-                "name": peer_name,
+                "name": peer["name"],
                 "public_key": pub_key or None,
-                "allowed_ips": allowed,
+                "allowed_ips": peer.get("allowed_ips") or [],
                 "endpoint": None,
                 "latest_handshake": None,
                 "latest_handshake_seconds": None,
@@ -172,16 +82,12 @@ def _collect_wg_from_gql(gql: dict, parsed_config: dict) -> dict:
                     ),
                 })
 
-        addresses = iface_cfg.get("address", [])
-        if isinstance(addresses, str):
-            addresses = [addresses]
-
         interfaces.append({
-            "name": iface_name,
-            "description": iface_cfg.get("description"),
-            "addresses": addresses,
-            "port": iface_cfg.get("port"),
-            "disabled": iface_cfg.get("disable") is True,
+            "name": iface["name"],
+            "description": iface.get("description"),
+            "addresses": iface.get("addresses") or [],
+            "port": iface.get("port"),
+            "disabled": bool(iface.get("disabled")),
             "peers": list(config_peers.values()),
         })
 

@@ -5,10 +5,13 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
-from gql_show import gql_text, show_field
+from gql_show import gql_errors, gql_text, show_field
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 
 HARDWARE_ALIAS = "HardwareSensors"
+
+# Shown when ``show environment sensors`` failed and the device sent no error line.
+HARDWARE_READ_FAILED = "Unable to read hardware sensors"
 
 
 class HardwareSensor(BaseModel):
@@ -165,3 +168,9 @@ def build_hardware_status(gql: dict) -> Optional[dict]:
     if text is None:
         return None
     return parse_hardware_sensors(text).model_dump()
+
+
+def hardware_read_failed(gql: dict) -> dict:
+    """The ``hardware-sensors`` payload for a failed read: its ``error`` line, no sensors."""
+    error = gql_errors(gql, HARDWARE_ALIAS) or HARDWARE_READ_FAILED
+    return HardwareSensorsResponse(error=error).model_dump()

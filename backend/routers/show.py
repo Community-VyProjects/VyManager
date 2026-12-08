@@ -558,7 +558,6 @@ async def dashboard_stream(
         "transceiver-health": include_transceiver,
         FIREWALL_STATS_INTEREST: include_firewall,
     }
-    broadcaster = _get_broadcaster(service)
 
     instance_id: str = service.config.instance_id
     user_id: str = request.state.user["id"]
@@ -570,6 +569,9 @@ async def dashboard_stream(
     retain_firewall_interest(requested, include_firewall=include_firewall)
 
     async def event_generator():
+        # Look up and subscribe in one step: the last viewer of a pump can leave
+        # (and drop it from the registry) while this request awaits above.
+        broadcaster = _get_broadcaster(service)
         queue = broadcaster.subscribe(requested)
         try:
             yield 'event: connected\ndata: {"message":"Dashboard stream connected"}\n\n'
