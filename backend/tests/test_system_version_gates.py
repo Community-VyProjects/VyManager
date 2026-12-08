@@ -28,6 +28,7 @@ from vyos_mappers.system.system import (
     SystemMapper,
 )
 from vyos_mappers.system.system_versions import SystemMapperV1_4, SystemMapperV1_5, get_system_mapper
+from tests.system_router_client import SystemService, system_client
 
 ROLLING = "2026.09.23-0027-rolling"
 
@@ -88,6 +89,59 @@ CAPS_V1_5 = {
         "resource_limits": {"supported": True},
     },
 }
+
+
+V14_NODES = {
+    "conntrack timeout",
+    "flow-accounting netflow source-address",
+    "syslog file",
+    "syslog user",
+}
+V15_NODES = {
+    "flow-accounting netflow active-timeout",
+    "flow-accounting netflow server source-address",
+    "frr profile",
+    "login operator-group",
+    "option kernel cpu",
+    "option kernel disable-hpet",
+    "option kernel disable-mce",
+    "option kernel disable-softlockup",
+    "option kernel memory",
+    "option reboot-on-upgrade-failure",
+    "option resource-limits",
+    "sflow enable-egress",
+    "syslog marker disable",
+    "watchdog",
+    "wireless",
+}
+
+# Value lists both labs share (lab ``allowed:`` lines).
+SHARED_VALUES = {
+    "security_modes": ["mandatory", "optional"],
+    "ssh_key_types": [
+        "ssh-dss", "ssh-rsa", "ecdsa-sha2-nistp256", "ecdsa-sha2-nistp384", "ecdsa-sha2-nistp521", "ssh-ed25519",
+        "sk-ecdsa-sha2-nistp256@openssh.com", "sk-ssh-ed25519@openssh.com",
+    ],
+    "conntrack_log_events": ["destroy", "new", "update"],
+    "conntrack_log_protocols": ["icmp", "other", "tcp", "udp"],
+    "conntrack_log_levels": ["info", "debug"],
+    "conntrack_tcp_loose": ["enable", "disable"],
+    "conntrack_rule_families": ["ipv4", "ipv6"],
+    "conntrack_tcp_states": [
+        "close", "close-wait", "established", "fin-wait", "last-ack", "syn-recv", "syn-sent", "time-wait",
+    ],
+    "conntrack_rule_udp_states": ["replied", "unreplied"],
+    "console_speeds": ["1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200"],
+    "frr_snmp_daemons": ["bgpd", "isisd", "ldpd", "ospf6d", "ospfd", "ripd", "zebra"],
+    "table_sizes": ["1024", "2048", "4096", "8192", "16384", "32768"],
+    "tcp_mss_probing": ["on-icmp-black-hole", "force"],
+    "keyboard_layouts": ["us", "uk", "fr", "de", "es", "fi", "it", "jp106", "no", "dk", "se-latin1", "dvorak"],
+    "time_formats": ["12-hour", "24-hour"],
+    "ctrl_alt_delete_actions": ["ignore", "reboot", "poweroff"],
+    "amd_pstate_drivers": ["active", "passive", "guided"],
+    "netflow_versions": ["5", "9", "10"],
+}  # fmt: skip
+LCD_MODELS_V1_4 = ["cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec"]
 
 
 # -----------------------------------------------------------------------------
@@ -182,7 +236,60 @@ def test_require_node_names_the_node():
     [("1.4", CAPS_V1_4), ("1.4.3", CAPS_V1_4), ("1.5", CAPS_V1_5), (ROLLING, CAPS_V1_5)],
 )
 def test_capabilities_per_version(version, expected):
-    assert SystemBatchBuilder(version=version).get_capabilities() == expected
+    caps = SystemBatchBuilder(version=version).get_capabilities()
+    assert {key: caps[key] for key in expected} == expected
+    assert set(caps) == set(expected) | {"versioned_nodes", "values"}
+
+
+@pytest.mark.parametrize(
+    "version, present",
+    [("1.4", V14_NODES), ("1.4.3", V14_NODES), ("1.5", V15_NODES), (ROLLING, V15_NODES)],
+)
+def test_versioned_nodes_capability_names_every_node(version, present):
+    caps = SystemBatchBuilder(version=version).get_capabilities()
+    assert caps["versioned_nodes"] == {node: node in present for node in sorted(V14_NODES | V15_NODES)}
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.4.3", "1.5", ROLLING])
+def test_value_lists_per_version(version):
+    values = SystemBatchBuilder(version=version).get_capabilities()["values"]
+    assert {key: values[key] for key in SHARED_VALUES} == SHARED_VALUES
+    if "1.4" in version:
+        assert values["lcd_models"] == LCD_MODELS_V1_4
+        assert values["conntrack_timeout_udp_states"] == ["other", "stream"]
+        assert values["hugepage_sizes"] == [] and values["wireless_country_codes"] == []
+    else:
+        assert values["lcd_models"] == LCD_MODELS_V1_4 + ["mtc-s16209x"]
+        assert values["conntrack_timeout_udp_states"] == []
+        assert values["hugepage_sizes"] == ["2M", "1G"]
+        codes = values["wireless_country_codes"]
+        assert len(codes) == 174 and codes[:3] == ["00", "ad", "ae"] and codes[-1] == "zw"
+    assert set(values) == set(SHARED_VALUES) | {
+        "lcd_models",
+        "conntrack_timeout_udp_states",
+        "hugepage_sizes",
+        "wireless_country_codes",
+    }
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5", ROLLING])
+def test_versioned_nodes_capability_follows_the_mapper(monkeypatch, version):
+    builder = SystemBatchBuilder(version=version)
+    monkeypatch.setattr(builder.mapper, "versioned_nodes", lambda: frozenset({"watchdog"}))
+    flags = builder.get_capabilities()["versioned_nodes"]
+    assert [node for node, on in flags.items() if on] == ["watchdog"]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5", ROLLING])
+def test_version_value_lists_follow_the_mapper(monkeypatch, version):
+    builder = SystemBatchBuilder(version=version)
+    monkeypatch.setattr(builder.mapper, "lcd_models", lambda: ("l1",))
+    monkeypatch.setattr(builder.mapper, "hugepage_sizes", lambda: ("h1",))
+    monkeypatch.setattr(builder.mapper, "wireless_country_codes", lambda: ("w1",))
+    monkeypatch.setattr(builder.mapper, "conntrack_timeout_udp_states", lambda: ("u1",))
+    values = builder.get_capabilities()["values"]
+    assert values["lcd_models"] == ["l1"] and values["hugepage_sizes"] == ["h1"]
+    assert values["wireless_country_codes"] == ["w1"] and values["conntrack_timeout_udp_states"] == ["u1"]
 
 
 def test_capabilities_carry_no_version_keys():
@@ -255,10 +362,10 @@ def test_a_versioned_op_follows_the_allowlist_not_the_version_string(monkeypatch
     builder = SystemBatchBuilder(version=version)
     monkeypatch.setattr(builder.mapper, "versioned_nodes", lambda: frozenset())
     for method, args in (
-        ("set_watchdog_timeout", ("30",)),
+        ("set_watchdog_timeout", ("_", "30")),
         ("set_syslog_file_facility", ("router.log", "kern", "info")),
         ("set_conntrack_timeout_icmp", ("_", "30")),
-        ("set_frr_profile", ("datacenter",)),
+        ("set_frr_profile", ("_", "datacenter")),
     ):
         with pytest.raises(ValueError, match="is not supported on this device"):
             getattr(builder, method)(*args)
@@ -269,7 +376,7 @@ def test_a_versioned_op_runs_when_the_mapper_has_the_node(monkeypatch):
     """A 1.4 string with a mapper that has the 1.5 node emits the 1.5 path."""
     builder = SystemBatchBuilder(version="1.4")
     monkeypatch.setattr(builder, "mapper", SystemMapperV1_5("1.4"))
-    builder.set_watchdog_timeout("30")
+    builder.set_watchdog_timeout("_", "30")
     assert builder.get_operations() == [{"op": "set", "path": ["system", "watchdog", "timeout", "30"]}]
 
 
@@ -325,41 +432,6 @@ def test_parse_reads_keys_from_the_mapper_not_the_version(monkeypatch):
 # -----------------------------------------------------------------------------
 
 
-class _Response:
-    status = 200
-    error = ""
-
-
-class _Service:
-    def __init__(self, version):
-        self.version = version
-        self.batches = []
-
-    def get_version(self):
-        return self.version
-
-    def execute_batch(self, builder):
-        self.batches.append(builder.get_operations())
-        return _Response()
-
-
-def _client(monkeypatch, service):
-    async def allow(*_args, **_kwargs):
-        return None
-
-    monkeypatch.setattr("routers.system.system.require_read_permission", allow)
-    monkeypatch.setattr("routers.system.system.require_write_permission", allow)
-    monkeypatch.setattr("routers.system.system.get_session_vyos_service", lambda _req: service)
-
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-    from routers.system.system import router
-
-    app = FastAPI()
-    app.include_router(router)
-    return TestClient(app)
-
-
 def _batch(client, item, *ops):
     return client.post(
         "/vyos/system/batch",
@@ -370,27 +442,27 @@ def _batch(client, item, *ops):
 @pytest.mark.parametrize(
     "version, item, op, value, node",
     [
-        ("1.4", "30", "set_watchdog_timeout", None, "watchdog"),
-        ("1.4", "nl", "set_wireless_country_code", None, "wireless"),
-        ("1.4", "datacenter", "set_frr_profile", None, "frr profile"),
+        ("1.4", "_", "set_watchdog_timeout", "30", "watchdog"),
+        ("1.4", "_", "set_wireless_country_code", "nl", "wireless"),
+        ("1.4", "_", "set_frr_profile", "datacenter", "frr profile"),
         ("1.4", "_", "set_option_resource_limits_shmmax", "8589934592", "option resource-limits"),
         ("1.4", "_", "set_syslog_marker_disable", None, "syslog marker disable"),
         ("1.5", "router.log", "set_syslog_file_facility", "kern,info", "syslog file"),
-        ("1.5", "established", "set_conntrack_timeout_tcp", "60", "conntrack timeout"),
+        ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout"),
         (ROLLING, "_", "set_flow_accounting_netflow_source_address", "192.0.2.1", "flow-accounting netflow source-address"),
     ],
 )
 def test_batch_answers_400_for_a_node_the_device_lacks(monkeypatch, version, item, op, value, node):
-    service = _Service(version)
-    response = _batch(_client(monkeypatch, service), item, (op, value))
+    service = SystemService(version)
+    response = _batch(system_client(monkeypatch, service), item, (op, value))
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == f"system {node} is not supported on this device"
     assert service.batches == []
 
 
 def test_batch_answers_400_for_a_value_outside_the_lab_list(monkeypatch):
-    service = _Service("1.4")
-    response = _batch(_client(monkeypatch, service), "rtsp", ("add_conntrack_module", None))
+    service = SystemService("1.4")
+    response = _batch(system_client(monkeypatch, service), "_", ("add_conntrack_module", "rtsp"))
     assert response.status_code == 400
     assert response.json()["detail"] == "Invalid conntrack module: rtsp"
     assert service.batches == []
@@ -401,9 +473,9 @@ def test_batch_runs_the_same_ops_on_each_version_path(monkeypatch):
         ("1.4", ["system", "flow-accounting", "netflow", "source-address", "192.0.2.1"]),
         ("1.4.3", ["system", "flow-accounting", "netflow", "source-address", "192.0.2.1"]),
     ):
-        service = _Service(version)
+        service = SystemService(version)
         response = _batch(
-            _client(monkeypatch, service), "_", ("set_flow_accounting_netflow_source_address", "192.0.2.1")
+            system_client(monkeypatch, service), "_", ("set_flow_accounting_netflow_source_address", "192.0.2.1")
         )
         assert response.status_code == 200, response.text
         assert service.batches == [[{"op": "set", "path": expected}]]
@@ -412,16 +484,16 @@ def test_batch_runs_the_same_ops_on_each_version_path(monkeypatch):
         ("1.4", ["system", "syslog", "host", "192.0.2.10", "facility", "all", "level", "info"]),
         (ROLLING, ["system", "syslog", "remote", "192.0.2.10", "facility", "all", "level", "info"]),
     ):
-        service = _Service(version)
-        response = _batch(_client(monkeypatch, service), "192.0.2.10", ("set_syslog_remote_facility", "all,info"))
+        service = SystemService(version)
+        response = _batch(system_client(monkeypatch, service), "192.0.2.10", ("set_syslog_remote_facility", "all,info"))
         assert response.status_code == 200, response.text
         assert service.batches == [[{"op": "set", "path": expected}]]
 
 
 @pytest.mark.parametrize("op", ["set_frr_bmp_target", "add_proxy_no_proxy"])
 def test_batch_does_not_know_the_ops_of_paths_no_lab_has(monkeypatch, op):
-    service = _Service("1.5")
-    response = _batch(_client(monkeypatch, service), "collector", (op, None))
+    service = SystemService("1.5")
+    response = _batch(system_client(monkeypatch, service), "collector", (op, None))
     assert response.status_code == 400
     assert service.batches == []
 
@@ -433,8 +505,8 @@ def test_batch_does_not_know_the_ops_of_paths_no_lab_has(monkeypatch, op):
 
 def test_general_settings_route_builds_one_batch_per_version(monkeypatch):
     for version, profile in (("1.4", "throughput"), (ROLLING, "network-latency")):
-        service = _Service(version)
-        response = _client(monkeypatch, service).post(
+        service = SystemService(version)
+        response = system_client(monkeypatch, service).post(
             "/vyos/system/general",
             json={
                 "hostname": "edge1",
@@ -460,8 +532,8 @@ def test_general_settings_route_builds_one_batch_per_version(monkeypatch):
 
 def test_login_settings_route_builds_one_batch(monkeypatch):
     for version in ("1.4", "1.5"):
-        service = _Service(version)
-        response = _client(monkeypatch, service).post(
+        service = SystemService(version)
+        response = system_client(monkeypatch, service).post(
             "/vyos/system/login-settings",
             json={"timeout": 600, "pre_login_banner": "Hello", "clear_post_login_banner": True},
         )
@@ -476,8 +548,8 @@ def test_login_settings_route_builds_one_batch(monkeypatch):
 
 
 def test_watchdog_settings_route_on_1_5(monkeypatch):
-    service = _Service(ROLLING)
-    response = _client(monkeypatch, service).post(
+    service = SystemService(ROLLING)
+    response = system_client(monkeypatch, service).post(
         "/vyos/system/watchdog-settings", json={"timeout": 30, "reboot_timeout": 120}
     )
     assert response.status_code == 200, response.text
@@ -489,14 +561,28 @@ def test_watchdog_settings_route_on_1_5(monkeypatch):
     ]
 
 
+def test_watchdog_settings_route_clears_the_reboot_timeout(monkeypatch):
+    service = SystemService(ROLLING)
+    response = system_client(monkeypatch, service).post(
+        "/vyos/system/watchdog-settings", json={"clear_timeout": True, "clear_reboot_timeout": True}
+    )
+    assert response.status_code == 200, response.text
+    assert service.batches == [
+        [
+            {"op": "delete", "path": ["system", "watchdog", "timeout"]},
+            {"op": "delete", "path": ["system", "watchdog", "reboot-timeout"]},
+        ]
+    ]
+
+
 def test_watchdog_settings_route_on_1_4_sends_nothing(monkeypatch):
     """The route does not catch the builder's ValueError, so 1.4 answers 500.
 
     Beta sent ``system watchdog timeout`` to the 1.4 device, which has no such
     node and rejected the commit.
     """
-    service = _Service("1.4")
-    response = _client(monkeypatch, service).post("/vyos/system/watchdog-settings", json={"timeout": 30})
+    service = SystemService("1.4")
+    response = system_client(monkeypatch, service).post("/vyos/system/watchdog-settings", json={"timeout": 30})
     assert response.status_code == 500
     assert service.batches == []
 
@@ -510,8 +596,9 @@ def test_capabilities_route_adds_the_performance_options(monkeypatch):
             ["network-throughput", "network-latency", "power-save", "virtual-host", "virtual-guest"],
         ),
     ):
-        response = _client(monkeypatch, _Service(version)).get("/vyos/system/capabilities")
+        response = system_client(monkeypatch, SystemService(version)).get("/vyos/system/capabilities")
         assert response.status_code == 200, response.text
         body = response.json()
         assert [option["value"] for option in body.pop("performance_options")] == values
-        assert body == caps
+        assert {key: body[key] for key in caps} == caps
+        assert set(body) == set(caps) | {"versioned_nodes", "values"}

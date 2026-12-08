@@ -17,7 +17,7 @@ mistakes them for a path: the 1.4 list here when 1.5 only adds values, an
 empty tuple here when the leaf does not exist on 1.4.
 """
 
-from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
 
@@ -94,6 +94,40 @@ CONNTRACK_TCP_STATES: Tuple[str, ...] = (
 CONNTRACK_RULE_UDP_STATES: Tuple[str, ...] = ("replied", "unreplied")
 FRR_SNMP_DAEMONS: Tuple[str, ...] = ("bgpd", "isisd", "ldpd", "ospf6d", "ospfd", "ripd", "zebra")
 TCP_MSS_PROBING: Tuple[str, ...] = ("on-icmp-black-hole", "force")
+SECURITY_MODES: Tuple[str, ...] = ("mandatory", "optional")
+SSH_KEY_TYPES: Tuple[str, ...] = (
+    "ssh-dss",
+    "ssh-rsa",
+    "ecdsa-sha2-nistp256",
+    "ecdsa-sha2-nistp384",
+    "ecdsa-sha2-nistp521",
+    "ssh-ed25519",
+    "sk-ecdsa-sha2-nistp256@openssh.com",
+    "sk-ssh-ed25519@openssh.com",
+)
+CONSOLE_SPEEDS: Tuple[str, ...] = ("1200", "2400", "4800", "9600", "19200", "38400", "57600", "115200")
+# ``ip arp table-size`` and ``ipv6 neighbor table-size``.
+TABLE_SIZES: Tuple[str, ...] = ("1024", "2048", "4096", "8192", "16384", "32768")
+NETFLOW_VERSIONS: Tuple[str, ...] = ("5", "9", "10")
+KEYBOARD_LAYOUTS: Tuple[str, ...] = (
+    "us",
+    "uk",
+    "fr",
+    "de",
+    "es",
+    "fi",
+    "it",
+    "jp106",
+    "no",
+    "dk",
+    "se-latin1",
+    "dvorak",
+)
+TIME_FORMATS: Tuple[str, ...] = ("12-hour", "24-hour")
+CTRL_ALT_DELETE_ACTIONS: Tuple[str, ...] = ("ignore", "reboot", "poweroff")
+AMD_PSTATE_DRIVERS: Tuple[str, ...] = ("active", "passive", "guided")
+# ``lcd model`` on 1.4; 1.5 adds a model.
+LCD_MODELS: Tuple[str, ...] = ("cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec")
 
 
 class SystemMapper(BaseFeatureMapper):
@@ -134,11 +168,15 @@ class SystemMapper(BaseFeatureMapper):
         OPERATOR_GROUP_NODE: ("get_operator_group_allow_path", "get_delete_operator_group_path"),
         NETFLOW_FLOW_TIMEOUT_NODE: (
             "get_flow_accounting_netflow_active_timeout_path",
+            "get_delete_flow_accounting_netflow_active_timeout_path",
             "get_flow_accounting_netflow_inactive_timeout_path",
+            "get_delete_flow_accounting_netflow_inactive_timeout_path",
         ),
         NETFLOW_SERVER_SOURCE_NODE: (
             "get_flow_accounting_netflow_server_source_address_path",
+            "get_delete_flow_accounting_netflow_server_source_address_path",
             "get_flow_accounting_netflow_server_source_interface_path",
+            "get_delete_flow_accounting_netflow_server_source_interface_path",
         ),
         SFLOW_ENABLE_EGRESS_NODE: ("get_sflow_enable_egress_path",),
         FRR_PROFILE_NODE: ("get_frr_profile_path", "get_delete_frr_profile_path"),
@@ -156,7 +194,7 @@ class SystemMapper(BaseFeatureMapper):
             "get_delete_option_kernel_memory_default_hugepage_size_path",
             "get_option_kernel_memory_disable_numa_balancing_path",
             "get_option_kernel_memory_hugepage_size_path",
-            "get_delete_option_kernel_memory_hugepage_size_path",
+            "get_option_kernel_memory_hugepage_count_path",
         ),
         KERNEL_DISABLE_HPET_NODE: ("get_option_kernel_disable_hpet_path",),
         KERNEL_DISABLE_MCE_NODE: ("get_option_kernel_disable_mce_path",),
@@ -175,8 +213,11 @@ class SystemMapper(BaseFeatureMapper):
             "get_watchdog_timeout_path",
             "get_delete_watchdog_timeout_path",
             "get_watchdog_reboot_timeout_path",
+            "get_delete_watchdog_reboot_timeout_path",
             "get_watchdog_shutdown_timeout_path",
+            "get_delete_watchdog_shutdown_timeout_path",
             "get_watchdog_module_path",
+            "get_delete_watchdog_module_path",
         ),
         WIRELESS_NODE: ("get_wireless_country_code_path", "get_delete_wireless_country_code_path"),
     }
@@ -201,6 +242,10 @@ class SystemMapper(BaseFeatureMapper):
     def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"system {node} is not supported on this device")
+
+    def versioned_node_names(self) -> Tuple[str, ...]:
+        """Every version-only node, on this device or not (sorted)."""
+        return tuple(sorted(self._VERSIONED_NODES))
 
     def sflow_is_standalone(self) -> bool:
         """True when the sFlow export ops write ``system sflow``, not ``flow-accounting sflow``."""
@@ -228,6 +273,18 @@ class SystemMapper(BaseFeatureMapper):
 
     def conntrack_timeout_udp_states(self) -> Tuple[str, ...]:
         """Child nodes of ``conntrack timeout udp``. The node does not exist on 1.5."""
+        return ()
+
+    def lcd_models(self) -> Tuple[str, ...]:
+        """``lcd model`` values. 1.5 adds a model."""
+        return LCD_MODELS
+
+    def hugepage_sizes(self) -> Tuple[str, ...]:
+        """``option kernel memory (default-)hugepage-size`` values. The leaves do not exist on 1.4."""
+        return ()
+
+    def wireless_country_codes(self) -> Tuple[str, ...]:
+        """``wireless country-code`` values. The leaf does not exist on 1.4."""
         return ()
 
     # =========================================================================
@@ -263,15 +320,10 @@ class SystemMapper(BaseFeatureMapper):
     def get_name_server_path(self, ip: str) -> List[str]:
         return ["system", "name-server", ip]
 
-    def get_delete_name_server_path(self, ip: Optional[str] = None) -> List[str]:
-        if ip:
-            return ["system", "name-server", ip]
+    def get_delete_name_servers_path(self) -> List[str]:
         return ["system", "name-server"]
 
     def get_domain_search_path(self, domain: str) -> List[str]:
-        return ["system", "domain-search", domain]
-
-    def get_delete_domain_search_path(self, domain: str) -> List[str]:
         return ["system", "domain-search", domain]
 
     def get_time_zone_path(self, tz: str) -> List[str]:
@@ -291,7 +343,10 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "login", "user", username]
 
     def get_user_full_name_path(self, username: str, full_name: str) -> List[str]:
-        return ["system", "login", "user", username, "full-name", full_name]
+        return self.get_delete_user_full_name_path(username) + [full_name]
+
+    def get_delete_user_full_name_path(self, username: str) -> List[str]:
+        return ["system", "login", "user", username, "full-name"]
 
     def get_user_plaintext_password_path(self, username: str, password: str) -> List[str]:
         return ["system", "login", "user", username, "authentication", "plaintext-password", password]
@@ -344,25 +399,35 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "login", "radius", "server", server, "key", key]
 
     def get_radius_server_port_path(self, server: str, port: str) -> List[str]:
-        return ["system", "login", "radius", "server", server, "port", port]
+        return self.get_delete_radius_server_port_path(server) + [port]
+
+    def get_delete_radius_server_port_path(self, server: str) -> List[str]:
+        return ["system", "login", "radius", "server", server, "port"]
 
     def get_radius_server_priority_path(self, server: str, priority: str) -> List[str]:
-        return ["system", "login", "radius", "server", server, "priority", priority]
+        return self.get_delete_radius_server_priority_path(server) + [priority]
+
+    def get_delete_radius_server_priority_path(self, server: str) -> List[str]:
+        return ["system", "login", "radius", "server", server, "priority"]
 
     def get_radius_server_timeout_path(self, server: str, timeout: str) -> List[str]:
-        return ["system", "login", "radius", "server", server, "timeout", timeout]
+        return self.get_delete_radius_server_timeout_path(server) + [timeout]
+
+    def get_delete_radius_server_timeout_path(self, server: str) -> List[str]:
+        return ["system", "login", "radius", "server", server, "timeout"]
 
     def get_radius_server_disable_path(self, server: str) -> List[str]:
         return ["system", "login", "radius", "server", server, "disable"]
 
     def get_radius_security_mode_path(self, mode: str) -> List[str]:
-        return ["system", "login", "radius", "security-mode", mode]
+        return self.get_delete_radius_security_mode_path() + [mode]
+
+    def get_delete_radius_security_mode_path(self) -> List[str]:
+        return ["system", "login", "radius", "security-mode"]
 
     def get_radius_source_address_path(self, addr: str) -> List[str]:
+        """``source-address`` is a multi leaf: the path names the value it sets or removes."""
         return ["system", "login", "radius", "source-address", addr]
-
-    def get_delete_radius_source_address_path(self) -> List[str]:
-        return ["system", "login", "radius", "source-address"]
 
     def get_radius_vrf_path(self, vrf: str) -> List[str]:
         return ["system", "login", "radius", "vrf", vrf]
@@ -385,13 +450,19 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "login", "tacacs", "server", server, "key", key]
 
     def get_tacacs_server_port_path(self, server: str, port: str) -> List[str]:
-        return ["system", "login", "tacacs", "server", server, "port", port]
+        return self.get_delete_tacacs_server_port_path(server) + [port]
+
+    def get_delete_tacacs_server_port_path(self, server: str) -> List[str]:
+        return ["system", "login", "tacacs", "server", server, "port"]
 
     def get_tacacs_server_disable_path(self, server: str) -> List[str]:
         return ["system", "login", "tacacs", "server", server, "disable"]
 
     def get_tacacs_security_mode_path(self, mode: str) -> List[str]:
-        return ["system", "login", "tacacs", "security-mode", mode]
+        return self.get_delete_tacacs_security_mode_path() + [mode]
+
+    def get_delete_tacacs_security_mode_path(self) -> List[str]:
+        return ["system", "login", "tacacs", "security-mode"]
 
     def get_tacacs_source_address_path(self, addr: str) -> List[str]:
         return ["system", "login", "tacacs", "source-address", addr]
@@ -431,7 +502,10 @@ class SystemMapper(BaseFeatureMapper):
         return self.get_delete_syslog_remote_path(host) + ["facility", facility, "level", level]
 
     def get_syslog_remote_port_path(self, host: str, port: str) -> List[str]:
-        return self.get_delete_syslog_remote_path(host) + ["port", port]
+        return self.get_delete_syslog_remote_port_path(host) + [port]
+
+    def get_delete_syslog_remote_port_path(self, host: str) -> List[str]:
+        return self.get_delete_syslog_remote_path(host) + ["port"]
 
     def get_delete_syslog_remote_path(self, host: str) -> List[str]:
         return SYSLOG + [self.SYSLOG_REMOTE, host]
@@ -468,22 +542,40 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "conntrack", "modules", module]
 
     def get_conntrack_table_size_path(self, size: str) -> List[str]:
-        return ["system", "conntrack", "table-size", size]
+        return self.get_delete_conntrack_table_size_path() + [size]
+
+    def get_delete_conntrack_table_size_path(self) -> List[str]:
+        return ["system", "conntrack", "table-size"]
 
     def get_conntrack_hash_size_path(self, size: str) -> List[str]:
-        return ["system", "conntrack", "hash-size", size]
+        return self.get_delete_conntrack_hash_size_path() + [size]
+
+    def get_delete_conntrack_hash_size_path(self) -> List[str]:
+        return ["system", "conntrack", "hash-size"]
 
     def get_conntrack_expect_table_size_path(self, size: str) -> List[str]:
-        return ["system", "conntrack", "expect-table-size", size]
+        return self.get_delete_conntrack_expect_table_size_path() + [size]
+
+    def get_delete_conntrack_expect_table_size_path(self) -> List[str]:
+        return ["system", "conntrack", "expect-table-size"]
 
     def get_conntrack_tcp_loose_path(self, value: str) -> List[str]:
-        return ["system", "conntrack", "tcp", "loose", value]
+        return self.get_delete_conntrack_tcp_loose_path() + [value]
+
+    def get_delete_conntrack_tcp_loose_path(self) -> List[str]:
+        return ["system", "conntrack", "tcp", "loose"]
 
     def get_conntrack_tcp_half_open_path(self, count: str) -> List[str]:
-        return ["system", "conntrack", "tcp", "half-open-connections", count]
+        return self.get_delete_conntrack_tcp_half_open_path() + [count]
+
+    def get_delete_conntrack_tcp_half_open_path(self) -> List[str]:
+        return ["system", "conntrack", "tcp", "half-open-connections"]
 
     def get_conntrack_tcp_max_retrans_path(self, count: str) -> List[str]:
-        return ["system", "conntrack", "tcp", "max-retrans", count]
+        return self.get_delete_conntrack_tcp_max_retrans_path() + [count]
+
+    def get_delete_conntrack_tcp_max_retrans_path(self) -> List[str]:
+        return ["system", "conntrack", "tcp", "max-retrans"]
 
     def get_conntrack_flow_accounting_path(self) -> List[str]:
         return ["system", "conntrack", "flow-accounting"]
@@ -520,67 +612,113 @@ class SystemMapper(BaseFeatureMapper):
     def get_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
         return ["system", "conntrack", "ignore", af, "rule", rule]
 
-    def get_delete_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule]
-
     def get_conntrack_ignore_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "description", desc]
+        return self.get_delete_conntrack_ignore_rule_description_path(af, rule) + [desc]
+
+    def get_delete_conntrack_ignore_rule_description_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["description"]
 
     def get_conntrack_ignore_rule_src_address_path(self, af: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "source", "address", addr]
+        return self.get_delete_conntrack_ignore_rule_src_address_path(af, rule) + [addr]
+
+    def get_delete_conntrack_ignore_rule_src_address_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["source", "address"]
 
     def get_conntrack_ignore_rule_src_port_path(self, af: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "source", "port", port]
+        return self.get_delete_conntrack_ignore_rule_src_port_path(af, rule) + [port]
+
+    def get_delete_conntrack_ignore_rule_src_port_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["source", "port"]
 
     def get_conntrack_ignore_rule_dst_address_path(self, af: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "destination", "address", addr]
+        return self.get_delete_conntrack_ignore_rule_dst_address_path(af, rule) + [addr]
+
+    def get_delete_conntrack_ignore_rule_dst_address_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["destination", "address"]
 
     def get_conntrack_ignore_rule_dst_port_path(self, af: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "destination", "port", port]
+        return self.get_delete_conntrack_ignore_rule_dst_port_path(af, rule) + [port]
+
+    def get_delete_conntrack_ignore_rule_dst_port_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["destination", "port"]
 
     def get_conntrack_ignore_rule_protocol_path(self, af: str, rule: str, proto: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "protocol", proto]
+        return self.get_delete_conntrack_ignore_rule_protocol_path(af, rule) + [proto]
+
+    def get_delete_conntrack_ignore_rule_protocol_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["protocol"]
 
     def get_conntrack_ignore_rule_inbound_interface_path(self, af: str, rule: str, iface: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule, "inbound-interface", iface]
+        return self.get_delete_conntrack_ignore_rule_inbound_interface_path(af, rule) + [iface]
+
+    def get_delete_conntrack_ignore_rule_inbound_interface_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_ignore_rule_path(af, rule) + ["inbound-interface"]
 
     # Conntrack timeout custom rules
     def get_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
         return ["system", "conntrack", "timeout", "custom", af, "rule", rule]
 
-    def get_delete_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule]
-
     def get_conntrack_timeout_custom_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "description", desc]
+        return self.get_delete_conntrack_timeout_custom_rule_description_path(af, rule) + [desc]
+
+    def get_delete_conntrack_timeout_custom_rule_description_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["description"]
 
     def get_conntrack_timeout_custom_rule_src_address_path(self, af: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "source", "address", addr]
+        return self.get_delete_conntrack_timeout_custom_rule_src_address_path(af, rule) + [addr]
+
+    def get_delete_conntrack_timeout_custom_rule_src_address_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["source", "address"]
 
     def get_conntrack_timeout_custom_rule_src_port_path(self, af: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "source", "port", port]
+        return self.get_delete_conntrack_timeout_custom_rule_src_port_path(af, rule) + [port]
+
+    def get_delete_conntrack_timeout_custom_rule_src_port_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["source", "port"]
 
     def get_conntrack_timeout_custom_rule_dst_address_path(self, af: str, rule: str, addr: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "destination", "address", addr]
+        return self.get_delete_conntrack_timeout_custom_rule_dst_address_path(af, rule) + [addr]
+
+    def get_delete_conntrack_timeout_custom_rule_dst_address_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["destination", "address"]
 
     def get_conntrack_timeout_custom_rule_dst_port_path(self, af: str, rule: str, port: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "destination", "port", port]
+        return self.get_delete_conntrack_timeout_custom_rule_dst_port_path(af, rule) + [port]
+
+    def get_delete_conntrack_timeout_custom_rule_dst_port_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["destination", "port"]
 
     def get_conntrack_timeout_custom_rule_inbound_interface_path(self, af: str, rule: str, iface: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "inbound-interface", iface]
+        return self.get_delete_conntrack_timeout_custom_rule_inbound_interface_path(af, rule) + [iface]
 
-    def get_conntrack_timeout_custom_rule_tcp_state_path(self, af: str, rule: str, state: str, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "protocol", "tcp", state, value]
+    def get_delete_conntrack_timeout_custom_rule_inbound_interface_path(self, af: str, rule: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["inbound-interface"]
 
-    def get_conntrack_timeout_custom_rule_udp_state_path(self, af: str, rule: str, subtype: str, value: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule, "protocol", "udp", subtype, value]
+    def get_conntrack_timeout_custom_rule_tcp_state_path(
+        self, af: str, rule: str, state: str, value: str
+    ) -> List[str]:
+        return self.get_delete_conntrack_timeout_custom_rule_tcp_state_path(af, rule, state) + [value]
+
+    def get_delete_conntrack_timeout_custom_rule_tcp_state_path(self, af: str, rule: str, state: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["protocol", "tcp", state]
+
+    def get_conntrack_timeout_custom_rule_udp_state_path(
+        self, af: str, rule: str, subtype: str, value: str
+    ) -> List[str]:
+        return self.get_delete_conntrack_timeout_custom_rule_udp_state_path(af, rule, subtype) + [value]
+
+    def get_delete_conntrack_timeout_custom_rule_udp_state_path(self, af: str, rule: str, subtype: str) -> List[str]:
+        return self.get_conntrack_timeout_custom_rule_path(af, rule) + ["protocol", "udp", subtype]
 
     # =========================================================================
     # Config management
     # =========================================================================
 
     def get_commit_revisions_path(self, count: str) -> List[str]:
-        return ["system", "config-management", "commit-revisions", count]
+        return self.get_delete_commit_revisions_path() + [count]
+
+    def get_delete_commit_revisions_path(self) -> List[str]:
+        return ["system", "config-management", "commit-revisions"]
 
     def get_commit_archive_location_path(self, url: str) -> List[str]:
         return ["system", "config-management", "commit-archive", "location", url]
@@ -596,10 +734,8 @@ class SystemMapper(BaseFeatureMapper):
     # =========================================================================
 
     def get_static_host_inet_path(self, hostname: str, ip: str) -> List[str]:
+        """``inet`` is a multi leaf: the path names the address it sets or removes."""
         return ["system", "static-host-mapping", "host-name", hostname, "inet", ip]
-
-    def get_delete_static_host_inet_path(self, hostname: str) -> List[str]:
-        return ["system", "static-host-mapping", "host-name", hostname, "inet"]
 
     def get_static_host_alias_path(self, hostname: str, alias: str) -> List[str]:
         return ["system", "static-host-mapping", "host-name", hostname, "alias", alias]
@@ -615,7 +751,10 @@ class SystemMapper(BaseFeatureMapper):
     # =========================================================================
 
     def get_console_speed_path(self, device: str, speed: str) -> List[str]:
-        return ["system", "console", "device", device, "speed", speed]
+        return self.get_delete_console_speed_path(device) + [speed]
+
+    def get_delete_console_speed_path(self, device: str) -> List[str]:
+        return ["system", "console", "device", device, "speed"]
 
     def get_console_powersave_path(self) -> List[str]:
         return ["system", "console", "powersave"]
@@ -824,7 +963,10 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "flow-accounting", "netflow", "server", server]
 
     def get_flow_accounting_netflow_server_port_path(self, server: str, port: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "server", server, "port", port]
+        return self.get_delete_flow_accounting_netflow_server_port_path(server) + [port]
+
+    def get_delete_flow_accounting_netflow_server_port_path(self, server: str) -> List[str]:
+        return ["system", "flow-accounting", "netflow", "server", server, "port"]
 
     def get_flow_accounting_netflow_version_path(self, version: str) -> List[str]:
         return ["system", "flow-accounting", "netflow", "version", version]
@@ -889,7 +1031,10 @@ class SystemMapper(BaseFeatureMapper):
         return [*self.SFLOW_EXPORT_ROOT, "server", server]
 
     def get_sflow_server_port_path(self, server: str, port: str) -> List[str]:
-        return self.get_sflow_server_path(server) + ["port", port]
+        return self.get_delete_sflow_server_port_path(server) + [port]
+
+    def get_delete_sflow_server_port_path(self, server: str) -> List[str]:
+        return self.get_sflow_server_path(server) + ["port"]
 
     def get_sflow_vrf_path(self, vrf: str) -> List[str]:
         return ["system", "sflow", "vrf", vrf]
@@ -917,10 +1062,8 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "ip", "disable-forwarding"]
 
     def get_ip_import_table_path(self, table: str) -> List[str]:
+        """``import-table`` is a tag node: the path names the table it creates or removes."""
         return ["system", "ip", "import-table", table]
-
-    def get_delete_ip_import_table_path(self) -> List[str]:
-        return ["system", "ip", "import-table"]
 
     def get_ip_multipath_layer4_hashing_path(self) -> List[str]:
         return ["system", "ip", "multipath", "layer4-hashing"]

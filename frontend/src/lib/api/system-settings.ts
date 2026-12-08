@@ -47,6 +47,33 @@ export interface SystemCapabilities {
     standalone_sflow: { supported: boolean };
     resource_limits: { supported: boolean };
   };
+  /** Every version-only CLI node below ``system`` (e.g. "option kernel cpu") and whether this device has it. */
+  versioned_nodes: Record<string, boolean>;
+  /** Lab ``allowed:`` lists of the leaves the builder checks; an empty list on a version that lacks the leaf. */
+  values: {
+    security_modes: string[];
+    ssh_key_types: string[];
+    conntrack_log_events: string[];
+    conntrack_log_protocols: string[];
+    conntrack_log_levels: string[];
+    conntrack_tcp_loose: string[];
+    conntrack_rule_families: string[];
+    conntrack_tcp_states: string[];
+    conntrack_rule_udp_states: string[];
+    conntrack_timeout_udp_states: string[];
+    console_speeds: string[];
+    frr_snmp_daemons: string[];
+    table_sizes: string[];
+    tcp_mss_probing: string[];
+    lcd_models: string[];
+    keyboard_layouts: string[];
+    time_formats: string[];
+    ctrl_alt_delete_actions: string[];
+    amd_pstate_drivers: string[];
+    hugepage_sizes: string[];
+    netflow_versions: string[];
+    wireless_country_codes: string[];
+  };
   performance_options: PerformanceOption[];
 }
 
@@ -71,11 +98,16 @@ export interface LoginBanners {
   post_login: string | null;
 }
 
+export interface OperatorGroup {
+  name: string;
+  allow: string[];
+}
+
 export interface LoginConfig {
   users: LoginUser[];
   timeout: number | null;
   banners: LoginBanners;
-  operator_groups: string[];
+  operator_groups: OperatorGroup[];
 }
 
 export interface SyslogFacility {
@@ -116,36 +148,47 @@ export interface SyslogMarker {
   disabled: boolean;
 }
 
+/** The required server ``key`` is a secret and is never returned. */
 export interface RadiusServer {
   server: string;
   port: number | null;
+  priority: number | null;
   timeout: number | null;
+  disable: boolean;
 }
 
 export interface RadiusConfig {
   servers: RadiusServer[];
-  source_address: string | null;
-  timeout: number | null;
+  security_mode: string | null;
+  source_addresses: string[];
+  vrf: string | null;
 }
 
+/** The required server ``key`` is a secret and is never returned. */
 export interface TacacsServer {
   server: string;
   port: number | null;
-  timeout: number | null;
+  disable: boolean;
 }
 
 export interface TacacsConfig {
   servers: TacacsServer[];
+  security_mode: string | null;
   source_address: string | null;
   timeout: number | null;
+  vrf: string | null;
 }
 
 export interface IpSettings {
   arp_ndp_table_size: number | null;
   disable_forwarding: boolean;
+  import_tables: string[];
   multipath_ignore_unreachable: boolean;
   multipath_layer4_hashing: boolean;
   nht_no_resolve_via_default: boolean;
+  tcp_mss_base: number | null;
+  tcp_mss_floor: number | null;
+  tcp_mss_probing: string | null;
 }
 
 export interface Ipv6Settings {
@@ -159,25 +202,13 @@ export interface Ipv6Settings {
 export interface ConntrackIgnoreRule {
   rule_id: number;
   ip_version: string;
+  description: string | null;
   protocol: string | null;
   source_address: string | null;
   source_port: string | null;
   destination_address: string | null;
   destination_port: string | null;
   inbound_interface: string | null;
-}
-
-export interface ConntrackTimeoutRuleProtocol {
-  close: number | null;
-  close_wait: number | null;
-  established: number | null;
-  fin_wait: number | null;
-  last_ack: number | null;
-  syn_recv: number | null;
-  syn_sent: number | null;
-  time_wait: number | null;
-  other: number | null;
-  stream: number | null;
 }
 
 export interface ConntrackLogEntry {
@@ -187,6 +218,9 @@ export interface ConntrackLogEntry {
 
 export interface ConntrackLog {
   entries: ConntrackLogEntry[];
+  level: string | null;
+  queue_size: number | null;
+  timestamp: boolean;
 }
 
 export interface ConntrackTcpTimeouts {
@@ -212,21 +246,34 @@ export interface ConntrackGlobalTimeouts {
   udp: ConntrackUdpTimeouts;
 }
 
+export interface ConntrackRuleUdpTimeouts {
+  replied: number | null;
+  unreplied: number | null;
+}
+
 export interface ConntrackTimeoutCustomRule {
   rule_id: number;
   ip_version: string;
-  protocol: string | null;
+  description: string | null;
   source_address: string | null;
+  source_port: string | null;
   destination_address: string | null;
-  tcp: ConntrackTimeoutRuleProtocol | null;
-  udp: ConntrackTimeoutRuleProtocol | null;
+  destination_port: string | null;
+  inbound_interface: string | null;
+  tcp: ConntrackTcpTimeouts | null;
+  udp: ConntrackRuleUdpTimeouts | null;
 }
 
 export interface NetflowServer {
   server: string;
   port: number | null;
+  /** 1.5 only */
+  source_address: string | null;
+  /** 1.5 only */
+  source_interface: string | null;
 }
 
+/** ``flow-accounting netflow timeout`` (1.4, read only). */
 export interface NetflowTimeouts {
   expiry_interval: number | null;
   flow_generic: number | null;
@@ -238,13 +285,20 @@ export interface NetflowTimeouts {
 }
 
 export interface NetflowConfig {
-  engine_id: number | null;
+  /** ``0-255``, ``0-255:0-255`` or a u32. */
+  engine_id: string | null;
   max_flows: number | null;
   sampling_rate: number | null;
-  source_address: string | null;
   version: string | null;
   servers: NetflowServer[];
+  /** 1.4 only */
+  source_address: string | null;
+  /** 1.4 only */
   timeouts: NetflowTimeouts | null;
+  /** 1.5 only */
+  active_timeout: number | null;
+  /** 1.5 only */
+  inactive_timeout: number | null;
 }
 
 export interface SflowServer {
@@ -252,16 +306,34 @@ export interface SflowServer {
   port: number | null;
 }
 
-export interface SflowConfig {
+/** ``flow-accounting sflow`` (1.4): the export leaves the 1.4 sFlow ops write. */
+export interface FlowAccountingSflow {
   agent_address: string | null;
   sampling_rate: number | null;
   servers: SflowServer[];
 }
 
+/** ``system sflow`` (both versions). */
+export interface SflowConfig {
+  agent_address: string | null;
+  agent_interface: string | null;
+  drop_monitor_limit: number | null;
+  interfaces: string[];
+  polling: number | null;
+  sampling_rate: number | null;
+  servers: SflowServer[];
+  vrf: string | null;
+  /** 1.5 only */
+  enable_egress: boolean;
+}
+
 export interface FlowAccountingConfig {
   interfaces: string[];
+  enable_egress: boolean;
+  vrf: string | null;
   netflow: NetflowConfig | null;
-  sflow: SflowConfig | null;
+  /** 1.4 only */
+  sflow: FlowAccountingSflow | null;
 }
 
 export interface TaskSchedulerTask {
@@ -280,6 +352,7 @@ export interface ConntrackConfig {
   tcp_loose: string | null;
   tcp_half_open_connections: number | null;
   tcp_max_retrans: number | null;
+  flow_accounting: boolean;
 }
 
 export interface ConfigManagement {
@@ -296,7 +369,6 @@ export interface StaticHostEntry {
 export interface ConsoleDevice {
   device: string;
   speed: string | null;
-  powersave: boolean;
 }
 
 export interface SysctlParameter {
@@ -307,17 +379,26 @@ export interface SysctlParameter {
 export interface WatchdogConfig {
   timeout: number | null;
   reboot_timeout: number | null;
-}
-
-export interface FrrBmpTarget {
-  name: string;
-  address: string | null;
-  port: number | null;
+  shutdown_timeout: number | null;
+  module: string | null;
 }
 
 export interface FrrConfig {
+  /** 1.5 only */
   profile: string | null;
-  bmp: { targets: FrrBmpTarget[] } | null;
+  bmp: boolean;
+  descriptors: number | null;
+  irdp: boolean;
+  snmp: string[];
+}
+
+export interface LcdConfig {
+  device: string | null;
+  model: string | null;
+}
+
+export interface AccelerationConfig {
+  qat: boolean;
 }
 
 export interface KernelCpuOptions {
@@ -327,23 +408,39 @@ export interface KernelCpuOptions {
   rcu_no_cbs: string | null;
 }
 
+export interface HugepageSize {
+  size: string;
+  count: number | null;
+}
+
 export interface KernelMemoryOptions {
   default_hugepage_size: string | null;
   disable_numa_balancing: boolean;
-  hugepage_size: string | null;
+  hugepage_sizes: HugepageSize[];
 }
 
 export interface KernelOptions {
+  quiet: boolean;
+  disable_mitigations: boolean;
+  disable_power_saving: boolean;
+  debug_wireguard: boolean;
+  amd_pstate_driver: string | null;
+  /** 1.5 only */
   disable_hpet: boolean;
+  /** 1.5 only */
   disable_mce: boolean;
+  /** 1.5 only */
   disable_softlockup: boolean;
+  /** 1.5 only */
   cpu: KernelCpuOptions | null;
+  /** 1.5 only */
   memory: KernelMemoryOptions | null;
 }
 
+/** Each leaf takes a number or ``auto``. */
 export interface ResourceLimits {
-  max_map_count: number | null;
-  shmmax: number | null;
+  max_map_count: string | null;
+  shmmax: string | null;
 }
 
 export interface SystemOptions {
@@ -354,7 +451,8 @@ export interface SystemOptions {
   disable_usb_autosuspend: boolean;
   reboot_on_panic: boolean;
   root_partition_auto_resize: boolean;
-  reboot_on_upgrade_failure: boolean;
+  /** Minutes (1-30), 1.5 only */
+  reboot_on_upgrade_failure: number | null;
   kernel: KernelOptions | null;
   resource_limits: ResourceLimits | null;
   http_client: { source_address: string | null; source_interface: string | null } | null;
@@ -365,7 +463,8 @@ export interface ProxyConfig {
   url: string | null;
   port: number | null;
   username: string | null;
-  no_proxy: string[];
+  /** "***" when the device has a password; never the secret. */
+  password: string | null;
 }
 
 export interface LogrotateConfig {
@@ -380,7 +479,7 @@ export interface LogsConfig {
 
 export interface UpdateCheckConfig {
   url: string | null;
-  auto_install: boolean;
+  auto_check: boolean;
 }
 
 export interface SystemConfig {
@@ -406,10 +505,12 @@ export interface SystemConfig {
   config_management: ConfigManagement;
   static_host_mapping: StaticHostEntry[];
   console_devices: ConsoleDevice[];
+  console_powersave: boolean;
   sysctl_parameters: SysctlParameter[];
   watchdog: WatchdogConfig | null;
   wireless_country_code: string | null;
   frr: FrrConfig | null;
+  lcd: LcdConfig | null;
   options: SystemOptions | null;
   proxy: ProxyConfig | null;
   logs: LogsConfig | null;
@@ -417,6 +518,7 @@ export interface SystemConfig {
   flow_accounting: FlowAccountingConfig | null;
   sflow: SflowConfig | null;
   task_scheduler: TaskSchedulerTask[];
+  acceleration: AccelerationConfig | null;
 }
 
 // ============================================================================

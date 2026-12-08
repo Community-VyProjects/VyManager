@@ -16,7 +16,7 @@ has ``rtsp``; and these nodes exist only here (lab template tree)::
   option kernel cpu isolate-cpus|nohz-full|rcu-no-cbs <cpu list>
   option kernel memory default-hugepage-size <2M|1G>
   option kernel memory disable-numa-balancing
-  option kernel memory hugepage-size <2M|1G>                      tag
+  option kernel memory hugepage-size <2M|1G> hugepage-count <n>  tag
   option kernel disable-hpet | disable-mce | disable-softlockup
   option reboot-on-upgrade-failure <5-30>
   option resource-limits max-map-count <65530-2147483647>
@@ -30,15 +30,25 @@ Path methods do not re-check the node: the builder already called
 
 from typing import List, Tuple
 
-from ..system import CONNTRACK_MODULES, FLOW_ACCOUNTING, SFLOW, SYSLOG, SystemMapper
+from ..system import CONNTRACK_MODULES, FLOW_ACCOUNTING, LCD_MODELS, SFLOW, SYSLOG, SystemMapper
 
 NETFLOW = FLOW_ACCOUNTING + ["netflow"]
 OPTION = ["system", "option"]
 KERNEL = OPTION + ["kernel"]
 WATCHDOG = ["system", "watchdog"]
 
-# Lab `allowed:` line of frr profile.
+# Lab `allowed:` lines of the leaves only 1.5 has.
 FRR_PROFILES: Tuple[str, ...] = ("traditional", "datacenter")
+HUGEPAGE_SIZES: Tuple[str, ...] = ("2M", "1G")
+WIRELESS_COUNTRY_CODES: Tuple[str, ...] = tuple(
+    """
+    00 ad ae af ai al am an ar as at au aw az ba bb bd be bf bg bh bl bm bn bo br bs bt by bz ca cf ch ci cl cn co
+    cr cu cx cy cz de dk dm do dz ec ee eg es et fi fm fr gb gd ge gf gh gl gp gr gt gu gy hk hn hr ht hu id ie il
+    in ir is it jm jo jp ke kh kn kp kr kw ky kz lb lc li lk ls lt lu lv ma mc md me mf mh mk mn mo mp mq mr mt mu
+    mv mw mx my ng ni nl no np nz om pa pe pf pg ph pk pl pm pr pt pw py qa re ro rs ru rw sa se sg si sk sn sr sv
+    sy tc td tg th tn tr tt tw tz ua ug us uy uz vc ve vi vn vu wf ws ye yt za zw
+    """.split()
+)
 
 
 class SystemMapperV1_5(SystemMapper):
@@ -59,6 +69,15 @@ class SystemMapperV1_5(SystemMapper):
 
     def frr_profiles(self) -> Tuple[str, ...]:
         return FRR_PROFILES
+
+    def lcd_models(self) -> Tuple[str, ...]:
+        return (*LCD_MODELS, "mtc-s16209x")
+
+    def hugepage_sizes(self) -> Tuple[str, ...]:
+        return HUGEPAGE_SIZES
+
+    def wireless_country_codes(self) -> Tuple[str, ...]:
+        return WIRELESS_COUNTRY_CODES
 
     # =========================================================================
     # Syslog marker
@@ -82,16 +101,28 @@ class SystemMapperV1_5(SystemMapper):
     # =========================================================================
 
     def get_flow_accounting_netflow_active_timeout_path(self, timeout: str) -> List[str]:
-        return NETFLOW + ["active-timeout", timeout]
+        return self.get_delete_flow_accounting_netflow_active_timeout_path() + [timeout]
+
+    def get_delete_flow_accounting_netflow_active_timeout_path(self) -> List[str]:
+        return NETFLOW + ["active-timeout"]
 
     def get_flow_accounting_netflow_inactive_timeout_path(self, timeout: str) -> List[str]:
-        return NETFLOW + ["inactive-timeout", timeout]
+        return self.get_delete_flow_accounting_netflow_inactive_timeout_path() + [timeout]
+
+    def get_delete_flow_accounting_netflow_inactive_timeout_path(self) -> List[str]:
+        return NETFLOW + ["inactive-timeout"]
 
     def get_flow_accounting_netflow_server_source_address_path(self, server: str, addr: str) -> List[str]:
-        return NETFLOW + ["server", server, "source-address", addr]
+        return self.get_delete_flow_accounting_netflow_server_source_address_path(server) + [addr]
+
+    def get_delete_flow_accounting_netflow_server_source_address_path(self, server: str) -> List[str]:
+        return NETFLOW + ["server", server, "source-address"]
 
     def get_flow_accounting_netflow_server_source_interface_path(self, server: str, iface: str) -> List[str]:
-        return NETFLOW + ["server", server, "source-interface", iface]
+        return self.get_delete_flow_accounting_netflow_server_source_interface_path(server) + [iface]
+
+    def get_delete_flow_accounting_netflow_server_source_interface_path(self, server: str) -> List[str]:
+        return NETFLOW + ["server", server, "source-interface"]
 
     # =========================================================================
     # sFlow egress sampling
@@ -154,10 +185,11 @@ class SystemMapperV1_5(SystemMapper):
         return KERNEL + ["memory", "disable-numa-balancing"]
 
     def get_option_kernel_memory_hugepage_size_path(self, size: str) -> List[str]:
-        return self.get_delete_option_kernel_memory_hugepage_size_path() + [size]
+        """``hugepage-size`` is a tag node: the path names the size it creates or removes."""
+        return KERNEL + ["memory", "hugepage-size", size]
 
-    def get_delete_option_kernel_memory_hugepage_size_path(self) -> List[str]:
-        return KERNEL + ["memory", "hugepage-size"]
+    def get_option_kernel_memory_hugepage_count_path(self, size: str, count: str) -> List[str]:
+        return self.get_option_kernel_memory_hugepage_size_path(size) + ["hugepage-count", count]
 
     # =========================================================================
     # Upgrade failure reboot and resource limits
@@ -192,13 +224,22 @@ class SystemMapperV1_5(SystemMapper):
         return WATCHDOG + ["timeout"]
 
     def get_watchdog_reboot_timeout_path(self, timeout: str) -> List[str]:
-        return WATCHDOG + ["reboot-timeout", timeout]
+        return self.get_delete_watchdog_reboot_timeout_path() + [timeout]
+
+    def get_delete_watchdog_reboot_timeout_path(self) -> List[str]:
+        return WATCHDOG + ["reboot-timeout"]
 
     def get_watchdog_shutdown_timeout_path(self, timeout: str) -> List[str]:
-        return WATCHDOG + ["shutdown-timeout", timeout]
+        return self.get_delete_watchdog_shutdown_timeout_path() + [timeout]
+
+    def get_delete_watchdog_shutdown_timeout_path(self) -> List[str]:
+        return WATCHDOG + ["shutdown-timeout"]
 
     def get_watchdog_module_path(self, module: str) -> List[str]:
-        return WATCHDOG + ["module", module]
+        return self.get_delete_watchdog_module_path() + [module]
+
+    def get_delete_watchdog_module_path(self) -> List[str]:
+        return WATCHDOG + ["module"]
 
     # =========================================================================
     # Wireless
