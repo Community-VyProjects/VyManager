@@ -2,36 +2,58 @@ import type { ReactNode } from "react";
 
 // Shared rendering of a config diff (ConfigDiffModal and the commit-archive restore view).
 
+/** A CLI word, single-quoted (with `'\''` for an inner quote) when the shell would split or expand it. */
 function formatCLIValue(value: unknown): string {
   if (value === null || value === undefined || value === "") return "";
   const str = String(value);
-  if (/\s|'/.test(str)) return `'${str.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+  if (/[\s'"\\;&|$`<>(){}*?#!~]/.test(str)) return `'${str.replace(/'/g, "'\\''")}'`;
   return str;
 }
 
-function expandSetCommands(pathParts: string[], value: unknown): string[] {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return Object.entries(value).flatMap(([k, v]) => expandSetCommands([...pathParts, k], v));
-  }
-  const pathStr = pathParts.join(" ");
+function command(op: "set" | "delete", pathParts: string[], value?: unknown): string {
   const valStr = formatCLIValue(value);
-  return [`set ${pathStr}${valStr ? " " + valStr : ""}`];
+  return `${op} ${pathParts.join(" ")}${valStr ? " " + valStr : ""}`;
+}
+
+function isNode(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function expandSetCommands(pathParts: string[], value: unknown): string[] {
+  if (isNode(value)) {
+    const entries = Object.entries(value);
+    // A valueless node (`{}`) is set by its path alone.
+    if (entries.length === 0) return [command("set", pathParts)];
+    return entries.flatMap(([k, v]) => expandSetCommands([...pathParts, k], v));
+  }
+  // A multi-value leaf is one `set` per value.
+  if (Array.isArray(value)) return value.map((item) => command("set", pathParts, item));
+  return [command("set", pathParts, value)];
 }
 
 function expandDeleteCommands(pathParts: string[], value: unknown): string[] {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return [`delete ${pathParts.join(" ")}`];
-  }
-  const pathStr = pathParts.join(" ");
-  const valStr = formatCLIValue(value);
-  return [`delete ${pathStr}${valStr ? " " + valStr : ""}`];
+  if (Array.isArray(value)) return value.map((item) => command("delete", pathParts, item));
+  return [command("delete", pathParts)];
+}
+
+function expandModifiedCommands(pathParts: string[], change: { old: unknown; new: unknown }): string[] {
+  const { old: before, new: after } = change;
+  if (!Array.isArray(before) && !Array.isArray(after)) return expandSetCommands(pathParts, after);
+  // A multi-value leaf: set the values added, delete the values dropped.
+  const values = (side: unknown) => (Array.isArray(side) ? side : [side]).map(String);
+  const oldValues = values(before);
+  const newValues = values(after);
+  return [
+    ...oldValues.filter((item) => !newValues.includes(item)).map((item) => command("delete", pathParts, item)),
+    ...newValues.filter((item) => !oldValues.includes(item)).map((item) => command("set", pathParts, item)),
+  ];
 }
 
 /** The `set` / `delete` lines of one diff section, keyed by dotted path. */
 export function generateCommands(section: Record<string, unknown>, type: "added" | "removed" | "modified"): string[] {
   return Object.entries(section).flatMap(([dotPath, value]) => {
     const pathParts = dotPath.split(".");
-    if (type === "modified") return expandSetCommands(pathParts, (value as { old: unknown; new: unknown }).new);
+    if (type === "modified") return expandModifiedCommands(pathParts, value as { old: unknown; new: unknown });
     if (type === "added") return expandSetCommands(pathParts, value);
     return expandDeleteCommands(pathParts, value);
   });

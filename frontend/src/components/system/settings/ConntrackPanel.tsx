@@ -42,6 +42,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
+import { thrownMessage } from "@/lib/api-error";
 import {
   systemSettingsService,
   conntrackLogOps,
@@ -612,7 +613,13 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     let renumbered = false;
     const send = async (): Promise<VyOSResponse> => {
       for (const family of families) {
-        const result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
+        let result: VyOSResponse;
+        try {
+          result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
+        } catch (err) {
+          // A thrown failure names its family too.
+          result = { success: false, error: thrownMessage(err, tc("unexpectedError")) };
+        }
         if (!result.success) {
           return { ...result, error: tc("rowError", { name: family, error: result.error || tc("saveFailed") }) };
         }

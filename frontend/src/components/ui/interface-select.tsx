@@ -15,6 +15,7 @@ import {
   interfaceSelectOptions,
   toSelectValue,
 } from "@/lib/interface-select-options";
+import { thrownMessage } from "@/lib/api-error";
 
 export interface InterfaceSelectProps {
   /** Currently selected interface name (or sentinel `noneOption.value`). */
@@ -70,7 +71,7 @@ export function InterfaceSelect({
   const provided = interfaces !== undefined;
   const [fetched, setFetched] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   useEffect(() => {
     if (provided) return;
@@ -82,13 +83,13 @@ export function InterfaceSelect({
       .then((res) => {
         if (!active) return;
         setFetched(res.interfaces);
-        setFailed(false);
+        setLoadError(null);
       })
-      .catch(() => {
-        // A failed load is an error, not an empty interface list.
+      .catch((err) => {
+        // A failed load is an error, not an empty interface list ("" when it gave no message).
         if (!active) return;
         setFetched([]);
-        setFailed(true);
+        setLoadError(thrownMessage(err, ""));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -99,7 +100,7 @@ export function InterfaceSelect({
   }, [provided]);
 
   let list = provided ? interfaces! : fetched;
-  const loadFailed = !provided && failed;
+  const loadFailed = !provided && loadError !== null;
   if (filter) list = list.filter(filter);
   // A fixed value is its own item, never a stray interface name.
   const fixed = extraOptions?.some((option) => option.value === value) ?? false;
@@ -124,7 +125,7 @@ export function InterfaceSelect({
       </SelectTrigger>
       <SelectContent>
         {loadFailed && (
-          <div className="px-2 py-1.5 text-sm text-destructive">{t("interfaceSelect.loadFailed")}</div>
+          <div className="px-2 py-1.5 text-sm text-destructive whitespace-pre-wrap">{loadError || t("interfaceSelect.loadFailed")}</div>
         )}
         {noneOption && (
           <SelectItem value={toSelectValue(noneOption.value, noneOption.value)}>{noneOption.label}</SelectItem>
