@@ -21,6 +21,7 @@ import {
   SHMMAX_BOUNDS,
   optionalAutoOrRange,
   optionalCpuSet,
+  systemOptionProblem,
 } from "./advanced-form";
 import { rangeProblem } from "./settings-ranges";
 
@@ -40,6 +41,8 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
     opsOf: systemOptionOps,
     save: (before, after) => systemSettingsService.saveSystemOptions(before, after),
     check: (draft) => {
+      const problem = systemOptionProblem(draft);
+      if (problem) return t(`opts.${problem}`);
       const range = rangeProblem([
         [t("opts.rebootOnUpgradeFailure"), draft.rebootOnUpgradeFailure, REBOOT_ON_UPGRADE_FAILURE_BOUNDS],
       ]);

@@ -75,7 +75,8 @@
     "accelerationQat": "QAT 加速",
     "rebootOnUpgradeFailure": "升级失败时重启（分钟）",
     "httpClient": "HTTP 客户端",
-    "sshClient": "SSH 客户端"
+    "sshClient": "SSH 客户端",
+    "httpSourceExclusive": "HTTP 客户端只能设置源地址或源接口之一，不能同时设置。"
   },
   "kernel": {
     "saved": "内核选项已保存",
@@ -113,7 +114,8 @@
   "lcd": {
     "saved": "LCD 设置已保存",
     "title": "LCD",
-    "model": "型号"
+    "model": "型号",
+    "modelRequired": "设置设备时必须选择型号。"
   },
   "logs": {
     "saved": "日志轮转设置已保存",
@@ -133,7 +135,9 @@
     "saved": "代理设置已保存",
     "title": "代理",
     "url": "URL",
-    "passwordMask": "密码不能包含 ***。请清空该字段后输入新密码，或先删除已保存的密码并保存。"
+    "passwordMask": "密码不能包含 ***。请清空该字段后输入新密码，或先删除已保存的密码并保存。",
+    "urlPortTogether": "URL 和端口需同时设置，或同时清空。",
+    "credentialsTogether": "用户名和密码需同时设置，或同时清空。"
   },
   "ip": {
     "ipSaved": "IP 设置已保存",

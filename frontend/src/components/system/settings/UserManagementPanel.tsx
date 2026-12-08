@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -149,10 +148,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("users.title")}</CardTitle>
-              <CardDescription>{t("users.description")}</CardDescription>
-            </div>
+            <CardTitle>{t("users.title")}</CardTitle>
             {!isReadOnly && (
               <Button size="sm" onClick={() => openUserModal(null)}>
                 <UserPlus className="h-4 w-4 mr-2" />

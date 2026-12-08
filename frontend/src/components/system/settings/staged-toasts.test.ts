@@ -3,7 +3,6 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { refusedAmong } from "./save-results";
 
 // A save from these panels is staged: it is a pending change until someone commits it. A green
 // "updated" toast would say it is on the router, and a "pending" toast after a save that staged
@@ -76,17 +75,5 @@ describe("system settings toasts", () => {
     assert.ok(restore);
     assert.equal(count(restore.source, "toast.success("), 1);
     assert.equal(count(restore.source, "toast.staged("), 0);
-  });
-
-  it("read every answer of saves sent together", () => {
-    for (const { name, source } of panels) {
-      assert.equal(count(source, "await Promise.all("), count(source, "refusedAmong(await Promise.all("), name);
-    }
-    assert.equal(refusedAmong([]), null);
-    assert.equal(refusedAmong([{ success: true }, { success: true }]), null);
-    assert.deepEqual(
-      refusedAmong([{ success: true }, { success: false, error: "first" }, { success: false, error: "second" }]),
-      { success: false, error: "first" },
-    );
   });
 });

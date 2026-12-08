@@ -29,7 +29,9 @@ import {
   PORT_BOUNDS,
   WATCHDOG_ACTION_TIMEOUT_BOUNDS,
   WATCHDOG_TIMEOUT_BOUNDS,
+  lcdProblem,
   maskedSecretProblem,
+  proxyProblem,
 } from "./advanced-form";
 import { rangeProblem } from "./settings-ranges";
 
@@ -189,7 +191,10 @@ export function LcdCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
     loaded: lcdValues(config),
     opsOf: lcdOps,
     save: (before, after) => systemSettingsService.saveLcd(before, after),
-    check: () => null,
+    check: (draft) => {
+      const problem = lcdProblem(draft);
+      return problem ? t(`lcd.${problem}`) : null;
+    },
     savedToast: t("lcd.saved"),
     onRefresh,
   });
@@ -315,6 +320,8 @@ export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
     save: (before, after) => systemSettingsService.saveProxy(before, after),
     check: (draft) => {
       if (maskedSecretProblem(loaded.password, draft.password, SECRET_MASK)) return t("proxy.passwordMask");
+      const problem = proxyProblem(draft);
+      if (problem) return t(`proxy.${problem}`);
       const range = rangeProblem([[tc("port"), draft.port, PORT_BOUNDS]]);
       return range ? tc("rangeError", { ...range }) : null;
     },

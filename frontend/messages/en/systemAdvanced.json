@@ -75,7 +75,8 @@
     "accelerationQat": "QAT acceleration",
     "rebootOnUpgradeFailure": "Reboot on upgrade failure (minutes)",
     "httpClient": "HTTP client",
-    "sshClient": "SSH client"
+    "sshClient": "SSH client",
+    "httpSourceExclusive": "The HTTP client takes a source address or a source interface, not both."
   },
   "kernel": {
     "saved": "Kernel options saved",
@@ -113,7 +114,8 @@
   "lcd": {
     "saved": "LCD settings saved",
     "title": "LCD",
-    "model": "Model"
+    "model": "Model",
+    "modelRequired": "A device needs a model."
   },
   "logs": {
     "saved": "Log rotation settings saved",
@@ -133,7 +135,9 @@
     "saved": "Proxy settings saved",
     "title": "Proxy",
     "url": "URL",
-    "passwordMask": "The password must not contain ***. Clear the field and type the new password, or remove the stored password and save first."
+    "passwordMask": "The password must not contain ***. Clear the field and type the new password, or remove the stored password and save first.",
+    "urlPortTogether": "Set the URL and the port together, or clear both.",
+    "credentialsTogether": "Set the username and the password together, or clear both."
   },
   "ip": {
     "ipSaved": "IP settings saved",

@@ -63,6 +63,7 @@ CAPS_V1_4 = {
         "resource_limits": {"supported": False},
     },
     "performance_multi": False,
+    "netflow_optional": True,
 }
 
 CAPS_V1_5 = {
@@ -89,6 +90,7 @@ CAPS_V1_5 = {
         "resource_limits": {"supported": True},
     },
     "performance_multi": True,
+    "netflow_optional": False,
 }
 
 

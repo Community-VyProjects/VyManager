@@ -28,9 +28,12 @@ import {
 } from "@/lib/api/system-settings";
 import {
   SHMMAX_BOUNDS,
+  lcdProblem,
   maskedSecretProblem,
   optionalAutoOrRange,
   optionalCpuSet,
+  proxyProblem,
+  systemOptionProblem,
 } from "./advanced-form";
 
 // Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
@@ -283,5 +286,31 @@ describe("advanced settings save checks", () => {
     assert.equal(optionalAutoOrRange("18446744073709551615", SHMMAX_BOUNDS), true);
     assert.equal(optionalAutoOrRange("18446744073709551616", SHMMAX_BOUNDS), false);
     assert.equal(optionalAutoOrRange("8589934591", SHMMAX_BOUNDS), false);
+  });
+
+  it("http-client source-address and source-interface exclude each other", () => {
+    assert.equal(systemOptionProblem({ httpSourceAddress: "192.0.2.1", httpSourceInterface: "eth0" }), "httpSourceExclusive");
+    assert.equal(systemOptionProblem({ httpSourceAddress: "", httpSourceInterface: "eth0" }), null);
+    assert.equal(systemOptionProblem({ httpSourceAddress: "192.0.2.1", httpSourceInterface: "" }), null);
+  });
+
+  it("proxy url and port go together, and so do username and password (the mask counts)", () => {
+    const empty = { url: "", port: "", username: "", password: "" };
+    assert.equal(proxyProblem(empty), null);
+    assert.equal(proxyProblem({ ...empty, url: "http://proxy" }), "urlPortTogether");
+    assert.equal(proxyProblem({ ...empty, port: "3128" }), "urlPortTogether");
+    const reachable = { ...empty, url: "http://proxy", port: "3128" };
+    assert.equal(proxyProblem(reachable), null);
+    assert.equal(proxyProblem({ ...reachable, username: "u" }), "credentialsTogether");
+    assert.equal(proxyProblem({ ...reachable, password: "p" }), "credentialsTogether");
+    assert.equal(proxyProblem({ ...reachable, username: "u", password: SECRET_MASK }), null);
+    assert.equal(proxyProblem({ ...reachable, username: "", password: SECRET_MASK }), "credentialsTogether");
+  });
+
+  it("an LCD device needs a model; a model alone is fine", () => {
+    assert.equal(lcdProblem({ model: "", device: "ttyS1" }), "modelRequired");
+    assert.equal(lcdProblem({ model: "cfa-533", device: "" }), null);
+    assert.equal(lcdProblem({ model: "cfa-533", device: "ttyS1" }), null);
+    assert.equal(lcdProblem({ model: "", device: "" }), null);
   });
 });

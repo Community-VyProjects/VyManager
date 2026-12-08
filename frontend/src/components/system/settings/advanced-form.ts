@@ -13,7 +13,6 @@ export const LOG_ROTATE_BOUNDS: NumberBounds = { min: 1, max: 100 };
 export const PORT_BOUNDS: NumberBounds = { min: 1, max: 65535 };
 export const REBOOT_ON_UPGRADE_FAILURE_BOUNDS: NumberBounds = { min: 1, max: 30 };
 export const KERNEL_CPU_BOUNDS: NumberBounds = { min: 0, max: 511 };
-export const HUGEPAGE_COUNT_BOUNDS: NumberBounds = { min: 0, max: 4294967295 };
 /** The resource-limit value that lets the kernel decide. */
 export const AUTO_LIMIT = "auto";
 /** ``auto`` or a number in these ranges; shmmax is a u64, so both are compared as bigint. */
@@ -48,4 +47,33 @@ export function optionalCpuSet(text: string): boolean {
 export function maskedSecretProblem(stored: string, typed: string, mask: string): boolean {
   if (typed === stored) return false;
   return typed.includes(mask);
+}
+
+/** Keys under `opts` in the systemAdvanced messages. */
+export type SystemOptionProblem = "httpSourceExclusive";
+
+/** ``option http-client``: source-address and source-interface exclude each other (lab, both versions). */
+export function systemOptionProblem(draft: { httpSourceAddress: string; httpSourceInterface: string }): SystemOptionProblem | null {
+  return draft.httpSourceAddress.trim() && draft.httpSourceInterface.trim() ? "httpSourceExclusive" : null;
+}
+
+/** Keys under `proxy` in the systemAdvanced messages. */
+export type ProxyProblem = "urlPortTogether" | "credentialsTogether";
+
+/**
+ * ``system proxy``: url and port go together, and so do username and password (lab). The loaded
+ * mask counts as a present password.
+ */
+export function proxyProblem(draft: { url: string; port: string; username: string; password: string }): ProxyProblem | null {
+  if (!draft.url.trim() !== !draft.port.trim()) return "urlPortTogether";
+  if (!draft.username.trim() !== !draft.password) return "credentialsTogether";
+  return null;
+}
+
+/** Keys under `lcd` in the systemAdvanced messages. */
+export type LcdProblem = "modelRequired";
+
+/** ``system lcd``: a device needs a model (lab: "Both device and driver must be set!"); a model alone commits. */
+export function lcdProblem(draft: { model: string; device: string }): LcdProblem | null {
+  return draft.device.trim() && !draft.model ? "modelRequired" : null;
 }

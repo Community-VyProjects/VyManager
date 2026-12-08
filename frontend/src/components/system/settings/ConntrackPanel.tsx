@@ -46,8 +46,10 @@ import {
   conntrackLogOps,
   conntrackLogValues,
   conntrackRuleValues,
-  conntrackSettingsOps,
-  conntrackSettingsValues,
+  conntrackSizesOps,
+  conntrackSizesValues,
+  conntrackTcpOps,
+  conntrackTcpValues,
   conntrackTimeoutsOps,
   conntrackTimeoutsValues,
   type ConntrackIgnoreRule,
@@ -91,6 +93,7 @@ import {
   CONNTRACK_TCP_HALF_OPEN_RANGE,
   CONNTRACK_TCP_MAX_RETRANS_RANGE,
   CONNTRACK_TIMEOUT_RANGE,
+  conntrackIgnoreProblem,
   nextRuleNumber,
   validToken,
 } from "./log-flow-form";
@@ -250,6 +253,11 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
     const badToken = tokens.find(([, value]) => !validToken(value));
     if (badToken) {
       setError(tc("noSpacesOrCommas", { field: badToken[0] }));
+      return;
+    }
+    const ignoreProblem = kind === "ignore" ? conntrackIgnoreProblem(draft) : null;
+    if (ignoreProblem) {
+      setError(t(`rule.${ignoreProblem}`));
       return;
     }
     if (kind === "timeout") {
@@ -440,12 +448,11 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     });
   };
 
-  // Table sizes and TCP settings share one loaded value set; each card sends only its own fields.
-  const loadedSettings = conntrackSettingsValues(config);
+  // Table sizes and TCP settings: each card drafts and sends only its own leaves.
   const sizes = useCardDraft({
-    loaded: loadedSettings,
-    opsOf: conntrackSettingsOps,
-    save: (before, after) => systemSettingsService.saveConntrackSettings(before, after),
+    loaded: conntrackSizesValues(config),
+    opsOf: conntrackSizesOps,
+    save: (before, after) => systemSettingsService.saveConntrackSizes(before, after),
     check: (draft) => {
       const range = rangeProblem([
         [t("sizes.tableSize"), draft.tableSize, CONNTRACK_TABLE_SIZE_RANGE],
@@ -458,9 +465,9 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     onRefresh,
   });
   const tcp = useCardDraft({
-    loaded: loadedSettings,
-    opsOf: conntrackSettingsOps,
-    save: (before, after) => systemSettingsService.saveConntrackSettings(before, after),
+    loaded: conntrackTcpValues(config),
+    opsOf: conntrackTcpOps,
+    save: (before, after) => systemSettingsService.saveConntrackTcp(before, after),
     check: (draft) => {
       const range = rangeProblem([
         [t("tcp.halfOpen"), draft.tcpHalfOpen, CONNTRACK_TCP_HALF_OPEN_RANGE],

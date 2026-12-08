@@ -29,7 +29,6 @@
   "hostMap": {
     "removed": "Host mapping removed",
     "title": "Static Host Mapping",
-    "description": "Map hostnames to static IP addresses for local DNS resolution.",
     "addMapping": "Add Mapping",
     "ipAddress": "IP Address",
     "aliases": "Aliases",

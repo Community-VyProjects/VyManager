@@ -332,6 +332,13 @@ class SystemMapper(BaseFeatureMapper):
         """True where ``option performance`` is ``multi:`` (several profiles at once)."""
         return False
 
+    def netflow_is_optional(self) -> bool:
+        """True where the flow-accounting interfaces sit beside NetFlow (1.4), so NetFlow and its servers are optional.
+
+        Where they sit under ``netflow`` (1.5), NetFlow needs at least one server.
+        """
+        return not self.FLOW_INTERFACE_PARENT
+
     def value_ranges(self) -> Dict[str, Tuple[int, int]]:
         """(min, max) of the numeric leaves the screen and the builder check."""
         return dict(VALUE_RANGES)

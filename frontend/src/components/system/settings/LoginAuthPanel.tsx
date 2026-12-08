@@ -212,7 +212,6 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
       {/* RADIUS */}
       <EditableCard
         title={t("auth.radiusTitle")}
-        description={t("auth.radiusDescription")}
         card={radiusCard}
         canEdit={!isReadOnly && radiusServers.length > 0}
         actions={sectionActions("radius", radius !== null, tacacs !== null)}
@@ -282,7 +281,6 @@ export function LoginAuthPanel({ config, capabilities, isReadOnly, onRefresh }: 
       {/* TACACS+ */}
       <EditableCard
         title={t("auth.tacacsTitle")}
-        description={t("auth.tacacsDescription")}
         card={tacacsCard}
         canEdit={!isReadOnly && tacacsServers.length > 0}
         actions={sectionActions("tacacs", tacacs !== null, radius !== null)}

@@ -96,6 +96,8 @@ export interface SystemCapabilities {
   ranges: SystemRanges;
   /** True where ``system option performance`` takes several profiles (1.5); false: one (1.4). */
   performance_multi: boolean;
+  /** True where flow accounting commits without NetFlow (1.4); false: NetFlow holds the interfaces and needs a server (1.5). */
+  netflow_optional: boolean;
 }
 
 // ============================================================================
@@ -1542,8 +1544,12 @@ class SystemSettingsService {
     return this.send(GLOBAL_ITEM, [{ op: enable ? "add_conntrack_module" : "delete_conntrack_module", value: module }]);
   }
 
-  async saveConntrackSettings(before: ConntrackSettingsValues, after: ConntrackSettingsValues): Promise<VyOSResponse> {
-    return this.send(GLOBAL_ITEM, conntrackSettingsOps(before, after));
+  async saveConntrackSizes(before: ConntrackSizesValues, after: ConntrackSizesValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, conntrackSizesOps(before, after));
+  }
+
+  async saveConntrackTcp(before: ConntrackTcpValues, after: ConntrackTcpValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, conntrackTcpOps(before, after));
   }
 
   async saveConntrackLog(before: ConntrackLogValues, after: ConntrackLogValues): Promise<VyOSResponse> {
@@ -1582,14 +1588,13 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   /**
-   * New flow accounting: it needs an interface and NetFlow a server (lab), so both go in one commit.
-   * Global ops ignore the item, so the interfaces ride in the server's request.
+   * New flow accounting: the interfaces with the first NetFlow collector in one commit, or the
+   * interfaces alone (collector null) where NetFlow is optional. Global ops ignore the item, so the
+   * interfaces ride in the server's request.
    */
-  async createFlowAccounting(interfaces: string[], collector: CollectorValues, serverSourceNode: boolean): Promise<VyOSResponse> {
-    const ops: BatchOp[] = [];
-    listDiffOps(ops, [], interfaces, "set_flow_accounting_interface", "delete_flow_accounting_interface");
-    ops.push(...netflowServerOps(null, collector, serverSourceNode));
-    return this.send(collector.server.trim(), ops);
+  async createFlowAccounting(interfaces: string[], collector: CollectorValues | null, serverSourceNode: boolean): Promise<VyOSResponse> {
+    const item = collector ? collector.server.trim() : GLOBAL_ITEM;
+    return this.send(item, flowAccountingSetupOps(interfaces, collector, serverSourceNode));
   }
 
   async saveFlowAccounting(before: FlowAccountingValues, after: FlowAccountingValues): Promise<VyOSResponse> {
@@ -1613,9 +1618,11 @@ class SystemSettingsService {
     return this.send((before?.server ?? after.server).trim(), netflowServerOps(before, after, serverSourceNode));
   }
 
-  /** NetFlow needs a server (lab): removing the last one removes flow accounting. */
-  async deleteNetflowServer(config: SystemConfig, server: string): Promise<VyOSResponse> {
-    if (netflowServerRemovesFlow(config, server)) return this.deleteFlowAccounting();
+  /** The last collector takes NetFlow (1.4) or all of flow accounting (1.5) with it; see `netflowServerRemoval`. */
+  async deleteNetflowServer(config: SystemConfig, server: string, netflowOptional: boolean): Promise<VyOSResponse> {
+    const removal = netflowServerRemoval(config, server, netflowOptional);
+    if (removal === "flowAccounting") return this.deleteFlowAccounting();
+    if (removal === "netflow") return this.send(GLOBAL_ITEM, [{ op: "delete_flow_accounting_netflow" }]);
     return this.send(server, [{ op: "delete_flow_accounting_netflow_server" }]);
   }
 
@@ -1627,13 +1634,20 @@ class SystemSettingsService {
     return this.send((before?.server ?? after.server).trim(), flowAccountingSflowServerOps(before, after));
   }
 
-  async deleteFlowAccountingSflowServer(server: string): Promise<VyOSResponse> {
+  /** The last collector takes ``flow-accounting sflow`` with it (agent address and sampling rate included). */
+  async deleteFlowAccountingSflowServer(config: SystemConfig, server: string): Promise<VyOSResponse> {
+    if (faSflowServerRemovesSflow(config, server)) return this.send(GLOBAL_ITEM, [{ op: "delete_flow_accounting_sflow" }]);
     return this.send(server, [{ op: "delete_flow_accounting_sflow_server" }]);
   }
 
   // --------------------------------------------------------------------------
   // sFlow (`system sflow`)
   // --------------------------------------------------------------------------
+
+  /** New ``system sflow``: the interfaces with the first collector in one commit. */
+  async createSflow(interfaces: string[], collector: CollectorValues): Promise<VyOSResponse> {
+    return this.send(collector.server.trim(), sflowSetupOps(interfaces, collector));
+  }
 
   async saveSflow(before: SflowValues, after: SflowValues, enableEgressNode: boolean): Promise<VyOSResponse> {
     return this.send(GLOBAL_ITEM, sflowOps(before, after, enableEgressNode));
@@ -1643,7 +1657,9 @@ class SystemSettingsService {
     return this.send((before?.server ?? after.server).trim(), sflowServerOps(before, after));
   }
 
-  async deleteSflowServer(server: string): Promise<VyOSResponse> {
+  /** The last collector takes ``system sflow`` with it. */
+  async deleteSflowServer(config: SystemConfig, server: string): Promise<VyOSResponse> {
+    if (sflowServerRemovesSflow(config, server)) return this.deleteSflow();
     return this.send(server, [{ op: "delete_sflow_server" }]);
   }
 
@@ -1768,35 +1784,51 @@ export function syslogTargetOps(kind: SyslogTargetKind, before: SyslogTargetValu
 
 // --- Conntrack ----------------------------------------------------------------
 
-export interface ConntrackSettingsValues {
+/** The Table Sizes card: table sizes and the conntrack flow-accounting flag. */
+export interface ConntrackSizesValues {
   tableSize: string;
   hashSize: string;
   expectTableSize: string;
   flowAccounting: boolean;
-  tcpLoose: string;
-  tcpHalfOpen: string;
-  tcpMaxRetrans: string;
 }
 
-export function conntrackSettingsValues(config: SystemConfig): ConntrackSettingsValues {
+export function conntrackSizesValues(config: SystemConfig): ConntrackSizesValues {
   const ct = config.conntrack;
   return {
     tableSize: leafText(ct.table_size),
     hashSize: leafText(ct.hash_size),
     expectTableSize: leafText(ct.expect_table_size),
     flowAccounting: ct.flow_accounting,
+  };
+}
+
+export function conntrackSizesOps(before: ConntrackSizesValues, after: ConntrackSizesValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  leafDiffOps(ops, before.tableSize, after.tableSize, "set_conntrack_table_size", "delete_conntrack_table_size");
+  leafDiffOps(ops, before.hashSize, after.hashSize, "set_conntrack_hash_size", "delete_conntrack_hash_size");
+  leafDiffOps(ops, before.expectTableSize, after.expectTableSize, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size");
+  flagDiffOps(ops, before.flowAccounting, after.flowAccounting, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting");
+  return ops;
+}
+
+/** The TCP Settings card. */
+export interface ConntrackTcpValues {
+  tcpLoose: string;
+  tcpHalfOpen: string;
+  tcpMaxRetrans: string;
+}
+
+export function conntrackTcpValues(config: SystemConfig): ConntrackTcpValues {
+  const ct = config.conntrack;
+  return {
     tcpLoose: leafText(ct.tcp_loose),
     tcpHalfOpen: leafText(ct.tcp_half_open_connections),
     tcpMaxRetrans: leafText(ct.tcp_max_retrans),
   };
 }
 
-export function conntrackSettingsOps(before: ConntrackSettingsValues, after: ConntrackSettingsValues): BatchOp[] {
+export function conntrackTcpOps(before: ConntrackTcpValues, after: ConntrackTcpValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  leafDiffOps(ops, before.tableSize, after.tableSize, "set_conntrack_table_size", "delete_conntrack_table_size");
-  leafDiffOps(ops, before.hashSize, after.hashSize, "set_conntrack_hash_size", "delete_conntrack_hash_size");
-  leafDiffOps(ops, before.expectTableSize, after.expectTableSize, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size");
-  flagDiffOps(ops, before.flowAccounting, after.flowAccounting, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting");
   leafDiffOps(ops, before.tcpLoose, after.tcpLoose, "set_conntrack_tcp_loose", "delete_conntrack_tcp_loose");
   leafDiffOps(ops, before.tcpHalfOpen, after.tcpHalfOpen, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open");
   leafDiffOps(ops, before.tcpMaxRetrans, after.tcpMaxRetrans, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans");
@@ -2103,9 +2135,29 @@ export function netflowServerOps(before: CollectorValues | null, after: Collecto
   return ops;
 }
 
-/** NetFlow needs a server (lab): removing the last one removes flow accounting. */
-export function netflowServerRemovesFlow(config: SystemConfig, server: string): boolean {
-  return (config.flow_accounting?.netflow?.servers ?? []).every((entry) => entry.server === server);
+/** What removing a NetFlow collector removes: the collector, NetFlow, or all of flow accounting. */
+export type NetflowServerRemoval = "server" | "netflow" | "flowAccounting";
+
+/**
+ * New flow accounting: its interfaces and, with them, the first NetFlow collector (NetFlow needs a
+ * server); null sets up the interfaces alone where NetFlow is optional (1.4).
+ */
+export function flowAccountingSetupOps(interfaces: string[], collector: CollectorValues | null, serverSourceNode: boolean): BatchOp[] {
+  const ops: BatchOp[] = [];
+  listDiffOps(ops, [], interfaces, "set_flow_accounting_interface", "delete_flow_accounting_interface");
+  if (collector) ops.push(...netflowServerOps(null, collector, serverSourceNode));
+  return ops;
+}
+
+/**
+ * NetFlow needs a server (lab), so the last one goes with its tree. Where NetFlow is optional
+ * (`netflowOptional`: 1.4, the interfaces sit on flow-accounting) that is NetFlow alone; on 1.5 the
+ * interfaces sit under NetFlow, so it is all of flow accounting.
+ */
+export function netflowServerRemoval(config: SystemConfig, server: string, netflowOptional: boolean): NetflowServerRemoval {
+  const last = (config.flow_accounting?.netflow?.servers ?? []).every((entry) => entry.server === server);
+  if (!last) return "server";
+  return netflowOptional ? "netflow" : "flowAccounting";
 }
 
 // --- 1.4 flow-accounting sFlow ------------------------------------------------------
@@ -2145,6 +2197,11 @@ export function flowAccountingSflowServerOps(before: CollectorValues | null, aft
   if (!before) ops.push({ op: "set_flow_accounting_sflow_server" });
   leafDiffOps(ops, before?.port ?? "", after.port, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port");
   return ops;
+}
+
+/** `flow-accounting sflow` needs a server (lab): the last one goes with the tree, agent address and sampling rate included. */
+export function faSflowServerRemovesSflow(config: SystemConfig, server: string): boolean {
+  return (config.flow_accounting?.sflow?.servers ?? []).every((entry) => entry.server === server);
 }
 
 // --- sFlow (`system sflow`, both versions) ------------------------------------------
@@ -2195,4 +2252,17 @@ export function sflowServerOps(before: CollectorValues | null, after: CollectorV
   if (!before) ops.push({ op: "set_sflow_server" });
   leafDiffOps(ops, before?.port ?? "", after.port, "set_sflow_server_port", "delete_sflow_server_port");
   return ops;
+}
+
+/** New `system sflow`: its interfaces and first collector in one commit (it needs both, lab). */
+export function sflowSetupOps(interfaces: string[], collector: CollectorValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  listDiffOps(ops, [], interfaces, "set_sflow_interface", "delete_sflow_interface");
+  ops.push(...sflowServerOps(null, collector));
+  return ops;
+}
+
+/** `system sflow` needs a server (lab): the last one goes with `system sflow`. */
+export function sflowServerRemovesSflow(config: SystemConfig, server: string): boolean {
+  return (config.sflow?.servers ?? []).every((entry) => entry.server === server);
 }

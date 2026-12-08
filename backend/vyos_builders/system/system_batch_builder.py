@@ -141,7 +141,9 @@ class SystemBatchBuilder(BatchBuilder):
         leaf a set op checks (``performance_profiles`` included); ``ranges``
         the ``{min, max}`` of every numeric leaf a set op checks on this
         version; ``performance_multi`` whether ``option performance`` takes
-        several profiles (1.5) or one (1.4).
+        several profiles (1.5) or one (1.4); ``netflow_optional`` whether
+        flow accounting commits without NetFlow (1.4) or NetFlow, holding the
+        interfaces, needs a server (1.5).
         """
         m = self.mapper
         nodes = m.versioned_nodes()
@@ -201,6 +203,7 @@ class SystemBatchBuilder(BatchBuilder):
             },
             "ranges": {key: {"min": low, "max": high} for key, (low, high) in sorted(m.value_ranges().items())},
             "performance_multi": m.performance_is_multi(),
+            "netflow_optional": m.netflow_is_optional(),
         }
 
     # =========================================================================

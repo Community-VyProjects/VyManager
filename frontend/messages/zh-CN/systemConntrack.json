@@ -81,6 +81,7 @@
     "deleted": "{family} 规则 {id} 已删除",
     "deleteConfirm": "删除 {family} 规则 {id}？",
     "descriptionTooLong": "描述最多 {max} 个字符",
-    "stateRequired": "至少设置一个超时；如需全部移除，请删除该规则"
+    "stateRequired": "至少设置一个超时；如需全部移除，请删除该规则",
+    "portNeedsTcpOrUdp": "设置源端口或目标端口时，协议必须为 tcp 或 udp"
   }
 }

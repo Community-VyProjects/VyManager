@@ -33,14 +33,16 @@ import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
   collectorValues,
+  faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSflowOps,
   flowAccountingSflowValues,
   flowAccountingValues,
   netflowOps,
-  netflowServerRemovesFlow,
+  netflowServerRemoval,
   netflowValues,
   sflowOps,
+  sflowServerRemovesSflow,
   sflowValues,
   type CollectorValues,
   type NetflowServer,
@@ -66,8 +68,10 @@ import {
   NETFLOW_FLOW_TIMEOUT_RANGE,
   NETFLOW_SERVER_PORT_RANGE,
   NETFLOW_U32_RANGE,
+  collectorProblem,
+  faSflowProblem,
+  sflowProblem,
   validEngineId,
-  validName,
   validToken,
 } from "./log-flow-form";
 import { rangeProblem, type NumberBounds } from "./settings-ranges";
@@ -100,8 +104,10 @@ interface CollectorModalProps {
   /** The collector edited, or null to add one. */
   loaded: CollectorValues | null;
   existing: string[];
-  /** No flow accounting yet: the first NetFlow collector comes with the interfaces, in one commit. */
+  /** No flow accounting / sFlow yet: the first collector comes with the interfaces, in one commit. */
   create: boolean;
+  /** Setting up flow accounting without a NetFlow collector is allowed (1.4). */
+  serverOptional: boolean;
   /** NetFlow server source-address / source-interface (1.5). */
   serverSourceNode: boolean;
   /** Absent where the device lacks the leaf (the card is hidden there). */
@@ -120,6 +126,7 @@ function CollectorModal({
   loaded,
   existing,
   create,
+  serverOptional,
   serverSourceNode,
   portRange,
   blocked,
@@ -140,8 +147,10 @@ function CollectorModal({
 
   const submit = async () => {
     const server = draft.server.trim();
-    if (!validName(server)) {
-      setError(t("flow.serverRequired"));
+    const setup = create ? { kind: kind === "sflow" ? ("sflow" as const) : ("netflow" as const), interfaces, serverOptional } : null;
+    const problem = collectorProblem(draft, setup);
+    if (problem) {
+      setError(t(`flow.${problem}`));
       return;
     }
     if (!loaded && existing.includes(server)) {
@@ -150,10 +159,6 @@ function CollectorModal({
     }
     if (!loaded && blocked) {
       setError(blocked);
-      return;
-    }
-    if (create && interfaces.length === 0) {
-      setError(t("flow.interfaceRequired"));
       return;
     }
     const range = portRange ? rangeProblem([[tc("port"), draft.port, portRange]]) : null;
@@ -168,17 +173,20 @@ function CollectorModal({
     setError(null);
     const after = { ...draft, server };
     const send = () => {
-      if (create) return systemSettingsService.createFlowAccounting(interfaces, after, serverSourceNode);
+      if (create && kind === "sflow") return systemSettingsService.createSflow(interfaces, after);
+      if (create) return systemSettingsService.createFlowAccounting(interfaces, server ? after : null, serverSourceNode);
       if (kind === "netflow") return systemSettingsService.saveNetflowServer(loaded, after, serverSourceNode);
       if (kind === "sflow") return systemSettingsService.saveSflowServer(loaded, after);
       return systemSettingsService.saveFlowAccountingSflowServer(loaded, after);
     };
-    const done = create ? t("flow.flowSaved") : t("flow.serverSaved", { server });
+    const done = !create ? t("flow.serverSaved", { server }) : kind === "sflow" ? t("flow.sflowSaved") : t("flow.flowSaved");
     if (await run(send, done, setError)) onOpenChange(false);
   };
 
   const title = create
-    ? t("flow.setup")
+    ? kind === "sflow"
+      ? t("flow.setupSflow")
+      : t("flow.setup")
     : {
         netflow: loaded ? t("flow.editNetflowServer") : t("flow.addNetflowServer"),
         sflow: loaded ? t("flow.editSflowServer") : t("flow.addSflowServer"),
@@ -264,6 +272,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
   const serverSourceNode = nodes["flow-accounting netflow server source-address"] === true;
   const faSflowNode = nodes["flow-accounting sflow"] === true;
   const sflowEgressNode = nodes["sflow enable-egress"] === true;
+  const netflowOptional = capabilities.netflow_optional === true;
 
   const { busy, run } = useSettingsSave(onRefresh);
 
@@ -332,6 +341,8 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
     save: (before, after) => systemSettingsService.saveFlowAccountingSflow(before, after),
     check: (draft) => {
       if (needsFlowInterface) return needsFlowInterface;
+      const problem = faSflowProblem(draft, faSflowServers.length);
+      if (problem) return t(`flow.${problem}`);
       if (!validToken(draft.agentAddress)) return tc("noSpacesOrCommas", { field: t("flow.agentAddress") });
       const range = faSflowRateRange ? rangeProblem([[t("flow.samplingRate"), draft.samplingRate, faSflowRateRange]]) : null;
       return range ? tc("rangeError", { ...range }) : null;
@@ -340,7 +351,7 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
     onRefresh,
   });
 
-  // sFlow (`system sflow`)
+  // sFlow (`system sflow`). A new one is set up with its interfaces and first collector.
   const sflowConfigured = config.sflow !== null;
   const sflowServers = config.sflow?.servers ?? [];
   const sflow = useCardDraft({
@@ -348,11 +359,8 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
     opsOf: (before, after) => sflowOps(before, after, sflowEgressNode),
     save: (before, after) => systemSettingsService.saveSflow(before, after, sflowEgressNode),
     check: (draft) => {
-      const leaves = [draft.agentAddress, draft.agentInterface, draft.dropMonitorLimit, draft.polling, draft.samplingRate, draft.vrf];
-      const used = sflowConfigured || draft.enableEgress || leaves.some((value) => value.trim() !== "");
-      if (used && draft.interfaces.length === 0) {
-        return sflowConfigured ? t("flow.lastSflowInterface") : t("flow.sflowInterfaceRequired");
-      }
+      const problem = sflowProblem(draft, sflowServers.length);
+      if (problem) return t(`flow.${problem}`);
       if (!validToken(draft.agentAddress)) return tc("noSpacesOrCommas", { field: t("flow.agentAddress") });
       const range = rangeProblem([
         [t("flow.dropMonitorLimit"), draft.dropMonitorLimit, ranges.sflow_drop_monitor_limit],
@@ -384,32 +392,39 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       sflow: ranges.sflow_server_port,
       faSflow: ranges.flow_accounting_sflow_server_port,
     })[kind];
-  /** Why a new collector of this kind cannot be added yet, or null. */
-  const addBlocked = (kind: CollectorKind): string | null => {
-    if (kind === "faSflow") return needsFlowInterface;
-    if (kind === "sflow") return (config.sflow?.interfaces ?? []).length === 0 ? t("flow.sflowInterfaceRequired") : null;
-    return null;
-  };
-
   const askRemoveCollector = (kind: CollectorKind, server: string) => {
-    if (kind !== "netflow") {
+    if (kind === "netflow") {
+      const removal = netflowServerRemoval(config, server, netflowOptional);
       ask({
-        title: kind === "sflow" ? t("flow.removeSflowTitle") : t("flow.removeFaSflowTitle"),
-        message: t("flow.removeCollectorConfirm", { server }),
-        send: () =>
-          kind === "sflow"
-            ? systemSettingsService.deleteSflowServer(server)
-            : systemSettingsService.deleteFlowAccountingSflowServer(server),
-        done: t("flow.serverRemoved", { server }),
+        title: { server: t("flow.removeNetflowTitle"), netflow: t("flow.removeNetflow"), flowAccounting: t("flow.removeFlow") }[removal],
+        message: {
+          server: t("flow.removeCollectorConfirm", { server }),
+          netflow: t("flow.lastNetflowServerConfirm", { server }),
+          flowAccounting: t("flow.lastServerConfirm", { server }),
+        }[removal],
+        send: () => systemSettingsService.deleteNetflowServer(config, server, netflowOptional),
+        done: { server: t("flow.serverRemoved", { server }), netflow: t("flow.netflowRemoved"), flowAccounting: t("flow.flowRemoved") }[
+          removal
+        ],
       });
       return;
     }
-    const removesAll = netflowServerRemovesFlow(config, server);
+    if (kind === "sflow") {
+      const last = sflowServerRemovesSflow(config, server);
+      ask({
+        title: last ? t("flow.removeSflow") : t("flow.removeSflowTitle"),
+        message: last ? t("flow.lastSflowServerConfirm", { server }) : t("flow.removeCollectorConfirm", { server }),
+        send: () => systemSettingsService.deleteSflowServer(config, server),
+        done: last ? t("flow.sflowRemoved") : t("flow.serverRemoved", { server }),
+      });
+      return;
+    }
+    const last = faSflowServerRemovesSflow(config, server);
     ask({
-      title: removesAll ? t("flow.removeFlow") : t("flow.removeNetflowTitle"),
-      message: removesAll ? t("flow.lastServerConfirm", { server }) : t("flow.removeCollectorConfirm", { server }),
-      send: () => systemSettingsService.deleteNetflowServer(config, server),
-      done: removesAll ? t("flow.flowRemoved") : t("flow.serverRemoved", { server }),
+      title: last ? t("flow.removeFaSflow") : t("flow.removeFaSflowTitle"),
+      message: last ? t("flow.lastFaSflowServerConfirm", { server }) : t("flow.removeCollectorConfirm", { server }),
+      send: () => systemSettingsService.deleteFlowAccountingSflowServer(config, server),
+      done: last ? t("flow.faSflowRemoved") : t("flow.serverRemoved", { server }),
     });
   };
 
@@ -644,18 +659,22 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
       <EditableCard
         title={t("flow.sflowTitle")}
         card={sflow}
-        canEdit={!isReadOnly}
+        canEdit={!isReadOnly && sflowConfigured}
         actions={
-          !isReadOnly && sflowConfigured
-            ? removeButton(t("flow.removeSflow"), () =>
-                ask({
-                  title: t("flow.removeSflow"),
-                  message: t("flow.removeSflowConfirm"),
-                  send: () => systemSettingsService.deleteSflow(),
-                  done: t("flow.sflowRemoved"),
-                }),
-              )
-            : null
+          isReadOnly ? null : sflowConfigured ? (
+            removeButton(t("flow.removeSflow"), () =>
+              ask({
+                title: t("flow.removeSflow"),
+                message: t("flow.removeSflowConfirm"),
+                send: () => systemSettingsService.deleteSflow(),
+                done: t("flow.sflowRemoved"),
+              }),
+            )
+          ) : (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => openCollector("sflow", null)}>
+              <Plus className="h-4 w-4 mr-2" />{t("flow.setupSflow")}
+            </Button>
+          )
         }
       >
         <InterfacesField
@@ -733,10 +752,11 @@ export function FlowAccountingPanel({ config, capabilities, isReadOnly, onRefres
         kind={collectorKind}
         loaded={collectorLoaded}
         existing={serversOf(collectorKind).map((server) => server.server)}
-        create={collectorKind === "netflow" && !flowConfigured}
+        create={(collectorKind === "netflow" && !flowConfigured) || (collectorKind === "sflow" && !sflowConfigured)}
+        serverOptional={netflowOptional}
         serverSourceNode={serverSourceNode}
         portRange={portRangeOf(collectorKind)}
-        blocked={addBlocked(collectorKind)}
+        blocked={collectorKind === "faSflow" ? needsFlowInterface : null}
         saving={busy}
         run={run}
       />

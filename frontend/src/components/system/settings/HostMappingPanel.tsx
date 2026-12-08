@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -71,13 +70,10 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
     <Card>
       <CardHeader>
         <div className="flex items-center justify-between">
-          <div>
-            <CardTitle className="flex items-center gap-2">
-              <MapPin className="h-5 w-5" />
-              {t("hostMap.title")}
-            </CardTitle>
-            <CardDescription>{t("hostMap.description")}</CardDescription>
-          </div>
+          <CardTitle className="flex items-center gap-2">
+            <MapPin className="h-5 w-5" />
+            {t("hostMap.title")}
+          </CardTitle>
           {!isReadOnly && (
             <Button size="sm" onClick={() => openModal(null)}>
               <Plus className="h-4 w-4 mr-2" />

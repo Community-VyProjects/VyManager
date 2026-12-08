@@ -23,7 +23,6 @@ import { Label } from "@/components/ui/label";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -93,12 +92,9 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{task ? t("scheduler.editTask") : t("scheduler.addTask")}</DialogTitle>
-          <DialogDescription>
-            {task ? t("scheduler.editingDescription", { name: task.name }) : t("scheduler.createDescription")}
-          </DialogDescription>
         </DialogHeader>
         <div className="space-y-4 py-2">
           <FormErrorLine message={error} />
@@ -134,7 +130,6 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
                 placeholder="1d, 4h, 30m"
                 className="font-mono text-sm"
               />
-              <p className="text-xs text-muted-foreground">{t("scheduler.intervalHint")}</p>
             </div>
           </div>
           <div className="space-y-2">

@@ -29,7 +29,6 @@
   "hostMap": {
     "removed": "主机映射已移除",
     "title": "静态主机映射",
-    "description": "将主机名映射到静态 IP 地址，用于本地 DNS 解析。",
     "addMapping": "添加映射",
     "ipAddress": "IP 地址",
     "aliases": "别名",
