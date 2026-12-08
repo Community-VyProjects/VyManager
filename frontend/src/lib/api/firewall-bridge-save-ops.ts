@@ -4,7 +4,7 @@ import type {
   BridgeChain,
   BridgeRule,
 } from "./firewall-bridge";
-import type { GroupsConfigResponse } from "./types/firewall-groups";
+import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
 import { PORT_PROTOCOLS } from "./nat66-save-ops";
 
 // ============================================================================
@@ -137,17 +137,36 @@ export function groupField(side: BridgeSide, groupType: BridgeGroupType): Bridge
   return `${side}_${GROUP_TYPE_FIELDS[groupType]}` as BridgeValueField;
 }
 
-/** Configured firewall group names per group type, from the firewall groups config. */
+/** Configured firewall groups of one type, from the firewall groups config. */
+export function groupsOfType(
+  config: GroupsConfigResponse | null,
+  type: BridgeGroupType | "interface-group",
+): FirewallGroup[] {
+  switch (type) {
+    case "ipv4-address-group":
+      return config?.address_groups ?? [];
+    case "ipv4-network-group":
+      return config?.network_groups ?? [];
+    case "ipv6-address-group":
+      return config?.ipv6_address_groups ?? [];
+    case "ipv6-network-group":
+      return config?.ipv6_network_groups ?? [];
+    case "mac-group":
+      return config?.mac_groups ?? [];
+    case "port-group":
+      return config?.port_groups ?? [];
+    case "interface-group":
+      return config?.interface_groups ?? [];
+  }
+}
+
+/** Configured firewall group names per group type. */
 export function groupNamesByType(config: GroupsConfigResponse | null): Record<BridgeGroupType, string[]> {
-  const names = (groups: { name: string }[] | undefined) => (groups ?? []).map((group) => group.name);
-  return {
-    "ipv4-address-group": names(config?.address_groups),
-    "ipv4-network-group": names(config?.network_groups),
-    "ipv6-address-group": names(config?.ipv6_address_groups),
-    "ipv6-network-group": names(config?.ipv6_network_groups),
-    "mac-group": names(config?.mac_groups),
-    "port-group": names(config?.port_groups),
-  };
+  const names = {} as Record<BridgeGroupType, string[]>;
+  for (const type of Object.keys(GROUP_TYPE_FIELDS) as BridgeGroupType[]) {
+    names[type] = groupsOfType(config, type).map((group) => group.name);
+  }
+  return names;
 }
 
 /** Group types the device offers, in capability order. */
@@ -306,6 +325,41 @@ function containerChain(container: string): string[] {
   return parts.map((_, i) => parts.slice(0, i + 1).join("/"));
 }
 
+/** CLI leaves whose name is not the field's own tail. */
+const PATH_OVERRIDES: Partial<Record<BridgeRuleField, string>> = {
+  disabled: "disable",
+  source_mac: "source mac-address",
+  source_mac_mask: "source mac-address-mask",
+  destination_mac: "destination mac-address",
+  destination_mac_mask: "destination mac-address-mask",
+  inbound_interface: "inbound-interface name",
+  outbound_interface: "outbound-interface name",
+  tcp_flags: "tcp flags",
+  tcp_flags_not: "tcp flags not",
+};
+
+/** Path of a field under `rule <n>`, as `chain_excluded_rule_nodes` writes it (`set connection-mark`). */
+function cliPath(spec: FieldSpec): string[] {
+  const override = PATH_OVERRIDES[spec.field];
+  if (override) return override.split(" ");
+  const container = spec.container ? spec.container.split("/") : [];
+  if (spec.kind === "group") return [...container, spec.groupType];
+  const prefix = spec.container ? `${spec.container.replace(/[/-]/g, "_")}_` : "";
+  const leaf = prefix && spec.field.startsWith(prefix) ? spec.field.slice(prefix.length) : spec.field;
+  return [...container, leaf.replace(/_/g, "-")];
+}
+
+const FIELD_PATHS = Object.fromEntries(FIELD_SPECS.map((spec) => [spec.field, cliPath(spec)])) as Record<
+  BridgeRuleField,
+  string[]
+>;
+
+/** Whether an excluded rule path (or a node above it) covers `field` on this chain. */
+export function fieldExcluded(excluded: readonly string[], field: BridgeRuleField): boolean {
+  const path = FIELD_PATHS[field];
+  return excluded.some((entry) => entry.split(" ").every((part, i) => path[i] === part));
+}
+
 // ============================================================================
 // Draft <-> loaded rule
 // ============================================================================
@@ -317,10 +371,16 @@ function text(value: string | null | undefined): string {
 function cleanList(values: readonly string[] | null | undefined): string[] {
   const out: string[] = [];
   for (const raw of values ?? []) {
-    const item = text(raw);
+    const item = leafValue(raw);
     if (item && !out.includes(item)) out.push(item);
   }
   return out;
+}
+
+/** A trimmed leaf value; a bare `!` (negation of nothing) is empty. */
+function leafValue(value: string | null | undefined): string {
+  const out = text(value);
+  return out === "!" ? "" : out;
 }
 
 /** Draft of a loaded rule (every leaf, including ones the screen hides), or a blank one. */
@@ -335,7 +395,7 @@ export function ruleDraftFrom(rule: BridgeRule | null | undefined): BridgeRuleDr
 /** The draft the save check and the emit both read: trimmed values, lists without blanks or repeats. */
 export function normalizeRuleDraft(draft: BridgeRuleDraft): BridgeRuleDraft {
   const out = {} as BridgeRuleDraft;
-  for (const field of VALUE_FIELDS) out[field] = text(draft[field]);
+  for (const field of VALUE_FIELDS) out[field] = leafValue(draft[field]);
   for (const field of LIST_FIELDS) out[field] = cleanList(draft[field]);
   for (const field of FLAG_FIELDS) out[field] = draft[field] === true;
   return out;
@@ -376,21 +436,25 @@ function containerPresent(rule: BridgeRuleDraft, container: string): boolean {
  * deletes each removed one. When an edit leaves a container empty the emit
  * sends the delete of the highest such container instead of its leaves,
  * deciding emptiness from every field of the loaded rule. ipsec matches are
- * never sent: a loaded one stays as it is.
+ * never sent: a loaded one stays as it is. A field `excluded` (the chain's
+ * missing rule paths) covers is never sent either.
  */
 export function buildRuleUpdateOps(
   original: BridgeRule | null,
   draft: BridgeRuleDraft,
+  excluded: readonly string[] = [],
 ): BridgeBatchOperation[] {
   const before = normalizeRuleDraft(ruleDraftFrom(original));
   const after = normalizeRuleDraft(draft);
   for (const spec of FIELD_SPECS) {
-    if (spec.kind === "keep") after[spec.field] = before[spec.field];
+    if (spec.kind === "keep" || fieldExcluded(excluded, spec.field)) {
+      (after as Record<string, unknown>)[spec.field] = before[spec.field];
+    }
   }
   const ops: BridgeBatchOperation[] = [];
   const deleted = new Set<string>();
   for (const spec of FIELD_SPECS) {
-    if (spec.kind === "keep") continue;
+    if (spec.kind === "keep" || fieldExcluded(excluded, spec.field)) continue;
     const emptied = containerChain(spec.container).find(
       (container) => containerPresent(before, container) && !containerPresent(after, container),
     );
@@ -425,8 +489,8 @@ export function buildRuleUpdateOps(
   return ops;
 }
 
-export function buildRuleCreateOps(draft: BridgeRuleDraft): BridgeBatchOperation[] {
-  return [{ op: "set_rule" }, ...buildRuleUpdateOps(null, draft)];
+export function buildRuleCreateOps(draft: BridgeRuleDraft, excluded: readonly string[] = []): BridgeBatchOperation[] {
+  return [{ op: "set_rule" }, ...buildRuleUpdateOps(null, draft, excluded)];
 }
 
 export function buildRuleDeleteOps(): BridgeBatchOperation[] {
@@ -570,6 +634,8 @@ export interface BridgeRuleProblem {
 export interface BridgeRuleContext {
   /** Number the rule is created under; omitted for an edit. */
   ruleNumber?: number;
+  /** Rule paths the chain lacks (`excludedRuleNodes`). */
+  excluded?: readonly string[];
 }
 
 const DATE_FIELDS = ["time_startdate", "time_stopdate"] as const;
@@ -659,6 +725,11 @@ export function bridgeRuleProblem(
   ctx: BridgeRuleContext = {},
 ): BridgeRuleProblem | null {
   const rule = normalizeRuleDraft(draft);
+  const blank = ruleDraftFrom(null);
+  // A field the chain lacks is never sent, so it is not checked either.
+  for (const field of [...VALUE_FIELDS, ...LIST_FIELDS, ...FLAG_FIELDS]) {
+    if (fieldExcluded(ctx.excluded ?? [], field)) (rule as Record<string, unknown>)[field] = blank[field];
+  }
 
   if (ctx.ruleNumber !== undefined && !inRange(String(ctx.ruleNumber), RANGES.rule_number)) {
     return { key: "ruleNumberRange", field: "rule_number", values: { max: RANGES.rule_number.max } };
@@ -757,7 +828,7 @@ export function isNamedChain(chain: string): boolean {
   return !BASE_CHAINS.includes(chain);
 }
 
-/** Top-level rule nodes `chain` lacks on this device. */
+/** Rule paths (`set connection-mark`, `state`) `chain` lacks on this device. */
 export function excludedRuleNodes(capabilities: BridgeCapabilities | null, chain: string): string[] {
   const table = capabilities?.chain_excluded_rule_nodes;
   if (!table) return [];
@@ -839,17 +910,17 @@ export function buildChainDeleteOps(): BridgeBatchOperation[] {
   return [{ op: "delete_chain" }];
 }
 
-export const CHAIN_NAME_MAX = 28;
+export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameReserved" | "nameExists";
 
-export type BridgeChainNameProblem = "nameRequired" | "nameInvalid" | "nameTooLong" | "nameReserved" | "nameExists";
+/** Lab `name` tag validator, the same on both labs (no length cap). */
+const CHAIN_NAME = /^[a-zA-Z0-9][\w\-.]*$/;
 
 /** Name check of a new named chain (trimmed; tag names are case-sensitive). */
 export function chainNameProblem(name: string, existing: readonly string[]): BridgeChainNameProblem | null {
   const value = text(name);
   if (!value) return "nameRequired";
-  if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(value)) return "nameInvalid";
-  if (value.length > CHAIN_NAME_MAX) return "nameTooLong";
-  if (BASE_CHAINS.includes(value.toLowerCase())) return "nameReserved";
+  if (!CHAIN_NAME.test(value)) return "nameInvalid";
+  if (BASE_CHAINS.includes(value)) return "nameReserved";
   if (existing.includes(value)) return "nameExists";
   return null;
 }

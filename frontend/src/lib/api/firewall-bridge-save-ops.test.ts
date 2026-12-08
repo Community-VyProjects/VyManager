@@ -13,6 +13,7 @@ import {
   chainDraftFrom,
   chainNameProblem,
   excludedRuleNodes,
+  fieldExcluded,
   groupNamesByType,
   isNamedChain,
   normalizeRuleDraft,
@@ -580,6 +581,17 @@ describe("rule draft", () => {
     assert.deepEqual(normalized.dscp, ["1", "2"]);
   });
 
+  it("treats a bare ! (negate with no address) as empty in the check and the emit", () => {
+    assert.equal(normalizeRuleDraft(draft({ source_address: " ! " })).source_address, "");
+    assert.equal(bridgeRuleProblem(draft({ action: "accept", source_address: "!" })), null);
+    assert.deepEqual(buildRuleCreateOps(draft({ action: "accept", destination_address: "!" })), [
+      { op: "set_rule" },
+      { op: "set_rule_action", value: "accept" },
+    ]);
+    const loaded = rule({ action: "accept", source_address: "!10.0.0.1" });
+    assert.deepEqual(edit(loaded, { source_address: "!" }), [{ op: "delete_rule_source" }]);
+  });
+
   it("merges text typed in an add box but never added", () => {
     const fields = withPendingValues(draft({ dscp: ["1"] }), { dscp: " 2 ", connection_mark: "  ", state: "1" });
     assert.deepEqual(fields.dscp, ["1", "2"]);
@@ -767,16 +779,20 @@ describe("chains", () => {
     );
   });
 
-  it("checks a new chain name", () => {
+  it("checks a new chain name against the lab name validator", () => {
     assert.equal(chainNameProblem(" ", []), "nameRequired");
-    assert.equal(chainNameProblem("1abc", []), "nameInvalid");
-    assert.equal(chainNameProblem("a".repeat(29), []), "nameTooLong");
-    assert.equal(chainNameProblem("Forward", []), "nameReserved");
+    assert.equal(chainNameProblem("-abc", []), "nameInvalid");
+    assert.equal(chainNameProblem("a b", []), "nameInvalid");
+    assert.equal(chainNameProblem("1abc", []), null);
+    assert.equal(chainNameProblem("lan.in_2-x", []), null);
+    assert.equal(chainNameProblem("a".repeat(64), []), null);
+    assert.equal(chainNameProblem("forward", []), "nameReserved");
+    assert.equal(chainNameProblem("Forward", []), null);
     assert.equal(chainNameProblem(" LAN-IN ", ["LAN-IN"]), "nameExists");
     assert.equal(chainNameProblem("lan-in", ["LAN-IN"]), null);
   });
 
-  it("reads the excluded rule nodes of base and named chains", () => {
+  it("reads the excluded rule paths of base and named chains", () => {
     const caps = {
       chain_excluded_rule_nodes: { forward: [], input: ["outbound-interface", "set"], name: ["set"] },
     } as unknown as BridgeCapabilities;
@@ -785,6 +801,69 @@ describe("chains", () => {
     assert.deepEqual(excludedRuleNodes(caps, "constructor"), ["set"]);
     assert.deepEqual(excludedRuleNodes(null, "input"), []);
     assert.equal(isNamedChain("prerouting"), false);
+  });
+
+  it("matches an excluded path against each field's own CLI path", () => {
+    assert.equal(fieldExcluded(PREROUTING, "set_connection_mark"), true);
+    assert.equal(fieldExcluded(PREROUTING, "set_dscp"), false);
+    assert.equal(fieldExcluded(PREROUTING, "connection_mark"), true);
+    assert.equal(fieldExcluded(PREROUTING, "connection_status_nat"), true);
+    assert.equal(fieldExcluded(PREROUTING, "outbound_interface"), true);
+    assert.equal(fieldExcluded(PREROUTING, "outbound_interface_group"), true);
+    assert.equal(fieldExcluded(PREROUTING, "inbound_interface"), false);
+    assert.equal(fieldExcluded(PREROUTING, "mark"), false);
+    assert.equal(fieldExcluded(["set"], "set_tcp_mss"), true);
+    assert.equal(fieldExcluded(["source mac-address"], "source_mac"), true);
+    assert.equal(fieldExcluded(["source mac-address"], "source_mac_mask"), false);
+    assert.equal(fieldExcluded(["tcp flags"], "tcp_flags_not"), true);
+    assert.equal(fieldExcluded(["tcp flags"], "tcp_mss"), false);
+  });
+});
+
+/** Prerouting's missing rule paths on 1.5 (capabilities.chain_excluded_rule_nodes). */
+const PREROUTING = ["connection-mark", "connection-status", "outbound-interface", "set connection-mark", "state"];
+
+describe("chain exclusions", () => {
+  it("prerouting never emits set connection-mark but still emits set dscp", () => {
+    const fields = draft({ action: "accept", set_connection_mark: "5", set_dscp: "10", state: ["new"] });
+    assert.deepEqual(buildRuleCreateOps(fields, PREROUTING), [
+      { op: "set_rule" },
+      { op: "set_rule_action", value: "accept" },
+      { op: "set_rule_set_dscp", value: "10" },
+    ]);
+    const loaded = rule({ action: "accept", set_dscp: "10" });
+    assert.deepEqual(edit(loaded, { set_connection_mark: "5" }), [
+      { op: "set_rule_set_connection_mark", value: "5" },
+    ]);
+    assert.deepEqual(buildRuleUpdateOps(loaded, { ...ruleDraftFrom(loaded), set_connection_mark: "5" }, PREROUTING), []);
+    assert.deepEqual(
+      buildRuleUpdateOps(loaded, { ...ruleDraftFrom(loaded), set_dscp: "20", set_connection_mark: "5" }, PREROUTING),
+      [{ op: "set_rule_set_dscp", value: "20" }],
+    );
+  });
+
+  it("does not check a field the chain lacks", () => {
+    const fields = draft({ action: "accept", set_connection_mark: "x", state: ["new"] });
+    assert.equal(bridgeRuleProblem(fields)?.key, "range");
+    assert.equal(bridgeRuleProblem(fields, { excluded: PREROUTING }), null);
+    // set dscp is still checked on prerouting
+    assert.equal(bridgeRuleProblem(draft({ action: "accept", set_dscp: "64" }), { excluded: PREROUTING })?.key, "range");
+  });
+
+  it("the service passes the chain's exclusions to the emit", async () => {
+    const posted = await capture(() =>
+      bridgeFirewallService.createRule("prerouting", 100, draft({ action: "accept", set_connection_mark: "5" }), PREROUTING),
+    );
+    assert.deepEqual(posted, [
+      {
+        path: "/vyos/firewall/bridge/batch",
+        body: {
+          chain: "prerouting",
+          rule_number: 100,
+          operations: [{ op: "set_rule" }, { op: "set_rule_action", value: "accept" }],
+        },
+      },
+    ]);
   });
 });
 

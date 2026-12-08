@@ -140,6 +140,8 @@ export interface BridgeConfigResponse {
   chains: BridgeChain[];
   custom_chains: BridgeChain[];
   total_rules: number;
+  /** Configured VRF names: an interface `name` leaf also takes a VRF. */
+  vrf_names: string[];
 }
 
 export interface BridgeFeatureFlag {
@@ -149,19 +151,12 @@ export interface BridgeFeatureFlag {
 
 export interface BridgeCapabilities {
   version: string;
+  /** Rule nodes one lab version lacks; a control whose flag is false is hidden. */
   features: {
-    bridge_firewall: BridgeFeatureFlag;
-    forward_chain: BridgeFeatureFlag;
-    input_chain: BridgeFeatureFlag;
-    output_chain: BridgeFeatureFlag;
-    prerouting_chain: BridgeFeatureFlag;
-    custom_chains: BridgeFeatureFlag;
-    chain_default_log: BridgeFeatureFlag;
-    default_jump_target: BridgeFeatureFlag;
     rule_description: BridgeFeatureFlag;
     ethernet_type_matching: BridgeFeatureFlag;
+    vlan_ethernet_type: BridgeFeatureFlag;
     packet_modifications: BridgeFeatureFlag;
-    notrack_action: BridgeFeatureFlag;
     protocol_matching: BridgeFeatureFlag;
     ip_matching: BridgeFeatureFlag;
     address_mask: BridgeFeatureFlag;
@@ -178,18 +173,15 @@ export interface BridgeCapabilities {
     last_used: BridgeFeatureFlag;
     dscp_matching: BridgeFeatureFlag;
     fragment_matching: BridgeFeatureFlag;
-    ipsec_matching: BridgeFeatureFlag;
     ttl_matching: BridgeFeatureFlag;
     packet_type: BridgeFeatureFlag;
     packet_length: BridgeFeatureFlag;
     packet_length_exclude: BridgeFeatureFlag;
-    queue_options: BridgeFeatureFlag;
-    log_options: BridgeFeatureFlag;
   };
   supported_chains: string[];
   supported_actions: string[];
   chain_actions: Record<string, string[]>;
-  /** Top-level rule nodes each base chain lacks; key `name` is every named chain. */
+  /** Rule paths (`set connection-mark`) each base chain lacks; key `name` is every named chain. */
   chain_excluded_rule_nodes: Record<string, string[]>;
   base_default_actions: string[];
   custom_default_actions: string[];
@@ -205,25 +197,6 @@ export interface BridgeCapabilities {
   /** CLI group types (`ipv4-address-group` ...); empty on 1.4. */
   group_types: string[];
   protocol_values: string[];
-  matching_criteria: {
-    source_mac: BridgeFeatureFlag;
-    destination_mac: BridgeFeatureFlag;
-    vlan_id: BridgeFeatureFlag;
-    vlan_priority: BridgeFeatureFlag;
-    vlan_ethernet_type: BridgeFeatureFlag;
-    inbound_interface: BridgeFeatureFlag;
-    outbound_interface: BridgeFeatureFlag;
-    ethernet_type: BridgeFeatureFlag;
-    protocol: BridgeFeatureFlag;
-    source_address: BridgeFeatureFlag;
-    destination_address: BridgeFeatureFlag;
-    source_port: BridgeFeatureFlag;
-    destination_port: BridgeFeatureFlag;
-    icmp: BridgeFeatureFlag;
-    tcp_flags: BridgeFeatureFlag;
-    limit: BridgeFeatureFlag;
-    time: BridgeFeatureFlag;
-  };
   instance_name?: string;
   instance_id?: string;
 }
@@ -232,17 +205,6 @@ export interface VyOSResponse {
   success: boolean;
   data?: Record<string, unknown> | null;
   error?: string | null;
-}
-
-export interface InterfaceOption {
-  name: string;
-  type: string;
-  description?: string | null;
-}
-
-export interface InterfaceListResponse {
-  interfaces: InterfaceOption[];
-  total: number;
 }
 
 export interface BridgeBatchOperation {
@@ -285,11 +247,6 @@ class BridgeFirewallService {
     });
   }
 
-  /** Interfaces a rule can match (VLAN subinterfaces included). */
-  async getInterfaces(): Promise<InterfaceListResponse> {
-    return apiClient.get<InterfaceListResponse>("/vyos/firewall/bridge/interfaces");
-  }
-
   /**
    * POST one batch; an empty batch is not sent. Chain ops pass a null rule
    * number (the request then has none); rule ops pass the rule's number.
@@ -315,12 +272,23 @@ class BridgeFirewallService {
   // Rules
   // ==========================================================================
 
-  async createRule(chain: string, ruleNumber: number, draft: BridgeRuleDraft): Promise<VyOSResponse> {
-    return this.batchConfigure(chain, ruleNumber, buildRuleCreateOps(draft));
+  /** `excluded`: rule paths the chain lacks (`excludedRuleNodes`); those fields are never sent. */
+  async createRule(
+    chain: string,
+    ruleNumber: number,
+    draft: BridgeRuleDraft,
+    excluded: readonly string[] = [],
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(chain, ruleNumber, buildRuleCreateOps(draft, excluded));
   }
 
-  async updateRule(chain: string, current: BridgeRule, draft: BridgeRuleDraft): Promise<VyOSResponse> {
-    return this.batchConfigure(chain, current.rule_number, buildRuleUpdateOps(current, draft));
+  async updateRule(
+    chain: string,
+    current: BridgeRule,
+    draft: BridgeRuleDraft,
+    excluded: readonly string[] = [],
+  ): Promise<VyOSResponse> {
+    return this.batchConfigure(chain, current.rule_number, buildRuleUpdateOps(current, draft, excluded));
   }
 
   async deleteRule(chain: string, ruleNumber: number): Promise<VyOSResponse> {

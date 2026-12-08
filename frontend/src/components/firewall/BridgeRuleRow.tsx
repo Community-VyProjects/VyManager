@@ -15,18 +15,21 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { BridgeRule } from "@/lib/api/firewall-bridge";
-import { GROUP_TYPE_FIELDS, groupField, type BridgeGroupType, type BridgeSide } from "@/lib/api/firewall-bridge-save-ops";
-import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
+import {
+  GROUP_TYPE_FIELDS,
+  groupField,
+  groupsOfType,
+  type BridgeGroupType,
+  type BridgeSide,
+} from "@/lib/api/firewall-bridge-save-ops";
+import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import type { ColumnDef } from "@/hooks/useColumnVisibility";
 import { cn } from "@/lib/utils";
-import { isActionOption } from "./bridge-firewall-form";
+import { isActionOption, isWeekday, weekdayItems } from "./bridge-firewall-form";
 
-const DEFAULT_BRIDGE_COLUMNS: ColumnDef[] = [
-  { id: "source",      label: "Source" },
-  { id: "destination", label: "Destination" },
-  { id: "protocol",    label: "Protocol" },
-  { id: "interface",   label: "Interface" },
-];
+/** Shown for an unset time-of-day bound, in the Time column and the tooltip. */
+const DAY_START = "00:00:00";
+const DAY_END = "23:59:59";
 
 const GROUP_TYPES = Object.keys(GROUP_TYPE_FIELDS) as BridgeGroupType[];
 
@@ -39,9 +42,9 @@ interface BridgeRuleRowProps {
   canWrite: boolean;
   /** Disables Edit and Delete (a reorder or reload is pending). */
   actionsDisabled: boolean;
-  visibleOrderedColumns?: ColumnDef[];
-  /** Configured groups (any type), for the member tooltip. */
-  groups?: FirewallGroup[];
+  visibleOrderedColumns: ColumnDef[];
+  /** Configured firewall groups, for the member tooltip. */
+  groupsConfig: GroupsConfigResponse | null;
 }
 
 export function BridgeRuleRow({
@@ -51,22 +54,25 @@ export function BridgeRuleRow({
   onDelete,
   canWrite,
   actionsDisabled,
-  visibleOrderedColumns = DEFAULT_BRIDGE_COLUMNS,
-  groups = [],
+  visibleOrderedColumns,
+  groupsConfig,
 }: BridgeRuleRowProps) {
   const t = useTranslations("firewallBridge");
   const tc = useTranslations("common");
   const list = (values: string[]) => values.join(t("listSeparator"));
+  const weekdays = (value: string) =>
+    list(weekdayItems(value).map((item) => (isWeekday(item) ? t(`ruleModal.weekdays.${item}`) : item)));
 
-  const getGroupMembers = (groupName: string): string[] => {
+  const getGroupMembers = (type: BridgeGroupType | "interface-group", groupName: string): string[] => {
     const cleanName = groupName.startsWith("!") ? groupName.substring(1) : groupName;
-    return groups.find((g) => g.name === cleanName)?.members || [];
+    return groupsOfType(groupsConfig, type).find((g) => g.name === cleanName)?.members || [];
   };
 
-  const renderGroupBadge = (key: string, name: string, isPort?: boolean) => {
+  const renderGroupBadge = (key: string, type: BridgeGroupType | "interface-group", name: string) => {
     const inv = name.startsWith("!");
     const display = inv ? name.substring(1) : name;
-    const members = getGroupMembers(name);
+    const members = getGroupMembers(type, name);
+    const isPort = type === "port-group";
     return (
       <TooltipProvider key={key}>
         <Tooltip>
@@ -125,7 +131,7 @@ export function BridgeRuleRow({
       jump: "bg-purple-500/10 text-purple-500 border-purple-500/20",
       notrack: "bg-yellow-500/10 text-yellow-500 border-yellow-500/20",
     };
-    const label = !action ? t("actionOptions.notSet") : isActionOption(action) ? t(`actionOptions.${action}`) : action;
+    const label = !action ? tc("notSet") : isActionOption(action) ? t(`actionOptions.${action}`) : action;
     const target = action === "jump" ? rule.jump_target : action === "queue" ? rule.queue : null;
 
     return (
@@ -179,7 +185,7 @@ export function BridgeRuleRow({
 
     for (const type of GROUP_TYPES) {
       const name = rule[groupField(side, type) as keyof BridgeRule];
-      if (typeof name === "string" && name) items.push(renderGroupBadge(type, name, type === "port-group"));
+      if (typeof name === "string" && name) items.push(renderGroupBadge(type, type, name));
     }
 
     if (port) {
@@ -193,7 +199,7 @@ export function BridgeRuleRow({
     if (side === "source" && rule.vlan_id) {
       items.push(
         <Badge key="vlan" variant="secondary" className="text-xs w-fit">
-          {t("columns.vlan")} {rule.vlan_id}
+          {t("ruleRow.vlanBadge", { id: rule.vlan_id })}
         </Badge>
       );
     }
@@ -222,13 +228,16 @@ export function BridgeRuleRow({
       return <span className="text-muted-foreground text-sm">{t("any")}</span>;
     }
 
-    const inbound = rule.inbound_interface_group
-      ? renderGroupBadge("in", rule.inbound_interface_group)
-      : <span className="font-mono">{rule.inbound_interface || "*"}</span>;
-
-    const outbound = rule.outbound_interface_group
-      ? renderGroupBadge("out", rule.outbound_interface_group)
-      : <span className="font-mono">{rule.outbound_interface || "*"}</span>;
+    const side = (name: string | null | undefined, group: string | null | undefined, key: string) =>
+      group ? (
+        renderGroupBadge(key, "interface-group", group)
+      ) : name ? (
+        <span className="font-mono">{name}</span>
+      ) : (
+        <span className="text-muted-foreground">{t("any")}</span>
+      );
+    const inbound = side(rule.inbound_interface, rule.inbound_interface_group, "in");
+    const outbound = side(rule.outbound_interface, rule.outbound_interface_group, "out");
 
     return (
       <div className="flex items-center gap-1 text-xs">
@@ -255,10 +264,10 @@ export function BridgeRuleRow({
       );
     }
     if (rule.time_starttime || rule.time_stoptime) {
-      items.push(t("ruleRow.tooltipTime", { start: rule.time_starttime || "00:00:00", stop: rule.time_stoptime || "23:59:59" }));
+      items.push(t("ruleRow.tooltipTime", { start: rule.time_starttime || DAY_START, stop: rule.time_stoptime || DAY_END }));
     }
-    if (rule.time_weekdays) items.push(t("ruleRow.tooltipDays", { days: rule.time_weekdays }));
-    if (rule.ethernet_type) items.push(t("ruleRow.tooltipEthernet", { type: rule.ethernet_type }));
+    field(t("ruleModal.activeDays"), rule.time_weekdays ? weekdays(rule.time_weekdays) : "");
+    field(t("columns.ethernetType"), rule.ethernet_type);
     field(t("ruleModal.packetType"), rule.packet_type);
     field(t("ruleModal.state"), list(rule.state));
     field(t("ruleModal.connectionStatusNat"), rule.connection_status_nat);
@@ -300,14 +309,16 @@ export function BridgeRuleRow({
   return (
     <TableRow ref={setNodeRef} style={style} className="group">
       <TableCell>
-        <button
-          {...attributes}
-          {...listeners}
-          className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"
-          aria-label={t("ruleRow.dragHandle", { number: String(rule.rule_number) })}
-        >
-          <GripVertical className="h-4 w-4" />
-        </button>
+        {canWrite && (
+          <button
+            {...attributes}
+            {...listeners}
+            className="cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"
+            aria-label={t("ruleRow.dragHandle", { number: String(rule.rule_number) })}
+          >
+            <GripVertical className="h-4 w-4" />
+          </button>
+        )}
       </TableCell>
       <TableCell>
         <TooltipProvider>
@@ -331,12 +342,12 @@ export function BridgeRuleRow({
           <div className="flex gap-1 flex-wrap">
             {rule.disabled && (
               <Badge variant="outline" className="text-[10px] bg-muted">
-                {t("ruleRow.off")}
+                {tc("disabled")}
               </Badge>
             )}
             {rule.log && (
               <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-500 border-blue-500/20">
-                {t("ruleRow.log")}
+                {t("columns.log")}
               </Badge>
             )}
           </div>
@@ -362,7 +373,7 @@ export function BridgeRuleRow({
             return (
               <TableCell key="status">
                 <Badge variant="outline" className={rule.disabled ? "bg-red-500/10 text-red-500 border-red-500/20" : "bg-green-500/10 text-green-500 border-green-500/20"}>
-                  {rule.disabled ? t("ruleRow.statusDisabled") : t("ruleRow.statusEnabled")}
+                  {rule.disabled ? tc("disabled") : tc("enabled")}
                 </Badge>
               </TableCell>
             );
@@ -424,10 +435,10 @@ export function BridgeRuleRow({
                     )}
                     {(rule.time_starttime || rule.time_stoptime) && (
                       <span className="font-mono text-muted-foreground">
-                        {rule.time_starttime || "00:00"}–{rule.time_stoptime || "23:59"}
+                        {rule.time_starttime || DAY_START}–{rule.time_stoptime || DAY_END}
                       </span>
                     )}
-                    {rule.time_weekdays && <span className="text-muted-foreground">{rule.time_weekdays}</span>}
+                    {rule.time_weekdays && <span className="text-muted-foreground">{weekdays(rule.time_weekdays)}</span>}
                   </div>
                 ) : (
                   <span className="text-sm text-muted-foreground">-</span>
@@ -489,7 +500,7 @@ export function BridgeRuleRow({
               onClick={() => onDelete(rule)}
               disabled={actionsDisabled}
               className="h-7 px-2 text-destructive hover:text-destructive"
-              aria-label={tc("delete")}
+              aria-label={t("ruleRow.deleteRule", { number: String(rule.rule_number) })}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </Button>

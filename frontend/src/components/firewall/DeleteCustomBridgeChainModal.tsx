@@ -12,7 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { RefreshCw, AlertTriangle } from "lucide-react";
+import { RefreshCw, AlertTriangle, ArrowRight } from "lucide-react";
 import { bridgeFirewallService, type BridgeChain } from "@/lib/api/firewall-bridge";
 import { thrownMessage } from "@/lib/api-error";
 import { isActionOption } from "./bridge-firewall-form";
@@ -86,9 +86,14 @@ export function DeleteCustomBridgeChainModal({
           {action && (
             <div className="flex justify-between text-sm">
               <span className="text-muted-foreground">{t("page.defaultActionLabel")}</span>
-              <span className="font-medium">
+              <span className="font-medium inline-flex items-center gap-1">
                 {isActionOption(action) ? t(`actionOptions.${action}`) : action}
-                {action === "jump" && chain.default_jump_target ? ` → ${chain.default_jump_target}` : ""}
+                {action === "jump" && chain.default_jump_target && (
+                  <>
+                    <ArrowRight className="h-3 w-3 shrink-0" />
+                    {chain.default_jump_target}
+                  </>
+                )}
               </span>
             </div>
           )}

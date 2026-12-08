@@ -5,7 +5,6 @@ import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -18,14 +17,12 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { RefreshCw } from "lucide-react";
 import { bridgeFirewallService, type BridgeCapabilities } from "@/lib/api/firewall-bridge";
 import {
-  CHAIN_NAME_MAX,
   DESCRIPTION_MAX_BYTES,
   bridgeChainProblem,
   chainDraftFrom,
   chainNameProblem,
   type BridgeChainDraft,
 } from "@/lib/api/firewall-bridge-save-ops";
-import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { thrownMessage } from "@/lib/api-error";
 import { isActionOption } from "./bridge-firewall-form";
 
@@ -52,10 +49,7 @@ export function CreateCustomBridgeChainModal({
   const [chainName, setChainName] = useState("");
   const [draft, setDraft] = useState<BridgeChainDraft>(() => chainDraftFrom(null));
 
-  // jump needs the target control, which the device may not offer.
-  const actions = (capabilities?.custom_default_actions || []).filter(
-    (action) => action !== "jump" || firewallFeatureSupported(capabilities, "default_jump_target"),
-  );
+  const actions = capabilities?.custom_default_actions || [];
   const actionLabels = Object.fromEntries(
     actions.map((action) => [action, isActionOption(action) ? t(`actionOptions.${action}`) : action]),
   );
@@ -70,7 +64,7 @@ export function CreateCustomBridgeChainModal({
     event.preventDefault();
     const nameProblem = chainNameProblem(chainName, customChainNames);
     if (nameProblem) {
-      setError(t(`createChain.${nameProblem}`, { max: CHAIN_NAME_MAX }));
+      setError(t(`createChain.${nameProblem}`));
       return;
     }
     const name = chainName.trim();
@@ -93,10 +87,9 @@ export function CreateCustomBridgeChainModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t("createChain.title")}</DialogTitle>
-          <DialogDescription>{t("createChain.description")}</DialogDescription>
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="space-y-4">
@@ -108,7 +101,6 @@ export function CreateCustomBridgeChainModal({
               id="bridge-chain-name"
               placeholder={t("createChain.chainNamePlaceholder")}
               value={chainName}
-              maxLength={CHAIN_NAME_MAX}
               onChange={(e) => setChainName(e.target.value)}
             />
           </div>
@@ -131,7 +123,7 @@ export function CreateCustomBridgeChainModal({
               value={draft.default_action}
               names={actions}
               labels={actionLabels}
-              noneLabel={t("actionOptions.notSet")}
+              noneLabel={tc("notSet")}
               onValueChange={(value) => setDraft((current) => ({ ...current, default_action: value }))}
             />
           </div>

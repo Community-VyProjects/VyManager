@@ -34,6 +34,7 @@ import {
   SPAN_FIELDS,
   bridgeRuleProblem,
   excludedRuleNodes,
+  fieldExcluded,
   groupField,
   offeredGroupTypes,
   ruleDraftFrom,
@@ -49,7 +50,6 @@ import {
 } from "@/lib/api/firewall-bridge-save-ops";
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { thrownMessage } from "@/lib/api-error";
-import type { InterfaceName } from "@/lib/api/show";
 import { listedNames } from "@/lib/named-list-select-options";
 import {
   WEEKDAYS,
@@ -58,6 +58,7 @@ import {
   splitLimitRate,
   toggleWeekday,
   weekdaySelected,
+  useChainLabel,
   type LimitRateUnit,
 } from "./bridge-firewall-form";
 
@@ -67,13 +68,13 @@ interface BridgeRuleModalProps {
   chain: string;
   capabilities: BridgeCapabilities | null;
   existingRuleNumbers: number[];
-  /** Interfaces a rule can match, loaded by the page. */
-  interfaces: InterfaceName[];
+  /** Configured VRFs: an interface `name` leaf also takes a VRF. */
+  vrfNames: string[];
   interfaceGroupNames: string[];
   /** Configured firewall group names per group type. */
   groupNames: Record<BridgeGroupType, string[]>;
   customChainNames: string[];
-  /** A picker list the page could not load (interfaces or groups). */
+  /** The firewall group lists the page could not load. */
   listsError: string | null;
   onSuccess: () => void;
   existing?: BridgeRule | null;
@@ -163,7 +164,7 @@ export function BridgeRuleModal({
   chain,
   capabilities,
   existingRuleNumbers,
-  interfaces,
+  vrfNames,
   interfaceGroupNames,
   groupNames,
   customChainNames,
@@ -181,6 +182,9 @@ export function BridgeRuleModal({
   const [tab, setTab] = useState<Tab>("basic");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Unit picked before an amount exists (an empty amount stores no rate).
+  const [rateUnit, setRateUnit] = useState<LimitRateUnit>(() => splitLimitRate(existing?.limit_rate ?? "").unit ?? "second");
+  const chainLabel = useChainLabel();
 
   const nextRuleNumber = existingRuleNumbers.length === 0 ? 100 : Math.max(...existingRuleNumbers) + 1;
 
@@ -188,48 +192,44 @@ export function BridgeRuleModal({
     setDraft((current) => ({ ...current, [field]: value }));
 
   const has = (feature: string) => firewallFeatureSupported(capabilities, feature);
-  const criteria = (name: keyof BridgeCapabilities["matching_criteria"]) =>
-    capabilities?.matching_criteria?.[name]?.supported === true;
   const excluded = excludedRuleNodes(capabilities, chain);
-  const node = (name: string) => !excluded.includes(name);
+  // A field is on this chain unless an excluded rule path covers it.
+  const on = (field: BridgeRuleField) => !fieldExcluded(excluded, field);
 
+  // MAC addresses, VLAN id and priority, interfaces, log and queue options are on both labs.
   const show = {
     description: has("rule_description"),
-    sourceMac: criteria("source_mac"),
-    destinationMac: criteria("destination_mac"),
     address: has("ip_matching"),
     addressMask: has("address_mask"),
     macMask: has("mac_address_mask"),
     port: has("port_matching"),
     groups: has("firewall_groups"),
-    vlanId: criteria("vlan_id"),
-    vlanPriority: criteria("vlan_priority"),
-    vlanEthernetType: criteria("vlan_ethernet_type"),
-    inbound: criteria("inbound_interface") && node("inbound-interface"),
-    outbound: criteria("outbound_interface") && node("outbound-interface"),
+    vlanEthernetType: has("vlan_ethernet_type"),
+    inbound: on("inbound_interface"),
+    outbound: on("outbound_interface"),
     ethernetType: has("ethernet_type_matching"),
     packetType: has("packet_type"),
-    state: has("state_matching") && node("state"),
-    connectionStatusNat: has("connection_status_nat") && node("connection-status"),
-    mark: has("mark_matching") && node("mark"),
-    connectionMark: has("mark_matching") && node("connection-mark"),
+    state: has("state_matching") && on("state"),
+    connectionStatusNat: has("connection_status_nat") && on("connection_status_nat"),
+    mark: has("mark_matching") && on("mark"),
+    connectionMark: has("mark_matching") && on("connection_mark"),
     dscp: has("dscp_matching"),
     packetLength: has("packet_length"),
     packetLengthExclude: has("packet_length_exclude"),
     ttl: has("ttl_matching"),
     fragment: has("fragment_matching"),
     lastUsed: has("last_used"),
-    queueOptions: has("queue_options"),
-    logOptions: has("log_options"),
     protocol: has("protocol_matching"),
     tcp: has("tcp_flags"),
     icmp: has("icmp_matching"),
     limit: has("rate_limiting"),
     time: has("time_based"),
-    set: has("packet_modifications") && node("set"),
   };
+  const setFields = (
+    ["set_dscp", "set_mark", "set_connection_mark", "set_ttl", "set_hop_limit", "set_tcp_mss"] as const
+  ).filter((field) => has("packet_modifications") && on(field));
   const showProtocolTab = show.protocol || show.tcp || show.icmp;
-  const showAdvancedTab = show.limit || show.time || show.set;
+  const showAdvancedTab = show.limit || show.time || setFields.length > 0;
   const groupTypes = show.groups ? offeredGroupTypes(capabilities) : [];
 
   const chainActions = capabilities?.chain_actions;
@@ -249,7 +249,12 @@ export function BridgeRuleModal({
   const problemMessage = (problem: BridgeRuleProblem): string => {
     const values: Record<string, string | number> = {};
     for (const [key, value] of Object.entries(problem.values ?? {})) {
-      values[key] = Array.isArray(value) ? value.join(t("listSeparator")) : value;
+      // A list in a problem is a set of alternatives: "tcp, udp or tcp_udp".
+      values[key] = Array.isArray(value)
+        ? value.length > 1
+          ? `${value.slice(0, -1).join(t("listSeparator"))}${t("listOr")}${value[value.length - 1]}`
+          : value.join("")
+        : value;
     }
     if (hasFieldLabel(problem.field)) values.field = t(FIELD_LABELS[problem.field]);
     return t(`problems.${problem.key}`, values);
@@ -258,7 +263,7 @@ export function BridgeRuleModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const fields = withPendingValues(draft, pending);
-    const problem = bridgeRuleProblem(fields, existing ? {} : { ruleNumber: nextRuleNumber });
+    const problem = bridgeRuleProblem(fields, existing ? { excluded } : { ruleNumber: nextRuleNumber, excluded });
     if (problem) {
       setError(problemMessage(problem));
       setTab(tabOf(problem.field));
@@ -268,9 +273,9 @@ export function BridgeRuleModal({
     setError(null);
     try {
       if (existing) {
-        await bridgeFirewallService.updateRule(chain, existing, fields);
+        await bridgeFirewallService.updateRule(chain, existing, fields, excluded);
       } else {
-        await bridgeFirewallService.createRule(chain, nextRuleNumber, fields);
+        await bridgeFirewallService.createRule(chain, nextRuleNumber, fields, excluded);
       }
       onSuccess();
     } catch (err) {
@@ -447,7 +452,7 @@ export function BridgeRuleModal({
                 [groupFieldName]: value ? "" : current[groupFieldName],
               }))
             }
-            interfaces={interfaces}
+            extraOptions={vrfNames.map((vrf) => ({ label: vrf, value: vrf }))}
             noneOption={{ label: tc("none"), value: "" }}
             placeholder={tc("none")}
           />
@@ -473,34 +478,30 @@ export function BridgeRuleModal({
     );
   };
 
-  const sideTab = (side: BridgeSide) => {
-    const showMac = side === "source" ? show.sourceMac : show.destinationMac;
-    return (
-      <TabsContent value={side} className="space-y-4 mt-4">
-        {(showMac || show.macMask) && (
-          <div className="grid grid-cols-2 gap-4">
-            {showMac && textField(`${side}_mac`, t("ruleModal.macAddress"), t("ruleModal.macPlaceholder"))}
-            {show.macMask && textField(`${side}_mac_mask`, t("ruleModal.macAddressMask"))}
-          </div>
-        )}
-        {(show.address || show.addressMask) && (
-          <div className="grid grid-cols-2 gap-4">
-            {show.address && addressField(side)}
-            {show.addressMask && textField(`${side}_address_mask`, t("ruleModal.addressMask"))}
-          </div>
-        )}
-        {show.port && textField(`${side}_port`, t("ruleModal.ports"), t("ruleModal.portPlaceholder"))}
-        {groupTypes.length > 0 && (
-          <div className="grid grid-cols-2 gap-4">
-            {groupTypes.map((type) => pickField(groupField(side, type), t(GROUP_LABELS[type]), groupNames[type] ?? []))}
-          </div>
-        )}
-      </TabsContent>
-    );
-  };
+  const sideTab = (side: BridgeSide) => (
+    <TabsContent value={side} className="space-y-4 mt-4">
+      <div className="grid grid-cols-2 gap-4">
+        {textField(`${side}_mac`, t("ruleModal.macAddress"), t("ruleModal.macPlaceholder"))}
+        {show.macMask && textField(`${side}_mac_mask`, t("ruleModal.macAddressMask"))}
+      </div>
+      {(show.address || show.addressMask) && (
+        <div className="grid grid-cols-2 gap-4">
+          {show.address && addressField(side)}
+          {show.addressMask && textField(`${side}_address_mask`, t("ruleModal.addressMask"))}
+        </div>
+      )}
+      {show.port && textField(`${side}_port`, t("ruleModal.ports"), t("ruleModal.portPlaceholder"))}
+      {groupTypes.length > 0 && (
+        <div className="grid grid-cols-2 gap-4">
+          {groupTypes.map((type) => pickField(groupField(side, type), t(GROUP_LABELS[type]), groupNames[type] ?? []))}
+        </div>
+      )}
+    </TabsContent>
+  );
 
   const fragment = draft.fragment_match_frag ? "match-frag" : draft.fragment_match_non_frag ? "match-non-frag" : "";
   const rate = splitLimitRate(draft.limit_rate);
+  const unit = rate.unit ?? rateUnit;
   const ruleNumberChunk = (chunks: ReactNode) => (
     <span className="font-mono font-semibold text-foreground">{chunks}</span>
   );
@@ -510,10 +511,10 @@ export function BridgeRuleModal({
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("ruleModal.editTitle") : t("ruleModal.createTitle")}</DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="sr-only">
             {isEdit
-              ? t("ruleModal.editDescription", { number: String(existing.rule_number), chain })
-              : t("ruleModal.createDescription", { chain })}
+              ? t("ruleModal.editDescription", { number: String(existing.rule_number), chain: chainLabel(chain) })
+              : t("ruleModal.createDescription", { chain: chainLabel(chain) })}
           </DialogDescription>
         </DialogHeader>
 
@@ -571,7 +572,6 @@ export function BridgeRuleModal({
               </div>
 
               {draft.action === "queue" &&
-                show.queueOptions &&
                 checkList("queue_options", t("ruleModal.queueOptions"), capabilities?.queue_option_values || [])}
 
               {show.description && (
@@ -594,7 +594,7 @@ export function BridgeRuleModal({
                 {show.lastUsed && flagField("last_used", t("ruleModal.lastUsed"))}
               </div>
 
-              {show.logOptions && draft.log && (
+              {draft.log && (
                 <div className="grid grid-cols-2 gap-4">
                   {pickField("log_options_level", t("ruleModal.logLevel"), capabilities?.log_level_values || [])}
                   {rangedField("log_options_group", t("ruleModal.logGroup"))}
@@ -609,14 +609,12 @@ export function BridgeRuleModal({
 
             {/* Match */}
             <TabsContent value="match" className="space-y-4 mt-4">
-              {(show.vlanId || show.vlanPriority || show.vlanEthernetType) && (
-                <div className="grid grid-cols-3 gap-4">
-                  {show.vlanId && rangedField("vlan_id", t("ruleModal.vlanId"))}
-                  {show.vlanPriority && rangedField("vlan_priority", t("ruleModal.vlanPriority"))}
-                  {show.vlanEthernetType &&
-                    pickField("vlan_ethernet_type", t("ruleModal.vlanEthernetType"), capabilities?.ethernet_type_values || [])}
-                </div>
-              )}
+              <div className="grid grid-cols-3 gap-4">
+                {rangedField("vlan_id", t("ruleModal.vlanId"))}
+                {rangedField("vlan_priority", t("ruleModal.vlanPriority"))}
+                {show.vlanEthernetType &&
+                  pickField("vlan_ethernet_type", t("ruleModal.vlanEthernetType"), capabilities?.ethernet_type_values || [])}
+              </div>
               {show.inbound && interfaceFields("inbound")}
               {show.outbound && interfaceFields("outbound")}
               {(show.ethernetType || show.packetType) && (
@@ -717,9 +715,7 @@ export function BridgeRuleModal({
             {showAdvancedTab && (
               <TabsContent value="advanced" className="space-y-4 mt-4">
                 {show.limit && (
-                  <div className="space-y-4">
-                    <h4 className="text-sm font-medium">{t("ruleModal.rateLimiting")}</h4>
-                    <div className="grid grid-cols-3 gap-4">
+                  <div className="grid grid-cols-3 gap-4">
                       <div className="space-y-2 col-span-2">
                         <Label htmlFor="bridge-limit_rate">{t("ruleModal.rateLimit")}</Label>
                         <div className="flex gap-2">
@@ -728,20 +724,23 @@ export function BridgeRuleModal({
                             inputMode="numeric"
                             placeholder={t("ruleModal.numberPlaceholder")}
                             value={rate.amount}
-                            onChange={(e) => set("limit_rate", joinLimitRate(e.target.value, rate.unit))}
+                            onChange={(e) => set("limit_rate", joinLimitRate(e.target.value, unit))}
                             className="flex-1 font-mono"
                           />
                           <Select
-                            value={rate.unit}
-                            onValueChange={(unit) => set("limit_rate", joinLimitRate(rate.amount, unit as LimitRateUnit))}
+                            value={unit}
+                            onValueChange={(next) => {
+                              setRateUnit(next as LimitRateUnit);
+                              set("limit_rate", joinLimitRate(rate.amount, next as LimitRateUnit));
+                            }}
                           >
-                            <SelectTrigger className="w-[120px]" aria-label={t("ruleModal.rateLimit")}>
+                            <SelectTrigger className="w-[120px]" aria-label={t("ruleModal.rateUnit")}>
                               <SelectValue />
                             </SelectTrigger>
                             <SelectContent>
-                              {LIMIT_RATE_UNITS.map((unit) => (
-                                <SelectItem key={unit} value={unit}>
-                                  {t(`ruleModal.rateUnits.${unit}`)}
+                              {LIMIT_RATE_UNITS.map((option) => (
+                                <SelectItem key={option} value={option}>
+                                  {t(`ruleModal.rateUnits.${option}`)}
                                 </SelectItem>
                               ))}
                             </SelectContent>
@@ -749,7 +748,6 @@ export function BridgeRuleModal({
                         </div>
                       </div>
                       {rangedField("limit_burst", t("ruleModal.burstSize"))}
-                    </div>
                   </div>
                 )}
 
@@ -785,16 +783,11 @@ export function BridgeRuleModal({
                   </div>
                 )}
 
-                {show.set && (
+                {setFields.length > 0 && (
                   <div className="space-y-4">
                     <h4 className="text-sm font-medium">{t("ruleModal.packetModifications")}</h4>
                     <div className="grid grid-cols-2 gap-4">
-                      {rangedField("set_dscp", t("ruleModal.setDscp"))}
-                      {rangedField("set_mark", t("ruleModal.setMark"))}
-                      {rangedField("set_connection_mark", t("ruleModal.setConnectionMark"))}
-                      {rangedField("set_ttl", t("ruleModal.setTtl"))}
-                      {rangedField("set_hop_limit", t("ruleModal.setHopLimit"))}
-                      {rangedField("set_tcp_mss", t("ruleModal.setTcpMss"))}
+                      {setFields.map((field) => rangedField(field, t(FIELD_LABELS[field])))}
                     </div>
                   </div>
                 )}

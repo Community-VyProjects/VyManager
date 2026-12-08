@@ -2,6 +2,7 @@
 
 import { useTranslations } from "next-intl";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { RefreshCw, X, Check } from "lucide-react";
 
 interface FirewallReorderBannerProps {
@@ -9,6 +10,10 @@ interface FirewallReorderBannerProps {
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
+  /** Disables Save (for example when the new order changes no rule number). */
+  saveDisabled?: boolean;
+  /** Device error of the last failed save, shown under the banner. */
+  error?: string | null;
 }
 
 export function FirewallReorderBanner({
@@ -16,6 +21,8 @@ export function FirewallReorderBanner({
   onSave,
   onCancel,
   saving,
+  saveDisabled = false,
+  error = null,
 }: FirewallReorderBannerProps) {
   const t = useTranslations("firewallCommon");
   const tc = useTranslations("common");
@@ -52,7 +59,7 @@ export function FirewallReorderBanner({
           <Button
             size="sm"
             onClick={onSave}
-            disabled={saving}
+            disabled={saving || saveDisabled}
             className="gap-2 bg-primary hover:bg-primary/90"
           >
             {saving ? (
@@ -69,6 +76,11 @@ export function FirewallReorderBanner({
           </Button>
         </div>
       </div>
+      {error && (
+        <div className="mt-2 bg-card border border-border shadow-lg rounded-lg px-4 py-2">
+          <FormErrorLine message={error} />
+        </div>
+      )}
     </div>
   );
 }

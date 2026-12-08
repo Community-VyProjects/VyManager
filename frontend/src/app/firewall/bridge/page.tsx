@@ -70,9 +70,8 @@ import {
 import { firewallFeatureSupported } from "@/lib/api/firewall-capability-gates";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
-import type { InterfaceName } from "@/lib/api/show";
-import type { ApiError } from "@/lib/types/api";
 import { thrownMessage } from "@/lib/api-error";
+import { isRefused } from "@/lib/refused-reads";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { usePermissions } from "@/hooks/usePermissions";
 import { cn } from "@/lib/utils";
@@ -81,9 +80,9 @@ import { DeleteBridgeRuleModal } from "@/components/firewall/DeleteBridgeRuleMod
 import { CreateCustomBridgeChainModal } from "@/components/firewall/CreateCustomBridgeChainModal";
 import { DeleteCustomBridgeChainModal } from "@/components/firewall/DeleteCustomBridgeChainModal";
 import { BridgeRuleRow } from "@/components/firewall/BridgeRuleRow";
-import { BridgeReorderBanner } from "@/components/firewall/BridgeReorderBanner";
+import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
 import { ColumnToggleButton } from "@/components/firewall/ColumnToggleButton";
-import { isActionOption } from "@/components/firewall/bridge-firewall-form";
+import { isActionOption, useChainLabel } from "@/components/firewall/bridge-firewall-form";
 import { useColumnVisibility, type ColumnDef } from "@/hooks/useColumnVisibility";
 
 const BRIDGE_COLUMNS: ColumnDef[] = [
@@ -112,10 +111,6 @@ interface ChainChange {
   kind: ChainChangeKind;
   chain: string;
   draft: BridgeChainDraft;
-}
-
-function isForbidden(err: unknown): boolean {
-  return (err as ApiError | null)?.status === 403;
 }
 
 function ruleMatches(rule: BridgeRule, query: string): boolean {
@@ -156,13 +151,13 @@ function ruleMatches(rule: BridgeRule, query: string): boolean {
 export default function BridgeFirewallPage() {
   const t = useTranslations("firewallBridge");
   const tc = useTranslations("common");
+  const chainLabel = useChainLabel();
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.FIREWALL_BRIDGE);
 
   const [config, setConfig] = useState<BridgeConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<BridgeCapabilities | null>(null);
   const [groupsConfig, setGroupsConfig] = useState<GroupsConfigResponse | null>(null);
-  const [interfaces, setInterfaces] = useState<InterfaceName[]>([]);
   const [listsError, setListsError] = useState<string | null>(null);
   const [selectedChain, setSelectedChain] = useState<string>("forward");
   const [loading, setLoading] = useState(true);
@@ -198,8 +193,8 @@ export default function BridgeFirewallPage() {
     destination: t("columns.destination"),
     protocol: t("columns.protocol"),
     interface: t("columns.interface"),
-    description: t("columns.description"),
-    status: t("columns.status"),
+    description: tc("description"),
+    status: tc("status"),
     log: t("columns.log"),
     vlan: t("columns.vlan"),
     ethernetType: t("columns.ethernetType"),
@@ -215,26 +210,15 @@ export default function BridgeFirewallPage() {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
   );
 
-  /** Picker lists for the rule dialog; a failed read is shown, a 403 is not. */
+  /** Firewall groups for the rule dialog; a failed read is shown, a 403 is not. */
   const loadLists = useCallback(async () => {
-    const [groups, ifaces] = await Promise.allSettled([
-      firewallGroupsService.getConfig(),
-      bridgeFirewallService.getInterfaces(),
-    ]);
-    const errors: string[] = [];
-    if (groups.status === "fulfilled") {
-      setGroupsConfig(groups.value);
-    } else {
+    try {
+      setGroupsConfig(await firewallGroupsService.getConfig());
+      setListsError(null);
+    } catch (err) {
       setGroupsConfig(null);
-      if (!isForbidden(groups.reason)) errors.push(thrownMessage(groups.reason, t("page.groupsLoadFailed")));
+      setListsError(isRefused(err) ? null : thrownMessage(err, t("page.groupsLoadFailed")));
     }
-    if (ifaces.status === "fulfilled") {
-      setInterfaces(ifaces.value.interfaces.map((iface) => ({ name: iface.name, type: iface.type, description: iface.description ?? null })));
-    } else {
-      setInterfaces([]);
-      if (!isForbidden(ifaces.reason)) errors.push(thrownMessage(ifaces.reason, t("page.interfacesLoadFailed")));
-    }
-    setListsError(errors.length ? errors.join("\n") : null);
   }, [t]);
 
   const loadData = useCallback(async (refresh: boolean) => {
@@ -284,8 +268,6 @@ export default function BridgeFirewallPage() {
   const customChainNames = customChains.map((chain) => chain.name);
   const totalRules = config?.total_rules || 0;
   const showProtocol = firewallFeatureSupported(capabilities, "protocol_matching");
-  const showDefaultLog = firewallFeatureSupported(capabilities, "chain_default_log");
-  const showDefaultJumpTarget = isCustomChain && firewallFeatureSupported(capabilities, "default_jump_target");
 
   const loadedRules = currentChain?.rules || [];
   const rules = reorderedRules ?? loadedRules;
@@ -297,39 +279,14 @@ export default function BridgeFirewallPage() {
   const reorderPending = reorderedRules !== null;
   const writeBusy = refreshing || savingReorder || reorderPending;
 
-  const allGroups = groupsConfig
-    ? [
-        ...groupsConfig.address_groups,
-        ...groupsConfig.network_groups,
-        ...groupsConfig.ipv6_address_groups,
-        ...groupsConfig.ipv6_network_groups,
-        ...groupsConfig.port_groups,
-        ...groupsConfig.interface_groups,
-        ...groupsConfig.mac_groups,
-      ]
-    : [];
   const interfaceGroupNames = (groupsConfig?.interface_groups || []).map((group) => group.name);
 
-  const listedDefaultActions = (isCustomChain
-    ? (capabilities?.custom_default_actions || []).filter((action) => action !== "jump" || showDefaultJumpTarget)
-    : capabilities?.base_default_actions) ?? [];
+  const listedDefaultActions =
+    (isCustomChain ? capabilities?.custom_default_actions : capabilities?.base_default_actions) ?? [];
   const actionLabel = (action: string) => (isActionOption(action) ? t(`actionOptions.${action}`) : action);
   const actionLabels = Object.fromEntries(
     [...listedDefaultActions, currentChain?.default_action || ""].filter(Boolean).map((action) => [action, actionLabel(action)]),
   );
-
-  const chainLabel = (chain: string) => {
-    switch (chain) {
-      case "input":
-        return tc("shown.input");
-      case "output":
-        return tc("shown.output");
-      case "prerouting":
-        return t("page.chainPrerouting");
-      default:
-        return t("page.chainForward");
-    }
-  };
 
   const handleChainSelect = (chain: string) => {
     setReorderedRules(null);
@@ -358,7 +315,7 @@ export default function BridgeFirewallPage() {
 
   const chainChangeKeys = {
     action: ["page.defaultActionUpdated", "page.updateDefaultActionFailed"],
-    jumpTarget: ["page.defaultActionUpdated", "page.updateDefaultActionFailed"],
+    jumpTarget: ["page.defaultJumpTargetUpdated", "page.updateDefaultJumpTargetFailed"],
     log: ["page.defaultLogUpdated", "page.updateDefaultLogFailed"],
     description: ["page.descriptionUpdated", "page.updateDescriptionFailed"],
   } as const;
@@ -547,7 +504,7 @@ export default function BridgeFirewallPage() {
                   </button>
                 ))}
 
-                {capabilities?.features.custom_chains.supported && (
+                {capabilities && (
                   <>
                     <Separator className="my-4" />
                     <div className="flex items-center justify-between px-2 py-1 mb-2">
@@ -606,8 +563,8 @@ export default function BridgeFirewallPage() {
                                   className="h-6 w-6 p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity text-destructive hover:text-destructive"
                                   onClick={() => openDeleteChain(chain)}
                                   disabled={writeBusy}
-                                  title={t("deleteChain.deleteChain")}
-                                  aria-label={t("deleteChain.deleteChain")}
+                                  title={t("page.deleteChainNamed", { name: chain.name })}
+                                  aria-label={t("page.deleteChainNamed", { name: chain.name })}
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </Button>
@@ -626,15 +583,6 @@ export default function BridgeFirewallPage() {
 
         {/* Main Content */}
         <div className="flex-1 flex flex-col overflow-hidden">
-          {reorderPending && hasWrite && (
-            <BridgeReorderBanner
-              onSave={handleSaveReorder}
-              onCancel={handleCancelReorder}
-              saving={savingReorder}
-              count={renumbered}
-              error={reorderError}
-            />
-          )}
 
           {/* Header */}
           <div className="border-b border-border bg-card/50 px-6 py-4">
@@ -645,7 +593,7 @@ export default function BridgeFirewallPage() {
                   <ChevronRight className="h-4 w-4" />
                   <span>{t("page.breadcrumbBridge")}</span>
                   <ChevronRight className="h-4 w-4" />
-                  <span className="text-foreground font-medium">{isCustomChain ? selectedChain : chainLabel(selectedChain)}</span>
+                  <span className="text-foreground font-medium">{chainLabel(selectedChain)}</span>
                   {isCustomChain && (
                     <Badge variant="outline" className="ml-2">
                       {t("page.customChainBadge")}
@@ -653,7 +601,7 @@ export default function BridgeFirewallPage() {
                   )}
                 </div>
                 <h2 className="text-2xl font-bold text-foreground">
-                  {t("page.chainTitle", { chain: isCustomChain ? selectedChain : chainLabel(selectedChain) })}
+                  {t("page.chainTitle", { chain: chainLabel(selectedChain) })}
                 </h2>
               </div>
               <div className="flex items-center gap-2">
@@ -722,13 +670,16 @@ export default function BridgeFirewallPage() {
                     value={currentChain?.default_action || ""}
                     names={listedDefaultActions}
                     labels={actionLabels}
-                    noneLabel={t("actionOptions.notSet")}
+                    noneLabel={tc("notSet")}
                     disabled={!hasWrite || writeBusy}
                     onValueChange={(value) => requestChainChange("action", { default_action: value })}
                   />
                 </div>
-                {showDefaultJumpTarget && currentChain?.default_action === "jump" && (
+                {isCustomChain && currentChain?.default_action === "jump" && (
                   <div className="w-[160px]">
+                    <Label htmlFor="bridge-chain-default-jump-target" className="sr-only">
+                      {t("page.defaultJumpTarget")}
+                    </Label>
                     <NamedListSelect
                       id="bridge-chain-default-jump-target"
                       value={currentChain.default_jump_target || ""}
@@ -738,22 +689,20 @@ export default function BridgeFirewallPage() {
                     />
                   </div>
                 )}
-                {showDefaultLog && (
-                  <div className="flex items-center gap-2">
-                    <Checkbox
-                      id="bridge-chain-default-log"
-                      checked={currentChain?.default_log === true}
-                      onCheckedChange={(checked) => requestChainChange("log", { default_log: checked === true })}
-                      disabled={!hasWrite || writeBusy}
-                    />
-                    <Label htmlFor="bridge-chain-default-log" className="text-sm text-muted-foreground font-normal">
-                      {t("page.defaultLogLabel")}
-                    </Label>
-                  </div>
-                )}
+                <div className="flex items-center gap-2">
+                  <Checkbox
+                    id="bridge-chain-default-log"
+                    checked={currentChain?.default_log === true}
+                    onCheckedChange={(checked) => requestChainChange("log", { default_log: checked === true })}
+                    disabled={!hasWrite || writeBusy}
+                  />
+                  <Label htmlFor="bridge-chain-default-log" className="text-sm text-muted-foreground font-normal">
+                    {t("page.defaultLogLabel")}
+                  </Label>
+                </div>
                 {hasWrite && (
                   <Button variant="outline" size="sm" onClick={() => requestChainChange("description", {})} disabled={writeBusy}>
-                    {t("columns.description")}
+                    {tc("description")}
                   </Button>
                 )}
               </div>
@@ -826,7 +775,7 @@ export default function BridgeFirewallPage() {
                             canWrite={hasWrite}
                             actionsDisabled={writeBusy}
                             visibleOrderedColumns={visibleOrderedColumns}
-                            groups={allGroups}
+                            groupsConfig={groupsConfig}
                           />
                         ))}
                       </SortableContext>
@@ -839,6 +788,17 @@ export default function BridgeFirewallPage() {
         </div>
       </div>
 
+      {reorderPending && hasWrite && (
+        <FirewallReorderBanner
+          changesCount={renumbered}
+          onSave={handleSaveReorder}
+          onCancel={handleCancelReorder}
+          saving={savingReorder}
+          saveDisabled={renumbered === 0}
+          error={reorderError}
+        />
+      )}
+
       {ruleEditor && (
         <BridgeRuleModal
           key={`rule-${openCount}`}
@@ -847,7 +807,7 @@ export default function BridgeFirewallPage() {
           chain={ruleEditor.chain}
           capabilities={capabilities}
           existingRuleNumbers={(chainByName(ruleEditor.chain)?.rules || []).map((r) => r.rule_number)}
-          interfaces={interfaces}
+          vrfNames={config?.vrf_names ?? []}
           interfaceGroupNames={interfaceGroupNames}
           groupNames={groupNamesByType(groupsConfig)}
           customChainNames={customChainNames}
@@ -894,21 +854,21 @@ export default function BridgeFirewallPage() {
               {chainChange?.kind === "log"
                 ? t("page.defaultLogLabel")
                 : chainChange?.kind === "description"
-                  ? t("columns.description")
+                  ? tc("description")
                   : chainChange?.kind === "jumpTarget"
                     ? t("page.defaultJumpTarget")
-                    : t("page.defaultActionLabel")}
+                    : t("createChain.defaultAction")}
             </DialogTitle>
-            <DialogDescription>{chainChange ? t("page.chainChangeFor", { chain: chainChange.chain }) : ""}</DialogDescription>
+            <DialogDescription>{chainChange ? t("page.chainChangeFor", { chain: chainLabel(chainChange.chain) }) : ""}</DialogDescription>
           </DialogHeader>
 
           {chainChange?.kind === "action" && (
             <p className="text-sm">
-              {chainChange.draft.default_action ? actionLabel(chainChange.draft.default_action) : t("actionOptions.notSet")}
+              {chainChange.draft.default_action ? actionLabel(chainChange.draft.default_action) : tc("notSet")}
             </p>
           )}
           {chainChange?.kind === "log" && (
-            <p className="text-sm">{chainChange.draft.default_log ? t("page.defaultLogOn") : t("page.defaultLogOff")}</p>
+            <p className="text-sm">{chainChange.draft.default_log ? t("ruleRow.logOn") : t("ruleRow.logOff")}</p>
           )}
           {chainChange &&
             isNamedChain(chainChange.chain) &&

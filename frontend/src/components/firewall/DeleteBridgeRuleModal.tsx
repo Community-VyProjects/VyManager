@@ -15,7 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { RefreshCw, AlertTriangle } from "lucide-react";
 import { bridgeFirewallService, type BridgeRule } from "@/lib/api/firewall-bridge";
 import { thrownMessage } from "@/lib/api-error";
-import { isActionOption } from "./bridge-firewall-form";
+import { isActionOption, useChainLabel } from "./bridge-firewall-form";
 
 interface DeleteBridgeRuleModalProps {
   open: boolean;
@@ -36,6 +36,7 @@ export function DeleteBridgeRuleModal({
   const tc = useTranslations("common");
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const chainLabel = useChainLabel();
 
   const handleOpenChange = (next: boolean) => {
     if (!next && deleting) return;
@@ -77,12 +78,12 @@ export function DeleteBridgeRuleModal({
           </div>
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">{t("details.chain")}</span>
-            <span className="font-medium">{chain}</span>
+            <span className="font-medium">{chainLabel(chain)}</span>
           </div>
           <div className="flex justify-between text-sm">
             <span className="text-muted-foreground">{t("details.action")}</span>
             <span className="font-medium">
-              {!action ? "—" : isActionOption(action) ? t(`actionOptions.${action}`) : action}
+              {!action ? tc("notSet") : isActionOption(action) ? t(`actionOptions.${action}`) : action}
             </span>
           </div>
           {rule.description && (
