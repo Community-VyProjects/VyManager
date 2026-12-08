@@ -920,7 +920,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       </EditableCard>
 
       {/* Global timeouts (1.4) */}
-      {capabilities.conntrack.supports_global_timeouts && (
+      {capabilities.versioned_nodes["conntrack timeout icmp/other/tcp/udp"] && (
         <EditableCard title={t("global.title")} card={timeouts} canEdit={canEdit}>
           <div>
             <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.tcp")}</p>

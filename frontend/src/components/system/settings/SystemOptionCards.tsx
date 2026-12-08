@@ -155,7 +155,7 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
 
 export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const t = useTranslations("systemAdvanced");
-  const { values, versioned_nodes: nodes, features } = capabilities;
+  const { values, versioned_nodes: nodes } = capabilities;
   const card = useCardDraft({
     loaded: kernelValues(config),
     opsOf: kernelOps,
@@ -280,7 +280,7 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
           </div>
         </div>
       )}
-      {features.resource_limits.supported && (
+      {nodes["option resource-limits"] && (
         <div className="space-y-3">
           <p className="text-xs font-semibold uppercase text-muted-foreground">{t("kernel.resourceLimits")}</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

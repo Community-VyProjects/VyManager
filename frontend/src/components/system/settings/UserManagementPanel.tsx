@@ -84,7 +84,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
     onRefresh,
   });
 
-  const supportsOperatorGroups = capabilities.login.supports_operator_group;
+  const supportsOperatorGroups = capabilities.versioned_nodes["login operator-group"] === true;
   const groups = config.login.operator_groups;
 
   const openUserModal = (user: LoginUser | null) => {

@@ -17,7 +17,9 @@ Value lists and ranges the screen reads are named without ``get_``, so
 nothing mistakes them for a path: the 1.4 list here when 1.5 only adds or
 changes values, an empty tuple here when the leaf does not exist on 1.4.
 A leaf that holds one value on one version and is ``multi:`` on the other
-has a bool method (``performance_is_multi``).
+has a bool method (``performance_is_multi``); so does a commit rule that only
+one version has (``netflow_is_optional``). The base returns one version's
+answer and the other version's subclass overrides it.
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
@@ -144,8 +146,8 @@ PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
 CONNTRACK_RULE_TABLES: Tuple[str, ...] = ("ignore", "timeout")
 
 # (min, max) of the numeric leaves the screen checks, from the lab val_help /
-# syntax ranges. Keys both labs share with the same bounds; the subclasses add
-# version-only leaves and override the bounds that differ.
+# syntax ranges. Every leaf both labs have is here with its 1.4 bounds; a
+# subclass adds its version-only leaves and overrides the bounds that differ.
 VALUE_RANGES: Dict[str, Tuple[int, int]] = {
     # conntrack log queue-size: val_help (the error text) says 100; 1.5 raises the max.
     "conntrack_log_queue_size": (100, 999999),
@@ -154,6 +156,8 @@ VALUE_RANGES: Dict[str, Tuple[int, int]] = {
     "sflow_polling": (1, 600),
     "sflow_drop_monitor_limit": (1, 65535),
     "sflow_server_port": (1, 65535),
+    # 1.4 ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here); 1.5 caps it.
+    "syslog_marker_interval": (1, 4294967295),
 }
 
 
@@ -335,11 +339,11 @@ class SystemMapper(BaseFeatureMapper):
         return False
 
     def netflow_is_optional(self) -> bool:
-        """True where the flow-accounting interfaces sit beside NetFlow (1.4), so NetFlow and its servers are optional.
+        """True where flow accounting commits without NetFlow and its servers (1.4).
 
-        Where they sit under ``netflow`` (1.5), NetFlow needs at least one server.
+        On 1.5 the interfaces sit under ``netflow``, which needs at least one server.
         """
-        return not self.FLOW_INTERFACE_PARENT
+        return False
 
     def value_ranges(self) -> Dict[str, Tuple[int, int]]:
         """(min, max) of the numeric leaves the screen and the builder check."""
@@ -424,9 +428,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_login_user_path(self, username: str) -> List[str]:
         return ["system", "login", "user", username]
 
-    def get_delete_login_user_path(self, username: str) -> List[str]:
-        return ["system", "login", "user", username]
-
     def get_user_full_name_path(self, username: str, full_name: str) -> List[str]:
         return self.get_delete_user_full_name_path(username) + [full_name]
 
@@ -477,9 +478,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_radius_server_path(self, server: str) -> List[str]:
         return ["system", "login", "radius", "server", server]
 
-    def get_delete_radius_server_path(self, server: str) -> List[str]:
-        return ["system", "login", "radius", "server", server]
-
     def get_radius_server_key_path(self, server: str, key: str) -> List[str]:
         return ["system", "login", "radius", "server", server, "key", key]
 
@@ -526,9 +524,6 @@ class SystemMapper(BaseFeatureMapper):
     # ---- TACACS ----
 
     def get_tacacs_server_path(self, server: str) -> List[str]:
-        return ["system", "login", "tacacs", "server", server]
-
-    def get_delete_tacacs_server_path(self, server: str) -> List[str]:
         return ["system", "login", "tacacs", "server", server]
 
     def get_tacacs_server_key_path(self, server: str, key: str) -> List[str]:
@@ -626,9 +621,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_conntrack_module_path(self, module: str) -> List[str]:
         return ["system", "conntrack", "modules", module]
 
-    def get_delete_conntrack_module_path(self, module: str) -> List[str]:
-        return ["system", "conntrack", "modules", module]
-
     def get_conntrack_table_size_path(self, size: str) -> List[str]:
         return self.get_delete_conntrack_table_size_path() + [size]
 
@@ -668,14 +660,8 @@ class SystemMapper(BaseFeatureMapper):
     def get_conntrack_flow_accounting_path(self) -> List[str]:
         return ["system", "conntrack", "flow-accounting"]
 
-    def get_delete_conntrack_flow_accounting_path(self) -> List[str]:
-        return ["system", "conntrack", "flow-accounting"]
-
     # Conntrack log
     def get_conntrack_log_event_path(self, event: str, protocol: str) -> List[str]:
-        return ["system", "conntrack", "log", "event", event, protocol]
-
-    def get_delete_conntrack_log_event_path(self, event: str, protocol: str) -> List[str]:
         return ["system", "conntrack", "log", "event", event, protocol]
 
     def get_conntrack_log_level_path(self, level: str) -> List[str]:
@@ -691,9 +677,6 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "conntrack", "log", "queue-size"]
 
     def get_conntrack_log_timestamp_path(self) -> List[str]:
-        return ["system", "conntrack", "log", "timestamp"]
-
-    def get_delete_conntrack_log_timestamp_path(self) -> List[str]:
         return ["system", "conntrack", "log", "timestamp"]
 
     # Conntrack ignore rules
@@ -814,9 +797,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_commit_archive_location_path(self, url: str) -> List[str]:
         return ["system", "config-management", "commit-archive", "location", url]
 
-    def get_delete_commit_archive_location_path(self, url: str) -> List[str]:
-        return ["system", "config-management", "commit-archive", "location", url]
-
     def get_delete_commit_archive_path(self) -> List[str]:
         return ["system", "config-management", "commit-archive"]
 
@@ -829,9 +809,6 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "static-host-mapping", "host-name", hostname, "inet", ip]
 
     def get_static_host_alias_path(self, hostname: str, alias: str) -> List[str]:
-        return ["system", "static-host-mapping", "host-name", hostname, "alias", alias]
-
-    def get_delete_static_host_alias_path(self, hostname: str, alias: str) -> List[str]:
         return ["system", "static-host-mapping", "host-name", hostname, "alias", alias]
 
     def get_delete_static_host_path(self, hostname: str) -> List[str]:
@@ -850,9 +827,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_console_powersave_path(self) -> List[str]:
         return ["system", "console", "powersave"]
 
-    def get_delete_console_powersave_path(self) -> List[str]:
-        return ["system", "console", "powersave"]
-
     def get_delete_console_device_path(self, device: str) -> List[str]:
         return ["system", "console", "device", device]
 
@@ -861,9 +835,6 @@ class SystemMapper(BaseFeatureMapper):
     # =========================================================================
 
     def get_frr_bmp_path(self) -> List[str]:
-        return ["system", "frr", "bmp"]
-
-    def get_delete_frr_bmp_path(self) -> List[str]:
         return ["system", "frr", "bmp"]
 
     def get_frr_descriptors_path(self, count: str) -> List[str]:
@@ -875,13 +846,7 @@ class SystemMapper(BaseFeatureMapper):
     def get_frr_irdp_path(self) -> List[str]:
         return ["system", "frr", "irdp"]
 
-    def get_delete_frr_irdp_path(self) -> List[str]:
-        return ["system", "frr", "irdp"]
-
     def get_frr_snmp_daemon_path(self, daemon: str) -> List[str]:
-        return ["system", "frr", "snmp", daemon]
-
-    def get_delete_frr_snmp_daemon_path(self, daemon: str) -> List[str]:
         return ["system", "frr", "snmp", daemon]
 
     # =========================================================================
@@ -895,9 +860,6 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "option", "ctrl-alt-delete"]
 
     def get_option_disable_usb_autosuspend_path(self) -> List[str]:
-        return ["system", "option", "disable-usb-autosuspend"]
-
-    def get_delete_option_disable_usb_autosuspend_path(self) -> List[str]:
         return ["system", "option", "disable-usb-autosuspend"]
 
     def get_option_http_client_source_address_path(self, addr: str) -> List[str]:
@@ -933,19 +895,10 @@ class SystemMapper(BaseFeatureMapper):
     def get_option_reboot_on_panic_path(self) -> List[str]:
         return ["system", "option", "reboot-on-panic"]
 
-    def get_delete_option_reboot_on_panic_path(self) -> List[str]:
-        return ["system", "option", "reboot-on-panic"]
-
     def get_option_root_partition_auto_resize_path(self) -> List[str]:
         return ["system", "option", "root-partition-auto-resize"]
 
-    def get_delete_option_root_partition_auto_resize_path(self) -> List[str]:
-        return ["system", "option", "root-partition-auto-resize"]
-
     def get_option_startup_beep_path(self) -> List[str]:
-        return ["system", "option", "startup-beep"]
-
-    def get_delete_option_startup_beep_path(self) -> List[str]:
         return ["system", "option", "startup-beep"]
 
     def get_option_time_format_path(self, fmt: str) -> List[str]:
@@ -958,25 +911,13 @@ class SystemMapper(BaseFeatureMapper):
     def get_option_kernel_quiet_path(self) -> List[str]:
         return ["system", "option", "kernel", "quiet"]
 
-    def get_delete_option_kernel_quiet_path(self) -> List[str]:
-        return ["system", "option", "kernel", "quiet"]
-
     def get_option_kernel_disable_mitigations_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-mitigations"]
-
-    def get_delete_option_kernel_disable_mitigations_path(self) -> List[str]:
         return ["system", "option", "kernel", "disable-mitigations"]
 
     def get_option_kernel_disable_power_saving_path(self) -> List[str]:
         return ["system", "option", "kernel", "disable-power-saving"]
 
-    def get_delete_option_kernel_disable_power_saving_path(self) -> List[str]:
-        return ["system", "option", "kernel", "disable-power-saving"]
-
     def get_option_kernel_debug_wireguard_path(self) -> List[str]:
-        return ["system", "option", "kernel", "debug", "wireguard"]
-
-    def get_delete_option_kernel_debug_wireguard_path(self) -> List[str]:
         return ["system", "option", "kernel", "debug", "wireguard"]
 
     def get_option_kernel_amd_pstate_driver_path(self, driver: str) -> List[str]:
@@ -1023,9 +964,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_flow_accounting_enable_egress_path(self) -> List[str]:
         return ["system", "flow-accounting", "enable-egress"]
 
-    def get_delete_flow_accounting_enable_egress_path(self) -> List[str]:
-        return ["system", "flow-accounting", "enable-egress"]
-
     def get_flow_accounting_interface_path(self, iface: str) -> List[str]:
         return FLOW_ACCOUNTING + [*self.FLOW_INTERFACE_PARENT, "interface", iface]
 
@@ -1048,9 +986,6 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "flow-accounting", "netflow", "sampling-rate"]
 
     def get_flow_accounting_netflow_server_path(self, server: str) -> List[str]:
-        return ["system", "flow-accounting", "netflow", "server", server]
-
-    def get_delete_flow_accounting_netflow_server_path(self, server: str) -> List[str]:
         return ["system", "flow-accounting", "netflow", "server", server]
 
     def get_flow_accounting_netflow_server_port_path(self, server: str, port: str) -> List[str]:
@@ -1102,9 +1037,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_sflow_interface_path(self, iface: str) -> List[str]:
         return ["system", "sflow", "interface", iface]
 
-    def get_delete_sflow_interface_path(self, iface: str) -> List[str]:
-        return ["system", "sflow", "interface", iface]
-
     def get_sflow_polling_path(self, interval: str) -> List[str]:
         return ["system", "sflow", "polling", interval]
 
@@ -1148,9 +1080,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_ip_disable_forwarding_path(self) -> List[str]:
         return ["system", "ip", "disable-forwarding"]
 
-    def get_delete_ip_disable_forwarding_path(self) -> List[str]:
-        return ["system", "ip", "disable-forwarding"]
-
     def get_ip_import_table_path(self, table: str) -> List[str]:
         """``import-table`` is a tag node: the path names the table it creates or removes."""
         return ["system", "ip", "import-table", table]
@@ -1158,19 +1087,10 @@ class SystemMapper(BaseFeatureMapper):
     def get_ip_multipath_layer4_hashing_path(self) -> List[str]:
         return ["system", "ip", "multipath", "layer4-hashing"]
 
-    def get_delete_ip_multipath_layer4_hashing_path(self) -> List[str]:
-        return ["system", "ip", "multipath", "layer4-hashing"]
-
     def get_ip_multipath_ignore_unreachable_path(self) -> List[str]:
         return ["system", "ip", "multipath", "ignore-unreachable-nexthops"]
 
-    def get_delete_ip_multipath_ignore_unreachable_path(self) -> List[str]:
-        return ["system", "ip", "multipath", "ignore-unreachable-nexthops"]
-
     def get_ip_nht_no_resolve_via_default_path(self) -> List[str]:
-        return ["system", "ip", "nht", "no-resolve-via-default"]
-
-    def get_delete_ip_nht_no_resolve_via_default_path(self) -> List[str]:
         return ["system", "ip", "nht", "no-resolve-via-default"]
 
     def get_ip_tcp_mss_base_path(self, value: str) -> List[str]:
@@ -1198,9 +1118,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_ipv6_disable_forwarding_path(self) -> List[str]:
         return ["system", "ipv6", "disable-forwarding"]
 
-    def get_delete_ipv6_disable_forwarding_path(self) -> List[str]:
-        return ["system", "ipv6", "disable-forwarding"]
-
     def get_ipv6_neighbor_table_size_path(self, size: str) -> List[str]:
         return ["system", "ipv6", "neighbor", "table-size", size]
 
@@ -1210,19 +1127,10 @@ class SystemMapper(BaseFeatureMapper):
     def get_ipv6_multipath_layer4_hashing_path(self) -> List[str]:
         return ["system", "ipv6", "multipath", "layer4-hashing"]
 
-    def get_delete_ipv6_multipath_layer4_hashing_path(self) -> List[str]:
-        return ["system", "ipv6", "multipath", "layer4-hashing"]
-
     def get_ipv6_nht_no_resolve_via_default_path(self) -> List[str]:
         return ["system", "ipv6", "nht", "no-resolve-via-default"]
 
-    def get_delete_ipv6_nht_no_resolve_via_default_path(self) -> List[str]:
-        return ["system", "ipv6", "nht", "no-resolve-via-default"]
-
     def get_ipv6_strict_dad_path(self) -> List[str]:
-        return ["system", "ipv6", "strict-dad"]
-
-    def get_delete_ipv6_strict_dad_path(self) -> List[str]:
         return ["system", "ipv6", "strict-dad"]
 
     # =========================================================================
@@ -1279,9 +1187,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_task_scheduler_task_path(self, name: str) -> List[str]:
         return ["system", "task-scheduler", "task", name]
 
-    def get_delete_task_scheduler_task_path(self, name: str) -> List[str]:
-        return ["system", "task-scheduler", "task", name]
-
     def get_task_crontab_spec_path(self, name: str, spec: str) -> List[str]:
         return ["system", "task-scheduler", "task", name, "crontab-spec", spec]
 
@@ -1313,9 +1218,6 @@ class SystemMapper(BaseFeatureMapper):
     def get_update_check_auto_check_path(self) -> List[str]:
         return ["system", "update-check", "auto-check"]
 
-    def get_delete_update_check_auto_check_path(self) -> List[str]:
-        return ["system", "update-check", "auto-check"]
-
     def get_update_check_url_path(self, url: str) -> List[str]:
         return ["system", "update-check", "url", url]
 
@@ -1327,9 +1229,6 @@ class SystemMapper(BaseFeatureMapper):
     # =========================================================================
 
     def get_acceleration_qat_path(self) -> List[str]:
-        return ["system", "acceleration", "qat"]
-
-    def get_delete_acceleration_qat_path(self) -> List[str]:
         return ["system", "acceleration", "qat"]
 
     # =========================================================================

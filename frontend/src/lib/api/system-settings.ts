@@ -44,26 +44,15 @@ export interface SystemCapabilities {
   syslog: {
     local_target: string;
     remote_target: string;
-    supports_console: boolean;
-    supports_file: boolean;
-    supports_user: boolean;
-    supports_marker_disable: boolean;
-    supports_remote_format: boolean;
     facilities: string[];
     levels: string[];
   };
   conntrack: {
     available_modules: string[];
-    supports_global_timeouts: boolean;
-  };
-  login: {
-    supports_operator_group: boolean;
   };
   features: {
-    watchdog: { supported: boolean };
-    wireless: { supported: boolean };
-    frr_profile: { supported: boolean; profiles: string[] };
-    resource_limits: { supported: boolean };
+    /** ``frr profile`` values; empty on a version without the node. */
+    frr_profile: { profiles: string[] };
   };
   /** Every version-only CLI node below ``system`` (e.g. "option kernel cpu") and whether this device has it. */
   versioned_nodes: Record<string, boolean>;

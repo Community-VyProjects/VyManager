@@ -18,14 +18,8 @@ from vyos_mappers.system import config_parse, system_versions
 from vyos_mappers.system.system import (
     CONNTRACK_TIMEOUT_NODE,
     FLOW_ACCOUNTING_SFLOW_NODE,
-    FRR_PROFILE_NODE,
-    OPERATOR_GROUP_NODE,
-    RESOURCE_LIMITS_NODE,
     SYSLOG_FILE_NODE,
-    SYSLOG_MARKER_DISABLE_NODE,
-    SYSLOG_USER_NODE,
     WATCHDOG_NODE,
-    WIRELESS_NODE,
     SystemMapper,
 )
 from vyos_mappers.system.system_versions import SystemMapperV1_4, SystemMapperV1_5, get_system_mapper
@@ -43,25 +37,13 @@ CAPS_V1_4 = {
     "syslog": {
         "local_target": "global",
         "remote_target": "host",
-        "supports_console": True,
-        "supports_file": True,
-        "supports_user": True,
-        "supports_marker_disable": False,
-        "supports_remote_format": True,
         "facilities": FACILITIES,
         "levels": LEVELS,
     },
     "conntrack": {
         "available_modules": ["ftp", "h323", "nfs", "pptp", "sip", "sqlnet", "tftp"],
-        "supports_global_timeouts": True,
     },
-    "login": {"supports_operator_group": False},
-    "features": {
-        "watchdog": {"supported": False},
-        "wireless": {"supported": False},
-        "frr_profile": {"supported": False, "profiles": []},
-        "resource_limits": {"supported": False},
-    },
+    "features": {"frr_profile": {"profiles": []}},
     "performance_multi": False,
     "netflow_optional": True,
 }
@@ -70,25 +52,13 @@ CAPS_V1_5 = {
     "syslog": {
         "local_target": "local",
         "remote_target": "remote",
-        "supports_console": True,
-        "supports_file": False,
-        "supports_user": False,
-        "supports_marker_disable": True,
-        "supports_remote_format": True,
         "facilities": FACILITIES,
         "levels": LEVELS,
     },
     "conntrack": {
         "available_modules": ["ftp", "h323", "nfs", "pptp", "rtsp", "sip", "sqlnet", "tftp"],
-        "supports_global_timeouts": False,
     },
-    "login": {"supports_operator_group": True},
-    "features": {
-        "watchdog": {"supported": True},
-        "wireless": {"supported": True},
-        "frr_profile": {"supported": True, "profiles": ["traditional", "datacenter"]},
-        "resource_limits": {"supported": True},
-    },
+    "features": {"frr_profile": {"profiles": ["traditional", "datacenter"]}},
     "performance_multi": True,
     "netflow_optional": False,
 }
@@ -222,6 +192,23 @@ def test_the_shared_class_has_no_stubs_or_flags():
     assert "return []" not in inspect.getsource(SystemMapperV1_4)
 
 
+def test_one_path_method_per_leaf():
+    """No ``get_delete_X_path`` that returns what ``get_X_path`` returns for the same arguments."""
+    for cls in (SystemMapperV1_4, SystemMapperV1_5):
+        mapper = cls("x")
+        for name in dir(cls):
+            if not (name.startswith("get_delete_") and name.endswith("_path")):
+                continue
+            twin = "get_" + name[len("get_delete_") :]
+            if not hasattr(cls, twin):
+                continue
+            arity = len(inspect.signature(getattr(mapper, name)).parameters)
+            if len(inspect.signature(getattr(mapper, twin)).parameters) != arity:
+                continue
+            args = [f"a{i}" for i in range(arity)]
+            assert getattr(mapper, name)(*args) != getattr(mapper, twin)(*args), (cls.__name__, name)
+
+
 def test_require_node_names_the_node():
     with pytest.raises(ValueError, match="system watchdog is not supported on this device"):
         SystemMapperV1_4("1.4").require_node(WATCHDOG_NODE)
@@ -314,34 +301,31 @@ def test_capabilities_carry_no_version_keys():
         assert "operator_group" not in caps["features"]
 
 
-FLAG_NODES = [
-    (("syslog", "supports_file"), SYSLOG_FILE_NODE),
-    (("syslog", "supports_user"), SYSLOG_USER_NODE),
-    (("syslog", "supports_marker_disable"), SYSLOG_MARKER_DISABLE_NODE),
-    (("conntrack", "supports_global_timeouts"), CONNTRACK_TIMEOUT_NODE),
-    (("login", "supports_operator_group"), OPERATOR_GROUP_NODE),
-    (("features", "watchdog", "supported"), WATCHDOG_NODE),
-    (("features", "wireless", "supported"), WIRELESS_NODE),
-    (("features", "frr_profile", "supported"), FRR_PROFILE_NODE),
-    (("features", "resource_limits", "supported"), RESOURCE_LIMITS_NODE),
-]
-
-
-def _flag(caps, keys):
-    for key in keys:
-        caps = caps[key]
-    return caps
+def _keys(node):
+    if isinstance(node, dict):
+        for key, value in node.items():
+            yield key
+            yield from _keys(value)
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5", ROLLING])
-@pytest.mark.parametrize("keys, node", FLAG_NODES)
-def test_each_flag_follows_the_mapper_allowlist(monkeypatch, version, keys, node):
-    builder = SystemBatchBuilder(version=version)
-    monkeypatch.setattr(builder.mapper, "versioned_nodes", lambda: frozenset({node}))
-    assert _flag(builder.get_capabilities(), keys) is True
-    others = [other for other_keys, other in FLAG_NODES if other != node]
-    monkeypatch.setattr(builder.mapper, "versioned_nodes", lambda: frozenset(others))
-    assert _flag(builder.get_capabilities(), keys) is False
+def test_version_only_nodes_are_answered_only_by_the_allowlist_map(version):
+    """No per-node flag beside ``versioned_nodes`` (one answer per version-only node)."""
+    caps = SystemBatchBuilder(version=version).get_capabilities()
+    outside = {key: value for key, value in caps.items() if key != "versioned_nodes"}
+    keys = set(_keys(outside))
+    assert not {key for key in keys if key.startswith("supports_") or key == "supported"}
+    assert "login" not in caps
+    assert set(caps["versioned_nodes"]) == set(SystemMapper._VERSIONED_NODES)
+
+
+def test_netflow_optional_is_a_1_4_override():
+    """Like ``performance_is_multi`` on 1.5: the shared class answers 1.5, the 1.4 subclass overrides."""
+    assert "netflow_is_optional" in vars(SystemMapperV1_4)
+    assert "netflow_is_optional" not in vars(SystemMapperV1_5)
+    assert "FLOW_INTERFACE_PARENT" not in inspect.getsource(SystemMapper.netflow_is_optional)
+    assert SystemMapperV1_4("1.4").netflow_is_optional() is True
+    assert SystemMapperV1_5("1.5").netflow_is_optional() is False
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5", ROLLING])

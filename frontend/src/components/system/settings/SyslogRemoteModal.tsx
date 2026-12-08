@@ -45,7 +45,6 @@ interface Props {
   existingNames: string[];
   facilities: string[];
   levels: string[];
-  supportsFormat: boolean;
   saving: boolean;
   /** The panel's save (useSettingsSave). */
   run: SettingsRun;
@@ -61,7 +60,6 @@ export function SyslogRemoteModal({
   existingNames,
   facilities,
   levels,
-  supportsFormat,
   saving,
   run,
 }: Props) {
@@ -253,7 +251,7 @@ export function SyslogRemoteModal({
             )}
           </div>
 
-          {remote && supportsFormat && (
+          {remote && (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
                 <Checkbox

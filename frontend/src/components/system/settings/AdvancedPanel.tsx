@@ -22,7 +22,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
   const t = useTranslations("systemAdvanced");
   const canEdit = !isReadOnly;
   const cardProps = { config, capabilities, canEdit, onRefresh };
-  const { features, versioned_nodes: nodes } = capabilities;
+  const { versioned_nodes: nodes } = capabilities;
 
   return (
     <div className="space-y-6">
@@ -74,10 +74,10 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
         onChanged={onRefresh}
       />
 
-      {(features.watchdog.supported || features.wireless.supported) && (
+      {(nodes["watchdog"] || nodes["wireless"]) && (
         <div className="grid gap-6 grid-cols-1 md:grid-cols-2">
-          {features.watchdog.supported && <WatchdogCard {...cardProps} />}
-          {features.wireless.supported && <WirelessCard {...cardProps} />}
+          {nodes["watchdog"] && <WatchdogCard {...cardProps} />}
+          {nodes["wireless"] && <WirelessCard {...cardProps} />}
         </div>
       )}
 

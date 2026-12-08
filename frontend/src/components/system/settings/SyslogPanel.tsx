@@ -244,7 +244,6 @@ interface TargetCardProps {
   nameLabel: string;
   empty: string;
   rows: TargetRow[];
-  showFormat: boolean;
   isReadOnly: boolean;
   busy: boolean;
   onEdit: (name: string | null) => void;
@@ -260,7 +259,6 @@ function TargetCard({
   nameLabel,
   empty,
   rows,
-  showFormat,
   isReadOnly,
   busy,
   onEdit,
@@ -269,7 +267,7 @@ function TargetCard({
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
   const remote = kind === "remote";
-  const columns = 2 + (remote ? 1 : 0) + (remote && showFormat ? 1 : 0) + (isReadOnly ? 0 : 1);
+  const columns = 2 + (remote ? 2 : 0) + (isReadOnly ? 0 : 1);
   return (
     <Card>
       <CardHeader>
@@ -293,7 +291,7 @@ function TargetCard({
               <TableHead>{nameLabel}</TableHead>
               {remote && <TableHead>{tc("port")}</TableHead>}
               <TableHead>{t("syslog.facilities")}</TableHead>
-              {remote && showFormat && <TableHead>{t("syslog.format")}</TableHead>}
+              {remote && <TableHead>{t("syslog.format")}</TableHead>}
               {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
             </TableRow>
           </TableHeader>
@@ -320,7 +318,7 @@ function TargetCard({
                       ))}
                     </div>
                   </TableCell>
-                  {remote && showFormat && (
+                  {remote && (
                     <TableCell>
                       <div className="flex flex-wrap gap-1">
                         {row.includeTimezone && <Badge variant="outline" className="text-xs">{tc("timezone")}</Badge>}
@@ -367,17 +365,11 @@ function TargetCard({
 export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const {
-    facilities,
-    levels,
-    local_target,
-    remote_target,
-    supports_console,
-    supports_file,
-    supports_user,
-    supports_marker_disable,
-    supports_remote_format,
-  } = capabilities.syslog;
+  const { facilities, levels, local_target, remote_target } = capabilities.syslog;
+  const { versioned_nodes: nodes } = capabilities;
+  const fileNode = nodes["syslog file"] === true;
+  const userNode = nodes["syslog user"] === true;
+  const markerDisableNode = nodes["syslog marker disable"] === true;
   const markerIntervalRange = capabilities.ranges.syslog_marker_interval;
 
   const { busy, run } = useSettingsSave(onRefresh);
@@ -396,8 +388,8 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   // General settings (preserve FQDN and marker), saved together.
   const settings = useCardDraft({
     loaded: syslogSettingsValues(config),
-    opsOf: (before, after) => syslogSettingsOps(before, after, supports_marker_disable),
-    save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, supports_marker_disable),
+    opsOf: (before, after) => syslogSettingsOps(before, after, markerDisableNode),
+    save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, markerDisableNode),
     check: (draft) => {
       const range = rangeProblem([[t("syslog.markerInterval"), draft.markerInterval, markerIntervalRange]]);
       return range ? tc("rangeError", { ...range }) : null;
@@ -465,30 +457,27 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         nameLabel={t("syslog.host")}
         empty={t("syslog.noRemote")}
         rows={remoteRows}
-        showFormat={supports_remote_format}
         isReadOnly={isReadOnly}
         busy={busy}
         onEdit={(name) => openTarget("remote", name)}
         onRemove={(name) => askRemove("remote", name)}
       />
 
-      {supports_console && (
-        <FacilityCard
-          idPrefix="syslog-console"
-          title={t("syslog.consoleTitle")}
-          empty={t("syslog.noConsole")}
-          target="console"
-          entries={config.syslog.console_facilities}
-          facilities={facilities}
-          levels={levels}
-          isReadOnly={isReadOnly}
-          busy={busy}
-          run={run}
-          onRemove={(name) => askRemove("console", name)}
-        />
-      )}
+      <FacilityCard
+        idPrefix="syslog-console"
+        title={t("syslog.consoleTitle")}
+        empty={t("syslog.noConsole")}
+        target="console"
+        entries={config.syslog.console_facilities}
+        facilities={facilities}
+        levels={levels}
+        isReadOnly={isReadOnly}
+        busy={busy}
+        run={run}
+        onRemove={(name) => askRemove("console", name)}
+      />
 
-      {supports_file && (
+      {fileNode && (
         <TargetCard
           kind="file"
           title={t("syslog.fileTitle")}
@@ -496,7 +485,6 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
           nameLabel={t("syslog.filename")}
           empty={t("syslog.noFiles")}
           rows={fileRows}
-          showFormat={false}
           isReadOnly={isReadOnly}
           busy={busy}
           onEdit={(name) => openTarget("file", name)}
@@ -504,7 +492,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         />
       )}
 
-      {supports_user && (
+      {userNode && (
         <TargetCard
           kind="user"
           title={t("syslog.userTitle")}
@@ -512,7 +500,6 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
           nameLabel={tc("username")}
           empty={t("syslog.noUsers")}
           rows={userRows}
-          showFormat={false}
           isReadOnly={isReadOnly}
           busy={busy}
           onEdit={(name) => openTarget("user", name)}
@@ -538,7 +525,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
             bounds={markerIntervalRange}
             onChange={(markerInterval) => settings.update({ markerInterval })}
           />
-          {supports_marker_disable && (
+          {markerDisableNode && (
             <FlagField
               id="syslog-marker-disable"
               label={t("syslog.disableMarker")}
@@ -560,7 +547,6 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         existingNames={existingNames}
         facilities={facilities}
         levels={levels}
-        supportsFormat={supports_remote_format}
         saving={busy}
         run={run}
       />

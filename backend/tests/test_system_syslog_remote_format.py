@@ -2,9 +2,8 @@
 
 Both labs have the two leaves: 1.4.3 as ``system syslog host HOST format
 include-timezone|octet-counted``, 1.5 as ``system syslog remote HOST format
-...``. The builder emits each version's path, the capability is on for both,
-and the system batch handler maps a builder ``ValueError`` to HTTP 400 (not an
-opaque 500).
+...``. The builder emits each version's path, and the system batch handler
+maps a builder ``ValueError`` to HTTP 400 (not an opaque 500).
 """
 
 import ast
@@ -40,8 +39,8 @@ def test_syslog_remote_format_paths(version, target, method, op, leaf):
 
 
 @pytest.mark.parametrize("version, _target", TARGETS)
-def test_capability_is_on_for_both_versions(version, _target):
-    assert SystemBatchBuilder(version=version).get_capabilities()["syslog"]["supports_remote_format"] is True
+def test_no_capability_flag_for_a_leaf_both_labs_have(version, _target):
+    assert "supports_remote_format" not in SystemBatchBuilder(version=version).get_capabilities()["syslog"]
 
 
 def test_system_batch_handler_maps_value_error_to_http_400():

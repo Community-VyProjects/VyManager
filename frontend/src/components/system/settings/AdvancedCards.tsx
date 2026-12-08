@@ -120,7 +120,7 @@ export function WirelessCard({ config, capabilities, canEdit, onRefresh }: Advan
 export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
-  const { features, values } = capabilities;
+  const { features, values, versioned_nodes: nodes } = capabilities;
   const card = useCardDraft({
     loaded: frrValues(config),
     opsOf: frrOps,
@@ -138,7 +138,7 @@ export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
   return (
     <EditableCard title={t("frr.title")} card={card} canEdit={canEdit}>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        {features.frr_profile.supported && (
+        {nodes["frr profile"] && (
           <ListField
             id="frr-profile"
             label={t("frr.profile")}

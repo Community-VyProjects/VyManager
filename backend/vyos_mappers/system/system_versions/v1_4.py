@@ -44,13 +44,14 @@ class SystemMapperV1_4(SystemMapper):
     def conntrack_timeout_udp_states(self) -> Tuple[str, ...]:
         return CONNTRACK_UDP_STATES
 
+    def netflow_is_optional(self) -> bool:
+        return True
+
     def value_ranges(self) -> Dict[str, Tuple[int, int]]:
         return {
             **super().value_ranges(),
             "flow_accounting_sflow_sampling_rate": (0, 4294967295),
             "flow_accounting_sflow_server_port": (1025, 65535),
-            # ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here).
-            "syslog_marker_interval": (1, 4294967295),
         }
 
     # =========================================================================

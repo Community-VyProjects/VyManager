@@ -132,18 +132,19 @@ class SystemBatchBuilder(BatchBuilder):
     # =========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        """Flags for the version-only nodes, target names and value lists.
+        """Version-only nodes, target names, value lists and ranges, read from the mapper.
 
-        Read from the mapper. Both labs have the syslog console target and
-        the remote ``format`` leaves, so those two flags are always on.
         ``versioned_nodes`` maps every version-only CLI node to whether this
-        device has it; ``values`` holds the lab ``allowed:`` list of every
-        leaf a set op checks (``performance_profiles`` included); ``ranges``
-        the ``{min, max}`` of every numeric leaf a set op checks on this
-        version; ``performance_multi`` whether ``option performance`` takes
-        several profiles (1.5) or one (1.4); ``netflow_optional`` whether
-        flow accounting commits without NetFlow (1.4) or NetFlow, holding the
-        interfaces, needs a server (1.5).
+        device has it; it is the only on/off answer for a version-only node.
+        ``syslog`` holds the target node names and the facility and level
+        lists, ``conntrack`` the module list, ``features.frr_profile`` the
+        ``frr profile`` values; ``values`` holds the lab ``allowed:`` list of every
+        other leaf a set op checks (``performance_profiles`` included);
+        ``ranges`` the ``{min, max}`` of every numeric leaf a set op checks on
+        this version; ``performance_multi`` whether ``option performance``
+        takes several profiles (1.5) or one (1.4); ``netflow_optional``
+        whether flow accounting commits without NetFlow (1.4) or NetFlow,
+        holding the interfaces, needs a server (1.5).
         """
         m = self.mapper
         nodes = m.versioned_nodes()
@@ -151,29 +152,14 @@ class SystemBatchBuilder(BatchBuilder):
             "syslog": {
                 "local_target": m.SYSLOG_LOCAL,
                 "remote_target": m.SYSLOG_REMOTE,
-                "supports_console": True,
-                "supports_file": SYSLOG_FILE_NODE in nodes,
-                "supports_user": SYSLOG_USER_NODE in nodes,
-                "supports_marker_disable": SYSLOG_MARKER_DISABLE_NODE in nodes,
-                "supports_remote_format": True,
                 "facilities": list(m.syslog_facilities()),
                 "levels": list(m.syslog_levels()),
             },
             "conntrack": {
                 "available_modules": list(m.conntrack_modules()),
-                "supports_global_timeouts": CONNTRACK_TIMEOUT_NODE in nodes,
-            },
-            "login": {
-                "supports_operator_group": OPERATOR_GROUP_NODE in nodes,
             },
             "features": {
-                "watchdog": {"supported": WATCHDOG_NODE in nodes},
-                "wireless": {"supported": WIRELESS_NODE in nodes},
-                "frr_profile": {
-                    "supported": FRR_PROFILE_NODE in nodes,
-                    "profiles": list(m.frr_profiles()),
-                },
-                "resource_limits": {"supported": RESOURCE_LIMITS_NODE in nodes},
+                "frr_profile": {"profiles": list(m.frr_profiles())},
             },
             "versioned_nodes": {node: node in nodes for node in m.versioned_node_names()},
             "values": {
@@ -265,7 +251,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_login_user_path(username))
 
     def delete_login_user(self, username: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_login_user_path(username))
+        return self.add_delete(self.mapper.get_login_user_path(username))
 
     def set_user_full_name(self, username: str, full_name: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_user_full_name_path(username, full_name))
@@ -319,7 +305,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_radius_server_path(server))
 
     def delete_radius_server(self, server: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_radius_server_path(server))
+        return self.add_delete(self.mapper.get_radius_server_path(server))
 
     def set_radius_server_key(self, server: str, key: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_radius_server_key_path(server, key))
@@ -376,7 +362,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_tacacs_server_path(server))
 
     def delete_tacacs_server(self, server: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_tacacs_server_path(server))
+        return self.add_delete(self.mapper.get_tacacs_server_path(server))
 
     def set_tacacs_server_key(self, server: str, key: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_tacacs_server_key_path(server, key))
@@ -554,7 +540,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_conntrack_module_path(module))
 
     def delete_conntrack_module(self, scope: str, module: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_conntrack_module_path(module))
+        return self.add_delete(self.mapper.get_conntrack_module_path(module))
 
     def set_conntrack_table_size(self, scope: str, size: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_conntrack_table_size_path(size))
@@ -597,7 +583,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_conntrack_flow_accounting_path())
 
     def delete_conntrack_flow_accounting(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_conntrack_flow_accounting_path())
+        return self.add_delete(self.mapper.get_conntrack_flow_accounting_path())
 
     # Conntrack log
     def set_conntrack_log_event(self, scope: str, event: str, protocol: str) -> "SystemBatchBuilder":
@@ -606,7 +592,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_conntrack_log_event_path(event, protocol))
 
     def delete_conntrack_log_event(self, scope: str, event: str, protocol: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_conntrack_log_event_path(event, protocol))
+        return self.add_delete(self.mapper.get_conntrack_log_event_path(event, protocol))
 
     def set_conntrack_log_level(self, scope: str, level: str) -> "SystemBatchBuilder":
         self._one_of(level, CONNTRACK_LOG_LEVELS, "conntrack log level")
@@ -626,7 +612,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_conntrack_log_timestamp_path())
 
     def delete_conntrack_log_timestamp(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_conntrack_log_timestamp_path())
+        return self.add_delete(self.mapper.get_conntrack_log_timestamp_path())
 
     # Conntrack ignore rules
     def set_conntrack_ignore_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
@@ -878,7 +864,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_commit_archive_location_path(url))
 
     def delete_commit_archive_location(self, scope: str, url: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_commit_archive_location_path(url))
+        return self.add_delete(self.mapper.get_commit_archive_location_path(url))
 
     def delete_commit_archive(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_commit_archive_path())
@@ -900,7 +886,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_static_host_alias_path(hostname, alias))
 
     def delete_static_host_alias(self, hostname: str, alias: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_static_host_alias_path(hostname, alias))
+        return self.add_delete(self.mapper.get_static_host_alias_path(hostname, alias))
 
     # =========================================================================
     # Console
@@ -920,7 +906,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_console_powersave_path())
 
     def delete_console_powersave(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_console_powersave_path())
+        return self.add_delete(self.mapper.get_console_powersave_path())
 
     # =========================================================================
     # Watchdog (1.5)
@@ -978,7 +964,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_frr_bmp_path())
 
     def delete_frr_bmp(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_bmp_path())
+        return self.add_delete(self.mapper.get_frr_bmp_path())
 
     def set_frr_descriptors(self, scope: str, count: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_frr_descriptors_path(count))
@@ -990,14 +976,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_frr_irdp_path())
 
     def delete_frr_irdp(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_irdp_path())
+        return self.add_delete(self.mapper.get_frr_irdp_path())
 
     def set_frr_snmp_daemon(self, scope: str, daemon: str) -> "SystemBatchBuilder":
         self._one_of(daemon, FRR_SNMP_DAEMONS, "FRR SNMP daemon")
         return self.add_set(self.mapper.get_frr_snmp_daemon_path(daemon))
 
     def delete_frr_snmp_daemon(self, scope: str, daemon: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_frr_snmp_daemon_path(daemon))
+        return self.add_delete(self.mapper.get_frr_snmp_daemon_path(daemon))
 
     # =========================================================================
     # Sysctl parameters
@@ -1024,7 +1010,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_ip_disable_forwarding_path())
 
     def delete_ip_disable_forwarding(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ip_disable_forwarding_path())
+        return self.add_delete(self.mapper.get_ip_disable_forwarding_path())
 
     def set_ip_import_table(self, table: str) -> "SystemBatchBuilder":
         self._in_range(table, "ip_import_table", "import table")
@@ -1037,19 +1023,19 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_ip_multipath_layer4_hashing_path())
 
     def delete_ip_multipath_layer4_hashing(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ip_multipath_layer4_hashing_path())
+        return self.add_delete(self.mapper.get_ip_multipath_layer4_hashing_path())
 
     def set_ip_multipath_ignore_unreachable(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_ip_multipath_ignore_unreachable_path())
 
     def delete_ip_multipath_ignore_unreachable(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ip_multipath_ignore_unreachable_path())
+        return self.add_delete(self.mapper.get_ip_multipath_ignore_unreachable_path())
 
     def set_ip_nht_no_resolve_via_default(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_ip_nht_no_resolve_via_default_path())
 
     def delete_ip_nht_no_resolve_via_default(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ip_nht_no_resolve_via_default_path())
+        return self.add_delete(self.mapper.get_ip_nht_no_resolve_via_default_path())
 
     def set_ip_tcp_mss_base(self, scope: str, value: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_ip_tcp_mss_base_path(value))
@@ -1078,7 +1064,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_ipv6_disable_forwarding_path())
 
     def delete_ipv6_disable_forwarding(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ipv6_disable_forwarding_path())
+        return self.add_delete(self.mapper.get_ipv6_disable_forwarding_path())
 
     def set_ipv6_neighbor_table_size(self, scope: str, size: str) -> "SystemBatchBuilder":
         self._one_of(size, TABLE_SIZES, "IPv6 neighbor table size")
@@ -1091,19 +1077,19 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_ipv6_multipath_layer4_hashing_path())
 
     def delete_ipv6_multipath_layer4_hashing(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ipv6_multipath_layer4_hashing_path())
+        return self.add_delete(self.mapper.get_ipv6_multipath_layer4_hashing_path())
 
     def set_ipv6_nht_no_resolve_via_default(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_ipv6_nht_no_resolve_via_default_path())
 
     def delete_ipv6_nht_no_resolve_via_default(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ipv6_nht_no_resolve_via_default_path())
+        return self.add_delete(self.mapper.get_ipv6_nht_no_resolve_via_default_path())
 
     def set_ipv6_strict_dad(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_ipv6_strict_dad_path())
 
     def delete_ipv6_strict_dad(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_ipv6_strict_dad_path())
+        return self.add_delete(self.mapper.get_ipv6_strict_dad_path())
 
     # =========================================================================
     # LCD
@@ -1168,7 +1154,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_option_disable_usb_autosuspend_path())
 
     def delete_option_disable_usb_autosuspend(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_disable_usb_autosuspend_path())
+        return self.add_delete(self.mapper.get_option_disable_usb_autosuspend_path())
 
     def set_option_http_client_source_address(self, scope: str, addr: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_http_client_source_address_path(addr))
@@ -1205,19 +1191,19 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_option_reboot_on_panic_path())
 
     def delete_option_reboot_on_panic(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_reboot_on_panic_path())
+        return self.add_delete(self.mapper.get_option_reboot_on_panic_path())
 
     def set_option_root_partition_auto_resize(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_root_partition_auto_resize_path())
 
     def delete_option_root_partition_auto_resize(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_root_partition_auto_resize_path())
+        return self.add_delete(self.mapper.get_option_root_partition_auto_resize_path())
 
     def set_option_startup_beep(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_startup_beep_path())
 
     def delete_option_startup_beep(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_startup_beep_path())
+        return self.add_delete(self.mapper.get_option_startup_beep_path())
 
     def set_option_time_format(self, scope: str, fmt: str) -> "SystemBatchBuilder":
         self._one_of(fmt, TIME_FORMATS, "time format")
@@ -1262,25 +1248,25 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_option_kernel_quiet_path())
 
     def delete_option_kernel_quiet(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_quiet_path())
+        return self.add_delete(self.mapper.get_option_kernel_quiet_path())
 
     def set_option_kernel_disable_mitigations(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_kernel_disable_mitigations_path())
 
     def delete_option_kernel_disable_mitigations(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_disable_mitigations_path())
+        return self.add_delete(self.mapper.get_option_kernel_disable_mitigations_path())
 
     def set_option_kernel_disable_power_saving(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_kernel_disable_power_saving_path())
 
     def delete_option_kernel_disable_power_saving(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_disable_power_saving_path())
+        return self.add_delete(self.mapper.get_option_kernel_disable_power_saving_path())
 
     def set_option_kernel_debug_wireguard(self, scope: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_option_kernel_debug_wireguard_path())
 
     def delete_option_kernel_debug_wireguard(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_option_kernel_debug_wireguard_path())
+        return self.add_delete(self.mapper.get_option_kernel_debug_wireguard_path())
 
     def set_option_kernel_amd_pstate_driver(self, scope: str, driver: str) -> "SystemBatchBuilder":
         self._one_of(driver, AMD_PSTATE_DRIVERS, "AMD P-state driver")
@@ -1417,7 +1403,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_flow_accounting_enable_egress_path())
 
     def delete_flow_accounting_enable_egress(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_flow_accounting_enable_egress_path())
+        return self.add_delete(self.mapper.get_flow_accounting_enable_egress_path())
 
     def set_flow_accounting_interface(self, scope: str, iface: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_flow_accounting_interface_path(iface))
@@ -1447,7 +1433,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_flow_accounting_netflow_server_path(server))
 
     def delete_flow_accounting_netflow_server(self, server: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_flow_accounting_netflow_server_path(server))
+        return self.add_delete(self.mapper.get_flow_accounting_netflow_server_path(server))
 
     def set_flow_accounting_netflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_flow_accounting_netflow_server_port_path(server, port))
@@ -1576,7 +1562,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_sflow_interface_path(iface))
 
     def delete_sflow_interface(self, scope: str, iface: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_sflow_interface_path(iface))
+        return self.add_delete(self.mapper.get_sflow_interface_path(iface))
 
     def set_sflow_polling(self, scope: str, interval: str) -> "SystemBatchBuilder":
         self._in_range(interval, "sflow_polling", "sFlow polling interval")
@@ -1701,7 +1687,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_task_scheduler_task_path(name))
 
     def delete_task_scheduler_task(self, name: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_task_scheduler_task_path(name))
+        return self.add_delete(self.mapper.get_task_scheduler_task_path(name))
 
     def set_task_crontab_spec(self, name: str, spec: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_task_crontab_spec_path(name, spec))
@@ -1735,7 +1721,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_update_check_auto_check_path())
 
     def delete_update_check_auto_check(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_update_check_auto_check_path())
+        return self.add_delete(self.mapper.get_update_check_auto_check_path())
 
     def set_update_check_url(self, scope: str, url: str) -> "SystemBatchBuilder":
         return self.add_set(self.mapper.get_update_check_url_path(url))
@@ -1751,7 +1737,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_set(self.mapper.get_acceleration_qat_path())
 
     def delete_acceleration_qat(self, scope: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_delete_acceleration_qat_path())
+        return self.add_delete(self.mapper.get_acceleration_qat_path())
 
 
 def _set_paths(prefix: List[str], node: Any) -> List[List[str]]:
