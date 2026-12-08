@@ -7,11 +7,10 @@ Supports version-aware configuration for VyOS 1.4 and 1.5.
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from typing import List, Dict, Optional, Any
-import inspect
 from session_vyos_service import get_session_vyos_service
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_item_batch_op
 from vyos_builders.firewall import BridgeFirewallBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
@@ -31,12 +30,12 @@ class BridgeBatchOperation(BaseModel):
 
 class BridgeBatchRequest(BaseModel):
     """Model for batch bridge firewall configuration."""
-    chain: str = Field(..., description="Chain name (forward, input, output, prerouting)")
+    chain: str = Field(..., description="Base chain (forward, input, output, prerouting) or a named chain")
     rule_number: Optional[int] = Field(None, description="Rule number (required for rule operations)")
     operations: List[BridgeBatchOperation] = Field(..., description="List of operations to perform")
 
-    class Config:
-        json_schema_extra = {
+    model_config = ConfigDict(
+        json_schema_extra={
             "example": {
                 "chain": "forward",
                 "rule_number": 10,
@@ -44,10 +43,11 @@ class BridgeBatchRequest(BaseModel):
                     {"op": "set_rule"},
                     {"op": "set_rule_action", "value": "accept"},
                     {"op": "set_rule_source_mac", "value": "00:11:22:33:44:55"},
-                    {"op": "set_rule_description", "value": "Allow trusted MAC"}
+                    {"op": "set_rule_source_group", "value": "mac-group|TRUSTED"},
                 ]
             }
         }
+    )
 
 
 class VyOSResponse(BaseModel):
@@ -58,79 +58,90 @@ class VyOSResponse(BaseModel):
 
 
 class BridgeRule(BaseModel):
-    """Bridge firewall rule configuration."""
+    """Bridge firewall rule, as ``parse_config`` returns it."""
     rule_number: int
     action: Optional[str] = None
     description: Optional[str] = None
     disabled: bool = False
     log: bool = False
-    # Source fields
+    # Source
     source_mac: Optional[str] = None
     source_address: Optional[str] = None
+    source_address_mask: Optional[str] = None
+    source_mac_mask: Optional[str] = None
     source_port: Optional[str] = None
-    source_group_address: Optional[str] = None
-    source_group_network: Optional[str] = None
-    source_group_port: Optional[str] = None
+    source_group_ipv4_address: Optional[str] = None
+    source_group_ipv4_network: Optional[str] = None
+    source_group_ipv6_address: Optional[str] = None
+    source_group_ipv6_network: Optional[str] = None
     source_group_mac: Optional[str] = None
-    # Destination fields
+    source_group_port: Optional[str] = None
+    # Destination
     destination_mac: Optional[str] = None
     destination_address: Optional[str] = None
+    destination_address_mask: Optional[str] = None
+    destination_mac_mask: Optional[str] = None
     destination_port: Optional[str] = None
-    destination_group_address: Optional[str] = None
-    destination_group_network: Optional[str] = None
-    destination_group_port: Optional[str] = None
+    destination_group_ipv4_address: Optional[str] = None
+    destination_group_ipv4_network: Optional[str] = None
+    destination_group_ipv6_address: Optional[str] = None
+    destination_group_ipv6_network: Optional[str] = None
     destination_group_mac: Optional[str] = None
-    # VLAN fields
+    destination_group_port: Optional[str] = None
+    # VLAN
     vlan_id: Optional[str] = None
     vlan_priority: Optional[str] = None
     vlan_ethernet_type: Optional[str] = None
-    # Interface fields
+    # Interfaces
     inbound_interface: Optional[str] = None
     inbound_interface_group: Optional[str] = None
     outbound_interface: Optional[str] = None
     outbound_interface_group: Optional[str] = None
-    # Protocol fields
+    # Protocol
     protocol: Optional[str] = None
     ethernet_type: Optional[str] = None
-    # ICMP fields
+    # ICMP
     icmp_type: Optional[str] = None
     icmp_code: Optional[str] = None
     icmp_type_name: Optional[str] = None
     icmpv6_type: Optional[str] = None
     icmpv6_code: Optional[str] = None
     icmpv6_type_name: Optional[str] = None
-    # TCP fields
-    tcp_flags: Optional[str] = None
-    tcp_flags_not: Optional[str] = None
+    # TCP
+    tcp_flags: List[str] = []
+    tcp_flags_not: List[str] = []
     tcp_mss: Optional[str] = None
-    # Rate limit fields
+    # Rate limit
     limit_rate: Optional[str] = None
     limit_burst: Optional[str] = None
-    # Time fields (VyOS 1.5+)
+    # Time
     time_startdate: Optional[str] = None
     time_stopdate: Optional[str] = None
     time_starttime: Optional[str] = None
     time_stoptime: Optional[str] = None
     time_weekdays: Optional[str] = None
-    # Mark/DSCP matching fields
+    # Marks, connection status, state, DSCP
     mark: Optional[str] = None
-    connection_mark: Optional[str] = None
-    dscp: Optional[str] = None
-    dscp_exclude: Optional[str] = None
-    # TTL/Hop-Limit fields
+    connection_mark: List[str] = []
+    connection_status_nat: Optional[str] = None
+    state: List[str] = []
+    last_used: bool = False
+    dscp: List[str] = []
+    dscp_exclude: List[str] = []
+    # TTL / hop-limit
     ttl_eq: Optional[str] = None
     ttl_gt: Optional[str] = None
     ttl_lt: Optional[str] = None
     hop_limit_eq: Optional[str] = None
     hop_limit_gt: Optional[str] = None
     hop_limit_lt: Optional[str] = None
-    # Packet fields
+    # Packet
     packet_type: Optional[str] = None
-    packet_length: Optional[str] = None
-    # Fragment matching
+    packet_length: List[str] = []
+    packet_length_exclude: List[str] = []
+    # Fragment / IPsec
     fragment_match_frag: bool = False
     fragment_match_non_frag: bool = False
-    # IPsec matching
     ipsec_match_ipsec_in: bool = False
     ipsec_match_ipsec_out: bool = False
     ipsec_match_none_in: bool = False
@@ -140,11 +151,11 @@ class BridgeRule(BaseModel):
     log_options_group: Optional[str] = None
     log_options_queue_threshold: Optional[str] = None
     log_options_snapshot_length: Optional[str] = None
-    # Jump target
+    # Jump / queue
     jump_target: Optional[str] = None
-    # Queue
     queue: Optional[str] = None
-    # Set options (action modifications)
+    queue_options: List[str] = []
+    # set (packet modifications)
     set_dscp: Optional[str] = None
     set_mark: Optional[str] = None
     set_connection_mark: Optional[str] = None
@@ -157,6 +168,7 @@ class BridgeChain(BaseModel):
     """Bridge firewall chain configuration."""
     name: str
     default_action: Optional[str] = None
+    default_jump_target: Optional[str] = None
     default_log: bool = False
     description: Optional[str] = None
     rules: List[BridgeRule] = []
@@ -188,9 +200,7 @@ async def get_bridge_capabilities(request: Request):
     """
     Get bridge firewall capabilities based on device VyOS version.
 
-    Returns feature flags indicating which chains and operations are supported.
-    VyOS 1.4 only supports forward chain.
-    VyOS 1.5+ supports forward, input, output, prerouting chains plus additional features.
+    Returns feature flags, value lists and per-chain rule node exclusions.
 
     Requires READ permission on FIREWALL_BRIDGE feature.
     """
@@ -220,17 +230,15 @@ async def get_available_interfaces(request: Request):
     """
     Get available interfaces for inbound/outbound interface dropdowns.
 
-    Returns a list of all interfaces (ethernet, dummy, bridge, wireguard, etc.)
-    that can be used in firewall rules.
-
     Requires READ permission on FIREWALL_BRIDGE feature.
     """
     await require_read_permission(request, FeatureGroup.FIREWALL_BRIDGE)
 
     try:
         service = get_session_vyos_service(request)
+        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = CommandMapperRegistry.get_mapper("firewall_bridge", service.get_version())
+        mapper = CommandMapperRegistry.get_mapper("firewall_bridge", version)
         if not isinstance(mapper, BridgeFirewallMapper):
             raise HTTPException(status_code=500, detail="Internal server error")
         rows = mapper.interface_options(full_config)
@@ -249,21 +257,15 @@ async def get_bridge_config(request: Request, refresh: bool = False):
     """
     Get bridge firewall configuration from VyOS.
 
-    Args:
-        request: FastAPI request object (contains active session)
-        refresh: If True, force refresh from VyOS. If False, use cache if available.
-
-    Returns:
-        Configuration details for all bridge firewall chains and rules
-
     Requires READ permission on FIREWALL_BRIDGE feature.
     """
     await require_read_permission(request, FeatureGroup.FIREWALL_BRIDGE)
 
     try:
         service = get_session_vyos_service(request)
+        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("firewall_bridge", service.get_version())
+        mapper = CommandMapperRegistry.get_mapper("firewall_bridge", version)
         if not isinstance(mapper, BridgeFirewallMapper):
             raise HTTPException(status_code=500, detail="Internal server error")
         parsed = mapper.parse_config(full_config)
@@ -281,170 +283,47 @@ async def get_bridge_config(request: Request, refresh: bool = False):
 
 
 @router.post("/batch", response_model=VyOSResponse)
-async def configure_bridge_batch(http_request: Request, request: BridgeBatchRequest):
+async def configure_bridge_batch(request: Request, body: BridgeBatchRequest):
     """
     Configure bridge firewall using batch operations.
 
-    This is the main endpoint for configuring bridge firewall rules. All operations
-    are version-aware and sent to VyOS in a single batch for efficiency.
-
-    **Chain Operations:**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_chain` | No | Create/enable chain |
-    | `delete_chain` | No | Delete chain |
-    | `set_chain_default_action` | Yes | Set default action (accept, drop) |
-    | `delete_chain_default_action` | No | Delete default action |
-    | `set_chain_description` | Yes | Set chain description |
-    | `delete_chain_description` | No | Delete chain description |
-    | `set_chain_default_log` | No | Log packets that hit the default action |
-    | `delete_chain_default_log` | No | Stop logging the default action |
-
-    **Rule Operations (require rule_number):**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_rule` | No | Create rule |
-    | `delete_rule` | No | Delete rule |
-    | `set_rule_action` | Yes | Set action (accept, drop, continue, jump, return, queue, reject, notrack) |
-    | `delete_rule_action` | No | Delete action |
-    | `set_rule_description` | Yes | Set rule description |
-    | `delete_rule_description` | No | Delete rule description |
-    | `set_rule_disable` | No | Disable rule |
-    | `delete_rule_disable` | No | Enable rule |
-    | `set_rule_log` | No | Enable logging |
-    | `delete_rule_log` | No | Disable logging |
-    | `set_rule_jump_target` | Yes | Set jump target chain |
-    | `delete_rule_jump_target` | No | Remove jump target |
-
-    **Source/Destination MAC:**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_rule_source_mac` | Yes | Match source MAC (e.g., 00:11:22:33:44:55) |
-    | `delete_rule_source_mac` | No | Remove source MAC filter |
-    | `set_rule_destination_mac` | Yes | Match destination MAC |
-    | `delete_rule_destination_mac` | No | Remove destination MAC filter |
-
-    **VLAN Matching:**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_rule_vlan_id` | Yes | Match VLAN ID (1-4094) |
-    | `delete_rule_vlan_id` | No | Remove VLAN ID filter |
-    | `set_rule_vlan_priority` | Yes | Match VLAN priority (0-7) |
-    | `delete_rule_vlan_priority` | No | Remove VLAN priority filter |
-
-    **Interface Matching:**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_rule_inbound_interface` | Yes | Match inbound interface name |
-    | `delete_rule_inbound_interface` | No | Remove inbound interface filter |
-    | `set_rule_inbound_interface_group` | Yes | Match inbound interface group |
-    | `delete_rule_inbound_interface_group` | No | Remove inbound interface group |
-    | `set_rule_outbound_interface` | Yes | Match outbound interface name |
-    | `delete_rule_outbound_interface` | No | Remove outbound interface filter |
-    | `set_rule_outbound_interface_group` | Yes | Match outbound interface group |
-    | `delete_rule_outbound_interface_group` | No | Remove outbound interface group |
-
-    **VyOS 1.5+ Only:**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_rule_ethernet_type` | Yes | Match ethernet type (arp, ipv4, ipv6, 802.1q) |
-    | `delete_rule_ethernet_type` | No | Remove ethernet type filter |
-    | `set_rule_set_dscp` | Yes | Set DSCP value (0-63) |
-    | `delete_rule_set_dscp` | No | Remove DSCP modification |
-    | `set_rule_set_mark` | Yes | Set packet mark |
-    | `delete_rule_set_mark` | No | Remove packet mark |
-
-    **Custom Chain Operations:**
-
-    | Operation | Value Required | Description |
-    |-----------|----------------|-------------|
-    | `set_custom_chain` | No | Create custom chain |
-    | `delete_custom_chain` | No | Delete custom chain |
-    | `set_custom_chain_description` | Yes | Set custom chain description |
-    | `delete_custom_chain_description` | No | Delete custom chain description |
-    | `set_custom_chain_default_action` | Yes | Set custom chain default action |
-    | `delete_custom_chain_default_action` | No | Delete custom chain default action |
+    Every ``set_*`` / ``delete_*`` op of ``BridgeFirewallBatchBuilder`` is
+    accepted. The first argument is ``chain`` (a base chain or a named
+    chain); rule ops also take the request's ``rule_number``. The op's
+    remaining arguments come from ``value``, split on ``|`` when there are
+    several (``set_rule_source_group``: ``<group-type>|<group-name>``).
+    A node this device or chain lacks is a 400.
 
     Requires WRITE permission on FIREWALL_BRIDGE feature.
     """
-    await require_write_permission(http_request, FeatureGroup.FIREWALL_BRIDGE)
+    await require_write_permission(request, FeatureGroup.FIREWALL_BRIDGE)
 
     try:
-        service = get_session_vyos_service(http_request)
+        service = get_session_vyos_service(request)
         version = service.get_version()
         batch = BridgeFirewallBatchBuilder(version=version)
 
-        chain = request.chain
-        rule_number = request.rule_number
-
-        # The mapper raises ValueError (400 below) for a base chain this
-        # device does not have.
-
-        # ValueError is a missing leaf. A short call is a missing value.
-        # Neither wraps execute_batch: an empty batch stays a 500.
-        value_params = (
-            "value", "description", "action", "mac", "vlan_id", "priority",
-            "interface", "group", "eth_type", "target", "dscp", "mark",
-            "protocol", "address", "port", "icmp_type", "code", "type_name",
-            "flag", "mss", "rate", "burst", "level", "pkt_type", "length",
-            "date", "time", "weekdays", "queue", "ttl", "hop_limit",
-        )
+        # ValueError is a missing node. It does not wrap execute_batch: an
+        # empty batch stays a 500.
         try:
-            for operation in request.operations:
-                method = resolve_batch_method(batch, operation.op)
-                sig = inspect.signature(method)
-                params = list(sig.parameters.keys())
-                required = [
-                    name
-                    for name, param in sig.parameters.items()
-                    if param.default is inspect.Parameter.empty
-                ]
-                if "rule_number" in required and rule_number is None:
-                    raise HTTPException(
-                        status_code=400,
-                        detail="rule_number required for rule operations",
-                    )
-                if any(name in required for name in value_params) and not operation.value:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"{operation.op} requires a value",
-                    )
-                args = []
-                if "chain" in params or "chain_name" in params:
-                    args.append(chain)
-                if "rule_number" in params and rule_number is not None:
-                    args.append(rule_number)
-                if operation.value and any(name in params for name in value_params):
-                    args.append(operation.value)
-                try:
-                    method(*args)
-                except TypeError:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"{operation.op} requires a value",
-                    )
+            for operation in body.operations:
+                call_item_batch_op(
+                    batch,
+                    operation.op,
+                    body.chain,
+                    operation.value,
+                    bound={"rule_number": body.rule_number},
+                )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, batch)
-
-        # Handle empty string result
-        result_data = response.result
-        if result_data == '' or result_data is None:
-            result_data = None
-        elif not isinstance(result_data, dict):
-            result_data = {"result": result_data}
+        ok = response.status == 200 and not response.error
 
         return VyOSResponse(
-            success=response.status == 200,
-            data=result_data,
-            error=response.error if response.error else None
+            success=ok,
+            data={"message": "Bridge firewall updated"} if ok else None,
+            error=None if ok else response.error,
         )
 
     except HTTPException:
@@ -465,7 +344,7 @@ class ReorderRuleItem(BaseModel):
 class ReorderRequest(BaseModel):
     """Request model for reordering rules."""
     chain: str = Field(..., description="Chain name")
-    rules: List[ReorderRuleItem] = Field(..., description="Rules with old and new numbers")
+    rules: List[ReorderRuleItem] = Field(..., min_length=1, description="Rules with old and new numbers")
 
     @model_validator(mode="after")
     def _numbers_are_unique(self) -> "ReorderRequest":
@@ -480,264 +359,37 @@ class ReorderRequest(BaseModel):
 
 
 @router.post("/reorder", response_model=VyOSResponse)
-async def reorder_bridge_rules(http_request: Request, request: ReorderRequest):
+async def reorder_bridge_rules(request: Request, body: ReorderRequest):
     """
     Reorder rules in a bridge firewall chain.
 
-    This endpoint deletes all specified rules and recreates them with new rule numbers,
-    preserving all rule properties. This is an atomic operation.
+    Deletes every listed rule and recreates each one under its new number
+    with all of its fields, in one commit.
 
     Requires WRITE permission on FIREWALL_BRIDGE feature.
     """
-    await require_write_permission(http_request, FeatureGroup.FIREWALL_BRIDGE)
+    await require_write_permission(request, FeatureGroup.FIREWALL_BRIDGE)
 
     try:
-        service = get_session_vyos_service(http_request)
+        service = get_session_vyos_service(request)
         version = service.get_version()
         batch = BridgeFirewallBatchBuilder(version=version)
 
-        chain = request.chain
-
         try:
-            # Step 1: Delete all rules in reverse order (to preserve indices)
-            rules_to_delete = sorted([item.old_number for item in request.rules], reverse=True)
-            for old_number in rules_to_delete:
-                batch.delete_rule(chain, old_number)
-
-            # Step 2: Recreate rules with new numbers
-            for item in request.rules:
-                rule = item.rule_data
-                new_number = item.new_number
-
-                # Create the rule
-                batch.set_rule(chain, new_number)
-
-                # Set action
-                if rule.action:
-                    batch.set_rule_action(chain, new_number, rule.action)
-
-                # Set description
-                if rule.description:
-                    batch.set_rule_description(chain, new_number, rule.description)
-
-                # Set log
-                if rule.log:
-                    batch.set_rule_log(chain, new_number)
-
-                # Set disabled
-                if rule.disabled:
-                    batch.set_rule_disable(chain, new_number)
-
-                # Set source MAC
-                if rule.source_mac:
-                    batch.set_rule_source_mac(chain, new_number, rule.source_mac)
-
-                # Set destination MAC
-                if rule.destination_mac:
-                    batch.set_rule_destination_mac(chain, new_number, rule.destination_mac)
-
-                # Set VLAN ID
-                if rule.vlan_id:
-                    batch.set_rule_vlan_id(chain, new_number, rule.vlan_id)
-
-                # Set VLAN priority
-                if rule.vlan_priority:
-                    batch.set_rule_vlan_priority(chain, new_number, rule.vlan_priority)
-
-                # Set inbound interface
-                if rule.inbound_interface:
-                    batch.set_rule_inbound_interface(chain, new_number, rule.inbound_interface)
-
-                # Set inbound interface group
-                if rule.inbound_interface_group:
-                    batch.set_rule_inbound_interface_group(chain, new_number, rule.inbound_interface_group)
-
-                # Set outbound interface
-                if rule.outbound_interface:
-                    batch.set_rule_outbound_interface(chain, new_number, rule.outbound_interface)
-
-                # Set outbound interface group
-                if rule.outbound_interface_group:
-                    batch.set_rule_outbound_interface_group(chain, new_number, rule.outbound_interface_group)
-
-                # Source/Destination addresses (VyOS 1.5+)
-                if rule.source_address:
-                    batch.set_rule_source_address(chain, new_number, rule.source_address)
-                if rule.destination_address:
-                    batch.set_rule_destination_address(chain, new_number, rule.destination_address)
-
-                # Source/Destination ports (VyOS 1.5+)
-                if rule.source_port:
-                    batch.set_rule_source_port(chain, new_number, rule.source_port)
-                if rule.destination_port:
-                    batch.set_rule_destination_port(chain, new_number, rule.destination_port)
-
-                # Source groups (VyOS 1.5+)
-                if rule.source_group_address:
-                    batch.set_rule_source_group_address(chain, new_number, rule.source_group_address)
-                if rule.source_group_network:
-                    batch.set_rule_source_group_network(chain, new_number, rule.source_group_network)
-                if rule.source_group_port:
-                    batch.set_rule_source_group_port(chain, new_number, rule.source_group_port)
-                if rule.source_group_mac:
-                    batch.set_rule_source_group_mac(chain, new_number, rule.source_group_mac)
-
-                # Destination groups (VyOS 1.5+)
-                if rule.destination_group_address:
-                    batch.set_rule_destination_group_address(chain, new_number, rule.destination_group_address)
-                if rule.destination_group_network:
-                    batch.set_rule_destination_group_network(chain, new_number, rule.destination_group_network)
-                if rule.destination_group_port:
-                    batch.set_rule_destination_group_port(chain, new_number, rule.destination_group_port)
-                if rule.destination_group_mac:
-                    batch.set_rule_destination_group_mac(chain, new_number, rule.destination_group_mac)
-
-                # VLAN ethernet type
-                if rule.vlan_ethernet_type:
-                    batch.set_rule_vlan_ethernet_type(chain, new_number, rule.vlan_ethernet_type)
-
-                # Protocol (VyOS 1.5+)
-                if rule.protocol:
-                    batch.set_rule_protocol(chain, new_number, rule.protocol)
-
-                # Ethernet type
-                if rule.ethernet_type:
-                    batch.set_rule_ethernet_type(chain, new_number, rule.ethernet_type)
-
-                # ICMP (VyOS 1.5+)
-                if rule.icmp_type:
-                    batch.set_rule_icmp_type(chain, new_number, rule.icmp_type)
-                if rule.icmp_code:
-                    batch.set_rule_icmp_code(chain, new_number, rule.icmp_code)
-                if rule.icmp_type_name:
-                    batch.set_rule_icmp_type_name(chain, new_number, rule.icmp_type_name)
-
-                # ICMPv6 (VyOS 1.5+)
-                if rule.icmpv6_type:
-                    batch.set_rule_icmpv6_type(chain, new_number, rule.icmpv6_type)
-                if rule.icmpv6_code:
-                    batch.set_rule_icmpv6_code(chain, new_number, rule.icmpv6_code)
-                if rule.icmpv6_type_name:
-                    batch.set_rule_icmpv6_type_name(chain, new_number, rule.icmpv6_type_name)
-
-                # TCP (VyOS 1.5+)
-                if rule.tcp_flags:
-                    for flag in rule.tcp_flags.split(","):
-                        if flag.strip():
-                            batch.set_rule_tcp_flags(chain, new_number, flag.strip())
-                if rule.tcp_flags_not:
-                    for flag in rule.tcp_flags_not.split(","):
-                        if flag.strip():
-                            batch.set_rule_tcp_flags_not(chain, new_number, flag.strip())
-                if rule.tcp_mss:
-                    batch.set_rule_tcp_mss(chain, new_number, rule.tcp_mss)
-
-                # Rate limit (VyOS 1.5+)
-                if rule.limit_rate:
-                    batch.set_rule_limit_rate(chain, new_number, rule.limit_rate)
-                if rule.limit_burst:
-                    batch.set_rule_limit_burst(chain, new_number, rule.limit_burst)
-
-                # Time-based rules (VyOS 1.5+)
-                if rule.time_startdate:
-                    batch.set_rule_time_startdate(chain, new_number, rule.time_startdate)
-                if rule.time_stopdate:
-                    batch.set_rule_time_stopdate(chain, new_number, rule.time_stopdate)
-                if rule.time_starttime:
-                    batch.set_rule_time_starttime(chain, new_number, rule.time_starttime)
-                if rule.time_stoptime:
-                    batch.set_rule_time_stoptime(chain, new_number, rule.time_stoptime)
-                if rule.time_weekdays:
-                    batch.set_rule_time_weekdays(chain, new_number, rule.time_weekdays)
-
-                # Mark matching (VyOS 1.5+)
-                if rule.mark:
-                    batch.set_rule_mark(chain, new_number, rule.mark)
-                if rule.connection_mark:
-                    batch.set_rule_connection_mark(chain, new_number, rule.connection_mark)
-
-                # DSCP matching (VyOS 1.5+)
-                if rule.dscp:
-                    batch.set_rule_dscp(chain, new_number, rule.dscp)
-                if rule.dscp_exclude:
-                    batch.set_rule_dscp_exclude(chain, new_number, rule.dscp_exclude)
-
-                # TTL/Hop-limit (VyOS 1.5+)
-                if rule.ttl_eq:
-                    batch.set_rule_ttl_eq(chain, new_number, rule.ttl_eq)
-                if rule.ttl_gt:
-                    batch.set_rule_ttl_gt(chain, new_number, rule.ttl_gt)
-                if rule.ttl_lt:
-                    batch.set_rule_ttl_lt(chain, new_number, rule.ttl_lt)
-                if rule.hop_limit_eq:
-                    batch.set_rule_hop_limit_eq(chain, new_number, rule.hop_limit_eq)
-                if rule.hop_limit_gt:
-                    batch.set_rule_hop_limit_gt(chain, new_number, rule.hop_limit_gt)
-                if rule.hop_limit_lt:
-                    batch.set_rule_hop_limit_lt(chain, new_number, rule.hop_limit_lt)
-
-                # Packet fields (VyOS 1.5+)
-                if rule.packet_type:
-                    batch.set_rule_packet_type(chain, new_number, rule.packet_type)
-                if rule.packet_length:
-                    batch.set_rule_packet_length(chain, new_number, rule.packet_length)
-
-                # Fragment matching (VyOS 1.5+)
-                if rule.fragment_match_frag:
-                    batch.set_rule_fragment_match_frag(chain, new_number)
-                if rule.fragment_match_non_frag:
-                    batch.set_rule_fragment_match_non_frag(chain, new_number)
-
-                # IPsec matching (VyOS 1.5+)
-                if rule.ipsec_match_ipsec_in:
-                    batch.set_rule_ipsec_match_ipsec_in(chain, new_number)
-                if rule.ipsec_match_ipsec_out:
-                    batch.set_rule_ipsec_match_ipsec_out(chain, new_number)
-                if rule.ipsec_match_none_in:
-                    batch.set_rule_ipsec_match_none_in(chain, new_number)
-                if rule.ipsec_match_none_out:
-                    batch.set_rule_ipsec_match_none_out(chain, new_number)
-
-                # Log options
-                if rule.log_options_level:
-                    batch.set_rule_log_options_level(chain, new_number, rule.log_options_level)
-                if rule.log_options_group:
-                    batch.set_rule_log_options_group(chain, new_number, rule.log_options_group)
-                if rule.log_options_queue_threshold:
-                    batch.set_rule_log_options_queue_threshold(chain, new_number, rule.log_options_queue_threshold)
-                if rule.log_options_snapshot_length:
-                    batch.set_rule_log_options_snapshot_length(chain, new_number, rule.log_options_snapshot_length)
-
-                # Jump target
-                if rule.jump_target:
-                    batch.set_rule_jump_target(chain, new_number, rule.jump_target)
-
-                # Queue
-                if rule.queue:
-                    batch.set_rule_queue(chain, new_number, rule.queue)
-
-                # Set options (VyOS 1.5+)
-                if rule.set_dscp:
-                    batch.set_rule_set_dscp(chain, new_number, rule.set_dscp)
-                if rule.set_mark:
-                    batch.set_rule_set_mark(chain, new_number, rule.set_mark)
-                if rule.set_connection_mark:
-                    batch.set_rule_set_connection_mark(chain, new_number, rule.set_connection_mark)
-                if rule.set_ttl:
-                    batch.set_rule_set_ttl(chain, new_number, rule.set_ttl)
-                if rule.set_hop_limit:
-                    batch.set_rule_set_hop_limit(chain, new_number, rule.set_hop_limit)
-                if rule.set_tcp_mss:
-                    batch.set_rule_set_tcp_mss(chain, new_number, rule.set_tcp_mss)
-
+            for old_number in sorted((item.old_number for item in body.rules), reverse=True):
+                batch.delete_rule(body.chain, old_number)
+            for item in body.rules:
+                batch.restore_rule(body.chain, item.new_number, item.rule_data.model_dump())
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, batch)
+        ok = response.status == 200 and not response.error
 
         return VyOSResponse(
-            success=response.status == 200,
-            error=response.error if response.error else None
+            success=ok,
+            data={"message": "Rules reordered"} if ok else None,
+            error=None if ok else response.error,
         )
 
     except HTTPException:

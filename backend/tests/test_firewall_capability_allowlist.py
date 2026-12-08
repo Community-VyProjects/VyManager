@@ -10,10 +10,13 @@ from pathlib import Path
 
 import pytest
 
+from vyos_builders.firewall.bridge_batch_builder import BridgeFirewallBatchBuilder
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuilder
 from vyos_builders.firewall.zones import FirewallZonesBatchBuilder
 from vyos_mappers.firewall import family_versions, groups_versions
+from vyos_mappers.firewall.bridge import BridgeFirewallMapper
+from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
 from vyos_mappers.firewall.family import FirewallFamilyMapper
 from vyos_mappers.firewall.family_versions import get_firewall_family_mapper
 from vyos_mappers.firewall.family_versions.v1_4 import FirewallFamilyMapperV1_4
@@ -357,6 +360,61 @@ def test_zone_delete_paths_raise_on_the_other_version():
         get_firewall_zones_mapper("1.5").get_zone_interface_path("LAN")
     with pytest.raises(ValueError, match="not supported"):
         get_firewall_zones_mapper("1.4").get_zone_member_interface_path("LAN")
+
+
+def test_bridge_flags_read_the_mapper_allowlist(monkeypatch):
+    """A second handwritten version check in get_capabilities() would ignore this."""
+    monkeypatch.setattr(BridgeFirewallMapperV1_5, "versioned_nodes", lambda self: frozenset({"state"}))
+    caps = BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]
+    assert caps["state_matching"]["supported"] is True
+    for flag in ("rule_description", "packet_modifications", "connection_status_nat", "last_used", "address_mask"):
+        assert caps[flag]["supported"] is False, flag
+    builder = BridgeFirewallBatchBuilder(version="1.5")
+    builder.set_rule_state("forward", 10, "new")
+    assert builder.get_operations()[0]["path"][-2:] == ["state", "new"]
+    builder.clear()
+    with pytest.raises(ValueError, match="not supported"):
+        builder.set_rule_last_used("forward", 10)
+    assert builder.get_operations() == []
+
+
+def test_bridge_chain_table_reads_the_mapper(monkeypatch):
+    """chain_excluded_rule_nodes and the rule-path helper read one table."""
+    monkeypatch.setattr(BridgeFirewallMapperV1_5, "excluded_rule_nodes", lambda self, chain: frozenset({"log"}))
+    builder = BridgeFirewallBatchBuilder(version="1.5")
+    caps = builder.get_capabilities()["chain_excluded_rule_nodes"]
+    assert caps == {chain: ["log"] for chain in ("forward", "input", "output", "prerouting", "name")}
+    with pytest.raises(ValueError, match="forward chain has no rule log"):
+        builder.set_rule_log("forward", 10)
+    builder.set_rule_set_dscp("input", 10, "10")
+    assert builder.get_operations()[0]["path"][-3:] == ["set", "dscp", "10"]
+
+
+def test_bridge_ipsec_flag_reads_the_usable_ipsec_list(monkeypatch):
+    """ipsec leaves fail at apply on 1.5, so the flag is off unless the mapper lists one."""
+    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]["ipsec_matching"]["supported"] is False
+    monkeypatch.setattr(BridgeFirewallMapper, "usable_ipsec_matches", lambda self: ("match-ipsec-in",))
+    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]["ipsec_matching"]["supported"] is True
+    assert BridgeFirewallBatchBuilder(version="1.4").get_capabilities()["features"]["ipsec_matching"]["supported"] is False
+
+
+def test_bridge_group_flag_reads_the_group_types(monkeypatch):
+    monkeypatch.setattr(BridgeFirewallMapperV1_5, "group_types", lambda self: ["mac-group"])
+    builder = BridgeFirewallBatchBuilder(version="1.5")
+    assert builder.get_capabilities()["group_types"] == ["mac-group"]
+    builder.set_rule_source_group("forward", 10, "mac-group", "M")
+    with pytest.raises(ValueError, match="group type"):
+        builder.set_rule_source_group("forward", 10, "port-group", "P")
+    monkeypatch.setattr(BridgeFirewallMapperV1_5, "group_types", lambda self: [])
+    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]["firewall_groups"]["supported"] is False
+
+
+def test_bridge_protocol_values_come_from_the_mapper(monkeypatch):
+    assert BridgeFirewallBatchBuilder(version="1.4").get_capabilities()["protocol_values"] == []
+    caps15 = BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["protocol_values"]
+    assert caps15[:2] == ["all", "tcp_udp"] and "ipv6-icmp" in caps15
+    monkeypatch.setattr(BridgeFirewallMapperV1_5, "protocol_values", lambda self: ["tcp"])
+    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["protocol_values"] == ["tcp"]
 
 
 @pytest.mark.parametrize(

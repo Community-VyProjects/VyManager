@@ -1,6 +1,8 @@
 """Read-model for bridge firewall config.
 
 Mappers own the VyOS tree. Routers call parse_config and do not walk it.
+Multi leaves come back as lists: VyOS returns one value as a string and
+several as a list, so both shapes are normalized here.
 """
 
 from typing import Any, Dict, List, Optional
@@ -29,19 +31,49 @@ _INTERFACE_TYPES = (
     "wwan",
 )
 
+# Parsed field suffix -> group leaf under ``source group`` / ``destination group``.
+_GROUP_FIELDS = (
+    ("ipv4_address", "ipv4-address-group"),
+    ("ipv4_network", "ipv4-network-group"),
+    ("ipv6_address", "ipv6-address-group"),
+    ("ipv6_network", "ipv6-network-group"),
+    ("mac", "mac-group"),
+    ("port", "port-group"),
+)
+
 
 def _dict(value: Any) -> dict:
     return value if isinstance(value, dict) else {}
+
+
+def _list(value: Any) -> List[str]:
+    """A multi leaf: absent is [], one value is a string, several are a list."""
+    if value is None:
+        return []
+    if isinstance(value, list):
+        return [str(item) for item in value]
+    return [str(value)]
+
+
+def _side(prefix: str, node: dict) -> Dict[str, Any]:
+    """source / destination leaves under one prefix."""
+    group = _dict(node.get("group"))
+    row: Dict[str, Any] = {
+        f"{prefix}_mac": node.get("mac-address"),
+        f"{prefix}_address": node.get("address"),
+        f"{prefix}_address_mask": node.get("address-mask"),
+        f"{prefix}_mac_mask": node.get("mac-address-mask"),
+        f"{prefix}_port": node.get("port"),
+    }
+    for suffix, leaf in _GROUP_FIELDS:
+        row[f"{prefix}_group_{suffix}"] = group.get(leaf)
+    return row
 
 
 def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
     """Parse one bridge rule into the router model's field names."""
     flag_names = mapper.tcp_flag_names()
 
-    source = _dict(rule_config.get("source"))
-    source_group = _dict(source.get("group"))
-    destination = _dict(rule_config.get("destination"))
-    dest_group = _dict(destination.get("group"))
     vlan = _dict(rule_config.get("vlan"))
     inbound = _dict(rule_config.get("inbound-interface"))
     outbound = _dict(rule_config.get("outbound-interface"))
@@ -58,8 +90,7 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
     ttl_opts = _dict(rule_config.get("ttl"))
     hop_limit_opts = _dict(rule_config.get("hop-limit"))
     log_opts = _dict(rule_config.get("log-options"))
-    tcp_flag_list = ",".join(flag for flag in flag_names if flag in tcp_flags) or None
-    tcp_flag_not_list = ",".join(flag for flag in flag_names if flag in not_flags) or None
+    connection_status = _dict(rule_config.get("connection-status"))
 
     return {
         "rule_number": rule_number,
@@ -67,20 +98,8 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
         "description": rule_config.get("description"),
         "disabled": "disable" in rule_config,
         "log": "log" in rule_config,
-        "source_mac": source.get("mac-address"),
-        "source_address": source.get("address"),
-        "source_port": source.get("port"),
-        "source_group_address": source_group.get("address-group"),
-        "source_group_network": source_group.get("network-group"),
-        "source_group_port": source_group.get("port-group"),
-        "source_group_mac": source_group.get("mac-group"),
-        "destination_mac": destination.get("mac-address"),
-        "destination_address": destination.get("address"),
-        "destination_port": destination.get("port"),
-        "destination_group_address": dest_group.get("address-group"),
-        "destination_group_network": dest_group.get("network-group"),
-        "destination_group_port": dest_group.get("port-group"),
-        "destination_group_mac": dest_group.get("mac-group"),
+        **_side("source", _dict(rule_config.get("source"))),
+        **_side("destination", _dict(rule_config.get("destination"))),
         "vlan_id": vlan.get("id"),
         "vlan_priority": vlan.get("priority"),
         "vlan_ethernet_type": vlan.get("ethernet-type"),
@@ -96,8 +115,8 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
         "icmpv6_type": icmpv6_opts.get("type"),
         "icmpv6_code": icmpv6_opts.get("code"),
         "icmpv6_type_name": icmpv6_opts.get("type-name"),
-        "tcp_flags": tcp_flag_list,
-        "tcp_flags_not": tcp_flag_not_list,
+        "tcp_flags": [flag for flag in flag_names if flag in tcp_flags],
+        "tcp_flags_not": [flag for flag in flag_names if flag in not_flags],
         "tcp_mss": tcp_opts.get("mss"),
         "limit_rate": limit_opts.get("rate"),
         "limit_burst": limit_opts.get("burst"),
@@ -107,9 +126,12 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
         "time_stoptime": time_opts.get("stoptime"),
         "time_weekdays": time_opts.get("weekdays"),
         "mark": rule_config.get("mark"),
-        "connection_mark": rule_config.get("connection-mark"),
-        "dscp": rule_config.get("dscp"),
-        "dscp_exclude": rule_config.get("dscp-exclude"),
+        "connection_mark": _list(rule_config.get("connection-mark")),
+        "connection_status_nat": connection_status.get("nat"),
+        "state": _list(rule_config.get("state")),
+        "last_used": "last-used" in rule_config,
+        "dscp": _list(rule_config.get("dscp")),
+        "dscp_exclude": _list(rule_config.get("dscp-exclude")),
         "ttl_eq": ttl_opts.get("eq"),
         "ttl_gt": ttl_opts.get("gt"),
         "ttl_lt": ttl_opts.get("lt"),
@@ -117,7 +139,8 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
         "hop_limit_gt": hop_limit_opts.get("gt"),
         "hop_limit_lt": hop_limit_opts.get("lt"),
         "packet_type": rule_config.get("packet-type"),
-        "packet_length": rule_config.get("packet-length"),
+        "packet_length": _list(rule_config.get("packet-length")),
+        "packet_length_exclude": _list(rule_config.get("packet-length-exclude")),
         "fragment_match_frag": "match-frag" in fragment_opts,
         "fragment_match_non_frag": "match-non-frag" in fragment_opts,
         "ipsec_match_ipsec_in": "match-ipsec-in" in ipsec_opts,
@@ -130,6 +153,7 @@ def parse_rule(mapper, rule_number: int, rule_config: dict) -> Dict[str, Any]:
         "log_options_snapshot_length": log_opts.get("snapshot-length"),
         "jump_target": rule_config.get("jump-target"),
         "queue": rule_config.get("queue"),
+        "queue_options": _list(rule_config.get("queue-options")),
         "set_dscp": set_opts.get("dscp"),
         "set_mark": set_opts.get("mark"),
         "set_connection_mark": set_opts.get("connection-mark"),
@@ -149,6 +173,7 @@ def parse_chain(mapper, chain_name: str, chain_data: dict) -> Dict[str, Any]:
     return {
         "name": chain_name,
         "default_action": chain_data.get("default-action"),
+        "default_jump_target": chain_data.get("default-jump-target"),
         "default_log": "default-log" in chain_data,
         "description": chain_data.get("description"),
         "rules": rules,
