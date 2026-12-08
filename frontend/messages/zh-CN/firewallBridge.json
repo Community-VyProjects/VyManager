@@ -204,7 +204,7 @@
     "familyIpv4Ipv6": "规则不能混用 IPv4 匹配（IPv4 地址或掩码、IPv4 组、TTL、DSCP、排除 DSCP、数据包长度、排除数据包长度、以太网类型 ipv4、设置 TTL、设置 DSCP）和 IPv6 匹配（IPv6 地址或掩码、IPv6 组、跳数限制、以太网类型 ipv6、设置跳数限制）",
     "familyArp": "以太网类型 arp 不能与 IPv4 或 IPv6 匹配同时使用",
     "familyIcmp": "规则不能同时匹配 ICMP 和 ICMPv6",
-    "vlanConflict": "VLAN 匹配不能与 IP 地址或掩码、IPv4 或 IPv6 组、TTL、跳数限制、DSCP、数据包长度或 ICMP 匹配同时使用，以太网类型也只能是 802.1q 或 802.1ad",
+    "vlanConflict": "VLAN 匹配不能与 IP 地址或掩码、IPv4 或 IPv6 组、TTL、跳数限制、DSCP、排除 DSCP、数据包长度、排除数据包长度或 ICMP 匹配同时使用，以太网类型也只能是 802.1q 或 802.1ad",
     "interfaceNameAndGroup": "同一方向不能同时设置接口和接口组",
     "defaultJumpTargetRequired": "默认动作为跳转时需要默认跳转目标链"
   },

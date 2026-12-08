@@ -592,6 +592,15 @@ describe("rule draft", () => {
     assert.deepEqual(edit(loaded, { source_address: "!" }), [{ op: "delete_rule_source" }]);
   });
 
+  it("keeps a description of exactly ! (free text, not a negation)", () => {
+    assert.equal(normalizeRuleDraft(draft({ description: " ! " })).description, "!");
+    assert.deepEqual(buildRuleCreateOps(draft({ action: "accept", description: "!" })), [
+      { op: "set_rule" },
+      { op: "set_rule_action", value: "accept" },
+      { op: "set_rule_description", value: "!" },
+    ]);
+  });
+
   it("merges text typed in an add box but never added", () => {
     const fields = withPendingValues(draft({ dscp: ["1"] }), { dscp: " 2 ", connection_mark: "  ", state: "1" });
     assert.deepEqual(fields.dscp, ["1", "2"]);

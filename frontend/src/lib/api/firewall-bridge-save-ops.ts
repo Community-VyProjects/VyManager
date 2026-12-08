@@ -395,7 +395,10 @@ export function ruleDraftFrom(rule: BridgeRule | null | undefined): BridgeRuleDr
 /** The draft the save check and the emit both read: trimmed values, lists without blanks or repeats. */
 export function normalizeRuleDraft(draft: BridgeRuleDraft): BridgeRuleDraft {
   const out = {} as BridgeRuleDraft;
-  for (const field of VALUE_FIELDS) out[field] = leafValue(draft[field]);
+  for (const field of VALUE_FIELDS) {
+    // A description is free text, so a bare `!` is a real value there.
+    out[field] = field === "description" ? text(draft[field]) : leafValue(draft[field]);
+  }
   for (const field of LIST_FIELDS) out[field] = cleanList(draft[field]);
   for (const field of FLAG_FIELDS) out[field] = draft[field] === true;
   return out;
