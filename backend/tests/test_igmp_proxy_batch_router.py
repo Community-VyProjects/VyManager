@@ -152,7 +152,7 @@ def test_global_op_in_an_interface_group_is_400(client, op):
     test_client, service = client
     resp = _post(test_client, [{"interface": "eth0", "operations": [{"op": op}]}])
     assert resp.status_code == 400
-    assert resp.json()["detail"] == f"Invalid operation: {op}"
+    assert resp.json()["detail"] == f"Operation {op} takes no interface"
     assert service.executed == []
 
 

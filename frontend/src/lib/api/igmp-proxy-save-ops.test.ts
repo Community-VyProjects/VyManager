@@ -9,6 +9,7 @@ import {
   igmpSetupGroups,
   igmpThreshold,
   igmpToggleGroups,
+  withPendingEntry,
 } from "./igmp-proxy-save-ops";
 import { igmpProxyService, type IgmpProxyBatchGroup, type IgmpProxyInterface } from "./igmp-proxy";
 import { apiClient } from "./client";
@@ -135,6 +136,18 @@ describe("global and delete groups", () => {
       { interface: "eth1", operations: [{ op: "delete_interface" }] },
     ]);
     assert.deepEqual(igmpDeleteAllGroups(), [{ operations: [{ op: "delete_igmp_proxy" }] }]);
+  });
+});
+
+describe("withPendingEntry", () => {
+  it("appends a typed entry that was not added, trimmed", () => {
+    assert.deepEqual(withPendingEntry(["10.0.0.0/24"], " 10.1.0.0/24 "), ["10.0.0.0/24", "10.1.0.0/24"]);
+  });
+
+  it("keeps the list for a blank or already listed entry", () => {
+    const list = ["10.0.0.0/24"];
+    assert.equal(withPendingEntry(list, "  "), list);
+    assert.equal(withPendingEntry(list, "10.0.0.0/24 "), list);
   });
 });
 

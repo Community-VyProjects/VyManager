@@ -24,7 +24,7 @@
     "statInterfaces": "接口",
     "searchInterfaces": "搜索接口...",
     "noInterfaces": "尚未配置接口",
-    "noInterfacesHint": "IGMP 代理至少需要一个上游接口和一个下游接口。使用设置向导可一次配置两者。",
+    "noInterfacesHint": "IGMP 代理需要恰好一个上游接口和至少一个下游接口。使用设置向导可一次配置两者。",
     "noMatch": "没有与“{query}”匹配的接口",
     "colInterface": "接口",
     "colRole": "角色",
@@ -59,7 +59,7 @@
     "invalidUpstreamAltSubnet": "上游替代子网无效：{value}。请使用 CIDR 表示法（例如 10.0.0.0/8）",
     "invalidWhitelist": "白名单无效：{value}。请使用 CIDR 表示法（例如 239.0.0.0/8）",
     "entryExists": "条目已存在",
-    "description": "IGMP 代理至少需要一个上游接口和一个下游接口。配置两者即可开始使用。",
+    "description": "IGMP 代理需要恰好一个上游接口和至少一个下游接口。配置两者即可开始使用。",
     "upstreamInterface": "上游接口",
     "downstreamInterface": "下游接口",
     "settingUp": "正在设置..."

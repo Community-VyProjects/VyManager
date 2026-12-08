@@ -49,6 +49,7 @@ import { IgmpProxySetupModal } from "./IgmpProxySetupModal";
 import { IgmpProxyInterfaceModal } from "./IgmpProxyInterfaceModal";
 import { DeleteIgmpProxyInterfaceModal } from "./DeleteIgmpProxyInterfaceModal";
 import { igmpEffectiveRole } from "./igmp-proxy-form";
+import type { IgmpToggle } from "@/lib/api/igmp-proxy-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import type { ApiError } from "@/lib/types/api";
@@ -58,7 +59,7 @@ import type { ApiError } from "@/lib/types/api";
  * flag to; `remove` deletes all of `protocols igmp-proxy`.
  */
 type PendingAction =
-  | { kind: "disable" | "quickleave"; value: boolean }
+  | { kind: IgmpToggle; value: boolean }
   | { kind: "remove" };
 
 export function IgmpProxyContent() {
@@ -119,6 +120,7 @@ export function IgmpProxyContent() {
   };
 
   // Stats
+  const configured = !!config?.configured;
   const totalInterfaces = config?.interfaces.length ?? 0;
   // An interface with no role leaf is downstream on the router, so count it as one.
   const roles = (config?.interfaces ?? []).map((i) => igmpEffectiveRole(i.role));
@@ -149,7 +151,7 @@ export function IgmpProxyContent() {
   // Page action handlers
   // ==========================================================================
 
-  const openToggle = (kind: "disable" | "quickleave") => {
+  const openToggle = (kind: IgmpToggle) => {
     if (!config?.configured || !hasWritePermission) return;
     const value = kind === "disable" ? !config.disabled : !config.disable_quickleave;
     setAction({ kind, value });
@@ -356,9 +358,9 @@ export function IgmpProxyContent() {
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <Checkbox
                       id="igmp-proxy-enabled"
-                      checked={!config?.disabled}
+                      checked={configured && !config?.disabled}
                       onCheckedChange={() => openToggle("disable")}
-                      disabled={!hasWritePermission || refreshing || !config?.configured}
+                      disabled={!hasWritePermission || refreshing || !configured}
                     />
                     <div className="min-w-0">
                       <label
@@ -368,7 +370,7 @@ export function IgmpProxyContent() {
                         {t("content.proxyEnabled")}
                       </label>
                       <p className="text-xs text-muted-foreground">
-                        {config?.disabled ? tc("disabled") : t("content.active")}
+                        {!configured ? tc("notConfigured") : config?.disabled ? tc("disabled") : t("content.active")}
                       </p>
                     </div>
                   </div>
@@ -383,9 +385,9 @@ export function IgmpProxyContent() {
                   <div className="flex items-center gap-3 flex-1 min-w-0">
                     <Checkbox
                       id="igmp-quickleave"
-                      checked={!config?.disable_quickleave}
+                      checked={configured && !config?.disable_quickleave}
                       onCheckedChange={() => openToggle("quickleave")}
-                      disabled={!hasWritePermission || refreshing || !config?.configured}
+                      disabled={!hasWritePermission || refreshing || !configured}
                     />
                     <div className="min-w-0">
                       <label
@@ -395,7 +397,7 @@ export function IgmpProxyContent() {
                         {t("content.quickleave")}
                       </label>
                       <p className="text-xs text-muted-foreground">
-                        {config?.disable_quickleave ? tc("disabled") : tc("enabled")}
+                        {!configured ? tc("notConfigured") : config?.disable_quickleave ? tc("disabled") : tc("enabled")}
                       </p>
                     </div>
                   </div>
@@ -616,7 +618,7 @@ export function IgmpProxyContent() {
         open={interfaceModalOpen}
         onOpenChange={setInterfaceModalOpen}
         existingInterface={editingInterface}
-        configured={config?.interfaces ?? []}
+        configuredInterfaces={config?.interfaces ?? []}
         onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
       />
 
@@ -643,7 +645,15 @@ export function IgmpProxyContent() {
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={actionSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction onClick={handleActionApply} disabled={actionSaving}>
+            <AlertDialogAction
+              onClick={handleActionApply}
+              disabled={actionSaving}
+              className={
+                action?.kind === "remove"
+                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                  : undefined
+              }
+            >
               {actionSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               {t("confirm.apply")}
             </AlertDialogAction>

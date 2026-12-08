@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
   AlertCircle,
@@ -27,7 +26,7 @@ import type { IgmpProxyInterface } from "@/lib/api/igmp-proxy";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { ApiError } from "@/lib/types/api";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { IGMP_THRESHOLD, igmpThreshold } from "@/lib/api/igmp-proxy-save-ops";
+import { IGMP_THRESHOLD, igmpThreshold, withPendingEntry } from "@/lib/api/igmp-proxy-save-ops";
 
 interface IgmpProxySetupModalProps {
   open: boolean;
@@ -75,7 +74,7 @@ export function IgmpProxySetupModal({
     handleClose();
   };
 
-  const validateForm = (): string | null => {
+  const validateForm = (upAlt: string[], upWl: string[], downWl: string[]): string | null => {
     if (!upstreamName) {
       return t("setupModal.upstreamRequired");
     }
@@ -91,13 +90,13 @@ export function IgmpProxySetupModal({
       return t("setupModal.downstreamThresholdRange", IGMP_THRESHOLD);
     }
 
-    for (const subnet of upstreamAltSubnets) {
+    for (const subnet of upAlt) {
       if (!isIPv4Prefix(subnet)) {
         return t("setupModal.invalidUpstreamAltSubnet", { value: subnet });
       }
     }
 
-    for (const wl of [...upstreamWhitelists, ...downstreamWhitelists]) {
+    for (const wl of [...upWl, ...downWl]) {
       if (!isIPv4Prefix(wl)) {
         return t("setupModal.invalidWhitelist", { value: wl });
       }
@@ -107,7 +106,11 @@ export function IgmpProxySetupModal({
   };
 
   const handleSubmit = async () => {
-    const validationError = validateForm();
+    // An entry typed but not added with + is saved too, not dropped.
+    const upAlt = withPendingEntry(upstreamAltSubnets, newUpstreamAltSubnet);
+    const upWl = withPendingEntry(upstreamWhitelists, newUpstreamWhitelist);
+    const downWl = withPendingEntry(downstreamWhitelists, newDownstreamWhitelist);
+    const validationError = validateForm(upAlt, upWl, downWl);
     if (validationError) {
       setError(validationError);
       return;
@@ -122,15 +125,15 @@ export function IgmpProxySetupModal({
           name: upstreamName,
           role: "upstream",
           threshold: upstreamThreshold.trim() ? igmpThreshold(upstreamThreshold) : null,
-          alt_subnets: upstreamAltSubnets,
-          whitelists: upstreamWhitelists,
+          alt_subnets: upAlt,
+          whitelists: upWl,
         },
         {
           name: downstreamName,
           role: "downstream",
           threshold: downstreamThreshold.trim() ? igmpThreshold(downstreamThreshold) : null,
           alt_subnets: [],
-          whitelists: downstreamWhitelists,
+          whitelists: downWl,
         },
       ];
 
@@ -171,7 +174,7 @@ export function IgmpProxySetupModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("setupProxy")}</DialogTitle>
           <DialogDescription>
@@ -179,212 +182,210 @@ export function IgmpProxySetupModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-6 pb-2">
-            {/* ============================================================ */}
-            {/* Upstream Interface */}
-            {/* ============================================================ */}
-            <div className="space-y-4">
+        <div className="space-y-6 pb-2">
+          {/* ============================================================ */}
+          {/* Upstream Interface */}
+          {/* ============================================================ */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <ArrowUpFromLine className="h-4 w-4 text-blue-500" />
+              <h4 className="text-sm font-semibold">{t("setupModal.upstreamInterface")}</h4>
+            </div>
+
+            <div className="space-y-2">
+              <Label>{t("interface")}</Label>
+              <InterfaceSelect
+                value={upstreamName}
+                onValueChange={setUpstreamName}
+                filter={(iface) => iface.name !== downstreamName}
+                placeholder={tc("selectInterface")}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setup-upstream-threshold">{t("ttlThreshold")}</Label>
+              <Input
+                id="setup-upstream-threshold"
+                type="number"
+                value={upstreamThreshold}
+                onChange={(e) => setUpstreamThreshold(e.target.value)}
+                placeholder={t("thresholdPlaceholder")}
+                min={IGMP_THRESHOLD.min}
+                max={IGMP_THRESHOLD.max}
+              />
+            </div>
+
+            {/* Upstream Alt Subnets */}
+            <div className="space-y-2">
+              <Label>{t("alternateSubnets")}</Label>
+              {upstreamAltSubnets.length > 0 && (
+                <div className="space-y-2">
+                  {upstreamAltSubnets.map((subnet, index) => (
+                    <div key={subnet} className="flex items-center gap-2">
+                      <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
+                        {subnet}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                        onClick={() => removeFromList(index, upstreamAltSubnets, setUpstreamAltSubnets)}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
               <div className="flex items-center gap-2">
-                <ArrowUpFromLine className="h-4 w-4 text-blue-500" />
-                <h4 className="text-sm font-semibold">{t("setupModal.upstreamInterface")}</h4>
-              </div>
-
-              <div className="space-y-2">
-                <Label>{t("interface")}</Label>
-                <InterfaceSelect
-                  value={upstreamName}
-                  onValueChange={setUpstreamName}
-                  filter={(iface) => iface.name !== downstreamName}
-                  placeholder={tc("selectInterface")}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="setup-upstream-threshold">{t("ttlThreshold")}</Label>
                 <Input
-                  id="setup-upstream-threshold"
-                  type="number"
-                  value={upstreamThreshold}
-                  onChange={(e) => setUpstreamThreshold(e.target.value)}
-                  placeholder={t("thresholdPlaceholder")}
-                  min={IGMP_THRESHOLD.min}
-                  max={IGMP_THRESHOLD.max}
+                  value={newUpstreamAltSubnet}
+                  onChange={(e) => setNewUpstreamAltSubnet(e.target.value)}
+                  placeholder={t("altSubnetPlaceholder")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addToList(newUpstreamAltSubnet, upstreamAltSubnets, setUpstreamAltSubnets, setNewUpstreamAltSubnet);
+                    }
+                  }}
                 />
-              </div>
-
-              {/* Upstream Alt Subnets */}
-              <div className="space-y-2">
-                <Label>{t("alternateSubnets")}</Label>
-                {upstreamAltSubnets.length > 0 && (
-                  <div className="space-y-2">
-                    {upstreamAltSubnets.map((subnet, index) => (
-                      <div key={subnet} className="flex items-center gap-2">
-                        <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
-                          {subnet}
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
-                          onClick={() => removeFromList(index, upstreamAltSubnets, setUpstreamAltSubnets)}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={newUpstreamAltSubnet}
-                    onChange={(e) => setNewUpstreamAltSubnet(e.target.value)}
-                    placeholder={t("altSubnetPlaceholder")}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addToList(newUpstreamAltSubnet, upstreamAltSubnets, setUpstreamAltSubnets, setNewUpstreamAltSubnet);
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="shrink-0"
-                    onClick={() => addToList(newUpstreamAltSubnet, upstreamAltSubnets, setUpstreamAltSubnets, setNewUpstreamAltSubnet)}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-
-              {/* Upstream Whitelists */}
-              <div className="space-y-2">
-                <Label>{t("whitelist")}</Label>
-                {upstreamWhitelists.length > 0 && (
-                  <div className="space-y-2">
-                    {upstreamWhitelists.map((wl, index) => (
-                      <div key={wl} className="flex items-center gap-2">
-                        <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
-                          {wl}
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
-                          onClick={() => removeFromList(index, upstreamWhitelists, setUpstreamWhitelists)}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={newUpstreamWhitelist}
-                    onChange={(e) => setNewUpstreamWhitelist(e.target.value)}
-                    placeholder={t("whitelistPlaceholder")}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addToList(newUpstreamWhitelist, upstreamWhitelists, setUpstreamWhitelists, setNewUpstreamWhitelist);
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="shrink-0"
-                    onClick={() => addToList(newUpstreamWhitelist, upstreamWhitelists, setUpstreamWhitelists, setNewUpstreamWhitelist)}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  onClick={() => addToList(newUpstreamAltSubnet, upstreamAltSubnets, setUpstreamAltSubnets, setNewUpstreamAltSubnet)}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
               </div>
             </div>
 
-            <Separator />
-
-            {/* ============================================================ */}
-            {/* Downstream Interface */}
-            {/* ============================================================ */}
-            <div className="space-y-4">
-              <div className="flex items-center gap-2">
-                <ArrowDownToLine className="h-4 w-4 text-green-500" />
-                <h4 className="text-sm font-semibold">{t("setupModal.downstreamInterface")}</h4>
-              </div>
-
-              <div className="space-y-2">
-                <Label>{t("interface")}</Label>
-                <InterfaceSelect
-                  value={downstreamName}
-                  onValueChange={setDownstreamName}
-                  filter={(iface) => iface.name !== upstreamName}
-                  placeholder={tc("selectInterface")}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="setup-downstream-threshold">{t("ttlThreshold")}</Label>
-                <Input
-                  id="setup-downstream-threshold"
-                  type="number"
-                  value={downstreamThreshold}
-                  onChange={(e) => setDownstreamThreshold(e.target.value)}
-                  placeholder={t("thresholdPlaceholder")}
-                  min={IGMP_THRESHOLD.min}
-                  max={IGMP_THRESHOLD.max}
-                />
-              </div>
-
-              {/* Downstream Whitelists */}
-              <div className="space-y-2">
-                <Label>{t("whitelist")}</Label>
-                {downstreamWhitelists.length > 0 && (
-                  <div className="space-y-2">
-                    {downstreamWhitelists.map((wl, index) => (
-                      <div key={wl} className="flex items-center gap-2">
-                        <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
-                          {wl}
-                        </div>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
-                          onClick={() => removeFromList(index, downstreamWhitelists, setDownstreamWhitelists)}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
+            {/* Upstream Whitelists */}
+            <div className="space-y-2">
+              <Label>{t("whitelist")}</Label>
+              {upstreamWhitelists.length > 0 && (
+                <div className="space-y-2">
+                  {upstreamWhitelists.map((wl, index) => (
+                    <div key={wl} className="flex items-center gap-2">
+                      <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
+                        {wl}
                       </div>
-                    ))}
-                  </div>
-                )}
-                <div className="flex items-center gap-2">
-                  <Input
-                    value={newDownstreamWhitelist}
-                    onChange={(e) => setNewDownstreamWhitelist(e.target.value)}
-                    placeholder={t("whitelistPlaceholder")}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        addToList(newDownstreamWhitelist, downstreamWhitelists, setDownstreamWhitelists, setNewDownstreamWhitelist);
-                      }
-                    }}
-                  />
-                  <Button
-                    variant="outline"
-                    size="icon"
-                    className="shrink-0"
-                    onClick={() => addToList(newDownstreamWhitelist, downstreamWhitelists, setDownstreamWhitelists, setNewDownstreamWhitelist)}
-                  >
-                    <Plus className="h-4 w-4" />
-                  </Button>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                        onClick={() => removeFromList(index, upstreamWhitelists, setUpstreamWhitelists)}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
                 </div>
+              )}
+              <div className="flex items-center gap-2">
+                <Input
+                  value={newUpstreamWhitelist}
+                  onChange={(e) => setNewUpstreamWhitelist(e.target.value)}
+                  placeholder={t("whitelistPlaceholder")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addToList(newUpstreamWhitelist, upstreamWhitelists, setUpstreamWhitelists, setNewUpstreamWhitelist);
+                    }
+                  }}
+                />
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  onClick={() => addToList(newUpstreamWhitelist, upstreamWhitelists, setUpstreamWhitelists, setNewUpstreamWhitelist)}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
               </div>
             </div>
           </div>
-        </ScrollArea>
+
+          <Separator />
+
+          {/* ============================================================ */}
+          {/* Downstream Interface */}
+          {/* ============================================================ */}
+          <div className="space-y-4">
+            <div className="flex items-center gap-2">
+              <ArrowDownToLine className="h-4 w-4 text-green-500" />
+              <h4 className="text-sm font-semibold">{t("setupModal.downstreamInterface")}</h4>
+            </div>
+
+            <div className="space-y-2">
+              <Label>{t("interface")}</Label>
+              <InterfaceSelect
+                value={downstreamName}
+                onValueChange={setDownstreamName}
+                filter={(iface) => iface.name !== upstreamName}
+                placeholder={tc("selectInterface")}
+              />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="setup-downstream-threshold">{t("ttlThreshold")}</Label>
+              <Input
+                id="setup-downstream-threshold"
+                type="number"
+                value={downstreamThreshold}
+                onChange={(e) => setDownstreamThreshold(e.target.value)}
+                placeholder={t("thresholdPlaceholder")}
+                min={IGMP_THRESHOLD.min}
+                max={IGMP_THRESHOLD.max}
+              />
+            </div>
+
+            {/* Downstream Whitelists */}
+            <div className="space-y-2">
+              <Label>{t("whitelist")}</Label>
+              {downstreamWhitelists.length > 0 && (
+                <div className="space-y-2">
+                  {downstreamWhitelists.map((wl, index) => (
+                    <div key={wl} className="flex items-center gap-2">
+                      <div className="flex-1 px-3 py-2 rounded-md border bg-muted font-mono text-sm">
+                        {wl}
+                      </div>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-8 w-8 text-destructive hover:text-destructive shrink-0"
+                        onClick={() => removeFromList(index, downstreamWhitelists, setDownstreamWhitelists)}
+                      >
+                        <X className="h-4 w-4" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center gap-2">
+                <Input
+                  value={newDownstreamWhitelist}
+                  onChange={(e) => setNewDownstreamWhitelist(e.target.value)}
+                  placeholder={t("whitelistPlaceholder")}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      addToList(newDownstreamWhitelist, downstreamWhitelists, setDownstreamWhitelists, setNewDownstreamWhitelist);
+                    }
+                  }}
+                />
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0"
+                  onClick={() => addToList(newDownstreamWhitelist, downstreamWhitelists, setDownstreamWhitelists, setNewDownstreamWhitelist)}
+                >
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
 
         {/* Error Display */}
         {error && (

@@ -27,7 +27,7 @@ from fastapi_permissions import require_read_permission, require_write_permissio
 from rbac_permissions import FeatureGroup
 import inspect
 import logging
-from batch_dispatch import call_item_batch_op, resolve_batch_method
+from batch_dispatch import call_comma_batch_op, call_item_batch_op, resolve_batch_method
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/igmp-proxy", tags=["igmp-proxy"])
@@ -150,16 +150,22 @@ async def igmp_proxy_batch_configure(http_request: Request, body: IgmpProxyBatch
 
         for group in body.groups:
             for operation in group.operations:
-                if group.interface is not None:
-                    # Interface ops: the group's interface, then the op value.
-                    call_item_batch_op(builder, operation.op, group.interface, operation.value)
-                    continue
                 method = resolve_batch_method(builder, operation.op)
-                if inspect.signature(method).parameters:
-                    raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires an interface")
-                if operation.value:
-                    raise HTTPException(status_code=400, detail=f"Operation {operation.op} takes no value")
-                method()
+                if list(inspect.signature(method).parameters)[:1] == ["interface"]:
+                    # Interface ops: the group's interface, then the op value.
+                    if group.interface is None:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Operation {operation.op} requires an interface",
+                        )
+                    call_item_batch_op(builder, operation.op, group.interface, operation.value)
+                else:
+                    if group.interface is not None:
+                        raise HTTPException(
+                            status_code=400,
+                            detail=f"Operation {operation.op} takes no interface",
+                        )
+                    call_comma_batch_op(builder, operation.op, operation.value)
 
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})

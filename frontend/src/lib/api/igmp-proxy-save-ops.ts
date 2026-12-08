@@ -21,6 +21,12 @@ export function igmpThreshold(text: string): number | null {
   return n >= IGMP_THRESHOLD.min && n <= IGMP_THRESHOLD.max ? n : null;
 }
 
+/** A list with the entry still typed in its add box appended (trimmed), unless blank or already listed. */
+export function withPendingEntry(list: string[], typed: string): string[] {
+  const value = typed.trim();
+  return value === "" || list.includes(value) ? list : [...list, value];
+}
+
 /** Trimmed, de-duplicated, non-blank entries of a multi-value leaf. */
 function listValues(values: string[]): string[] {
   return [...new Set(values.map((v) => v.trim()).filter(Boolean))];
