@@ -48,7 +48,7 @@ export function weekdaySelected(value: string, day: Weekday): boolean {
   return weekdayItems(value).includes(day);
 }
 
-/** Toggle one day; other loaded items (day numbers, `!`) stay where they were. */
+/** Toggle one day; day names keep week order, other loaded items (day numbers, `!`) go first. */
 export function toggleWeekday(value: string, day: Weekday): string {
   const items = weekdayItems(value);
   if (items.includes(day)) return items.filter((item) => item !== day).join(",");

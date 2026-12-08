@@ -253,6 +253,15 @@ def test_custom_chain_ops_are_gone():
          ["firewall", "bridge", "name", "MYCHAIN", "default-action", "jump"])
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("chain, action", [("forward", "reject"), ("forward", "jump"), ("MYCHAIN", "bogus")])
+def test_chain_default_action_outside_lab_list_raises(version, chain, action):
+    builder = BridgeFirewallBatchBuilder(version=version)
+    with pytest.raises(ValueError, match="not supported"):
+        builder.set_chain_default_action(chain, action)
+    assert builder.get_operations() == []
+
+
 def _emits(version, method, args):
     builder = BridgeFirewallBatchBuilder(version=version)
     try:

@@ -186,7 +186,7 @@ export default function BridgeFirewallPage() {
   const [reorderError, setReorderError] = useState<string | null>(null);
 
   // Column visibility
-  const { visibleColumns, toggleColumn, visibleColumnCount, orderedColumns, visibleOrderedColumns, reorderColumns, resetToDefault } =
+  const { visibleColumns, toggleColumn, orderedColumns, visibleOrderedColumns, reorderColumns, resetToDefault } =
     useColumnVisibility("firewall-bridge-columns", BRIDGE_COLUMNS);
   const columnLabels: Record<string, string> = {
     source: t("columns.source"),
@@ -268,6 +268,7 @@ export default function BridgeFirewallPage() {
   const customChainNames = customChains.map((chain) => chain.name);
   const totalRules = config?.total_rules || 0;
   const showProtocol = firewallFeatureSupported(capabilities, "protocol_matching");
+  const shownColumns = visibleOrderedColumns.filter((col) => col.id !== "protocol" || showProtocol);
 
   const loadedRules = currentChain?.rules || [];
   const rules = reorderedRules ?? loadedRules;
@@ -721,8 +722,7 @@ export default function BridgeFirewallPage() {
                       </TableHead>
                       <TableHead className="w-14">{t("page.tableNumber")}</TableHead>
                       <TableHead className="w-24">{t("page.tableAction")}</TableHead>
-                      {visibleOrderedColumns.map((col) => {
-                        if (col.id === "protocol" && !showProtocol) return null;
+                      {shownColumns.map((col) => {
                         const widths: Record<string, string> = {
                           source: "min-w-[120px]",
                           destination: "min-w-[120px]",
@@ -747,7 +747,7 @@ export default function BridgeFirewallPage() {
                   <TableBody>
                     {filteredRules.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={4 + visibleColumnCount} className="h-32">
+                        <TableCell colSpan={4 + shownColumns.length} className="h-32">
                           <div className="flex flex-col items-center justify-center text-center">
                             <AlertCircle className="h-8 w-8 text-muted-foreground mb-2" />
                             <p className="text-sm font-medium text-foreground">

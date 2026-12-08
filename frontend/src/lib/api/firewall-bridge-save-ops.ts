@@ -314,7 +314,6 @@ const CONTAINER_DELETES: Record<string, string> = {
   ttl: "delete_rule_ttl",
   "hop-limit": "delete_rule_hop_limit",
   fragment: "delete_rule_fragment",
-  ipsec: "delete_rule_ipsec",
   "connection-status": "delete_rule_connection_status",
 };
 

@@ -154,6 +154,9 @@ class BridgeFirewallMapper(BaseFeatureMapper):
 
     def get_chain_default_action(self, chain: str, action: str) -> List[str]:
         """Get command path for setting default action on a chain."""
+        allowed = self.base_default_actions() if self._is_base_chain(chain) else self.custom_default_actions()
+        if action not in allowed:
+            raise ValueError(f"Bridge firewall default-action {action} is not supported on the {chain} chain")
         return self._get_chain_base(chain) + ["default-action", action]
 
     def get_chain_default_action_path(self, chain: str) -> List[str]:
