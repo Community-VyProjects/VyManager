@@ -15,6 +15,7 @@ import {
   conntrackTcpValues,
   conntrackTimeoutsOps,
   conntrackTimeoutsValues,
+  deletesFirst,
   faSflowServerRemovesSflow,
   flowAccountingOps,
   flowAccountingSetupOps,
@@ -28,6 +29,7 @@ import {
   ipv6Ops,
   kernelOps,
   lcdOps,
+  loginSettingsOps,
   logsOps,
   netflowOps,
   netflowServerOps,
@@ -35,6 +37,7 @@ import {
   netflowValues,
   operatorGroupOps,
   proxyOps,
+  radiusGlobalOps,
   radiusServerOps,
   sflowOps,
   sflowServerOps,
@@ -51,6 +54,7 @@ import {
   syslogTargetRemoveOps,
   syslogTargetValues,
   systemOptionOps,
+  tacacsGlobalOps,
   tacacsServerOps,
   taskOps,
   updateCheckOps,
@@ -319,7 +323,7 @@ describe("advanced settings emits", () => {
   });
 });
 
-const loaded = (over: Partial<GeneralValues> = {}): GeneralValues => ({
+const generalValues = (over: Partial<GeneralValues> = {}): GeneralValues => ({
   hostname: "vyos",
   domainName: "",
   timeZone: "",
@@ -331,41 +335,33 @@ const loaded = (over: Partial<GeneralValues> = {}): GeneralValues => ({
 
 describe("general card ops", () => {
   it("1.4 single profile: a change is one set, clearing deletes the leaf", () => {
-    assert.deepEqual(generalOps(loaded(), loaded({ performance: ["throughput"] }), false), [
+    assert.deepEqual(generalOps(generalValues(), generalValues({ performance: ["throughput"] }), false), [
       { op: "set_performance", value: "throughput" },
     ]);
-    assert.deepEqual(generalOps(loaded({ performance: ["throughput"] }), loaded({ performance: ["latency"] }), false), [
+    assert.deepEqual(generalOps(generalValues({ performance: ["throughput"] }), generalValues({ performance: ["latency"] }), false), [
       { op: "set_performance", value: "latency" },
     ]);
-    assert.deepEqual(generalOps(loaded({ performance: ["throughput"] }), loaded(), false), [{ op: "delete_performance" }]);
-    assert.deepEqual(generalOps(loaded({ performance: ["latency"] }), loaded({ performance: ["latency"] }), false), []);
+    assert.deepEqual(generalOps(generalValues({ performance: ["throughput"] }), generalValues(), false), [{ op: "delete_performance" }]);
+    assert.deepEqual(generalOps(generalValues({ performance: ["latency"] }), generalValues({ performance: ["latency"] }), false), []);
   });
 
   it("1.5 multi profile: add per new profile, delete per removed one, delete the leaf when all go", () => {
-    const before = loaded({ performance: ["network-throughput", "virtual-guest"] });
-    assert.deepEqual(generalOps(before, loaded({ performance: ["virtual-guest", "power-save"] }), true), [
+    const before = generalValues({ performance: ["network-throughput", "virtual-guest"] });
+    assert.deepEqual(generalOps(before, generalValues({ performance: ["virtual-guest", "power-save"] }), true), [
       { op: "delete_performance_profile", value: "network-throughput" },
       { op: "set_performance", value: "power-save" },
     ]);
-    assert.deepEqual(generalOps(before, loaded(), true), [{ op: "delete_performance" }]);
-    assert.deepEqual(generalOps(loaded(), loaded({ performance: ["power-save", "virtual-host"] }), true), [
+    assert.deepEqual(generalOps(before, generalValues(), true), [{ op: "delete_performance" }]);
+    assert.deepEqual(generalOps(generalValues(), generalValues({ performance: ["power-save", "virtual-host"] }), true), [
       { op: "set_performance", value: "power-save" },
       { op: "set_performance", value: "virtual-host" },
     ]);
   });
 
   it("saves every changed general leaf, performance included, in one global batch", async () => {
-    const sent: { item: string; ops: unknown[] }[] = [];
-    const service = Object.create(systemSettingsService) as typeof systemSettingsService;
-    (service as unknown as { batch: (item: string, ops: unknown[]) => Promise<{ success: boolean }> }).batch = async (
-      item,
-      ops,
-    ) => {
-      sent.push({ item, ops });
-      return { success: true };
-    };
-    const after = loaded({ hostname: "edge", nameServers: ["192.0.2.53"], performance: ["latency"] });
-    assert.deepEqual(await service.saveGeneral(loaded({ performance: ["throughput"] }), after, false), { success: true });
+    const { service, sent } = capturing();
+    const after = generalValues({ hostname: "edge", nameServers: ["192.0.2.53"], performance: ["latency"] });
+    assert.deepEqual(await service.saveGeneral(generalValues({ performance: ["throughput"] }), after, false), { success: true });
     assert.deepEqual(await service.saveGeneral(after, after, false), { success: true });
     assert.deepEqual(sent, [
       {
@@ -702,6 +698,71 @@ describe("flow accounting and sFlow ops", () => {
       config({ sflow: { interfaces: ["eth0"], servers: names.map((name) => ({ server: name, port: null })) } } as Partial<SystemConfig>);
     assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7"]), "192.0.2.7"), true);
     assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7", "192.0.2.8"]), "192.0.2.7"), false);
+  });
+});
+
+describe("login and auth settings ops", () => {
+  it("login settings: banners keep their spaces, cleared leaves delete", () => {
+    const blank = { timeout: "", maxSessions: "", preBanner: "", postBanner: "" };
+    const full = { timeout: " 300 ", maxSessions: "5", preBanner: "  Welcome ", postBanner: "Bye" };
+    assert.deepEqual(loginSettingsOps(blank, full), [
+      { op: "set_login_timeout", value: "300" },
+      { op: "set_max_login_session", value: "5" },
+      { op: "set_pre_login_banner", value: "  Welcome " },
+      { op: "set_post_login_banner", value: "Bye" },
+    ]);
+    assert.deepEqual(loginSettingsOps(full, { ...full, timeout: "300" }), []);
+    assert.deepEqual(loginSettingsOps(full, blank), [
+      { op: "delete_login_timeout" },
+      { op: "delete_max_login_session" },
+      { op: "delete_pre_login_banner" },
+      { op: "delete_post_login_banner" },
+    ]);
+  });
+
+  it("RADIUS and TACACS+ global leaves", () => {
+    const radius = { securityMode: "mandatory", sourceAddresses: ["192.0.2.1"], vrf: "MGMT" };
+    assert.deepEqual(radiusGlobalOps({ securityMode: "", sourceAddresses: [], vrf: "" }, radius), [
+      { op: "set_radius_security_mode", value: "mandatory" },
+      { op: "set_radius_source_address", value: "192.0.2.1" },
+      { op: "set_radius_vrf", value: "MGMT" },
+    ]);
+    assert.deepEqual(radiusGlobalOps(radius, { securityMode: "", sourceAddresses: ["2001:db8::1"], vrf: "" }), [
+      { op: "delete_radius_security_mode" },
+      { op: "delete_radius_source_address", value: "192.0.2.1" },
+      { op: "set_radius_source_address", value: "2001:db8::1" },
+      { op: "delete_radius_vrf" },
+    ]);
+    const tacacs = { securityMode: "optional", sourceAddress: "192.0.2.1", timeout: "5", vrf: "MGMT" };
+    const none = { securityMode: "", sourceAddress: "", timeout: "", vrf: "" };
+    assert.deepEqual(tacacsGlobalOps(none, tacacs), [
+      { op: "set_tacacs_security_mode", value: "optional" },
+      { op: "set_tacacs_source_address", value: "192.0.2.1" },
+      { op: "set_tacacs_timeout", value: "5" },
+      { op: "set_tacacs_vrf", value: "MGMT" },
+    ]);
+    assert.deepEqual(tacacsGlobalOps(tacacs, none), [
+      { op: "delete_tacacs_security_mode" },
+      { op: "delete_tacacs_source_address" },
+      { op: "delete_tacacs_timeout" },
+      { op: "delete_tacacs_vrf" },
+    ]);
+  });
+
+  it("deletes go first so exclusive leaves switch in one commit", () => {
+    const task: TaskSchedulerTask = { name: "t1", crontab_spec: null, interval: "5m", executable_path: null, executable_arguments: null };
+    const ops = taskOps(task, { crontabSpec: "0 * * * *", interval: "", executablePath: "", executableArguments: "" });
+    assert.deepEqual(deletesFirst(ops), [
+      { op: "delete_task_interval" },
+      { op: "set_task_crontab_spec", value: "0 * * * *" },
+    ]);
+    // Order inside each group is kept.
+    assert.deepEqual(deletesFirst([{ op: "set_a" }, { op: "delete_b" }, { op: "set_c" }, { op: "delete_d" }]), [
+      { op: "delete_b" },
+      { op: "delete_d" },
+      { op: "set_a" },
+      { op: "set_c" },
+    ]);
   });
 });
 

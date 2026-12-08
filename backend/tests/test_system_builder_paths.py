@@ -912,7 +912,7 @@ def test_capabilities_ranges_are_the_lab_bounds(version):
 RANGE_HELPERS = ("self._in_range(", "self._auto_or_range(", "self._cpu_set(", "self._engine_id(")
 
 
-def test_every_numeric_set_op_is_range_checked():
+def test_range_helper_ops_match_the_range_rows():
     """The ops that call a range helper are exactly the RANGE_OPS rows, and every range key has a row.
 
     A rule-number check (``self._rule``) is locked by the conntrack rule test below.
