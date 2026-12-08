@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+// The page Cancel / Apply confirm is one shared dialog. These checks catch a screen
+// growing its own copy again.
+
+const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
+const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
+
+const SHARED = "src/components/ui/page-confirm-dialog.tsx";
+const CALLERS = [
+  "src/components/bgp/BgpContent.tsx",
+  "src/components/igmp-proxy/IgmpProxyContent.tsx",
+  "src/components/isis/IsisContent.tsx",
+  "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
+  "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
+];
+const REMOVED_COPIES = [
+  "src/components/isis/IsisConfirmDialog.tsx",
+  "src/components/service/dhcpv6-server/DHCPv6ServerConfirmDialog.tsx",
+  "src/components/service/dns-forwarding/DNSForwardingConfirmDialog.tsx",
+  "src/components/bgp/DeleteBgpNeighborModal.tsx",
+  "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
+  "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
+];
+
+describe("page confirm dialog", () => {
+  it("keeps the dialog open on a failed change and ignores a close while it runs", () => {
+    const src = read(SHARED);
+    assert.match(src, /event\.preventDefault\(\);/);
+    assert.match(src, /if \(!next && running\) return;/);
+    assert.match(src, /setError\(thrownMessage\(err, action\.failedMessage\)\);\n\s*return;/);
+    assert.match(src, /onOpenChange\(false\);\n\s*action\.onSuccess\?\.\(\);/);
+    assert.match(src, /<FormErrorLine message=\{error\} \/>/);
+    assert.match(src, /if \(open\) setError\(null\);/);
+    assert.doesNotMatch(src, /useEffect/);
+  });
+
+  it("is the only page confirm in the screens that had their own", () => {
+    for (const file of REMOVED_COPIES) {
+      assert.equal(existsSync(join(FRONTEND, file)), false, file);
+    }
+    for (const file of CALLERS) {
+      const src = read(file);
+      assert.match(src, /import \{ PageConfirmDialog(, type PageConfirmAction)? \} from "@\/components\/ui\/page-confirm-dialog";/, file);
+      assert.doesNotMatch(src, /<AlertDialog\b/, file);
+      assert.doesNotMatch(src, /ConfirmDialog"|Delete\w*Modal/, file);
+    }
+    assert.match(read("src/components/isis/IsisFrrCard.tsx"), /import type \{ PageConfirmAction \} from "@\/components\/ui\/page-confirm-dialog";/);
+  });
+
+  it("keeps the BGP page confirm open on a refused commit", () => {
+    const page = read("src/components/bgp/BgpContent.tsx");
+    const helper = page.slice(page.indexOf("const confirmChange = "), page.indexOf("setPageConfirmOpen(true);", page.indexOf("const confirmChange = ")));
+    assert.match(helper, /const message = failedSaveMessage\(await commit\(\), action\.failedMessage\);\n\s*if \(message\) throw new Error\(message\);\n\s*await loadData\(true\);/);
+    assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
+    assert.equal(page.match(/setPageConfirm\(/g)?.length, 1);
+  });
+});

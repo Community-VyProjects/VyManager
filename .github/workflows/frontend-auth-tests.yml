@@ -247,6 +247,10 @@ jobs:
         working-directory: frontend
         run: npm run test:pickers
 
+      - name: Run page confirm dialog tests
+        working-directory: frontend
+        run: npm run test:page-confirm
+
       - name: Check message catalogs
         working-directory: frontend
         run: npm run check:messages

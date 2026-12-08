@@ -32,9 +32,9 @@
       "maxRetry": "最大重试",
       "mirror": "镜像",
       "mirrorBufferLimit": "镜像缓冲限制",
-      "deleteTarget": "删除目标",
-      "applyChange": "应用更改"
+      "deleteTarget": "删除目标"
     },
+    "applyChange": "应用更改",
     "defaultValue": "{value}（默认）",
     "address": "地址",
     "remoteAs": "远端 AS",

@@ -28,7 +28,7 @@ import {
   type IsisProblem,
 } from "@/lib/api/isis-save-ops";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
-import type { IsisConfirm } from "./IsisConfirmDialog";
+import type { PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { useIsisProblemText } from "./useIsisProblemText";
 
 interface IsisFrrCardProps {
@@ -41,7 +41,7 @@ interface IsisFrrCardProps {
   /** Blocks every change (IS-IS not configured yet); checked again before each confirm. */
   setupProblem: IsisProblem | null;
   /** Opens the Cancel / Apply dialog; ``run`` commits and reloads. */
-  onConfirm: (confirm: IsisConfirm) => void;
+  onConfirm: (confirm: PageConfirmAction) => void;
   reload: () => Promise<void>;
 }
 
@@ -106,6 +106,7 @@ export function IsisFrrCard({
       title: t("confirm.title"),
       description,
       confirmLabel,
+      failedMessage: t("confirm.failed"),
       destructive,
       run: async () => {
         await commit();

@@ -35,8 +35,7 @@
   "deleteModal": {
     "failed": "删除接口失败",
     "title": "移除接口",
-    "description": "确定要从 IGMP 代理配置中移除 <mono>{name}</mono> 吗？这将移除该接口的角色、阈值、替代子网和白名单条目。",
-    "removing": "正在移除..."
+    "description": "确定要从 IGMP 代理配置中移除 <mono>{name}</mono> 吗？这将移除该接口的角色、阈值、替代子网和白名单条目。"
   },
   "interfaceModal": {
     "interfaceRequired": "接口为必填项",

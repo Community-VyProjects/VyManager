@@ -32,9 +32,9 @@
       "maxRetry": "Max retry",
       "mirror": "Mirror",
       "mirrorBufferLimit": "Mirror buffer limit",
-      "deleteTarget": "Delete target",
-      "applyChange": "Apply change"
+      "deleteTarget": "Delete target"
     },
+    "applyChange": "Apply change",
     "defaultValue": "{value} (default)",
     "address": "Address",
     "remoteAs": "Remote AS",

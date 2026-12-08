@@ -8,16 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import {
   Table,
   TableBody,
@@ -36,8 +27,6 @@ import {
   ArrowUpFromLine,
   ArrowDownToLine,
   Network,
-  Loader2,
-  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
@@ -47,7 +36,6 @@ import {
 } from "@/lib/api/igmp-proxy";
 import { IgmpProxySetupModal } from "./IgmpProxySetupModal";
 import { IgmpProxyInterfaceModal } from "./IgmpProxyInterfaceModal";
-import { DeleteIgmpProxyInterfaceModal } from "./DeleteIgmpProxyInterfaceModal";
 import { igmpEffectiveRole } from "./igmp-proxy-form";
 import type { IgmpToggle } from "@/lib/api/igmp-proxy-save-ops";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -56,11 +44,12 @@ import type { ApiError } from "@/lib/types/api";
 
 /**
  * A page action waiting for Cancel / Apply. For a toggle, `value` is the state it turns the
- * flag to; `remove` deletes all of `protocols igmp-proxy`.
+ * flag to; `remove` deletes all of `protocols igmp-proxy`; `deleteInterface` removes one interface.
  */
 type PendingAction =
   | { kind: IgmpToggle; value: boolean }
-  | { kind: "remove" };
+  | { kind: "remove" }
+  | { kind: "deleteInterface"; name: string };
 
 export function IgmpProxyContent() {
   const t = useTranslations("igmpProxy");
@@ -77,18 +66,14 @@ export function IgmpProxyContent() {
   // Page confirm dialog. The action stays set after close so the text does not change while it animates out.
   const [action, setAction] = useState<PendingAction | null>(null);
   const [actionOpen, setActionOpen] = useState(false);
-  const [actionSaving, setActionSaving] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
 
   // Modal state. Each open bumps the modal's key so it mounts with fresh fields; the subject
-  // (edited row, deleted name) stays set after close so the dialog does not change while it animates out.
+  // (edited row) stays set after close so the dialog does not change while it animates out.
   const [setupModalOpen, setSetupModalOpen] = useState(false);
   const [setupModalKey, setSetupModalKey] = useState(0);
   const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
   const [interfaceModalKey, setInterfaceModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<IgmpProxyInterface | null>(null);
-  const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deletingInterface, setDeletingInterface] = useState("");
 
   // Every state update comes after the request, so the mount effect sets no state synchronously.
   const loadData = useCallback(async (refresh = false) => {
@@ -155,57 +140,75 @@ export function IgmpProxyContent() {
     if (!config?.configured || !hasWritePermission) return;
     const value = kind === "disable" ? !config.disabled : !config.disable_quickleave;
     setAction({ kind, value });
-    setActionError(null);
     setActionOpen(true);
   };
 
   const openRemove = () => {
     if (!config?.configured || !hasWritePermission) return;
     setAction({ kind: "remove" });
-    setActionError(null);
     setActionOpen(true);
   };
 
-  const handleActionOpenChange = (next: boolean) => {
-    if (next || actionSaving) return;
-    setActionOpen(false);
+  const openDelete = (name: string) => {
+    if (!hasWritePermission) return;
+    setAction({ kind: "deleteInterface", name });
+    setActionOpen(true);
   };
 
-  const actionFailedKey = (pending: PendingAction) => {
-    if (pending.kind === "disable") return "content.updateStatusFailed";
-    if (pending.kind === "quickleave") return "content.updateQuickleaveFailed";
-    return "content.removeFailed";
-  };
-
-  const handleActionApply = async (event: React.MouseEvent) => {
-    event.preventDefault();
-    if (!action) return;
-    setActionSaving(true);
-    setActionError(null);
-    try {
-      if (action.kind === "disable") {
-        await igmpProxyService.setDisabled(action.value);
-      } else if (action.kind === "quickleave") {
-        await igmpProxyService.setDisableQuickleave(action.value);
-      } else {
-        await igmpProxyService.deleteProxy();
-      }
-    } catch (err) {
-      setActionError((err as ApiError).message || t(actionFailedKey(action)));
-      setActionSaving(false);
-      return;
-    }
-    setActionSaving(false);
-    setActionOpen(false);
-    await reload();
-  };
-
-  const actionDescription = (pending: PendingAction) => {
-    if (pending.kind === "remove") return t("confirm.removeProxy");
+  const runAction = async (pending: PendingAction) => {
     if (pending.kind === "disable") {
-      return pending.value ? t("confirm.disableProxy") : t("confirm.enableProxy");
+      await igmpProxyService.setDisabled(pending.value);
+    } else if (pending.kind === "quickleave") {
+      await igmpProxyService.setDisableQuickleave(pending.value);
+    } else if (pending.kind === "deleteInterface") {
+      await igmpProxyService.deleteInterface(pending.name);
+    } else {
+      await igmpProxyService.deleteProxy();
     }
-    return pending.value ? t("confirm.disableQuickleave") : t("confirm.enableQuickleave");
+  };
+
+  /** The dialog for a pending action; a failed commit keeps it open with the device error. */
+  const actionDialog = (pending: PendingAction): PageConfirmAction => {
+    const base = { run: () => runAction(pending), onSuccess: () => void reload() };
+    if (pending.kind === "deleteInterface") {
+      return {
+        ...base,
+        title: t("deleteModal.title"),
+        description: t.rich("deleteModal.description", {
+          name: pending.name,
+          mono: (chunks) => <span className="font-mono font-semibold">{chunks}</span>,
+        }),
+        confirmLabel: t("deleteModal.title"),
+        failedMessage: t("deleteModal.failed"),
+        destructive: true,
+      };
+    }
+    if (pending.kind === "remove") {
+      return {
+        ...base,
+        title: t("confirm.title"),
+        description: t("confirm.removeProxy"),
+        confirmLabel: t("confirm.apply"),
+        failedMessage: t("content.removeFailed"),
+        destructive: true,
+      };
+    }
+    if (pending.kind === "disable") {
+      return {
+        ...base,
+        title: t("confirm.title"),
+        description: pending.value ? t("confirm.disableProxy") : t("confirm.enableProxy"),
+        confirmLabel: t("confirm.apply"),
+        failedMessage: t("content.updateStatusFailed"),
+      };
+    }
+    return {
+      ...base,
+      title: t("confirm.title"),
+      description: pending.value ? t("confirm.disableQuickleave") : t("confirm.enableQuickleave"),
+      confirmLabel: t("confirm.apply"),
+      failedMessage: t("content.updateQuickleaveFailed"),
+    };
   };
 
   // ==========================================================================
@@ -223,11 +226,6 @@ export function IgmpProxyContent() {
     setInterfaceModalOpen(true);
   };
 
-  const openDelete = (name: string) => {
-    setDeletingInterface(name);
-    setDeleteOpen(true);
-  };
-
   // Each handler resolves once the commit succeeds, so the dialog closes on the commit and the
   // refresh runs after it (write controls stay disabled while `refreshing`).
   const handleSetup = async (interfaces: IgmpProxyInterface[]) => {
@@ -243,12 +241,6 @@ export function IgmpProxyContent() {
   const handleUpdateInterface = async (iface: IgmpProxyInterface) => {
     if (!editingInterface) return;
     await igmpProxyService.updateInterface(editingInterface, iface);
-    void reload();
-  };
-
-  const handleDeleteInterface = async () => {
-    await igmpProxyService.deleteInterface(deletingInterface);
-    setDeleteOpen(false);
     void reload();
   };
 
@@ -575,6 +567,7 @@ export function IgmpProxyContent() {
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-1">
                               <Button
+                                aria-label={tc("edit")}
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8"
@@ -584,6 +577,7 @@ export function IgmpProxyContent() {
                                 <Pencil className="h-4 w-4" />
                               </Button>
                               <Button
+                                aria-label={tc("delete")}
                                 variant="ghost"
                                 size="icon"
                                 className="h-8 w-8 text-destructive hover:text-destructive"
@@ -622,44 +616,11 @@ export function IgmpProxyContent() {
         onSubmit={editingInterface ? handleUpdateInterface : handleCreateInterface}
       />
 
-      <DeleteIgmpProxyInterfaceModal
-        open={deleteOpen}
-        onOpenChange={setDeleteOpen}
-        interfaceName={deletingInterface}
-        onConfirm={handleDeleteInterface}
+      <PageConfirmDialog
+        open={actionOpen}
+        onOpenChange={setActionOpen}
+        action={action && actionDialog(action)}
       />
-
-      <AlertDialog open={actionOpen} onOpenChange={handleActionOpenChange}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("confirm.title")}</AlertDialogTitle>
-            <AlertDialogDescription>{action && actionDescription(action)}</AlertDialogDescription>
-          </AlertDialogHeader>
-
-          {actionError && (
-            <div className="flex items-start gap-2 rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              <p className="whitespace-pre-wrap">{actionError}</p>
-            </div>
-          )}
-
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={actionSaving}>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleActionApply}
-              disabled={actionSaving}
-              className={
-                action?.kind === "remove"
-                  ? "bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                  : undefined
-              }
-            >
-              {actionSaving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              {t("confirm.apply")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
