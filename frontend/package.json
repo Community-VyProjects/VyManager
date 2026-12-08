@@ -20,7 +20,7 @@
     "test:https-save": "tsx --test src/lib/api/https-save-ops.test.ts",
     "test:config-revisions": "tsx --test src/lib/api/config-revisions.test.ts",
     "test:refused-reads": "tsx --test src/lib/refused-reads.test.ts",
-    "test:api-error": "tsx --test src/lib/api-error.test.ts src/lib/api/client-error.test.ts",
+    "test:api-error": "tsx --test src/lib/api-error.test.ts src/lib/api/client-error.test.ts src/components/network/network-catches.test.ts",
     "test:pending-changes": "tsx --test src/lib/pending-signal.test.ts src/lib/api/client-pending-signal.test.ts src/lib/api/pending.test.ts src/components/config/pending-changes.test.ts src/lib/commit-signal.test.ts src/components/config/commit-history.test.ts src/components/monitoring/ssh-key-install.test.ts src/lib/api/client-page-shows.test.ts src/lib/search/indexers/background.test.ts",
     "test:static-routes-save": "tsx --test src/lib/api/static-routes-save-ops.test.ts",
     "test:rip-save": "tsx --test src/lib/api/rip-save-ops.test.ts",

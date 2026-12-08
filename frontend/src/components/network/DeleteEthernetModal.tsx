@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
+import { answeredMessage } from "@/lib/api-error";
 import { Loader2, AlertTriangle, AlertCircle } from "lucide-react";
 
 interface DeleteEthernetModalProps {
@@ -46,7 +47,7 @@ export function DeleteEthernetModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("delete.failed"));
+      setError(err instanceof Error ? err.message : answeredMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }

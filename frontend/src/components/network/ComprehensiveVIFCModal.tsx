@@ -24,6 +24,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetCapabilities, VIFConfig, BatchOperation, VlanBatchService, VlanParentInterface } from "@/lib/api/types/ethernet";
+import { answeredMessage } from "@/lib/api-error";
 import { Loader2, X } from "lucide-react";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
@@ -421,7 +422,7 @@ export function ComprehensiveVIFCModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : (mode === "create" ? t("vifC.createFailed") : t("vifC.editFailed")));
+      setError(err instanceof Error ? err.message : answeredMessage(err, mode === "create" ? t("vifC.createFailed") : t("vifC.editFailed")));
     } finally {
       setLoading(false);
     }

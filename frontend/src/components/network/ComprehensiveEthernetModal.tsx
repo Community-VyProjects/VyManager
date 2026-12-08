@@ -27,6 +27,7 @@ import { ethernetService } from "@/lib/api/ethernet";
 import { showService } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { EthernetInterface, EthernetCapabilities, BatchOperation } from "@/lib/api/types/ethernet";
+import { answeredMessage } from "@/lib/api-error";
 import { Loader2, X, AlertCircle } from "lucide-react";
 
 interface ComprehensiveEthernetModalProps {
@@ -691,7 +692,7 @@ export function ComprehensiveEthernetModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : (mode === "create" ? t("modal.createFailed") : t("modal.editFailed")));
+      setError(err instanceof Error ? err.message : answeredMessage(err, mode === "create" ? t("modal.createFailed") : t("modal.editFailed")));
     } finally {
       setLoading(false);
     }

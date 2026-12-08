@@ -7,6 +7,7 @@ import { AlertCircle, AlertTriangle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { natService } from "@/lib/api/nat";
 import type { SourceNATRule, DestinationNATRule, StaticNATRule } from "@/lib/api/nat";
+import { answeredMessage } from "@/lib/api-error";
 
 interface DeleteNATModalProps {
   open: boolean;
@@ -39,7 +40,7 @@ export function DeleteNATModal({ open, onOpenChange, rule, ruleType, onSuccess }
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("deleteModal.failed"));
+      setError(err instanceof Error ? err.message : answeredMessage(err, t("deleteModal.failed")));
     } finally {
       setLoading(false);
     }

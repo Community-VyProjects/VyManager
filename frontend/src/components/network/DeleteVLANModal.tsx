@@ -12,6 +12,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { BatchOperation, VlanBatchService } from "@/lib/api/types/ethernet";
+import { answeredMessage } from "@/lib/api-error";
 import { Loader2, AlertTriangle, AlertCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 
@@ -99,7 +100,7 @@ export function DeleteVLANModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("delete.failed"));
+      setError(err instanceof Error ? err.message : answeredMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
