@@ -16,7 +16,6 @@
       "advanced": "Advanced"
     },
     "interfaceName": "Interface Name",
-    "rangePlaceholder": "{min}–{max}",
     "disableInterface": "Disable Interface",
     "ipAddresses": "IP Addresses",
     "eui64Prefixes": "IPv6 EUI-64 Prefixes",

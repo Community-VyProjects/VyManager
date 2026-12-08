@@ -170,9 +170,7 @@ def test_batch_rejects_mac_on_1_4_without_commit():
 
 def test_modal_gates_mac_and_netns_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.mac?.supported" in text
-    assert "capabilities?.features.netns?.supported" in text
-    assert "capabilities?.features.mac?.supported === true" in text
-    assert "capabilities?.features.netns?.supported === true" in text
+    assert 'const hasMac = dummySupports(capabilities, "mac")' in text
+    assert 'const hasNetns = dummySupports(capabilities, "netns")' in text
     assert "version_info" not in text
     assert "is_1_5" not in text

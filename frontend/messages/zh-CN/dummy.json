@@ -16,7 +16,6 @@
       "advanced": "高级"
     },
     "interfaceName": "接口名称",
-    "rangePlaceholder": "{min}–{max}",
     "disableInterface": "禁用接口",
     "ipAddresses": "IP 地址",
     "eui64Prefixes": "IPv6 EUI-64 前缀",

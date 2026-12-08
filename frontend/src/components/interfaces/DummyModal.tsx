@@ -29,6 +29,7 @@ import {
   SOURCE_VALIDATION_VALUES,
   dummyForm,
   dummyProblem,
+  dummySupports,
   withDrafts,
   type DummyDrafts,
   type DummyForm,
@@ -130,8 +131,8 @@ export function DummyModal({
     }
   };
 
-  const hasMac = capabilities?.features.mac?.supported === true;
-  const hasNetns = capabilities?.features.netns?.supported === true;
+  const hasMac = dummySupports(capabilities, "mac");
+  const hasNetns = dummySupports(capabilities, "netns");
   const none = { label: tc("none"), value: "" };
 
   const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
@@ -185,8 +186,8 @@ export function DummyModal({
                 value={lockedName.value}
                 onChange={(e) => update({ name: e.target.value })}
                 placeholder="dum0"
-                disabled={isEdit}
-                className={isEdit ? "bg-muted" : undefined}
+                disabled={lockedName.disabled}
+                className={lockedName.disabled ? "bg-muted" : undefined}
               />
             </div>
 
@@ -207,7 +208,7 @@ export function DummyModal({
                 id="dummy-mtu"
                 value={form.mtu}
                 onChange={(e) => update({ mtu: e.target.value })}
-                placeholder={t("modal.rangePlaceholder", { min: MTU_RANGE.min, max: MTU_RANGE.max })}
+                placeholder={tc("rangePlaceholder", MTU_RANGE)}
                 inputMode="numeric"
               />
             </div>
@@ -298,7 +299,6 @@ export function DummyModal({
                   onValueChange={(mirror_ingress) => update({ mirror_ingress })}
                   filter={notSelf}
                   noneOption={none}
-                  placeholder={tc("none")}
                 />
               </div>
               <div className="space-y-2">
@@ -309,7 +309,6 @@ export function DummyModal({
                   onValueChange={(mirror_egress) => update({ mirror_egress })}
                   filter={notSelf}
                   noneOption={none}
-                  placeholder={tc("none")}
                 />
               </div>
               <div className="space-y-2">
@@ -319,7 +318,6 @@ export function DummyModal({
                   value={form.redirect}
                   onValueChange={(redirect) => update({ redirect })}
                   noneOption={none}
-                  placeholder={tc("none")}
                 />
               </div>
             </div>

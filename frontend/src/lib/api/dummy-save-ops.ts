@@ -263,19 +263,28 @@ function ipv4Number(ip: string): number {
 }
 
 /**
- * An interface address with prefix length. An IPv4 network address (host
- * bits all zero) is not a host below /31; IPv6 network addresses are left to
- * the device (1.5 accepts them, 1.4 does not).
+ * An interface address with prefix length (format only). Whether the host
+ * part is a usable host is `isHostAddress`, checked for added values only.
  */
 function isAddress(value: string): boolean {
   if (!CIDR_LENGTH_RE.test(value)) return false;
-  if (value.includes(":")) return isValidIPv6CIDR(value);
-  if (!isValidIPv4CIDR(value)) return false;
+  return value.includes(":") ? isValidIPv6CIDR(value) : isValidIPv4CIDR(value);
+}
+
+/**
+ * An added address's host part. Below /31 an IPv4 network address (host bits
+ * all zero) or broadcast address (all one) is rejected by the 1.5 interface
+ * address validator; 1.4 accepts them, so a stored one is not re-checked.
+ * IPv6 network addresses are left to the device.
+ */
+function isHostAddress(value: string): boolean {
+  if (value.includes(":")) return true;
   const [ip, length] = value.split("/");
   const prefix = Number(length);
   if (prefix >= 31) return true;
   const hostBits = 2 ** (32 - prefix);
-  return ipv4Number(ip) % hostBits !== 0;
+  const host = ipv4Number(ip) % hostBits;
+  return host !== 0 && host !== hostBits - 1;
 }
 
 /** The eight 16-bit groups of an IPv6 address, or null (no dotted tail). */
@@ -291,9 +300,16 @@ function ipv6Groups(ip: string): number[] | null {
   return groups.length === 8 && groups.every((g) => Number.isInteger(g)) ? groups : null;
 }
 
-/** An IPv6 /64 network (interface-id bits all zero). */
-function isEui64Prefix(value: string): boolean {
-  if (!value.endsWith("/64") || !isValidIPv6CIDR(value)) return false;
+/** An IPv6 prefix of length /64 (format only). */
+function isEui64Format(value: string): boolean {
+  return value.endsWith("/64") && isValidIPv6CIDR(value);
+}
+
+/**
+ * An added EUI-64 prefix has interface-id bits all zero: 1.5 rejects one
+ * with host bits at set, 1.4 accepts it, so a stored one is not re-checked.
+ */
+function isEui64Network(value: string): boolean {
   const groups = ipv6Groups(value.slice(0, -3));
   return groups !== null && groups.slice(4).every((g) => g === 0);
 }
@@ -314,16 +330,26 @@ export function dummyProblem(
   ctx: DummySaveContext = {},
 ): DummyProblem | null {
   const n = normalize(form, caps);
+  // A value already stored was committed on this device; only added values
+  // get the checks one version's validator is stricter about.
+  const stored = original ? normalize(dummyForm(original), caps) : null;
+  const added = (value: string, before: string[] | undefined) => !before?.includes(value);
   if (!original) {
     if (!n.name) return problem("nameRequired");
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
   if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  for (const value of n.addresses) if (!isAddress(value)) return problem("addressInvalid", { value });
+  for (const value of n.addresses) {
+    if (!isAddress(value)) return problem("addressInvalid", { value });
+    if (added(value, stored?.addresses) && !isHostAddress(value)) return problem("addressInvalid", { value });
+  }
   if (n.mtu && !inRange(n.mtu, MTU_RANGE)) return problem("mtuRange", { ...MTU_RANGE });
   for (const value of n.ipv6_address_eui64) {
-    if (!isEui64Prefix(value)) return problem("eui64Invalid", { value });
+    if (!isEui64Format(value)) return problem("eui64Invalid", { value });
+    if (added(value, stored?.ipv6_address_eui64) && !isEui64Network(value)) {
+      return problem("eui64Invalid", { value });
+    }
   }
   if (n.mac && !MAC_RE.test(n.mac)) return problem("macInvalid");
   if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");

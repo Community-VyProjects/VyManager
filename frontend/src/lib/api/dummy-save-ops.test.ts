@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
   DESCRIPTION_MAX,
@@ -299,12 +300,35 @@ describe("dummyProblem", () => {
   });
 
   it("checks addresses like the lab validator", () => {
-    for (const bad of ["10.0.0.0/24", "10.0.0.1", "10.0.0.1/33", "10.0.0.1/024", "fe80::1", "x/24"]) {
+    for (const bad of ["10.0.0.0/24", "10.0.0.255/24", "10.0.1.255/23", "10.0.0.1", "10.0.0.1/33", "10.0.0.1/024", "fe80::1", "x/24"]) {
       assert.equal(key(null, create((f) => (f.addresses = [bad]))), "addressInvalid", bad);
     }
-    for (const good of ["10.0.0.1/24", "10.0.0.0/31", "10.0.0.0/32", "2001:db8::1/64", "2001:db8::/64"]) {
+    for (const good of ["10.0.0.1/24", "10.0.0.254/24", "10.0.0.255/23", "10.0.0.0/31", "10.0.0.1/31", "10.0.0.0/32", "2001:db8::1/64", "2001:db8::/64"]) {
       assert.equal(key(null, create((f) => (f.addresses = [good]))), null, good);
     }
+  });
+
+  it("does not block an unrelated edit on a value 1.4 stored", () => {
+    // 1.4 commits these; 1.5 rejects them at set. Kept as they are, they pass.
+    const loaded = bare({
+      addresses: ["10.0.0.255/24", "10.0.1.0/24"],
+      ipv6_address_eui64: ["2001:db8::1/64"],
+    });
+    for (const c of [CAPS14, CAPS15]) {
+      const form = edit(loaded, (f) => (f.description = "edited"));
+      assert.equal(key(loaded, form, {}, c), null);
+      assert.deepEqual(dummyUpdateOps(loaded, form, c), [{ op: "set_interface_description", value: "edited" }]);
+    }
+    // Re-adding one, or adding a new one, is still checked.
+    assert.equal(
+      key(loaded, edit(loaded, (f) => f.ipv6_address_eui64.push("2001:db8:1::1/64"))),
+      "eui64Invalid",
+    );
+    assert.equal(key(loaded, edit(loaded, (f) => f.addresses.push("10.0.2.255/24"))), "addressInvalid");
+    // The format check still applies to stored values.
+    const broken = bare({ addresses: ["10.0.0.1"], ipv6_address_eui64: ["2001:db8::/48"] });
+    assert.equal(key(broken, dummyForm(broken)), "addressInvalid");
+    assert.equal(key(broken, edit(broken, (f) => (f.addresses = []))), "eui64Invalid");
   });
 
   it("checks the MTU range with digits only", () => {
@@ -350,6 +374,126 @@ describe("dummyProblem", () => {
       "bridgeMemberAddress",
     );
     assert.equal(key(loaded, edit(loaded, (f) => (f.description = "x")), { bridgeMember: true }), null);
+  });
+
+  it("returns every keyed problem, each with a message in both locales", () => {
+    const loaded = bare({ addresses: [] });
+    const cases: [DummyProblemKey, DummyInterface | null, (f: DummyForm) => void, DummySaveContext?][] = [
+      ["nameRequired", null, (f) => (f.name = "")],
+      ["namePattern", null, (f) => (f.name = "eth0")],
+      ["nameExists", null, (f) => (f.name = "dum0"), { others: [bare()] }],
+      ["descriptionTooLong", null, (f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))],
+      ["addressInvalid", null, (f) => (f.addresses = ["10.0.0.0/24"])],
+      ["mtuRange", null, (f) => (f.mtu = "67")],
+      ["eui64Invalid", null, (f) => (f.ipv6_address_eui64 = ["2001:db8::1/64"])],
+      ["macInvalid", null, (f) => (f.mac = "zz")],
+      ["mirrorWithRedirect", null, (f) => {
+        f.mirror_egress = "eth0";
+        f.redirect = "eth1";
+      }],
+      ["bridgeMemberVrf", loaded, (f) => (f.vrf = "blue"), { bridgeMember: true }],
+      ["bridgeMemberAddress", loaded, (f) => (f.addresses = ["10.0.0.1/32"]), { bridgeMember: true }],
+    ];
+    const seen = new Set<DummyProblemKey>();
+    for (const [expected, original, change, ctx] of cases) {
+      const f = dummyForm(original);
+      change(f);
+      assert.equal(key(original, f, ctx ?? {}), expected, expected);
+      seen.add(expected);
+    }
+    for (const locale of ["en", "zh-CN"]) {
+      const read = (name: string) =>
+        JSON.parse(readFileSync(new URL(`../../../messages/${locale}/${name}`, import.meta.url), "utf8"));
+      const catalog = read("dummy.json");
+      for (const k of seen) {
+        // An empty name renders the shared common message.
+        if (k === "nameRequired") assert.equal(typeof read("common.json").interfaceNameRequired, "string");
+        else assert.equal(typeof catalog.modal.errors[k], "string", `${locale} ${k}`);
+      }
+    }
+    assert.equal(seen.size, cases.length);
+  });
+});
+
+describe("every field", () => {
+  it("creates with every field set", () => {
+    const form = { ...dummyForm(full()), name: "dum5" };
+    assert.equal(dummyProblem(null, form, CAPS15), null);
+    assert.deepEqual(dummyCreateOps(form, CAPS15), [
+      { op: "set_interface" },
+      { op: "set_interface_description", value: "loopback-ish" },
+      { op: "set_interface_address", value: "10.0.0.1/32" },
+      { op: "set_interface_address", value: "2001:db8::1/64" },
+      { op: "set_interface_mtu", value: "9000" },
+      { op: "set_interface_vrf", value: "blue" },
+      { op: "set_interface_disable" },
+      { op: "set_ip_disable_forwarding" },
+      { op: "set_ip_source_validation", value: "strict" },
+      { op: "set_ipv6_disable_forwarding" },
+      { op: "set_ipv6_address_eui64", value: "2001:db8:1::/64" },
+      { op: "set_ipv6_address_no_default_link_local" },
+      { op: "set_mirror_ingress", value: "eth0" },
+      { op: "set_mirror_egress", value: "eth1" },
+      { op: "set_mac", value: "00:11:22:33:44:55" },
+      { op: "set_netns", value: "ns1" },
+    ]);
+  });
+
+  it("creates with redirect instead of mirror", () => {
+    const form = edit(null, (f) => (f.redirect = "eth2"));
+    assert.deepEqual(dummyCreateOps(form, CAPS14), [{ op: "set_interface" }, { op: "set_redirect", value: "eth2" }]);
+  });
+
+  it("changes every field", () => {
+    const loaded = full();
+    const form = edit(loaded, (f) => {
+      f.description = "changed";
+      f.addresses = ["10.0.0.2/32", "2001:db8::1/64"];
+      f.mtu = "1500";
+      f.vrf = "red";
+      f.disable = false;
+      f.ip_disable_forwarding = false;
+      f.ip_source_validation = "loose";
+      f.ipv6_disable_forwarding = false;
+      f.ipv6_address_eui64 = ["2001:db8:2::/64"];
+      f.ipv6_address_no_default_link_local = false;
+      f.mirror_ingress = "eth2";
+      f.mirror_egress = "eth3";
+      f.mac = "00:11:22:33:44:66";
+      f.netns = "ns2";
+    });
+    assert.equal(dummyProblem(loaded, form, CAPS15), null);
+    assert.deepEqual(dummyUpdateOps(loaded, form, CAPS15), [
+      { op: "set_interface_description", value: "changed" },
+      { op: "delete_interface_address", value: "10.0.0.1/32" },
+      { op: "set_interface_address", value: "10.0.0.2/32" },
+      { op: "set_interface_mtu", value: "1500" },
+      { op: "set_interface_vrf", value: "red" },
+      { op: "delete_interface_disable" },
+      { op: "delete_ip_disable_forwarding" },
+      { op: "set_ip_source_validation", value: "loose" },
+      { op: "delete_ipv6_disable_forwarding" },
+      { op: "delete_ipv6_address_eui64", value: "2001:db8:1::/64" },
+      { op: "set_ipv6_address_eui64", value: "2001:db8:2::/64" },
+      { op: "delete_ipv6_address_no_default_link_local" },
+      { op: "set_mirror_ingress", value: "eth2" },
+      { op: "set_mirror_egress", value: "eth3" },
+      { op: "set_mac", value: "00:11:22:33:44:66" },
+      { op: "set_netns", value: "ns2" },
+    ]);
+  });
+
+  it("swaps mirror for redirect", () => {
+    const loaded = full();
+    const form = edit(loaded, (f) => {
+      f.mirror_ingress = "";
+      f.mirror_egress = "";
+      f.redirect = "eth4";
+    });
+    assert.deepEqual(dummyUpdateOps(loaded, form, CAPS14), [
+      { op: "delete_mirror" },
+      { op: "set_redirect", value: "eth4" },
+    ]);
   });
 });
 
