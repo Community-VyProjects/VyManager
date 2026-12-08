@@ -35,6 +35,7 @@ COMMON_CASES = [
     ('delete_mirror_egress', ('dum0',), 'delete', ['interfaces', 'dummy', 'dum0', 'mirror', 'egress']),
     ('delete_mirror_ingress', ('dum0',), 'delete', ['interfaces', 'dummy', 'dum0', 'mirror', 'ingress']),
     ('delete_redirect', ('dum0',), 'delete', ['interfaces', 'dummy', 'dum0', 'redirect']),
+    ('set_interface', ('dum0',), 'set', ['interfaces', 'dummy', 'dum0']),
     ('set_interface_address', ('dum0', '192.0.2.1/32'), 'set', ['interfaces', 'dummy', 'dum0', 'address', '192.0.2.1/32']),
     ('set_interface_description', ('dum0', 'lab'), 'set', ['interfaces', 'dummy', 'dum0', 'description', 'lab']),
     ('set_interface_disable', ('dum0',), 'set', ['interfaces', 'dummy', 'dum0', 'disable']),

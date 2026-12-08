@@ -28,8 +28,7 @@ def test_unified_modal_has_existing_and_both_ops():
     assert "const isEdit = !!existing" in text
     assert "createInterface" in text
     assert "updateInterface" in text
-    assert 't("modal.nameImmutable")' in text
-    assert en_message(REPO, "dummy.json", "modal.nameImmutable") == "Interface name cannot be changed."
+    assert en_message(REPO, "dummy.json", "modal.interfaceName") == "Interface Name"
     assert "disabled={isEdit}" in text
 
 

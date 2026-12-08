@@ -134,6 +134,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_mirror_egress` | No | Remove egress mirror |
     | `set_redirect` | Yes | Redirect incoming packets |
     | `delete_redirect` | No | Remove redirect |
+    | `set_interface` | No | Create the interface (no leaves) |
     | `delete_interface` | No | Delete entire interface |
 
     **VyOS 1.5+ only:**

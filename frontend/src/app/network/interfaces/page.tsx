@@ -228,11 +228,27 @@ function InterfacesPageInner() {
   // Dummy state
   const [dummyInterfaces, setDummyInterfaces] = useState<DummyInterface[]>([]);
   const [dummyCapabilities, setDummyCapabilities] = useState<DummyCapabilities | null>(null);
+  const [dummyNetnsNames, setDummyNetnsNames] = useState<string[]>([]);
 
   // Dummy Modal states
-  const [isCreateDummyModalOpen, setIsCreateDummyModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [dummyModalOpen, setDummyModalOpen] = useState(false);
+  const [dummyModalKey, setDummyModalKey] = useState(0);
   const [editingDummy, setEditingDummy] = useState<DummyInterface | null>(null);
+  const [deleteDummyOpen, setDeleteDummyOpen] = useState(false);
+  const [deleteDummyKey, setDeleteDummyKey] = useState(0);
   const [deletingDummy, setDeletingDummy] = useState<DummyInterface | null>(null);
+  const openDummyModal = (iface: DummyInterface | null) => {
+    setEditingDummy(iface);
+    setDummyModalKey((key) => key + 1);
+    setDummyModalOpen(true);
+  };
+  const openDeleteDummy = (iface: DummyInterface) => {
+    setDeletingDummy(iface);
+    setDeleteDummyKey((key) => key + 1);
+    setDeleteDummyOpen(true);
+  };
 
   // GENEVE state
   const [geneveInterfaces, setGeneveInterfaces] = useState<GeneveInterface[]>([]);
@@ -495,6 +511,7 @@ function InterfacesPageInner() {
       setTunnelInterfaces(tunnelData?.interfaces ?? []);
       setTunnelCapabilities(tunnelCapData);
       setDummyInterfaces(dummyData?.interfaces ?? []);
+      setDummyNetnsNames(dummyData?.netns_names ?? []);
       setDummyCapabilities(dummyCapData);
       setGeneveInterfaces(geneveData?.interfaces ?? []);
       setGeneveCapabilities(geneveCapData);
@@ -2024,7 +2041,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "tunnel") {
                     setIsCreateTunnelModalOpen(true);
                   } else if (selectedType === "dummy") {
-                    setIsCreateDummyModalOpen(true);
+                    openDummyModal(null);
                   } else if (selectedType === "geneve") {
                     setIsCreateGeneveModalOpen(true);
                   } else if (selectedType === "input") {
@@ -2589,10 +2606,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.DUMMY) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingDummy(dum)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openDummyModal(dum)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingDummy(dum)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteDummy(dum)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4330,28 +4347,21 @@ function InterfacesPageInner() {
       />
       {/* Dummy Modals */}
       <DummyModal
-        open={isCreateDummyModalOpen || !!editingDummy}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateDummyModalOpen(false);
-            setEditingDummy(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingDummy(null);
-          loadData();
-        }}
+        key={dummyModalKey}
+        open={dummyModalOpen}
+        onOpenChange={setDummyModalOpen}
+        onSuccess={loadData}
         capabilities={dummyCapabilities}
-        existingInterfaces={dummyInterfaces.map((i) => i.name)}
+        others={dummyInterfaces.filter((i) => i.name !== editingDummy?.name)}
+        bridgeMember={!!editingDummy && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingDummy.name))}
+        netnsNames={dummyNetnsNames}
         existing={editingDummy}
       />
       <DeleteDummyModal
-        open={!!deletingDummy}
-        onOpenChange={(open) => !open && setDeletingDummy(null)}
-        onSuccess={() => {
-          setDeletingDummy(null);
-          loadData();
-        }}
+        key={deleteDummyKey}
+        open={deleteDummyOpen}
+        onOpenChange={setDeleteDummyOpen}
+        onSuccess={loadData}
         interfaceData={deletingDummy}
       />
       {/* GENEVE Modals */}

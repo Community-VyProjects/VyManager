@@ -99,6 +99,11 @@ class DummyInterfaceBuilderMixin(BatchBuilder):
         path = self._mapper().get_mtu_path(interface)
         return self.add_delete(path)
 
+    def set_interface(self, interface: str) -> "DummyInterfaceBuilderMixin":
+        """Create the dummy with no leaves (a bare ``interfaces dummy dumN`` commits)."""
+        path = self._mapper().get_interface(interface)
+        return self.add_set(path)
+
     def delete_interface(self, interface: str) -> "DummyInterfaceBuilderMixin":
         path = self._mapper().get_interface(interface)
         return self.add_delete(path)
