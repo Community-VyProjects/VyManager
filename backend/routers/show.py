@@ -148,6 +148,8 @@ async def get_firewall_statistics(request: Request):
         if zones and not policies:
             try:
                 config = await run_in_threadpool(service.get_full_config, refresh=False)
+            except HTTPException:
+                raise
             except Exception as e:
                 # Without the zone chains a zones-only viewer would see no
                 # rows, which reads as "no counters".

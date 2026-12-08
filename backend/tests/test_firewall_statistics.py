@@ -315,6 +315,30 @@ def test_stats_endpoint_zones_only_failed_config_read_is_502(monkeypatch):
     asyncio.run(scenario())
 
 
+def test_stats_endpoint_zones_only_config_http_error_passes_through(monkeypatch):
+    async def allow_zones(request, feature, level):
+        return feature == FeatureGroup.FIREWALL_ZONES
+
+    class Service:
+        def get_full_config(self, refresh=False):
+            raise HTTPException(status_code=409, detail="settings changed")
+
+    async def fake_fetch(service):
+        return LAB_SAMPLE
+
+    monkeypatch.setattr("routers.show.has_permission", allow_zones)
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: Service())
+    monkeypatch.setattr("routers.show.fetch_firewall_statistics_text", fake_fetch)
+
+    async def scenario():
+        with pytest.raises(HTTPException) as exc:
+            await get_firewall_statistics(cast(Any, SimpleNamespace()))
+        assert exc.value.status_code == 409
+        assert exc.value.detail == "settings changed"
+
+    asyncio.run(scenario())
+
+
 def test_stream_drops_firewall_interest_without_permission():
     requested = {"firewall-statistics", "pppoe-sessions"}
     assert retain_firewall_interest(requested, include_firewall=False) == {"pppoe-sessions"}
