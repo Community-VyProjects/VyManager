@@ -1,7 +1,7 @@
 {
   "errors": {
     "required": "{field} is required.",
-    "cpuSet": "{field} must be a comma list of CPU numbers and ranges such as 1,2-5,7, from 0 to {max}.",
+    "cpuSet": "{field} must be a comma list of CPU numbers and ranges such as 1,2-5,7, from {min} to {max}, rising with no repeats.",
     "autoOrRange": "{field} must be auto or a whole number from {min} to {max}."
   },
   "cm": {

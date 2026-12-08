@@ -13,7 +13,7 @@
     "check:messages": "tsx --test src/i18n/messages-parity.test.ts src/i18n/config.test.ts",
     "test:sites-form": "tsx --test src/components/sites/sites-form.test.ts",
     "test:host-mapping-form": "tsx --test src/components/system/settings/host-mapping-form.test.ts",
-    "test:system-save": "tsx --test src/lib/api/system-save-ops.test.ts src/components/system/settings/login-form.test.ts src/components/system/settings/advanced-form.test.ts src/components/system/settings/log-flow-form.test.ts src/components/system/settings/settings-ranges.test.ts src/components/system/settings/staged-toasts.test.ts",
+    "test:system-save": "tsx --test src/lib/api/system-save-ops.test.ts src/components/system/settings/login-form.test.ts src/components/system/settings/advanced-form.test.ts src/components/system/settings/log-flow-form.test.ts src/components/system/settings/settings-ranges.test.ts src/components/system/settings/settings-lists.test.ts src/components/system/settings/staged-toasts.test.ts",
     "test:commit-confirm-banner": "tsx --test src/components/config/commit-confirm-banner.test.ts src/components/config/discard-kept.test.ts src/components/config/config-diff-commands.test.ts",
     "test:pickers": "tsx --test src/lib/interface-pickers.test.ts src/lib/interface-select-options.test.ts src/lib/named-list-select.test.ts src/lib/api/rip-ranges.test.ts src/lib/api/bgp-ranges.test.ts src/components/firewall/countries.test.ts",
     "test:https-save": "tsx --test src/lib/api/https-save-ops.test.ts",

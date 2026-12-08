@@ -180,6 +180,22 @@ export function generalOps(before: GeneralValues, after: GeneralValues, performa
 /** A stored secret as GET /config returns it (proxy password, archive URL password); never sent as a value. */
 export const SECRET_MASK = "***";
 
+/**
+ * An archive URL as GET /config shows it: the user part (up to the last `@`) has its password
+ * replaced by the mask, or is the mask when it has no `:` (the backend's `mask_archive_location`).
+ */
+export function maskArchiveLocation(url: string): string {
+  const sep = url.indexOf("://");
+  if (sep < 0) return url;
+  const rest = url.slice(sep + 3);
+  const at = rest.lastIndexOf("@");
+  if (at < 0) return url;
+  const userinfo = rest.slice(0, at);
+  const colon = userinfo.indexOf(":");
+  const user = colon < 0 ? SECRET_MASK : `${userinfo.slice(0, colon)}:${SECRET_MASK}`;
+  return `${url.slice(0, sep)}://${user}@${rest.slice(at + 1)}`;
+}
+
 export interface ConfigManagementValues {
   commitRevisions: string;
 }

@@ -2,6 +2,7 @@
 // so it can be unit-tested (host-mapping-form.test.ts).
 
 import { isValidIPv4, isValidIPv6 } from "@/lib/validators/firewall";
+import { listWithDraft } from "./settings-lists";
 
 export interface HostMappingDraft {
   hostname: string;
@@ -20,15 +21,6 @@ export interface HostMappingCreate {
   hostname: string;
   inet: string[];
   aliases: string[];
-}
-
-/**
- * Fold a typed-but-not-added value into the list. A blank draft, or one
- * already in the list, leaves the list as is.
- */
-export function listWithDraft(items: string[], draft: string): string[] {
-  const text = draft.trim();
-  return text && !items.includes(text) ? [...items, text] : items;
 }
 
 /** What the dialog would save, with the values still in its two fields. */

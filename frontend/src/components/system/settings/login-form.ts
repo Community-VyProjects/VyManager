@@ -1,6 +1,26 @@
-// Save checks of the login, RADIUS / TACACS+, operator group and task scheduler forms, kept free of
-// React so they can be unit-tested (login-form.test.ts). Numeric bounds come from the capabilities
-// `ranges`.
+// Save checks of the login user, SSH key, RADIUS / TACACS+, operator group and task scheduler
+// dialogs (the Login & Auth and Scheduler tabs), kept free of React so they can be unit-tested
+// (login-form.test.ts).
+
+/** Keys under `userModal` in the systemLogin messages; `exists` is the shared "already configured". */
+export type UserProblem = "usernameRequired" | "exists" | "passwordMismatch";
+
+/**
+ * Add mode (`existing` = the configured user names) needs a new name; a typed plain-text password
+ * must match its confirmation (a crypt hash has none).
+ */
+export function userProblem(
+  draft: { username: string; password: string; confirmPassword: string; encrypted: boolean },
+  existing: string[] | null,
+): UserProblem | null {
+  if (existing) {
+    const name = draft.username.trim();
+    if (!name) return "usernameRequired";
+    if (existing.includes(name)) return "exists";
+  }
+  if (draft.password && !draft.encrypted && draft.password !== draft.confirmPassword) return "passwordMismatch";
+  return null;
+}
 
 /** Keys under `sshModal` in the systemLogin messages; `exists` is the shared "already configured". */
 export type SshKeyProblem = "keyNameRequired" | "keyNameComma" | "exists" | "keyTypeRequired" | "keyDataRequired";

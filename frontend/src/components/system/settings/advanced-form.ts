@@ -27,18 +27,22 @@ export function optionalAutoOrRange(text: string, bounds: NumberBounds): boolean
 }
 
 /**
- * Blank, or a comma list of CPUs (``3``) and ranges (``1-3``), each in the bounds and each range
- * ascending (lab val_help: "1", "4-7", "1,2-5,7").
+ * Blank, or a comma list of CPUs (``3``) and ranges (``1-3``), each in the bounds, each range
+ * ascending, and the CPUs the list names rising strictly (no repeat, no overlap), as the lab ``cpu``
+ * validator checks (val_help: "1", "4-7", "1,2-5,7").
  */
 export function optionalCpuSet(text: string, bounds: NumberBounds): boolean {
   const value = text.trim();
   if (!value) return true;
+  let last = -1;
   return value.split(",").every((part) => {
     const match = /^([0-9]+)(?:-([0-9]+))?$/.exec(part);
     if (!match) return false;
     const start = Number(match[1]);
     const end = match[2] === undefined ? start : Number(match[2]);
-    return start >= bounds.min && end <= bounds.max && start <= end;
+    const ok = start >= bounds.min && end <= bounds.max && start <= end && start > last;
+    last = end;
+    return ok;
   });
 }
 

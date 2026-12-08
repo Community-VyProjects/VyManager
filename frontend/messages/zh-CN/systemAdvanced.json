@@ -1,7 +1,7 @@
 {
   "errors": {
     "required": "{field}为必填项。",
-    "cpuSet": "{field}必须是以逗号分隔的 CPU 编号或范围（如 1,2-5,7），取值 0 到 {max}。",
+    "cpuSet": "{field}必须是以逗号分隔的 CPU 编号或范围（如 1,2-5,7），取值 {min} 到 {max}，按升序排列且不重复。",
     "autoOrRange": "{field}必须是 auto 或 {min} 到 {max} 之间的整数。"
   },
   "cm": {

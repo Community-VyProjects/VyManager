@@ -526,6 +526,7 @@ def test_every_path_starts_at_system():
 
 # Sets whose value the lab takes from a fixed ``allowed:`` list (or a fixed child node).
 BAD_VALUES = [
+    ("set_time_zone", ("_", "Mars/Olympus_Mons")),
     ("add_conntrack_module", ("_", "gre")),
     ("set_conntrack_tcp_loose", ("_", "on")),
     ("set_conntrack_log_event", ("_", "drop", "tcp")),

@@ -11,7 +11,7 @@ import {
   systemSettingsService,
   type SystemConfig,
 } from "@/lib/api/system-settings";
-import { configManagementOps, configManagementValues, SECRET_MASK } from "@/lib/api/system-save-ops";
+import { configManagementOps, configManagementValues, maskArchiveLocation, SECRET_MASK } from "@/lib/api/system-save-ops";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
 import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
@@ -73,8 +73,10 @@ export function ConfigManagementCard({ config, commitRevisionsRange, canEdit, on
       setArchiveError(t("cm.locationMask"));
       return;
     }
-    if (locations.includes(url)) {
-      setArchiveError(tc("alreadyConfigured", { name: url }));
+    // The list shows each location masked: two URLs with the same masked form could not be told apart.
+    const shown = maskArchiveLocation(url);
+    if (locations.includes(shown)) {
+      setArchiveError(tc("alreadyConfigured", { name: shown }));
       return;
     }
     setArchiveError(null);

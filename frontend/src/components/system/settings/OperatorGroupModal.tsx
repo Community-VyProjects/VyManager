@@ -15,7 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
 import { systemSettingsService, type OperatorGroup } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
-import { listWithDraft } from "./host-mapping-form";
+import { listWithDraft } from "./settings-lists";
 import { operatorGroupProblem } from "./login-form";
 
 interface Props {

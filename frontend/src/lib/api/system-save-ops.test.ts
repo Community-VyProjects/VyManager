@@ -31,6 +31,7 @@ import {
   lcdOps,
   loginSettingsOps,
   logsOps,
+  maskArchiveLocation,
   netflowOps,
   netflowServerOps,
   netflowServerRemoval,
@@ -885,5 +886,28 @@ describe("named entry ops", () => {
     assert.deepEqual(syslogTargetRemoveOps("user"), [{ op: "delete_syslog_user" }]);
     assert.deepEqual(conntrackRuleDeleteOps("ignore", 10), [{ op: "delete_conntrack_ignore_rule", value: "10" }]);
     assert.deepEqual(conntrackRuleDeleteOps("timeout", 20), [{ op: "delete_conntrack_timeout_custom_rule", value: "20" }]);
+  });
+});
+
+describe("archive location mask", () => {
+  it("masks like the backend's mask_archive_location", () => {
+    // The backend's test_mask_archive_location table.
+    const cases: [string, string][] = [
+      ["sftp://backup:s3cret@192.0.2.9/cfg/", "sftp://backup:***@192.0.2.9/cfg/"],
+      ["ftp://user:***@host:2121/dir/", "ftp://user:***@host:2121/dir/"],
+      ["http://user:pass@host/a@b", "http://user:***@b"],
+      ["sftp://user@host/cfg", "sftp://***@host/cfg"],
+      ["git+https://***@github.com/o/r.git", "git+https://***@github.com/o/r.git"],
+      ["git+https://user:pw@[bad/path", "git+https://user:***@[bad/path"],
+      ["ssh://user:pw@[::1/x@y", "ssh://user:***@y"],
+      ["git+https://user:pa#ss@github.com/o/r.git", "git+https://user:***@github.com/o/r.git"],
+      ["ssh://user:p/w@host/x", "ssh://user:***@host/x"],
+      ["sftp://user:pa?ss@host/x", "sftp://user:***@host/x"],
+      ["scp://user:***@ss@host/x", "scp://user:***@host/x"],
+      ["tftp://host/cfg", "tftp://host/cfg"],
+      ["scp://backup.example/cfg", "scp://backup.example/cfg"],
+      ["not a url", "not a url"],
+    ];
+    for (const [url, masked] of cases) assert.equal(maskArchiveLocation(url), masked, url);
   });
 });

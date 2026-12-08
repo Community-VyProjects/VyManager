@@ -16,6 +16,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { UserPlus, Edit2 } from "lucide-react";
 import { systemSettingsService, type LoginUser } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";
+import { userProblem } from "./login-form";
 
 interface Props {
   open: boolean;
@@ -50,16 +51,9 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
     setError(null);
 
     const name = username.trim();
-    if (!isEdit && !name) {
-      setError(t("userModal.usernameRequired"));
-      return;
-    }
-    if (!isEdit && existingNames.includes(name)) {
-      setError(tc("alreadyConfigured", { name }));
-      return;
-    }
-    if (password && !encrypted && password !== confirmPassword) {
-      setError(t("userModal.passwordMismatch"));
+    const problem = userProblem({ username, password, confirmPassword, encrypted }, isEdit ? null : existingNames);
+    if (problem) {
+      setError(problem === "exists" ? tc("alreadyConfigured", { name }) : t(`userModal.${problem}`));
       return;
     }
 

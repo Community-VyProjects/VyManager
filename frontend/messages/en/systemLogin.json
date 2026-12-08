@@ -71,7 +71,7 @@
     "editTacacsServer": "Edit TACACS+ Server {name}",
     "radiusInUse": "Remove RADIUS before adding TACACS+ servers.",
     "tacacsInUse": "Remove TACACS+ before adding RADIUS servers.",
-    "serverHost": "Server IP/Host",
+    "serverAddress": "Server IP address",
     "priority": "Priority",
     "sharedKey": "Shared Key",
     "secretPlaceholder": "secret",

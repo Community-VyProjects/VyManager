@@ -216,6 +216,8 @@ export interface SystemCapabilities {
     conntrack_ignore_protocols: string[];
     keyboard_layouts: string[];
     time_formats: string[];
+    /** `system time-zone` allowed: values (`timedatectl list-timezones` on the router). */
+    time_zones: string[];
     ctrl_alt_delete_actions: string[];
     amd_pstate_drivers: string[];
     hugepage_sizes: string[];

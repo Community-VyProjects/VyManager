@@ -71,7 +71,7 @@
     "editTacacsServer": "编辑 TACACS+ 服务器 {name}",
     "radiusInUse": "添加 TACACS+ 服务器前请先移除 RADIUS。",
     "tacacsInUse": "添加 RADIUS 服务器前请先移除 TACACS+。",
-    "serverHost": "服务器 IP/主机",
+    "serverAddress": "服务器 IP 地址",
     "priority": "优先级",
     "sharedKey": "共享密钥",
     "secretPlaceholder": "密钥",

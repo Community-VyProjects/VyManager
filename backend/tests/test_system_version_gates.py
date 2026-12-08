@@ -257,6 +257,10 @@ def test_versioned_nodes_capability_names_every_node(version, present):
 def test_value_lists_per_version(version):
     values = SystemBatchBuilder(version=version).get_capabilities()["values"]
     assert {key: values[key] for key in SHARED_VALUES} == SHARED_VALUES
+    # Both labs' ``timedatectl list-timezones`` (the ``time-zone`` allowed: script).
+    zones = values["time_zones"]
+    assert len(zones) == 598 and zones[0] == "Africa/Abidjan" and zones[-1] == "Zulu"
+    assert {"UTC", "Etc/GMT+5", "Europe/Amsterdam"} <= set(zones)
     if "1.4" in version:
         assert values["lcd_models"] == LCD_MODELS_V1_4
         assert values["conntrack_ignore_protocols"] == IGNORE_PROTOCOLS_V1_4
@@ -274,6 +278,7 @@ def test_value_lists_per_version(version):
             "network-throughput", "network-latency", "power-save", "virtual-host", "virtual-guest",
         ]  # fmt: skip
     assert set(values) == set(SHARED_VALUES) | {
+        "time_zones",
         "lcd_models",
         "conntrack_ignore_protocols",
         "conntrack_timeout_udp_states",

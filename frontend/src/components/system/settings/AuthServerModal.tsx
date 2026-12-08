@@ -113,7 +113,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
           <FormErrorLine message={error} />
 
           <div className="space-y-2">
-            <Label htmlFor="auth-server-address">{t("auth.serverHost")}</Label>
+            <Label htmlFor="auth-server-address">{t("auth.serverAddress")}</Label>
             <Input
               id="auth-server-address"
               value={address}

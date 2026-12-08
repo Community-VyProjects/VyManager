@@ -151,7 +151,7 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
         [draft.rcuNoCbs, t("kernel.rcuNoCbs")],
       ] as const;
       for (const [text, field] of cpuFields) {
-        if (cpuRange && !optionalCpuSet(text, cpuRange)) return t("errors.cpuSet", { field, max: cpuRange.max });
+        if (cpuRange && !optionalCpuSet(text, cpuRange)) return t("errors.cpuSet", { field, min: cpuRange.min, max: cpuRange.max });
       }
       const limits = [
         [draft.maxMapCount, capabilities.ranges.resource_limits_max_map_count, t("kernel.maxMapCount")],

@@ -18,7 +18,7 @@ const SHMMAX = { min: 8589934592, max: 2 ** 64 };
 describe("advanced settings save checks", () => {
   it("checks CPU sets and auto-or-range limits", () => {
     for (const good of ["", "0", "511", "1-3", "3-3", "1,2", "1,2-5,7"]) assert.equal(optionalCpuSet(good, KERNEL_CPU), true, good);
-    for (const bad of ["512", "3-1", "1-512", "1,512", "1,3-1", "1,", ",1", "1, 2", "a", "-1"]) {
+    for (const bad of ["512", "3-1", "1-512", "1,512", "1,3-1", "1,", ",1", "1, 2", "a", "-1", "1,1", "3,1", "1-3,2", "1-3,3-4"]) {
       assert.equal(optionalCpuSet(bad, KERNEL_CPU), false, bad);
     }
     assert.equal(optionalAutoOrRange("auto", SHMMAX), true);

@@ -30,7 +30,7 @@ import {
 import { AuthServerModal, type AuthProtocol } from "./AuthServerModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
 import { EditableCard, ListField, TextField, ValuesField, VrfField, useCardDraft, useSettingsSave } from "./EditableCard";
-import { listWithDraft } from "./host-mapping-form";
+import { listWithDraft } from "./settings-lists";
 import { rangeProblem } from "./settings-ranges";
 
 interface Props {

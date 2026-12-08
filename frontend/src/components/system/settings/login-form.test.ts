@@ -6,7 +6,32 @@ import {
   sshKeyProblem,
   taskIntervalValid,
   taskProblem,
+  userProblem,
 } from "./login-form";
+
+describe("userProblem", () => {
+  const user = (over: Partial<{ username: string; password: string; confirmPassword: string; encrypted: boolean }> = {}) => ({
+    username: "ann",
+    password: "",
+    confirmPassword: "",
+    encrypted: false,
+    ...over,
+  });
+
+  it("needs a new name on add", () => {
+    assert.equal(userProblem(user(), ["bob"]), null);
+    assert.equal(userProblem(user({ username: "  " }), []), "usernameRequired");
+    assert.equal(userProblem(user({ username: " bob " }), ["bob"]), "exists");
+    // An edit does not check the (fixed) name.
+    assert.equal(userProblem(user({ username: "" }), null), null);
+  });
+
+  it("checks a plain-text password against its confirmation, not a crypt hash", () => {
+    assert.equal(userProblem(user({ password: "a", confirmPassword: "b" }), null), "passwordMismatch");
+    assert.equal(userProblem(user({ password: "a", confirmPassword: "a" }), null), null);
+    assert.equal(userProblem(user({ password: "$6$x$y", encrypted: true }), null), null);
+  });
+});
 
 describe("sshKeyProblem", () => {
   const add = (over: Partial<{ keyName: string; keyType: string; keyData: string }> = {}) => ({

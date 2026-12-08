@@ -86,6 +86,7 @@ from vyos_mappers.system.system import (
     WIRELESS_NODE,
     SystemMapper,
 )
+from vyos_mappers.system.time_zones import TIME_ZONES
 
 # The item_name a client sends for a global op (the builder ignores it).
 GLOBAL_ITEM = "_"
@@ -229,6 +230,7 @@ class SystemBatchBuilder(BatchBuilder):
                 "conntrack_ignore_protocols": list(m.conntrack_ignore_protocols()),
                 "keyboard_layouts": list(KEYBOARD_LAYOUTS),
                 "time_formats": list(TIME_FORMATS),
+                "time_zones": list(TIME_ZONES),
                 "ctrl_alt_delete_actions": list(CTRL_ALT_DELETE_ACTIONS),
                 "amd_pstate_drivers": list(AMD_PSTATE_DRIVERS),
                 "hugepage_sizes": list(m.hugepage_sizes()),
@@ -273,6 +275,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_domain_search_path(domain))
 
     def set_time_zone(self, scope: str, tz: str) -> "SystemBatchBuilder":
+        self._one_of(tz, TIME_ZONES, "time zone")
         return self.add_set(self.mapper.get_time_zone_path(tz))
 
     def delete_time_zone(self, scope: str) -> "SystemBatchBuilder":
