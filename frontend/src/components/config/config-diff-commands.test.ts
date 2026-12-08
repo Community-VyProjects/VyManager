@@ -30,7 +30,15 @@ describe("generateCommands", () => {
       "delete system name-server b",
       "set system name-server c",
     ]);
-    assert.deepEqual(generateCommands({ "system.host-name": { old: "r1", new: "r2" } }, "modified"), ["set system host-name r2"]);
+    assert.deepEqual(generateCommands({ "system.host-name": { old: "r1", new: "r2" } }, "modified"), [
+      "delete system host-name r1",
+      "set system host-name r2",
+    ]);
+    // A one-value multi leaf parses as a plain value: the old value goes before the new one is set.
+    assert.deepEqual(generateCommands({ "system.name-server": { old: "b", new: "a" } }, "modified"), [
+      "delete system name-server b",
+      "set system name-server a",
+    ]);
   });
 
   it("rewrites a multi-value leaf whose order changed", () => {

@@ -40,7 +40,14 @@ function expandDeleteCommands(pathParts: string[], value: unknown): string[] {
 
 function expandModifiedCommands(pathParts: string[], change: { old: unknown; new: unknown }): string[] {
   const { old: before, new: after } = change;
-  if (!Array.isArray(before) && !Array.isArray(after)) return expandSetCommands(pathParts, after);
+  if (!Array.isArray(before) && !Array.isArray(after)) {
+    // A multi-value leaf with one value parses as a plain value too, so drop the old value by
+    // name before setting the new one; a set alone would keep both on such a leaf.
+    if (!isNode(before) && !isNode(after)) {
+      return [command("delete", pathParts, before), ...expandSetCommands(pathParts, after)];
+    }
+    return [command("delete", pathParts), ...expandSetCommands(pathParts, after)];
+  }
   // A multi-value leaf: set the values added, delete the values dropped. When that would not
   // give the new order (a reorder, or an added value before a kept one), rewrite the whole list.
   const values = (side: unknown) => (Array.isArray(side) ? side : [side]).map(String);
