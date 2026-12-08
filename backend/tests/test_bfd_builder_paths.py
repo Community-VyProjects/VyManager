@@ -1,9 +1,10 @@
 """Golden (method, args, expected_path) cases for BfdBatchBuilder.
 
-Paths checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5 (100.64.64.5).
+Paths checked with validateTmplPath on 1.4 (100.64.64.4) and 1.5 (100.64.64.5).
 """
 
 import ast
+import inspect
 from pathlib import Path
 
 import pytest
@@ -285,6 +286,25 @@ def test_bfd_builder_paths(method, args, op, expected_path, version):
     getattr(builder, method)(*args)
     ops = builder.get_operations()
     assert [(item["op"], item["path"]) for item in ops] == [(op, expected_path)]
+
+
+def test_every_builder_op_has_a_golden_row():
+    builder = BfdBatchBuilder(version="1.5")
+    ops = {
+        name
+        for name, _ in inspect.getmembers(builder, inspect.ismethod)
+        if name.startswith(("set_", "delete_", "create_"))
+    }
+    assert ops == {case[0] for case in CASES}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "1.5", "2026.09.23-0027-rolling"])
+def test_capabilities_have_no_version_branch(version):
+    """protocols bfd is the same on both labs: no version_info, every flag on."""
+    caps = BfdBatchBuilder(version=version).get_capabilities()
+    assert "version_info" not in caps
+    assert caps["version"] == version
+    assert all(feature["supported"] is True for feature in caps["features"].values())
 
 
 def test_bfd_batch_execute_runs_off_the_event_loop():
