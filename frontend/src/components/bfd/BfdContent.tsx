@@ -169,6 +169,7 @@ export function BfdContent() {
 
   const diagnosticLabel = (text: string) => {
     const key = bfdDiagnosticKey(text);
+    if (key === "unknown") return t("content.unknown");
     return key ? t(`content.diagnostics.${key}`) : text;
   };
 

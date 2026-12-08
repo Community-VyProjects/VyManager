@@ -58,6 +58,8 @@
       "reverseConcatenatedPathDown": "Reverse concatenated path down"
     },
     "duration": {
+      "year": "{count, plural, one {# year} other {# years}}",
+      "month": "{count, plural, one {# month} other {# months}}",
       "day": "{count, plural, one {# day} other {# days}}",
       "hour": "{count, plural, one {# hour} other {# hours}}",
       "minute": "{count, plural, one {# minute} other {# minutes}}",
