@@ -21,12 +21,8 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 
-function channelValue(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (trimmed === "interfering" || trimmed === "non-interfering") return trimmed;
-  return String(Number(trimmed));
-}
+/** Select item that switches the channel to a number entry. */
+const CHANNEL_NUMBER = "__number__";
 
 function isOptionalWholeInt(raw: string, min: number, max: number): boolean {
   const trimmed = raw.trim();
@@ -58,7 +54,9 @@ export function BabelInterfaceModal({
   // Form state
   const [name, setName] = useState("");
   const [type, setType] = useState("");
-  const [channel, setChannel] = useState("");
+  // "" (not set), a channel keyword, or CHANNEL_NUMBER with channelNumber.
+  const [channelChoice, setChannelChoice] = useState("");
+  const [channelNumber, setChannelNumber] = useState("");
   const [splitHorizon, setSplitHorizon] = useState("");
   const [enableTimestamps, setEnableTimestamps] = useState(false);
   const [helloInterval, setHelloInterval] = useState("");
@@ -91,7 +89,10 @@ export function BabelInterfaceModal({
       if (existingInterface) {
         setName(existingInterface.name);
         setType(existingInterface.type || "");
-        setChannel(existingInterface.channel || "");
+        const loadedChannel = existingInterface.channel || "";
+        const isNumber = loadedChannel !== "" && /^\d+$/.test(loadedChannel);
+        setChannelChoice(isNumber ? CHANNEL_NUMBER : loadedChannel);
+        setChannelNumber(isNumber ? loadedChannel : "");
         setSplitHorizon(existingInterface.split_horizon || "");
         setEnableTimestamps(existingInterface.enable_timestamps);
         setHelloInterval(
@@ -138,7 +139,8 @@ export function BabelInterfaceModal({
   const resetForm = () => {
     setName("");
     setType("");
-    setChannel("");
+    setChannelChoice("");
+    setChannelNumber("");
     setSplitHorizon("");
     setEnableTimestamps(false);
     setHelloInterval("");
@@ -161,13 +163,11 @@ export function BabelInterfaceModal({
       return t("interfaceModal.selectInterface");
     }
 
-    if (channel.trim()) {
-      const channelVal = channel.trim();
-      if (channelVal !== "interfering" && channelVal !== "non-interfering") {
-        if (!isOptionalWholeInt(channelVal, 1, 254)) {
-          return t("interfaceModal.channelInvalid");
-        }
-      }
+    if (
+      channelChoice === CHANNEL_NUMBER &&
+      (!channelNumber.trim() || !isOptionalWholeInt(channelNumber, 1, 254))
+    ) {
+      return t("interfaceModal.channelInvalid");
     }
 
     if (!isOptionalWholeInt(helloInterval, 20, 655340)) {
@@ -215,7 +215,10 @@ export function BabelInterfaceModal({
       const config: BabelInterface = {
         name: name.trim(),
         type: type || null,
-        channel: channelValue(channel),
+        channel:
+          channelChoice === CHANNEL_NUMBER
+            ? String(parseInt(channelNumber.trim(), 10))
+            : channelChoice || null,
         split_horizon: splitHorizon || null,
         enable_timestamps: enableTimestamps,
         hello_interval: helloInterval.trim()
@@ -250,8 +253,7 @@ export function BabelInterfaceModal({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) resetForm();
-        onOpenChange(next);
+        if (!next && !loading) handleClose();
       }}
     >
       <DialogContent className="max-w-lg">
@@ -298,12 +300,28 @@ export function BabelInterfaceModal({
               {/* Channel */}
               <div className="space-y-2">
                 <Label htmlFor="babel-iface-channel">{t("fields.channel")}</Label>
-                <Input
+                <NamedListSelect
                   id="babel-iface-channel"
-                  value={channel}
-                  onChange={(e) => setChannel(e.target.value)}
-                  placeholder={t("interfaceModal.channelPlaceholder")}
+                  value={channelChoice}
+                  names={[
+                    ...(capabilities?.features.interfaces.channel_keywords || []),
+                    CHANNEL_NUMBER,
+                  ]}
+                  onValueChange={setChannelChoice}
+                  noneLabel={tc("notSet")}
+                  labels={{ [CHANNEL_NUMBER]: t("interfaceModal.channelNumber") }}
                 />
+                {channelChoice === CHANNEL_NUMBER && (
+                  <Input
+                    id="babel-iface-channel-number"
+                    type="number"
+                    min={1}
+                    max={254}
+                    value={channelNumber}
+                    onChange={(e) => setChannelNumber(e.target.value)}
+                    placeholder={t("interfaceModal.channelPlaceholder")}
+                  />
+                )}
               </div>
 
               {/* Split Horizon */}

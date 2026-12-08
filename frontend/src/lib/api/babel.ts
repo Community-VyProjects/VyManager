@@ -68,6 +68,7 @@ export interface BabelCapabilities {
       description: string;
       type_values: string[];
       split_horizon_values: string[];
+      channel_keywords: string[];
     };
     parameters: { supported: boolean; description: string };
     redistribute: {

@@ -144,7 +144,12 @@ export function BabelDistributeListInterfaceModal({
   const plNames = family === "ipv4" ? prefixListNames.ipv4 : prefixListNames.ipv6;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !loading) handleClose();
+      }}
+    >
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>

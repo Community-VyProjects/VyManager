@@ -43,10 +43,20 @@ class BabelMapper(BaseFeatureMapper):
         """``interface <if> split-horizon`` allowed values (both labs)."""
         return ["default", "enable", "disable"]
 
+    def channel_keywords(self) -> List[str]:
+        """``interface <if> channel`` keywords; a number 1-254 is also allowed (both labs)."""
+        return ["interfering", "non-interfering"]
+
     @staticmethod
     def _require_choice(kind: str, value: str, allowed: List[str]) -> None:
         if value not in allowed:
             raise ValueError(f"{kind} {value} is not supported on this device")
+
+    def _require_channel(self, channel: str) -> None:
+        if channel in self.channel_keywords():
+            return
+        if not (channel.isdigit() and 1 <= int(channel) <= 254):
+            raise ValueError(f"channel {channel} is not supported on this device")
 
     # ========================================================================
     # Interface Paths
@@ -60,6 +70,7 @@ class BabelMapper(BaseFeatureMapper):
         return ["protocols", "babel", "interface", interface, "type", iface_type]
 
     def get_interface_channel(self, interface: str, channel: str) -> List[str]:
+        self._require_channel(channel)
         return ["protocols", "babel", "interface", interface, "channel", channel]
 
     def get_interface_hello_interval(self, interface: str, interval: str) -> List[str]:

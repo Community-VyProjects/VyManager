@@ -155,3 +155,18 @@ def test_interface_value_lists_come_from_the_mapper(version):
         builder.set_interface_type("eth0", "bogus")
     with pytest.raises(ValueError, match="split-horizon poison-reverse is not supported"):
         builder.set_interface_split_horizon("eth0", "poison-reverse")
+
+
+@pytest.mark.parametrize("version", ["1.4", "2026.09.23-rolling"])
+def test_channel_takes_a_keyword_or_1_to_254(version):
+    caps = BabelBatchBuilder(version=version).get_capabilities()["features"]["interfaces"]
+    assert caps["channel_keywords"] == ["interfering", "non-interfering"]
+    builder = BabelBatchBuilder(version=version)
+    for value in ("interfering", "non-interfering", "1", "254"):
+        builder.set_interface_channel("eth0", value)
+    assert [op["path"][-1] for op in builder.get_operations()] == [
+        "interfering", "non-interfering", "1", "254",
+    ]
+    for bad in ("0", "255", "-1", "auto", ""):
+        with pytest.raises(ValueError, match="is not supported"):
+            builder.set_interface_channel("eth0", bad)
