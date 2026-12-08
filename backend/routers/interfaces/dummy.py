@@ -6,7 +6,7 @@ Dummy interfaces do not support physical properties like speed/duplex.
 """
 
 import logging
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict
@@ -15,6 +15,9 @@ from starlette.concurrency import run_in_threadpool
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
+from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.dummy import DummyInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -38,12 +41,13 @@ class DummyInterfaceConfig(BaseModel):
     description: Optional[str] = None
     vrf: Optional[str] = None
     mtu: Optional[str] = None
-    disable: Optional[bool] = None
-    ip_disable_forwarding: Optional[bool] = None
+    disable: bool = False
+    ip_disable_forwarding: bool = False
     ip_source_validation: Optional[str] = None
-    ipv6_disable_forwarding: Optional[bool] = None
+    ipv6_disable_forwarding: bool = False
     ipv6_address_eui64: List[str] = Field(default_factory=list)
-    ipv6_address_no_default_link_local: Optional[bool] = None
+    ipv6_address_no_default_link_local: bool = False
+    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
     redirect: Optional[str] = None
@@ -59,6 +63,7 @@ class DummyInterfacesConfigResponse(BaseModel):
     total: int = 0
     by_type: Dict[str, int] = Field(default_factory=dict)
     by_vrf: Dict[str, int] = Field(default_factory=dict)
+    netns_names: List[str] = Field(default_factory=list)
 
 
 # ============================================================================
@@ -71,7 +76,6 @@ async def get_capabilities(request: Request) -> Dict[str, Any]:
     """Return version-aware feature capabilities for dummy interfaces."""
     await require_read_permission(request, FeatureGroup.DUMMY)
     service = get_session_vyos_service(request)
-    from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
     builder = DummyInterfaceBuilderMixin(version=service.get_version())
     return builder.get_capabilities()
 
@@ -83,12 +87,13 @@ async def get_config(http_request: Request, refresh: bool = False) -> DummyInter
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("dummy", {})
-
-        from vyos_mappers.interfaces.dummy_versions import get_dummy_mapper
-        mapper = get_dummy_mapper(service.get_version())
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return DummyInterfacesConfigResponse(**parsed)
+        mapper = cast(
+            DummyInterfaceMapper,
+            CommandMapperRegistry.get_mapper("interface_dummy", service.get_version()),
+        )
+        return DummyInterfacesConfigResponse(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -122,6 +127,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_ipv6_address_eui64` | Yes | Remove EUI-64 prefix |
     | `set_ipv6_address_no_default_link_local` | No | Remove default link-local |
     | `delete_ipv6_address_no_default_link_local` | No | Restore default link-local |
+    | `delete_mirror` | No | Remove the whole mirror node |
     | `set_mirror_ingress` | Yes | Mirror ingress to interface |
     | `delete_mirror_ingress` | No | Remove ingress mirror |
     | `set_mirror_egress` | Yes | Mirror egress to interface |
