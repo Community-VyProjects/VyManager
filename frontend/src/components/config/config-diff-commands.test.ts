@@ -33,6 +33,26 @@ describe("generateCommands", () => {
     assert.deepEqual(generateCommands({ "system.host-name": { old: "r1", new: "r2" } }, "modified"), ["set system host-name r2"]);
   });
 
+  it("rewrites a multi-value leaf whose order changed", () => {
+    assert.deepEqual(generateCommands({ "system.name-server": { old: ["a", "b"], new: ["b", "a"] } }, "modified"), [
+      "delete system name-server",
+      "set system name-server b",
+      "set system name-server a",
+    ]);
+    assert.deepEqual(generateCommands({ "system.name-server": { old: ["a", "b"], new: ["c", "a"] } }, "modified"), [
+      "delete system name-server",
+      "set system name-server c",
+      "set system name-server a",
+    ]);
+  });
+
+  it("prints an empty value as '' and quotes glob brackets", () => {
+    assert.deepEqual(generateCommands({ "system.description": "", "system.note": "a[1]" }, "added"), [
+      "set system description ''",
+      "set system note 'a[1]'",
+    ]);
+  });
+
   it("quotes a value the shell would split or expand, an inner quote as '\\''", () => {
     assert.deepEqual(generateCommands({ "system.login.banner.pre-login": "it's $HOME; ok" }, "added"), [
       "set system login banner pre-login 'it'\\''s $HOME; ok'",
