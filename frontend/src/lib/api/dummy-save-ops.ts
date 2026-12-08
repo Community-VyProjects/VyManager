@@ -273,9 +273,9 @@ function isAddress(value: string): boolean {
 
 /**
  * An added address's host part. Below /31 an IPv4 network address (host bits
- * all zero) or broadcast address (all one) is rejected by the 1.5 interface
- * address validator; 1.4 accepts them, so a stored one is not re-checked.
- * IPv6 network addresses are left to the device.
+ * all zero) is rejected by both labs, and a broadcast address (all one) by the
+ * 1.5 interface-address validator; 1.4 accepts a broadcast address, so a
+ * stored one is not re-checked. IPv6 network addresses are left to the device.
  */
 function isHostAddress(value: string): boolean {
   if (value.includes(":")) return true;

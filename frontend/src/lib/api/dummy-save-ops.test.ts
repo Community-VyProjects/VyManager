@@ -309,9 +309,10 @@ describe("dummyProblem", () => {
   });
 
   it("does not block an unrelated edit on a value 1.4 stored", () => {
-    // 1.4 commits these; 1.5 rejects them at set. Kept as they are, they pass.
+    // 1.4 commits a broadcast address and an eui64 prefix with host bits; 1.5
+    // rejects both at set. Kept as they are, they pass.
     const loaded = bare({
-      addresses: ["10.0.0.255/24", "10.0.1.0/24"],
+      addresses: ["10.0.0.255/24"],
       ipv6_address_eui64: ["2001:db8::1/64"],
     });
     for (const c of [CAPS14, CAPS15]) {
