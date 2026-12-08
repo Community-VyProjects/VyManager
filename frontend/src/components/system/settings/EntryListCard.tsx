@@ -10,12 +10,9 @@ import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Edit2, Plus, Trash2 } from "lucide-react";
-import { useToast } from "@/hooks/useToast";
-import { beginSave } from "@/lib/pending-signal";
-import { thrownMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
-import { failedSaveMessage } from "./save-results";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import { useSettingsSave } from "./EditableCard";
 
 export interface Entry {
   name: string;
@@ -80,14 +77,13 @@ export function EntryListCard({
 }: Props) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
-  const { toast } = useToast();
+  const { busy, run } = useSettingsSave(onChanged);
 
   const [adding, setAdding] = useState(false);
   const [addName, setAddName] = useState("");
   const [addValue, setAddValue] = useState("");
   const [editing, setEditing] = useState<string | null>(null);
   const [editValue, setEditValue] = useState("");
-  const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
@@ -100,7 +96,6 @@ export function EntryListCard({
   };
 
   const handleAdd = async () => {
-    const staged = beginSave();
     const name = addName.trim();
     const value = addValue.trim();
     const problem = !name
@@ -112,78 +107,35 @@ export function EntryListCard({
       setFormError(problem);
       return;
     }
-    setBusy(true);
     setFormError(null);
-    try {
-      const result = await onAdd(name, value);
-      const failed = failedSaveMessage(result, tc("saveFailed"));
-      if (failed) {
-        setFormError(failed);
-        return;
-      }
-      if (staged()) toast.staged(savedToast);
-      closeForms();
-      onChanged();
-    } catch (err) {
-      setFormError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setBusy(false);
-    }
+    if (await run(() => onAdd(name, value), savedToast, setFormError)) closeForms();
   };
 
+  /** An inline edit: its error names the entry, since it shows above the whole list. */
   const handleEdit = async () => {
-    const staged = beginSave();
     if (!editing || !onEdit) return;
+    const name = editing;
+    const fail = (message: string) => setFormError(tc("rowError", { name, error: message }));
     const value = editValue.trim();
     const before = entries.find((e) => e.name === editing)?.value ?? "";
     if (value === before) {
       closeForms();
       return;
     }
-    const problem = checkEdit?.(editing, value) ?? null;
+    const problem = checkEdit?.(name, value) ?? null;
     if (problem) {
-      setFormError(problem);
+      fail(problem);
       return;
     }
-    setBusy(true);
     setFormError(null);
-    try {
-      const result = await onEdit(editing, value);
-      const failed = failedSaveMessage(result, tc("saveFailed"));
-      if (failed) {
-        setFormError(failed);
-        return;
-      }
-      if (staged()) toast.staged(savedToast);
-      closeForms();
-      onChanged();
-    } catch (err) {
-      setFormError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setBusy(false);
-    }
+    if (await run(() => onEdit(name, value), savedToast, fail)) closeForms();
   };
 
   const handleRemove = async () => {
-    const staged = beginSave();
     if (!removeTarget) return;
-    setBusy(true);
+    const name = removeTarget;
     setRemoveError(null);
-    try {
-      const result = await onRemove(removeTarget);
-      const failed = failedSaveMessage(result, tc("deleteFailed"));
-      if (failed) {
-        setRemoveError(failed);
-        return;
-      }
-      if (staged()) toast.staged(removedToast);
-      setRemoveOpen(false);
-      onChanged();
-    } catch (err) {
-      setRemoveError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setBusy(false);
-    }
+    if (await run(() => onRemove(name), removedToast, setRemoveError, tc("deleteFailed"))) setRemoveOpen(false);
   };
 
   const fieldControl = (field: EntryField, fieldId: string, value: string, onChange: (v: string) => void) =>

@@ -7,7 +7,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,8 +20,7 @@ import {
   type RadiusServer,
   type TacacsServer,
 } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "./save-results";
+import { useSettingsSave } from "./EditableCard";
 import {
   AUTH_PORT_BOUNDS,
   AUTH_TIMEOUT_BOUNDS,
@@ -59,7 +57,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
     timeout: leafText(radius?.timeout),
     disable: server?.disable ?? false,
   });
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
   const update = (patch: Partial<AuthServerValues>) => setValues((prev) => ({ ...prev, ...patch }));
@@ -78,7 +76,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
       server?.server ?? null,
     );
     if (problem) {
-      setError(t(`auth.${problem}`));
+      setError(problem === "exists" ? tc("alreadyConfigured", { name: address.trim() }) : t(`auth.${problem}`));
       return;
     }
     const out = rangeProblem([
@@ -91,28 +89,16 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
         : []),
     ]);
     if (out) {
-      setError(tc("rangeError", { field: out.field, min: out.min, max: out.max }));
+      setError(tc("rangeError", { ...out }));
       return;
     }
 
-    setLoading(true);
-    try {
-      const name = server?.server ?? address.trim();
-      const result = isRadius
-        ? await systemSettingsService.saveRadiusServer(name, server as RadiusServer | null, values)
-        : await systemSettingsService.saveTacacsServer(name, server as TacacsServer | null, values);
-      const refused = failedSaveMessage(result, isEdit ? tc("operationFailed") : t("auth.addServerFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setLoading(false);
-    }
+    const name = server?.server ?? address.trim();
+    const send = () =>
+      isRadius
+        ? systemSettingsService.saveRadiusServer(name, server as RadiusServer | null, values)
+        : systemSettingsService.saveTacacsServer(name, server as TacacsServer | null, values);
+    if (await run(send, t("auth.serverSaved", { name }), setError)) onOpenChange(false);
   };
 
   const title = isRadius
@@ -125,10 +111,9 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[480px]">
+      <DialogContent className="sm:max-w-[480px]" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          <DialogDescription>{isRadius ? t("auth.radiusDescription") : t("auth.tacacsDescription")}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
@@ -166,7 +151,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
                 inputMode="numeric"
                 value={values.port}
                 onChange={(e) => update({ port: e.target.value })}
-                placeholder={isRadius ? "1812" : "49"}
+                placeholder={tc("rangePlaceholder", { ...AUTH_PORT_BOUNDS })}
               />
             </div>
             {isRadius && (
@@ -178,7 +163,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
                     inputMode="numeric"
                     value={values.priority}
                     onChange={(e) => update({ priority: e.target.value })}
-                    placeholder={`${RADIUS_PRIORITY_BOUNDS.min}-${RADIUS_PRIORITY_BOUNDS.max}`}
+                    placeholder={tc("rangePlaceholder", { ...RADIUS_PRIORITY_BOUNDS })}
                   />
                 </div>
                 <div className="space-y-2">
@@ -188,7 +173,7 @@ export function AuthServerModal({ protocol, open, onOpenChange, server, servers,
                     inputMode="numeric"
                     value={values.timeout}
                     onChange={(e) => update({ timeout: e.target.value })}
-                    placeholder={`${AUTH_TIMEOUT_BOUNDS.min}-${AUTH_TIMEOUT_BOUNDS.max}`}
+                    placeholder={tc("rangePlaceholder", { ...AUTH_TIMEOUT_BOUNDS })}
                   />
                 </div>
               </>

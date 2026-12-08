@@ -38,11 +38,8 @@ import {
   type TaskSchedulerTask,
   type TaskValues,
 } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { useToast } from "@/hooks/useToast";
-import { beginSave } from "@/lib/pending-signal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
-import { failedSaveMessage } from "./save-results";
+import { useSettingsSave } from "./EditableCard";
 import { taskProblem } from "./login-form";
 
 interface Props {
@@ -66,7 +63,6 @@ interface TaskModalProps {
 function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskModalProps) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const { toast } = useToast();
   const [name, setName] = useState(task?.name ?? "");
   const [values, setValues] = useState<TaskValues>({
     crontabSpec: leafText(task?.crontab_spec),
@@ -74,7 +70,7 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
     executablePath: leafText(task?.executable_path),
     executableArguments: leafText(task?.executable_arguments),
   });
-  const [saving, setSaving] = useState(false);
+  const { busy: saving, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
   const update = (patch: Partial<TaskValues>) => setValues((prev) => ({ ...prev, ...patch }));
@@ -85,29 +81,14 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
   };
 
   const handleSave = async () => {
-    const staged = beginSave();
     setError(null);
-    const problem = taskProblem({ name, interval: values.interval }, task ? null : existingNames);
+    const problem = taskProblem({ name, ...values }, task ? null : existingNames);
     if (problem) {
-      setError(t(`scheduler.${problem}`));
+      setError(problem === "exists" ? tc("alreadyConfigured", { name: name.trim() }) : t(`scheduler.${problem}`));
       return;
     }
-    setSaving(true);
-    try {
-      const result = await systemSettingsService.saveTask(task?.name ?? name.trim(), task, values);
-      const refused = failedSaveMessage(result, task ? t("scheduler.updateFailed") : t("scheduler.createFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      if (staged()) toast.staged(task ? t("scheduler.updated") : t("scheduler.created"));
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setSaving(false);
-    }
+    const send = () => systemSettingsService.saveTask(task?.name ?? name.trim(), task, values);
+    if (await run(send, task ? t("scheduler.updated") : t("scheduler.created"), setError)) onOpenChange(false);
   };
 
   return (
@@ -192,7 +173,6 @@ function TaskModal({ open, onOpenChange, task, existingNames, onSuccess }: TaskM
 export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const { toast } = useToast();
 
   const [modalKey, setModalKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
@@ -201,8 +181,8 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   // The subject outlives close so the dialog text does not flip during the animation.
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { busy: deleting, run } = useSettingsSave(onRefresh);
 
   const tasks = config.task_scheduler;
 
@@ -219,25 +199,11 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleDelete = async () => {
-    const staged = beginSave();
     if (!deleteTarget) return;
-    setDeleting(true);
     setDeleteError(null);
-    try {
-      const result = await systemSettingsService.deleteTask(deleteTarget);
-      const refused = failedSaveMessage(result, t("scheduler.deleteFailed"));
-      if (refused) {
-        setDeleteError(refused);
-        return;
-      }
-      if (staged()) toast.staged(t("scheduler.deleted"));
-      setDeleteOpen(false);
-      onRefresh();
-    } catch (err) {
-      setDeleteError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setDeleting(false);
-    }
+    const name = deleteTarget;
+    const send = () => systemSettingsService.deleteTask(name);
+    if (await run(send, t("scheduler.deleted"), setDeleteError, tc("deleteFailed"))) setDeleteOpen(false);
   };
 
   return (
@@ -283,7 +249,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
                     <TableCell className="font-medium">{task.name}</TableCell>
                     <TableCell className="font-mono text-xs">
                       {task.crontab_spec ? (
-                        <span title={t("scheduler.cronExpressionTitle")}>{task.crontab_spec}</span>
+                        <span title={t("scheduler.cronExpression")}>{task.crontab_spec}</span>
                       ) : task.interval ? (
                         <span title={t("scheduler.interval")}>{task.interval}</span>
                       ) : (
@@ -343,7 +309,7 @@ export function TaskSchedulerPanel({ config, isReadOnly, onRefresh }: Props) {
         busy={deleting}
         error={deleteError}
         onCancel={() => setDeleteOpen(false)}
-        onConfirm={handleDelete}
+        onConfirm={() => void handleDelete()}
       />
     </div>
   );

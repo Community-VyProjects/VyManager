@@ -20,7 +20,7 @@ describe("sshKeyProblem", () => {
     assert.equal(sshKeyProblem(add(), []), null);
     assert.equal(sshKeyProblem(add({ keyName: " " }), []), "keyNameRequired");
     assert.equal(sshKeyProblem(add({ keyName: "a,b" }), []), "keyNameComma");
-    assert.equal(sshKeyProblem(add({ keyName: " laptop " }), ["laptop"]), "keyNameExists");
+    assert.equal(sshKeyProblem(add({ keyName: " laptop " }), ["laptop"]), "exists");
     assert.equal(sshKeyProblem(add({ keyType: "" }), []), "keyTypeRequired");
     assert.equal(sshKeyProblem(add({ keyData: "  " }), []), "keyDataRequired");
   });
@@ -38,7 +38,7 @@ describe("authServerProblem", () => {
 
   it("needs a new address and a key on add", () => {
     assert.equal(authServerProblem({ server: "", key: "k", disable: false }, servers, null), "serverRequired");
-    assert.equal(authServerProblem({ server: " 10.0.0.1 ", key: "k", disable: false }, servers, null), "serverExists");
+    assert.equal(authServerProblem({ server: " 10.0.0.1 ", key: "k", disable: false }, servers, null), "exists");
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "", disable: false }, servers, null), "keyRequired");
     assert.equal(authServerProblem({ server: "10.0.0.3", key: "k", disable: false }, servers, null), null);
   });
@@ -57,7 +57,7 @@ describe("authServerProblem", () => {
 describe("operatorGroupProblem", () => {
   it("needs a new name and one allowed command", () => {
     assert.equal(operatorGroupProblem({ name: "", allow: ["show"] }, []), "nameRequired");
-    assert.equal(operatorGroupProblem({ name: "ops", allow: ["show"] }, ["ops"]), "nameExists");
+    assert.equal(operatorGroupProblem({ name: "ops", allow: ["show"] }, ["ops"]), "exists");
     assert.equal(operatorGroupProblem({ name: "ops", allow: [] }, []), "allowRequired");
     assert.equal(operatorGroupProblem({ name: "ops", allow: ["show"] }, null), null);
   });
@@ -69,10 +69,25 @@ describe("task checks", () => {
     for (const bad of ["0", "1w", "h", "1.5h", "-1d"]) assert.equal(taskIntervalValid(bad), false, bad);
   });
 
+  const task = (over: Partial<{ name: string; interval: string; crontabSpec: string; executablePath: string }> = {}) => ({
+    name: "x",
+    interval: "1h",
+    crontabSpec: "",
+    executablePath: "/usr/bin/true",
+    ...over,
+  });
+
   it("needs a new name on add", () => {
-    assert.equal(taskProblem({ name: " ", interval: "" }, []), "nameRequired");
-    assert.equal(taskProblem({ name: "backup", interval: "" }, ["backup"]), "nameExists");
-    assert.equal(taskProblem({ name: "x", interval: "1w" }, null), "intervalInvalid");
-    assert.equal(taskProblem({ name: "x", interval: "1h" }, null), null);
+    assert.equal(taskProblem(task({ name: " " }), []), "nameRequired");
+    assert.equal(taskProblem(task({ name: "backup" }), ["backup"]), "exists");
+    assert.equal(taskProblem(task({ interval: "1w" }), null), "intervalInvalid");
+    assert.equal(taskProblem(task(), null), null);
+  });
+
+  it("needs an executable path and exactly one of interval and crontab-spec", () => {
+    assert.equal(taskProblem(task({ executablePath: "  " }), []), "pathRequired");
+    assert.equal(taskProblem(task({ interval: "" }), null), "scheduleRequired");
+    assert.equal(taskProblem(task({ crontabSpec: "0 2 * * *" }), null), "scheduleRequired");
+    assert.equal(taskProblem(task({ interval: "", crontabSpec: "0 2 * * *" }), null), null);
   });
 });

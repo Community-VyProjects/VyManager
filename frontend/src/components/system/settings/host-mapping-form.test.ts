@@ -48,7 +48,7 @@ describe("hostMappingProblem", () => {
   });
 
   it("refuses an Add of a configured host name, trimmed", () => {
-    assert.equal(hostMappingProblem(draft({ hostname: " srv.local ", inet: ["10.0.0.1"] }), ["srv.local"]), "hostnameExists");
+    assert.equal(hostMappingProblem(draft({ hostname: " srv.local ", inet: ["10.0.0.1"] }), ["srv.local"]), "exists");
     assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1"] }), ["other.local"]), null);
     // Editing passes no names: the host is its own.
     assert.equal(hostMappingProblem(draft({ inet: ["10.0.0.1"] }), null), null);

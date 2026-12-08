@@ -11,40 +11,29 @@ import {
   systemSettingsService,
   configManagementOps,
   configManagementValues,
+  SECRET_MASK,
   type SystemConfig,
 } from "@/lib/api/system-settings";
-import { useToast } from "@/hooks/useToast";
-import { beginSave } from "@/lib/pending-signal";
-import { thrownMessage } from "@/lib/api-error";
 import { ArchiveRestoreModal } from "./ArchiveRestoreModal";
-import { EditableCard, TextField, useCardDraft } from "./EditableCard";
+import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
-import { failedSaveMessage } from "./save-results";
 import { COMMIT_REVISIONS_BOUNDS } from "./advanced-form";
 import { rangeProblem } from "./settings-ranges";
 
 interface Props {
   config: SystemConfig;
   canEdit: boolean;
-  isReadOnly: boolean;
   onRefresh: () => void;
 }
 
-/** Hide the password of an archive URL on screen. */
-function maskCredentials(url: string): string {
-  try {
-    const parsed = new URL(url);
-    if (parsed.password) parsed.password = "***";
-    return parsed.toString();
-  } catch {
-    return url.replace(/:([^@/]+)@/, ":***@");
-  }
-}
-
-export function ConfigManagementCard({ config, canEdit, isReadOnly, onRefresh }: Props) {
+/**
+ * Commit revisions and the commit-archive locations. A location comes back with its password masked
+ * (`user:***@`); that masked string names it to the delete op, the file list, the diff and the
+ * restore, and the router resolves it.
+ */
+export function ConfigManagementCard({ config, canEdit, onRefresh }: Props) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
-  const { toast } = useToast();
   const locations = config.config_management.archive_locations;
 
   const card = useCardDraft({
@@ -59,65 +48,49 @@ export function ConfigManagementCard({ config, canEdit, isReadOnly, onRefresh }:
     onRefresh,
   });
 
+  const { busy: archiveBusy, run } = useSettingsSave(onRefresh);
   const [archiveInput, setArchiveInput] = useState("");
-  const [archiveBusy, setArchiveBusy] = useState(false);
   const [archiveError, setArchiveError] = useState<string | null>(null);
+  // One location, or null for the whole commit-archive node.
   const [removeTarget, setRemoveTarget] = useState<string | null>(null);
   const [removeOpen, setRemoveOpen] = useState(false);
   const [removeError, setRemoveError] = useState<string | null>(null);
   const [browseTarget, setBrowseTarget] = useState<string | null>(null);
 
+  const askRemove = (location: string | null) => {
+    setRemoveTarget(location);
+    setRemoveError(null);
+    setRemoveOpen(true);
+  };
+
   const handleAddArchive = async () => {
-    const staged = beginSave();
     const url = archiveInput.trim();
     if (!url) {
       setArchiveError(t("errors.required", { field: t("cm.archiveLocation") }));
       return;
     }
-    if (locations.includes(url)) {
-      setArchiveError(tc("alreadyConfigured", { name: maskCredentials(url) }));
+    // The router needs the real URL; a masked one would store the mask as the password.
+    if (url.includes(SECRET_MASK)) {
+      setArchiveError(t("cm.locationMask"));
       return;
     }
-    setArchiveBusy(true);
+    if (locations.includes(url)) {
+      setArchiveError(tc("alreadyConfigured", { name: url }));
+      return;
+    }
     setArchiveError(null);
-    try {
-      const result = await systemSettingsService.addArchiveLocation(url);
-      const failed = failedSaveMessage(result, tc("saveFailed"));
-      if (failed) {
-        setArchiveError(failed);
-        return;
-      }
-      if (staged()) toast.staged(t("cm.archiveAdded"));
+    if (await run(() => systemSettingsService.addArchiveLocation(url), t("cm.archiveAdded"), setArchiveError)) {
       setArchiveInput("");
-      onRefresh();
-    } catch (err) {
-      setArchiveError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setArchiveBusy(false);
     }
   };
 
   const handleRemoveArchive = async () => {
-    const staged = beginSave();
-    if (!removeTarget) return;
-    setArchiveBusy(true);
+    const location = removeTarget;
     setRemoveError(null);
-    try {
-      const last = locations.length === 1 && locations[0] === removeTarget;
-      const result = await systemSettingsService.deleteArchiveLocation(removeTarget, last);
-      const failed = failedSaveMessage(result, tc("deleteFailed"));
-      if (failed) {
-        setRemoveError(failed);
-        return;
-      }
-      if (staged()) toast.staged(t("cm.archiveRemoved"));
-      setRemoveOpen(false);
-      onRefresh();
-    } catch (err) {
-      setRemoveError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setArchiveBusy(false);
-    }
+    const send = () =>
+      location === null ? systemSettingsService.deleteCommitArchive() : systemSettingsService.deleteArchiveLocation(location);
+    const done = location === null ? t("cm.archivesRemoved") : t("cm.archiveRemoved");
+    if (await run(send, done, setRemoveError, tc("deleteFailed"))) setRemoveOpen(false);
   };
 
   return (
@@ -128,17 +101,30 @@ export function ConfigManagementCard({ config, canEdit, isReadOnly, onRefresh }:
           label={t("cm.commitRevisions")}
           value={card.shown.commitRevisions}
           editing={card.editing}
-          numeric
-          placeholder={t("rangePlaceholder", { ...COMMIT_REVISIONS_BOUNDS })}
+          bounds={COMMIT_REVISIONS_BOUNDS}
           onChange={(commitRevisions) => card.update({ commitRevisions })}
         />
       </div>
       <div className="space-y-2">
-        <Label htmlFor="cm-archive-location">{t("cm.archiveLocations")}</Label>
+        <div className="flex items-center justify-between gap-2">
+          <Label htmlFor="cm-archive-location">{t("cm.archiveLocations")}</Label>
+          {canEdit && locations.length > 0 && (
+            <Button
+              variant="outline"
+              size="sm"
+              className="text-destructive"
+              disabled={archiveBusy}
+              onClick={() => askRemove(null)}
+            >
+              <Trash2 className="h-4 w-4 mr-2" />
+              {t("cm.removeAllArchives")}
+            </Button>
+          )}
+        </div>
         {locations.length === 0 && <p className="text-sm text-muted-foreground">{t("cm.noArchives")}</p>}
         {locations.map((location) => (
           <div key={location} className="flex items-center justify-between bg-muted/30 rounded px-3 py-2">
-            <span className="font-mono text-sm truncate flex-1 mr-2">{maskCredentials(location)}</span>
+            <span className="font-mono text-sm truncate flex-1 mr-2">{location}</span>
             <div className="flex items-center gap-1">
               <Button
                 variant="ghost"
@@ -157,11 +143,7 @@ export function ConfigManagementCard({ config, canEdit, isReadOnly, onRefresh }:
                   className="text-destructive h-6 w-6 p-0"
                   aria-label={tc("remove")}
                   disabled={archiveBusy}
-                  onClick={() => {
-                    setRemoveTarget(location);
-                    setRemoveError(null);
-                    setRemoveOpen(true);
-                  }}
+                  onClick={() => askRemove(location)}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
@@ -197,11 +179,12 @@ export function ConfigManagementCard({ config, canEdit, isReadOnly, onRefresh }:
       </div>
       <SettingsConfirmDialog
         open={removeOpen}
-        title={t("cm.removeArchiveTitle")}
-        description={t.rich("cm.removeArchiveConfirm", {
-          location: maskCredentials(removeTarget ?? ""),
-          strong: (chunks) => <strong>{chunks}</strong>,
-        })}
+        title={removeTarget === null ? t("cm.removeAllArchives") : t("cm.removeArchiveTitle")}
+        description={
+          removeTarget === null
+            ? t("cm.removeAllArchivesConfirm")
+            : t.rich("cm.removeArchiveConfirm", { location: removeTarget, strong: (chunks) => <strong>{chunks}</strong> })
+        }
         actionLabel={tc("remove")}
         busyLabel={tc("removing")}
         busy={archiveBusy}
@@ -213,7 +196,7 @@ export function ConfigManagementCard({ config, canEdit, isReadOnly, onRefresh }:
         location={browseTarget}
         onClose={() => setBrowseTarget(null)}
         onRestored={onRefresh}
-        isReadOnly={isReadOnly}
+        isReadOnly={!canEdit}
       />
     </EditableCard>
   );

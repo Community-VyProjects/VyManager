@@ -20,18 +20,13 @@
   },
   "general": {
     "saved": "General settings saved",
-    "saveFailed": "Failed to save settings",
-    "description": "Hostname, domain, name servers, timezone, and performance profile.",
     "hostname": "Hostname",
     "domainName": "Domain Name",
     "performanceProfile": "Performance Profile",
-    "defaultNotSet": "Default (not set)",
     "nameServers": "Name Servers",
-    "domainSearch": "Domain Search",
-    "noneConfigured": "None configured"
+    "domainSearch": "Domain Search"
   },
   "hostMap": {
-    "deleteFailedDetail": "Failed to delete host mapping",
     "removed": "Host mapping removed",
     "title": "Static Host Mapping",
     "description": "Map hostnames to static IP addresses for local DNS resolution.",
@@ -44,13 +39,11 @@
   },
   "hostModal": {
     "hostnameRequired": "Hostname is required.",
-    "hostnameExists": "A mapping for this hostname already exists.",
     "ipRequired": "At least one IP address is required.",
     "ipInvalid": "Each IP address must be an IPv4 or IPv6 address.",
-    "createFailed": "Failed to create host mapping",
+    "saved": "Host mapping {name} saved",
     "title": "Add Static Host Mapping",
     "editTitle": "Edit Static Host Mapping: {name}",
-    "description": "Map a hostname to a static IP address.",
     "ipAddresses": "IP Addresses",
     "aliasesOptional": "Aliases (optional)"
   }

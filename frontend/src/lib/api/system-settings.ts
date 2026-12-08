@@ -15,10 +15,28 @@ export interface VyOSResponse {
 // Capabilities
 // ============================================================================
 
-export interface PerformanceOption {
-  value: string;
-  label: string;
-  description: string;
+export interface NumberRange {
+  min: number;
+  max: number;
+}
+
+/**
+ * Bounds of each numeric leaf the builder range-checks on this device (lab val_help/syntax ranges);
+ * a key is present only where the device has the leaf.
+ */
+export interface SystemRanges {
+  conntrack_log_queue_size: NumberRange;
+  ip_import_table: NumberRange;
+  sflow_sampling_rate: NumberRange;
+  sflow_polling: NumberRange;
+  sflow_drop_monitor_limit: NumberRange;
+  sflow_server_port: NumberRange;
+  /** 1.4 only */
+  flow_accounting_sflow_sampling_rate?: NumberRange;
+  /** 1.4 only */
+  flow_accounting_sflow_server_port?: NumberRange;
+  /** 1.5 only */
+  hugepage_count?: NumberRange;
 }
 
 export interface SystemCapabilities {
@@ -75,8 +93,7 @@ export interface SystemCapabilities {
     /** ``option performance`` CLI values (1.4: throughput, latency; 1.5: five others). */
     performance_profiles: string[];
   };
-  /** ``{min, max}`` of each numeric leaf the builder checks on this version (lab val_help/syntax ranges). */
-  ranges: Record<string, { min: number; max: number }>;
+  ranges: SystemRanges;
   /** True where ``system option performance`` takes several profiles (1.5); false: one (1.4). */
   performance_multi: boolean;
 }
@@ -361,6 +378,7 @@ export interface ConntrackConfig {
 
 export interface ConfigManagement {
   commit_revisions: number | null;
+  /** A password is masked (`scheme://user:***@host/path`); send it back as is to name the location. */
   archive_locations: string[];
 }
 
@@ -526,7 +544,7 @@ export interface SystemConfig {
 }
 
 // ============================================================================
-// Batch operation helper
+// Archive files, form values and the ops of an edit
 // ============================================================================
 
 export interface ArchiveFile {
@@ -537,6 +555,7 @@ export interface ArchiveFile {
 
 export interface ArchiveFilesResponse {
   files: ArchiveFile[];
+  /** As GET /config shows it: a password masked as `***`. */
   archive_location: string;
 }
 
@@ -609,33 +628,46 @@ export interface TaskValues {
   executableArguments: string;
 }
 
+/** The `item_name` of a global op (every op not under a named entry); the builder ignores it. */
+export const GLOBAL_ITEM = "_";
+
 /** A loaded number or string leaf as form text. */
 export function leafText(value: number | string | null | undefined): string {
   return value == null ? "" : String(value);
 }
 
-/** One single-value leaf: set when it changed to a value, delete when it was cleared. */
+function opOf(op: string, parts: string[]): BatchOp {
+  return parts.length ? { op, value: parts.join(",") } : { op };
+}
+
+/**
+ * One single-value leaf: set when it changed to a value, delete when it was cleared. `parts` lead the
+ * value of both ops (a rule number, a state); `keepSpaces` sends the text as typed (banners, secrets).
+ */
 function leafDiffOps(
   ops: BatchOp[],
   before: string,
   after: string,
   setOp: string,
   deleteOp: string,
-  trim = true,
+  { parts = [], keepSpaces = false }: { parts?: string[]; keepSpaces?: boolean } = {},
 ): void {
-  const next = trim ? after.trim() : after;
-  if (next === before) return;
-  if (!next.trim()) {
-    if (before) ops.push({ op: deleteOp });
+  const was = keepSpaces ? before : before.trim();
+  const now = keepSpaces ? after : after.trim();
+  if (now === was) return;
+  if (!now.trim()) {
+    if (was.trim()) ops.push(opOf(deleteOp, parts));
     return;
   }
-  ops.push({ op: setOp, value: next });
+  ops.push(opOf(setOp, [...parts, now]));
 }
 
-/** A multi-value leaf: delete each removed entry, add each new one. */
+/** A multi-value leaf (trimmed, blanks and repeats dropped): delete each removed entry, add each new one. */
 function listDiffOps(ops: BatchOp[], before: string[], after: string[], addOp: string, deleteOp: string): void {
-  for (const value of before) if (!after.includes(value)) ops.push({ op: deleteOp, value });
-  for (const value of after) if (!before.includes(value)) ops.push({ op: addOp, value });
+  const was = before.map((value) => value.trim());
+  const now = [...new Set(after.map((value) => value.trim()).filter(Boolean))];
+  for (const value of was) if (!now.includes(value)) ops.push({ op: deleteOp, value });
+  for (const value of now) if (!was.includes(value)) ops.push({ op: addOp, value });
 }
 
 /** A flag leaf: set when turned on, delete when turned off. */
@@ -652,7 +684,7 @@ function pushUserPassword(ops: BatchOp[], values: LoginUserValues): void {
   });
 }
 
-/** Deletes before sets, so a switch between exclusive leaves (interval / crontab-spec) commits. */
+/** Deletes before sets, so a switch between exclusive leaves (interval / crontab-spec, tcp / udp) commits. */
 function deletesFirst(ops: BatchOp[]): BatchOp[] {
   return [...ops.filter((o) => o.op.startsWith("delete_")), ...ops.filter((o) => !o.op.startsWith("delete_"))];
 }
@@ -687,8 +719,8 @@ export function generalOps(before: GeneralValues, after: GeneralValues, performa
 // Advanced and IP settings cards: values as the form holds them ("" = unset) and the ops of an edit
 // ----------------------------------------------------------------------------
 
-/** The proxy password as GET /config returns it while one is stored; never sent back. */
-export const PROXY_PASSWORD_MASK = "***";
+/** A stored secret as GET /config returns it (proxy password, archive URL password); never sent as a value. */
+export const SECRET_MASK = "***";
 
 export interface ConfigManagementValues {
   commitRevisions: string;
@@ -995,8 +1027,8 @@ export function proxyOps(before: ProxyValues, after: ProxyValues): BatchOp[] {
   leafDiffOps(ops, before.url, after.url, "set_proxy_url", "delete_proxy_url");
   leafDiffOps(ops, before.port, after.port, "set_proxy_port", "delete_proxy_port");
   leafDiffOps(ops, before.username, after.username, "set_proxy_username", "delete_proxy_username");
-  if (after.password !== PROXY_PASSWORD_MASK) {
-    leafDiffOps(ops, before.password, after.password, "set_proxy_password", "delete_proxy_password", false);
+  if (after.password !== SECRET_MASK) {
+    leafDiffOps(ops, before.password, after.password, "set_proxy_password", "delete_proxy_password", { keepSpaces: true });
   }
   return ops;
 }
@@ -1049,6 +1081,59 @@ export function ipv6Ops(before: Ipv6Values, after: Ipv6Values): BatchOp[] {
   return ops;
 }
 
+export function loginSettingsValues(config: SystemConfig): LoginSettingsValues {
+  return {
+    timeout: leafText(config.login.timeout),
+    maxSessions: leafText(config.max_login_session),
+    preBanner: config.login.banners.pre_login ?? "",
+    postBanner: config.login.banners.post_login ?? "",
+  };
+}
+
+/** Banners are sent as typed (spaces kept); a cleared field deletes its leaf. */
+export function loginSettingsOps(before: LoginSettingsValues, after: LoginSettingsValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  leafDiffOps(ops, before.timeout, after.timeout, "set_login_timeout", "delete_login_timeout");
+  leafDiffOps(ops, before.maxSessions, after.maxSessions, "set_max_login_session", "delete_max_login_session");
+  leafDiffOps(ops, before.preBanner, after.preBanner, "set_pre_login_banner", "delete_pre_login_banner", { keepSpaces: true });
+  leafDiffOps(ops, before.postBanner, after.postBanner, "set_post_login_banner", "delete_post_login_banner", { keepSpaces: true });
+  return ops;
+}
+
+export function radiusGlobalValues(radius: RadiusConfig | null): RadiusGlobalValues {
+  return {
+    securityMode: leafText(radius?.security_mode),
+    sourceAddresses: radius?.source_addresses ?? [],
+    vrf: leafText(radius?.vrf),
+  };
+}
+
+export function radiusGlobalOps(before: RadiusGlobalValues, after: RadiusGlobalValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  leafDiffOps(ops, before.securityMode, after.securityMode, "set_radius_security_mode", "delete_radius_security_mode");
+  listDiffOps(ops, before.sourceAddresses, after.sourceAddresses, "set_radius_source_address", "delete_radius_source_address");
+  leafDiffOps(ops, before.vrf, after.vrf, "set_radius_vrf", "delete_radius_vrf");
+  return ops;
+}
+
+export function tacacsGlobalValues(tacacs: TacacsConfig | null): TacacsGlobalValues {
+  return {
+    securityMode: leafText(tacacs?.security_mode),
+    sourceAddress: leafText(tacacs?.source_address),
+    timeout: leafText(tacacs?.timeout),
+    vrf: leafText(tacacs?.vrf),
+  };
+}
+
+export function tacacsGlobalOps(before: TacacsGlobalValues, after: TacacsGlobalValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  leafDiffOps(ops, before.securityMode, after.securityMode, "set_tacacs_security_mode", "delete_tacacs_security_mode");
+  leafDiffOps(ops, before.sourceAddress, after.sourceAddress, "set_tacacs_source_address", "delete_tacacs_source_address");
+  leafDiffOps(ops, before.timeout, after.timeout, "set_tacacs_timeout", "delete_tacacs_timeout");
+  leafDiffOps(ops, before.vrf, after.vrf, "set_tacacs_vrf", "delete_tacacs_vrf");
+  return ops;
+}
+
 // ============================================================================
 // Service
 // ============================================================================
@@ -1064,11 +1149,21 @@ class SystemSettingsService {
     });
   }
 
+  /** One POST /batch: `itemName` binds the first parameter of every op (global ops ignore it). */
   private async batch(itemName: string, ops: BatchOp[]): Promise<VyOSResponse> {
     return apiClient.post<VyOSResponse>("/vyos/system/batch", {
       item_name: itemName,
       operations: ops,
     });
+  }
+
+  /**
+   * Every write goes through here: nothing to send is a success without a request (the route
+   * answers an empty batch with a 500), and deletes go before sets in the one commit.
+   */
+  private async send(itemName: string, ops: BatchOp[]): Promise<VyOSResponse> {
+    if (ops.length === 0) return { success: true };
+    return this.batch(itemName, deletesFirst(ops));
   }
 
   // --------------------------------------------------------------------------
@@ -1077,7 +1172,7 @@ class SystemSettingsService {
 
   /** One commit of every changed general leaf, performance included (an untouched save sends nothing). */
   async saveGeneral(before: GeneralValues, after: GeneralValues, performanceMulti: boolean): Promise<VyOSResponse> {
-    return this.globalBatch(generalOps(before, after, performanceMulti));
+    return this.send(GLOBAL_ITEM, generalOps(before, after, performanceMulti));
   }
 
   // --------------------------------------------------------------------------
@@ -1088,7 +1183,7 @@ class SystemSettingsService {
     const ops: BatchOp[] = [{ op: "set_login_user" }];
     if (values.fullName.trim()) ops.push({ op: "set_user_full_name", value: values.fullName.trim() });
     pushUserPassword(ops, values);
-    return this.batch(username, ops);
+    return this.send(username, ops);
   }
 
   /** Sets only what changed; a blank password keeps the stored one. */
@@ -1096,12 +1191,11 @@ class SystemSettingsService {
     const ops: BatchOp[] = [];
     leafDiffOps(ops, user.full_name ?? "", values.fullName, "set_user_full_name", "delete_user_full_name");
     pushUserPassword(ops, values);
-    if (ops.length === 0) return { success: true };
-    return this.batch(user.username, ops);
+    return this.send(user.username, ops);
   }
 
   async deleteUser(username: string): Promise<VyOSResponse> {
-    return this.batch(username, [{ op: "delete_login_user" }]);
+    return this.send(username, [{ op: "delete_login_user" }]);
   }
 
   async addSshKey(
@@ -1114,7 +1208,7 @@ class SystemSettingsService {
       { op: "set_user_public_key_type", value: `${keyName},${keyType}` },
       { op: "set_user_public_key", value: `${keyName},${keyData}` },
     ];
-    return this.batch(username, ops);
+    return this.send(username, ops);
   }
 
   /** Edit of a stored key: the type when it changed, the key body only when a new one is given. */
@@ -1129,59 +1223,27 @@ class SystemSettingsService {
       ops.push({ op: "set_user_public_key_type", value: `${key.key_name},${keyType}` });
     }
     if (keyData.trim()) ops.push({ op: "set_user_public_key", value: `${key.key_name},${keyData.trim()}` });
-    if (ops.length === 0) return { success: true };
-    return this.batch(username, ops);
+    return this.send(username, ops);
   }
 
   async deleteSshKey(username: string, keyName: string): Promise<VyOSResponse> {
-    return this.batch(username, [{ op: "delete_user_public_key", value: keyName }]);
+    return this.send(username, [{ op: "delete_user_public_key", value: keyName }]);
   }
 
   /** Login timeout, max sessions and both banners in one commit; a cleared field deletes its leaf. */
   async saveLoginSettings(before: LoginSettingsValues, after: LoginSettingsValues): Promise<VyOSResponse> {
-    const ops: BatchOp[] = [];
-    leafDiffOps(ops, before.timeout, after.timeout, "set_login_timeout", "delete_login_timeout");
-    leafDiffOps(ops, before.maxSessions, after.maxSessions, "set_max_login_session", "delete_max_login_session");
-    leafDiffOps(ops, before.preBanner, after.preBanner, "set_pre_login_banner", "delete_pre_login_banner", false);
-    leafDiffOps(ops, before.postBanner, after.postBanner, "set_post_login_banner", "delete_post_login_banner", false);
-    return this.globalBatch(ops);
+    return this.send(GLOBAL_ITEM, loginSettingsOps(before, after));
   }
 
   /** Operator group (1.5): create (before null) or edit its allow list; the group is removed with Delete. */
   async saveOperatorGroup(name: string, before: string[] | null, after: string[]): Promise<VyOSResponse> {
     const ops: BatchOp[] = [];
     listDiffOps(ops, before ?? [], after, "set_operator_group_allow", "delete_operator_group_allow");
-    if (ops.length === 0) return { success: true };
-    return this.batch(name, ops);
+    return this.send(name, ops);
   }
 
   async deleteOperatorGroup(name: string): Promise<VyOSResponse> {
-    return this.batch(name, [{ op: "delete_operator_group" }]);
-  }
-
-  /** A global op batch (``item_name`` "_"); nothing to send is a success without a request. */
-  private async globalBatch(ops: BatchOp[]): Promise<VyOSResponse> {
-    if (ops.length === 0) return { success: true };
-    return this.batch("_", deletesFirst(ops));
-  }
-
-  // --------------------------------------------------------------------------
-  // Syslog, conntrack, flow accounting, sFlow (ops from the save-op functions
-  // at the end of this file)
-  // --------------------------------------------------------------------------
-
-  /**
-   * Sends each batch in turn (one item per request), skipping empty ones: the
-   * route answers an empty batch with a 500. Stops at the first refused batch.
-   */
-  async applyBatches(batches: SystemBatch[]): Promise<VyOSResponse> {
-    let last: VyOSResponse = { success: true };
-    for (const { item, ops } of batches) {
-      if (ops.length === 0) continue;
-      last = await this.batch(item, ops);
-      if (!last.success) return last;
-    }
-    return last;
+    return this.send(name, [{ op: "delete_operator_group" }]);
   }
 
   // --------------------------------------------------------------------------
@@ -1196,30 +1258,35 @@ class SystemSettingsService {
     const ops: BatchOp[] = [];
     listDiffOps(ops, before?.inet ?? [], after.inet, "set_static_host", "delete_static_host_inet");
     listDiffOps(ops, before?.aliases ?? [], after.aliases, "add_static_host_alias", "delete_static_host_alias");
-    if (ops.length === 0) return { success: true };
-    return this.batch(hostname, ops);
+    return this.send(hostname, ops);
   }
 
   async deleteStaticHost(hostname: string): Promise<VyOSResponse> {
-    return this.batch(hostname, [{ op: "delete_static_host" }]);
+    return this.send(hostname, [{ op: "delete_static_host" }]);
   }
 
   // --------------------------------------------------------------------------
-  // Config management
+  // Config management. Locations come back masked (`user:***@`); the routes and the delete op take
+  // the masked string as shown and resolve it on the router.
   // --------------------------------------------------------------------------
 
   async saveConfigManagement(before: ConfigManagementValues, after: ConfigManagementValues): Promise<VyOSResponse> {
-    return this.globalBatch(configManagementOps(before, after));
+    return this.send(GLOBAL_ITEM, configManagementOps(before, after));
   }
 
+  /** Needs the real URL: a value holding the mask is refused (the save check stops it first). */
   async addArchiveLocation(url: string): Promise<VyOSResponse> {
-    return this.batch("_", [{ op: "add_commit_archive_location", value: url }]);
+    return this.send(GLOBAL_ITEM, [{ op: "add_commit_archive_location", value: url }]);
   }
 
-  /** Removing the last location deletes ``commit-archive`` itself, so no empty node stays behind. */
-  async deleteArchiveLocation(url: string, last: boolean): Promise<VyOSResponse> {
-    if (last) return this.batch("_", [{ op: "delete_commit_archive" }]);
-    return this.batch("_", [{ op: "delete_commit_archive_location", value: url }]);
+  /** One location, as GET /config shows it (masked); the rest of ``commit-archive`` stays. */
+  async deleteArchiveLocation(location: string): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, [{ op: "delete_commit_archive_location", value: location }]);
+  }
+
+  /** Removes ``commit-archive`` with every location and its other leaves. */
+  async deleteCommitArchive(): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, [{ op: "delete_commit_archive" }]);
   }
 
   async listArchiveFiles(archiveLocation: string): Promise<ArchiveFilesResponse> {
@@ -1247,11 +1314,11 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   async setSysctlParameter(param: string, value: string): Promise<VyOSResponse> {
-    return this.batch(param, [{ op: "set_sysctl_parameter", value }]);
+    return this.send(param, [{ op: "set_sysctl_parameter", value }]);
   }
 
   async deleteSysctlParameter(param: string): Promise<VyOSResponse> {
-    return this.batch(param, [{ op: "delete_sysctl_parameter" }]);
+    return this.send(param, [{ op: "delete_sysctl_parameter" }]);
   }
 
   // --------------------------------------------------------------------------
@@ -1259,15 +1326,15 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   async saveWatchdog(before: WatchdogValues, after: WatchdogValues): Promise<VyOSResponse> {
-    return this.globalBatch(watchdogOps(before, after));
+    return this.send(GLOBAL_ITEM, watchdogOps(before, after));
   }
 
   async saveWirelessCountryCode(before: string, after: string): Promise<VyOSResponse> {
-    return this.globalBatch(wirelessOps(before, after));
+    return this.send(GLOBAL_ITEM, wirelessOps(before, after));
   }
 
   async saveFrr(before: FrrValues, after: FrrValues): Promise<VyOSResponse> {
-    return this.globalBatch(frrOps(before, after));
+    return this.send(GLOBAL_ITEM, frrOps(before, after));
   }
 
   // --------------------------------------------------------------------------
@@ -1275,15 +1342,15 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   async setConsoleSpeed(device: string, speed: string): Promise<VyOSResponse> {
-    return this.batch(device, [{ op: "set_console_speed", value: speed }]);
+    return this.send(device, [{ op: "set_console_speed", value: speed }]);
   }
 
   async deleteConsoleSpeed(device: string): Promise<VyOSResponse> {
-    return this.batch(device, [{ op: "delete_console_speed" }]);
+    return this.send(device, [{ op: "delete_console_speed" }]);
   }
 
   async deleteConsoleDevice(device: string): Promise<VyOSResponse> {
-    return this.batch(device, [{ op: "delete_console_device" }]);
+    return this.send(device, [{ op: "delete_console_device" }]);
   }
 
   // --------------------------------------------------------------------------
@@ -1291,27 +1358,27 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   async saveSystemOptions(before: SystemOptionValues, after: SystemOptionValues): Promise<VyOSResponse> {
-    return this.globalBatch(systemOptionOps(before, after));
+    return this.send(GLOBAL_ITEM, systemOptionOps(before, after));
   }
 
   async saveKernelOptions(before: KernelValues, after: KernelValues): Promise<VyOSResponse> {
-    return this.globalBatch(kernelOps(before, after));
+    return this.send(GLOBAL_ITEM, kernelOps(before, after));
   }
 
   /** A new hugepage size with its page count (the size is the item). */
   async addHugepageSize(size: string, count: string): Promise<VyOSResponse> {
-    return this.batch(size, [
+    return this.send(size, [
       { op: "set_option_kernel_memory_hugepage_size" },
       { op: "set_option_kernel_memory_hugepage_count", value: count },
     ]);
   }
 
   async setHugepageCount(size: string, count: string): Promise<VyOSResponse> {
-    return this.batch(size, [{ op: "set_option_kernel_memory_hugepage_count", value: count }]);
+    return this.send(size, [{ op: "set_option_kernel_memory_hugepage_count", value: count }]);
   }
 
   async deleteHugepageSize(size: string): Promise<VyOSResponse> {
-    return this.batch(size, [{ op: "delete_option_kernel_memory_hugepage_size" }]);
+    return this.send(size, [{ op: "delete_option_kernel_memory_hugepage_size" }]);
   }
 
   // --------------------------------------------------------------------------
@@ -1319,19 +1386,19 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   async saveLcd(before: LcdValues, after: LcdValues): Promise<VyOSResponse> {
-    return this.globalBatch(lcdOps(before, after));
+    return this.send(GLOBAL_ITEM, lcdOps(before, after));
   }
 
   async saveLogs(before: LogsValues, after: LogsValues): Promise<VyOSResponse> {
-    return this.globalBatch(logsOps(before, after));
+    return this.send(GLOBAL_ITEM, logsOps(before, after));
   }
 
   async saveUpdateCheck(before: UpdateCheckValues, after: UpdateCheckValues): Promise<VyOSResponse> {
-    return this.globalBatch(updateCheckOps(before, after));
+    return this.send(GLOBAL_ITEM, updateCheckOps(before, after));
   }
 
   async saveProxy(before: ProxyValues, after: ProxyValues): Promise<VyOSResponse> {
-    return this.globalBatch(proxyOps(before, after));
+    return this.send(GLOBAL_ITEM, proxyOps(before, after));
   }
 
   // --------------------------------------------------------------------------
@@ -1347,25 +1414,20 @@ class SystemSettingsService {
     leafDiffOps(ops, leafText(before?.priority), after.priority, "set_radius_server_priority", "delete_radius_server_priority");
     leafDiffOps(ops, leafText(before?.timeout), after.timeout, "set_radius_server_timeout", "delete_radius_server_timeout");
     flagDiffOps(ops, before?.disable ?? false, after.disable, "set_radius_server_disable", "delete_radius_server_disable");
-    if (ops.length === 0) return { success: true };
-    return this.batch(server, ops);
+    return this.send(server, ops);
   }
 
   async deleteRadiusServer(server: string): Promise<VyOSResponse> {
-    return this.batch(server, [{ op: "delete_radius_server" }]);
+    return this.send(server, [{ op: "delete_radius_server" }]);
   }
 
   /** Removes ``system login radius`` with every server and setting. */
   async deleteRadius(): Promise<VyOSResponse> {
-    return this.batch("_", [{ op: "delete_radius" }]);
+    return this.send(GLOBAL_ITEM, [{ op: "delete_radius" }]);
   }
 
-  async saveRadiusGlobal(before: RadiusConfig, after: RadiusGlobalValues): Promise<VyOSResponse> {
-    const ops: BatchOp[] = [];
-    leafDiffOps(ops, leafText(before.security_mode), after.securityMode, "set_radius_security_mode", "delete_radius_security_mode");
-    listDiffOps(ops, before.source_addresses, after.sourceAddresses, "set_radius_source_address", "delete_radius_source_address");
-    leafDiffOps(ops, leafText(before.vrf), after.vrf, "set_radius_vrf", "delete_radius_vrf");
-    return this.globalBatch(ops);
+  async saveRadiusGlobal(before: RadiusGlobalValues, after: RadiusGlobalValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, radiusGlobalOps(before, after));
   }
 
   // --------------------------------------------------------------------------
@@ -1379,26 +1441,20 @@ class SystemSettingsService {
     if (after.key) ops.push({ op: "set_tacacs_server_key", value: after.key });
     leafDiffOps(ops, leafText(before?.port), after.port, "set_tacacs_server_port", "delete_tacacs_server_port");
     flagDiffOps(ops, before?.disable ?? false, after.disable, "set_tacacs_server_disable", "delete_tacacs_server_disable");
-    if (ops.length === 0) return { success: true };
-    return this.batch(server, ops);
+    return this.send(server, ops);
   }
 
   async deleteTacacsServer(server: string): Promise<VyOSResponse> {
-    return this.batch(server, [{ op: "delete_tacacs_server" }]);
+    return this.send(server, [{ op: "delete_tacacs_server" }]);
   }
 
   /** Removes ``system login tacacs`` with every server and setting. */
   async deleteTacacs(): Promise<VyOSResponse> {
-    return this.batch("_", [{ op: "delete_tacacs" }]);
+    return this.send(GLOBAL_ITEM, [{ op: "delete_tacacs" }]);
   }
 
-  async saveTacacsGlobal(before: TacacsConfig, after: TacacsGlobalValues): Promise<VyOSResponse> {
-    const ops: BatchOp[] = [];
-    leafDiffOps(ops, leafText(before.security_mode), after.securityMode, "set_tacacs_security_mode", "delete_tacacs_security_mode");
-    leafDiffOps(ops, leafText(before.source_address), after.sourceAddress, "set_tacacs_source_address", "delete_tacacs_source_address");
-    leafDiffOps(ops, leafText(before.timeout), after.timeout, "set_tacacs_timeout", "delete_tacacs_timeout");
-    leafDiffOps(ops, leafText(before.vrf), after.vrf, "set_tacacs_vrf", "delete_tacacs_vrf");
-    return this.globalBatch(ops);
+  async saveTacacsGlobal(before: TacacsGlobalValues, after: TacacsGlobalValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, tacacsGlobalOps(before, after));
   }
 
   // --------------------------------------------------------------------------
@@ -1406,19 +1462,19 @@ class SystemSettingsService {
   // --------------------------------------------------------------------------
 
   async saveIpSettings(before: IpValues, after: IpValues): Promise<VyOSResponse> {
-    return this.globalBatch(ipOps(before, after));
+    return this.send(GLOBAL_ITEM, ipOps(before, after));
   }
 
   async saveIpv6Settings(before: Ipv6Values, after: Ipv6Values): Promise<VyOSResponse> {
-    return this.globalBatch(ipv6Ops(before, after));
+    return this.send(GLOBAL_ITEM, ipv6Ops(before, after));
   }
 
   async addIpImportTable(table: string): Promise<VyOSResponse> {
-    return this.batch(table, [{ op: "set_ip_import_table" }]);
+    return this.send(table, [{ op: "set_ip_import_table" }]);
   }
 
   async deleteIpImportTable(table: string): Promise<VyOSResponse> {
-    return this.batch(table, [{ op: "delete_ip_import_table" }]);
+    return this.send(table, [{ op: "delete_ip_import_table" }]);
   }
 
   // --------------------------------------------------------------------------
@@ -1439,112 +1495,210 @@ class SystemSettingsService {
       "set_task_executable_arguments",
       "delete_task_executable_arguments",
     );
-    if (ops.length === 0) return { success: true };
-    return this.batch(name, deletesFirst(ops));
+    return this.send(name, ops);
   }
 
   async deleteTask(name: string): Promise<VyOSResponse> {
-    return this.batch(name, [{ op: "delete_task_scheduler_task" }]);
+    return this.send(name, [{ op: "delete_task_scheduler_task" }]);
+  }
+
+  // --------------------------------------------------------------------------
+  // Syslog
+  // --------------------------------------------------------------------------
+
+  async setSyslogFacility(target: SyslogFacilityTarget, facility: string, level: string): Promise<VyOSResponse> {
+    const op = target === "local" ? "set_syslog_local_facility" : "set_syslog_console_facility";
+    return this.send(facility, [{ op, value: level }]);
+  }
+
+  /** The last local facility takes the local target node with it, unless something else sits below it. */
+  async removeSyslogFacility(target: SyslogFacilityTarget, facility: string, config: SystemConfig): Promise<VyOSResponse> {
+    if (target === "console") return this.send(facility, [{ op: "delete_syslog_console_facility" }]);
+    if (syslogLocalRemovesNode(config, facility)) return this.send(GLOBAL_ITEM, [{ op: "delete_syslog_local" }]);
+    return this.send(facility, [{ op: "delete_syslog_local_facility" }]);
+  }
+
+  async saveSyslogSettings(
+    before: SyslogSettingsValues,
+    after: SyslogSettingsValues,
+    markerDisableNode: boolean,
+  ): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, syslogSettingsOps(before, after, markerDisableNode));
+  }
+
+  async saveSyslogTarget(kind: SyslogTargetKind, before: SyslogTargetValues | null, after: SyslogTargetValues): Promise<VyOSResponse> {
+    return this.send((before?.name ?? after.name).trim(), syslogTargetOps(kind, before, after));
+  }
+
+  async deleteSyslogTarget(kind: SyslogTargetKind, name: string): Promise<VyOSResponse> {
+    return this.send(name, [{ op: SYSLOG_TARGET_OPS[kind].remove }]);
+  }
+
+  // --------------------------------------------------------------------------
+  // Conntrack
+  // --------------------------------------------------------------------------
+
+  async setConntrackModule(module: string, enable: boolean): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, [{ op: enable ? "add_conntrack_module" : "delete_conntrack_module", value: module }]);
+  }
+
+  async saveConntrackSettings(before: ConntrackSettingsValues, after: ConntrackSettingsValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, conntrackSettingsOps(before, after));
+  }
+
+  async saveConntrackLog(before: ConntrackLogValues, after: ConntrackLogValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, conntrackLogOps(before, after));
+  }
+
+  async setConntrackLogEvent(event: string, protocol: string, add: boolean): Promise<VyOSResponse> {
+    const op = add ? "set_conntrack_log_event" : "delete_conntrack_log_event";
+    return this.send(GLOBAL_ITEM, [{ op, value: `${event},${protocol}` }]);
+  }
+
+  async saveConntrackTimeouts(before: ConntrackTimeoutsValues, after: ConntrackTimeoutsValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, conntrackTimeoutsOps(before, after));
+  }
+
+  /** New rule (before null) or edited rule: one request for the rule's family. */
+  async saveConntrackRule(kind: ConntrackRuleKind, before: ConntrackRuleValues | null, after: ConntrackRuleValues): Promise<VyOSResponse> {
+    return this.send(after.family, conntrackRuleOps(kind, before, after));
+  }
+
+  async deleteConntrackRule(kind: ConntrackRuleKind, family: string, rule: number): Promise<VyOSResponse> {
+    return this.send(family, [{ op: CONNTRACK_RULE_OPS[kind].rule[1], value: String(rule) }]);
+  }
+
+  /**
+   * The router renumbers one table of one family to `order` (every configured rule number, once) in
+   * one commit, re-creating each moved rule from its own subtree, children the screen does not show
+   * included.
+   */
+  async reorderConntrackRules(table: ConntrackRuleKind, family: string, order: number[]): Promise<VyOSResponse> {
+    return apiClient.post<VyOSResponse>("/vyos/system/conntrack/reorder", { table, family, order });
+  }
+
+  // --------------------------------------------------------------------------
+  // Flow accounting, NetFlow, 1.4 flow-accounting sFlow
+  // --------------------------------------------------------------------------
+
+  /**
+   * New flow accounting: it needs an interface and NetFlow a server (lab), so both go in one commit.
+   * Global ops ignore the item, so the interfaces ride in the server's request.
+   */
+  async createFlowAccounting(interfaces: string[], collector: CollectorValues, serverSourceNode: boolean): Promise<VyOSResponse> {
+    const ops: BatchOp[] = [];
+    listDiffOps(ops, [], interfaces, "set_flow_accounting_interface", "delete_flow_accounting_interface");
+    ops.push(...netflowServerOps(null, collector, serverSourceNode));
+    return this.send(collector.server.trim(), ops);
+  }
+
+  async saveFlowAccounting(before: FlowAccountingValues, after: FlowAccountingValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, flowAccountingOps(before, after));
+  }
+
+  /** Removes ``system flow-accounting`` with NetFlow (and the 1.4 flow-accounting sFlow). */
+  async deleteFlowAccounting(): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, [{ op: "delete_flow_accounting" }]);
+  }
+
+  async saveNetflow(
+    before: NetflowValues,
+    after: NetflowValues,
+    nodes: { sourceAddress: boolean; timeouts: boolean },
+  ): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, netflowOps(before, after, nodes));
+  }
+
+  async saveNetflowServer(before: CollectorValues | null, after: CollectorValues, serverSourceNode: boolean): Promise<VyOSResponse> {
+    return this.send((before?.server ?? after.server).trim(), netflowServerOps(before, after, serverSourceNode));
+  }
+
+  /** NetFlow needs a server (lab): removing the last one removes flow accounting. */
+  async deleteNetflowServer(config: SystemConfig, server: string): Promise<VyOSResponse> {
+    if (netflowServerRemovesFlow(config, server)) return this.deleteFlowAccounting();
+    return this.send(server, [{ op: "delete_flow_accounting_netflow_server" }]);
+  }
+
+  async saveFlowAccountingSflow(before: FlowAccountingSflowValues, after: FlowAccountingSflowValues): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, flowAccountingSflowOps(before, after));
+  }
+
+  async saveFlowAccountingSflowServer(before: CollectorValues | null, after: CollectorValues): Promise<VyOSResponse> {
+    return this.send((before?.server ?? after.server).trim(), flowAccountingSflowServerOps(before, after));
+  }
+
+  async deleteFlowAccountingSflowServer(server: string): Promise<VyOSResponse> {
+    return this.send(server, [{ op: "delete_flow_accounting_sflow_server" }]);
+  }
+
+  // --------------------------------------------------------------------------
+  // sFlow (`system sflow`)
+  // --------------------------------------------------------------------------
+
+  async saveSflow(before: SflowValues, after: SflowValues, enableEgressNode: boolean): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, sflowOps(before, after, enableEgressNode));
+  }
+
+  async saveSflowServer(before: CollectorValues | null, after: CollectorValues): Promise<VyOSResponse> {
+    return this.send((before?.server ?? after.server).trim(), sflowServerOps(before, after));
+  }
+
+  async deleteSflowServer(server: string): Promise<VyOSResponse> {
+    return this.send(server, [{ op: "delete_sflow_server" }]);
+  }
+
+  /** Removes ``system sflow``. */
+  async deleteSflow(): Promise<VyOSResponse> {
+    return this.send(GLOBAL_ITEM, [{ op: "delete_sflow" }]);
   }
 }
 
 export const systemSettingsService = new SystemSettingsService();
 
 // ============================================================================
-// Syslog, conntrack, flow accounting, sFlow: save ops
-//
-// Each function turns what the screen loaded and what the user left in a
-// form into the ops of one request. A changed value is one set, a cleared
-// value its delete; an unchanged one sends nothing.
+// Syslog, conntrack, flow accounting, sFlow: values as the forms hold them ("" = unset) and the ops
+// of an edit. A changed value is one set, a cleared value its delete; an unchanged one sends nothing.
 // ============================================================================
-
-/** One POST /batch: every op takes `item` as its first parameter (`"_"` for a global op). */
-export interface SystemBatch {
-  item: string;
-  ops: BatchOp[];
-}
-
-/** A loaded leaf as the text a form edits. */
-export function logFlowText(value: string | number | null | undefined): string {
-  return value == null ? "" : String(value);
-}
-
-function logFlowOp(op: string, parts: string[]): BatchOp {
-  return parts.length ? { op, value: parts.join(",") } : { op };
-}
-
-/** Value leaf; `parts` lead the value (rule number, state). */
-function logFlowLeaf(ops: BatchOp[], setOp: string, deleteOp: string, before: string, after: string, parts: string[] = []): void {
-  const was = before.trim();
-  const now = after.trim();
-  if (now && now !== was) ops.push(logFlowOp(setOp, [...parts, now]));
-  else if (!now && was) ops.push(logFlowOp(deleteOp, parts));
-}
-
-/** Valueless leaf. */
-function logFlowFlag(ops: BatchOp[], setOp: string, deleteOp: string, before: boolean, after: boolean): void {
-  if (after && !before) ops.push({ op: setOp });
-  else if (!after && before) ops.push({ op: deleteOp });
-}
-
-/** Multi-value leaf: adds first, so the list is never empty in between. */
-function logFlowList(ops: BatchOp[], addOp: string, deleteOp: string, before: string[], after: string[]): void {
-  const was = before.map((value) => value.trim());
-  const now = [...new Set(after.map((value) => value.trim()).filter(Boolean))];
-  for (const value of now) if (!was.includes(value)) ops.push({ op: addOp, value });
-  for (const value of was) if (!now.includes(value)) ops.push({ op: deleteOp, value });
-}
 
 // --- Syslog -----------------------------------------------------------------
 
 export type SyslogFacilityTarget = "local" | "console";
 
-export function syslogFacilityBatch(target: SyslogFacilityTarget, facility: string, level: string): SystemBatch {
-  const op = target === "local" ? "set_syslog_local_facility" : "set_syslog_console_facility";
-  return { item: facility, ops: [{ op, value: level }] };
-}
-
-/**
- * Removing the last local facility deletes the local target node, unless
- * preserve-fqdn or the marker is set: on 1.4 those sit below the same node.
- */
-export function syslogFacilityRemoveBatch(target: SyslogFacilityTarget, facility: string, config: SystemConfig): SystemBatch {
-  if (target === "console") return { item: facility, ops: [{ op: "delete_syslog_console_facility" }] };
-  const others = config.syslog.local_facilities.filter((entry) => entry.facility !== facility);
-  if (others.length === 0 && !config.syslog.preserve_fqdn && !config.syslog_marker) {
-    return { item: "_", ops: [{ op: "delete_syslog_local" }] };
-  }
-  return { item: facility, ops: [{ op: "delete_syslog_local_facility" }] };
-}
-
-export interface SyslogSettingsDraft {
+export interface SyslogSettingsValues {
   preserveFqdn: boolean;
   markerInterval: string;
   markerDisabled: boolean;
 }
 
-export function syslogSettingsDraft(config: SystemConfig): SyslogSettingsDraft {
+export function syslogSettingsValues(config: SystemConfig): SyslogSettingsValues {
   return {
     preserveFqdn: config.syslog.preserve_fqdn,
-    markerInterval: logFlowText(config.syslog_marker?.interval),
+    markerInterval: leafText(config.syslog_marker?.interval),
     markerDisabled: config.syslog_marker?.disabled ?? false,
   };
 }
 
-export function syslogSettingsBatch(before: SyslogSettingsDraft, after: SyslogSettingsDraft, markerDisableNode: boolean): SystemBatch {
+/** The marker disable flag is sent only where the device has its node. */
+export function syslogSettingsOps(before: SyslogSettingsValues, after: SyslogSettingsValues, markerDisableNode: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowFlag(ops, "set_syslog_preserve_fqdn", "delete_syslog_preserve_fqdn", before.preserveFqdn, after.preserveFqdn);
-  logFlowLeaf(ops, "set_syslog_marker_interval", "delete_syslog_marker_interval", before.markerInterval, after.markerInterval);
+  flagDiffOps(ops, before.preserveFqdn, after.preserveFqdn, "set_syslog_preserve_fqdn", "delete_syslog_preserve_fqdn");
+  leafDiffOps(ops, before.markerInterval, after.markerInterval, "set_syslog_marker_interval", "delete_syslog_marker_interval");
   if (markerDisableNode) {
-    logFlowFlag(ops, "set_syslog_marker_disable", "delete_syslog_marker_disable", before.markerDisabled, after.markerDisabled);
+    flagDiffOps(ops, before.markerDisabled, after.markerDisabled, "set_syslog_marker_disable", "delete_syslog_marker_disable");
   }
-  return { item: "_", ops };
+  return ops;
+}
+
+/** Whether removing this local facility removes the local target node (nothing else is below it). */
+export function syslogLocalRemovesNode(config: SystemConfig, facility: string): boolean {
+  const others = config.syslog.local_facilities.filter((entry) => entry.facility !== facility);
+  return others.length === 0 && !config.syslog.preserve_fqdn && !config.syslog_marker;
 }
 
 /** Remote host (1.4 `host`, 1.5 `remote`), and the 1.4 file and user targets. */
 export type SyslogTargetKind = "remote" | "file" | "user";
 
-export interface SyslogTargetDraft {
+export interface SyslogTargetValues {
   name: string;
   facilities: SyslogFacility[];
   /** Remote only. */
@@ -1553,7 +1707,13 @@ export interface SyslogTargetDraft {
   octetCounted: boolean;
 }
 
-export function syslogTargetDraft(kind: SyslogTargetKind, config: SystemConfig, name: string | null): SyslogTargetDraft {
+const SYSLOG_TARGET_OPS: Record<SyslogTargetKind, { facility: [string, string]; remove: string }> = {
+  remote: { facility: ["set_syslog_remote_facility", "delete_syslog_remote_facility"], remove: "delete_syslog_remote" },
+  file: { facility: ["set_syslog_file_facility", "delete_syslog_file_facility"], remove: "delete_syslog_file" },
+  user: { facility: ["set_syslog_user_facility", "delete_syslog_user_facility"], remove: "delete_syslog_user" },
+};
+
+export function syslogTargetValues(kind: SyslogTargetKind, config: SystemConfig, name: string | null): SyslogTargetValues {
   const empty = { name: name ?? "", facilities: [], port: "", includeTimezone: false, octetCounted: false };
   if (name === null) return empty;
   if (kind === "remote") {
@@ -1562,7 +1722,7 @@ export function syslogTargetDraft(kind: SyslogTargetKind, config: SystemConfig, 
     return {
       name,
       facilities: host.facilities,
-      port: logFlowText(host.port),
+      port: leafText(host.port),
       includeTimezone: host.format_include_timezone,
       octetCounted: host.format_octet_counted,
     };
@@ -1575,60 +1735,40 @@ export function syslogTargetDraft(kind: SyslogTargetKind, config: SystemConfig, 
 }
 
 /**
- * New or edited target: a new or changed facility level is a set, a facility the edit removed is
- * deleted by name (the bare target stays when its last one goes).
+ * New (before null) or edited target: a new or changed facility level is a set, a facility the edit
+ * removed is deleted by name (the bare target stays when its last one goes).
  */
-export function syslogTargetBatch(kind: SyslogTargetKind, before: SyslogTargetDraft | null, after: SyslogTargetDraft): SystemBatch {
-  const facilityOp = {
-    remote: "set_syslog_remote_facility",
-    file: "set_syslog_file_facility",
-    user: "set_syslog_user_facility",
-  }[kind];
-  const facilityDeleteOp = {
-    remote: "delete_syslog_remote_facility",
-    file: "delete_syslog_file_facility",
-    user: "delete_syslog_user_facility",
-  }[kind];
+export function syslogTargetOps(kind: SyslogTargetKind, before: SyslogTargetValues | null, after: SyslogTargetValues): BatchOp[] {
+  const [setOp, deleteOp] = SYSLOG_TARGET_OPS[kind].facility;
   const loaded = new Map((before?.facilities ?? []).map((entry) => [entry.facility, entry.level]));
   const kept = new Set(after.facilities.map((entry) => entry.facility));
-  const ops: BatchOp[] = [...loaded.keys()]
-    .filter((facility) => !kept.has(facility))
-    .map((facility) => ({ op: facilityDeleteOp, value: facility }));
+  const ops: BatchOp[] = [...loaded.keys()].filter((facility) => !kept.has(facility)).map((facility) => ({ op: deleteOp, value: facility }));
   for (const entry of after.facilities) {
-    if (loaded.get(entry.facility) !== entry.level) ops.push({ op: facilityOp, value: `${entry.facility},${entry.level}` });
+    if (loaded.get(entry.facility) !== entry.level) ops.push({ op: setOp, value: `${entry.facility},${entry.level}` });
   }
   if (kind === "remote") {
-    logFlowLeaf(ops, "set_syslog_remote_port", "delete_syslog_remote_port", before?.port ?? "", after.port);
-    logFlowFlag(
+    leafDiffOps(ops, before?.port ?? "", after.port, "set_syslog_remote_port", "delete_syslog_remote_port");
+    flagDiffOps(
       ops,
-      "set_syslog_remote_format_include_timezone",
-      "delete_syslog_remote_format_include_timezone",
       before?.includeTimezone ?? false,
       after.includeTimezone,
+      "set_syslog_remote_format_include_timezone",
+      "delete_syslog_remote_format_include_timezone",
     );
-    logFlowFlag(
+    flagDiffOps(
       ops,
-      "set_syslog_remote_format_octet_counted",
-      "delete_syslog_remote_format_octet_counted",
       before?.octetCounted ?? false,
       after.octetCounted,
+      "set_syslog_remote_format_octet_counted",
+      "delete_syslog_remote_format_octet_counted",
     );
   }
-  return { item: (before?.name ?? after.name).trim(), ops };
-}
-
-export function syslogTargetDeleteBatch(kind: SyslogTargetKind, name: string): SystemBatch {
-  const op = { remote: "delete_syslog_remote", file: "delete_syslog_file", user: "delete_syslog_user" }[kind];
-  return { item: name, ops: [{ op }] };
+  return ops;
 }
 
 // --- Conntrack ----------------------------------------------------------------
 
-export function conntrackModuleBatch(module: string, enable: boolean): SystemBatch {
-  return { item: "_", ops: [{ op: enable ? "add_conntrack_module" : "delete_conntrack_module", value: module }] };
-}
-
-export interface ConntrackSettingsDraft {
+export interface ConntrackSettingsValues {
   tableSize: string;
   hashSize: string;
   expectTableSize: string;
@@ -1638,103 +1778,91 @@ export interface ConntrackSettingsDraft {
   tcpMaxRetrans: string;
 }
 
-export function conntrackSettingsDraft(config: SystemConfig): ConntrackSettingsDraft {
+export function conntrackSettingsValues(config: SystemConfig): ConntrackSettingsValues {
   const ct = config.conntrack;
   return {
-    tableSize: logFlowText(ct.table_size),
-    hashSize: logFlowText(ct.hash_size),
-    expectTableSize: logFlowText(ct.expect_table_size),
+    tableSize: leafText(ct.table_size),
+    hashSize: leafText(ct.hash_size),
+    expectTableSize: leafText(ct.expect_table_size),
     flowAccounting: ct.flow_accounting,
-    tcpLoose: logFlowText(ct.tcp_loose),
-    tcpHalfOpen: logFlowText(ct.tcp_half_open_connections),
-    tcpMaxRetrans: logFlowText(ct.tcp_max_retrans),
+    tcpLoose: leafText(ct.tcp_loose),
+    tcpHalfOpen: leafText(ct.tcp_half_open_connections),
+    tcpMaxRetrans: leafText(ct.tcp_max_retrans),
   };
 }
 
-export function conntrackSettingsBatch(before: ConntrackSettingsDraft, after: ConntrackSettingsDraft): SystemBatch {
+export function conntrackSettingsOps(before: ConntrackSettingsValues, after: ConntrackSettingsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowLeaf(ops, "set_conntrack_table_size", "delete_conntrack_table_size", before.tableSize, after.tableSize);
-  logFlowLeaf(ops, "set_conntrack_hash_size", "delete_conntrack_hash_size", before.hashSize, after.hashSize);
-  logFlowLeaf(
-    ops,
-    "set_conntrack_expect_table_size",
-    "delete_conntrack_expect_table_size",
-    before.expectTableSize,
-    after.expectTableSize,
-  );
-  logFlowFlag(ops, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting", before.flowAccounting, after.flowAccounting);
-  logFlowLeaf(ops, "set_conntrack_tcp_loose", "delete_conntrack_tcp_loose", before.tcpLoose, after.tcpLoose);
-  logFlowLeaf(ops, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open", before.tcpHalfOpen, after.tcpHalfOpen);
-  logFlowLeaf(ops, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans", before.tcpMaxRetrans, after.tcpMaxRetrans);
-  return { item: "_", ops };
+  leafDiffOps(ops, before.tableSize, after.tableSize, "set_conntrack_table_size", "delete_conntrack_table_size");
+  leafDiffOps(ops, before.hashSize, after.hashSize, "set_conntrack_hash_size", "delete_conntrack_hash_size");
+  leafDiffOps(ops, before.expectTableSize, after.expectTableSize, "set_conntrack_expect_table_size", "delete_conntrack_expect_table_size");
+  flagDiffOps(ops, before.flowAccounting, after.flowAccounting, "set_conntrack_flow_accounting", "delete_conntrack_flow_accounting");
+  leafDiffOps(ops, before.tcpLoose, after.tcpLoose, "set_conntrack_tcp_loose", "delete_conntrack_tcp_loose");
+  leafDiffOps(ops, before.tcpHalfOpen, after.tcpHalfOpen, "set_conntrack_tcp_half_open", "delete_conntrack_tcp_half_open");
+  leafDiffOps(ops, before.tcpMaxRetrans, after.tcpMaxRetrans, "set_conntrack_tcp_max_retrans", "delete_conntrack_tcp_max_retrans");
+  return ops;
 }
 
-export interface ConntrackLogDraft {
+export interface ConntrackLogValues {
   level: string;
   queueSize: string;
   timestamp: boolean;
 }
 
-export function conntrackLogDraft(config: SystemConfig): ConntrackLogDraft {
+export function conntrackLogValues(config: SystemConfig): ConntrackLogValues {
   const log = config.conntrack_log;
-  return { level: logFlowText(log?.level), queueSize: logFlowText(log?.queue_size), timestamp: log?.timestamp ?? false };
+  return { level: leafText(log?.level), queueSize: leafText(log?.queue_size), timestamp: log?.timestamp ?? false };
 }
 
-export function conntrackLogBatch(before: ConntrackLogDraft, after: ConntrackLogDraft): SystemBatch {
+export function conntrackLogOps(before: ConntrackLogValues, after: ConntrackLogValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowLeaf(ops, "set_conntrack_log_level", "delete_conntrack_log_level", before.level, after.level);
-  logFlowLeaf(ops, "set_conntrack_log_queue_size", "delete_conntrack_log_queue_size", before.queueSize, after.queueSize);
-  logFlowFlag(ops, "set_conntrack_log_timestamp", "delete_conntrack_log_timestamp", before.timestamp, after.timestamp);
-  return { item: "_", ops };
-}
-
-export function conntrackLogEventBatch(event: string, protocol: string, add: boolean): SystemBatch {
-  const op = add ? "set_conntrack_log_event" : "delete_conntrack_log_event";
-  return { item: "_", ops: [{ op, value: `${event},${protocol}` }] };
+  leafDiffOps(ops, before.level, after.level, "set_conntrack_log_level", "delete_conntrack_log_level");
+  leafDiffOps(ops, before.queueSize, after.queueSize, "set_conntrack_log_queue_size", "delete_conntrack_log_queue_size");
+  flagDiffOps(ops, before.timestamp, after.timestamp, "set_conntrack_log_timestamp", "delete_conntrack_log_timestamp");
+  return ops;
 }
 
 /** 1.4 `conntrack timeout`: tcp and udp keyed by the CLI state (`close-wait`). */
-export interface ConntrackTimeoutsDraft {
+export interface ConntrackTimeoutsValues {
   icmp: string;
   other: string;
   tcp: Record<string, string>;
   udp: Record<string, string>;
 }
 
-/** The GET key of a CLI state (`close-wait` → `close_wait`). */
-export function conntrackStateKey(state: string): string {
-  return state.replace(/-/g, "_");
+/** A loaded state map (`close_wait`) by CLI state (`close-wait`), as form text. */
+function statesByCliName(loaded: object | null | undefined, states: string[]): Record<string, string> {
+  const values = (loaded ?? {}) as Record<string, number | null>;
+  return Object.fromEntries(states.map((state) => [state, leafText(values[state.replace(/-/g, "_")])]));
 }
 
-export function conntrackTimeoutsDraft(config: SystemConfig, tcpStates: string[], udpStates: string[]): ConntrackTimeoutsDraft {
+export function conntrackTimeoutsValues(config: SystemConfig, tcpStates: string[], udpStates: string[]): ConntrackTimeoutsValues {
   const loaded = config.conntrack_global_timeouts;
-  const tcp = (loaded?.tcp ?? {}) as unknown as Record<string, number | null>;
-  const udp = (loaded?.udp ?? {}) as unknown as Record<string, number | null>;
   return {
-    icmp: logFlowText(loaded?.icmp),
-    other: logFlowText(loaded?.other),
-    tcp: Object.fromEntries(tcpStates.map((state) => [state, logFlowText(tcp[conntrackStateKey(state)])])),
-    udp: Object.fromEntries(udpStates.map((state) => [state, logFlowText(udp[conntrackStateKey(state)])])),
+    icmp: leafText(loaded?.icmp),
+    other: leafText(loaded?.other),
+    tcp: statesByCliName(loaded?.tcp, tcpStates),
+    udp: statesByCliName(loaded?.udp, udpStates),
   };
 }
 
-export function conntrackTimeoutsBatch(before: ConntrackTimeoutsDraft, after: ConntrackTimeoutsDraft): SystemBatch {
+export function conntrackTimeoutsOps(before: ConntrackTimeoutsValues, after: ConntrackTimeoutsValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowLeaf(ops, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp", before.icmp, after.icmp);
-  logFlowLeaf(ops, "set_conntrack_timeout_other", "delete_conntrack_timeout_other", before.other, after.other);
+  leafDiffOps(ops, before.icmp, after.icmp, "set_conntrack_timeout_icmp", "delete_conntrack_timeout_icmp");
+  leafDiffOps(ops, before.other, after.other, "set_conntrack_timeout_other", "delete_conntrack_timeout_other");
   for (const [state, value] of Object.entries(after.tcp)) {
-    logFlowLeaf(ops, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", before.tcp[state] ?? "", value, [state]);
+    leafDiffOps(ops, before.tcp[state] ?? "", value, "set_conntrack_timeout_tcp", "delete_conntrack_timeout_tcp", { parts: [state] });
   }
   for (const [state, value] of Object.entries(after.udp)) {
-    logFlowLeaf(ops, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", before.udp[state] ?? "", value, [state]);
+    leafDiffOps(ops, before.udp[state] ?? "", value, "set_conntrack_timeout_udp", "delete_conntrack_timeout_udp", { parts: [state] });
   }
-  return { item: "_", ops };
+  return ops;
 }
 
-/** `conntrack ignore` rules and `conntrack timeout custom` rules. */
+/** `conntrack ignore` rules and `conntrack timeout custom` rules (the reorder route's `table`). */
 export type ConntrackRuleKind = "ignore" | "timeout";
 
-export interface ConntrackRuleDraft {
+export interface ConntrackRuleValues {
   family: string;
   rule: string;
   description: string;
@@ -1751,15 +1879,15 @@ export interface ConntrackRuleDraft {
   states: Record<string, string>;
 }
 
-export function conntrackRuleDraft(
+export function conntrackRuleValues(
   rule: ConntrackIgnoreRule | ConntrackTimeoutCustomRule | null,
   family: string,
   number: number,
-): ConntrackRuleDraft {
+): ConntrackRuleValues {
   const states: Record<string, string> = {};
   let timeoutProtocol: "tcp" | "udp" = "tcp";
   if (rule && "tcp" in rule) {
-    const loaded = (rule.tcp ?? rule.udp ?? {}) as unknown as Record<string, number | null>;
+    const loaded = (rule.tcp ?? rule.udp ?? {}) as Record<string, number | null>;
     if (!rule.tcp && rule.udp) timeoutProtocol = "udp";
     for (const [key, value] of Object.entries(loaded)) {
       if (value != null) states[key.replace(/_/g, "-")] = String(value);
@@ -1768,13 +1896,13 @@ export function conntrackRuleDraft(
   return {
     family: rule?.ip_version ?? family,
     rule: String(rule?.rule_id ?? number),
-    description: logFlowText(rule?.description),
-    protocol: rule && "protocol" in rule ? logFlowText(rule.protocol) : "",
-    sourceAddress: logFlowText(rule?.source_address),
-    sourcePort: logFlowText(rule?.source_port),
-    destinationAddress: logFlowText(rule?.destination_address),
-    destinationPort: logFlowText(rule?.destination_port),
-    inboundInterface: logFlowText(rule?.inbound_interface),
+    description: leafText(rule?.description),
+    protocol: rule && "protocol" in rule ? leafText(rule.protocol) : "",
+    sourceAddress: leafText(rule?.source_address),
+    sourcePort: leafText(rule?.source_port),
+    destinationAddress: leafText(rule?.destination_address),
+    destinationPort: leafText(rule?.destination_port),
+    inboundInterface: leafText(rule?.inbound_interface),
     timeoutProtocol,
     states,
   };
@@ -1819,12 +1947,14 @@ const CONNTRACK_RULE_OPS: Record<ConntrackRuleKind, { rule: [string, string]; le
   },
 };
 
-function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleDraft | null, after: ConntrackRuleDraft, rule: string): BatchOp[] {
+/** New rule (before null) or edited rule; every op carries the rule number first. */
+export function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleValues | null, after: ConntrackRuleValues): BatchOp[] {
   const table = CONNTRACK_RULE_OPS[kind];
+  const rule = (before?.rule ?? after.rule).trim();
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: table.rule[0], value: rule });
   for (const [leaf, pair] of Object.entries(table.leaves) as [ConntrackRuleLeaf, [string, string] | null][]) {
-    if (pair) logFlowLeaf(ops, pair[0], pair[1], before?.[leaf] ?? "", after[leaf], [rule]);
+    if (pair) leafDiffOps(ops, before?.[leaf] ?? "", after[leaf], pair[0], pair[1], { parts: [rule] });
   }
   if (kind === "timeout") {
     const [setOp, deleteOp] =
@@ -1838,57 +1968,34 @@ function conntrackRuleOps(kind: ConntrackRuleKind, before: ConntrackRuleDraft | 
     }
     const loaded = switched ? {} : (before?.states ?? {});
     for (const state of new Set([...Object.keys(loaded), ...Object.keys(after.states)])) {
-      logFlowLeaf(ops, setOp, deleteOp, loaded[state] ?? "", after.states[state] ?? "", [rule, state]);
+      leafDiffOps(ops, loaded[state] ?? "", after.states[state] ?? "", setOp, deleteOp, { parts: [rule, state] });
     }
   }
   return ops;
 }
 
-/** New rule (before null) or edited rule: one request for the rule's family. */
-export function conntrackRuleBatch(kind: ConntrackRuleKind, before: ConntrackRuleDraft | null, after: ConntrackRuleDraft): SystemBatch {
-  return { item: after.family, ops: conntrackRuleOps(kind, before, after, (before?.rule ?? after.rule).trim()) };
-}
-
-export function conntrackRuleDeleteBatch(kind: ConntrackRuleKind, family: string, rule: number): SystemBatch {
-  return { item: family, ops: [{ op: CONNTRACK_RULE_OPS[kind].rule[1], value: String(rule) }] };
-}
-
-/** Renumbers a family's rules 1..n in the given order, carrying every leaf of each rule. */
-export function conntrackRuleReorderBatch(kind: ConntrackRuleKind, family: string, ordered: ConntrackRuleDraft[]): SystemBatch {
-  const ops: BatchOp[] = ordered.map((draft) => ({ op: CONNTRACK_RULE_OPS[kind].rule[1], value: draft.rule }));
-  ordered.forEach((draft, index) => {
-    const rule = String(index + 1);
-    ops.push(...conntrackRuleOps(kind, null, { ...draft, rule }, rule));
-  });
-  return { item: family, ops };
-}
-
 // --- Flow accounting / NetFlow -------------------------------------------------
 
-export interface FlowAccountingDraft {
+export interface FlowAccountingValues {
   interfaces: string[];
   enableEgress: boolean;
   vrf: string;
 }
 
-export function flowAccountingDraft(config: SystemConfig): FlowAccountingDraft {
+export function flowAccountingValues(config: SystemConfig): FlowAccountingValues {
   const fa = config.flow_accounting;
-  return { interfaces: fa?.interfaces ?? [], enableEgress: fa?.enable_egress ?? false, vrf: logFlowText(fa?.vrf) };
+  return { interfaces: fa?.interfaces ?? [], enableEgress: fa?.enable_egress ?? false, vrf: leafText(fa?.vrf) };
 }
 
-export function flowAccountingBatch(before: FlowAccountingDraft, after: FlowAccountingDraft): SystemBatch {
+export function flowAccountingOps(before: FlowAccountingValues, after: FlowAccountingValues): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowList(ops, "set_flow_accounting_interface", "delete_flow_accounting_interface", before.interfaces, after.interfaces);
-  logFlowFlag(ops, "set_flow_accounting_enable_egress", "delete_flow_accounting_enable_egress", before.enableEgress, after.enableEgress);
-  logFlowLeaf(ops, "set_flow_accounting_vrf", "delete_flow_accounting_vrf", before.vrf, after.vrf);
-  return { item: "_", ops };
+  listDiffOps(ops, before.interfaces, after.interfaces, "set_flow_accounting_interface", "delete_flow_accounting_interface");
+  flagDiffOps(ops, before.enableEgress, after.enableEgress, "set_flow_accounting_enable_egress", "delete_flow_accounting_enable_egress");
+  leafDiffOps(ops, before.vrf, after.vrf, "set_flow_accounting_vrf", "delete_flow_accounting_vrf");
+  return ops;
 }
 
-export function flowAccountingDeleteBatch(): SystemBatch {
-  return { item: "_", ops: [{ op: "delete_flow_accounting" }] };
-}
-
-export interface NetflowDraft {
+export interface NetflowValues {
   version: string;
   engineId: string;
   maxFlows: string;
@@ -1900,119 +2007,149 @@ export interface NetflowDraft {
   inactiveTimeout: string;
 }
 
-export function netflowDraft(config: SystemConfig): NetflowDraft {
+export function netflowValues(config: SystemConfig): NetflowValues {
   const nf = config.flow_accounting?.netflow;
   return {
-    version: logFlowText(nf?.version),
-    engineId: logFlowText(nf?.engine_id),
-    maxFlows: logFlowText(nf?.max_flows),
-    samplingRate: logFlowText(nf?.sampling_rate),
-    sourceAddress: logFlowText(nf?.source_address),
-    activeTimeout: logFlowText(nf?.active_timeout),
-    inactiveTimeout: logFlowText(nf?.inactive_timeout),
+    version: leafText(nf?.version),
+    engineId: leafText(nf?.engine_id),
+    maxFlows: leafText(nf?.max_flows),
+    samplingRate: leafText(nf?.sampling_rate),
+    sourceAddress: leafText(nf?.source_address),
+    activeTimeout: leafText(nf?.active_timeout),
+    inactiveTimeout: leafText(nf?.inactive_timeout),
   };
 }
 
 /** Version-only leaves are sent only where the device has their node. */
-export function netflowBatch(
-  before: NetflowDraft,
-  after: NetflowDraft,
-  nodes: { sourceAddress: boolean; timeouts: boolean },
-): SystemBatch {
+export function netflowOps(before: NetflowValues, after: NetflowValues, nodes: { sourceAddress: boolean; timeouts: boolean }): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowLeaf(ops, "set_flow_accounting_netflow_version", "delete_flow_accounting_netflow_version", before.version, after.version);
-  logFlowLeaf(ops, "set_flow_accounting_netflow_engine_id", "delete_flow_accounting_netflow_engine_id", before.engineId, after.engineId);
-  logFlowLeaf(ops, "set_flow_accounting_netflow_max_flows", "delete_flow_accounting_netflow_max_flows", before.maxFlows, after.maxFlows);
-  logFlowLeaf(
+  leafDiffOps(ops, before.version, after.version, "set_flow_accounting_netflow_version", "delete_flow_accounting_netflow_version");
+  leafDiffOps(ops, before.engineId, after.engineId, "set_flow_accounting_netflow_engine_id", "delete_flow_accounting_netflow_engine_id");
+  leafDiffOps(ops, before.maxFlows, after.maxFlows, "set_flow_accounting_netflow_max_flows", "delete_flow_accounting_netflow_max_flows");
+  leafDiffOps(
     ops,
-    "set_flow_accounting_netflow_sampling_rate",
-    "delete_flow_accounting_netflow_sampling_rate",
     before.samplingRate,
     after.samplingRate,
+    "set_flow_accounting_netflow_sampling_rate",
+    "delete_flow_accounting_netflow_sampling_rate",
   );
   if (nodes.sourceAddress) {
-    logFlowLeaf(
+    leafDiffOps(
       ops,
-      "set_flow_accounting_netflow_source_address",
-      "delete_flow_accounting_netflow_source_address",
       before.sourceAddress,
       after.sourceAddress,
+      "set_flow_accounting_netflow_source_address",
+      "delete_flow_accounting_netflow_source_address",
     );
   }
   if (nodes.timeouts) {
-    logFlowLeaf(
+    leafDiffOps(
       ops,
-      "set_flow_accounting_netflow_active_timeout",
-      "delete_flow_accounting_netflow_active_timeout",
       before.activeTimeout,
       after.activeTimeout,
+      "set_flow_accounting_netflow_active_timeout",
+      "delete_flow_accounting_netflow_active_timeout",
     );
-    logFlowLeaf(
+    leafDiffOps(
       ops,
-      "set_flow_accounting_netflow_inactive_timeout",
-      "delete_flow_accounting_netflow_inactive_timeout",
       before.inactiveTimeout,
       after.inactiveTimeout,
+      "set_flow_accounting_netflow_inactive_timeout",
+      "delete_flow_accounting_netflow_inactive_timeout",
     );
   }
-  return { item: "_", ops };
+  return ops;
 }
 
-export interface NetflowServerDraft {
+/** A NetFlow or sFlow collector as its dialog holds it. */
+export interface CollectorValues {
   server: string;
   port: string;
-  /** 1.5 only. */
+  /** NetFlow on 1.5 only. */
   sourceAddress: string;
   sourceInterface: string;
 }
 
-export function netflowServerDraft(server: NetflowServer | null): NetflowServerDraft {
+export function collectorValues(server: NetflowServer | SflowServer | null): CollectorValues {
   return {
     server: server?.server ?? "",
-    port: logFlowText(server?.port),
-    sourceAddress: logFlowText(server?.source_address),
-    sourceInterface: logFlowText(server?.source_interface),
+    port: leafText(server?.port),
+    sourceAddress: server && "source_address" in server ? leafText(server.source_address) : "",
+    sourceInterface: server && "source_interface" in server ? leafText(server.source_interface) : "",
   };
 }
 
-export function netflowServerBatch(before: NetflowServerDraft | null, after: NetflowServerDraft, serverSourceNode: boolean): SystemBatch {
+/** New (before null) or edited NetFlow collector; the per-server source leaves only where they exist. */
+export function netflowServerOps(before: CollectorValues | null, after: CollectorValues, serverSourceNode: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_flow_accounting_netflow_server" });
-  logFlowLeaf(ops, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port", before?.port ?? "", after.port);
+  leafDiffOps(ops, before?.port ?? "", after.port, "set_flow_accounting_netflow_server_port", "delete_flow_accounting_netflow_server_port");
   if (serverSourceNode) {
-    logFlowLeaf(
+    leafDiffOps(
       ops,
-      "set_flow_accounting_netflow_server_source_address",
-      "delete_flow_accounting_netflow_server_source_address",
       before?.sourceAddress ?? "",
       after.sourceAddress,
+      "set_flow_accounting_netflow_server_source_address",
+      "delete_flow_accounting_netflow_server_source_address",
     );
-    logFlowLeaf(
+    leafDiffOps(
       ops,
-      "set_flow_accounting_netflow_server_source_interface",
-      "delete_flow_accounting_netflow_server_source_interface",
       before?.sourceInterface ?? "",
       after.sourceInterface,
+      "set_flow_accounting_netflow_server_source_interface",
+      "delete_flow_accounting_netflow_server_source_interface",
     );
   }
-  return { item: (before?.server ?? after.server).trim(), ops };
+  return ops;
 }
 
 /** NetFlow needs a server (lab): removing the last one removes flow accounting. */
-export function netflowServerDeleteBatch(config: SystemConfig, server: string): SystemBatch {
-  const servers = config.flow_accounting?.netflow?.servers ?? [];
-  if (servers.every((entry) => entry.server === server)) return flowAccountingDeleteBatch();
-  return { item: server, ops: [{ op: "delete_flow_accounting_netflow_server" }] };
+export function netflowServerRemovesFlow(config: SystemConfig, server: string): boolean {
+  return (config.flow_accounting?.netflow?.servers ?? []).every((entry) => entry.server === server);
 }
 
-// --- sFlow ------------------------------------------------------------------------
+// --- 1.4 flow-accounting sFlow ------------------------------------------------------
 
-/**
- * `system sflow`. Without standalone sFlow (1.4) the agent address, sampling
- * rate and servers are `flow-accounting sflow` leaves, read from
- * `flow_accounting.sflow`.
- */
-export interface SflowDraft {
+/** `flow-accounting sflow` (1.4): the agent address and sampling rate; its collectors are entries. */
+export interface FlowAccountingSflowValues {
+  agentAddress: string;
+  samplingRate: string;
+}
+
+export function flowAccountingSflowValues(config: SystemConfig): FlowAccountingSflowValues {
+  const sf = config.flow_accounting?.sflow;
+  return { agentAddress: leafText(sf?.agent_address), samplingRate: leafText(sf?.sampling_rate) };
+}
+
+export function flowAccountingSflowOps(before: FlowAccountingSflowValues, after: FlowAccountingSflowValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  leafDiffOps(
+    ops,
+    before.agentAddress,
+    after.agentAddress,
+    "set_flow_accounting_sflow_agent_address",
+    "delete_flow_accounting_sflow_agent_address",
+  );
+  leafDiffOps(
+    ops,
+    before.samplingRate,
+    after.samplingRate,
+    "set_flow_accounting_sflow_sampling_rate",
+    "delete_flow_accounting_sflow_sampling_rate",
+  );
+  return ops;
+}
+
+export function flowAccountingSflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
+  const ops: BatchOp[] = [];
+  if (!before) ops.push({ op: "set_flow_accounting_sflow_server" });
+  leafDiffOps(ops, before?.port ?? "", after.port, "set_flow_accounting_sflow_server_port", "delete_flow_accounting_sflow_server_port");
+  return ops;
+}
+
+// --- sFlow (`system sflow`, both versions) ------------------------------------------
+
+export interface SflowValues {
   agentAddress: string;
   agentInterface: string;
   dropMonitorLimit: string;
@@ -2023,58 +2160,39 @@ export interface SflowDraft {
   vrf: string;
 }
 
-/** Where the agent address, sampling rate and servers are read from. */
-export function sflowExport(config: SystemConfig, standalone: boolean): FlowAccountingSflow | SflowConfig | null {
-  return standalone ? config.sflow : (config.flow_accounting?.sflow ?? null);
-}
-
-export function sflowDraft(config: SystemConfig, standalone: boolean): SflowDraft {
+export function sflowValues(config: SystemConfig): SflowValues {
   const sf = config.sflow;
-  const exported = sflowExport(config, standalone);
   return {
-    agentAddress: logFlowText(exported?.agent_address),
-    agentInterface: logFlowText(sf?.agent_interface),
-    dropMonitorLimit: logFlowText(sf?.drop_monitor_limit),
+    agentAddress: leafText(sf?.agent_address),
+    agentInterface: leafText(sf?.agent_interface),
+    dropMonitorLimit: leafText(sf?.drop_monitor_limit),
     enableEgress: sf?.enable_egress ?? false,
     interfaces: sf?.interfaces ?? [],
-    polling: logFlowText(sf?.polling),
-    samplingRate: logFlowText(exported?.sampling_rate),
-    vrf: logFlowText(sf?.vrf),
+    polling: leafText(sf?.polling),
+    samplingRate: leafText(sf?.sampling_rate),
+    vrf: leafText(sf?.vrf),
   };
 }
 
-export function sflowBatch(before: SflowDraft, after: SflowDraft, enableEgressNode: boolean): SystemBatch {
+/** The 1.5 enable-egress flag is sent only where the device has its node. */
+export function sflowOps(before: SflowValues, after: SflowValues, enableEgressNode: boolean): BatchOp[] {
   const ops: BatchOp[] = [];
-  logFlowList(ops, "set_sflow_interface", "delete_sflow_interface", before.interfaces, after.interfaces);
-  logFlowLeaf(ops, "set_sflow_agent_address", "delete_sflow_agent_address", before.agentAddress, after.agentAddress);
-  logFlowLeaf(ops, "set_sflow_agent_interface", "delete_sflow_agent_interface", before.agentInterface, after.agentInterface);
-  logFlowLeaf(ops, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit", before.dropMonitorLimit, after.dropMonitorLimit);
+  listDiffOps(ops, before.interfaces, after.interfaces, "set_sflow_interface", "delete_sflow_interface");
+  leafDiffOps(ops, before.agentAddress, after.agentAddress, "set_sflow_agent_address", "delete_sflow_agent_address");
+  leafDiffOps(ops, before.agentInterface, after.agentInterface, "set_sflow_agent_interface", "delete_sflow_agent_interface");
+  leafDiffOps(ops, before.dropMonitorLimit, after.dropMonitorLimit, "set_sflow_drop_monitor_limit", "delete_sflow_drop_monitor_limit");
   if (enableEgressNode) {
-    logFlowFlag(ops, "set_sflow_enable_egress", "delete_sflow_enable_egress", before.enableEgress, after.enableEgress);
+    flagDiffOps(ops, before.enableEgress, after.enableEgress, "set_sflow_enable_egress", "delete_sflow_enable_egress");
   }
-  logFlowLeaf(ops, "set_sflow_polling", "delete_sflow_polling", before.polling, after.polling);
-  logFlowLeaf(ops, "set_sflow_sampling_rate", "delete_sflow_sampling_rate", before.samplingRate, after.samplingRate);
-  logFlowLeaf(ops, "set_sflow_vrf", "delete_sflow_vrf", before.vrf, after.vrf);
-  return { item: "_", ops };
+  leafDiffOps(ops, before.polling, after.polling, "set_sflow_polling", "delete_sflow_polling");
+  leafDiffOps(ops, before.samplingRate, after.samplingRate, "set_sflow_sampling_rate", "delete_sflow_sampling_rate");
+  leafDiffOps(ops, before.vrf, after.vrf, "set_sflow_vrf", "delete_sflow_vrf");
+  return ops;
 }
 
-export interface SflowServerDraft {
-  server: string;
-  port: string;
-}
-
-export function sflowServerBatch(before: SflowServerDraft | null, after: SflowServerDraft): SystemBatch {
+export function sflowServerOps(before: CollectorValues | null, after: CollectorValues): BatchOp[] {
   const ops: BatchOp[] = [];
   if (!before) ops.push({ op: "set_sflow_server" });
-  logFlowLeaf(ops, "set_sflow_server_port", "delete_sflow_server_port", before?.port ?? "", after.port);
-  return { item: (before?.server ?? after.server).trim(), ops };
-}
-
-export function sflowServerDeleteBatch(server: string): SystemBatch {
-  return { item: server, ops: [{ op: "delete_sflow_server" }] };
-}
-
-/** Removes `system sflow`. */
-export function sflowDeleteBatch(): SystemBatch {
-  return { item: "_", ops: [{ op: "delete_sflow" }] };
+  leafDiffOps(ops, before?.port ?? "", after.port, "set_sflow_server_port", "delete_sflow_server_port");
+  return ops;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
-  PROXY_PASSWORD_MASK,
+  SECRET_MASK,
   configManagementOps,
   frrOps,
   ipOps,
@@ -179,8 +179,8 @@ describe("advanced settings emits", () => {
 
     const { service, sent } = capturing();
     await service.addArchiveLocation("scp://u@h/p");
-    await service.deleteArchiveLocation("scp://u@h/p", false);
-    await service.deleteArchiveLocation("scp://u@h/p", true);
+    await service.deleteArchiveLocation("scp://u@h/p");
+    await service.deleteCommitArchive();
     await service.setSysctlParameter("net.ipv4.tcp_syncookies", "1");
     await service.deleteSysctlParameter("net.ipv4.tcp_syncookies");
     await service.setConsoleSpeed("ttyS0", "115200");
@@ -237,14 +237,14 @@ describe("advanced settings emits", () => {
     assert.deepEqual(lcdOps({ model: "hd44780", device: "ttyS1" }, { model: "", device: "ttyS1" }), [
       { op: "delete_lcd_model" },
     ]);
-    const stored = { url: "http://p", port: "3128", username: "u", password: PROXY_PASSWORD_MASK };
+    const stored = { url: "http://p", port: "3128", username: "u", password: SECRET_MASK };
     assert.deepEqual(proxyOps(stored, PROXY), [{ op: "delete_proxy" }]);
     assert.deepEqual(lcdOps(LCD, LCD), []);
     assert.deepEqual(proxyOps(PROXY, PROXY), []);
   });
 
   it("never sends the proxy password mask", () => {
-    const stored = { url: "http://p", port: "", username: "u", password: PROXY_PASSWORD_MASK };
+    const stored = { url: "http://p", port: "", username: "u", password: SECRET_MASK };
     assert.deepEqual(proxyOps(stored, stored), []);
     assert.deepEqual(proxyOps(stored, { ...stored, password: "" }), [{ op: "delete_proxy_password" }]);
     assert.deepEqual(proxyOps(stored, { ...stored, password: " new pw" }), [
@@ -252,11 +252,18 @@ describe("advanced settings emits", () => {
     ]);
     // Typed as the mask with nothing stored: the save check refuses it, the emit sends nothing.
     const none = { ...stored, password: "" };
-    assert.deepEqual(proxyOps(none, { ...none, password: PROXY_PASSWORD_MASK }), []);
-    assert.equal(maskedSecretProblem("", PROXY_PASSWORD_MASK, PROXY_PASSWORD_MASK), true);
-    assert.equal(maskedSecretProblem(PROXY_PASSWORD_MASK, `${PROXY_PASSWORD_MASK}x`, PROXY_PASSWORD_MASK), true);
-    assert.equal(maskedSecretProblem(PROXY_PASSWORD_MASK, PROXY_PASSWORD_MASK, PROXY_PASSWORD_MASK), false);
-    assert.equal(maskedSecretProblem(PROXY_PASSWORD_MASK, "fresh", PROXY_PASSWORD_MASK), false);
+    assert.deepEqual(proxyOps(none, { ...none, password: SECRET_MASK }), []);
+    assert.equal(maskedSecretProblem("", SECRET_MASK, SECRET_MASK), true);
+    assert.equal(maskedSecretProblem(SECRET_MASK, `${SECRET_MASK}x`, SECRET_MASK), true);
+    assert.equal(maskedSecretProblem(SECRET_MASK, SECRET_MASK, SECRET_MASK), false);
+    assert.equal(maskedSecretProblem(SECRET_MASK, "fresh", SECRET_MASK), false);
+  });
+
+  it("removes one archive location by the masked string it was shown as, never the whole node", async () => {
+    const { service, sent } = capturing();
+    const masked = "sftp://user:***@h/p";
+    await service.deleteArchiveLocation(masked);
+    assert.deepEqual(sent, [{ item: "_", ops: [{ op: "delete_commit_archive_location", value: masked }] }]);
   });
 
   it("adds and removes FRR SNMP daemons one by one", () => {

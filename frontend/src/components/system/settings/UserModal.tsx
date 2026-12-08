@@ -14,10 +14,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { failedSaveMessage } from "./save-results";
 import { UserPlus, Edit2 } from "lucide-react";
 import { systemSettingsService, type LoginUser } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
+import { useSettingsSave } from "./EditableCard";
 
 interface Props {
   open: boolean;
@@ -39,7 +38,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [encrypted, setEncrypted] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
   const handleOpenChange = (next: boolean) => {
@@ -57,7 +56,7 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
       return;
     }
     if (!isEdit && existingNames.includes(name)) {
-      setError(t("userModal.usernameExists", { name }));
+      setError(tc("alreadyConfigured", { name }));
       return;
     }
     if (password && !encrypted && password !== confirmPassword) {
@@ -65,24 +64,10 @@ export function UserModal({ open, onOpenChange, user, existingNames, onSuccess }
       return;
     }
 
-    setLoading(true);
-    try {
-      const values = { fullName, password, encrypted };
-      const result = user
-        ? await systemSettingsService.updateUser(user, values)
-        : await systemSettingsService.createUser(name, values);
-      const refused = failedSaveMessage(result, tc("operationFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setLoading(false);
-    }
+    const values = { fullName, password, encrypted };
+    const send = () =>
+      user ? systemSettingsService.updateUser(user, values) : systemSettingsService.createUser(name, values);
+    if (await run(send, t("userModal.saved", { name: user?.username ?? name }), setError)) onOpenChange(false);
   };
 
   return (

@@ -7,7 +7,6 @@ import { conntrackSectionFromSearch } from "@/lib/query-tabs";
 import {
   Card,
   CardContent,
-  CardDescription,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
@@ -40,33 +39,25 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Edit2, GripVertical, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
-  conntrackLogBatch,
-  conntrackLogDraft,
-  conntrackLogEventBatch,
-  conntrackModuleBatch,
-  conntrackRuleBatch,
-  conntrackRuleDeleteBatch,
-  conntrackRuleDraft,
-  conntrackRuleReorderBatch,
-  conntrackSettingsBatch,
-  conntrackSettingsDraft,
-  conntrackTimeoutsBatch,
-  conntrackTimeoutsDraft,
+  conntrackLogOps,
+  conntrackLogValues,
+  conntrackRuleValues,
+  conntrackSettingsOps,
+  conntrackSettingsValues,
+  conntrackTimeoutsOps,
+  conntrackTimeoutsValues,
   type ConntrackIgnoreRule,
-  type ConntrackRuleDraft,
   type ConntrackRuleKind,
+  type ConntrackRuleValues,
   type ConntrackTimeoutCustomRule,
-  type SystemBatch,
   type SystemCapabilities,
   type SystemConfig,
+  type VyOSResponse,
 } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { useToast } from "@/hooks/useToast";
 import {
   DndContext,
   closestCenter,
@@ -83,20 +74,25 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { FirewallReorderBanner } from "@/components/firewall/FirewallReorderBanner";
-import { beginSave } from "@/lib/pending-signal";
-import { failedSaveMessage } from "./save-results";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import {
+  EditableCard,
+  FlagField,
+  ListField,
+  TextField,
+  useCardDraft,
+  useSettingsSave,
+  type SettingsRun,
+} from "./EditableCard";
 import {
   CONNTRACK_EXPECT_TABLE_SIZE_RANGE,
   CONNTRACK_HASH_SIZE_RANGE,
-  CONNTRACK_LOG_QUEUE_SIZE_RANGE,
   CONNTRACK_TABLE_SIZE_RANGE,
   CONNTRACK_TCP_HALF_OPEN_RANGE,
   CONNTRACK_TCP_MAX_RETRANS_RANGE,
   CONNTRACK_TIMEOUT_RANGE,
   nextRuleNumber,
   validToken,
-  type SaveBatches,
 } from "./log-flow-form";
 import { rangeProblem, type NumberBounds } from "./settings-ranges";
 
@@ -113,12 +109,14 @@ type AnyRule = ConntrackIgnoreRule | ConntrackTimeoutCustomRule;
 interface Pending {
   title: string;
   message: string;
-  batch: SystemBatch;
+  send: () => Promise<VyOSResponse>;
   done: string;
 }
 
 /** Description: `.{0,255}` on both labs. */
 const DESCRIPTION_MAX = 255;
+/** The inbound-interface value that matches every interface. */
+const ANY_INTERFACE = "any";
 
 const ruleKey = (rule: AnyRule) => `${rule.ip_version}-${rule.rule_id}`;
 
@@ -205,17 +203,17 @@ interface RuleModalProps {
   tcpStates: string[];
   udpStates: string[];
   saving: boolean;
-  save: SaveBatches;
+  run: SettingsRun;
 }
 
 /** Add or edit an ignore rule or a custom timeout rule. Only changed leaves are sent. */
-function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, tcpStates, udpStates, saving, save }: RuleModalProps) {
+function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, tcpStates, udpStates, saving, run }: RuleModalProps) {
   const t = useTranslations("systemConntrack");
   const tc = useTranslations("common");
   const firstFamily = families[0] ?? "";
-  const loaded = rule ? conntrackRuleDraft(rule, rule.ip_version, rule.rule_id) : null;
-  const [draft, setDraft] = useState<ConntrackRuleDraft>(
-    loaded ?? conntrackRuleDraft(null, firstFamily, nextRuleNumber(rules, firstFamily)),
+  const loaded = rule ? conntrackRuleValues(rule, rule.ip_version, rule.rule_id) : null;
+  const [draft, setDraft] = useState<ConntrackRuleValues>(
+    loaded ?? conntrackRuleValues(null, firstFamily, nextRuleNumber(rules, firstFamily)),
   );
   const [error, setError] = useState<string | null>(null);
   const states = draft.timeoutProtocol === "udp" ? udpStates : tcpStates;
@@ -262,7 +260,7 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
       }
       const problem = rangeProblem(states.map((state): [string, string, NumberBounds] => [state, draft.states[state] ?? "", CONNTRACK_TIMEOUT_RANGE]));
       if (problem) {
-        setError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
+        setError(tc("rangeError", { ...problem }));
         return;
       }
     }
@@ -270,9 +268,8 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
     const after = kind === "timeout"
       ? { ...draft, states: Object.fromEntries(states.map((state) => [state, draft.states[state] ?? ""])) }
       : draft;
-    const batch = conntrackRuleBatch(kind, loaded, after);
     const done = t("rule.saved", { family: draft.family, id: draft.rule });
-    if (await save([batch], done, setError)) onOpenChange(false);
+    if (await run(() => systemSettingsService.saveConntrackRule(kind, loaded, after), done, setError)) onOpenChange(false);
   };
 
   const title = kind === "ignore"
@@ -281,7 +278,7 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -339,6 +336,7 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
               value={draft.inboundInterface}
               onValueChange={(inboundInterface) => setDraft({ ...draft, inboundInterface })}
               noneOption={{ label: tc("none"), value: "" }}
+              extraOptions={[{ label: tc("shown.any"), value: ANY_INTERFACE }]}
               className="font-mono text-sm"
             />
           </div>
@@ -371,6 +369,7 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
                       id={`ct-rule-state-${state}`}
                       inputMode="numeric"
                       value={draft.states[state] ?? ""}
+                      placeholder={tc("rangePlaceholder", { ...CONNTRACK_TIMEOUT_RANGE })}
                       onChange={(e) => setDraft({ ...draft, states: { ...draft.states, [state]: e.target.value } })}
                     />
                   </div>
@@ -388,44 +387,14 @@ function ConntrackRuleModal({ open, onOpenChange, kind, rule, rules, families, t
   );
 }
 
-/** A label and either a numeric input (editing) or the loaded value. */
-function NumberField({
-  id,
-  label,
-  editing,
-  value,
-  loaded,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  editing: boolean;
-  value: string;
-  loaded: string;
-  onChange: (value: string) => void;
-}) {
-  const tc = useTranslations("common");
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      {editing ? (
-        <Input id={id} inputMode="numeric" value={value} onChange={(e) => onChange(e.target.value)} />
-      ) : (
-        <p id={id} className="text-sm font-medium">
-          {loaded || <span className="text-muted-foreground">{tc("default")}</span>}
-        </p>
-      )}
-    </div>
-  );
-}
-
 export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemConntrack");
   const tc = useTranslations("common");
-  const { toast } = useToast();
+  const tg = useTranslations("systemGeneral");
   const searchParams = useSearchParams();
-  const values = capabilities.values;
+  const { values, ranges } = capabilities;
   const availableModules = capabilities.conntrack.available_modules;
+  const canEdit = !isReadOnly;
 
   useEffect(() => {
     const section = conntrackSectionFromSearch((key) => searchParams.get(key));
@@ -435,27 +404,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     });
   }, [searchParams]);
 
-  const [busy, setBusy] = useState(false);
-
-  const save = async (batches: SystemBatch[], done: string, fail: (message: string) => void) => {
-    const staged = beginSave();
-    setBusy(true);
-    try {
-      const failed = failedSaveMessage(await systemSettingsService.applyBatches(batches), tc("saveFailed"));
-      if (failed) {
-        fail(failed);
-        return false;
-      }
-      if (staged()) toast.staged(done);
-      onRefresh();
-      return true;
-    } catch (err) {
-      fail(thrownMessage(err, tc("unexpectedError")));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { busy, run } = useSettingsSave(onRefresh);
 
   // Confirm before removing or turning off.
   const [pending, setPending] = useState<Pending | null>(null);
@@ -468,94 +417,79 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   };
   const confirmPending = async () => {
     if (!pending) return;
-    if (await save([pending.batch], pending.done, setPendingError)) setPendingOpen(false);
+    if (await run(pending.send, pending.done, setPendingError)) setPendingOpen(false);
   };
 
-  // Modules
+  // Modules: a refusal names the module it was for.
   const [moduleError, setModuleError] = useState<string | null>(null);
   const enabledModules = new Set(config.conntrack.modules);
   const toggleModule = (module: string, enable: boolean) => {
     setModuleError(null);
+    const send = () => systemSettingsService.setConntrackModule(module, enable);
     if (enable) {
-      void save([conntrackModuleBatch(module, true)], t("modules.enabledToast", { module }), setModuleError);
+      void run(send, t("modules.enabledToast", { module }), (message) =>
+        setModuleError(tc("rowError", { name: module, error: message })),
+      );
       return;
     }
     ask({
       title: t("modules.disableTitle"),
       message: t("modules.disableConfirm", { module }),
-      batch: conntrackModuleBatch(module, false),
+      send,
       done: t("modules.disabledToast", { module }),
     });
   };
 
-  // Table sizes and TCP settings share one loaded draft; each card sends its own fields.
-  const loadedSettings = conntrackSettingsDraft(config);
-  const [editingSizes, setEditingSizes] = useState(false);
-  const [editingTcp, setEditingTcp] = useState(false);
-  const [settings, setSettings] = useState(loadedSettings);
-  const [sizesError, setSizesError] = useState<string | null>(null);
-  const [tcpError, setTcpError] = useState<string | null>(null);
-
-  const saveSizes = async () => {
-    const problem = rangeProblem([
-      [t("sizes.tableSize"), settings.tableSize, CONNTRACK_TABLE_SIZE_RANGE],
-      [t("sizes.hashSize"), settings.hashSize, CONNTRACK_HASH_SIZE_RANGE],
-      [t("sizes.expectTableSize"), settings.expectTableSize, CONNTRACK_EXPECT_TABLE_SIZE_RANGE],
-    ]);
-    if (problem) {
-      setSizesError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
-      return;
-    }
-    setSizesError(null);
-    const after = {
-      ...loadedSettings,
-      tableSize: settings.tableSize,
-      hashSize: settings.hashSize,
-      expectTableSize: settings.expectTableSize,
-      flowAccounting: settings.flowAccounting,
-    };
-    if (await save([conntrackSettingsBatch(loadedSettings, after)], t("sizes.saved"), setSizesError)) setEditingSizes(false);
-  };
-
-  const saveTcp = async () => {
-    const problem = rangeProblem([
-      [t("tcp.halfOpen"), settings.tcpHalfOpen, CONNTRACK_TCP_HALF_OPEN_RANGE],
-      [t("tcp.maxRetrans"), settings.tcpMaxRetrans, CONNTRACK_TCP_MAX_RETRANS_RANGE],
-    ]);
-    if (problem) {
-      setTcpError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
-      return;
-    }
-    setTcpError(null);
-    const after = {
-      ...loadedSettings,
-      tcpLoose: settings.tcpLoose,
-      tcpHalfOpen: settings.tcpHalfOpen,
-      tcpMaxRetrans: settings.tcpMaxRetrans,
-    };
-    if (await save([conntrackSettingsBatch(loadedSettings, after)], t("tcp.saved"), setTcpError)) setEditingTcp(false);
-  };
+  // Table sizes and TCP settings share one loaded value set; each card sends only its own fields.
+  const loadedSettings = conntrackSettingsValues(config);
+  const sizes = useCardDraft({
+    loaded: loadedSettings,
+    opsOf: conntrackSettingsOps,
+    save: (before, after) => systemSettingsService.saveConntrackSettings(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [t("sizes.tableSize"), draft.tableSize, CONNTRACK_TABLE_SIZE_RANGE],
+        [t("sizes.hashSize"), draft.hashSize, CONNTRACK_HASH_SIZE_RANGE],
+        [t("sizes.expectTableSize"), draft.expectTableSize, CONNTRACK_EXPECT_TABLE_SIZE_RANGE],
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("sizes.saved"),
+    onRefresh,
+  });
+  const tcp = useCardDraft({
+    loaded: loadedSettings,
+    opsOf: conntrackSettingsOps,
+    save: (before, after) => systemSettingsService.saveConntrackSettings(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [t("tcp.halfOpen"), draft.tcpHalfOpen, CONNTRACK_TCP_HALF_OPEN_RANGE],
+        [t("tcp.maxRetrans"), draft.tcpMaxRetrans, CONNTRACK_TCP_MAX_RETRANS_RANGE],
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("tcp.saved"),
+    onRefresh,
+  });
 
   // Log settings and events
-  const loadedLog = conntrackLogDraft(config);
-  const [editingLog, setEditingLog] = useState(false);
-  const [log, setLog] = useState(loadedLog);
-  const [logError, setLogError] = useState<string | null>(null);
+  const queueSizeRange = ranges.conntrack_log_queue_size;
+  const log = useCardDraft({
+    loaded: conntrackLogValues(config),
+    opsOf: conntrackLogOps,
+    save: (before, after) => systemSettingsService.saveConntrackLog(before, after),
+    check: (draft) => {
+      const range = rangeProblem([[t("log.queueSize"), draft.queueSize, queueSizeRange]]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("log.saved"),
+    onRefresh,
+  });
   const [addingEvent, setAddingEvent] = useState(false);
   const [logEvent, setLogEvent] = useState("");
   const [logProtocol, setLogProtocol] = useState("");
   const [eventError, setEventError] = useState<string | null>(null);
   const logEntries = config.conntrack_log?.entries ?? [];
-
-  const saveLog = async () => {
-    const problem = rangeProblem([[t("log.queueSize"), log.queueSize, CONNTRACK_LOG_QUEUE_SIZE_RANGE]]);
-    if (problem) {
-      setLogError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
-      return;
-    }
-    setLogError(null);
-    if (await save([conntrackLogBatch(loadedLog, log)], t("log.saved"), setLogError)) setEditingLog(false);
-  };
 
   const addEvent = async () => {
     if (!logEvent || !logProtocol) {
@@ -563,38 +497,41 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       return;
     }
     if (logEntries.some((entry) => entry.event === logEvent && entry.protocol === logProtocol)) {
-      setEventError(t("log.eventExists", { event: logEvent, protocol: logProtocol }));
+      setEventError(tc("alreadyConfigured", { name: `${logEvent}/${logProtocol}` }));
       return;
     }
     setEventError(null);
-    const batch = conntrackLogEventBatch(logEvent, logProtocol, true);
-    if (await save([batch], t("log.added"), setEventError)) setAddingEvent(false);
+    const send = () => systemSettingsService.setConntrackLogEvent(logEvent, logProtocol, true);
+    if (await run(send, t("log.added"), setEventError)) setAddingEvent(false);
   };
 
   // Global timeouts (1.4)
   const tcpStates = values.conntrack_tcp_states;
   const udpTimeoutStates = values.conntrack_timeout_udp_states;
-  const loadedTimeouts = conntrackTimeoutsDraft(config, tcpStates, udpTimeoutStates);
-  const [editingTimeouts, setEditingTimeouts] = useState(false);
-  const [timeouts, setTimeouts] = useState(loadedTimeouts);
-  const [timeoutsError, setTimeoutsError] = useState<string | null>(null);
-
-  const saveTimeouts = async () => {
-    const problem = rangeProblem([
-      ["ICMP", timeouts.icmp, CONNTRACK_TIMEOUT_RANGE],
-      [t("states.other"), timeouts.other, CONNTRACK_TIMEOUT_RANGE],
-      ...tcpStates.map((state): [string, string, NumberBounds] => [`tcp ${state}`, timeouts.tcp[state] ?? "", CONNTRACK_TIMEOUT_RANGE]),
-      ...udpTimeoutStates.map((state): [string, string, NumberBounds] => [`udp ${state}`, timeouts.udp[state] ?? "", CONNTRACK_TIMEOUT_RANGE]),
-    ]);
-    if (problem) {
-      setTimeoutsError(tc("rangeError", { field: problem.field, min: problem.min, max: problem.max }));
-      return;
-    }
-    setTimeoutsError(null);
-    if (await save([conntrackTimeoutsBatch(loadedTimeouts, timeouts)], t("global.saved"), setTimeoutsError)) {
-      setEditingTimeouts(false);
-    }
-  };
+  const timeouts = useCardDraft({
+    loaded: conntrackTimeoutsValues(config, tcpStates, udpTimeoutStates),
+    opsOf: conntrackTimeoutsOps,
+    save: (before, after) => systemSettingsService.saveConntrackTimeouts(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [t("states.icmp"), draft.icmp, CONNTRACK_TIMEOUT_RANGE],
+        [t("states.other"), draft.other, CONNTRACK_TIMEOUT_RANGE],
+        ...tcpStates.map((state): [string, string, NumberBounds] => [
+          t("global.tcpState", { state }),
+          draft.tcp[state] ?? "",
+          CONNTRACK_TIMEOUT_RANGE,
+        ]),
+        ...udpTimeoutStates.map((state): [string, string, NumberBounds] => [
+          t("global.udpState", { state }),
+          draft.udp[state] ?? "",
+          CONNTRACK_TIMEOUT_RANGE,
+        ]),
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("global.saved"),
+    onRefresh,
+  });
 
   // Rule modal
   const [ruleKind, setRuleKind] = useState<ConntrackRuleKind>("ignore");
@@ -611,7 +548,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     ask({
       title: kind === "ignore" ? t("ignore.deleteTitle") : t("custom.deleteTitle"),
       message: t("rule.deleteConfirm", { family: rule.ip_version, id: rule.rule_id }),
-      batch: conntrackRuleDeleteBatch(kind, rule.ip_version, rule.rule_id),
+      send: () => systemSettingsService.deleteConntrackRule(kind, rule.ip_version, rule.rule_id),
       done: t("rule.deleted", { family: rule.ip_version, id: rule.rule_id }),
     });
 
@@ -623,10 +560,10 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
   const [reorderError, setReorderError] = useState<string | null>(null);
   const ignoreSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
   const timeoutSensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 8 } }));
-  const shown = (kind: ConntrackRuleKind): AnyRule[] =>
-    reorderKind === kind ? reordered : kind === "ignore" ? ignoreRules : timeoutRules;
+  const loadedRules = (kind: ConntrackRuleKind): AnyRule[] => (kind === "ignore" ? ignoreRules : timeoutRules);
+  const shown = (kind: ConntrackRuleKind): AnyRule[] => (reorderKind === kind ? reordered : loadedRules(kind));
   const movedCount = (kind: ConntrackRuleKind) => {
-    const loaded = kind === "ignore" ? ignoreRules : timeoutRules;
+    const loaded = loadedRules(kind);
     return reordered.filter((rule, index) => ruleKey(rule) !== ruleKey(loaded[index])).length;
   };
 
@@ -643,17 +580,28 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     setReorderError(null);
   };
 
+  /**
+   * The router renumbers each family whose order changed from its own config, children the screen
+   * does not show included; a refusal names the family it was for.
+   */
   const saveReorder = async () => {
     if (!reorderKind) return;
-    const families = [...new Set(reordered.map((rule) => rule.ip_version))];
-    const batches = families.map((family) =>
-      conntrackRuleReorderBatch(
-        reorderKind,
-        family,
-        reordered.filter((rule) => rule.ip_version === family).map((rule) => conntrackRuleDraft(rule, family, rule.rule_id)),
-      ),
+    const table = reorderKind;
+    const orderOf = (rules: AnyRule[], family: string) =>
+      rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id);
+    const families = [...new Set(reordered.map((rule) => rule.ip_version))].filter(
+      (family) => orderOf(reordered, family).join() !== orderOf(loadedRules(table), family).join(),
     );
-    if (await save(batches, t("orderSaved"), setReorderError)) setReorderKind(null);
+    const send = async (): Promise<VyOSResponse> => {
+      for (const family of families) {
+        const result = await systemSettingsService.reorderConntrackRules(table, family, orderOf(reordered, family));
+        if (!result.success) {
+          return { ...result, error: tc("rowError", { name: family, error: result.error || tc("saveFailed") }) };
+        }
+      }
+      return { success: true };
+    };
+    if (await run(send, t("orderSaved"), setReorderError)) setReorderKind(null);
   };
 
   const ruleBusy = busy || reorderKind !== null;
@@ -665,10 +613,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{kind === "ignore" ? t("ignore.title") : t("custom.title")}</CardTitle>
-              <CardDescription>{kind === "ignore" ? t("ignore.description") : t("custom.description")}</CardDescription>
-            </div>
+            <CardTitle>{kind === "ignore" ? t("ignore.title") : t("custom.title")}</CardTitle>
             {!isReadOnly && (
               <Button size="sm" variant="outline" disabled={ruleBusy} onClick={() => openRule(kind, null)}>
                 <Plus className="h-4 w-4 mr-2" />{t("addRule")}
@@ -682,8 +627,8 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
             <TableHeader>
               <TableRow>
                 {!isReadOnly && <TableHead className="w-8" />}
-                <TableHead className="w-16">ID</TableHead>
-                <TableHead className="w-16">IP</TableHead>
+                <TableHead className="w-20">{t("ruleId")}</TableHead>
+                <TableHead className="w-20">{t("ipVersion")}</TableHead>
                 <TableHead>{tc("description")}</TableHead>
                 {kind === "ignore" && <TableHead>{t("protocol")}</TableHead>}
                 <TableHead>{t("source")}</TableHead>
@@ -728,32 +673,12 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
     );
   };
 
-  const editHeader = (
-    editing: boolean,
-    start: () => void,
-    cancel: () => void,
-    submit: () => void,
-  ) =>
-    !isReadOnly && (
-      editing ? (
-        <div className="flex gap-2">
-          <Button variant="outline" size="sm" onClick={cancel} disabled={busy}>{tc("cancel")}</Button>
-          <Button size="sm" onClick={submit} disabled={busy}>{busy ? tc("saving") : tc("save")}</Button>
-        </div>
-      ) : (
-        <Button variant="outline" size="sm" onClick={start} disabled={busy}>
-          <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-        </Button>
-      )
-    );
-
   return (
     <div className="space-y-6">
       {/* Modules */}
       <Card>
         <CardHeader>
           <CardTitle>{t("modules.title")}</CardTitle>
-          <CardDescription>{t("modules.description")}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-3">
           <FormErrorLine message={moduleError} />
@@ -774,328 +699,240 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
       </Card>
 
       {/* Table sizes */}
-      <Card id="table-sizes" className="scroll-mt-24">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("sizes.title")}</CardTitle>
-              <CardDescription>{t("sizes.description")}</CardDescription>
-            </div>
-            {editHeader(
-              editingSizes,
-              () => { setSettings(loadedSettings); setSizesError(null); setEditingSizes(true); },
-              () => { setEditingSizes(false); setSizesError(null); },
-              saveSizes,
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <FormErrorLine message={sizesError} />
-          <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-            <NumberField
-              id="ct-table-size"
-              label={t("sizes.tableSize")}
-              editing={editingSizes}
-              value={settings.tableSize}
-              loaded={loadedSettings.tableSize}
-              onChange={(tableSize) => setSettings({ ...settings, tableSize })}
-            />
-            <NumberField
-              id="ct-hash-size"
-              label={t("sizes.hashSize")}
-              editing={editingSizes}
-              value={settings.hashSize}
-              loaded={loadedSettings.hashSize}
-              onChange={(hashSize) => setSettings({ ...settings, hashSize })}
-            />
-            <NumberField
-              id="ct-expect-table-size"
-              label={t("sizes.expectTableSize")}
-              editing={editingSizes}
-              value={settings.expectTableSize}
-              loaded={loadedSettings.expectTableSize}
-              onChange={(expectTableSize) => setSettings({ ...settings, expectTableSize })}
-            />
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="ct-flow-accounting"
-                checked={editingSizes ? settings.flowAccounting : loadedSettings.flowAccounting}
-                disabled={!editingSizes}
-                onCheckedChange={(value) => setSettings({ ...settings, flowAccounting: value === true })}
-              />
-              <Label htmlFor="ct-flow-accounting">{t("sizes.flowAccounting")}</Label>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <EditableCard id="table-sizes" className="scroll-mt-24" title={t("sizes.title")} card={sizes} canEdit={canEdit}>
+        <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
+          <TextField
+            id="ct-table-size"
+            label={t("sizes.tableSize")}
+            value={sizes.shown.tableSize}
+            editing={sizes.editing}
+            bounds={CONNTRACK_TABLE_SIZE_RANGE}
+            onChange={(tableSize) => sizes.update({ tableSize })}
+          />
+          <TextField
+            id="ct-hash-size"
+            label={t("sizes.hashSize")}
+            value={sizes.shown.hashSize}
+            editing={sizes.editing}
+            bounds={CONNTRACK_HASH_SIZE_RANGE}
+            onChange={(hashSize) => sizes.update({ hashSize })}
+          />
+          <TextField
+            id="ct-expect-table-size"
+            label={t("sizes.expectTableSize")}
+            value={sizes.shown.expectTableSize}
+            editing={sizes.editing}
+            bounds={CONNTRACK_EXPECT_TABLE_SIZE_RANGE}
+            onChange={(expectTableSize) => sizes.update({ expectTableSize })}
+          />
+          <FlagField
+            id="ct-flow-accounting"
+            label={tg("page.tabs.flowAccounting")}
+            checked={sizes.shown.flowAccounting}
+            editing={sizes.editing}
+            onChange={(flowAccounting) => sizes.update({ flowAccounting })}
+          />
+        </div>
+      </EditableCard>
 
       {/* TCP settings */}
-      <Card id="tcp-settings" className="scroll-mt-24">
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("tcp.title")}</CardTitle>
-              <CardDescription>{t("tcp.description")}</CardDescription>
-            </div>
-            {editHeader(
-              editingTcp,
-              () => { setSettings(loadedSettings); setTcpError(null); setEditingTcp(true); },
-              () => { setEditingTcp(false); setTcpError(null); },
-              saveTcp,
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <FormErrorLine message={tcpError} />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ct-tcp-loose">{t("tcp.looseMode")}</Label>
-              {editingTcp ? (
-                <NamedListSelect
-                  id="ct-tcp-loose"
-                  value={settings.tcpLoose}
-                  names={values.conntrack_tcp_loose}
-                  onValueChange={(tcpLoose) => setSettings({ ...settings, tcpLoose })}
-                  noneLabel={tc("default")}
-                />
-              ) : (
-                <p id="ct-tcp-loose" className="text-sm font-medium font-mono">
-                  {loadedSettings.tcpLoose || <span className="text-muted-foreground font-sans">{tc("default")}</span>}
-                </p>
-              )}
-            </div>
-            <NumberField
-              id="ct-tcp-half-open"
-              label={t("tcp.halfOpen")}
-              editing={editingTcp}
-              value={settings.tcpHalfOpen}
-              loaded={loadedSettings.tcpHalfOpen}
-              onChange={(tcpHalfOpen) => setSettings({ ...settings, tcpHalfOpen })}
-            />
-            <NumberField
-              id="ct-tcp-max-retrans"
-              label={t("tcp.maxRetrans")}
-              editing={editingTcp}
-              value={settings.tcpMaxRetrans}
-              loaded={loadedSettings.tcpMaxRetrans}
-              onChange={(tcpMaxRetrans) => setSettings({ ...settings, tcpMaxRetrans })}
-            />
-          </div>
-        </CardContent>
-      </Card>
+      <EditableCard id="tcp-settings" className="scroll-mt-24" title={t("tcp.title")} card={tcp} canEdit={canEdit}>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <ListField
+            id="ct-tcp-loose"
+            label={t("tcp.looseMode")}
+            value={tcp.shown.tcpLoose}
+            names={values.conntrack_tcp_loose}
+            editing={tcp.editing}
+            onChange={(tcpLoose) => tcp.update({ tcpLoose })}
+          />
+          <TextField
+            id="ct-tcp-half-open"
+            label={t("tcp.halfOpen")}
+            value={tcp.shown.tcpHalfOpen}
+            editing={tcp.editing}
+            bounds={CONNTRACK_TCP_HALF_OPEN_RANGE}
+            onChange={(tcpHalfOpen) => tcp.update({ tcpHalfOpen })}
+          />
+          <TextField
+            id="ct-tcp-max-retrans"
+            label={t("tcp.maxRetrans")}
+            value={tcp.shown.tcpMaxRetrans}
+            editing={tcp.editing}
+            bounds={CONNTRACK_TCP_MAX_RETRANS_RANGE}
+            onChange={(tcpMaxRetrans) => tcp.update({ tcpMaxRetrans })}
+          />
+        </div>
+      </EditableCard>
 
       {/* Log */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("log.title")}</CardTitle>
-              <CardDescription>{t("log.description")}</CardDescription>
-            </div>
-            {editHeader(
-              editingLog,
-              () => { setLog(loadedLog); setLogError(null); setEditingLog(true); },
-              () => { setEditingLog(false); setLogError(null); },
-              saveLog,
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <FormErrorLine message={logError} />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ct-log-level">{t("log.level")}</Label>
-              {editingLog ? (
-                <NamedListSelect
-                  id="ct-log-level"
-                  value={log.level}
-                  names={values.conntrack_log_levels}
-                  onValueChange={(level) => setLog({ ...log, level })}
-                  noneLabel={tc("default")}
-                />
-              ) : (
-                <p id="ct-log-level" className="text-sm font-medium font-mono">
-                  {loadedLog.level || <span className="text-muted-foreground font-sans">{tc("default")}</span>}
-                </p>
-              )}
-            </div>
-            <NumberField
-              id="ct-log-queue-size"
-              label={t("log.queueSize")}
-              editing={editingLog}
-              value={log.queueSize}
-              loaded={loadedLog.queueSize}
-              onChange={(queueSize) => setLog({ ...log, queueSize })}
-            />
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="ct-log-timestamp"
-                checked={editingLog ? log.timestamp : loadedLog.timestamp}
-                disabled={!editingLog}
-                onCheckedChange={(value) => setLog({ ...log, timestamp: value === true })}
-              />
-              <Label htmlFor="ct-log-timestamp">{t("log.timestamp")}</Label>
-            </div>
-          </div>
+      <EditableCard title={t("log.title")} card={log} canEdit={canEdit}>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <ListField
+            id="ct-log-level"
+            label={t("log.level")}
+            value={log.shown.level}
+            names={values.conntrack_log_levels}
+            editing={log.editing}
+            onChange={(level) => log.update({ level })}
+          />
+          <TextField
+            id="ct-log-queue-size"
+            label={t("log.queueSize")}
+            value={log.shown.queueSize}
+            editing={log.editing}
+            bounds={queueSizeRange}
+            onChange={(queueSize) => log.update({ queueSize })}
+          />
+          <FlagField
+            id="ct-log-timestamp"
+            label={t("log.timestamp")}
+            checked={log.shown.timestamp}
+            editing={log.editing}
+            onChange={(timestamp) => log.update({ timestamp })}
+          />
+        </div>
 
-          <div className="flex items-center justify-between pt-2">
-            <p className="text-sm font-medium">{t("log.events")}</p>
-            {!isReadOnly && !addingEvent && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => { setLogEvent(""); setLogProtocol(""); setEventError(null); setAddingEvent(true); }}
-              >
-                <Plus className="h-4 w-4 mr-2" />{t("log.addEvent")}
-              </Button>
-            )}
-          </div>
-          {addingEvent && (
-            <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
-              <FormErrorLine message={eventError} />
-              <div className="flex gap-3 items-end">
-                <div className="space-y-1">
-                  <Label htmlFor="ct-log-event" className="text-xs text-muted-foreground">{t("log.event")}</Label>
-                  <Select value={logEvent} onValueChange={setLogEvent}>
-                    <SelectTrigger id="ct-log-event" className="w-32"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {values.conntrack_log_events.map((event) => <SelectItem key={event} value={event}>{event}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor="ct-log-protocol" className="text-xs text-muted-foreground">{t("protocol")}</Label>
-                  <Select value={logProtocol} onValueChange={setLogProtocol}>
-                    <SelectTrigger id="ct-log-protocol" className="w-28"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {values.conntrack_log_protocols.map((protocol) => (
-                        <SelectItem key={protocol} value={protocol}>{protocol}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <Button size="sm" onClick={addEvent} disabled={busy}>{busy ? tc("saving") : tc("add")}</Button>
-                <Button size="sm" variant="outline" disabled={busy} onClick={() => { setAddingEvent(false); setEventError(null); }}>
-                  {tc("cancel")}
-                </Button>
+        <div className="flex items-center justify-between pt-2">
+          <p className="text-sm font-medium">{t("log.events")}</p>
+          {!isReadOnly && !addingEvent && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => { setLogEvent(""); setLogProtocol(""); setEventError(null); setAddingEvent(true); }}
+            >
+              <Plus className="h-4 w-4 mr-2" />{t("log.addEvent")}
+            </Button>
+          )}
+        </div>
+        {addingEvent && (
+          <div className="rounded-lg border p-4 space-y-3 bg-muted/30">
+            <FormErrorLine message={eventError} />
+            <div className="flex gap-3 items-end">
+              <div className="space-y-1">
+                <Label htmlFor="ct-log-event" className="text-xs text-muted-foreground">{t("log.event")}</Label>
+                <Select value={logEvent} onValueChange={setLogEvent}>
+                  <SelectTrigger id="ct-log-event" className="w-32"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {values.conntrack_log_events.map((event) => <SelectItem key={event} value={event}>{event}</SelectItem>)}
+                  </SelectContent>
+                </Select>
               </div>
+              <div className="space-y-1">
+                <Label htmlFor="ct-log-protocol" className="text-xs text-muted-foreground">{t("protocol")}</Label>
+                <Select value={logProtocol} onValueChange={setLogProtocol}>
+                  <SelectTrigger id="ct-log-protocol" className="w-28"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {values.conntrack_log_protocols.map((protocol) => (
+                      <SelectItem key={protocol} value={protocol}>{protocol}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button size="sm" onClick={addEvent} disabled={busy}>{busy ? tc("saving") : tc("add")}</Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => { setAddingEvent(false); setEventError(null); }}>
+                {tc("cancel")}
+              </Button>
             </div>
-          )}
-          {logEntries.length === 0 ? (
-            <p className="text-sm text-muted-foreground">{t("log.empty")}</p>
-          ) : (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>{t("log.event")}</TableHead>
-                  <TableHead>{t("protocol")}</TableHead>
-                  {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+          </div>
+        )}
+        {logEntries.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t("log.empty")}</p>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{t("log.event")}</TableHead>
+                <TableHead>{t("protocol")}</TableHead>
+                {!isReadOnly && <TableHead className="text-right">{tc("actions")}</TableHead>}
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {logEntries.map((entry) => (
+                <TableRow key={`${entry.event}-${entry.protocol}`}>
+                  <TableCell className="font-mono">{entry.event}</TableCell>
+                  <TableCell className="font-mono">{entry.protocol}</TableCell>
+                  {!isReadOnly && (
+                    <TableCell className="text-right">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={tc("removeValue", { value: `${entry.event}/${entry.protocol}` })}
+                        className="text-destructive hover:text-destructive"
+                        onClick={() =>
+                          ask({
+                            title: t("log.removeTitle"),
+                            message: t("log.removeConfirm", { event: entry.event, protocol: entry.protocol }),
+                            send: () => systemSettingsService.setConntrackLogEvent(entry.event, entry.protocol, false),
+                            done: t("log.removed"),
+                          })
+                        }
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </Button>
+                    </TableCell>
+                  )}
                 </TableRow>
-              </TableHeader>
-              <TableBody>
-                {logEntries.map((entry) => (
-                  <TableRow key={`${entry.event}-${entry.protocol}`}>
-                    <TableCell className="font-mono">{entry.event}</TableCell>
-                    <TableCell className="font-mono">{entry.protocol}</TableCell>
-                    {!isReadOnly && (
-                      <TableCell className="text-right">
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          disabled={busy}
-                          aria-label={tc("removeValue", { value: `${entry.event}/${entry.protocol}` })}
-                          className="text-destructive hover:text-destructive"
-                          onClick={() =>
-                            ask({
-                              title: t("log.removeTitle"),
-                              message: t("log.removeConfirm", { event: entry.event, protocol: entry.protocol }),
-                              batch: conntrackLogEventBatch(entry.event, entry.protocol, false),
-                              done: t("log.removed"),
-                            })
-                          }
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </TableCell>
-                    )}
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+      </EditableCard>
 
       {/* Global timeouts (1.4) */}
       {capabilities.conntrack.supports_global_timeouts && (
-        <Card>
-          <CardHeader>
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>{t("global.title")}</CardTitle>
-                <CardDescription>{t("global.description")}</CardDescription>
-              </div>
-              {editHeader(
-                editingTimeouts,
-                () => { setTimeouts(loadedTimeouts); setTimeoutsError(null); setEditingTimeouts(true); },
-                () => { setEditingTimeouts(false); setTimeoutsError(null); },
-                saveTimeouts,
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <FormErrorLine message={timeoutsError} />
-            <div>
-              <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">TCP</p>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-                {tcpStates.map((state) => (
-                  <NumberField
-                    key={state}
-                    id={`ct-timeout-tcp-${state}`}
-                    label={state}
-                    editing={editingTimeouts}
-                    value={timeouts.tcp[state] ?? ""}
-                    loaded={loadedTimeouts.tcp[state] ?? ""}
-                    onChange={(value) => setTimeouts({ ...timeouts, tcp: { ...timeouts.tcp, [state]: value } })}
-                  />
-                ))}
-              </div>
-            </div>
-            <div>
-              <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.udpIcmpOther")}</p>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                {udpTimeoutStates.map((state) => (
-                  <NumberField
-                    key={state}
-                    id={`ct-timeout-udp-${state}`}
-                    label={`udp ${state}`}
-                    editing={editingTimeouts}
-                    value={timeouts.udp[state] ?? ""}
-                    loaded={loadedTimeouts.udp[state] ?? ""}
-                    onChange={(value) => setTimeouts({ ...timeouts, udp: { ...timeouts.udp, [state]: value } })}
-                  />
-                ))}
-                <NumberField
-                  id="ct-timeout-icmp"
-                  label="ICMP"
-                  editing={editingTimeouts}
-                  value={timeouts.icmp}
-                  loaded={loadedTimeouts.icmp}
-                  onChange={(icmp) => setTimeouts({ ...timeouts, icmp })}
+        <EditableCard title={t("global.title")} card={timeouts} canEdit={canEdit}>
+          <div>
+            <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.tcp")}</p>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {tcpStates.map((state) => (
+                <TextField
+                  key={state}
+                  id={`ct-timeout-tcp-${state}`}
+                  label={state}
+                  value={timeouts.shown.tcp[state] ?? ""}
+                  editing={timeouts.editing}
+                  bounds={CONNTRACK_TIMEOUT_RANGE}
+                  onChange={(value) => timeouts.update({ tcp: { ...timeouts.shown.tcp, [state]: value } })}
                 />
-                <NumberField
-                  id="ct-timeout-other"
-                  label={t("states.other")}
-                  editing={editingTimeouts}
-                  value={timeouts.other}
-                  loaded={loadedTimeouts.other}
-                  onChange={(other) => setTimeouts({ ...timeouts, other })}
-                />
-              </div>
+              ))}
             </div>
-          </CardContent>
-        </Card>
+          </div>
+          <div>
+            <p className="text-xs font-semibold uppercase text-muted-foreground mb-2">{t("global.udpIcmpOther")}</p>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {udpTimeoutStates.map((state) => (
+                <TextField
+                  key={state}
+                  id={`ct-timeout-udp-${state}`}
+                  label={t("global.udpState", { state })}
+                  value={timeouts.shown.udp[state] ?? ""}
+                  editing={timeouts.editing}
+                  bounds={CONNTRACK_TIMEOUT_RANGE}
+                  onChange={(value) => timeouts.update({ udp: { ...timeouts.shown.udp, [state]: value } })}
+                />
+              ))}
+              <TextField
+                id="ct-timeout-icmp"
+                label={t("states.icmp")}
+                value={timeouts.shown.icmp}
+                editing={timeouts.editing}
+                bounds={CONNTRACK_TIMEOUT_RANGE}
+                onChange={(icmp) => timeouts.update({ icmp })}
+              />
+              <TextField
+                id="ct-timeout-other"
+                label={t("states.other")}
+                value={timeouts.shown.other}
+                editing={timeouts.editing}
+                bounds={CONNTRACK_TIMEOUT_RANGE}
+                onChange={(other) => timeouts.update({ other })}
+              />
+            </div>
+          </div>
+        </EditableCard>
       )}
 
       {ruleCard("ignore")}
@@ -1107,12 +944,12 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         onOpenChange={setRuleOpen}
         kind={ruleKind}
         rule={ruleEdited}
-        rules={ruleKind === "ignore" ? ignoreRules : timeoutRules}
+        rules={loadedRules(ruleKind)}
         families={values.conntrack_rule_families}
         tcpStates={tcpStates}
         udpStates={values.conntrack_rule_udp_states}
         saving={busy}
-        save={save}
+        run={run}
       />
 
       <SettingsConfirmDialog

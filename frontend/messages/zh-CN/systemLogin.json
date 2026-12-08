@@ -1,10 +1,7 @@
 {
   "users": {
-    "deleteUserFailed": "删除用户失败",
     "userDeleted": "用户已删除",
-    "deleteKeyFailed": "删除 SSH 公钥失败",
     "keyRemoved": "SSH 公钥已移除",
-    "saveLoginFailed": "保存登录设置失败",
     "loginSaved": "登录设置已保存",
     "title": "系统用户",
     "description": "VyOS 登录账户和 SSH 公钥访问。",
@@ -16,7 +13,6 @@
     "editKey": "编辑公钥 {key}",
     "addSshKey": "添加 SSH 公钥",
     "loginTitle": "登录设置",
-    "loginDescription": "会话超时、登录会话数和登录/注销横幅。",
     "sessionTimeout": "会话超时（秒）",
     "maxLoginSessions": "最大登录会话数",
     "preLoginBanner": "登录前横幅",
@@ -31,8 +27,8 @@
   },
   "userModal": {
     "usernameRequired": "用户名为必填项。",
-    "usernameExists": "用户 {name} 已存在。",
     "passwordMismatch": "两次输入的密码不一致。",
+    "saved": "用户 {name} 已保存",
     "editTitle": "编辑用户：{name}",
     "editDescription": "更新用户的显示名称或密码。",
     "createDescription": "创建新的 VyOS 登录用户。",
@@ -47,10 +43,9 @@
   "sshModal": {
     "keyNameRequired": "公钥名称为必填项。",
     "keyNameComma": "公钥名称不能包含逗号。",
-    "keyNameExists": "该用户已有同名公钥。",
     "keyTypeRequired": "公钥类型为必填项。",
     "keyDataRequired": "公钥数据为必填项。",
-    "addFailed": "添加 SSH 公钥失败",
+    "saved": "SSH 公钥 {key} 已保存",
     "title": "为 {name} 添加 SSH 公钥",
     "editTitle": "编辑 {name} 的 SSH 公钥 {key}",
     "description": "添加 SSH 公钥以进行免密码认证。",
@@ -63,14 +58,13 @@
   },
   "auth": {
     "serverRequired": "服务器地址为必填项",
-    "serverExists": "该服务器已配置。",
     "keyRequired": "共享密钥为必填项。",
     "lastEnabledServer": "至少需要保留一个已启用的服务器。",
-    "addServerFailed": "添加服务器失败",
-    "deleteServerFailed": "无法删除服务器",
+    "serverSaved": "{name} 已保存",
     "radiusRemoved": "RADIUS 服务器已移除",
     "tacacsRemoved": "TACACS+ 服务器已移除",
-    "saveFailed": "保存失败",
+    "radiusSectionRemoved": "RADIUS 已移除",
+    "tacacsSectionRemoved": "TACACS+ 已移除",
     "radiusSaved": "RADIUS 设置已保存",
     "tacacsSaved": "TACACS+ 设置已保存",
     "radiusTitle": "RADIUS 认证",
@@ -90,11 +84,8 @@
     "disableServer": "禁用此服务器",
     "noRadius": "未配置 RADIUS 服务器。",
     "noTacacs": "未配置 TACACS+ 服务器。",
-    "timeout": "超时",
     "securityMode": "安全模式",
     "globalSettings": "全局设置",
-    "sourceAddressLabel": "源地址：",
-    "timeoutLabel": "超时：",
     "removeRadiusTitle": "移除 RADIUS 服务器",
     "removeRadiusConfirm": "移除 RADIUS 服务器 <strong>{name}</strong>？",
     "removeLastRadiusConfirm": "<strong>{name}</strong> 是最后一个 RADIUS 服务器。移除它将同时移除所有 RADIUS 设置。",
@@ -107,18 +98,16 @@
     "removeTacacsSectionConfirm": "移除所有 TACACS+ 服务器和设置？"
   },
   "operatorGroups": {
-    "description": "组成员可以运行的操作模式命令。",
     "addGroup": "添加组",
     "editTitle": "编辑操作员组 {name}",
     "allow": "允许的命令",
     "empty": "未配置操作员组",
     "nameRequired": "组名称为必填项。",
-    "nameExists": "该组已存在。",
     "allowRequired": "请至少添加一条允许的命令。删除组请使用“删除”。",
-    "deleteFailed": "删除操作员组失败",
+    "saved": "操作员组 {name} 已保存",
     "deleted": "操作员组已删除",
     "deleteTitle": "删除操作员组",
     "deleteConfirm": "删除操作员组 <strong>{name}</strong>？"
   },
-  "leaveBlankToKeep": "留空则保持当前公钥"
+  "leaveBlankToKeep": "留空则保持当前密钥"
 }

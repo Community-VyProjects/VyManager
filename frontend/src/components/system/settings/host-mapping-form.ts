@@ -13,8 +13,8 @@ export interface HostMappingDraft {
   aliasInput: string;
 }
 
-/** Keys under `hostModal` in the systemGeneral messages. */
-export type HostMappingProblem = "hostnameRequired" | "hostnameExists" | "ipRequired" | "ipInvalid";
+/** Keys under `hostModal` in the systemGeneral messages; `exists` is the shared "already configured". */
+export type HostMappingProblem = "hostnameRequired" | "exists" | "ipRequired" | "ipInvalid";
 
 export interface HostMappingCreate {
   hostname: string;
@@ -48,7 +48,7 @@ export function buildHostMappingCreate(draft: HostMappingDraft): HostMappingCrea
 export function hostMappingProblem(draft: HostMappingDraft, existing: string[] | null = null): HostMappingProblem | null {
   const create = buildHostMappingCreate(draft);
   if (!create.hostname) return "hostnameRequired";
-  if (existing && existing.includes(create.hostname)) return "hostnameExists";
+  if (existing && existing.includes(create.hostname)) return "exists";
   if (create.inet.length === 0) return "ipRequired";
   if (create.inet.some((ip) => !(isValidIPv4(ip) || isValidIPv6(ip)))) return "ipInvalid";
   return null;

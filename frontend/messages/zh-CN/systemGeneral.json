@@ -20,18 +20,13 @@
   },
   "general": {
     "saved": "常规设置已保存",
-    "saveFailed": "保存设置失败",
-    "description": "主机名、域名、名称服务器、时区和性能配置文件。",
     "hostname": "主机名",
     "domainName": "域名",
     "performanceProfile": "性能配置文件",
-    "defaultNotSet": "默认（未设置）",
     "nameServers": "名称服务器",
-    "domainSearch": "域名搜索列表",
-    "noneConfigured": "未配置"
+    "domainSearch": "域名搜索列表"
   },
   "hostMap": {
-    "deleteFailedDetail": "删除主机映射失败",
     "removed": "主机映射已移除",
     "title": "静态主机映射",
     "description": "将主机名映射到静态 IP 地址，用于本地 DNS 解析。",
@@ -44,13 +39,11 @@
   },
   "hostModal": {
     "hostnameRequired": "主机名为必填项。",
-    "hostnameExists": "该主机名的映射已存在。",
     "ipRequired": "至少需要一个 IP 地址。",
     "ipInvalid": "每个 IP 地址必须是 IPv4 或 IPv6 地址。",
-    "createFailed": "创建主机映射失败",
+    "saved": "主机映射 {name} 已保存",
     "title": "添加静态主机映射",
     "editTitle": "编辑静态主机映射：{name}",
-    "description": "将主机名映射到静态 IP 地址。",
     "ipAddresses": "IP 地址",
     "aliasesOptional": "别名（可选）"
   }

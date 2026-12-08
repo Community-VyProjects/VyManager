@@ -23,14 +23,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Plus, X } from "lucide-react";
 import {
-  syslogTargetBatch,
-  syslogTargetDraft,
-  type SyslogTargetDraft,
+  systemSettingsService,
+  syslogTargetValues,
+  type SyslogFacility,
   type SyslogTargetKind,
+  type SyslogTargetValues,
   type SystemConfig,
 } from "@/lib/api/system-settings";
-import { SYSLOG_PORT_RANGE, validName, type SaveBatches } from "./log-flow-form";
-import { inRange } from "./settings-ranges";
+import type { SettingsRun } from "./EditableCard";
+import { SYSLOG_PORT_RANGE, validName } from "./log-flow-form";
+import { rangeProblem } from "./settings-ranges";
 
 interface Props {
   open: boolean;
@@ -44,7 +46,8 @@ interface Props {
   levels: string[];
   supportsFormat: boolean;
   saving: boolean;
-  save: SaveBatches;
+  /** The panel's save (useSettingsSave). */
+  run: SettingsRun;
 }
 
 /** Add or edit a remote host, or a 1.4 file or user target. */
@@ -59,12 +62,12 @@ export function SyslogRemoteModal({
   levels,
   supportsFormat,
   saving,
-  save,
+  run,
 }: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const loaded: SyslogTargetDraft | null = name === null ? null : syslogTargetDraft(kind, config, name);
-  const [draft, setDraft] = useState<SyslogTargetDraft>(loaded ?? syslogTargetDraft(kind, config, null));
+  const loaded: SyslogTargetValues | null = name === null ? null : syslogTargetValues(kind, config, name);
+  const [draft, setDraft] = useState<SyslogTargetValues>(loaded ?? syslogTargetValues(kind, config, null));
   const [facility, setFacility] = useState("");
   const [level, setLevel] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -104,18 +107,34 @@ export function SyslogRemoteModal({
       setError(tc("alreadyConfigured", { name: target }));
       return;
     }
+    // A facility and level picked but not yet added with "+" still count.
+    if ((facility || level) && !(facility && level)) {
+      setError(t("syslog.facilityLevelRequired"));
+      return;
+    }
+    const picked: SyslogFacility[] = facility && level ? [{ facility, level }] : [];
+    const chosen = [...draft.facilities, ...picked];
     // A new target needs a facility; an edit may remove the last one (the bare target stays).
-    if (!loaded && draft.facilities.length === 0) {
+    if (!loaded && chosen.length === 0) {
       setError(t("targetModal.facilityRequired"));
       return;
     }
-    if (remote && draft.port.trim() && !inRange(draft.port, SYSLOG_PORT_RANGE)) {
-      setError(tc("rangeError", { field: tc("port"), ...SYSLOG_PORT_RANGE }));
+    const range = remote ? rangeProblem([[tc("port"), draft.port, SYSLOG_PORT_RANGE]]) : null;
+    if (range) {
+      setError(tc("rangeError", { ...range }));
       return;
     }
     setError(null);
-    const batch = syslogTargetBatch(kind, loaded, { ...draft, name: target });
-    if (await save([batch], t("targetModal.saved", { name: target }), setError)) onOpenChange(false);
+    const after = { ...draft, name: target, facilities: chosen };
+    setDraft(after);
+    setFacility("");
+    setLevel("");
+    const saved = await run(
+      () => systemSettingsService.saveSyslogTarget(kind, loaded, after),
+      t("targetModal.saved", { name: target }),
+      setError,
+    );
+    if (saved) onOpenChange(false);
   };
 
   const title = {
@@ -127,7 +146,7 @@ export function SyslogRemoteModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[560px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[560px] max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
@@ -153,6 +172,7 @@ export function SyslogRemoteModal({
                   id="syslog-target-port"
                   inputMode="numeric"
                   value={draft.port}
+                  placeholder={tc("rangePlaceholder", { ...SYSLOG_PORT_RANGE })}
                   onChange={(e) => setDraft({ ...draft, port: e.target.value })}
                 />
               </div>

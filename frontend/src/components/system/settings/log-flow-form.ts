@@ -1,13 +1,10 @@
 /**
  * Bounds and save checks of the syslog, conntrack, flow accounting and sFlow
  * forms. Bounds are the lab `val_help` ranges; a blank field means "unset".
+ * Leaves whose range differs by version come from `capabilities.ranges`.
  */
 
-import type { SystemBatch } from "@/lib/api/system-settings";
 import { inRange, type NumberBounds } from "./settings-ranges";
-
-/** A panel's save: sends the batches, reports a refusal through `fail`, answers whether it went through. */
-export type SaveBatches = (batches: SystemBatch[], done: string, fail: (message: string) => void) => Promise<boolean>;
 
 export const SYSLOG_PORT_RANGE: NumberBounds = { min: 1, max: 65535 };
 export const SYSLOG_MARKER_INTERVAL_RANGE: NumberBounds = { min: 1, max: 65535 };
@@ -17,18 +14,12 @@ export const CONNTRACK_HASH_SIZE_RANGE: NumberBounds = { min: 1024, max: 5000000
 export const CONNTRACK_EXPECT_TABLE_SIZE_RANGE: NumberBounds = { min: 1, max: 50000000 };
 export const CONNTRACK_TCP_HALF_OPEN_RANGE: NumberBounds = { min: 1, max: 2147483647 };
 export const CONNTRACK_TCP_MAX_RETRANS_RANGE: NumberBounds = { min: 1, max: 255 };
-export const CONNTRACK_LOG_QUEUE_SIZE_RANGE: NumberBounds = { min: 100, max: 2147483647 };
 export const CONNTRACK_TIMEOUT_RANGE: NumberBounds = { min: 1, max: 21474836 };
 
 /** `max-flows` and `sampling-rate`: a u32. */
 export const NETFLOW_U32_RANGE: NumberBounds = { min: 0, max: 4294967295 };
 export const NETFLOW_FLOW_TIMEOUT_RANGE: NumberBounds = { min: 0, max: 2147483647 };
 export const NETFLOW_SERVER_PORT_RANGE: NumberBounds = { min: 1025, max: 65535 };
-
-export const SFLOW_DROP_MONITOR_LIMIT_RANGE: NumberBounds = { min: 1, max: 65535 };
-export const SFLOW_POLLING_RANGE: NumberBounds = { min: 1, max: 600 };
-export const SFLOW_SAMPLING_RATE_RANGE: NumberBounds = { min: 1, max: 65535 };
-export const SFLOW_SERVER_PORT_RANGE: NumberBounds = { min: 1, max: 65535 };
 
 /** A tag name (host, file, user, collector): not blank, no whitespace. */
 export function validName(text: string): boolean {

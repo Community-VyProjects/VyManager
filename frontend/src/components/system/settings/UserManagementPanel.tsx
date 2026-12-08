@@ -18,30 +18,23 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
-import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Plus, Trash2, UserPlus, Edit2 } from "lucide-react";
 import {
-  leafText,
+  loginSettingsOps,
+  loginSettingsValues,
   systemSettingsService,
-  type LoginSettingsValues,
   type LoginSshKey,
   type LoginUser,
   type OperatorGroup,
   type SystemConfig,
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { useToast } from "@/hooks/useToast";
-import { beginSave } from "@/lib/pending-signal";
 import { UserModal } from "./UserModal";
 import { SshKeyModal } from "./SshKeyModal";
 import { OperatorGroupModal } from "./OperatorGroupModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
-import { failedSaveMessage } from "./save-results";
+import { EditableCard, TextField, useCardDraft, useSettingsSave } from "./EditableCard";
 import { LOGIN_TIMEOUT_BOUNDS, MAX_LOGIN_SESSION_BOUNDS } from "./login-form";
 import { rangeProblem } from "./settings-ranges";
 
@@ -58,19 +51,9 @@ type Removal =
   | { kind: "key"; username: string; keyName: string }
   | { kind: "group"; name: string };
 
-function loginSettingsValues(config: SystemConfig): LoginSettingsValues {
-  return {
-    timeout: leafText(config.login.timeout),
-    maxSessions: leafText(config.max_login_session),
-    preBanner: config.login.banners.pre_login ?? "",
-    postBanner: config.login.banners.post_login ?? "",
-  };
-}
-
 export function UserManagementPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemLogin");
   const tc = useTranslations("common");
-  const { toast } = useToast();
 
   // Modals get a fresh key per open so their fields seed from props.
   const [modalKey, setModalKey] = useState(0);
@@ -84,14 +67,23 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   // Page-level removal confirm; the subject outlives close so the text does not flip.
   const [removal, setRemoval] = useState<Removal | null>(null);
   const [removalOpen, setRemovalOpen] = useState(false);
-  const [removing, setRemoving] = useState(false);
   const [removalError, setRemovalError] = useState<string | null>(null);
+  const { busy: removing, run } = useSettingsSave(onRefresh);
 
-  // Login settings (draft saved by Save)
-  const [editingLogin, setEditingLogin] = useState(false);
-  const [loginDraft, setLoginDraft] = useState<LoginSettingsValues>(() => loginSettingsValues(config));
-  const [loginSaving, setLoginSaving] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const login = useCardDraft({
+    loaded: loginSettingsValues(config),
+    opsOf: loginSettingsOps,
+    save: (before, after) => systemSettingsService.saveLoginSettings(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [t("users.sessionTimeout"), draft.timeout, LOGIN_TIMEOUT_BOUNDS],
+        [t("users.maxLoginSessions"), draft.maxSessions, MAX_LOGIN_SESSION_BOUNDS],
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("users.loginSaved"),
+    onRefresh,
+  });
 
   const supportsOperatorGroups = capabilities.login.supports_operator_group;
   const groups = config.login.operator_groups;
@@ -121,80 +113,21 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
   };
 
   const handleRemove = async () => {
-    const staged = beginSave();
     if (!removal) return;
-    setRemoving(true);
-    setRemovalError(null);
-    try {
-      const result =
-        removal.kind === "user"
-          ? await systemSettingsService.deleteUser(removal.username)
-          : removal.kind === "key"
-            ? await systemSettingsService.deleteSshKey(removal.username, removal.keyName)
-            : await systemSettingsService.deleteOperatorGroup(removal.name);
-      const fallback =
-        removal.kind === "user"
-          ? t("users.deleteUserFailed")
-          : removal.kind === "key"
-            ? t("users.deleteKeyFailed")
-            : t("operatorGroups.deleteFailed");
-      const refused = failedSaveMessage(result, fallback);
-      if (refused) {
-        setRemovalError(refused);
-        return;
-      }
-      const done =
-        removal.kind === "user"
-          ? t("users.userDeleted")
-          : removal.kind === "key"
-            ? t("users.keyRemoved")
-            : t("operatorGroups.deleted");
-      if (staged()) toast.staged(done);
-      setRemovalOpen(false);
-      onRefresh();
-    } catch (err) {
-      setRemovalError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setRemoving(false);
-    }
+    const send = () =>
+      removal.kind === "user"
+        ? systemSettingsService.deleteUser(removal.username)
+        : removal.kind === "key"
+          ? systemSettingsService.deleteSshKey(removal.username, removal.keyName)
+          : systemSettingsService.deleteOperatorGroup(removal.name);
+    const done =
+      removal.kind === "user"
+        ? t("users.userDeleted")
+        : removal.kind === "key"
+          ? t("users.keyRemoved")
+          : t("operatorGroups.deleted");
+    if (await run(send, done, setRemovalError, tc("deleteFailed"))) setRemovalOpen(false);
   };
-
-  const startEditingLogin = () => {
-    setLoginDraft(loginSettingsValues(config));
-    setLoginError(null);
-    setEditingLogin(true);
-  };
-
-  const handleSaveLoginSettings = async () => {
-    const staged = beginSave();
-    setLoginError(null);
-    const out = rangeProblem<"sessionTimeout" | "maxLoginSessions">([
-      ["sessionTimeout", loginDraft.timeout, LOGIN_TIMEOUT_BOUNDS],
-      ["maxLoginSessions", loginDraft.maxSessions, MAX_LOGIN_SESSION_BOUNDS],
-    ]);
-    if (out) {
-      setLoginError(tc("rangeError", { field: t(`users.${out.field}`), min: out.min, max: out.max }));
-      return;
-    }
-    setLoginSaving(true);
-    try {
-      const result = await systemSettingsService.saveLoginSettings(loginSettingsValues(config), loginDraft);
-      const refused = failedSaveMessage(result, t("users.saveLoginFailed"));
-      if (refused) {
-        setLoginError(refused);
-        return;
-      }
-      if (staged()) toast.staged(t("users.loginSaved"));
-      setEditingLogin(false);
-      onRefresh();
-    } catch (err) {
-      setLoginError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setLoginSaving(false);
-    }
-  };
-
-  const notSet = <span className="text-muted-foreground">{tc("notSet")}</span>;
 
   const removalTitle =
     removal?.kind === "user"
@@ -338,117 +271,53 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
       </Card>
 
       {/* Login settings */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("users.loginTitle")}</CardTitle>
-              <CardDescription>{t("users.loginDescription")}</CardDescription>
-            </div>
-            {!isReadOnly && !editingLogin && (
-              <Button variant="outline" size="sm" onClick={startEditingLogin}>
-                <Edit2 className="h-4 w-4 mr-2" />
-                {tc("edit")}
-              </Button>
-            )}
-            {editingLogin && (
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => { setEditingLogin(false); setLoginError(null); }}
-                  disabled={loginSaving}
-                >
-                  {tc("cancel")}
-                </Button>
-                <Button size="sm" onClick={handleSaveLoginSettings} disabled={loginSaving}>
-                  {loginSaving ? tc("saving") : tc("save")}
-                </Button>
-              </div>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <FormErrorLine message={loginError} />
-          <div className="grid sm:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="login-timeout">{t("users.sessionTimeout")}</Label>
-              {editingLogin ? (
-                <Input
-                  id="login-timeout"
-                  inputMode="numeric"
-                  value={loginDraft.timeout}
-                  onChange={(e) => setLoginDraft({ ...loginDraft, timeout: e.target.value })}
-                  placeholder={`${LOGIN_TIMEOUT_BOUNDS.min}-${LOGIN_TIMEOUT_BOUNDS.max}`}
-                />
-              ) : (
-                <p className="text-sm font-medium">
-                  {config.login.timeout != null ? `${config.login.timeout}s` : notSet}
-                </p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="login-max-sessions">{t("users.maxLoginSessions")}</Label>
-              {editingLogin ? (
-                <Input
-                  id="login-max-sessions"
-                  inputMode="numeric"
-                  value={loginDraft.maxSessions}
-                  onChange={(e) => setLoginDraft({ ...loginDraft, maxSessions: e.target.value })}
-                  placeholder={`${MAX_LOGIN_SESSION_BOUNDS.min}-${MAX_LOGIN_SESSION_BOUNDS.max}`}
-                />
-              ) : (
-                <p className="text-sm font-medium">{config.max_login_session ?? notSet}</p>
-              )}
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="login-pre-banner">{t("users.preLoginBanner")}</Label>
-              {editingLogin ? (
-                <Textarea
-                  id="login-pre-banner"
-                  value={loginDraft.preBanner}
-                  onChange={(e) => setLoginDraft({ ...loginDraft, preBanner: e.target.value })}
-                  placeholder={t("users.preLoginPlaceholder")}
-                  rows={3}
-                />
-              ) : (
-                <p className="text-sm whitespace-pre-wrap font-mono text-xs bg-muted rounded p-2 min-h-[3rem]">
-                  {config.login.banners.pre_login || <span className="text-muted-foreground font-sans">{tc("notSet")}</span>}
-                </p>
-              )}
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="login-post-banner">{t("users.postLoginBanner")}</Label>
-              {editingLogin ? (
-                <Textarea
-                  id="login-post-banner"
-                  value={loginDraft.postBanner}
-                  onChange={(e) => setLoginDraft({ ...loginDraft, postBanner: e.target.value })}
-                  placeholder={t("users.postLoginPlaceholder")}
-                  rows={3}
-                />
-              ) : (
-                <p className="text-sm whitespace-pre-wrap font-mono text-xs bg-muted rounded p-2 min-h-[3rem]">
-                  {config.login.banners.post_login || <span className="text-muted-foreground font-sans">{tc("notSet")}</span>}
-                </p>
-              )}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+      <EditableCard title={t("users.loginTitle")} card={login} canEdit={!isReadOnly}>
+        <div className="grid sm:grid-cols-3 gap-4">
+          <TextField
+            id="login-timeout"
+            label={t("users.sessionTimeout")}
+            value={login.shown.timeout}
+            editing={login.editing}
+            bounds={LOGIN_TIMEOUT_BOUNDS}
+            onChange={(timeout) => login.update({ timeout })}
+          />
+          <TextField
+            id="login-max-sessions"
+            label={t("users.maxLoginSessions")}
+            value={login.shown.maxSessions}
+            editing={login.editing}
+            bounds={MAX_LOGIN_SESSION_BOUNDS}
+            onChange={(maxSessions) => login.update({ maxSessions })}
+          />
+        </div>
+        <div className="grid sm:grid-cols-2 gap-4">
+          <TextField
+            id="login-pre-banner"
+            label={t("users.preLoginBanner")}
+            value={login.shown.preBanner}
+            editing={login.editing}
+            multiline
+            placeholder={t("users.preLoginPlaceholder")}
+            onChange={(preBanner) => login.update({ preBanner })}
+          />
+          <TextField
+            id="login-post-banner"
+            label={t("users.postLoginBanner")}
+            value={login.shown.postBanner}
+            editing={login.editing}
+            multiline
+            placeholder={t("users.postLoginPlaceholder")}
+            onChange={(postBanner) => login.update({ postBanner })}
+          />
+        </div>
+      </EditableCard>
 
       {/* Operator groups (versions with ``system login operator-group``) */}
       {supportsOperatorGroups && (
         <Card>
           <CardHeader>
             <div className="flex items-center justify-between">
-              <div>
-                <CardTitle>{t("users.operatorGroups")}</CardTitle>
-                <CardDescription>{t("operatorGroups.description")}</CardDescription>
-              </div>
+              <CardTitle>{t("users.operatorGroups")}</CardTitle>
               {!isReadOnly && (
                 <Button size="sm" variant="outline" onClick={() => openGroupModal(null)}>
                   <Plus className="h-4 w-4 mr-2" />
@@ -554,7 +423,7 @@ export function UserManagementPanel({ config, capabilities, isReadOnly, onRefres
         busy={removing}
         error={removalError}
         onCancel={() => setRemovalOpen(false)}
-        onConfirm={handleRemove}
+        onConfirm={() => void handleRemove()}
       />
     </div>
   );

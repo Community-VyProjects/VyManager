@@ -7,7 +7,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,8 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
 import { MapPin } from "lucide-react";
 import { systemSettingsService, type StaticHostEntry } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "./save-results";
+import { useSettingsSave } from "./EditableCard";
 import { buildHostMappingCreate, hostMappingProblem } from "./host-mapping-form";
 
 interface Props {
@@ -40,7 +38,7 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
   const [inetInput, setInetInput] = useState("");
   const [aliases, setAliases] = useState<string[]>(entry?.aliases ?? []);
   const [aliasInput, setAliasInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
   // Escape, a click outside and Cancel: not while a save is running.
@@ -57,7 +55,7 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
     const draft = { hostname, inet: inetList, inetInput, aliases, aliasInput };
     const problem = hostMappingProblem(draft, isEdit ? null : existingNames);
     if (problem) {
-      setError(t(`hostModal.${problem}`));
+      setError(problem === "exists" ? tc("alreadyConfigured", { name: hostname.trim() }) : t(`hostModal.${problem}`));
       return;
     }
     const create = buildHostMappingCreate(draft);
@@ -66,36 +64,24 @@ export function HostMappingModal({ open, onOpenChange, entry, existingNames, onS
     setAliases(create.aliases);
     setAliasInput("");
 
-    setLoading(true);
-    try {
-      const result = await systemSettingsService.saveStaticHost(
-        entry?.hostname ?? create.hostname,
+    const host = entry?.hostname ?? create.hostname;
+    const send = () =>
+      systemSettingsService.saveStaticHost(
+        host,
         entry ? { inet: entry.inet, aliases: entry.aliases } : null,
         { inet: create.inet, aliases: create.aliases },
       );
-      const refused = failedSaveMessage(result, isEdit ? tc("operationFailed") : t("hostModal.createFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setLoading(false);
-    }
+    if (await run(send, t("hostModal.saved", { name: host }), setError)) onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[480px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[480px] max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="h-5 w-5" />
             {isEdit ? t("hostModal.editTitle", { name: entry.hostname }) : t("hostModal.title")}
           </DialogTitle>
-          <DialogDescription>{t("hostModal.description")}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">

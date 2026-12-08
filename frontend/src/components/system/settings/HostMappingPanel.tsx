@@ -25,12 +25,9 @@ import {
   type StaticHostEntry,
   type SystemConfig,
 } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { useToast } from "@/hooks/useToast";
-import { beginSave } from "@/lib/pending-signal";
 import { HostMappingModal } from "./HostMappingModal";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
-import { failedSaveMessage } from "./save-results";
+import { useSettingsSave } from "./EditableCard";
 
 interface Props {
   config: SystemConfig;
@@ -41,15 +38,14 @@ interface Props {
 export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemGeneral");
   const tc = useTranslations("common");
-  const { toast } = useToast();
   const [modalKey, setModalKey] = useState(0);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<StaticHostEntry | null>(null);
   // The subject outlives close so the dialog text does not flip during the animation.
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const { busy: deleting, run } = useSettingsSave(onRefresh);
 
   const openModal = (entry: StaticHostEntry | null) => {
     setEditing(entry);
@@ -64,25 +60,11 @@ export function HostMappingPanel({ config, isReadOnly, onRefresh }: Props) {
   };
 
   const handleDelete = async () => {
-    const staged = beginSave();
     if (!deleteTarget) return;
-    setDeleting(true);
     setDeleteError(null);
-    try {
-      const result = await systemSettingsService.deleteStaticHost(deleteTarget);
-      const refused = failedSaveMessage(result, t("hostMap.deleteFailedDetail"));
-      if (refused) {
-        setDeleteError(refused);
-        return;
-      }
-      if (staged()) toast.staged(t("hostMap.removed"));
-      setDeleteOpen(false);
-      onRefresh();
-    } catch (err) {
-      setDeleteError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setDeleting(false);
-    }
+    const host = deleteTarget;
+    const send = () => systemSettingsService.deleteStaticHost(host);
+    if (await run(send, t("hostMap.removed"), setDeleteError, tc("deleteFailed"))) setDeleteOpen(false);
   };
 
   return (

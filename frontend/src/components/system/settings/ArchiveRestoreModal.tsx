@@ -40,6 +40,7 @@ import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { failedSaveMessage } from "./save-results";
 
 // ---------------------------------------------------------------------------
 // Diff content helpers (mirrored from ConfigDiffModal)
@@ -318,15 +319,6 @@ export function ArchiveRestoreModal({
 
   const activeFilename = selected ?? (manualFilename.trim() || null);
 
-  const maskCredentials = (url: string): string => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.password) parsed.password = "***";
-      return parsed.toString();
-    } catch {
-      return url.replace(/:([^@/]+)@/, ":***@");
-    }
-  };
 
   // Load file list when location changes
   useEffect(() => {
@@ -408,8 +400,9 @@ export function ArchiveRestoreModal({
     setRestoring(true);
     try {
       const r = await systemSettingsService.restoreFromArchive(location, activeFilename);
-      if (!r.success) {
-        toast.error(t("archive.restoreFailed"), r.error ?? t("archive.restoreFailedDetail"));
+      const refused = failedSaveMessage(r, t("archive.restoreFailedDetail"));
+      if (refused) {
+        toast.error(t("archive.restoreFailed"), refused);
       } else {
         toast.success(t("archive.restored"));
         setShowConfirm(false);
@@ -444,7 +437,7 @@ export function ArchiveRestoreModal({
               <FileJson className="h-5 w-5" />
               {t("archive.title")}
             </DialogTitle>
-            <DialogDescription>{location && maskCredentials(location)}</DialogDescription>
+            <DialogDescription>{location}</DialogDescription>
           </DialogHeader>
 
           {/* Split panel body */}

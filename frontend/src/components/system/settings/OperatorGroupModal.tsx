@@ -7,7 +7,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,8 +14,7 @@ import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
 import { systemSettingsService, type OperatorGroup } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "./save-results";
+import { useSettingsSave } from "./EditableCard";
 import { listWithDraft } from "./host-mapping-form";
 import { operatorGroupProblem } from "./login-form";
 
@@ -38,7 +36,7 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
   const [name, setName] = useState(group?.name ?? "");
   const [allow, setAllow] = useState<string[]>(group?.allow ?? []);
   const [allowInput, setAllowInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
   const handleOpenChange = (next: boolean) => {
@@ -55,39 +53,22 @@ export function OperatorGroupModal({ open, onOpenChange, group, existingNames, o
     setAllowInput("");
     const problem = operatorGroupProblem({ name, allow: commands }, isEdit ? null : existingNames);
     if (problem) {
-      setError(t(`operatorGroups.${problem}`));
+      setError(problem === "exists" ? tc("alreadyConfigured", { name: name.trim() }) : t(`operatorGroups.${problem}`));
       return;
     }
 
-    setLoading(true);
-    try {
-      const result = await systemSettingsService.saveOperatorGroup(
-        group?.name ?? name.trim(),
-        group?.allow ?? null,
-        commands,
-      );
-      const refused = failedSaveMessage(result, tc("operationFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setLoading(false);
-    }
+    const groupName = group?.name ?? name.trim();
+    const send = () => systemSettingsService.saveOperatorGroup(groupName, group?.allow ?? null, commands);
+    if (await run(send, t("operatorGroups.saved", { name: groupName }), setError)) onOpenChange(false);
   };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-[520px] max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-[520px] max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t("operatorGroups.editTitle", { name: group.name }) : t("operatorGroups.addGroup")}
           </DialogTitle>
-          <DialogDescription>{t("operatorGroups.description")}</DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">

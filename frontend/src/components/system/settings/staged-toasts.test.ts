@@ -12,6 +12,8 @@ import { refusedAmong } from "./save-results";
 const here = dirname(fileURLToPath(import.meta.url));
 // Restoring a config archive is applied to the router itself, at once.
 const ACTS_AT_ONCE = "ArchiveRestoreModal.tsx";
+// `useSettingsSave`: the one save of every staged control.
+const SAVE_HELPER = "EditableCard.tsx";
 const panels = readdirSync(here)
   .filter((file) => file.endsWith(".tsx"))
   .map((name) => ({ name, source: readFileSync(join(here, name), "utf8") }));
@@ -30,7 +32,18 @@ describe("system settings toasts", () => {
       assert.equal(count(source, "if (staged()) toast.staged("), all, name);
       staged += all;
     }
-    assert.equal(staged, 18);
+    // One save helper says it for every control.
+    assert.equal(staged, 1);
+  });
+
+  it("send every staged save through the shared save helper", () => {
+    const own = panels.filter(
+      ({ name, source }) =>
+        name !== SAVE_HELPER && name !== ACTS_AT_ONCE && (source.includes("beginSave(") || source.includes("toast.staged(")),
+    );
+    assert.deepEqual(own.map(({ name }) => name), []);
+    const helper = panels.find(({ name }) => name === SAVE_HELPER);
+    assert.ok(helper && count(helper.source, "if (staged()) toast.staged(") === 1);
   });
 
   it("mark where the save begins as the handler's first statement, before anything is sent", () => {

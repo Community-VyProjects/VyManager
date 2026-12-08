@@ -1,8 +1,6 @@
 {
-  "rangePlaceholder": "{min}-{max}",
   "errors": {
     "required": "{field}为必填项。",
-    "wholeNumber": "{field}必须是整数。",
     "cpuSet": "{field}必须是 0 到 {max} 之间的 CPU 编号或范围（如 1-3）。",
     "autoOrRange": "{field}必须是 auto 或 {min} 到 {max} 之间的整数。"
   },
@@ -10,6 +8,7 @@
     "saved": "配置管理已保存",
     "archiveAdded": "归档位置已添加",
     "archiveRemoved": "归档位置已移除",
+    "archivesRemoved": "提交归档已移除",
     "title": "配置管理",
     "commitRevisions": "提交修订",
     "archiveLocations": "归档位置",
@@ -17,7 +16,10 @@
     "browseBackups": "浏览备份",
     "noArchives": "未配置归档位置。",
     "removeArchiveTitle": "移除归档位置",
-    "removeArchiveConfirm": "从归档位置中移除 <strong>{location}</strong>？"
+    "removeArchiveConfirm": "从归档位置中移除 <strong>{location}</strong>？",
+    "removeAllArchives": "移除提交归档",
+    "removeAllArchivesConfirm": "移除整个提交归档，包括所有位置及其源地址和 VRF？",
+    "locationMask": "请输入完整 URL；显示为 *** 的位置不能再次添加。"
   },
   "sysctl": {
     "saved": "Sysctl 参数已设置",
@@ -73,9 +75,7 @@
     "accelerationQat": "QAT 加速",
     "rebootOnUpgradeFailure": "升级失败时重启（分钟）",
     "httpClient": "HTTP 客户端",
-    "sshClient": "SSH 客户端",
-    "sourceAddress": "源地址",
-    "sourceInterface": "源接口"
+    "sshClient": "SSH 客户端"
   },
   "kernel": {
     "saved": "内核选项已保存",

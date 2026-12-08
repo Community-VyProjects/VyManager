@@ -26,33 +26,25 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Edit2, Plus, Trash2 } from "lucide-react";
 import {
   systemSettingsService,
-  syslogFacilityBatch,
-  syslogFacilityRemoveBatch,
-  syslogSettingsBatch,
-  syslogSettingsDraft,
-  syslogTargetDeleteBatch,
+  syslogSettingsOps,
+  syslogSettingsValues,
   type SyslogFacility,
   type SyslogFacilityTarget,
   type SyslogTargetKind,
-  type SystemBatch,
   type SystemConfig,
   type SystemCapabilities,
+  type VyOSResponse,
 } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { useToast } from "@/hooks/useToast";
 import { SyslogRemoteModal } from "./SyslogRemoteModal";
-import { beginSave } from "@/lib/pending-signal";
-import { failedSaveMessage } from "./save-results";
 import { SettingsConfirmDialog } from "./SettingsConfirmDialog";
+import { EditableCard, FlagField, TextField, useCardDraft, useSettingsSave, type SettingsRun } from "./EditableCard";
 import { SYSLOG_MARKER_INTERVAL_RANGE } from "./log-flow-form";
-import { inRange } from "./settings-ranges";
+import { rangeProblem } from "./settings-ranges";
 
 interface Props {
   config: SystemConfig;
@@ -66,14 +58,15 @@ type Removal = { kind: SyslogFacilityTarget | SyslogTargetKind; name: string };
 interface FacilityCardProps {
   idPrefix: string;
   title: string;
-  description: string;
+  description?: string;
   empty: string;
+  target: SyslogFacilityTarget;
   entries: SyslogFacility[];
   facilities: string[];
   levels: string[];
   isReadOnly: boolean;
   busy: boolean;
-  onSet: (facility: string, level: string, fail: (message: string) => void) => Promise<boolean>;
+  run: SettingsRun;
   onRemove: (facility: string) => void;
 }
 
@@ -83,12 +76,13 @@ function FacilityCard({
   title,
   description,
   empty,
+  target,
   entries,
   facilities,
   levels,
   isReadOnly,
   busy,
-  onSet,
+  run,
   onRemove,
 }: FacilityCardProps) {
   const t = useTranslations("systemSyslog");
@@ -99,13 +93,24 @@ function FacilityCard({
   const [level, setLevel] = useState("");
   const [error, setError] = useState<string | null>(null);
 
+  const send = (name: string, next: string): Promise<VyOSResponse> =>
+    systemSettingsService.setSyslogFacility(target, name, next);
+
   const add = async () => {
     if (!facility || !level) {
       setError(t("syslog.facilityLevelRequired"));
       return;
     }
     setError(null);
-    if (await onSet(facility, level, setError)) setAdding(false);
+    if (await run(() => send(facility, level), t("syslog.facilitySet", { facility }), setError)) setAdding(false);
+  };
+
+  /** A level changed in the table: a refusal names the facility it was for. */
+  const changeLevel = (name: string, next: string) => {
+    setError(null);
+    void run(() => send(name, next), t("syslog.facilitySet", { facility: name }), (message) =>
+      setError(tc("rowError", { name, error: message })),
+    );
   };
 
   return (
@@ -114,7 +119,7 @@ function FacilityCard({
         <div className="flex items-center justify-between">
           <div>
             <CardTitle>{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
+            {description && <CardDescription>{description}</CardDescription>}
           </div>
           {!isReadOnly && !adding && free.length > 0 && (
             <Button
@@ -189,10 +194,7 @@ function FacilityCard({
                       <Select
                         value={entry.level}
                         disabled={busy}
-                        onValueChange={(next) => {
-                          setError(null);
-                          void onSet(entry.facility, next, setError);
-                        }}
+                        onValueChange={(next) => changeLevel(entry.facility, next)}
                       >
                         <SelectTrigger aria-label={t("syslog.levelOf", { facility: entry.facility })}>
                           <SelectValue />
@@ -238,7 +240,7 @@ interface TargetRow {
 interface TargetCardProps {
   kind: SyslogTargetKind;
   title: string;
-  description: string;
+  description?: string;
   addLabel: string;
   nameLabel: string;
   empty: string;
@@ -275,7 +277,7 @@ function TargetCard({
         <div className="flex items-center justify-between">
           <div>
             <CardTitle>{title}</CardTitle>
-            <CardDescription>{description}</CardDescription>
+            {description && <CardDescription>{description}</CardDescription>}
           </div>
           {!isReadOnly && (
             <Button size="sm" disabled={busy} onClick={() => onEdit(null)}>
@@ -366,7 +368,6 @@ function TargetCard({
 export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const { toast } = useToast();
   const {
     facilities,
     levels,
@@ -379,7 +380,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
     supports_remote_format,
   } = capabilities.syslog;
 
-  const [busy, setBusy] = useState(false);
+  const { busy, run } = useSettingsSave(onRefresh);
 
   // Target modal: which kind, which entry (null adds one), and a key so each open starts fresh.
   const [editKind, setEditKind] = useState<SyslogTargetKind>("remote");
@@ -393,34 +394,17 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
   const [removalError, setRemovalError] = useState<string | null>(null);
 
   // General settings (preserve FQDN and marker), saved together.
-  const loadedSettings = syslogSettingsDraft(config);
-  const [editingSettings, setEditingSettings] = useState(false);
-  const [settings, setSettings] = useState(loadedSettings);
-  const [settingsError, setSettingsError] = useState<string | null>(null);
-
-  const save = async (batches: SystemBatch[], done: string, fail: (message: string) => void) => {
-    const staged = beginSave();
-    setBusy(true);
-    try {
-      const failed = failedSaveMessage(await systemSettingsService.applyBatches(batches), tc("saveFailed"));
-      if (failed) {
-        fail(failed);
-        return false;
-      }
-      if (staged()) toast.staged(done);
-      onRefresh();
-      return true;
-    } catch (err) {
-      fail(thrownMessage(err, tc("unexpectedError")));
-      return false;
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setFacility = (target: SyslogFacilityTarget) =>
-    (facility: string, level: string, fail: (message: string) => void) =>
-      save([syslogFacilityBatch(target, facility, level)], t("syslog.facilitySet", { facility }), fail);
+  const settings = useCardDraft({
+    loaded: syslogSettingsValues(config),
+    opsOf: (before, after) => syslogSettingsOps(before, after, supports_marker_disable),
+    save: (before, after) => systemSettingsService.saveSyslogSettings(before, after, supports_marker_disable),
+    check: (draft) => {
+      const range = rangeProblem([[t("syslog.markerInterval"), draft.markerInterval, SYSLOG_MARKER_INTERVAL_RANGE]]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("syslog.settingsSaved"),
+    onRefresh,
+  });
 
   const openTarget = (kind: SyslogTargetKind, name: string | null) => {
     setEditKind(kind);
@@ -437,21 +421,12 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
 
   const confirmRemove = async () => {
     if (!removal) return;
-    const batch =
-      removal.kind === "local" || removal.kind === "console"
-        ? syslogFacilityRemoveBatch(removal.kind, removal.name, config)
-        : syslogTargetDeleteBatch(removal.kind, removal.name);
-    if (await save([batch], t("syslog.removed", { name: removal.name }), setRemovalError)) setRemovalOpen(false);
-  };
-
-  const saveSettings = async () => {
-    if (settings.markerInterval.trim() && !inRange(settings.markerInterval, SYSLOG_MARKER_INTERVAL_RANGE)) {
-      setSettingsError(tc("rangeError", { field: t("syslog.markerInterval"), ...SYSLOG_MARKER_INTERVAL_RANGE }));
-      return;
-    }
-    setSettingsError(null);
-    const batch = syslogSettingsBatch(loadedSettings, settings, supports_marker_disable);
-    if (await save([batch], t("syslog.settingsSaved"), setSettingsError)) setEditingSettings(false);
+    const { kind, name } = removal;
+    const send = () =>
+      kind === "local" || kind === "console"
+        ? systemSettingsService.removeSyslogFacility(kind, name, config)
+        : systemSettingsService.deleteSyslogTarget(kind, name);
+    if (await run(send, t("syslog.removed", { name }), setRemovalError, tc("deleteFailed"))) setRemovalOpen(false);
   };
 
   const remoteRows: TargetRow[] = config.syslog.remote_hosts.map((host) => ({
@@ -472,12 +447,13 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         title={t("syslog.localTitle")}
         description={t("syslog.localDescription", { target: local_target })}
         empty={t("syslog.noLocal")}
+        target="local"
         entries={config.syslog.local_facilities}
         facilities={facilities}
         levels={levels}
         isReadOnly={isReadOnly}
         busy={busy}
-        onSet={setFacility("local")}
+        run={run}
         onRemove={(name) => askRemove("local", name)}
       />
 
@@ -500,14 +476,14 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         <FacilityCard
           idPrefix="syslog-console"
           title={t("syslog.consoleTitle")}
-          description={t("syslog.consoleDescription")}
           empty={t("syslog.noConsole")}
+          target="console"
           entries={config.syslog.console_facilities}
           facilities={facilities}
           levels={levels}
           isReadOnly={isReadOnly}
           busy={busy}
-          onSet={setFacility("console")}
+          run={run}
           onRemove={(name) => askRemove("console", name)}
         />
       )}
@@ -516,7 +492,6 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         <TargetCard
           kind="file"
           title={t("syslog.fileTitle")}
-          description={t("syslog.fileDescription")}
           addLabel={t("syslog.addFile")}
           nameLabel={t("syslog.filename")}
           empty={t("syslog.noFiles")}
@@ -533,7 +508,6 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         <TargetCard
           kind="user"
           title={t("syslog.userTitle")}
-          description={t("syslog.userDescription")}
           addLabel={tc("addUser")}
           nameLabel={tc("username")}
           empty={t("syslog.noUsers")}
@@ -547,86 +521,34 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
       )}
 
       {/* Preserve FQDN and marker */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("syslog.settingsTitle")}</CardTitle>
-            </div>
-            {!isReadOnly && (
-              editingSettings ? (
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => { setEditingSettings(false); setSettingsError(null); }}
-                  >
-                    {tc("cancel")}
-                  </Button>
-                  <Button size="sm" onClick={saveSettings} disabled={busy}>{busy ? tc("saving") : tc("save")}</Button>
-                </div>
-              ) : (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={busy}
-                  onClick={() => {
-                    setSettings(loadedSettings);
-                    setSettingsError(null);
-                    setEditingSettings(true);
-                  }}
-                >
-                  <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-                </Button>
-              )
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <FormErrorLine message={settingsError} />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="syslog-preserve-fqdn"
-                checked={editingSettings ? settings.preserveFqdn : loadedSettings.preserveFqdn}
-                disabled={!editingSettings}
-                onCheckedChange={(value) => setSettings({ ...settings, preserveFqdn: value === true })}
-              />
-              <Label htmlFor="syslog-preserve-fqdn">{t("syslog.preserveFqdn")}</Label>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="syslog-marker-interval">{t("syslog.markerInterval")}</Label>
-              {editingSettings ? (
-                <Input
-                  id="syslog-marker-interval"
-                  inputMode="numeric"
-                  value={settings.markerInterval}
-                  onChange={(e) => setSettings({ ...settings, markerInterval: e.target.value })}
-                  className="max-w-xs"
-                />
-              ) : (
-                <p id="syslog-marker-interval" className="text-sm font-medium">
-                  {loadedSettings.markerInterval
-                    ? t("syslog.secondsValue", { value: loadedSettings.markerInterval })
-                    : <span className="text-muted-foreground">{tc("notConfigured")}</span>}
-                </p>
-              )}
-            </div>
-            {supports_marker_disable && (
-              <div className="flex items-center gap-2">
-                <Checkbox
-                  id="syslog-marker-disable"
-                  checked={editingSettings ? settings.markerDisabled : loadedSettings.markerDisabled}
-                  disabled={!editingSettings}
-                  onCheckedChange={(value) => setSettings({ ...settings, markerDisabled: value === true })}
-                />
-                <Label htmlFor="syslog-marker-disable">{t("syslog.disableMarker")}</Label>
-              </div>
-            )}
-          </div>
-        </CardContent>
-      </Card>
+      <EditableCard title={t("syslog.settingsTitle")} card={settings} canEdit={!isReadOnly}>
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <FlagField
+            id="syslog-preserve-fqdn"
+            label={t("syslog.preserveFqdn")}
+            checked={settings.shown.preserveFqdn}
+            editing={settings.editing}
+            onChange={(preserveFqdn) => settings.update({ preserveFqdn })}
+          />
+          <TextField
+            id="syslog-marker-interval"
+            label={t("syslog.markerInterval")}
+            value={settings.shown.markerInterval}
+            editing={settings.editing}
+            bounds={SYSLOG_MARKER_INTERVAL_RANGE}
+            onChange={(markerInterval) => settings.update({ markerInterval })}
+          />
+          {supports_marker_disable && (
+            <FlagField
+              id="syslog-marker-disable"
+              label={t("syslog.disableMarker")}
+              checked={settings.shown.markerDisabled}
+              editing={settings.editing}
+              onChange={(markerDisabled) => settings.update({ markerDisabled })}
+            />
+          )}
+        </div>
+      </EditableCard>
 
       <SyslogRemoteModal
         key={editKey}
@@ -640,7 +562,7 @@ export function SyslogPanel({ config, capabilities, isReadOnly, onRefresh }: Pro
         levels={levels}
         supportsFormat={supports_remote_format}
         saving={busy}
-        save={save}
+        run={run}
       />
 
       <SettingsConfirmDialog

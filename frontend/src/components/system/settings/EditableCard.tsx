@@ -3,18 +3,61 @@
 import { useState, type ReactNode } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import { VrfSelect } from "@/components/ui/vrf-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
 import { Edit2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
 import { thrownMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
 import { failedSaveMessage } from "./save-results";
+import type { NumberBounds } from "./settings-ranges";
+
+/** The save runner of `useSettingsSave`, handed to dialogs and rows that share one busy state. */
+export type SettingsRun = ReturnType<typeof useSettingsSave>["run"];
+
+/**
+ * The one save of every system settings control: sends, shows a refused commit or a thrown error
+ * through `fail`, says "pending" only when something was staged, reloads the page config, and
+ * answers whether it went through.
+ */
+export function useSettingsSave(onRefresh: () => void) {
+  const tc = useTranslations("common");
+  const { toast } = useToast();
+  const [busy, setBusy] = useState(false);
+
+  const run = async (send: () => Promise<VyOSResponse>, done: string, fail: (message: string) => void, fallback?: string) => {
+    const staged = beginSave();
+    setBusy(true);
+    try {
+      const refused = failedSaveMessage(await send(), fallback ?? tc("saveFailed"));
+      if (refused) {
+        fail(refused);
+        return false;
+      }
+      if (staged()) toast.staged(done);
+      onRefresh();
+      return true;
+    } catch (err) {
+      fail(thrownMessage(err, tc("unexpectedError")));
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return { busy, run };
+}
 
 interface CardDraftOptions<T> {
   /** The card's values as loaded from the router. */
@@ -30,46 +73,28 @@ interface CardDraftOptions<T> {
 
 /** Draft state of an EditableCard: Edit copies the loaded values, Save sends one diffed commit. */
 export function useCardDraft<T>({ loaded, opsOf, save, check, savedToast, onRefresh }: CardDraftOptions<T>) {
-  const tc = useTranslations("common");
-  const { toast } = useToast();
+  const { busy, run } = useSettingsSave(onRefresh);
   const [draft, setDraft] = useState<T | null>(null);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const update = (patch: Partial<T>) => setDraft((current) => (current ? { ...current, ...patch } : current));
 
   const handleSave = async () => {
-    const staged = beginSave();
     if (!draft) return;
     const problem = check(draft);
     if (problem) {
       setError(problem);
       return;
     }
-    setSaving(true);
     setError(null);
-    try {
-      const result = await save(loaded, draft);
-      const failed = failedSaveMessage(result, tc("saveFailed"));
-      if (failed) {
-        setError(failed);
-        return;
-      }
-      if (staged()) toast.staged(savedToast);
-      setDraft(null);
-      onRefresh();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setSaving(false);
-    }
+    if (await run(() => save(loaded, draft), savedToast, setError)) setDraft(null);
   };
 
   return {
     /** The draft while editing, else the loaded values. */
     shown: draft ?? loaded,
     editing: draft !== null,
-    saving,
+    saving: busy,
     error,
     update,
     canSave: draft !== null && opsOf(loaded, draft).length > 0,
@@ -104,26 +129,34 @@ interface EditableCardProps {
   card: CardControls;
   /** Whether the user may write: hides Edit when false. */
   canEdit: boolean;
+  /** Page-level buttons beside Edit (remove the section, add an entry), hidden while editing. */
+  actions?: ReactNode;
+  id?: string;
   className?: string;
   children: ReactNode;
 }
 
 /** A settings card whose fields are edited as a draft and saved in one commit. */
-export function EditableCard({ title, description, card, canEdit, className, children }: EditableCardProps) {
+export function EditableCard({ title, description, card, canEdit, actions, id, className, children }: EditableCardProps) {
   const tc = useTranslations("common");
   return (
-    <Card className={className}>
+    <Card id={id} className={className}>
       <CardHeader>
         <div className="flex items-center justify-between gap-2">
           <div>
             <CardTitle>{title}</CardTitle>
             {description && <CardDescription>{description}</CardDescription>}
           </div>
-          {canEdit && !card.editing && (
-            <Button variant="outline" size="sm" onClick={card.onEdit}>
-              <Edit2 className="h-4 w-4 mr-2" />
-              {tc("edit")}
-            </Button>
+          {!card.editing && (actions || canEdit) && (
+            <div className="flex gap-2">
+              {actions}
+              {canEdit && (
+                <Button variant="outline" size="sm" onClick={card.onEdit}>
+                  <Edit2 className="h-4 w-4 mr-2" />
+                  {tc("edit")}
+                </Button>
+              )}
+            </div>
           )}
           {card.editing && (
             <div className="flex gap-2">
@@ -139,7 +172,10 @@ export function EditableCard({ title, description, card, canEdit, className, chi
       </CardHeader>
       <CardContent className="space-y-4">
         <FormErrorLine message={card.error} />
-        {children}
+        {/* Every field of the draft is locked while its save runs. */}
+        <fieldset disabled={card.saving} className="space-y-4 min-w-0">
+          {children}
+        </fieldset>
       </CardContent>
     </Card>
   );
@@ -177,7 +213,8 @@ export function TextField({
   editing,
   onChange,
   placeholder,
-  numeric = false,
+  bounds,
+  multiline = false,
   type = "text",
   autoComplete,
   selectAllWhen,
@@ -188,20 +225,25 @@ export function TextField({
   editing: boolean;
   onChange: (value: string) => void;
   placeholder?: string;
-  /** Digits only: a numeric keypad on mobile (never ``type="number"``). */
-  numeric?: boolean;
+  /** A whole number in these bounds: a numeric keypad (never ``type="number"``), the bounds as placeholder. */
+  bounds?: NumberBounds;
+  /** A banner: a text area, shown with its line breaks. */
+  multiline?: boolean;
   type?: "text" | "password";
   autoComplete?: string;
   /** Select the whole content on focus while it is exactly this text (a loaded secret mask). */
   selectAllWhen?: string;
 }) {
   const tc = useTranslations("common");
+  const hint = bounds ? tc("rangePlaceholder", { min: bounds.min, max: bounds.max }) : placeholder;
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-xs">
         {label}
       </Label>
-      {editing ? (
+      {editing && multiline ? (
+        <Textarea id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={hint} rows={3} />
+      ) : editing ? (
         <Input
           id={id}
           type={type}
@@ -210,13 +252,20 @@ export function TextField({
           onFocus={(e) => {
             if (selectAllWhen !== undefined && e.target.value === selectAllWhen) e.target.select();
           }}
-          placeholder={placeholder}
-          inputMode={numeric ? "numeric" : undefined}
+          placeholder={hint}
+          inputMode={bounds ? "numeric" : undefined}
           autoComplete={autoComplete}
           className="font-mono text-sm"
         />
       ) : (
-        <p id={id} className={value ? "text-sm font-medium font-mono break-all" : "text-sm text-muted-foreground"}>
+        <p
+          id={id}
+          className={
+            value
+              ? `text-sm font-medium font-mono break-all${multiline ? " whitespace-pre-wrap" : ""}`
+              : "text-sm text-muted-foreground"
+          }
+        >
           {value || tc("notSet")}
         </p>
       )}
@@ -253,6 +302,164 @@ export function ListField({
           {value || tc("default")}
         </p>
       )}
+    </div>
+  );
+}
+
+/** An interface leaf: the shared picker while editing (its empty item clears the leaf). */
+export function InterfaceField({
+  id,
+  label,
+  value,
+  editing,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  editing: boolean;
+  onChange: (value: string) => void;
+}) {
+  const tc = useTranslations("common");
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs">
+        {label}
+      </Label>
+      {editing ? (
+        <InterfaceSelect
+          id={id}
+          value={value}
+          onValueChange={onChange}
+          noneOption={{ label: tc("notSet"), value: "" }}
+          className="font-mono text-sm"
+        />
+      ) : (
+        <p id={id} className={value ? "text-sm font-medium font-mono" : "text-sm text-muted-foreground"}>
+          {value || tc("notSet")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** A VRF leaf: the shared VRF picker while editing (its empty item clears the leaf). */
+export function VrfField({
+  id,
+  label,
+  value,
+  editing,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  editing: boolean;
+  onChange: (value: string) => void;
+}) {
+  const tc = useTranslations("common");
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs">
+        {label}
+      </Label>
+      {editing ? (
+        <VrfSelect id={id} value={value} onValueChange={onChange} noneLabel={tc("default")} />
+      ) : (
+        <p id={id} className={value ? "text-sm font-medium font-mono" : "text-sm text-muted-foreground"}>
+          {value || tc("default")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function Chips({ id, values }: { id: string; values: string[] }) {
+  const tc = useTranslations("common");
+  return values.length === 0 ? (
+    <p id={id} className="text-sm text-muted-foreground">
+      {tc("notConfigured")}
+    </p>
+  ) : (
+    <div id={id} className="flex flex-wrap gap-2">
+      {values.map((value) => (
+        <Badge key={value} variant="secondary" className="font-mono">
+          {value}
+        </Badge>
+      ))}
+    </div>
+  );
+}
+
+/** A multi-value interface leaf: the shared multi picker while editing, the names otherwise. */
+export function InterfacesField({
+  id,
+  label,
+  values,
+  editing,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  values: string[];
+  editing: boolean;
+  onChange: (values: string[]) => void;
+}) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs">
+        {label}
+      </Label>
+      {editing ? <InterfaceMultiSelect id={id} values={values} onChange={onChange} /> : <Chips id={id} values={values} />}
+    </div>
+  );
+}
+
+/**
+ * A multi-value text leaf: the shared chip editor while editing. `pending` is the text typed but not
+ * yet added; the card folds it into the list when it saves (`listWithDraft`).
+ */
+export function ValuesField({
+  id,
+  label,
+  values,
+  pending,
+  editing,
+  onChange,
+  onPendingChange,
+  placeholder,
+}: {
+  id: string;
+  label: string;
+  values: string[];
+  pending: string;
+  editing: boolean;
+  onChange: (values: string[]) => void;
+  onPendingChange: (pending: string) => void;
+  placeholder?: string;
+}) {
+  const tc = useTranslations("common");
+  if (editing) {
+    return (
+      <MultiValueInput
+        id={id}
+        label={label}
+        values={values}
+        onChange={onChange}
+        draft={pending}
+        onDraftChange={onPendingChange}
+        placeholder={placeholder}
+        addLabel={tc("addValue", { label })}
+        removeLabel={(value) => tc("removeValue", { value })}
+      />
+    );
+  }
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id} className="text-xs">
+        {label}
+      </Label>
+      <Chips id={id} values={values} />
     </div>
   );
 }

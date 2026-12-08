@@ -18,7 +18,7 @@ import {
   watchdogOps,
   watchdogValues,
   wirelessOps,
-  PROXY_PASSWORD_MASK,
+  SECRET_MASK,
 } from "@/lib/api/system-settings";
 import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
 import type { AdvancedCardProps } from "./SystemOptionCards";
@@ -60,8 +60,7 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
           label={tc("timeoutSeconds")}
           value={shown.timeout}
           editing={editing}
-          numeric
-          placeholder={t("rangePlaceholder", { ...WATCHDOG_TIMEOUT_BOUNDS })}
+          bounds={WATCHDOG_TIMEOUT_BOUNDS}
           onChange={(timeout) => update({ timeout })}
         />
         <TextField
@@ -76,8 +75,7 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
           label={t("watchdog.rebootTimeout")}
           value={shown.rebootTimeout}
           editing={editing}
-          numeric
-          placeholder={t("rangePlaceholder", { ...WATCHDOG_ACTION_TIMEOUT_BOUNDS })}
+          bounds={WATCHDOG_ACTION_TIMEOUT_BOUNDS}
           onChange={(rebootTimeout) => update({ rebootTimeout })}
         />
         <TextField
@@ -85,8 +83,7 @@ export function WatchdogCard({ config, canEdit, onRefresh }: AdvancedCardProps) 
           label={t("watchdog.shutdownTimeout")}
           value={shown.shutdownTimeout}
           editing={editing}
-          numeric
-          placeholder={t("rangePlaceholder", { ...WATCHDOG_ACTION_TIMEOUT_BOUNDS })}
+          bounds={WATCHDOG_ACTION_TIMEOUT_BOUNDS}
           onChange={(shutdownTimeout) => update({ shutdownTimeout })}
         />
       </div>
@@ -154,8 +151,7 @@ export function FrrCard({ config, capabilities, canEdit, onRefresh }: AdvancedCa
           label={t("frr.descriptors")}
           value={shown.descriptors}
           editing={editing}
-          numeric
-          placeholder={t("rangePlaceholder", { ...FRR_DESCRIPTORS_BOUNDS })}
+          bounds={FRR_DESCRIPTORS_BOUNDS}
           onChange={(descriptors) => update({ descriptors })}
         />
       </div>
@@ -258,8 +254,7 @@ export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
                 label={t("logs.maxSize")}
                 value={shown[size]}
                 editing={editing}
-                numeric
-                placeholder={t("rangePlaceholder", { ...LOG_MAX_SIZE_BOUNDS })}
+                bounds={LOG_MAX_SIZE_BOUNDS}
                 onChange={(value) => update({ [size]: value })}
               />
               <TextField
@@ -267,8 +262,7 @@ export function LogsCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
                 label={t("logs.rotateCount")}
                 value={shown[rotate]}
                 editing={editing}
-                numeric
-                placeholder={t("rangePlaceholder", { ...LOG_ROTATE_BOUNDS })}
+                bounds={LOG_ROTATE_BOUNDS}
                 onChange={(value) => update({ [rotate]: value })}
               />
             </div>
@@ -320,7 +314,7 @@ export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
     opsOf: proxyOps,
     save: (before, after) => systemSettingsService.saveProxy(before, after),
     check: (draft) => {
-      if (maskedSecretProblem(loaded.password, draft.password, PROXY_PASSWORD_MASK)) return t("proxy.passwordMask");
+      if (maskedSecretProblem(loaded.password, draft.password, SECRET_MASK)) return t("proxy.passwordMask");
       const range = rangeProblem([[tc("port"), draft.port, PORT_BOUNDS]]);
       return range ? tc("rangeError", { ...range }) : null;
     },
@@ -339,8 +333,7 @@ export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
           label={tc("port")}
           value={shown.port}
           editing={editing}
-          numeric
-          placeholder={t("rangePlaceholder", { ...PORT_BOUNDS })}
+          bounds={PORT_BOUNDS}
           onChange={(port) => update({ port })}
         />
       </div>
@@ -359,7 +352,7 @@ export function ProxyCard({ config, canEdit, onRefresh }: AdvancedCardProps) {
           editing={editing}
           type="password"
           autoComplete="new-password"
-          selectAllWhen={loaded.password ? PROXY_PASSWORD_MASK : undefined}
+          selectAllWhen={loaded.password ? SECRET_MASK : undefined}
           onChange={(password) => update({ password })}
         />
       </div>

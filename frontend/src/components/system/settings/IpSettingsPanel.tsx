@@ -27,6 +27,7 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
   const tc = useTranslations("common");
   const canEdit = !isReadOnly;
   const { values } = capabilities;
+  const importTableRange = capabilities.ranges.ip_import_table;
 
   const ip = useCardDraft({
     loaded: ipValues(config),
@@ -89,8 +90,7 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
             label={t("ip.tcpMssBase")}
             value={ip.shown.tcpMssBase}
             editing={ip.editing}
-            numeric
-            placeholder={t("rangePlaceholder", { ...TCP_MSS_BOUNDS })}
+            bounds={TCP_MSS_BOUNDS}
             onChange={(tcpMssBase) => ip.update({ tcpMssBase })}
           />
           <TextField
@@ -98,8 +98,7 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
             label={t("ip.tcpMssFloor")}
             value={ip.shown.tcpMssFloor}
             editing={ip.editing}
-            numeric
-            placeholder={t("rangePlaceholder", { ...TCP_MSS_BOUNDS })}
+            bounds={TCP_MSS_BOUNDS}
             onChange={(tcpMssFloor) => ip.update({ tcpMssFloor })}
           />
         </div>
@@ -124,8 +123,11 @@ export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }:
         nameLabel={t("ip.table")}
         entries={(config.ip?.import_tables ?? []).map((table) => ({ name: table, value: "" }))}
         canEdit={canEdit}
-        nameField={{ kind: "text", numeric: true }}
-        checkAdd={(table) => (/^[0-9]+$/.test(table) ? null : t("errors.wholeNumber", { field: t("ip.table") }))}
+        nameField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...importTableRange }) }}
+        checkAdd={(table) => {
+          const range = rangeProblem([[t("ip.table"), table, importTableRange]]);
+          return range ? tc("rangeError", { ...range }) : null;
+        }}
         onAdd={(table) => systemSettingsService.addIpImportTable(table)}
         onRemove={(table) => systemSettingsService.deleteIpImportTable(table)}
         removeTitle={t("ip.removeImportTableTitle")}

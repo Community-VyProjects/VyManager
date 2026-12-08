@@ -43,6 +43,8 @@ export interface InterfaceSelectProps {
    * and an empty `value` shows it as selected.
    */
   noneOption?: { label: string; value: string };
+  /** Fixed values the leaf takes besides interface names (e.g. `any`), listed after `noneOption`. */
+  extraOptions?: { label: string; value: string }[];
 }
 
 /**
@@ -62,6 +64,7 @@ export function InterfaceSelect({
   className,
   emptyText,
   noneOption,
+  extraOptions,
 }: InterfaceSelectProps) {
   const t = useTranslations("sharedUi");
   const provided = interfaces !== undefined;
@@ -91,7 +94,9 @@ export function InterfaceSelect({
 
   let list = provided ? interfaces! : fetched;
   if (filter) list = list.filter(filter);
-  list = interfaceSelectOptions(list, value, noneOption?.value);
+  // A fixed value is its own item, never a stray interface name.
+  const fixed = extraOptions?.some((option) => option.value === value) ?? false;
+  list = interfaceSelectOptions(list, fixed ? "" : value, noneOption?.value);
 
   return (
     <Select
@@ -106,7 +111,12 @@ export function InterfaceSelect({
         {noneOption && (
           <SelectItem value={toSelectValue(noneOption.value, noneOption.value)}>{noneOption.label}</SelectItem>
         )}
-        {list.length === 0 && !noneOption ? (
+        {extraOptions?.map((option) => (
+          <SelectItem key={option.value} value={option.value}>
+            {option.label}
+          </SelectItem>
+        ))}
+        {list.length === 0 && !noneOption && !extraOptions?.length ? (
           <div className="px-2 py-1.5 text-sm text-muted-foreground">{emptyText ?? t("interfaceSelect.empty")}</div>
         ) : (
           list.map((iface) => (

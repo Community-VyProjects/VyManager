@@ -23,8 +23,7 @@ import {
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Key } from "lucide-react";
 import { systemSettingsService, type LoginSshKey } from "@/lib/api/system-settings";
-import { thrownMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "./save-results";
+import { useSettingsSave } from "./EditableCard";
 import { sshKeyProblem } from "./login-form";
 
 interface Props {
@@ -48,7 +47,7 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
   const [keyName, setKeyName] = useState(sshKey?.key_name ?? "");
   const [keyType, setKeyType] = useState(sshKey?.key_type ?? "");
   const [keyData, setKeyData] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
   const handleOpenChange = (next: boolean) => {
@@ -62,27 +61,16 @@ export function SshKeyModal({ open, onOpenChange, username, sshKey, existingName
 
     const problem = sshKeyProblem({ keyName, keyType, keyData }, isEdit ? null : existingNames);
     if (problem) {
-      setError(t(`sshModal.${problem}`));
+      setError(problem === "exists" ? tc("alreadyConfigured", { name: keyName.trim() }) : t(`sshModal.${problem}`));
       return;
     }
 
-    setLoading(true);
-    try {
-      const result = sshKey
-        ? await systemSettingsService.updateSshKey(username, sshKey, keyType, keyData)
-        : await systemSettingsService.addSshKey(username, keyName.trim(), keyType, keyData.trim());
-      const refused = failedSaveMessage(result, isEdit ? tc("operationFailed") : t("sshModal.addFailed"));
-      if (refused) {
-        setError(refused);
-        return;
-      }
-      onOpenChange(false);
-      onSuccess();
-    } catch (err) {
-      setError(thrownMessage(err, tc("unexpectedError")));
-    } finally {
-      setLoading(false);
-    }
+    const name = sshKey?.key_name ?? keyName.trim();
+    const send = () =>
+      sshKey
+        ? systemSettingsService.updateSshKey(username, sshKey, keyType, keyData)
+        : systemSettingsService.addSshKey(username, name, keyType, keyData.trim());
+    if (await run(send, t("sshModal.saved", { key: name }), setError)) onOpenChange(false);
   };
 
   return (

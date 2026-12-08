@@ -1,8 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { Label } from "@/components/ui/label";
-import { InterfaceSelect } from "@/components/ui/interface-select";
 import {
   systemSettingsService,
   kernelOps,
@@ -13,61 +11,24 @@ import {
   type SystemCapabilities,
   type SystemConfig,
 } from "@/lib/api/system-settings";
-import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
+import { EditableCard, FlagField, InterfaceField, ListField, TextField, useCardDraft } from "./EditableCard";
 import { EntryListCard } from "./EntryListCard";
 import {
   AUTO_LIMIT,
-  HUGEPAGE_COUNT_BOUNDS,
+  KERNEL_CPU_BOUNDS,
   MAX_MAP_COUNT_BOUNDS,
   REBOOT_ON_UPGRADE_FAILURE_BOUNDS,
   SHMMAX_BOUNDS,
   optionalAutoOrRange,
   optionalCpuSet,
 } from "./advanced-form";
-import { inRange, rangeProblem } from "./settings-ranges";
+import { rangeProblem } from "./settings-ranges";
 
 export interface AdvancedCardProps {
   config: SystemConfig;
   capabilities: SystemCapabilities;
   canEdit: boolean;
   onRefresh: () => void;
-}
-
-/** An interface leaf: the shared picker while editing (its empty item clears the leaf). */
-function InterfaceField({
-  id,
-  label,
-  value,
-  editing,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  editing: boolean;
-  onChange: (value: string) => void;
-}) {
-  const tc = useTranslations("common");
-  return (
-    <div className="space-y-1.5">
-      <Label htmlFor={id} className="text-xs">
-        {label}
-      </Label>
-      {editing ? (
-        <InterfaceSelect
-          id={id}
-          value={value}
-          onValueChange={onChange}
-          noneOption={{ label: tc("notSet"), value: "" }}
-          className="font-mono text-sm"
-        />
-      ) : (
-        <p id={id} className={value ? "text-sm font-medium font-mono" : "text-sm text-muted-foreground"}>
-          {value || tc("notSet")}
-        </p>
-      )}
-    </div>
-  );
 }
 
 export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
@@ -144,8 +105,7 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
             label={t("opts.rebootOnUpgradeFailure")}
             value={shown.rebootOnUpgradeFailure}
             editing={editing}
-            numeric
-            placeholder={t("rangePlaceholder", { ...REBOOT_ON_UPGRADE_FAILURE_BOUNDS })}
+            bounds={REBOOT_ON_UPGRADE_FAILURE_BOUNDS}
             onChange={(rebootOnUpgradeFailure) => update({ rebootOnUpgradeFailure })}
           />
         </div>
@@ -155,14 +115,14 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("opts.httpClient")}</p>
           <TextField
             id="opt-http-source-address"
-            label={t("opts.sourceAddress")}
+            label={tc("sourceAddress")}
             value={shown.httpSourceAddress}
             editing={editing}
             onChange={(httpSourceAddress) => update({ httpSourceAddress })}
           />
           <InterfaceField
             id="opt-http-source-interface"
-            label={t("opts.sourceInterface")}
+            label={tc("sourceInterface")}
             value={shown.httpSourceInterface}
             editing={editing}
             onChange={(httpSourceInterface) => update({ httpSourceInterface })}
@@ -172,14 +132,14 @@ export function SystemOptionsCard({ config, capabilities, canEdit, onRefresh }: 
           <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t("opts.sshClient")}</p>
           <TextField
             id="opt-ssh-source-address"
-            label={t("opts.sourceAddress")}
+            label={tc("sourceAddress")}
             value={shown.sshSourceAddress}
             editing={editing}
             onChange={(sshSourceAddress) => update({ sshSourceAddress })}
           />
           <InterfaceField
             id="opt-ssh-source-interface"
-            label={t("opts.sourceInterface")}
+            label={tc("sourceInterface")}
             value={shown.sshSourceInterface}
             editing={editing}
             onChange={(sshSourceInterface) => update({ sshSourceInterface })}
@@ -204,7 +164,7 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
         [draft.rcuNoCbs, t("kernel.rcuNoCbs")],
       ] as const;
       for (const [text, field] of cpuFields) {
-        if (!optionalCpuSet(text)) return t("errors.cpuSet", { field, max: 511 });
+        if (!optionalCpuSet(text)) return t("errors.cpuSet", { field, max: KERNEL_CPU_BOUNDS.max });
       }
       const limits = [
         [draft.maxMapCount, MAX_MAP_COUNT_BOUNDS, t("kernel.maxMapCount")],
@@ -344,16 +304,21 @@ export function KernelOptionsCard({ config, capabilities, canEdit, onRefresh }: 
   );
 }
 
-/** ``option kernel memory hugepage-size <size> hugepage-count <n>``: one commit per entry. */
+/**
+ * ``option kernel memory hugepage-size <size> hugepage-count <n>``: one commit per entry. A new
+ * entry offers only the sizes not yet configured; the count range comes from the device.
+ */
 export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: AdvancedCardProps) {
   const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
-  const countProblem = (count: string) =>
-    !count
-      ? t("errors.required", { field: t("hugepages.count") })
-      : inRange(count, HUGEPAGE_COUNT_BOUNDS)
-        ? null
-        : tc("rangeError", { field: t("hugepages.count"), ...HUGEPAGE_COUNT_BOUNDS });
+  const countRange = capabilities.ranges.hugepage_count;
+  if (!countRange) return null;
+  const configured = config.options?.kernel?.memory?.hugepage_sizes ?? [];
+  const countProblem = (count: string) => {
+    if (!count) return t("errors.required", { field: t("hugepages.count") });
+    const range = rangeProblem([[t("hugepages.count"), count, countRange]]);
+    return range ? tc("rangeError", { ...range }) : null;
+  };
   return (
     <EntryListCard
       id="hugepages"
@@ -361,13 +326,13 @@ export function HugepagesCard({ config, capabilities, canEdit, onRefresh }: Adva
       emptyText={t("hugepages.empty")}
       nameLabel={t("hugepages.size")}
       valueLabel={t("hugepages.count")}
-      entries={(config.options?.kernel?.memory?.hugepage_sizes ?? []).map((h) => ({
-        name: h.size,
-        value: leafText(h.count),
-      }))}
+      entries={configured.map((h) => ({ name: h.size, value: leafText(h.count) }))}
       canEdit={canEdit}
-      nameField={{ kind: "select", options: capabilities.values.hugepage_sizes }}
-      valueField={{ kind: "text", numeric: true }}
+      nameField={{
+        kind: "select",
+        options: capabilities.values.hugepage_sizes.filter((size) => !configured.some((h) => h.size === size)),
+      }}
+      valueField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...countRange }) }}
       checkAdd={(_size, count) => countProblem(count)}
       checkEdit={(_size, count) => countProblem(count)}
       onAdd={(size, count) => systemSettingsService.addHugepageSize(size, count)}

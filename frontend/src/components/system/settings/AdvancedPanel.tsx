@@ -26,7 +26,7 @@ export function AdvancedPanel({ config, capabilities, isReadOnly, onRefresh }: P
 
   return (
     <div className="space-y-6">
-      <ConfigManagementCard config={config} canEdit={canEdit} isReadOnly={isReadOnly} onRefresh={onRefresh} />
+      <ConfigManagementCard config={config} canEdit={canEdit} onRefresh={onRefresh} />
 
       <EntryListCard
         id="sysctl"

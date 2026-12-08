@@ -14,23 +14,19 @@
     "enabledToast": "{module} enabled",
     "disabledToast": "{module} disabled",
     "title": "Connection Tracking Modules",
-    "description": "Enable or disable protocol-specific connection tracking helpers.",
     "disableTitle": "Disable Module",
     "disableConfirm": "Disable the {module} connection tracking module?"
   },
   "sizes": {
     "saved": "Table sizes saved",
     "title": "Table Sizes",
-    "description": "Configure conntrack table and hash sizes. Higher values require more memory.",
     "tableSize": "Table Size",
     "hashSize": "Hash Size",
-    "expectTableSize": "Expect Table Size",
-    "flowAccounting": "Flow accounting"
+    "expectTableSize": "Expect Table Size"
   },
   "tcp": {
     "saved": "TCP settings saved",
     "title": "TCP Settings",
-    "description": "Fine-tune TCP connection tracking behavior.",
     "looseMode": "Loose Mode",
     "halfOpen": "Half-Open Connections",
     "maxRetrans": "Max Retransmits"
@@ -40,7 +36,6 @@
     "added": "Log event added",
     "removed": "Log event removed",
     "title": "Connection Logging",
-    "description": "Log connection tracking events to syslog.",
     "level": "Log level",
     "queueSize": "Queue size",
     "timestamp": "Timestamp",
@@ -48,7 +43,6 @@
     "addEvent": "Add Event",
     "event": "Event",
     "eventRequired": "Choose an event and a protocol",
-    "eventExists": "{event}/{protocol} is already logged",
     "empty": "No log events configured.",
     "removeTitle": "Remove Log Event",
     "removeConfirm": "Remove {event}/{protocol} log event?"
@@ -56,15 +50,17 @@
   "global": {
     "saved": "Global timeouts saved",
     "title": "Global Timeouts",
-    "description": "Default conntrack timeout values (seconds) for each protocol state.",
+    "tcp": "TCP",
+    "tcpState": "TCP {state}",
+    "udpState": "UDP {state}",
     "udpIcmpOther": "UDP / ICMP / Other"
   },
   "states": {
-    "other": "Other"
+    "other": "Other",
+    "icmp": "ICMP"
   },
   "ignore": {
     "title": "Ignore Rules",
-    "description": "Bypass connection tracking for matching traffic. Rules apply per IP version.",
     "empty": "No ignore rules configured",
     "addTitle": "Add Ignore Rule",
     "editTitle": "Edit Ignore Rule",
@@ -72,7 +68,6 @@
   },
   "custom": {
     "title": "Custom Timeout Rules",
-    "description": "Override default conntrack timeouts for specific traffic patterns.",
     "timeouts": "Timeouts",
     "tcpTimeouts": "TCP Timeouts (seconds)",
     "udpTimeouts": "UDP Timeouts (seconds)",
