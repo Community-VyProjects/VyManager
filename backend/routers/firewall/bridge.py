@@ -180,19 +180,8 @@ class BridgeConfigResponse(BaseModel):
     chains: List[BridgeChain] = []
     custom_chains: List[BridgeChain] = []
     total_rules: int = 0
-
-
-class InterfaceOption(BaseModel):
-    """Interface option for dropdowns."""
-    name: str
-    type: str
-    description: Optional[str] = None
-
-
-class InterfaceListResponse(BaseModel):
-    """Response containing available interfaces."""
-    interfaces: List[InterfaceOption] = []
-    total: int = 0
+    # Configured ``vrf name`` keys: interface ``name`` leaves also accept a VRF.
+    vrf_names: List[str] = []
 
 
 @router.get("/capabilities")
@@ -225,33 +214,6 @@ async def get_bridge_capabilities(request: Request):
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
-@router.get("/interfaces", response_model=InterfaceListResponse)
-async def get_available_interfaces(request: Request):
-    """
-    Get available interfaces for inbound/outbound interface dropdowns.
-
-    Requires READ permission on FIREWALL_BRIDGE feature.
-    """
-    await require_read_permission(request, FeatureGroup.FIREWALL_BRIDGE)
-
-    try:
-        service = get_session_vyos_service(request)
-        version = service.get_version()
-        full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = CommandMapperRegistry.get_mapper("firewall_bridge", version)
-        if not isinstance(mapper, BridgeFirewallMapper):
-            raise HTTPException(status_code=500, detail="Internal server error")
-        rows = mapper.interface_options(full_config)
-        interfaces = [InterfaceOption(**row) for row in rows]
-        return InterfaceListResponse(interfaces=interfaces, total=len(interfaces))
-
-    except HTTPException:
-        raise
-    except Exception:
-        logger.exception("Unhandled error")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
 @router.get("/config", response_model=BridgeConfigResponse)
 async def get_bridge_config(request: Request, refresh: bool = False):
     """
@@ -273,6 +235,7 @@ async def get_bridge_config(request: Request, refresh: bool = False):
             chains=[BridgeChain(**row) for row in parsed["chains"]],
             custom_chains=[BridgeChain(**row) for row in parsed["custom_chains"]],
             total_rules=parsed["total_rules"],
+            vrf_names=parsed["vrf_names"],
         )
 
     except HTTPException:

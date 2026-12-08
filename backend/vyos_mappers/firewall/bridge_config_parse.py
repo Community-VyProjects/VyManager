@@ -5,31 +5,8 @@ Multi leaves come back as lists: VyOS returns one value as a string and
 several as a list, so both shapes are normalized here.
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
-
-_INTERFACE_TYPES = (
-    "bonding",
-    "bridge",
-    "dummy",
-    "ethernet",
-    "geneve",
-    "input",
-    "l2tpv3",
-    "loopback",
-    "macsec",
-    "openvpn",
-    "pppoe",
-    "pseudo-ethernet",
-    "sstpc",
-    "tunnel",
-    "virtual-ethernet",
-    "vti",
-    "vxlan",
-    "wireguard",
-    "wireless",
-    "wwan",
-)
 
 # Parsed field suffix -> group leaf under ``source group`` / ``destination group``.
 _GROUP_FIELDS = (
@@ -182,10 +159,17 @@ def parse_chain(mapper, chain_name: str, chain_data: dict) -> Dict[str, Any]:
 
 
 def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Parse firewall bridge from a full device config."""
-    bridge = _dict(_dict((full_config or {}).get("firewall")).get("bridge"))
+    """Parse firewall bridge from a full device config.
+
+    ``vrf_names`` are the configured ``vrf name`` keys: ``inbound-interface
+    name`` / ``outbound-interface name`` also accept a VRF (lab validator
+    ``vrf-name``; completion is ``listNodes vrf name`` plus interfaces).
+    """
+    config = full_config or {}
+    vrf_names = sorted(str(name) for name in _dict(_dict(config.get("vrf")).get("name")))
+    bridge = _dict(_dict(config.get("firewall")).get("bridge"))
     if not bridge:
-        return {"chains": [], "custom_chains": [], "total_rules": 0}
+        return {"chains": [], "custom_chains": [], "total_rules": 0, "vrf_names": vrf_names}
 
     chains = []
     total_rules = 0
@@ -210,52 +194,5 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "chains": chains,
         "custom_chains": custom_chains,
         "total_rules": total_rules,
+        "vrf_names": vrf_names,
     }
-
-
-def interface_options(full_config: Dict[str, Any]) -> List[Dict[str, Optional[str]]]:
-    """Interface names a bridge rule can match, including VLAN subinterfaces."""
-    interfaces_config = _dict((full_config or {}).get("interfaces"))
-    interfaces: List[Dict[str, Optional[str]]] = []
-    for iface_type in _INTERFACE_TYPES:
-        type_config = interfaces_config.get(iface_type)
-        if not isinstance(type_config, dict):
-            continue
-        for iface_name, iface_data in type_config.items():
-            data = iface_data if isinstance(iface_data, dict) else {}
-            interfaces.append({
-                "name": str(iface_name),
-                "type": iface_type,
-                "description": data.get("description"),
-            })
-            vif = data.get("vif")
-            if isinstance(vif, dict):
-                for vlan_id, vlan_data in vif.items():
-                    vlan_desc = vlan_data.get("description") if isinstance(vlan_data, dict) else None
-                    interfaces.append({
-                        "name": f"{iface_name}.{vlan_id}",
-                        "type": iface_type,
-                        "description": vlan_desc or f"VLAN {vlan_id}",
-                    })
-            vif_s = data.get("vif-s")
-            if not isinstance(vif_s, dict):
-                continue
-            for s_vlan_id, s_vlan_data in vif_s.items():
-                s_desc = s_vlan_data.get("description") if isinstance(s_vlan_data, dict) else None
-                interfaces.append({
-                    "name": f"{iface_name}.{s_vlan_id}",
-                    "type": iface_type,
-                    "description": s_desc or f"Service VLAN {s_vlan_id}",
-                })
-                vif_c = s_vlan_data.get("vif-c") if isinstance(s_vlan_data, dict) else None
-                if not isinstance(vif_c, dict):
-                    continue
-                for c_vlan_id, c_vlan_data in vif_c.items():
-                    c_desc = c_vlan_data.get("description") if isinstance(c_vlan_data, dict) else None
-                    interfaces.append({
-                        "name": f"{iface_name}.{s_vlan_id}.{c_vlan_id}",
-                        "type": iface_type,
-                        "description": c_desc or f"Customer VLAN {c_vlan_id}",
-                    })
-    interfaces.sort(key=lambda row: row["name"] or "")
-    return interfaces

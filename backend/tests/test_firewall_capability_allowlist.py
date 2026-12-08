@@ -390,12 +390,24 @@ def test_bridge_chain_table_reads_the_mapper(monkeypatch):
     assert builder.get_operations()[0]["path"][-3:] == ["set", "dscp", "10"]
 
 
-def test_bridge_ipsec_flag_reads_the_usable_ipsec_list(monkeypatch):
-    """ipsec leaves fail at apply on 1.5, so the flag is off unless the mapper lists one."""
-    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]["ipsec_matching"]["supported"] is False
-    monkeypatch.setattr(BridgeFirewallMapper, "usable_ipsec_matches", lambda self: ("match-ipsec-in",))
-    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]["ipsec_matching"]["supported"] is True
-    assert BridgeFirewallBatchBuilder(version="1.4").get_capabilities()["features"]["ipsec_matching"]["supported"] is False
+def test_bridge_chain_table_holds_paths(monkeypatch):
+    """A multi-word entry blocks only that subtree, in caps and in the ops."""
+    monkeypatch.setattr(BridgeFirewallMapperV1_5, "excluded_rule_nodes", lambda self, chain: frozenset({"set dscp"}))
+    builder = BridgeFirewallBatchBuilder(version="1.5")
+    assert builder.get_capabilities()["chain_excluded_rule_nodes"]["input"] == ["set dscp"]
+    with pytest.raises(ValueError, match="input chain has no rule set dscp"):
+        builder.set_rule_set_dscp("input", 10, "10")
+    builder.set_rule_set_mark("input", 10, "5")
+    assert builder.get_operations()[0]["path"][-3:] == ["set", "mark", "5"]
+
+
+def test_bridge_vlan_ethernet_type_flag_reads_the_mapper(monkeypatch):
+    assert BridgeFirewallBatchBuilder(version="1.4").get_capabilities()["features"]["vlan_ethernet_type"]["supported"] is False
+    assert BridgeFirewallBatchBuilder(version="1.5").get_capabilities()["features"]["vlan_ethernet_type"]["supported"] is True
+    monkeypatch.setattr(BridgeFirewallMapper, "versioned_nodes", lambda self: frozenset({"vlan-ethernet-type"}))
+    caps = BridgeFirewallBatchBuilder(version="1.4").get_capabilities()
+    assert caps["features"]["vlan_ethernet_type"]["supported"] is True
+    assert "matching_criteria" not in caps
 
 
 def test_bridge_group_flag_reads_the_group_types(monkeypatch):

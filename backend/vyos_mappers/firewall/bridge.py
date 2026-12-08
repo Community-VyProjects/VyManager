@@ -8,85 +8,23 @@ that only 1.5 has live on ``bridge_versions/v1_5.py`` and are listed by
 ``require_node`` before it calls one of those path methods.
 """
 
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, FrozenSet, List
 from ..base import BaseFeatureMapper
 
-_BASE_CHAINS = ("forward", "input", "output", "prerouting")
+# Every base chain name on any version. A name outside this set is a named
+# chain (``firewall bridge name <chain>``).
+BASE_CHAINS = ("forward", "input", "output", "prerouting")
 
-# Base chains per version (find of node.def on 1.4 and 1.5).
+# Base chains on 1.4 (find of node.def). 1.5 has all of BASE_CHAINS.
 _BASE_CHAINS_V14 = ("forward",)
-_BASE_CHAINS_V15 = _BASE_CHAINS
 
 # Rule actions (rule action node.def on both builds). Every chain on 1.4
-# and 1.5 takes these. Only the 1.5 prerouting chain adds notrack and
-# reject.
-_RULE_ACTIONS = ("accept", "continue", "jump", "return", "drop", "queue")
-_PREROUTING_RULE_ACTIONS_V15 = _RULE_ACTIONS + ("notrack", "reject")
+# and 1.5 takes these. Only the 1.5 prerouting chain adds more.
+RULE_ACTIONS = ("accept", "continue", "jump", "return", "drop", "queue")
 
-# Value lists from the lab ``allowed:`` lines.
-TCP_FLAG_NAMES = ("syn", "ack", "fin", "rst", "psh", "urg", "ecn", "cwr")
-PACKET_TYPE_VALUES = ("broadcast", "host", "multicast", "other")
-ETHERNET_TYPE_VALUES = ("802.1q", "802.1ad", "arp", "ipv4", "ipv6")
+# Value lists from the lab ``allowed:`` lines; both labs use the same list.
 LOG_LEVEL_VALUES = ("emerg", "alert", "crit", "err", "warn", "notice", "info", "debug")
 QUEUE_OPTION_VALUES = ("bypass", "fanout")
-STATE_VALUES = ("established", "invalid", "new", "related")
-CONNECTION_STATUS_NAT_VALUES = ("destination", "source")
-# ``protocol`` completion on the 1.5 lab: ``all tcp_udp`` plus list_protocols.sh.
-PROTOCOL_VALUES = (
-    "all", "tcp_udp",
-    "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-    "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
-    "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
-    "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
-    "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
-    "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
-    "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
-)
-GROUP_TYPES = (
-    "ipv4-address-group",
-    "ipv4-network-group",
-    "ipv6-address-group",
-    "ipv6-network-group",
-    "mac-group",
-    "port-group",
-)
-ICMP_TYPE_NAMES = (
-    "echo-reply",
-    "destination-unreachable",
-    "source-quench",
-    "redirect",
-    "echo-request",
-    "router-advertisement",
-    "router-solicitation",
-    "time-exceeded",
-    "parameter-problem",
-    "timestamp-request",
-    "timestamp-reply",
-    "info-request",
-    "info-reply",
-    "address-mask-request",
-    "address-mask-reply",
-)
-ICMPV6_TYPE_NAMES = (
-    "destination-unreachable",
-    "packet-too-big",
-    "time-exceeded",
-    "parameter-problem",
-    "echo-request",
-    "echo-reply",
-    "mld-listener-query",
-    "mld-listener-report",
-    "mld-listener-reduction",
-    "nd-router-solicit",
-    "nd-router-advert",
-    "nd-neighbor-solicit",
-    "nd-neighbor-advert",
-    "nd-redirect",
-    "router-renumbering",
-    "ind-neighbor-solicit",
-    "ind-neighbor-advert",
-    "mld2-listener-report",
-)
 
 
 class BridgeFirewallMapper(BaseFeatureMapper):
@@ -114,7 +52,11 @@ class BridgeFirewallMapper(BaseFeatureMapper):
             raise ValueError(f"Bridge firewall rule {node} is not supported on this device")
 
     def excluded_rule_nodes(self, chain: str) -> FrozenSet[str]:
-        """Top-level rule nodes ``chain`` lacks. 1.4 chains all have the same rule nodes."""
+        """Rule-relative paths ``chain`` lacks, space-joined (``"set connection-mark"``).
+
+        ``_rule`` rejects any path under one of these. 1.4 chains all have
+        the same rule nodes.
+        """
         return frozenset()
 
     def get_supported_chains(self) -> List[str]:
@@ -123,7 +65,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
 
     def get_supported_rule_actions(self, chain: str) -> List[str]:
         """Rule actions this device accepts on ``chain`` (base or custom)."""
-        return list(_RULE_ACTIONS)
+        return list(RULE_ACTIONS)
 
     def tcp_flag_names(self) -> List[str]:
         """TCP flag names. 1.4 has no tcp flags node."""
@@ -169,16 +111,6 @@ class BridgeFirewallMapper(BaseFeatureMapper):
         """queue-options allowed values (multi). Both labs use the same list."""
         return list(QUEUE_OPTION_VALUES)
 
-    def usable_ipsec_matches(self) -> Tuple[str, ...]:
-        """ipsec match leaves a rule can use. None, on every version.
-
-        The four ``ipsec`` match leaves exist on the 1.5 lab and commit
-        through verify, but each one alone on the forward chain fails at
-        apply (``meta ipsec == 1 ... Error: Could not process rule:
-        Operation not supported``). The paths stay; the screen reads this.
-        """
-        return ()
-
     def base_default_actions(self) -> List[str]:
         """default-action on a base chain. Both labs allow drop and accept."""
         return ["drop", "accept"]
@@ -196,18 +128,13 @@ class BridgeFirewallMapper(BaseFeatureMapper):
 
         return parse_bridge_config(self, full_config)
 
-    def interface_options(self, full_config: Dict[str, Any]) -> List[Dict[str, Any]]:
-        from .bridge_config_parse import interface_options as parse_interface_options
-
-        return parse_interface_options(full_config)
-
     # ========================================================================
     # Chain Operations
     # ========================================================================
 
     def _is_base_chain(self, chain: str) -> bool:
         """Check if chain is a base chain (forward, input, output, prerouting)."""
-        return chain in _BASE_CHAINS
+        return chain in BASE_CHAINS
 
     def _get_chain_base(self, chain: str) -> List[str]:
         """Base path for a chain. Base chains sit under the 'filter' table."""
@@ -256,11 +183,7 @@ class BridgeFirewallMapper(BaseFeatureMapper):
         return self._get_chain_base(chain) + ["description"]
 
     def get_chain_default_log(self, chain: str) -> List[str]:
-        """Get command path for enabling default-log on a chain."""
-        return self._get_chain_base(chain) + ["default-log"]
-
-    def get_chain_default_log_path(self, chain: str) -> List[str]:
-        """Get command path for default-log (for deletion)."""
+        """Presence node: set and delete use the same path."""
         return self._get_chain_base(chain) + ["default-log"]
 
     # ========================================================================
@@ -268,9 +191,11 @@ class BridgeFirewallMapper(BaseFeatureMapper):
     # ========================================================================
 
     def _rule(self, chain: str, rule_number: int, *tail: str) -> List[str]:
-        """Path under ``rule <n>``. Raises when ``chain`` lacks the top-level node."""
-        if tail and tail[0] in self.excluded_rule_nodes(chain):
-            raise ValueError(f"Bridge firewall {chain} chain has no rule {tail[0]} on this device")
+        """Path under ``rule <n>``. Raises when ``chain`` lacks a prefix of ``tail``."""
+        for excluded in self.excluded_rule_nodes(chain):
+            parts = excluded.split(" ")
+            if list(tail[: len(parts)]) == parts:
+                raise ValueError(f"Bridge firewall {chain} chain has no rule {excluded} on this device")
         return self._get_chain_base(chain) + ["rule", str(rule_number)] + list(tail)
 
     def get_rule_path(self, chain: str, rule_number: int) -> List[str]:

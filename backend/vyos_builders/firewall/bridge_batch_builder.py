@@ -180,7 +180,7 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
         return self.add_set(self._m().get_chain_default_log(chain))
 
     def delete_chain_default_log(self, chain: str) -> "BridgeFirewallBatchBuilder":
-        return self.add_delete(self._m().get_chain_default_log_path(chain))
+        return self.add_delete(self._m().get_chain_default_log(chain))
 
     # ========================================================================
     # Rule Operations
@@ -770,7 +770,6 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
         """Delete the whole node."""
         return self.add_delete(self._versioned_path("set", "get_rule_set_path", chain, rule_number))
 
-
     # ========================================================================
     # Capabilities
     # ========================================================================
@@ -779,8 +778,12 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
         """
         Get capabilities for the current device.
 
-        Every flag reads the mapper's node and value tables, so a flag is
-        on exactly when the mapper emits the path.
+        Every value reads the mapper's tables. Each ``features`` flag is
+        true exactly when the mapper has the rule nodes behind it (the
+        version-only nodes in ``versioned_nodes()``, or a non-empty value
+        list); the screen hides a control whose flag is false. Chains,
+        per-chain actions and per-chain missing rule paths come from the
+        same mapper the ops use.
         """
         mapper = self._m()
         chains = mapper.get_supported_chains()
@@ -800,31 +803,20 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
         return {
             "version": self.version,
             "features": {
-                "bridge_firewall": flag(True, "Layer 2 bridge firewall"),
-                "forward_chain": flag("forward" in chains, "Forward chain filtering"),
-                "input_chain": flag("input" in chains, "Input chain"),
-                "output_chain": flag("output" in chains, "Output chain"),
-                "prerouting_chain": flag("prerouting" in chains, "Prerouting chain"),
-                "custom_chains": flag(True, "Custom named chains"),
-                "chain_default_log": flag(True, "Log packets that hit the chain default action"),
-                "default_jump_target": flag(
-                    "jump" in mapper.custom_default_actions(), "Named chain default-action jump target"
-                ),
                 "rule_description": flag(node("description"), "Rule description"),
                 "ethernet_type_matching": flag(node("ethernet-type"), "Match by ethernet type"),
+                "vlan_ethernet_type": flag(node("vlan-ethernet-type"), "Match by VLAN ethernet type"),
                 "packet_modifications": flag(
                     node("set"), "DSCP, mark, TTL, hop-limit and TCP MSS modifications"
-                ),
-                "notrack_action": flag(
-                    any("notrack" in a for a in chain_actions.values()),
-                    "notrack action for connection tracking bypass",
                 ),
                 "protocol_matching": flag(node("protocol"), "Match by protocol (tcp, udp, icmp, etc.)"),
                 "ip_matching": flag(node("address"), "Match by source/destination IP address"),
                 "address_mask": flag(node("address-mask"), "Mask applied to the source/destination IP address"),
                 "mac_address_mask": flag(node("mac-address-mask"), "Mask applied to the source/destination MAC address"),
                 "port_matching": flag(node("port"), "Match by source/destination port"),
-                "firewall_groups": flag(bool(mapper.group_types()), "Match by firewall groups"),
+                "firewall_groups": flag(
+                    node("group") and bool(mapper.group_types()), "Match by firewall groups"
+                ),
                 "icmp_matching": flag(
                     node("icmp") and node("icmpv6"), "Match by ICMP/ICMPv6 type and code"
                 ),
@@ -842,16 +834,10 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
                 "last_used": flag(node("last-used"), "Track when the rule last matched"),
                 "dscp_matching": flag(node("dscp") and node("dscp-exclude"), "Match by DSCP value"),
                 "fragment_matching": flag(node("fragment"), "Match fragmented packets"),
-                "ipsec_matching": flag(
-                    node("ipsec") and bool(mapper.usable_ipsec_matches()),
-                    "Match IPsec encapsulated packets",
-                ),
                 "ttl_matching": flag(node("ttl") and node("hop-limit"), "Match by TTL/hop-limit"),
                 "packet_type": flag(node("packet-type"), "Match by packet type (broadcast, multicast, etc.)"),
                 "packet_length": flag(node("packet-length"), "Match by packet length"),
                 "packet_length_exclude": flag(node("packet-length-exclude"), "Packet lengths not to match"),
-                "queue_options": flag(bool(mapper.queue_option_values()), "Queue options (bypass, fanout)"),
-                "log_options": flag(True, "Advanced logging options"),
             },
             "supported_chains": chains,
             "supported_actions": actions,
@@ -873,25 +859,6 @@ class BridgeFirewallBatchBuilder(BatchBuilder):
             "connection_status_nat_values": mapper.connection_status_nat_values(),
             "group_types": mapper.group_types(),
             "protocol_values": mapper.protocol_values(),
-            "matching_criteria": {
-                "source_mac": flag(True, "Match by source MAC address"),
-                "destination_mac": flag(True, "Match by destination MAC address"),
-                "vlan_id": flag(True, "Match by VLAN ID"),
-                "vlan_priority": flag(True, "Match by VLAN priority (0-7)"),
-                "vlan_ethernet_type": flag(node("vlan-ethernet-type"), "Match by VLAN ethernet type"),
-                "inbound_interface": flag(True, "Match by inbound interface"),
-                "outbound_interface": flag(True, "Match by outbound interface"),
-                "ethernet_type": flag(node("ethernet-type"), "Match by ethernet type"),
-                "protocol": flag(node("protocol"), "Match by protocol"),
-                "source_address": flag(node("address"), "Match by source IP address"),
-                "destination_address": flag(node("address"), "Match by destination IP address"),
-                "source_port": flag(node("port"), "Match by source port"),
-                "destination_port": flag(node("port"), "Match by destination port"),
-                "icmp": flag(node("icmp"), "Match by ICMP type/code"),
-                "tcp_flags": flag(node("tcp"), "Match by TCP flags"),
-                "limit": flag(node("limit"), "Rate limiting"),
-                "time": flag(node("time"), "Time-based matching"),
-            },
         }
 
 

@@ -91,7 +91,6 @@ FIREWALL_BRIDGE_OFFLOADED = [
     ("configure_bridge_batch", "routers/firewall/bridge.py", "execute_batch", 1),
     ("reorder_bridge_rules", "routers/firewall/bridge.py", "execute_batch", 1),
     ("get_bridge_config", "routers/firewall/bridge.py", "get_full_config", 1),
-    ("get_available_interfaces", "routers/firewall/bridge.py", "get_full_config", 1),
 ]
 
 BABEL_OFFLOADED = [

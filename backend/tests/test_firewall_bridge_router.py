@@ -230,7 +230,6 @@ def test_empty_batch_is_500(monkeypatch):
 
 @pytest.mark.parametrize("method, path, body", [
     ("get", f"{BASE}/capabilities", None),
-    ("get", f"{BASE}/interfaces", None),
     ("get", f"{BASE}/config", None),
     ("post", f"{BASE}/batch", {"chain": "forward", "operations": [{"op": "set_chain"}]}),
     ("post", f"{BASE}/reorder", {"chain": "forward", "rules": [
@@ -255,9 +254,18 @@ def test_capabilities_route_returns_the_chain_table(monkeypatch):
     assert resp.status_code == 200, resp.text
     caps = resp.json()
     assert caps["chain_excluded_rule_nodes"]["prerouting"] == [
-        "connection-mark", "connection-status", "outbound-interface", "state",
+        "connection-mark", "connection-status", "outbound-interface", "set connection-mark", "state",
     ]
-    assert caps["features"]["ipsec_matching"]["supported"] is False
+    assert not [k for k in caps["features"] if "ipsec" in k]
+    assert "matching_criteria" not in caps
+
+
+def test_interfaces_route_is_gone(monkeypatch):
+    """The screen reads the shared /vyos/show/all-interfaces catalog."""
+    client, service, _loop = _client(monkeypatch)
+    resp = client.get(f"{BASE}/interfaces")
+    assert resp.status_code in (404, 405), resp.text
+    assert service.device_threads == []
 
 
 # ---------------------------------------------------------------------------
@@ -517,7 +525,8 @@ def _tree():
                     "rule": {},
                 }},
             }
-        }
+        },
+        "vrf": {"name": {"RED": {"table": "100"}, "BLUE": {"table": "101"}}},
     }
 
 
@@ -532,7 +541,10 @@ def test_full_tree_parses_into_the_response_model(version, tcp_flags, tcp_flags_
         chains=[BridgeChain(**row) for row in parsed["chains"]],
         custom_chains=[BridgeChain(**row) for row in parsed["custom_chains"]],
         total_rules=parsed["total_rules"],
+        vrf_names=parsed["vrf_names"],
     )
+    assert set(parsed) == set(BridgeConfigResponse.model_fields)
+    assert response.vrf_names == ["BLUE", "RED"]
     assert response.total_rules == 2
     chain = response.chains[0]
     assert (chain.name, chain.default_action, chain.default_jump_target, chain.default_log, chain.description) == (
@@ -570,3 +582,20 @@ def test_config_route_reads_the_mapper_chain_list(monkeypatch):
         assert response.status_code == 200, response.text
         assert [c["name"] for c in response.json()["chains"]] == expected
         assert service.device_threads and not set(service.device_threads) & loop_threads
+
+
+@pytest.mark.parametrize("version", [V14, V15])
+@pytest.mark.parametrize("config, vrf_names", [
+    ({}, []),
+    ({"vrf": {"name": {"MGMT": {"table": "200"}}}}, ["MGMT"]),
+    ({"vrf": {"bind-to-all": {}}}, []),
+])
+def test_unconfigured_bridge_still_returns_vrf_names(monkeypatch, version, config, vrf_names):
+    """No ``firewall bridge`` tree: empty chains, but the VRF pick list still loads."""
+    assert get_bridge_firewall_mapper(version).parse_config(config) == {
+        "chains": [], "custom_chains": [], "total_rules": 0, "vrf_names": vrf_names,
+    }
+    client, _service, _loop = _client(monkeypatch, version=version, config=config)
+    response = client.get(f"{BASE}/config")
+    assert response.status_code == 200, response.text
+    assert response.json() == {"chains": [], "custom_chains": [], "total_rules": 0, "vrf_names": vrf_names}

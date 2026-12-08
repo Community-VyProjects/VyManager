@@ -9,20 +9,76 @@ applies the per-chain table from ``excluded_rule_nodes``.
 
 from typing import Dict, FrozenSet, List
 
-from ..bridge import (
-    BridgeFirewallMapper,
-    _BASE_CHAINS_V15,
-    _PREROUTING_RULE_ACTIONS_V15,
-    _RULE_ACTIONS,
-    CONNECTION_STATUS_NAT_VALUES,
-    ETHERNET_TYPE_VALUES,
-    GROUP_TYPES,
-    ICMP_TYPE_NAMES,
-    ICMPV6_TYPE_NAMES,
-    PACKET_TYPE_VALUES,
-    PROTOCOL_VALUES,
-    STATE_VALUES,
-    TCP_FLAG_NAMES,
+from ..bridge import BASE_CHAINS, RULE_ACTIONS, BridgeFirewallMapper
+
+# Base chains on 1.5 (find of node.def): all four.
+BASE_CHAINS_V15 = BASE_CHAINS
+
+# Rule actions on the 1.5 prerouting chain (rule action node.def): the
+# shared six plus notrack and reject.
+PREROUTING_RULE_ACTIONS_V15 = RULE_ACTIONS + ("notrack", "reject")
+
+# Value lists from the 1.5 lab ``allowed:`` lines (1.4 has none of these nodes).
+TCP_FLAG_NAMES = ("syn", "ack", "fin", "rst", "psh", "urg", "ecn", "cwr")
+PACKET_TYPE_VALUES = ("broadcast", "host", "multicast", "other")
+ETHERNET_TYPE_VALUES = ("802.1q", "802.1ad", "arp", "ipv4", "ipv6")
+STATE_VALUES = ("established", "invalid", "new", "related")
+CONNECTION_STATUS_NAT_VALUES = ("destination", "source")
+# ``protocol`` completion on the 1.5 lab: ``all tcp_udp`` plus list_protocols.sh.
+PROTOCOL_VALUES = (
+    "all", "tcp_udp",
+    "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
+    "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
+    "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
+    "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
+    "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
+    "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
+    "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
+)
+GROUP_TYPES = (
+    "ipv4-address-group",
+    "ipv4-network-group",
+    "ipv6-address-group",
+    "ipv6-network-group",
+    "mac-group",
+    "port-group",
+)
+ICMP_TYPE_NAMES = (
+    "echo-reply",
+    "destination-unreachable",
+    "source-quench",
+    "redirect",
+    "echo-request",
+    "router-advertisement",
+    "router-solicitation",
+    "time-exceeded",
+    "parameter-problem",
+    "timestamp-request",
+    "timestamp-reply",
+    "info-request",
+    "info-reply",
+    "address-mask-request",
+    "address-mask-reply",
+)
+ICMPV6_TYPE_NAMES = (
+    "destination-unreachable",
+    "packet-too-big",
+    "time-exceeded",
+    "parameter-problem",
+    "echo-request",
+    "echo-reply",
+    "mld-listener-query",
+    "mld-listener-report",
+    "mld-listener-reduction",
+    "nd-router-solicit",
+    "nd-router-advert",
+    "nd-neighbor-solicit",
+    "nd-neighbor-advert",
+    "nd-redirect",
+    "router-renumbering",
+    "ind-neighbor-solicit",
+    "ind-neighbor-advert",
+    "mld2-listener-report",
 )
 
 # Rule nodes under ``rule <n>`` that 1.5 has and 1.4 does not (find of
@@ -59,13 +115,16 @@ _V15_RULE_NODES = frozenset({
     "vlan-ethernet-type",
 })
 
-# Top-level rule nodes each 1.5 chain lacks (find of node.def and
-# ``[x] is not valid`` on set). Key ``name`` is every named chain.
+# Rule-relative paths each 1.5 chain lacks, space-joined (find of node.def
+# and ``[x] is not valid`` on set). prerouting has ``set`` but not
+# ``set connection-mark``. Key ``name`` is every named chain.
 _V15_CHAIN_EXCLUDED: Dict[str, FrozenSet[str]] = {
     "forward": frozenset(),
     "input": frozenset({"outbound-interface", "set"}),
     "output": frozenset({"inbound-interface"}),
-    "prerouting": frozenset({"connection-mark", "connection-status", "state", "outbound-interface"}),
+    "prerouting": frozenset({
+        "connection-mark", "connection-status", "state", "outbound-interface", "set connection-mark",
+    }),
     "name": frozenset({"set"}),
 }
 
@@ -84,12 +143,12 @@ class BridgeFirewallMapperV1_5(BridgeFirewallMapper):
         return _V15_CHAIN_EXCLUDED[chain if self._is_base_chain(chain) else "name"]
 
     def get_supported_chains(self) -> List[str]:
-        return list(_BASE_CHAINS_V15)
+        return list(BASE_CHAINS_V15)
 
     def get_supported_rule_actions(self, chain: str) -> List[str]:
         if chain == "prerouting":
-            return list(_PREROUTING_RULE_ACTIONS_V15)
-        return list(_RULE_ACTIONS)
+            return list(PREROUTING_RULE_ACTIONS_V15)
+        return list(RULE_ACTIONS)
 
     def tcp_flag_names(self) -> List[str]:
         return list(TCP_FLAG_NAMES)
@@ -357,6 +416,12 @@ class BridgeFirewallMapperV1_5(BridgeFirewallMapper):
 
     # ========================================================================
     # Fragment / IPsec (presence nodes)
+    #
+    # The four ``ipsec`` match leaves exist on the 1.5 lab and commit through
+    # verify, but each one alone on the forward chain fails at apply
+    # (``meta ipsec == 1 ... Error: Could not process rule: Operation not
+    # supported``). The paths and ops stay because they are lab leaves; the
+    # screen does not offer them.
     # ========================================================================
 
     def get_rule_fragment_path(self, chain: str, rule_number: int) -> List[str]:

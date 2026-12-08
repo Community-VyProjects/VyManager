@@ -285,6 +285,9 @@ def test_bridge_v1_5_only_ops_rejected_on_v1_4(method, args):
     ("set_rule_connection_mark", ("prerouting", 10, "5")),
     ("set_rule_connection_status_nat", ("prerouting", 10, "destination")),
     ("set_rule_outbound_interface_name", ("prerouting", 10, "eth1")),
+    # prerouting has ``set`` but not ``set connection-mark``.
+    ("set_rule_set_connection_mark", ("prerouting", 10, "5")),
+    ("delete_rule_set_connection_mark", ("prerouting", 10)),
 ])
 def test_bridge_chain_excluded_nodes_raise_on_v1_5(method, args):
     builder = BridgeFirewallBatchBuilder(version="1.5")
@@ -296,6 +299,8 @@ def test_bridge_chain_excluded_nodes_raise_on_v1_5(method, args):
 @pytest.mark.parametrize("method, args", [
     ("set_rule_set_dscp", ("output", 10, "10")),
     ("set_rule_set_dscp", ("prerouting", 10, "10")),
+    ("set_rule_set_mark", ("prerouting", 10, "5")),
+    ("delete_rule_set", ("prerouting", 10)),
     ("set_rule_inbound_interface_name", ("input", 10, "eth1")),
     ("set_rule_outbound_interface_name", ("output", 10, "eth1")),
     ("set_rule_state", ("input", 10, "established")),
@@ -351,10 +356,9 @@ ARGS = {method: args for method, args, *_ in COMMON_CASES + V15_ONLY_CASES}
 
 # Capability flag -> builder ops that emit the paths it advertises.
 FEATURE_METHODS = {
-    'chain_default_log': ['set_chain_default_log', 'delete_chain_default_log'],
-    'default_jump_target': ['set_chain_default_jump_target', 'delete_chain_default_jump_target'],
     'rule_description': ['set_rule_description', 'delete_rule_description'],
     'ethernet_type_matching': ['set_rule_ethernet_type', 'delete_rule_ethernet_type'],
+    'vlan_ethernet_type': ['set_rule_vlan_ethernet_type', 'delete_rule_vlan_ethernet_type'],
     'packet_modifications': [
         'set_rule_set_dscp', 'set_rule_set_mark', 'set_rule_set_connection_mark', 'set_rule_set_ttl',
         'set_rule_set_hop_limit', 'set_rule_set_tcp_mss', 'delete_rule_set', 'delete_rule_set_dscp',
@@ -413,56 +417,56 @@ FEATURE_METHODS = {
     'packet_type': ['set_rule_packet_type', 'delete_rule_packet_type'],
     'packet_length': ['set_rule_packet_length', 'delete_rule_packet_length'],
     'packet_length_exclude': ['set_rule_packet_length_exclude', 'delete_rule_packet_length_exclude'],
-    'queue_options': ['set_rule_queue_options', 'delete_rule_queue_options'],
-    'log_options': [
-        'set_rule_log_options_level', 'set_rule_log_options_group', 'set_rule_log_options_queue_threshold',
-        'set_rule_log_options_snapshot_length', 'delete_rule_log_options',
-    ],
 }
 
-CRITERIA_METHODS = {
-    'source_mac': ['set_rule_source_mac', 'delete_rule_source_mac'],
-    'destination_mac': ['set_rule_destination_mac', 'delete_rule_destination_mac'],
-    'vlan_id': ['set_rule_vlan_id', 'delete_rule_vlan_id'],
-    'vlan_priority': ['set_rule_vlan_priority', 'delete_rule_vlan_priority'],
-    'vlan_ethernet_type': ['set_rule_vlan_ethernet_type', 'delete_rule_vlan_ethernet_type'],
-    'inbound_interface': ['set_rule_inbound_interface_name', 'delete_rule_inbound_interface', 'set_rule_inbound_interface_group'],
-    'outbound_interface': ['set_rule_outbound_interface_name', 'delete_rule_outbound_interface', 'set_rule_outbound_interface_group'],
-    'ethernet_type': ['set_rule_ethernet_type'],
-    'protocol': ['set_rule_protocol'],
-    'source_address': ['set_rule_source_address'],
-    'destination_address': ['set_rule_destination_address'],
-    'source_port': ['set_rule_source_port'],
-    'destination_port': ['set_rule_destination_port'],
-    'icmp': ['set_rule_icmp_type', 'set_rule_icmp_code'],
-    'tcp_flags': ['set_rule_tcp_flag'],
-    'limit': ['set_rule_limit_rate'],
-    'time': ['set_rule_time_starttime'],
-}
+# Ops both versions emit on the forward chain with no capability flag: the
+# screen shows these controls on every version.
+ALWAYS_EMITTED = [
+    'set_chain_default_log', 'delete_chain_default_log',
+    'set_rule_source_mac', 'set_rule_destination_mac', 'set_rule_vlan_id', 'set_rule_vlan_priority',
+    'set_rule_inbound_interface_name', 'set_rule_inbound_interface_group', 'delete_rule_inbound_interface',
+    'set_rule_outbound_interface_name', 'set_rule_outbound_interface_group', 'delete_rule_outbound_interface',
+    'set_rule_queue_options', 'set_rule_log_options_level', 'delete_rule_log_options',
+]
 
-# 1.5 lab leaves whose paths stay but the screen never emits (capability false
-# on every version): each match alone fails at apply on the 1.5 lab.
+# 1.5 lab leaves whose paths stay but the screen never emits: each ipsec
+# match alone fails at apply on the 1.5 lab. No capability flag covers them.
 NEVER_EMITTED = [
     'set_rule_ipsec_match_ipsec_in', 'set_rule_ipsec_match_ipsec_out',
     'set_rule_ipsec_match_none_in', 'set_rule_ipsec_match_none_out', 'delete_rule_ipsec',
 ]
 
+CAPABILITY_KEYS = {
+    "version", "features", "supported_chains", "supported_actions", "chain_actions",
+    "chain_excluded_rule_nodes", "base_default_actions", "custom_default_actions",
+    "tcp_flag_names", "packet_type_values", "ethernet_type_values", "icmp_type_names",
+    "icmpv6_type_names", "log_level_values", "queue_option_values", "state_values",
+    "connection_status_nat_values", "group_types", "protocol_values",
+}
+
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("section, table", [("features", FEATURE_METHODS), ("matching_criteria", CRITERIA_METHODS)])
-def test_bridge_capability_flags_match_mapper_paths(version, section, table):
-    caps = BridgeFirewallBatchBuilder(version=version).get_capabilities()[section]
-    for flag, methods in table.items():
+def test_bridge_capability_flags_match_mapper_paths(version):
+    caps = BridgeFirewallBatchBuilder(version=version).get_capabilities()["features"]
+    assert set(caps) == set(FEATURE_METHODS)
+    for flag, methods in FEATURE_METHODS.items():
         supported = caps[flag]["supported"]
         for method in methods:
             assert _emits(version, method, ARGS[method]) is supported, (version, flag, method)
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_unflagged_ops_emit_on_both_versions(version):
+    for method in ALWAYS_EMITTED:
+        assert _emits(version, method, ARGS[method]) is True, method
+
+
 @pytest.mark.parametrize("version", ["1.4", "1.5", "2026.09.23-0027-rolling"])
-def test_ipsec_matching_is_off_on_every_version(version):
+def test_ipsec_ops_stay_without_a_flag(version):
     builder = BridgeFirewallBatchBuilder(version=version)
-    assert builder.get_capabilities()["features"]["ipsec_matching"]["supported"] is False
-    assert builder._m().usable_ipsec_matches() == ()
+    caps = builder.get_capabilities()
+    assert not [k for k in caps["features"] if "ipsec" in k]
+    assert not hasattr(builder._m(), "usable_ipsec_matches")
     for method in NEVER_EMITTED:
         assert _emits(version, method, ARGS[method]) is ("1.4" not in version)
 
@@ -470,18 +474,18 @@ def test_ipsec_matching_is_off_on_every_version(version):
 def test_bridge_capability_flags_follow_the_device_tree():
     caps14 = BridgeFirewallBatchBuilder(version="1.4").get_capabilities()
     caps15 = BridgeFirewallBatchBuilder(version="1.5").get_capabilities()
-    on_14 = {
-        "bridge_firewall", "forward_chain", "custom_chains", "chain_default_log",
-        "default_jump_target", "queue_options", "log_options",
-    }
-    assert {k for k, v in caps14["features"].items() if v["supported"]} == on_14
-    assert {k for k, v in caps15["features"].items() if not v["supported"]} == {"ipsec_matching"}
+    for caps in (caps14, caps15):
+        assert set(caps) == CAPABILITY_KEYS
+    assert not [k for k, v in caps14["features"].items() if v["supported"]]
+    assert all(v["supported"] for v in caps15["features"].values())
     assert caps14["chain_excluded_rule_nodes"] == {"forward": [], "name": []}
     assert caps15["chain_excluded_rule_nodes"] == {
         "forward": [],
         "input": ["outbound-interface", "set"],
         "output": ["inbound-interface"],
-        "prerouting": ["connection-mark", "connection-status", "outbound-interface", "state"],
+        "prerouting": [
+            "connection-mark", "connection-status", "outbound-interface", "set connection-mark", "state",
+        ],
         "name": ["set"],
     }
     for caps in (caps14, caps15):
@@ -500,10 +504,9 @@ BASE_CHAINS = ["forward", "input", "output", "prerouting"]
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 @pytest.mark.parametrize("chain", BASE_CHAINS)
-def test_bridge_chain_flags_match_mapper_paths(version, chain):
+def test_bridge_supported_chains_match_mapper_paths(version, chain):
     caps = BridgeFirewallBatchBuilder(version=version).get_capabilities()
-    supported = caps["features"][f"{chain}_chain"]["supported"]
-    assert (chain in caps["supported_chains"]) is supported
+    supported = chain in caps["supported_chains"]
     for method, args in [
         ("set_chain", (chain,)),
         ("set_chain_default_action", (chain, "accept")),
@@ -540,11 +543,12 @@ def test_bridge_rule_actions_match_mapper(version, chain, action):
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_bridge_action_lists_and_notrack_flag(version):
+def test_bridge_action_lists(version):
     caps = BridgeFirewallBatchBuilder(version=version).get_capabilities()
     assert caps["supported_actions"] == BASE_ACTIONS
     assert sorted(caps["chain_actions"]) == sorted(caps["supported_chains"])
-    assert caps["features"]["notrack_action"]["supported"] is (version == "1.5")
+    has_notrack = any("notrack" in actions for actions in caps["chain_actions"].values())
+    assert has_notrack is (version == "1.5")
 
 
 # 1.5 verify rejects an empty plain container under a rule ("Configuration
