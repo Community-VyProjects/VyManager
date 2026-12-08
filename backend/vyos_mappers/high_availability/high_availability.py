@@ -92,6 +92,14 @@ class HighAvailabilityMapper(BaseFeatureMapper):
         return BASE + ["disable"]
 
     # ========================================================================
+    # Operational commands
+    # ========================================================================
+
+    def get_vrrp_show_path(self) -> List[str]:
+        """Op path of ``show vrrp`` (both labs)."""
+        return ["vrrp"]
+
+    # ========================================================================
     # VRRP global parameters
     # ========================================================================
 

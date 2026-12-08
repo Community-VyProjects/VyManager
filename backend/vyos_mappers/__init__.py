@@ -22,7 +22,7 @@ from .interfaces.vpp_versions import get_vpp_mapper
 from .interfaces.wireless_versions import get_wireless_mapper
 from .interfaces.wwan_versions import get_wwan_mapper
 from .interfaces.catalog_versions import get_interface_catalog_mapper
-from .firewall import FirewallGroupsMapper, FirewallFamilyMapper, BridgeFirewallMapper, FlowtablesMapper, FirewallZonesMapper
+from .firewall import FirewallGroupsMapper, FirewallFamilyMapper, BridgeFirewallMapper, FlowtablesMapper, FirewallZonesMapper, FirewallStatisticsMapper
 from .firewall.groups_versions import get_firewall_groups_mapper
 from .firewall.family_versions import get_firewall_ipv4_mapper, get_firewall_ipv6_mapper
 from .firewall.zones_versions import get_firewall_zones_mapper
@@ -70,6 +70,7 @@ from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
 from .system.system import SystemMapper
 from .system.system_versions import get_system_mapper
 from .system.updates import SystemUpdatesMapper
+from .system.environment import SystemEnvironmentMapper
 from .power import PowerMapper
 from .high_availability import HighAvailabilityMapper
 from .high_availability.high_availability_versions import get_high_availability_mapper
@@ -224,6 +225,8 @@ CommandMapperRegistry.register_feature("firewall_bridge", get_bridge_firewall_ma
 CommandMapperRegistry.register_feature("firewall_flowtables", FlowtablesMapper)
 # Firewall Zones uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("firewall_zones", get_firewall_zones_mapper)
+# Op-mode show firewall statistics; both versions have it
+CommandMapperRegistry.register_feature("firewall_statistics", FirewallStatisticsMapper)
 # Babel uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("babel", get_babel_mapper)
 # BFD uses the shared class (no version differences)
@@ -251,6 +254,8 @@ CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)
 CommandMapperRegistry.register_feature("system", get_system_mapper)
 # Op-mode show system updates; both versions have it
 CommandMapperRegistry.register_feature("system_updates", SystemUpdatesMapper)
+# Op-mode show environment sensors; both versions have it
+CommandMapperRegistry.register_feature("system_environment", SystemEnvironmentMapper)
 # Op-mode reboot, poweroff and show reboot; both versions have them
 CommandMapperRegistry.register_feature("power", PowerMapper)
 # High Availability uses factory for version-specific mappers
@@ -348,6 +353,7 @@ __all__ = [
     "CommandMapperRegistry",
     "SystemMapper",
     "SystemUpdatesMapper",
+    "SystemEnvironmentMapper",
     "PowerMapper",
     "EthernetInterfaceMapper",
     "DummyInterfaceMapper",
@@ -373,6 +379,7 @@ __all__ = [
     "BridgeFirewallMapper",
     "FlowtablesMapper",
     "FirewallZonesMapper",
+    "FirewallStatisticsMapper",
     "BabelMapper",
     "BfdMapper",
     "BgpMapper",

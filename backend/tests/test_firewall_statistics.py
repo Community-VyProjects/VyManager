@@ -2,6 +2,7 @@
 
 import asyncio
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from fastapi import HTTPException
@@ -141,6 +142,7 @@ def test_interested_subscriber_starts_a_fetch(monkeypatch):
         broadcaster = DeviceDataBroadcaster("instance", service=object())
         queue = asyncio.Queue()
         broadcaster._subscribers.append((queue, frozenset({FIREWALL_STATS_INTEREST})))
+        broadcaster._zone_chains = {"ipv4": set(), "ipv6": set()}  # config read once
         broadcaster._handle_firewall_cycle(start=True)
         task = broadcaster._firewall_task
         assert task is not None
@@ -155,6 +157,7 @@ def test_firewall_cycle_respects_the_15_second_floor():
         broadcaster = DeviceDataBroadcaster("instance", service=object())
         queue = asyncio.Queue()
         broadcaster._subscribers.append((queue, frozenset({FIREWALL_STATS_INTEREST})))
+        broadcaster._zone_chains = {"ipv4": set(), "ipv6": set()}  # config read once
         broadcaster._last_firewall_query_time = asyncio.get_running_loop().time()
         broadcaster._handle_firewall_cycle(start=True)
         assert broadcaster._firewall_task is None
@@ -259,7 +262,7 @@ def test_stats_endpoint_403_without_any_firewall_read(monkeypatch):
 
     async def scenario():
         with pytest.raises(HTTPException) as exc:
-            await get_firewall_statistics(SimpleNamespace())
+            await get_firewall_statistics(cast(Any, SimpleNamespace()))
         assert exc.value.status_code == 403
 
     asyncio.run(scenario())
@@ -281,9 +284,57 @@ def test_stats_endpoint_filters_zones_only_response(monkeypatch):
     monkeypatch.setattr("routers.show.fetch_firewall_statistics_text", fake_fetch)
 
     async def scenario():
-        response = await get_firewall_statistics(SimpleNamespace())
+        response = await get_firewall_statistics(cast(Any, SimpleNamespace()))
         keys = {(rule.family, rule.chain, rule.custom) for rule in response.rules}
         assert keys == {("ipv4", "Test", True)}
+
+    asyncio.run(scenario())
+
+
+def test_stats_endpoint_zones_only_failed_config_read_is_502(monkeypatch):
+    async def allow_zones(request, feature, level):
+        return feature == FeatureGroup.FIREWALL_ZONES
+
+    class Service:
+        def get_full_config(self, refresh=False):
+            raise RuntimeError("device down")
+
+    async def fake_fetch(service):
+        return LAB_SAMPLE
+
+    monkeypatch.setattr("routers.show.has_permission", allow_zones)
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: Service())
+    monkeypatch.setattr("routers.show.fetch_firewall_statistics_text", fake_fetch)
+
+    async def scenario():
+        with pytest.raises(HTTPException) as exc:
+            await get_firewall_statistics(cast(Any, SimpleNamespace()))
+        assert exc.value.status_code == 502
+        assert exc.value.detail == "Unable to read firewall statistics"
+
+    asyncio.run(scenario())
+
+
+def test_stats_endpoint_zones_only_config_http_error_passes_through(monkeypatch):
+    async def allow_zones(request, feature, level):
+        return feature == FeatureGroup.FIREWALL_ZONES
+
+    class Service:
+        def get_full_config(self, refresh=False):
+            raise HTTPException(status_code=409, detail="settings changed")
+
+    async def fake_fetch(service):
+        return LAB_SAMPLE
+
+    monkeypatch.setattr("routers.show.has_permission", allow_zones)
+    monkeypatch.setattr("routers.show.get_live_vyos_service", lambda request: Service())
+    monkeypatch.setattr("routers.show.fetch_firewall_statistics_text", fake_fetch)
+
+    async def scenario():
+        with pytest.raises(HTTPException) as exc:
+            await get_firewall_statistics(cast(Any, SimpleNamespace()))
+        assert exc.value.status_code == 409
+        assert exc.value.detail == "settings changed"
 
     asyncio.run(scenario())
 
@@ -343,7 +394,7 @@ def test_dashboard_stream_filters_each_subscriber(monkeypatch):
     monkeypatch.setattr("routers.show._get_broadcaster", fake_broadcaster)
 
     async def scenario():
-        response = await dashboard_stream(Request(), interest=["firewall-statistics"])
+        response = await dashboard_stream(cast(Any, Request()), interest=["firewall-statistics"])
         chunks = []
         async for chunk in response.body_iterator:
             chunks.append(chunk)
@@ -397,7 +448,7 @@ def test_dashboard_stream_drops_interest_and_events_without_permission(monkeypat
     monkeypatch.setattr("routers.show._get_broadcaster", fake_broadcaster)
 
     async def scenario():
-        response = await dashboard_stream(Request(), interest=["firewall-statistics"])
+        response = await dashboard_stream(cast(Any, Request()), interest=["firewall-statistics"])
         chunks = []
         async for chunk in response.body_iterator:
             chunks.append(chunk)

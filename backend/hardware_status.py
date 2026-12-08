@@ -5,6 +5,14 @@ from typing import List, Optional
 
 from pydantic import BaseModel, Field
 
+from gql_show import gql_errors, gql_text, show_field
+from vyos_mappers.system.environment import SystemEnvironmentMapper
+
+HARDWARE_ALIAS = "HardwareSensors"
+
+# Shown when ``show environment sensors`` failed and the device sent no error line.
+HARDWARE_READ_FAILED = "Unable to read hardware sensors"
+
 
 class HardwareSensor(BaseModel):
     name: str
@@ -145,19 +153,24 @@ def parse_hardware_sensors(text: str) -> HardwareSensorsResponse:
     return HardwareSensorsResponse(sensors=sensors, raw=text or "", summary=_build_hardware_summary(sensors))
 
 
-def hardware_gql_fields(key_literal: str) -> List[str]:
+def hardware_gql_fields(key_literal: str, mapper: SystemEnvironmentMapper) -> List[str]:
     """GraphQL alias field fetching ``show environment sensors`` via ``Show``.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``), matching
     the other ``*_gql_fields`` helpers folded into the dashboard broadcaster query.
     """
-    return [
-        f'HardwareSensors: Show(data: {{key: {key_literal}, path: ["environment", "sensors"]}}) {{ data {{ result }} }}'
-    ]
+    return [show_field(HARDWARE_ALIAS, key_literal, mapper.get_sensors_show_path())]
 
 
-def build_hardware_status(gql: dict) -> dict:
-    """Build the ``hardware-sensors`` SSE payload from the shared GraphQL result."""
-    node = (gql or {}).get("HardwareSensors") or {}
-    result = (node.get("data") or {}).get("result")
-    return parse_hardware_sensors(result if isinstance(result, str) else "").dict()
+def build_hardware_status(gql: dict) -> Optional[dict]:
+    """Build the ``hardware-sensors`` payload, or ``None`` when the ``Show`` failed."""
+    text = gql_text(gql, HARDWARE_ALIAS)
+    if text is None:
+        return None
+    return parse_hardware_sensors(text).model_dump()
+
+
+def hardware_read_failed(gql: dict) -> dict:
+    """The ``hardware-sensors`` payload for a failed read: its ``error`` line, no sensors."""
+    error = gql_errors(gql, HARDWARE_ALIAS) or HARDWARE_READ_FAILED
+    return HardwareSensorsResponse(error=error).model_dump()
