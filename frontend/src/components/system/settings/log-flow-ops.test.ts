@@ -307,6 +307,8 @@ describe("flow accounting and sFlow ops", () => {
     assert.equal(collectorProblem(server, { kind: "sflow", interfaces: [], serverOptional: false }), "sflowInterfaceRequired");
     assert.equal(collectorProblem(blank, { kind: "netflow", interfaces: ["eth0"], serverOptional: false }), "serverRequired");
     assert.equal(collectorProblem(blank, { kind: "netflow", interfaces: ["eth0"], serverOptional: true }), null);
+    // `system sflow` always needs a server, even where NetFlow is optional (1.4).
+    assert.equal(collectorProblem(blank, { kind: "sflow", interfaces: ["eth0"], serverOptional: true }), "serverRequired");
     assert.equal(
       collectorProblem({ ...blank, port: "2055" }, { kind: "netflow", interfaces: ["eth0"], serverOptional: true }),
       "serverRequired",

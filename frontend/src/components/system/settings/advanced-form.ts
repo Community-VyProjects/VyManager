@@ -58,22 +58,34 @@ export function systemOptionProblem(draft: { httpSourceAddress: string; httpSour
 }
 
 /** Keys under `proxy` in the systemAdvanced messages. */
-export type ProxyProblem = "urlPortTogether" | "credentialsTogether";
+export type ProxyProblem = "urlPortRequired" | "credentialsTogether";
 
 /**
- * ``system proxy``: url and port go together, and so do username and password (lab). The loaded
- * mask counts as a present password.
+ * ``system proxy``: once any leaf is set it needs a url and a port, and username and password go
+ * together (lab). The loaded mask counts as a present password.
  */
 export function proxyProblem(draft: { url: string; port: string; username: string; password: string }): ProxyProblem | null {
-  if (!draft.url.trim() !== !draft.port.trim()) return "urlPortTogether";
-  if (!draft.username.trim() !== !draft.password) return "credentialsTogether";
+  const url = draft.url.trim();
+  const port = draft.port.trim();
+  const username = draft.username.trim();
+  if ((url || port || username || draft.password) && !(url && port)) return "urlPortRequired";
+  if (!username !== !draft.password) return "credentialsTogether";
   return null;
 }
 
 /** Keys under `lcd` in the systemAdvanced messages. */
-export type LcdProblem = "modelRequired";
+export type LcdProblem = "modelRequired" | "deviceRequired";
 
-/** ``system lcd``: a device needs a model (lab: "Both device and driver must be set!"); a model alone commits. */
+/** The one ``system lcd model`` that commits without a device (lab). */
+export const LCD_MODEL_WITHOUT_DEVICE = "sdec";
+
+/**
+ * ``system lcd``: a device needs a model, and every model but sdec needs a device (lab: "Both
+ * device and driver must be set!").
+ */
 export function lcdProblem(draft: { model: string; device: string }): LcdProblem | null {
-  return draft.device.trim() && !draft.model ? "modelRequired" : null;
+  const device = draft.device.trim();
+  if (device && !draft.model) return "modelRequired";
+  if (draft.model && !device && draft.model !== LCD_MODEL_WITHOUT_DEVICE) return "deviceRequired";
+  return null;
 }

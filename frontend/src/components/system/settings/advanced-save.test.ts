@@ -294,11 +294,13 @@ describe("advanced settings save checks", () => {
     assert.equal(systemOptionProblem({ httpSourceAddress: "192.0.2.1", httpSourceInterface: "" }), null);
   });
 
-  it("proxy url and port go together, and so do username and password (the mask counts)", () => {
+  it("a proxy needs its url and port once any leaf is set; username and password go together (the mask counts)", () => {
     const empty = { url: "", port: "", username: "", password: "" };
     assert.equal(proxyProblem(empty), null);
-    assert.equal(proxyProblem({ ...empty, url: "http://proxy" }), "urlPortTogether");
-    assert.equal(proxyProblem({ ...empty, port: "3128" }), "urlPortTogether");
+    assert.equal(proxyProblem({ ...empty, url: "http://proxy" }), "urlPortRequired");
+    assert.equal(proxyProblem({ ...empty, port: "3128" }), "urlPortRequired");
+    assert.equal(proxyProblem({ ...empty, username: "u", password: "p" }), "urlPortRequired");
+    assert.equal(proxyProblem({ ...empty, username: "u", password: SECRET_MASK }), "urlPortRequired");
     const reachable = { ...empty, url: "http://proxy", port: "3128" };
     assert.equal(proxyProblem(reachable), null);
     assert.equal(proxyProblem({ ...reachable, username: "u" }), "credentialsTogether");
@@ -307,9 +309,11 @@ describe("advanced settings save checks", () => {
     assert.equal(proxyProblem({ ...reachable, username: "", password: SECRET_MASK }), "credentialsTogether");
   });
 
-  it("an LCD device needs a model; a model alone is fine", () => {
+  it("an LCD device needs a model, and every model but sdec needs a device", () => {
     assert.equal(lcdProblem({ model: "", device: "ttyS1" }), "modelRequired");
-    assert.equal(lcdProblem({ model: "cfa-533", device: "" }), null);
+    assert.equal(lcdProblem({ model: "cfa-533", device: "" }), "deviceRequired");
+    assert.equal(lcdProblem({ model: "hd44780", device: "" }), "deviceRequired");
+    assert.equal(lcdProblem({ model: "sdec", device: "" }), null);
     assert.equal(lcdProblem({ model: "cfa-533", device: "ttyS1" }), null);
     assert.equal(lcdProblem({ model: "", device: "" }), null);
   });

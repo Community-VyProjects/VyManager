@@ -1,39 +1,34 @@
 """Commit-archive locations: the one place their credentials are masked.
 
 A location is a URL such as ``sftp://user:secret@host/path``. Every response
-shows it masked: the password becomes ``***`` (``sftp://user:***@host/path``),
-a user part with no password (a token passed as the user name) becomes
-``***`` as a whole, and a URL without a user part is shown unchanged. A URL
-that does not parse has everything between ``://`` and its last ``@``
-masked. A client sends the masked form back, and the server resolves it to
-the device's real location.
+shows it masked: everything between ``://`` and the last ``@`` is the user
+part, whatever characters the password holds (``/``, ``?``, ``#`` and ``@``
+included). With a ``:`` in it the text after the first ``:`` becomes ``***``
+(``sftp://user:***@host/path``); without one (a token passed as the user
+name) the whole user part becomes ``***``. A URL without ``@`` after ``://``
+is shown unchanged. A client sends the masked form back, and the server
+resolves it to the device's real location.
 """
 
 from typing import Any, Dict, List, Sequence
-from urllib.parse import urlsplit
 
 # Stands in for a secret, as the other config routes mask one.
 MASKED_SECRET = "***"
 
 
 def mask_archive_location(url: str) -> str:
-    """``url`` with its credentials replaced by ``***`` (unchanged without a user part)."""
+    """``url`` with its credentials replaced by ``***`` (unchanged without a user part).
+
+    The user part runs to the last ``@``, so a password holding ``/``, ``?``,
+    ``#`` or ``@`` is never cut short; a path that holds ``@`` is masked with it.
+    """
     scheme, sep, rest = url.partition("://")
-    if not sep:
+    if not sep or "@" not in rest:
         return url
-    try:
-        netloc = urlsplit(url).netloc
-    except ValueError:
-        if "@" not in rest:
-            return url
-        return f"{scheme}://{MASKED_SECRET}@{rest.rpartition('@')[2]}"
-    if "@" not in netloc:
-        return url
-    userinfo, _at, hostport = netloc.rpartition("@")
+    userinfo, _at, after = rest.rpartition("@")
     username, colon, _password = userinfo.partition(":")
     masked_user = f"{username}:{MASKED_SECRET}" if colon else MASKED_SECRET
-    start = url.index(netloc)
-    return f"{url[:start]}{masked_user}@{hostport}{url[start + len(netloc):]}"
+    return f"{scheme}://{masked_user}@{after}"
 
 
 def resolve_archive_location(given: str, locations: Sequence[str]) -> str:

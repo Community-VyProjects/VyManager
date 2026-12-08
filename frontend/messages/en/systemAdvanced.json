@@ -115,7 +115,8 @@
     "saved": "LCD settings saved",
     "title": "LCD",
     "model": "Model",
-    "modelRequired": "A device needs a model."
+    "modelRequired": "A device needs a model.",
+    "deviceRequired": "This model needs a device."
   },
   "logs": {
     "saved": "Log rotation settings saved",
@@ -136,7 +137,7 @@
     "title": "Proxy",
     "url": "URL",
     "passwordMask": "The password must not contain ***. Clear the field and type the new password, or remove the stored password and save first.",
-    "urlPortTogether": "Set the URL and the port together, or clear both.",
+    "urlPortRequired": "A proxy needs a URL and a port.",
     "credentialsTogether": "Set the username and the password together, or clear both."
   },
   "ip": {

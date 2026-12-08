@@ -147,7 +147,11 @@ function CollectorModal({
 
   const submit = async () => {
     const server = draft.server.trim();
-    const setup = create ? { kind: kind === "sflow" ? ("sflow" as const) : ("netflow" as const), interfaces, serverOptional } : null;
+    const setup = create
+      ? kind === "sflow"
+        ? { kind: "sflow" as const, interfaces, serverOptional: false }
+        : { kind: "netflow" as const, interfaces, serverOptional }
+      : null;
     const problem = collectorProblem(draft, setup);
     if (problem) {
       setError(t(`flow.${problem}`));

@@ -115,7 +115,8 @@
     "saved": "LCD 设置已保存",
     "title": "LCD",
     "model": "型号",
-    "modelRequired": "设置设备时必须选择型号。"
+    "modelRequired": "设置设备时必须选择型号。",
+    "deviceRequired": "该型号需要设置设备。"
   },
   "logs": {
     "saved": "日志轮转设置已保存",
@@ -136,7 +137,7 @@
     "title": "代理",
     "url": "URL",
     "passwordMask": "密码不能包含 ***。请清空该字段后输入新密码，或先删除已保存的密码并保存。",
-    "urlPortTogether": "URL 和端口需同时设置，或同时清空。",
+    "urlPortRequired": "代理需要设置 URL 和端口。",
     "credentialsTogether": "用户名和密码需同时设置，或同时清空。"
   },
   "ip": {
