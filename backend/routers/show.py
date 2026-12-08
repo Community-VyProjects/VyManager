@@ -28,7 +28,12 @@ from org_scope import request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel
 from stream_auth import fail_closed
 from system_updates import SystemUpdatesInfo, parse_system_updates
-from hardware_status import HardwareSensorsResponse, hardware_gql_fields, build_hardware_status
+from hardware_status import (
+    HARDWARE_READ_FAILED,
+    HardwareSensorsResponse,
+    build_hardware_status,
+    hardware_gql_fields,
+)
 from dashboard_broadcaster import (
     _STREAM_INTERESTS,
     _get_broadcaster,
@@ -101,13 +106,13 @@ async def get_hardware_sensors(request: Request):
         gql = await _fetch_graphql_hardware(service)
         payload = build_hardware_status(gql) if gql is not None else None
         if payload is None:
-            raise HTTPException(status_code=502, detail="Unable to read hardware sensors")
+            raise HTTPException(status_code=502, detail=HARDWARE_READ_FAILED)
         return payload
     except HTTPException:
         raise
     except Exception as e:
         logger.exception("Unable to read hardware sensors")
-        raise HTTPException(status_code=500, detail="Unable to read hardware sensors") from e
+        raise HTTPException(status_code=500, detail=HARDWARE_READ_FAILED) from e
 
 
 async def firewall_statistics_access(request: Request) -> tuple[bool, bool, bool]:

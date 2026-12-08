@@ -374,9 +374,9 @@ def _types(pushed):
 
 GOOD_SLOW = {
     "InterfaceCounters": _ok([]),
-    "SystemStatus": _ok({"ram": {}, "version": {}, "uptime": {}}),
+    "SystemStatus": _ok({"ram": {}, "version": {}, "uptime": {"uptime": 60, "load_average": {"1": 1.0}}}),
     "CPU": _ok({"count": 2}),
-    "Storage": _ok({}),
+    "Storage": _ok({"filesystem": "/dev/xvda3", "size": 1024, "used": 512, "avail": 512, "use_percentage": "50"}),
     "Vrrp": _ok("VRRP not configured!\n"),
     "HardwareSensors": _ok("No sensors found\n"),
 }
@@ -411,10 +411,12 @@ def test_system_info_reuses_the_last_cpu_count_and_disk(failed):
 
     broadcaster._broadcast_system_info(GOOD_SLOW)
     first = pushed[-1]["data"]
+    assert first["disk"][0]["filesystem"] == "/dev/xvda3"
+    assert first["load"]["load_1min"] == 50.0  # 1.0 over 2 CPUs
     broadcaster._broadcast_system_info({**GOOD_SLOW, failed: FAILED})
     assert len(pushed) == 2
     assert pushed[-1]["data"]["disk"] == first["disk"]
-    assert broadcaster._last_cpu_count == 2
+    assert pushed[-1]["data"]["load"] == first["load"]
 
 
 def test_system_info_without_system_status_keeps_the_last_snapshot():
