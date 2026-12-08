@@ -13,8 +13,20 @@ import {
 import { EditableCard, ListField, TextField, ValuesField, useCardDraft } from "./EditableCard";
 import { listWithDraft } from "./host-mapping-form";
 
-/** The browser zones plus UTC, which the lab list has and `Intl` leaves out. */
-const TIME_ZONES: string[] = ["UTC", ...Intl.supportedValuesOf("timeZone").filter((zone) => zone !== "UTC")];
+/** The `Etc/*` zones and UTC from the labs' `timedatectl list-timezones` (both versions); `Intl` has none of them. */
+const LAB_ONLY_ZONES: string[] = [
+  "UTC",
+  "Etc/GMT", "Etc/GMT+0", "Etc/GMT+1", "Etc/GMT+2", "Etc/GMT+3", "Etc/GMT+4", "Etc/GMT+5", "Etc/GMT+6",
+  "Etc/GMT+7", "Etc/GMT+8", "Etc/GMT+9", "Etc/GMT+10", "Etc/GMT+11", "Etc/GMT+12",
+  "Etc/GMT-0", "Etc/GMT-1", "Etc/GMT-2", "Etc/GMT-3", "Etc/GMT-4", "Etc/GMT-5", "Etc/GMT-6", "Etc/GMT-7",
+  "Etc/GMT-8", "Etc/GMT-9", "Etc/GMT-10", "Etc/GMT-11", "Etc/GMT-12", "Etc/GMT-13", "Etc/GMT-14",
+  "Etc/GMT0", "Etc/Greenwich", "Etc/UCT", "Etc/UTC", "Etc/Universal", "Etc/Zulu",
+];
+/** The browser's IANA zones plus the lab zones it leaves out. */
+const TIME_ZONES: string[] = [
+  ...LAB_ONLY_ZONES,
+  ...Intl.supportedValuesOf("timeZone").filter((zone) => !LAB_ONLY_ZONES.includes(zone)),
+];
 
 interface Props {
   config: SystemConfig;
