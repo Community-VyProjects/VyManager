@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { Card, CardContent } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +39,7 @@ import {
   type BfdPeerStatus,
 } from "@/lib/api/bfd";
 import { bfdProfileUsers, type BfdPeerFields, type BfdProfileFields } from "@/lib/api/bfd-save-ops";
+import { bfdDiagnosticKey, bfdDurationParts } from "./bfd-live";
 import { BfdPeerModal } from "./BfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
 import { DeleteBfdItemModal, type BfdDeleteKind } from "./DeleteBfdItemModal";
@@ -46,6 +47,7 @@ import { DeleteBfdItemModal, type BfdDeleteKind } from "./DeleteBfdItemModal";
 export function BfdContent() {
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
+  const locale = useLocale();
   const { canWrite } = usePermissions();
   const hasWritePermission = canWrite(FeatureGroup.BFD);
 
@@ -159,9 +161,22 @@ export function BfdContent() {
   };
 
   const sessionLabel = (status: string | null) => {
+    if (status === "down") return t("content.sessionDown");
     if (status === "init") return t("content.sessionInit");
     if (status === "shutdown") return t("content.shutdown");
-    return status && status !== "down" ? status : t("content.sessionDown");
+    return status ?? t("content.unknown");
+  };
+
+  const diagnosticLabel = (text: string) => {
+    const key = bfdDiagnosticKey(text);
+    return key ? t(`content.diagnostics.${key}`) : text;
+  };
+
+  const durationLabel = (text: string) => {
+    const parts = bfdDurationParts(text);
+    if (!parts) return text;
+    const words = parts.map((part) => t(`content.duration.${part.unit}`, { count: part.count }));
+    return new Intl.ListFormat(locale, { style: "narrow", type: "unit" }).format(words);
   };
 
   // ==========================================================================
@@ -571,8 +586,8 @@ export function BfdContent() {
                             </TableCell>
                             <TableCell className="text-sm">
                               {s.status === "up"
-                                ? (s.uptime || <span className="text-muted-foreground">-</span>)
-                                : <span className="text-muted-foreground">{s.downtime || "-"}</span>}
+                                ? (s.uptime ? durationLabel(s.uptime) : unset)
+                                : <span className="text-muted-foreground">{s.downtime ? durationLabel(s.downtime) : "-"}</span>}
                             </TableCell>
                             <TableCell className="font-mono text-sm">
                               {ms(s.transmit_interval)} / {ms(s.receive_interval)}
@@ -581,7 +596,7 @@ export function BfdContent() {
                               {s.detect_multiplier ?? unset}
                             </TableCell>
                             <TableCell className="text-sm">
-                              {s.diagnostic || <span className="text-muted-foreground">-</span>}
+                              {s.diagnostic ? diagnosticLabel(s.diagnostic) : unset}
                             </TableCell>
                           </TableRow>
                         ))}

@@ -45,7 +45,24 @@
     "sessionDown": "Down",
     "peerTypeConfigured": "Configured",
     "peerTypeDynamic": "Dynamic",
-    "sessionInit": "Init"
+    "sessionInit": "Init",
+    "diagnostics": {
+      "ok": "OK",
+      "detectionTimeExpired": "Control detection time expired",
+      "echoFailed": "Echo function failed",
+      "neighborDown": "Neighbor signaled session down",
+      "forwardingReset": "Forwarding plane reset",
+      "pathDown": "Path down",
+      "concatenatedPathDown": "Concatenated path down",
+      "adminDown": "Administratively down",
+      "reverseConcatenatedPathDown": "Reverse concatenated path down"
+    },
+    "duration": {
+      "day": "{count, plural, one {# day} other {# days}}",
+      "hour": "{count, plural, one {# hour} other {# hours}}",
+      "minute": "{count, plural, one {# minute} other {# minutes}}",
+      "second": "{count, plural, one {# second} other {# seconds}}"
+    }
   },
   "form": {
     "statusAndMode": "Status & Mode",
@@ -93,7 +110,7 @@
   },
   "deletePeer": {
     "title": "Delete BFD Peer",
-    "description": "Are you sure you want to delete the BFD peer session with <mono>{name}</mono>? This will remove the BFD session and may affect routing protocol convergence.",
+    "description": "Are you sure you want to delete the BFD peer session with <mono>{name}</mono>?",
     "confirm": "Delete Peer"
   },
   "deleteProfile": {

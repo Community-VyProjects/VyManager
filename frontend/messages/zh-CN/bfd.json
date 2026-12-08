@@ -45,7 +45,24 @@
     "sessionDown": "离线",
     "peerTypeConfigured": "已配置",
     "peerTypeDynamic": "动态",
-    "sessionInit": "初始化"
+    "sessionInit": "初始化",
+    "diagnostics": {
+      "ok": "正常",
+      "detectionTimeExpired": "控制检测超时",
+      "echoFailed": "回显功能失败",
+      "neighborDown": "邻居通告会话中断",
+      "forwardingReset": "转发平面重置",
+      "pathDown": "路径中断",
+      "concatenatedPathDown": "级联路径中断",
+      "adminDown": "管理性关闭",
+      "reverseConcatenatedPathDown": "反向级联路径中断"
+    },
+    "duration": {
+      "day": "{count} 天",
+      "hour": "{count} 小时",
+      "minute": "{count} 分钟",
+      "second": "{count} 秒"
+    }
   },
   "form": {
     "statusAndMode": "状态与模式",
@@ -93,7 +110,7 @@
   },
   "deletePeer": {
     "title": "删除 BFD 对等体",
-    "description": "确定要删除与 <mono>{name}</mono> 的 BFD 对等体会话吗？这将移除该 BFD 会话，并可能影响路由协议收敛。",
+    "description": "确定要删除与 <mono>{name}</mono> 的 BFD 对等体会话吗？",
     "confirm": "删除对等体"
   },
   "deleteProfile": {

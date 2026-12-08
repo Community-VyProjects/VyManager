@@ -115,9 +115,9 @@ jobs:
         working-directory: frontend
         run: npm run test:rpki-save
 
-      - name: Run BFD save op tests
+      - name: Run BFD save op and screen tests
         working-directory: frontend
-        run: npm run test:bfd-save
+        run: npm run test:bfd
 
       - name: Run Traffic Engineering save op tests
         working-directory: frontend
