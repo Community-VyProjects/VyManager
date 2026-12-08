@@ -1,0 +1,828 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  SECRET_MASK,
+  collectorValues,
+  configManagementOps,
+  conntrackLogOps,
+  conntrackLogValues,
+  conntrackRuleDeleteOps,
+  conntrackRuleOps,
+  conntrackRuleValues,
+  conntrackSizesOps,
+  conntrackSizesValues,
+  conntrackTcpOps,
+  conntrackTcpValues,
+  conntrackTimeoutsOps,
+  conntrackTimeoutsValues,
+  faSflowServerRemovesSflow,
+  flowAccountingOps,
+  flowAccountingSetupOps,
+  flowAccountingSflowOps,
+  flowAccountingSflowServerOps,
+  flowAccountingSflowValues,
+  flowAccountingValues,
+  frrOps,
+  generalOps,
+  ipOps,
+  ipv6Ops,
+  kernelOps,
+  lcdOps,
+  logsOps,
+  netflowOps,
+  netflowServerOps,
+  netflowServerRemoval,
+  netflowValues,
+  operatorGroupOps,
+  proxyOps,
+  radiusServerOps,
+  sflowOps,
+  sflowServerOps,
+  sflowServerRemovesSflow,
+  sflowSetupOps,
+  sflowValues,
+  sshKeyAddOps,
+  sshKeyUpdateOps,
+  staticHostOps,
+  syslogLocalRemovesNode,
+  syslogSettingsOps,
+  syslogSettingsValues,
+  syslogTargetOps,
+  syslogTargetRemoveOps,
+  syslogTargetValues,
+  systemOptionOps,
+  tacacsServerOps,
+  taskOps,
+  updateCheckOps,
+  userCreateOps,
+  userUpdateOps,
+  watchdogOps,
+  wirelessOps,
+  type AuthServerValues,
+  type FrrValues,
+  type GeneralValues,
+  type IpValues,
+  type Ipv6Values,
+  type KernelValues,
+  type LcdValues,
+  type LogsValues,
+  type NetflowServerNodes,
+  type ProxyValues,
+  type SystemOptionValues,
+  type UpdateCheckValues,
+  type WatchdogValues,
+} from "./system-save-ops";
+import {
+  systemSettingsService,
+  type LoginUser,
+  type RadiusServer,
+  type SystemConfig,
+  type TacacsServer,
+  type TaskSchedulerTask,
+} from "./system-settings";
+
+// Every op of the contract sections this screen owns (Options / kernel, Console, Sysctl, Watchdog,
+// Wireless, FRR, IP / IPv6, LCD, Logs, Proxy, Update check, Acceleration, Config management).
+const CONTRACT_OPS = `add_commit_archive_location delete_acceleration_qat delete_commit_archive delete_commit_archive_location
+delete_commit_revisions delete_console_device delete_console_powersave delete_console_speed delete_frr_bmp
+delete_frr_descriptors delete_frr_irdp delete_frr_profile delete_frr_snmp_daemon delete_ip_arp_table_size
+delete_ip_disable_forwarding delete_ip_import_table delete_ip_multipath_ignore_unreachable
+delete_ip_multipath_layer4_hashing delete_ip_nht_no_resolve_via_default delete_ip_tcp_mss_base delete_ip_tcp_mss_floor
+delete_ip_tcp_mss_probing delete_ipv6_disable_forwarding delete_ipv6_multipath_layer4_hashing
+delete_ipv6_neighbor_table_size delete_ipv6_nht_no_resolve_via_default delete_ipv6_strict_dad delete_lcd
+delete_lcd_device delete_lcd_model delete_logrotate_atop_max_size delete_logrotate_atop_rotate
+delete_logrotate_messages_max_size delete_logrotate_messages_rotate delete_option_ctrl_alt_delete
+delete_option_disable_usb_autosuspend delete_option_http_client_source_address
+delete_option_http_client_source_interface delete_option_kernel_amd_pstate_driver
+delete_option_kernel_cpu_disable_nmi_watchdog delete_option_kernel_cpu_isolate delete_option_kernel_cpu_nohz_full
+delete_option_kernel_cpu_rcu_no_cbs delete_option_kernel_debug_wireguard delete_option_kernel_disable_hpet
+delete_option_kernel_disable_mce delete_option_kernel_disable_mitigations delete_option_kernel_disable_power_saving
+delete_option_kernel_disable_softlockup delete_option_kernel_memory_default_hugepage_size
+delete_option_kernel_memory_disable_numa_balancing delete_option_kernel_memory_hugepage_size delete_option_kernel_quiet
+delete_option_keyboard_layout delete_option_reboot_on_panic delete_option_reboot_on_upgrade_failure
+delete_option_resource_limits_max_map_count delete_option_resource_limits_shmmax delete_option_root_partition_auto_resize
+delete_option_ssh_client_source_address delete_option_ssh_client_source_interface delete_option_startup_beep
+delete_option_time_format delete_proxy delete_proxy_password delete_proxy_port delete_proxy_url delete_proxy_username
+delete_sysctl_parameter delete_update_check_auto_check delete_update_check_url delete_watchdog_module
+delete_watchdog_reboot_timeout delete_watchdog_shutdown_timeout delete_watchdog_timeout delete_wireless_country_code
+set_acceleration_qat set_commit_revisions set_console_powersave set_console_speed set_frr_bmp set_frr_descriptors
+set_frr_irdp set_frr_profile set_frr_snmp_daemon set_ip_arp_table_size set_ip_disable_forwarding set_ip_import_table
+set_ip_multipath_ignore_unreachable set_ip_multipath_layer4_hashing set_ip_nht_no_resolve_via_default
+set_ip_tcp_mss_base set_ip_tcp_mss_floor set_ip_tcp_mss_probing set_ipv6_disable_forwarding
+set_ipv6_multipath_layer4_hashing set_ipv6_neighbor_table_size set_ipv6_nht_no_resolve_via_default set_ipv6_strict_dad
+set_lcd_device set_lcd_model set_logrotate_atop_max_size set_logrotate_atop_rotate set_logrotate_messages_max_size
+set_logrotate_messages_rotate set_option_ctrl_alt_delete set_option_disable_usb_autosuspend
+set_option_http_client_source_address set_option_http_client_source_interface set_option_kernel_amd_pstate_driver
+set_option_kernel_cpu_disable_nmi_watchdog set_option_kernel_cpu_isolate set_option_kernel_cpu_nohz_full
+set_option_kernel_cpu_rcu_no_cbs set_option_kernel_debug_wireguard set_option_kernel_disable_hpet
+set_option_kernel_disable_mce set_option_kernel_disable_mitigations set_option_kernel_disable_power_saving
+set_option_kernel_disable_softlockup set_option_kernel_memory_default_hugepage_size
+set_option_kernel_memory_disable_numa_balancing set_option_kernel_memory_hugepage_count
+set_option_kernel_memory_hugepage_size set_option_kernel_quiet set_option_keyboard_layout set_option_reboot_on_panic
+set_option_reboot_on_upgrade_failure set_option_resource_limits_max_map_count set_option_resource_limits_shmmax
+set_option_root_partition_auto_resize set_option_ssh_client_source_address set_option_ssh_client_source_interface
+set_option_startup_beep set_option_time_format set_proxy_password set_proxy_port set_proxy_url set_proxy_username
+set_sysctl_parameter set_update_check_auto_check set_update_check_url set_watchdog_module set_watchdog_reboot_timeout
+set_watchdog_shutdown_timeout set_watchdog_timeout set_wireless_country_code`.split(/\s+/);
+
+type Op = { op: string; value?: string | null };
+type Sent = { item: string; ops: Op[] };
+
+/** The service with its batch POST captured instead of sent. */
+function capturing(): { service: typeof systemSettingsService; sent: Sent[] } {
+  const sent: Sent[] = [];
+  const service = Object.create(systemSettingsService) as typeof systemSettingsService;
+  (service as unknown as { batch: (item: string, ops: Op[]) => Promise<{ success: boolean }> }).batch = async (
+    item,
+    ops,
+  ) => {
+    sent.push({ item, ops });
+    return { success: true };
+  };
+  return { service, sent };
+}
+
+/** Every value leaf filled (and every flag on), or every value leaf blank (and every flag off). */
+function fill<T extends object>(shape: T, full: boolean, sample: (key: string) => string): T {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(shape)) {
+    if (typeof value === "boolean") out[key] = full;
+    else if (Array.isArray(value)) out[key] = full ? ["zebra", "bgpd"] : [];
+    else out[key] = full ? sample(key) : "";
+  }
+  return out as T;
+}
+
+const sample = (key: string) => (key === "password" ? "s3cret" : `1${key.length}`);
+
+const OPTIONS: SystemOptionValues = {
+  keyboardLayout: "", timeFormat: "", ctrlAltDelete: "", startupBeep: false, disableUsbAutosuspend: false,
+  rebootOnPanic: false, rootPartitionAutoResize: false, rebootOnUpgradeFailure: "", httpSourceAddress: "",
+  httpSourceInterface: "", sshSourceAddress: "", sshSourceInterface: "", consolePowersave: false, accelerationQat: false,
+};
+const KERNEL: KernelValues = {
+  quiet: false, disableMitigations: false, disablePowerSaving: false, debugWireguard: false, amdPstateDriver: "",
+  disableHpet: false, disableMce: false, disableSoftlockup: false, disableNmiWatchdog: false, isolateCpus: "",
+  nohzFull: "", rcuNoCbs: "", defaultHugepageSize: "", disableNumaBalancing: false, maxMapCount: "", shmmax: "",
+};
+const WATCHDOG: WatchdogValues = { timeout: "", rebootTimeout: "", shutdownTimeout: "", module: "" };
+const FRR: FrrValues = { profile: "", descriptors: "", bmp: false, irdp: false, snmp: [] };
+const LCD: LcdValues = { model: "", device: "" };
+const LOGS: LogsValues = { atopMaxSize: "", atopRotate: "", messagesMaxSize: "", messagesRotate: "" };
+const UPDATE: UpdateCheckValues = { url: "", autoCheck: false };
+const PROXY: ProxyValues = { url: "", port: "", username: "", password: "" };
+const IP: IpValues = {
+  arpTableSize: "", disableForwarding: false, multipathIgnoreUnreachable: false, multipathLayer4Hashing: false,
+  nhtNoResolveViaDefault: false, tcpMssBase: "", tcpMssFloor: "", tcpMssProbing: "",
+};
+const IPV6: Ipv6Values = {
+  neighborTableSize: "", disableForwarding: false, multipathLayer4Hashing: false, nhtNoResolveViaDefault: false,
+  strictDad: false,
+};
+
+function both<T extends object>(
+  empty: T,
+  ops: (before: T, after: T) => Op[],
+): { set: Op[]; cleared: Op[]; full: T } {
+  const full = fill(empty, true, sample);
+  return { set: ops(empty, full), cleared: ops(full, empty), full };
+}
+
+/** Cleared one leaf at a time, so a section delete does not hide the leaf deletes. */
+function leafByLeaf<T extends object>(full: T, ops: (before: T, after: T) => Op[]): Op[] {
+  const out: Op[] = [];
+  for (const [key, value] of Object.entries(full)) {
+    const after = { ...full, [key]: typeof value === "boolean" ? false : Array.isArray(value) ? [] : "" } as T;
+    out.push(...ops(full, after));
+  }
+  return out;
+}
+
+describe("advanced settings emits", () => {
+  it("emits every contract op of the screen's sections", async () => {
+    const emitted = new Set<string>();
+    const add = (ops: Op[]) => ops.forEach((o) => emitted.add(o.op));
+    const sections = [
+      both(OPTIONS, systemOptionOps),
+      both(KERNEL, kernelOps),
+      both(WATCHDOG, watchdogOps),
+      both(FRR, frrOps),
+      both(LCD, lcdOps),
+      both(LOGS, logsOps),
+      both(UPDATE, updateCheckOps),
+      both(PROXY, proxyOps),
+      both(IP, ipOps),
+      both(IPV6, ipv6Ops),
+    ];
+    for (const s of sections) {
+      add(s.set);
+      add(s.cleared);
+    }
+    add(leafByLeaf(both(LCD, lcdOps).full, lcdOps));
+    add(leafByLeaf(both(PROXY, proxyOps).full, proxyOps));
+    add(configManagementOps({ commitRevisions: "" }, { commitRevisions: "100" }));
+    add(configManagementOps({ commitRevisions: "100" }, { commitRevisions: "" }));
+    add(wirelessOps("", "de"));
+    add(wirelessOps("de", ""));
+
+    const { service, sent } = capturing();
+    await service.addArchiveLocation("scp://u@h/p");
+    await service.deleteArchiveLocation("scp://u@h/p");
+    await service.deleteCommitArchive();
+    await service.setSysctlParameter("net.ipv4.tcp_syncookies", "1");
+    await service.deleteSysctlParameter("net.ipv4.tcp_syncookies");
+    await service.setConsoleSpeed("ttyS0", "115200");
+    await service.deleteConsoleSpeed("ttyS0");
+    await service.deleteConsoleDevice("ttyS0");
+    await service.addHugepageSize("2M", "64");
+    await service.setHugepageCount("2M", "128");
+    await service.deleteHugepageSize("2M");
+    await service.addIpImportTable("100");
+    await service.deleteIpImportTable("100");
+    for (const s of sent) add(s.ops);
+
+    const missing = CONTRACT_OPS.filter((op) => !emitted.has(op));
+    const extra = [...emitted].filter((op) => !CONTRACT_OPS.includes(op));
+    assert.deepEqual(missing, []);
+    assert.deepEqual(extra, []);
+  });
+
+  it("names the entry in item_name and every global op with _", async () => {
+    const { service, sent } = capturing();
+    await service.setConsoleSpeed("ttyS0", "9600");
+    await service.addHugepageSize("1G", "4");
+    await service.addIpImportTable("7");
+    await service.addArchiveLocation("https://h/p");
+    await service.saveLogs(LOGS, { ...LOGS, atopRotate: "5" });
+    assert.deepEqual(sent, [
+      { item: "ttyS0", ops: [{ op: "set_console_speed", value: "9600" }] },
+      {
+        item: "1G",
+        ops: [
+          { op: "set_option_kernel_memory_hugepage_size" },
+          { op: "set_option_kernel_memory_hugepage_count", value: "4" },
+        ],
+      },
+      { item: "7", ops: [{ op: "set_ip_import_table" }] },
+      { item: "_", ops: [{ op: "add_commit_archive_location", value: "https://h/p" }] },
+      { item: "_", ops: [{ op: "set_logrotate_atop_rotate", value: "5" }] },
+    ]);
+  });
+
+  it("sends nothing for an untouched card and one set for one changed leaf", async () => {
+    const { service, sent } = capturing();
+    const loaded = { ...WATCHDOG, timeout: "30", rebootTimeout: "120" };
+    const result = await service.saveWatchdog(loaded, { ...loaded, timeout: " 30 " });
+    assert.deepEqual(result, { success: true });
+    assert.deepEqual(sent, []);
+    assert.deepEqual(watchdogOps(loaded, { ...loaded, timeout: "60" }), [{ op: "set_watchdog_timeout", value: "60" }]);
+    // Clearing the reboot timeout is its batch delete (#1775).
+    assert.deepEqual(watchdogOps(loaded, { ...loaded, rebootTimeout: "" }), [{ op: "delete_watchdog_reboot_timeout" }]);
+  });
+
+  it("deletes the section when every leaf of LCD or proxy is cleared", () => {
+    assert.deepEqual(lcdOps({ model: "hd44780", device: "ttyS1" }, LCD), [{ op: "delete_lcd" }]);
+    assert.deepEqual(lcdOps({ model: "hd44780", device: "ttyS1" }, { model: "", device: "ttyS1" }), [
+      { op: "delete_lcd_model" },
+    ]);
+    const stored = { url: "http://p", port: "3128", username: "u", password: SECRET_MASK };
+    assert.deepEqual(proxyOps(stored, PROXY), [{ op: "delete_proxy" }]);
+    assert.deepEqual(lcdOps(LCD, LCD), []);
+    assert.deepEqual(proxyOps(PROXY, PROXY), []);
+  });
+
+  it("never sends the proxy password mask", () => {
+    const stored = { url: "http://p", port: "", username: "u", password: SECRET_MASK };
+    assert.deepEqual(proxyOps(stored, stored), []);
+    assert.deepEqual(proxyOps(stored, { ...stored, password: "" }), [{ op: "delete_proxy_password" }]);
+    assert.deepEqual(proxyOps(stored, { ...stored, password: " new pw" }), [
+      { op: "set_proxy_password", value: " new pw" },
+    ]);
+    // Typed as the mask with nothing stored: the save check refuses it (advanced-form.test.ts), the emit sends nothing.
+    const none = { ...stored, password: "" };
+    assert.deepEqual(proxyOps(none, { ...none, password: SECRET_MASK }), []);
+  });
+
+  it("removes one archive location by the masked string it was shown as, never the whole node", async () => {
+    const { service, sent } = capturing();
+    const masked = "sftp://user:***@h/p";
+    await service.deleteArchiveLocation(masked);
+    assert.deepEqual(sent, [{ item: "_", ops: [{ op: "delete_commit_archive_location", value: masked }] }]);
+  });
+
+  it("adds and removes FRR SNMP daemons one by one", () => {
+    const loaded = { ...FRR, snmp: ["zebra", "bgpd"] };
+    assert.deepEqual(frrOps(loaded, { ...loaded, snmp: ["zebra", "ospfd"] }), [
+      { op: "delete_frr_snmp_daemon", value: "bgpd" },
+      { op: "set_frr_snmp_daemon", value: "ospfd" },
+    ]);
+  });
+});
+
+const loaded = (over: Partial<GeneralValues> = {}): GeneralValues => ({
+  hostname: "vyos",
+  domainName: "",
+  timeZone: "",
+  nameServers: [],
+  domainSearch: [],
+  performance: [],
+  ...over,
+});
+
+describe("general card ops", () => {
+  it("1.4 single profile: a change is one set, clearing deletes the leaf", () => {
+    assert.deepEqual(generalOps(loaded(), loaded({ performance: ["throughput"] }), false), [
+      { op: "set_performance", value: "throughput" },
+    ]);
+    assert.deepEqual(generalOps(loaded({ performance: ["throughput"] }), loaded({ performance: ["latency"] }), false), [
+      { op: "set_performance", value: "latency" },
+    ]);
+    assert.deepEqual(generalOps(loaded({ performance: ["throughput"] }), loaded(), false), [{ op: "delete_performance" }]);
+    assert.deepEqual(generalOps(loaded({ performance: ["latency"] }), loaded({ performance: ["latency"] }), false), []);
+  });
+
+  it("1.5 multi profile: add per new profile, delete per removed one, delete the leaf when all go", () => {
+    const before = loaded({ performance: ["network-throughput", "virtual-guest"] });
+    assert.deepEqual(generalOps(before, loaded({ performance: ["virtual-guest", "power-save"] }), true), [
+      { op: "delete_performance_profile", value: "network-throughput" },
+      { op: "set_performance", value: "power-save" },
+    ]);
+    assert.deepEqual(generalOps(before, loaded(), true), [{ op: "delete_performance" }]);
+    assert.deepEqual(generalOps(loaded(), loaded({ performance: ["power-save", "virtual-host"] }), true), [
+      { op: "set_performance", value: "power-save" },
+      { op: "set_performance", value: "virtual-host" },
+    ]);
+  });
+
+  it("saves every changed general leaf, performance included, in one global batch", async () => {
+    const sent: { item: string; ops: unknown[] }[] = [];
+    const service = Object.create(systemSettingsService) as typeof systemSettingsService;
+    (service as unknown as { batch: (item: string, ops: unknown[]) => Promise<{ success: boolean }> }).batch = async (
+      item,
+      ops,
+    ) => {
+      sent.push({ item, ops });
+      return { success: true };
+    };
+    const after = loaded({ hostname: "edge", nameServers: ["192.0.2.53"], performance: ["latency"] });
+    assert.deepEqual(await service.saveGeneral(loaded({ performance: ["throughput"] }), after, false), { success: true });
+    assert.deepEqual(await service.saveGeneral(after, after, false), { success: true });
+    assert.deepEqual(sent, [
+      {
+        item: "_",
+        ops: [
+          { op: "set_hostname", value: "edge" },
+          { op: "add_name_server", value: "192.0.2.53" },
+          { op: "set_performance", value: "latency" },
+        ],
+      },
+    ]);
+  });
+});
+
+const SERVER_NODES_14: NetflowServerNodes = { sourceAddress: false, sourceInterface: false };
+const SERVER_NODES_15: NetflowServerNodes = { sourceAddress: true, sourceInterface: true };
+
+function config(overrides: Partial<SystemConfig> = {}): SystemConfig {
+  return {
+    syslog: { local_facilities: [], preserve_fqdn: false, remote_hosts: [], console_facilities: [], files: [], users: [] },
+    syslog_marker: null,
+    conntrack: {
+      modules: [],
+      table_size: null,
+      hash_size: null,
+      expect_table_size: null,
+      tcp_loose: null,
+      tcp_half_open_connections: null,
+      tcp_max_retrans: null,
+      flow_accounting: false,
+    },
+    conntrack_log: null,
+    conntrack_ignore: [],
+    conntrack_global_timeouts: null,
+    conntrack_timeout_custom: [],
+    flow_accounting: null,
+    sflow: null,
+    ...overrides,
+  } as SystemConfig;
+}
+
+describe("syslog ops", () => {
+  it("removing the last local facility removes the local node only when nothing else sits below it", () => {
+    const one = config({ syslog: { ...config().syslog, local_facilities: [{ facility: "all", level: "info" }] } });
+    assert.equal(syslogLocalRemovesNode(one, "all"), true);
+    assert.equal(syslogLocalRemovesNode(config({ ...one, syslog: { ...one.syslog, preserve_fqdn: true } }), "all"), false);
+    assert.equal(syslogLocalRemovesNode(config({ ...one, syslog_marker: { interval: 60, disabled: false } } as Partial<SystemConfig>), "all"), false);
+    const two = config({
+      syslog: { ...config().syslog, local_facilities: [{ facility: "all", level: "info" }, { facility: "auth", level: "err" }] },
+    });
+    assert.equal(syslogLocalRemovesNode(two, "all"), false);
+  });
+
+  it("settings send only changes, and the marker disable only where the node exists", () => {
+    const before = syslogSettingsValues(config());
+    assert.deepEqual(syslogSettingsOps(before, before, true), []);
+    const after = { preserveFqdn: true, markerInterval: "600", markerDisabled: true };
+    assert.deepEqual(syslogSettingsOps(before, after, true), [
+      { op: "set_syslog_preserve_fqdn" },
+      { op: "set_syslog_marker_interval", value: "600" },
+      { op: "set_syslog_marker_disable" },
+    ]);
+    assert.deepEqual(syslogSettingsOps(before, after, false), [
+      { op: "set_syslog_preserve_fqdn" },
+      { op: "set_syslog_marker_interval", value: "600" },
+    ]);
+    assert.deepEqual(syslogSettingsOps(after, before, true), [
+      { op: "delete_syslog_preserve_fqdn" },
+      { op: "delete_syslog_marker_interval" },
+      { op: "delete_syslog_marker_disable" },
+    ]);
+  });
+
+  it("a remote host edit sets changed levels and leaves, deletes cleared ones, never the host", () => {
+    const loaded = config({
+      syslog: {
+        ...config().syslog,
+        remote_hosts: [
+          {
+            host: "10.0.0.5",
+            port: 514,
+            protocol: null,
+            facilities: [{ facility: "all", level: "info" }, { facility: "auth", level: "err" }],
+            format_include_timezone: true,
+            format_octet_counted: false,
+          },
+        ],
+      },
+    } as Partial<SystemConfig>);
+    const before = syslogTargetValues("remote", loaded, "10.0.0.5");
+    const after = {
+      ...before,
+      facilities: [{ facility: "all", level: "debug" }],
+      port: "",
+      includeTimezone: false,
+      octetCounted: true,
+    };
+    assert.deepEqual(syslogTargetOps("remote", before, after), [
+      { op: "delete_syslog_remote_facility", value: "auth" },
+      { op: "set_syslog_remote_facility", value: "all,debug" },
+      { op: "delete_syslog_remote_port" },
+      { op: "delete_syslog_remote_format_include_timezone" },
+      { op: "set_syslog_remote_format_octet_counted" },
+    ]);
+    assert.ok(!syslogTargetOps("remote", before, after).some((op) => op.op === "delete_syslog_remote"));
+  });
+
+  it("file and user targets use their own ops", () => {
+    const fresh = syslogTargetValues("file", config(), null);
+    const after = { ...fresh, name: "app", facilities: [{ facility: "daemon", level: "notice" }] };
+    assert.deepEqual(syslogTargetOps("file", null, after), [{ op: "set_syslog_file_facility", value: "daemon,notice" }]);
+    assert.deepEqual(syslogTargetOps("user", null, after), [{ op: "set_syslog_user_facility", value: "daemon,notice" }]);
+  });
+
+  it("removing a facility of a target deletes that facility only, the last one included", () => {
+    const before = { name: "app", facilities: [{ facility: "daemon", level: "notice" }], port: "", includeTimezone: false, octetCounted: false };
+    assert.deepEqual(syslogTargetOps("file", before, { ...before, facilities: [] }), [
+      { op: "delete_syslog_file_facility", value: "daemon" },
+    ]);
+  });
+});
+
+describe("conntrack ops", () => {
+  it("table sizes and TCP settings each send only their own leaves", () => {
+    const sizes = conntrackSizesValues(config());
+    assert.deepEqual(conntrackSizesOps(sizes, sizes), []);
+    const sizesAfter = { ...sizes, tableSize: "262144", flowAccounting: true };
+    assert.deepEqual(conntrackSizesOps(sizes, sizesAfter), [
+      { op: "set_conntrack_table_size", value: "262144" },
+      { op: "set_conntrack_flow_accounting" },
+    ]);
+    assert.deepEqual(conntrackSizesOps(sizesAfter, sizes), [
+      { op: "delete_conntrack_table_size" },
+      { op: "delete_conntrack_flow_accounting" },
+    ]);
+    assert.deepEqual(Object.keys(sizes).sort(), ["expectTableSize", "flowAccounting", "hashSize", "tableSize"]);
+    const tcp = conntrackTcpValues(config());
+    assert.deepEqual(Object.keys(tcp).sort(), ["tcpHalfOpen", "tcpLoose", "tcpMaxRetrans"]);
+    assert.deepEqual(conntrackTcpOps(tcp, { ...tcp, tcpMaxRetrans: "3" }), [{ op: "set_conntrack_tcp_max_retrans", value: "3" }]);
+    assert.deepEqual(conntrackTcpOps({ ...tcp, tcpLoose: "enable" }, tcp), [{ op: "delete_conntrack_tcp_loose" }]);
+  });
+
+  it("log settings", () => {
+    const before = conntrackLogValues(config());
+    const after = { level: "info", queueSize: "5000", timestamp: true };
+    assert.deepEqual(conntrackLogOps(before, after), [
+      { op: "set_conntrack_log_level", value: "info" },
+      { op: "set_conntrack_log_queue_size", value: "5000" },
+      { op: "set_conntrack_log_timestamp" },
+    ]);
+  });
+
+  it("global timeouts carry the CLI state in the value", () => {
+    const loaded = config({
+      conntrack_global_timeouts: { icmp: 30, other: null, tcp: { close_wait: 60 }, udp: { stream: null } },
+    } as Partial<SystemConfig>);
+    const before = conntrackTimeoutsValues(loaded, ["close-wait", "established"], ["stream"]);
+    assert.deepEqual(before.tcp, { "close-wait": "60", established: "" });
+    const after = { ...before, icmp: "", tcp: { "close-wait": "", established: "7200" }, udp: { stream: "180" } };
+    assert.deepEqual(conntrackTimeoutsOps(before, after), [
+      { op: "delete_conntrack_timeout_icmp" },
+      { op: "delete_conntrack_timeout_tcp", value: "close-wait" },
+      { op: "set_conntrack_timeout_tcp", value: "established,7200" },
+      { op: "set_conntrack_timeout_udp", value: "stream,180" },
+    ]);
+  });
+
+  it("an ignore rule edit sends only changed leaves, the rule number first", () => {
+    const before = { ...conntrackRuleValues(null, "ipv4", 10), protocol: "tcp", sourceAddress: "10.0.0.0/8" };
+    const after = { ...before, protocol: "", destinationPort: "22", inboundInterface: "any" };
+    assert.deepEqual(conntrackRuleOps("ignore", before, after), [
+      { op: "delete_conntrack_ignore_rule_protocol", value: "10" },
+      { op: "set_conntrack_ignore_rule_dst_port", value: "10,22" },
+      { op: "set_conntrack_ignore_rule_inbound_interface", value: "10,any" },
+    ]);
+    const fresh = conntrackRuleValues(null, "ipv6", 5);
+    assert.deepEqual(conntrackRuleOps("ignore", null, { ...fresh, description: "ssh, mgmt" }), [
+      { op: "set_conntrack_ignore_rule", value: "5" },
+      { op: "set_conntrack_ignore_rule_description", value: "5,ssh, mgmt" },
+    ]);
+  });
+
+  it("a timeout rule sets its states; a protocol switch drops the old protocol", () => {
+    const fresh = conntrackRuleValues(null, "ipv4", 20);
+    const created = { ...fresh, states: { established: "600" } };
+    assert.deepEqual(conntrackRuleOps("timeout", null, created), [
+      { op: "set_conntrack_timeout_custom_rule", value: "20" },
+      { op: "set_conntrack_timeout_custom_rule_tcp_state", value: "20,established,600" },
+    ]);
+    const switched = { ...created, timeoutProtocol: "udp" as const, states: { stream: "120" } };
+    assert.deepEqual(conntrackRuleOps("timeout", created, switched), [
+      { op: "delete_conntrack_timeout_custom_rule_protocol", value: "20,tcp" },
+      { op: "set_conntrack_timeout_custom_rule_udp_state", value: "20,stream,120" },
+    ]);
+    assert.deepEqual(conntrackRuleOps("timeout", created, { ...created, states: {} }), [
+      { op: "delete_conntrack_timeout_custom_rule_tcp_state", value: "20,established" },
+    ]);
+  });
+});
+
+describe("flow accounting and sFlow ops", () => {
+  it("interfaces, egress and VRF are leaves of flow accounting", () => {
+    const before = flowAccountingValues(config());
+    const after = { interfaces: ["eth0", "eth1"], enableEgress: true, vrf: "mgmt" };
+    const ops = flowAccountingOps(before, after);
+    assert.deepEqual(ops, [
+      { op: "set_flow_accounting_interface", value: "eth0" },
+      { op: "set_flow_accounting_interface", value: "eth1" },
+      { op: "set_flow_accounting_enable_egress" },
+      { op: "set_flow_accounting_vrf", value: "mgmt" },
+    ]);
+    assert.deepEqual(flowAccountingOps(after, { ...after, interfaces: ["eth1"] }), [
+      { op: "delete_flow_accounting_interface", value: "eth0" },
+    ]);
+  });
+
+  it("NetFlow version-only leaves follow the device nodes", () => {
+    const before = netflowValues(config());
+    const after = { ...before, version: "10", sourceAddress: "192.0.2.1", activeTimeout: "60", inactiveTimeout: "15" };
+    assert.deepEqual(netflowOps(before, after, { sourceAddress: true, activeTimeout: false, inactiveTimeout: false }), [
+      { op: "set_flow_accounting_netflow_version", value: "10" },
+      { op: "set_flow_accounting_netflow_source_address", value: "192.0.2.1" },
+    ]);
+    assert.deepEqual(netflowOps(before, after, { sourceAddress: false, activeTimeout: true, inactiveTimeout: true }), [
+      { op: "set_flow_accounting_netflow_version", value: "10" },
+      { op: "set_flow_accounting_netflow_active_timeout", value: "60" },
+      { op: "set_flow_accounting_netflow_inactive_timeout", value: "15" },
+    ]);
+  });
+
+  it("NetFlow collectors: create, edit, and the last one removes flow accounting", () => {
+    const fresh = { ...collectorValues(null), server: "192.0.2.9", port: "2055", sourceInterface: "eth0" };
+    assert.deepEqual(netflowServerOps(null, fresh, SERVER_NODES_15), [
+      { op: "set_flow_accounting_netflow_server" },
+      { op: "set_flow_accounting_netflow_server_port", value: "2055" },
+      { op: "set_flow_accounting_netflow_server_source_interface", value: "eth0" },
+    ]);
+    assert.deepEqual(netflowServerOps(null, fresh, SERVER_NODES_14), [
+      { op: "set_flow_accounting_netflow_server" },
+      { op: "set_flow_accounting_netflow_server_port", value: "2055" },
+    ]);
+    assert.deepEqual(netflowServerOps(fresh, { ...fresh, port: "" }, SERVER_NODES_15), [
+      { op: "delete_flow_accounting_netflow_server_port" },
+    ]);
+    const one = config({
+      flow_accounting: { interfaces: ["eth0"], netflow: { servers: [{ server: "192.0.2.9", port: null }] } },
+    } as Partial<SystemConfig>);
+    // 1.5: the interfaces sit under NetFlow, so the last server takes flow accounting; 1.4: NetFlow alone.
+    assert.equal(netflowServerRemoval(one, "192.0.2.9", false), "flowAccounting");
+    assert.equal(netflowServerRemoval(one, "192.0.2.9", true), "netflow");
+    const two = config({
+      flow_accounting: {
+        interfaces: ["eth0"],
+        netflow: { servers: [{ server: "192.0.2.9", port: null }, { server: "192.0.2.10", port: null }] },
+      },
+    } as Partial<SystemConfig>);
+    assert.equal(netflowServerRemoval(two, "192.0.2.9", false), "server");
+    assert.equal(netflowServerRemoval(two, "192.0.2.9", true), "server");
+  });
+
+  it("setting up flow accounting takes the interfaces with a collector, or alone where NetFlow is optional", () => {
+    const collector = { ...collectorValues(null), server: "192.0.2.9", port: "2055" };
+    assert.deepEqual(flowAccountingSetupOps(["eth0"], collector, SERVER_NODES_14), [
+      { op: "set_flow_accounting_interface", value: "eth0" },
+      { op: "set_flow_accounting_netflow_server" },
+      { op: "set_flow_accounting_netflow_server_port", value: "2055" },
+    ]);
+    assert.deepEqual(flowAccountingSetupOps(["eth0", "eth1"], null, SERVER_NODES_14), [
+      { op: "set_flow_accounting_interface", value: "eth0" },
+      { op: "set_flow_accounting_interface", value: "eth1" },
+    ]);
+  });
+
+  it("a NetFlow server swaps source-address for source-interface", () => {
+    const server = { ...collectorValues(null), server: "192.0.2.9" };
+    const loaded = { ...server, sourceAddress: "192.0.2.1" };
+    const swapped = { ...server, sourceInterface: "eth0" };
+    assert.deepEqual(netflowServerOps(loaded, swapped, SERVER_NODES_15), [
+      { op: "delete_flow_accounting_netflow_server_source_address" },
+      { op: "set_flow_accounting_netflow_server_source_interface", value: "eth0" },
+    ]);
+  });
+
+  it("1.4 flow-accounting sFlow has its own ops", () => {
+    const loaded = config({
+      flow_accounting: { interfaces: ["eth0"], netflow: null, sflow: { agent_address: "192.0.2.1", sampling_rate: 100, servers: [] } },
+    } as Partial<SystemConfig>);
+    const before = flowAccountingSflowValues(loaded);
+    assert.deepEqual(before, { agentAddress: "192.0.2.1", samplingRate: "100" });
+    assert.deepEqual(flowAccountingSflowOps(before, { agentAddress: "", samplingRate: "200" }), [
+      { op: "delete_flow_accounting_sflow_agent_address" },
+      { op: "set_flow_accounting_sflow_sampling_rate", value: "200" },
+    ]);
+    const server = { ...collectorValues(null), server: "192.0.2.7", port: "6343" };
+    assert.deepEqual(flowAccountingSflowServerOps(null, server), [
+      { op: "set_flow_accounting_sflow_server" },
+      { op: "set_flow_accounting_sflow_server_port", value: "6343" },
+    ]);
+  });
+
+  it("1.4 flow-accounting sFlow: the last server takes the tree", () => {
+    const servers = (names: string[]) =>
+      config({
+        flow_accounting: {
+          interfaces: ["eth0"],
+          netflow: null,
+          sflow: { agent_address: null, sampling_rate: 100, servers: names.map((name) => ({ server: name, port: null })) },
+        },
+      } as Partial<SystemConfig>);
+    assert.equal(faSflowServerRemovesSflow(servers(["192.0.2.7"]), "192.0.2.7"), true);
+    assert.equal(faSflowServerRemovesSflow(servers(["192.0.2.7", "192.0.2.8"]), "192.0.2.7"), false);
+  });
+
+  it("system sFlow writes `system sflow` on both versions; enable-egress only where it exists", () => {
+    const before = sflowValues(config());
+    const after = { ...before, interfaces: ["eth0"], agentInterface: "eth1", enableEgress: true, polling: "30" };
+    assert.deepEqual(sflowOps(before, after, false), [
+      { op: "set_sflow_interface", value: "eth0" },
+      { op: "set_sflow_agent_interface", value: "eth1" },
+      { op: "set_sflow_polling", value: "30" },
+    ]);
+    assert.ok(sflowOps(before, after, true).some((op) => op.op === "set_sflow_enable_egress"));
+    const server = { ...collectorValues(null), server: "192.0.2.7", port: "6343" };
+    assert.deepEqual(sflowServerOps(null, server), [{ op: "set_sflow_server" }, { op: "set_sflow_server_port", value: "6343" }]);
+  });
+
+  it("system sFlow: set up with its interfaces and a server; the last server takes sFlow", () => {
+    const server = { ...collectorValues(null), server: "192.0.2.7", port: "" };
+    assert.deepEqual(sflowSetupOps(["eth0"], server), [
+      { op: "set_sflow_interface", value: "eth0" },
+      { op: "set_sflow_server" },
+    ]);
+    const loaded = (names: string[]) =>
+      config({ sflow: { interfaces: ["eth0"], servers: names.map((name) => ({ server: name, port: null })) } } as Partial<SystemConfig>);
+    assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7"]), "192.0.2.7"), true);
+    assert.equal(sflowServerRemovesSflow(loaded(["192.0.2.7", "192.0.2.8"]), "192.0.2.7"), false);
+  });
+});
+
+describe("named entry ops", () => {
+  it("login user create and update", () => {
+    assert.deepEqual(userCreateOps({ fullName: " Ann ", password: "s3cret", encrypted: false }), [
+      { op: "set_login_user" },
+      { op: "set_user_full_name", value: "Ann" },
+      { op: "set_user_plaintext_password", value: "s3cret" },
+    ]);
+    assert.deepEqual(userCreateOps({ fullName: "", password: "$6$salt$hash", encrypted: true }), [
+      { op: "set_login_user" },
+      { op: "set_user_encrypted_password", value: "$6$salt$hash" },
+    ]);
+    const user: LoginUser = { username: "ann", full_name: "Ann", has_password: true, ssh_keys: [] };
+    // A blank password keeps the stored one; an unchanged name sends nothing.
+    assert.deepEqual(userUpdateOps(user, { fullName: "Ann", password: "", encrypted: false }), []);
+    assert.deepEqual(userUpdateOps(user, { fullName: "", password: "", encrypted: false }), [
+      { op: "delete_user_full_name" },
+    ]);
+    assert.deepEqual(userUpdateOps(user, { fullName: "Bo", password: "n3w", encrypted: false }), [
+      { op: "set_user_full_name", value: "Bo" },
+      { op: "set_user_plaintext_password", value: "n3w" },
+    ]);
+  });
+
+  it("SSH key add and update", () => {
+    assert.deepEqual(sshKeyAddOps("laptop", "ssh-ed25519", "AAAAC3"), [
+      { op: "set_user_public_key_type", value: "laptop,ssh-ed25519" },
+      { op: "set_user_public_key", value: "laptop,AAAAC3" },
+    ]);
+    const key = { key_name: "laptop", key_type: "ssh-ed25519" };
+    // Same type and a blank body keep the stored key.
+    assert.deepEqual(sshKeyUpdateOps(key, "ssh-ed25519", " "), []);
+    assert.deepEqual(sshKeyUpdateOps(key, "ssh-rsa", " AAAAB3 "), [
+      { op: "set_user_public_key_type", value: "laptop,ssh-rsa" },
+      { op: "set_user_public_key", value: "laptop,AAAAB3" },
+    ]);
+  });
+
+  it("operator group allow list", () => {
+    assert.deepEqual(operatorGroupOps(null, ["show", " ping "]), [
+      { op: "set_operator_group_allow", value: "show" },
+      { op: "set_operator_group_allow", value: "ping" },
+    ]);
+    assert.deepEqual(operatorGroupOps(["show", "ping"], ["ping", "traceroute"]), [
+      { op: "delete_operator_group_allow", value: "show" },
+      { op: "set_operator_group_allow", value: "traceroute" },
+    ]);
+  });
+
+  it("static host addresses and aliases", () => {
+    assert.deepEqual(staticHostOps(null, { inet: ["192.0.2.1"], aliases: ["web"] }), [
+      { op: "set_static_host", value: "192.0.2.1" },
+      { op: "add_static_host_alias", value: "web" },
+    ]);
+    // An edit sets the new address and deletes the old one in the same commit; no delete-and-recreate.
+    assert.deepEqual(staticHostOps({ inet: ["192.0.2.1"], aliases: ["web"] }, { inet: ["192.0.2.2"], aliases: [] }), [
+      { op: "delete_static_host_inet", value: "192.0.2.1" },
+      { op: "set_static_host", value: "192.0.2.2" },
+      { op: "delete_static_host_alias", value: "web" },
+    ]);
+  });
+
+  it("RADIUS and TACACS+ servers", () => {
+    const values: AuthServerValues = { key: "k3y", port: "1812", priority: "2", timeout: "5", disable: true };
+    assert.deepEqual(radiusServerOps(null, values), [
+      { op: "set_radius_server" },
+      { op: "set_radius_server_key", value: "k3y" },
+      { op: "set_radius_server_port", value: "1812" },
+      { op: "set_radius_server_priority", value: "2" },
+      { op: "set_radius_server_timeout", value: "5" },
+      { op: "set_radius_server_disable" },
+    ]);
+    const radius: RadiusServer = { server: "192.0.2.5", port: 1812, priority: 2, timeout: 5, disable: true };
+    // A blank key keeps the stored one (the lab requires a key, so it has no delete).
+    assert.deepEqual(radiusServerOps(radius, { key: "", port: "", priority: "", timeout: "", disable: false }), [
+      { op: "delete_radius_server_port" },
+      { op: "delete_radius_server_priority" },
+      { op: "delete_radius_server_timeout" },
+      { op: "delete_radius_server_disable" },
+    ]);
+    assert.deepEqual(tacacsServerOps(null, values), [
+      { op: "set_tacacs_server" },
+      { op: "set_tacacs_server_key", value: "k3y" },
+      { op: "set_tacacs_server_port", value: "1812" },
+      { op: "set_tacacs_server_disable" },
+    ]);
+    const tacacs: TacacsServer = { server: "192.0.2.6", port: 49, disable: true };
+    assert.deepEqual(tacacsServerOps(tacacs, { ...values, key: "", port: "", disable: false }), [
+      { op: "delete_tacacs_server_port" },
+      { op: "delete_tacacs_server_disable" },
+    ]);
+  });
+
+  it("task create and edit", () => {
+    assert.deepEqual(taskOps(null, { crontabSpec: "", interval: "5m", executablePath: "/usr/bin/true", executableArguments: "-v" }), [
+      { op: "set_task_scheduler_task" },
+      { op: "set_task_interval", value: "5m" },
+      { op: "set_task_executable_path", value: "/usr/bin/true" },
+      { op: "set_task_executable_arguments", value: "-v" },
+    ]);
+    const task: TaskSchedulerTask = {
+      name: "t1",
+      crontab_spec: null,
+      interval: "5m",
+      executable_path: "/usr/bin/true",
+      executable_arguments: "-v",
+    };
+    assert.deepEqual(taskOps(task, { crontabSpec: "0 * * * *", interval: "", executablePath: "/usr/bin/true", executableArguments: "" }), [
+      { op: "set_task_crontab_spec", value: "0 * * * *" },
+      { op: "delete_task_interval" },
+      { op: "delete_task_executable_arguments" },
+    ]);
+  });
+
+  it("syslog target and conntrack rule removal", () => {
+    assert.deepEqual(syslogTargetRemoveOps("remote"), [{ op: "delete_syslog_remote" }]);
+    assert.deepEqual(syslogTargetRemoveOps("file"), [{ op: "delete_syslog_file" }]);
+    assert.deepEqual(syslogTargetRemoveOps("user"), [{ op: "delete_syslog_user" }]);
+    assert.deepEqual(conntrackRuleDeleteOps("ignore", 10), [{ op: "delete_conntrack_ignore_rule", value: "10" }]);
+    assert.deepEqual(conntrackRuleDeleteOps("timeout", 20), [{ op: "delete_conntrack_timeout_custom_rule", value: "20" }]);
+  });
+});

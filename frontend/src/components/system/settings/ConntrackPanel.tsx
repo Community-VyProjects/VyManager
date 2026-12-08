@@ -209,6 +209,8 @@ interface RuleModalProps {
   udpStates: string[];
   /** Timeout state value bounds (capabilities `ranges`). */
   timeoutRange: NumberBounds;
+  /** Rule number bounds (capabilities `ranges`). */
+  ruleRange: NumberBounds;
   saving: boolean;
   run: SettingsRun;
 }
@@ -225,6 +227,7 @@ function ConntrackRuleModal({
   tcpStates,
   udpStates,
   timeoutRange,
+  ruleRange,
   saving,
   run,
 }: RuleModalProps) {
@@ -233,7 +236,7 @@ function ConntrackRuleModal({
   const firstFamily = families[0] ?? "";
   const loaded = rule ? conntrackRuleValues(rule, rule.ip_version, rule.rule_id) : null;
   const [draft, setDraft] = useState<ConntrackRuleValues>(
-    loaded ?? conntrackRuleValues(null, firstFamily, nextRuleNumber(rules, firstFamily)),
+    loaded ?? conntrackRuleValues(null, firstFamily, nextRuleNumber(rules, firstFamily, ruleRange)),
   );
   const [error, setError] = useState<string | null>(null);
   const states = draft.timeoutProtocol === "udp" ? udpStates : tcpStates;
@@ -260,8 +263,12 @@ function ConntrackRuleModal({
       setError(t("rule.descriptionTooLong", { max: DESCRIPTION_MAX }));
       return;
     }
+    const ruleProblem = rangeProblem([[t("ruleId"), draft.rule, ruleRange]]);
+    if (ruleProblem) {
+      setError(tc("rangeError", { ...ruleProblem }));
+      return;
+    }
     const tokens: [string, string][] = [
-      [t("protocol"), draft.protocol],
       [tc("sourceAddress"), draft.sourceAddress],
       [t("destinationAddress"), draft.destinationAddress],
     ];
@@ -326,7 +333,7 @@ function ConntrackRuleModal({
               <Select
                 value={draft.family}
                 disabled={!!loaded}
-                onValueChange={(family) => setDraft({ ...draft, family, rule: String(nextRuleNumber(rules, family)) })}
+                onValueChange={(family) => setDraft({ ...draft, family, rule: String(nextRuleNumber(rules, family, ruleRange)) })}
               >
                 <SelectTrigger id="ct-rule-family"><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -1015,6 +1022,7 @@ export function ConntrackPanel({ config, capabilities, isReadOnly, onRefresh }: 
         tcpStates={tcpStates}
         udpStates={values.conntrack_rule_udp_states}
         timeoutRange={ranges.conntrack_timeout}
+        ruleRange={ranges.conntrack_rule}
         saving={busy}
         run={run}
       />

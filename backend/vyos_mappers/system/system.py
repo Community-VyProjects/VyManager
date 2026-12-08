@@ -175,8 +175,6 @@ VALUE_RANGES: Dict[str, Tuple[int, int]] = {
     "commit_revisions": (1, 65535),
     "conntrack_expect_table_size": (1, 50000000),
     "conntrack_hash_size": (1024, 50000000),
-    # conntrack log queue-size: val_help (the error text) says 100; 1.5 raises the max.
-    "conntrack_log_queue_size": (100, 999999),
     # ``conntrack ignore`` and ``conntrack timeout custom`` rule numbers.
     "conntrack_rule": (1, 999999),
     "conntrack_table_size": (1, 50000000),
@@ -209,8 +207,6 @@ VALUE_RANGES: Dict[str, Tuple[int, int]] = {
     "sflow_polling": (1, 600),
     "sflow_drop_monitor_limit": (1, 65535),
     "sflow_server_port": (1, 65535),
-    # 1.4 ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here); 1.5 caps it.
-    "syslog_marker_interval": (1, 4294967295),
     "syslog_remote_port": (1, 65535),
     "tacacs_server_port": (1, 65535),
     "tacacs_timeout": (1, 240),

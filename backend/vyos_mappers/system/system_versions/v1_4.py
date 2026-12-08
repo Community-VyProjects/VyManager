@@ -50,6 +50,10 @@ class SystemMapperV1_4(SystemMapper):
     def value_ranges(self) -> Dict[str, Tuple[int, int]]:
         return {
             **super().value_ranges(),
+            # conntrack log queue-size: val_help (the error text) says 100.
+            "conntrack_log_queue_size": (100, 999999),
+            # ``global marker interval`` is ``numeric --positive`` (no upper bound; u32 here).
+            "syslog_marker_interval": (1, 4294967295),
             "flow_accounting_sflow_sampling_rate": (0, 4294967295),
             "flow_accounting_sflow_server_port": (1025, 65535),
         }

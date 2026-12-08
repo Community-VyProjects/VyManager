@@ -5,6 +5,7 @@ import {
   collectorProblem,
   conntrackIgnoreProblem,
   faSflowProblem,
+  nextRuleNumber,
   sflowProblem,
   validEngineId,
   validPortList,
@@ -66,6 +67,10 @@ describe("log and flow form checks", () => {
     assert.equal(validEngineId("4294967296", ENGINE_ID), false);
     assert.equal(validEngineId("1:2", ENGINE_ID), true);
     assert.equal(validEngineId("256:1", ENGINE_ID), false);
+    assert.equal(validEngineId("0:0", ENGINE_ID), true);
+    // The lab regex refuses a leading zero in either form.
+    assert.equal(validEngineId("007", ENGINE_ID), false);
+    assert.equal(validEngineId("01:2", ENGINE_ID), false);
     assert.equal(validToken("192.0.2.1"), true);
     assert.equal(validToken("a b"), false);
     assert.equal(validToken("a,b"), false);
@@ -73,5 +78,16 @@ describe("log and flow form checks", () => {
     assert.equal(validPortList("!22,telnet,http,123,1001-1005"), true);
     assert.equal(validPortList(""), true);
     assert.equal(validPortList("22, 80"), false);
+  });
+
+  it("next conntrack rule number stays inside the rule range", () => {
+    const range = { min: 1, max: 5 };
+    const rule = (ip_version: string, rule_id: number) => ({ ip_version, rule_id });
+    assert.equal(nextRuleNumber([], "ipv4", range), 1);
+    assert.equal(nextRuleNumber([rule("ipv4", 2), rule("ipv6", 4)], "ipv4", range), 3);
+    // Past the max, the lowest free number; with no gap left, one past the max (the save check refuses it).
+    assert.equal(nextRuleNumber([rule("ipv4", 1), rule("ipv4", 5)], "ipv4", range), 2);
+    const full = [1, 2, 3, 4, 5].map((id) => rule("ipv4", id));
+    assert.equal(nextRuleNumber(full, "ipv4", range), 6);
   });
 });

@@ -32,7 +32,7 @@ exceptions that name a fixed CLI node or a closed list: the conntrack rule
 family, the custom-rule protocol (``tcp``/``udp``) and the performance profile.
 """
 
-from typing import Any, Dict, List, Sequence, cast
+from typing import Any, Dict, List, Sequence, Tuple, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
@@ -119,7 +119,7 @@ class SystemBatchBuilder(BatchBuilder):
     def _in_range(self, value: str, key: str, label: str) -> str:
         """A number inside this version's ``value_ranges()[key]``."""
         low, high = self.mapper.value_ranges()[key]
-        if not value.isdigit() or not low <= int(value) <= high:
+        if not (value.isascii() and value.isdigit()) or not low <= int(value) <= high:
             raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
         return value
 
@@ -128,19 +128,42 @@ class SystemBatchBuilder(BatchBuilder):
         return value if value == "auto" else self._in_range(value, key, label)
 
     def _cpu_set(self, cpus: str) -> str:
-        """A CPU list (``1``, ``4-7``, ``1,2-5,7``): every CPU number inside ``kernel_cpu``."""
+        """A CPU list (``1``, ``4-7``, ``1,2-5,7``), checked like the lab ``cpu`` validator.
+
+        Every CPU number is inside ``kernel_cpu``, a range does not run backwards,
+        and the CPUs the list names rise strictly (no repeat, no overlap).
+        """
+        last = -1
         for part in cpus.split(","):
-            for cpu in part.split("-", 1):
-                self._in_range(cpu, "kernel_cpu", "kernel CPU")
+            bounds = [int(self._in_range(cpu, "kernel_cpu", "kernel CPU")) for cpu in part.split("-", 1)]
+            if bounds[0] <= last or bounds[0] > bounds[-1]:
+                raise ValueError(f"Invalid kernel CPU list: {cpus} (CPUs must rise, no repeats)")
+            last = bounds[-1]
         return cpus
 
     def _engine_id(self, engine_id: str) -> str:
-        """``netflow engine-id``: a u32, or two numbers 0-255 joined by a colon (lab regex)."""
-        if ":" in engine_id:
-            for part in engine_id.split(":", 1):
-                self._in_range(part, "netflow_engine_id_part", "NetFlow engine-id")
-            return engine_id
-        return self._in_range(engine_id, "netflow_engine_id", "NetFlow engine-id")
+        """``netflow engine-id``: a u32, or two numbers 0-255 joined by a colon (lab regex, no leading zero)."""
+        parts = engine_id.split(":", 1)
+        key = "netflow_engine_id_part" if len(parts) == 2 else "netflow_engine_id"
+        for part in parts:
+            self._in_range(part, key, "NetFlow engine-id")
+            if len(part) > 1 and part[0] == "0":
+                raise ValueError(f"Invalid NetFlow engine-id: {engine_id} (no leading zero)")
+        return engine_id
+
+    def _protocol(self, proto: str) -> str:
+        """Conntrack ignore ``protocol``: a lab protocol name or an IP protocol number 0-255.
+
+        Both labs commit a number (``6``); a negated name (``!tcp``) passes the
+        validator but fails the commit on both, so it is refused here.
+        """
+        if proto.isascii() and proto.isdigit() and int(proto) <= 255:
+            return proto
+        return self._one_of(proto, self.mapper.conntrack_ignore_protocols(), "conntrack ignore protocol")
+
+    def _rule(self, ip_version: str, rule: str) -> Tuple[str, str]:
+        """(family, rule number) of a conntrack ignore or timeout custom rule, both checked."""
+        return self._family(ip_version), self._in_range(rule, "conntrack_rule", "conntrack rule number")
 
     def _family(self, ip_version: str) -> str:
         return self._one_of(ip_version, CONNTRACK_RULE_FAMILIES, "conntrack rule family")
@@ -654,77 +677,76 @@ class SystemBatchBuilder(BatchBuilder):
 
     # Conntrack ignore rules
     def set_conntrack_ignore_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        self._in_range(rule, "conntrack_rule", "conntrack rule number")
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_path(self._family(ip_version), rule))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_path(*self._rule(ip_version, rule)))
 
     def delete_conntrack_ignore_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_conntrack_ignore_rule_path(self._family(ip_version), rule))
+        return self.add_delete(self.mapper.get_conntrack_ignore_rule_path(*self._rule(ip_version, rule)))
 
     def set_conntrack_ignore_rule_description(self, ip_version: str, rule: str, desc: str) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_ignore_rule_description_path(self._family(ip_version), rule, desc)
+            self.mapper.get_conntrack_ignore_rule_description_path(*self._rule(ip_version, rule), desc)
         )
 
     def delete_conntrack_ignore_rule_description(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_description_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_description_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_ignore_rule_src_address(self, ip_version: str, rule: str, addr: str) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_ignore_rule_src_address_path(self._family(ip_version), rule, addr)
+            self.mapper.get_conntrack_ignore_rule_src_address_path(*self._rule(ip_version, rule), addr)
         )
 
     def delete_conntrack_ignore_rule_src_address(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_src_address_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_src_address_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_ignore_rule_src_port(self, ip_version: str, rule: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_src_port_path(self._family(ip_version), rule, port))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_src_port_path(*self._rule(ip_version, rule), port))
 
     def delete_conntrack_ignore_rule_src_port(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_src_port_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_src_port_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_ignore_rule_dst_address(self, ip_version: str, rule: str, addr: str) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_ignore_rule_dst_address_path(self._family(ip_version), rule, addr)
+            self.mapper.get_conntrack_ignore_rule_dst_address_path(*self._rule(ip_version, rule), addr)
         )
 
     def delete_conntrack_ignore_rule_dst_address(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_dst_address_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_dst_address_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_ignore_rule_dst_port(self, ip_version: str, rule: str, port: str) -> "SystemBatchBuilder":
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_dst_port_path(self._family(ip_version), rule, port))
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_dst_port_path(*self._rule(ip_version, rule), port))
 
     def delete_conntrack_ignore_rule_dst_port(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_dst_port_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_dst_port_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_ignore_rule_protocol(self, ip_version: str, rule: str, proto: str) -> "SystemBatchBuilder":
-        self._one_of(proto, self.mapper.conntrack_ignore_protocols(), "conntrack ignore protocol")
-        return self.add_set(self.mapper.get_conntrack_ignore_rule_protocol_path(self._family(ip_version), rule, proto))
+        self._protocol(proto)
+        return self.add_set(self.mapper.get_conntrack_ignore_rule_protocol_path(*self._rule(ip_version, rule), proto))
 
     def delete_conntrack_ignore_rule_protocol(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_protocol_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_protocol_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_ignore_rule_inbound_interface(
         self, ip_version: str, rule: str, iface: str
     ) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_ignore_rule_inbound_interface_path(self._family(ip_version), rule, iface)
+            self.mapper.get_conntrack_ignore_rule_inbound_interface_path(*self._rule(ip_version, rule), iface)
         )
 
     def delete_conntrack_ignore_rule_inbound_interface(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_ignore_rule_inbound_interface_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_ignore_rule_inbound_interface_path(*self._rule(ip_version, rule))
         )
 
     # Conntrack global timeouts (1.4)
@@ -772,70 +794,69 @@ class SystemBatchBuilder(BatchBuilder):
 
     # Conntrack timeout custom rules
     def set_conntrack_timeout_custom_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        self._in_range(rule, "conntrack_rule", "conntrack rule number")
-        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_path(self._family(ip_version), rule))
+        return self.add_set(self.mapper.get_conntrack_timeout_custom_rule_path(*self._rule(ip_version, rule)))
 
     def delete_conntrack_timeout_custom_rule(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
-        return self.add_delete(self.mapper.get_conntrack_timeout_custom_rule_path(self._family(ip_version), rule))
+        return self.add_delete(self.mapper.get_conntrack_timeout_custom_rule_path(*self._rule(ip_version, rule)))
 
     def set_conntrack_timeout_custom_rule_description(
         self, ip_version: str, rule: str, desc: str
     ) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_timeout_custom_rule_description_path(self._family(ip_version), rule, desc)
+            self.mapper.get_conntrack_timeout_custom_rule_description_path(*self._rule(ip_version, rule), desc)
         )
 
     def delete_conntrack_timeout_custom_rule_description(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_description_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_description_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_timeout_custom_rule_src_address(
         self, ip_version: str, rule: str, addr: str
     ) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_timeout_custom_rule_src_address_path(self._family(ip_version), rule, addr)
+            self.mapper.get_conntrack_timeout_custom_rule_src_address_path(*self._rule(ip_version, rule), addr)
         )
 
     def delete_conntrack_timeout_custom_rule_src_address(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_src_address_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_src_address_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_timeout_custom_rule_src_port(
         self, ip_version: str, rule: str, port: str
     ) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_timeout_custom_rule_src_port_path(self._family(ip_version), rule, port)
+            self.mapper.get_conntrack_timeout_custom_rule_src_port_path(*self._rule(ip_version, rule), port)
         )
 
     def delete_conntrack_timeout_custom_rule_src_port(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_src_port_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_src_port_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_timeout_custom_rule_dst_address(
         self, ip_version: str, rule: str, addr: str
     ) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_timeout_custom_rule_dst_address_path(self._family(ip_version), rule, addr)
+            self.mapper.get_conntrack_timeout_custom_rule_dst_address_path(*self._rule(ip_version, rule), addr)
         )
 
     def delete_conntrack_timeout_custom_rule_dst_address(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_dst_address_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_dst_address_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_timeout_custom_rule_dst_port(
         self, ip_version: str, rule: str, port: str
     ) -> "SystemBatchBuilder":
         return self.add_set(
-            self.mapper.get_conntrack_timeout_custom_rule_dst_port_path(self._family(ip_version), rule, port)
+            self.mapper.get_conntrack_timeout_custom_rule_dst_port_path(*self._rule(ip_version, rule), port)
         )
 
     def delete_conntrack_timeout_custom_rule_dst_port(self, ip_version: str, rule: str) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_dst_port_path(self._family(ip_version), rule)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_dst_port_path(*self._rule(ip_version, rule))
         )
 
     def set_conntrack_timeout_custom_rule_inbound_interface(
@@ -843,7 +864,7 @@ class SystemBatchBuilder(BatchBuilder):
     ) -> "SystemBatchBuilder":
         return self.add_set(
             self.mapper.get_conntrack_timeout_custom_rule_inbound_interface_path(
-                self._family(ip_version), rule, iface
+                *self._rule(ip_version, rule), iface
             )
         )
 
@@ -852,7 +873,7 @@ class SystemBatchBuilder(BatchBuilder):
     ) -> "SystemBatchBuilder":
         return self.add_delete(
             self.mapper.get_delete_conntrack_timeout_custom_rule_inbound_interface_path(
-                self._family(ip_version), rule
+                *self._rule(ip_version, rule)
             )
         )
 
@@ -862,7 +883,7 @@ class SystemBatchBuilder(BatchBuilder):
         """Drop every tcp or udp timeout of a rule (the whole ``protocol <p>`` node)."""
         self._one_of(protocol, CONNTRACK_RULE_PROTOCOLS, "conntrack rule protocol")
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_protocol_path(self._family(ip_version), rule, protocol)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_protocol_path(*self._rule(ip_version, rule), protocol)
         )
 
     def set_conntrack_timeout_custom_rule_tcp_state(
@@ -871,14 +892,14 @@ class SystemBatchBuilder(BatchBuilder):
         self._one_of(state, CONNTRACK_TCP_STATES, "conntrack tcp state")
         self._in_range(value, "conntrack_timeout", "conntrack tcp timeout")
         return self.add_set(
-            self.mapper.get_conntrack_timeout_custom_rule_tcp_state_path(self._family(ip_version), rule, state, value)
+            self.mapper.get_conntrack_timeout_custom_rule_tcp_state_path(*self._rule(ip_version, rule), state, value)
         )
 
     def delete_conntrack_timeout_custom_rule_tcp_state(
         self, ip_version: str, rule: str, state: str
     ) -> "SystemBatchBuilder":
         return self.add_delete(
-            self.mapper.get_delete_conntrack_timeout_custom_rule_tcp_state_path(self._family(ip_version), rule, state)
+            self.mapper.get_delete_conntrack_timeout_custom_rule_tcp_state_path(*self._rule(ip_version, rule), state)
         )
 
     def set_conntrack_timeout_custom_rule_udp_state(
@@ -888,7 +909,7 @@ class SystemBatchBuilder(BatchBuilder):
         self._in_range(value, "conntrack_timeout", "conntrack udp timeout")
         return self.add_set(
             self.mapper.get_conntrack_timeout_custom_rule_udp_state_path(
-                self._family(ip_version), rule, subtype, value
+                *self._rule(ip_version, rule), subtype, value
             )
         )
 
@@ -897,7 +918,7 @@ class SystemBatchBuilder(BatchBuilder):
     ) -> "SystemBatchBuilder":
         return self.add_delete(
             self.mapper.get_delete_conntrack_timeout_custom_rule_udp_state_path(
-                self._family(ip_version), rule, subtype
+                *self._rule(ip_version, rule), subtype
             )
         )
 

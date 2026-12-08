@@ -25,13 +25,14 @@ export function validPortList(text: string): boolean {
   return value === "" || /^\S+$/.test(value);
 }
 
-/** NetFlow `engine-id`: a number in `whole`, or `<a>:<b>` with each part in `part`. */
+/** NetFlow `engine-id`: a number in `whole`, or `<a>:<b>` with each part in `part`; no leading zero (lab regex). */
 export function validEngineId(text: string, bounds: { whole: NumberBounds; part: NumberBounds }): boolean {
   const value = text.trim();
   if (value === "") return true;
-  const pair = /^([0-9]+):([0-9]+)$/.exec(value);
+  const number = "(0|[1-9][0-9]*)";
+  const pair = new RegExp(`^${number}:${number}$`).exec(value);
   if (pair) return inRange(pair[1], bounds.part) && inRange(pair[2], bounds.part);
-  return inRange(value, bounds.whole);
+  return new RegExp(`^${number}$`).test(value) && inRange(value, bounds.whole);
 }
 
 /** Keys under `flow` in the systemFlowArchive messages. */
@@ -89,8 +90,20 @@ export function conntrackIgnoreProblem(draft: {
   return null;
 }
 
-/** Next free rule number of a family: one past the highest. */
-export function nextRuleNumber(rules: { ip_version: string; rule_id: number }[], family: string): number {
-  const numbers = rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id);
-  return numbers.length === 0 ? 1 : Math.max(...numbers) + 1;
+/**
+ * Next free rule number of a family inside `bounds`: one past the highest, or the lowest free number
+ * when that runs past the max. Past the max with no gap, one past the highest (the save check names the range).
+ */
+export function nextRuleNumber(
+  rules: { ip_version: string; rule_id: number }[],
+  family: string,
+  bounds: NumberBounds,
+): number {
+  const numbers = new Set(rules.filter((rule) => rule.ip_version === family).map((rule) => rule.rule_id));
+  const next = numbers.size === 0 ? bounds.min : Math.max(bounds.min, ...numbers) + 1;
+  if (next <= bounds.max) return next;
+  for (let candidate = bounds.min; candidate <= bounds.max; candidate++) {
+    if (!numbers.has(candidate)) return candidate;
+  }
+  return next;
 }

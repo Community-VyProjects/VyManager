@@ -786,8 +786,6 @@ RANGE_OPS = [
     ("set_conntrack_expect_table_size", ("_", "{}"), "conntrack_expect_table_size", None),
     ("set_conntrack_hash_size", ("_", "{}"), "conntrack_hash_size", None),
     ("set_conntrack_log_queue_size", ("_", "{}"), "conntrack_log_queue_size", None),
-    ("set_conntrack_ignore_rule", ("ipv4", "{}"), "conntrack_rule", None),
-    ("set_conntrack_timeout_custom_rule", ("ipv6", "{}"), "conntrack_rule", None),
     ("set_conntrack_table_size", ("_", "{}"), "conntrack_table_size", None),
     ("set_conntrack_tcp_half_open", ("_", "{}"), "conntrack_tcp_half_open", None),
     ("set_conntrack_tcp_max_retrans", ("_", "{}"), "conntrack_tcp_max_retrans", None),
@@ -911,10 +909,59 @@ def test_capabilities_ranges_are_the_lab_bounds(version):
     assert ranges == {key: {"min": low, "max": high} for key, (low, high) in expected.items()}
 
 
+RANGE_HELPERS = ("self._in_range(", "self._auto_or_range(", "self._cpu_set(", "self._engine_id(")
+
+
 def test_every_numeric_set_op_is_range_checked():
-    """Every range key is exercised by a RANGE_OPS row (the engine-id pair part below)."""
-    keys = {key for _, _, key, _ in RANGE_OPS} | {"netflow_engine_id_part"}
+    """The ops that call a range helper are exactly the RANGE_OPS rows, and every range key has a row.
+
+    A rule-number check (``self._rule``) is locked by the conntrack rule test below.
+    """
+    checked = {
+        name
+        for name, method in inspect.getmembers(SystemBatchBuilder, inspect.isfunction)
+        if not name.startswith("_") and any(helper in inspect.getsource(method) for helper in RANGE_HELPERS)
+    }
+    assert checked == {method for method, _, _, _ in RANGE_OPS}
+    keys = {key for _, _, key, _ in RANGE_OPS} | {"netflow_engine_id_part", "conntrack_rule"}
     assert keys == set(LAB_RANGES["1.4"]) | set(LAB_RANGES["1.5"])
+
+
+def _conntrack_rule_rows():
+    """Golden rows of every op that takes ``(ip_version, rule, ...)``, one per op."""
+    rows = {}
+    for method, args, _, _ in COMMON_CASES:
+        params = list(inspect.signature(getattr(SystemBatchBuilder, method)).parameters)
+        if params[1:3] == ["ip_version", "rule"]:
+            rows.setdefault(method, args)
+    return sorted(rows.items())
+
+
+def test_conntrack_rule_rows_cover_every_rule_op():
+    rule_ops = {
+        name
+        for name, method in inspect.getmembers(SystemBatchBuilder, inspect.isfunction)
+        if not name.startswith("_") and list(inspect.signature(method).parameters)[1:3] == ["ip_version", "rule"]
+    }
+    assert {method for method, _ in _conntrack_rule_rows()} == rule_ops
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("method, args", _conntrack_rule_rows())
+def test_every_conntrack_rule_op_checks_the_rule_number(version, method, args):
+    for rule in ("0", "1000000", "1a", "\u0661"):
+        with pytest.raises(ValueError, match="expected 1-999999"):
+            getattr(SystemBatchBuilder(version), method)(args[0], rule, *args[2:])
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_conntrack_ignore_protocol_takes_a_lab_name_or_a_number(version):
+    for value in ("tcp", "0", "6", "255"):
+        assert _run(version, "set_conntrack_ignore_rule_protocol", ("ipv4", "10", value))
+    # ``!tcp`` passes the validator but fails the commit on both labs.
+    for value in ("256", "-1", "!tcp", "\u0666", "nope"):
+        with pytest.raises(ValueError, match="Invalid conntrack ignore protocol"):
+            SystemBatchBuilder(version).set_conntrack_ignore_rule_protocol("ipv4", "10", value)
 
 
 @pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
@@ -936,8 +983,13 @@ def test_a_set_checks_its_range(version, method, args, key, only):
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_netflow_engine_id_takes_a_pair_of_0_to_255(version):
     assert _run(version, "set_flow_accounting_netflow_engine_id", ("_", "255:0"))
+    assert _run(version, "set_flow_accounting_netflow_engine_id", ("_", "0:0"))
     for value in ("256:1", "1:256", "1:", ":1", "a:b"):
         with pytest.raises(ValueError, match="expected 0-255"):
+            SystemBatchBuilder(version).set_flow_accounting_netflow_engine_id("_", value)
+    # The lab regex refuses a leading zero in either form.
+    for value in ("007", "01:2", "1:02"):
+        with pytest.raises(ValueError, match="no leading zero"):
             SystemBatchBuilder(version).set_flow_accounting_netflow_engine_id("_", value)
 
 
@@ -945,8 +997,13 @@ def test_resource_limits_take_auto_and_cpu_lists_take_ranges():
     assert _run("1.5", "set_option_resource_limits_max_map_count", ("_", "auto"))
     assert _run("1.5", "set_option_resource_limits_shmmax", ("_", "auto"))
     assert _run("1.5", "set_option_kernel_cpu_isolate", ("_", "1,2-5,511"))
-    for value in ("1,512", "1-512", "1,", "1, 2"):
+    assert _run("1.5", "set_option_kernel_cpu_isolate", ("_", "0,4-4"))
+    for value in ("1,512", "1-512", "1,", "1, 2", "\u0661"):
         with pytest.raises(ValueError, match="expected 0-511"):
+            SystemBatchBuilder("1.5").set_option_kernel_cpu_isolate("_", value)
+    # The lab ``cpu`` validator wants the named CPUs to rise strictly.
+    for value in ("7-4", "1,1", "1-3,2", "5,4"):
+        with pytest.raises(ValueError, match="CPUs must rise"):
             SystemBatchBuilder("1.5").set_option_kernel_cpu_isolate("_", value)
 
 
