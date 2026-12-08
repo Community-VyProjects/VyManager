@@ -1168,20 +1168,17 @@ export function BgpNeighborModal({
                   <Label htmlFor="bgp-neighbor-graceful-restart">
                     {t("form.gracefulRestart")}
                   </Label>
-                  <Select
-                    value={gracefulRestart || NONE_SENTINEL}
-                    onValueChange={(v) => setGracefulRestart(v === NONE_SENTINEL ? "" : v)}
-                  >
-                    <SelectTrigger id="bgp-neighbor-graceful-restart">
-                      <SelectValue placeholder={t("form.gracefulRestartPlaceholder")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                      <SelectItem value="enable">{t("form.grEnable")}</SelectItem>
-                      <SelectItem value="disable">{t("form.grDisable")}</SelectItem>
-                      <SelectItem value="restart-helper">{t("form.grRestartHelper")}</SelectItem>
-                    </SelectContent>
-                  </Select>
+                  <NamedListSelect
+                    id="bgp-neighbor-graceful-restart"
+                    value={gracefulRestart}
+                    names={capabilities?.features.graceful_restart?.values || []}
+                    onValueChange={setGracefulRestart}
+                    labels={{
+                      enable: t("form.grEnable"),
+                      disable: t("form.grDisable"),
+                      "restart-helper": t("form.grRestartHelper"),
+                    }}
+                  />
                 </div>
 
                 {/* Local AS Number */}

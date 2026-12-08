@@ -300,6 +300,8 @@ export interface BgpCapabilities {
     as_notation: { supported: boolean; values: string[] };
     bestpath_bandwidth: { supported: boolean; values: string[] };
     bestpath_med: { supported: boolean; values: string[] };
+    graceful_restart: { supported: boolean; values: string[] };
+    labeled_unicast: { supported: boolean; values: string[] };
     input_queue_limit: { supported: boolean };
     output_queue_limit: { supported: boolean };
     update_delay: { supported: boolean };

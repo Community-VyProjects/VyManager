@@ -35,6 +35,19 @@ class BabelMapper(BaseFeatureMapper):
             raise ValueError(
                 f"redistribute {protocol} is not supported on this device")
 
+    def interface_type_values(self) -> List[str]:
+        """``interface <if> type`` allowed values (both labs)."""
+        return ["auto", "wired", "wireless"]
+
+    def split_horizon_values(self) -> List[str]:
+        """``interface <if> split-horizon`` allowed values (both labs)."""
+        return ["default", "enable", "disable"]
+
+    @staticmethod
+    def _require_choice(kind: str, value: str, allowed: List[str]) -> None:
+        if value not in allowed:
+            raise ValueError(f"{kind} {value} is not supported on this device")
+
     # ========================================================================
     # Interface Paths
     # ========================================================================
@@ -43,6 +56,7 @@ class BabelMapper(BaseFeatureMapper):
         return ["protocols", "babel", "interface", interface]
 
     def get_interface_type(self, interface: str, iface_type: str) -> List[str]:
+        self._require_choice("type", iface_type, self.interface_type_values())
         return ["protocols", "babel", "interface", interface, "type", iface_type]
 
     def get_interface_channel(self, interface: str, channel: str) -> List[str]:
@@ -58,6 +72,7 @@ class BabelMapper(BaseFeatureMapper):
         return ["protocols", "babel", "interface", interface, "rxcost", rxcost]
 
     def get_interface_split_horizon(self, interface: str, mode: str) -> List[str]:
+        self._require_choice("split-horizon", mode, self.split_horizon_values())
         return ["protocols", "babel", "interface", interface, "split-horizon", mode]
 
     def get_interface_enable_timestamps(self, interface: str) -> List[str]:

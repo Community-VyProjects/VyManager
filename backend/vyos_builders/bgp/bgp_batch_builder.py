@@ -1455,6 +1455,14 @@ class BgpBatchBuilder(BatchBuilder):
                     "supported": True,
                     "values": self.m.bestpath_med_values(),
                 },
+                "graceful_restart": {
+                    "supported": True,
+                    "values": self.m.graceful_restart_values(),
+                },
+                "labeled_unicast": {
+                    "supported": True,
+                    "values": self.m.labeled_unicast_values(),
+                },
                 "input_queue_limit": {"supported": "input-queue-limit" in nodes},
                 "output_queue_limit": {"supported": "output-queue-limit" in nodes},
                 "update_delay": {"supported": "update-delay establish-wait" in nodes},

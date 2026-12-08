@@ -137,3 +137,21 @@ def test_delete_interface_filter_removes_the_tag_node():
         {"op": "delete", "path": ["protocols", "babel", "distribute-list", "ipv4", "interface", "eth0"]},
         {"op": "delete", "path": ["protocols", "babel", "distribute-list", "ipv6", "interface", "eth1"]},
     ]
+
+
+@pytest.mark.parametrize("version", ["1.4", "2026.09.23-rolling"])
+def test_interface_value_lists_come_from_the_mapper(version):
+    caps = BabelBatchBuilder(version=version).get_capabilities()["features"]["interfaces"]
+    assert caps["type_values"] == ["auto", "wired", "wireless"]
+    assert caps["split_horizon_values"] == ["default", "enable", "disable"]
+    builder = BabelBatchBuilder(version=version)
+    builder.set_interface_type("eth0", "wired")
+    builder.set_interface_split_horizon("eth0", "disable")
+    assert builder.get_operations() == [
+        {"op": "set", "path": ["protocols", "babel", "interface", "eth0", "type", "wired"]},
+        {"op": "set", "path": ["protocols", "babel", "interface", "eth0", "split-horizon", "disable"]},
+    ]
+    with pytest.raises(ValueError, match="type bogus is not supported"):
+        builder.set_interface_type("eth0", "bogus")
+    with pytest.raises(ValueError, match="split-horizon poison-reverse is not supported"):
+        builder.set_interface_split_horizon("eth0", "poison-reverse")

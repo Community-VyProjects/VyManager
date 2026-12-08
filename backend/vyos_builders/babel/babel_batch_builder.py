@@ -366,6 +366,8 @@ class BabelBatchBuilder(BatchBuilder):
                 "interfaces": {
                     "supported": True,
                     "description": "Babel interface configuration",
+                    "type_values": self.m.interface_type_values(),
+                    "split_horizon_values": self.m.split_horizon_values(),
                 },
                 "parameters": {
                     "supported": True,

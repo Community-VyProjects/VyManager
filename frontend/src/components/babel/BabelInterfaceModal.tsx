@@ -12,13 +12,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
@@ -26,10 +19,7 @@ import type { BabelInterface, BabelCapabilities } from "@/lib/api/babel";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
-
-const NONE = "__none__";
-const INTERFACE_TYPES = ["auto", "wired", "wireless"] as const;
-const SPLIT_HORIZON_VALUES = ["default", "enable", "disable"] as const;
+import { NamedListSelect } from "@/components/ui/named-list-select";
 
 function channelValue(raw: string): string | null {
   const trimmed = raw.trim();
@@ -59,6 +49,7 @@ export function BabelInterfaceModal({
   onOpenChange,
   onSubmit,
   existingInterface,
+  capabilities,
 }: BabelInterfaceModalProps) {
   const t = useTranslations("babel");
   const tc = useTranslations("common");
@@ -295,22 +286,13 @@ export function BabelInterfaceModal({
               {/* Type */}
               <div className="space-y-2">
                 <Label htmlFor="babel-iface-type">{t("fields.type")}</Label>
-                <Select
-                  value={type || NONE}
-                  onValueChange={(value) => setType(value === NONE ? "" : value)}
-                >
-                  <SelectTrigger id="babel-iface-type">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{tc("notSet")}</SelectItem>
-                    {INTERFACE_TYPES.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {value}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <NamedListSelect
+                  id="babel-iface-type"
+                  value={type}
+                  names={capabilities?.features.interfaces.type_values || []}
+                  onValueChange={setType}
+                  noneLabel={tc("notSet")}
+                />
               </div>
 
               {/* Channel */}
@@ -327,24 +309,13 @@ export function BabelInterfaceModal({
               {/* Split Horizon */}
               <div className="space-y-2">
                 <Label htmlFor="babel-iface-split-horizon">{t("fields.splitHorizon")}</Label>
-                <Select
-                  value={splitHorizon || NONE}
-                  onValueChange={(value) =>
-                    setSplitHorizon(value === NONE ? "" : value)
-                  }
-                >
-                  <SelectTrigger id="babel-iface-split-horizon">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE}>{tc("notSet")}</SelectItem>
-                    {SPLIT_HORIZON_VALUES.map((value) => (
-                      <SelectItem key={value} value={value}>
-                        {value}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <NamedListSelect
+                  id="babel-iface-split-horizon"
+                  value={splitHorizon}
+                  names={capabilities?.features.interfaces.split_horizon_values || []}
+                  onValueChange={setSplitHorizon}
+                  noneLabel={tc("notSet")}
+                />
               </div>
 
               {/* Enable Timestamps */}

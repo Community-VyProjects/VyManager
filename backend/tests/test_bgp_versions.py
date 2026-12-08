@@ -210,3 +210,28 @@ def test_parse_config_masks_password_and_reads_new_leaves():
     assert parsed["bmp"]["mirror_buffer_limit"] == 4096
     BgpConfig(**parsed)
     BgpBmpTarget(**parsed["bmp"]["targets"][0])
+
+
+@pytest.mark.parametrize("version", ["1.4", "2026.09.23-rolling"])
+def test_graceful_restart_and_labeled_unicast_values_come_from_the_mapper(version):
+    features = BgpBatchBuilder(version=version).get_capabilities()["features"]
+    assert features["graceful_restart"]["values"] == ["enable", "disable", "restart-helper"]
+    assert features["labeled_unicast"]["values"] == [
+        "explicit-null", "ipv4-explicit-null", "ipv6-explicit-null",
+    ]
+    builder = BgpBatchBuilder(version=version)
+    builder.set_neighbor_graceful_restart("192.0.2.1", "restart-helper")
+    builder.set_peer_group_graceful_restart("PG", "disable")
+    builder.set_parameters_labeled_unicast("ipv6-explicit-null")
+    paths = [op["path"][-3:] for op in builder.get_operations()]
+    assert paths == [
+        ["192.0.2.1", "graceful-restart", "restart-helper"],
+        ["PG", "graceful-restart", "disable"],
+        ["parameters", "labeled-unicast", "ipv6-explicit-null"],
+    ]
+    with pytest.raises(ValueError, match="graceful-restart bogus is not supported"):
+        builder.set_neighbor_graceful_restart("192.0.2.1", "bogus")
+    with pytest.raises(ValueError, match="graceful-restart bogus is not supported"):
+        builder.set_peer_group_graceful_restart("PG", "bogus")
+    with pytest.raises(ValueError, match="labeled-unicast bogus is not supported"):
+        builder.set_parameters_labeled_unicast("bogus")

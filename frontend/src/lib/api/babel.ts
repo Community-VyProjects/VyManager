@@ -63,7 +63,12 @@ export interface BabelConfig {
 export interface BabelCapabilities {
   version: string;
   features: {
-    interfaces: { supported: boolean; description: string };
+    interfaces: {
+      supported: boolean;
+      description: string;
+      type_values: string[];
+      split_horizon_values: string[];
+    };
     parameters: { supported: boolean; description: string };
     redistribute: {
       supported: boolean;
