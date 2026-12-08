@@ -1,5 +1,4 @@
 {
-  "unexpectedError": "An unexpected error occurred",
   "page": {
     "loadFailed": "Failed to load system configuration.",
     "title": "System Settings",
@@ -21,58 +20,30 @@
   },
   "general": {
     "saved": "General settings saved",
-    "saveFailed": "Failed to save settings",
-    "title": "General",
-    "description": "Hostname, domain, name servers, timezone, and performance profile.",
     "hostname": "Hostname",
     "domainName": "Domain Name",
-    "timezone": "Timezone",
-    "selectTimezone": "Select timezone",
     "performanceProfile": "Performance Profile",
-    "defaultNotSet": "Default (not set)",
     "nameServers": "Name Servers",
-    "noneConfigured": "None configured"
-  },
-  "ip": {
-    "saveIpFailed": "Failed to save IP settings",
-    "ipSaved": "IP settings saved",
-    "saveIpv6Failed": "Failed to save IPv6 settings",
-    "ipv6Saved": "IPv6 settings saved",
-    "ipv4Title": "IPv4 Settings",
-    "ipv4Description": "Kernel IPv4 forwarding and multipath options.",
-    "ipv6Title": "IPv6 Settings",
-    "ipv6Description": "Kernel IPv6 forwarding and neighbor discovery options.",
-    "arpNdpTableSize": "ARP/NDP Table Size",
-    "neighborTableSize": "Neighbor Table Size",
-    "disableForwarding": "Disable Forwarding",
-    "multipathIgnoreUnreachable": "Multipath Ignore Unreachable",
-    "multipathLayer4Hashing": "Multipath Layer4 Hashing",
-    "nhtNoResolveViaDefault": "NHT No Resolve via Default",
-    "strictDad": "Strict DAD"
+    "domainSearch": "Domain Search"
   },
   "hostMap": {
-    "deleteFailed": "Delete failed",
-    "deleteFailedDetail": "Failed to delete host mapping",
     "removed": "Host mapping removed",
     "title": "Static Host Mapping",
-    "description": "Map hostnames to static IP addresses for local DNS resolution.",
     "addMapping": "Add Mapping",
     "ipAddress": "IP Address",
     "aliases": "Aliases",
     "empty": "No host mappings configured",
     "removeTitle": "Remove Host Mapping",
-    "removeConfirm": "Remove the static mapping for <strong>{name}</strong>?",
-    "removing": "Removing…",
-    "remove": "Remove"
+    "removeConfirm": "Remove the static mapping for <strong>{name}</strong>?"
   },
   "hostModal": {
     "hostnameRequired": "Hostname is required.",
     "ipRequired": "At least one IP address is required.",
-    "createFailed": "Failed to create host mapping",
+    "ipInvalid": "{address} is not an IPv4 or IPv6 address.",
+    "saved": "Host mapping {name} saved",
     "title": "Add Static Host Mapping",
-    "description": "Map a hostname to a static IP address.",
+    "editTitle": "Edit Static Host Mapping: {name}",
     "ipAddresses": "IP Addresses",
-    "aliasesOptional": "Aliases (optional)",
-    "adding": "Adding…"
+    "aliasesOptional": "Aliases (optional)"
   }
 }

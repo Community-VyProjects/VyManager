@@ -20,258 +20,19 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import {
-  Edit,
-  FileJson,
-  Loader2,
-  Minus,
-  Plus,
-  Search,
-} from "lucide-react";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { FileJson, Loader2, Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { systemSettingsService, type ArchiveFile } from "@/lib/api/system-settings";
 import type { ConfigDiff } from "@/lib/api/config";
+import { ConfigDiffView } from "@/components/config/ConfigDiffView";
 import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-
-// ---------------------------------------------------------------------------
-// Diff content helpers (mirrored from ConfigDiffModal)
-// ---------------------------------------------------------------------------
-
-function expandSetCommands(pathParts: string[], value: unknown): string[] {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return Object.entries(value as Record<string, unknown>).flatMap(([k, v]) =>
-      expandSetCommands([...pathParts, k], v)
-    );
-  }
-  const pathStr = pathParts.join(" ");
-  const valStr = formatCLIValue(value);
-  return [`set ${pathStr}${valStr ? " " + valStr : ""}`];
-}
-
-function expandDeleteCommands(pathParts: string[], value: unknown): string[] {
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return [`delete ${pathParts.join(" ")}`];
-  }
-  const pathStr = pathParts.join(" ");
-  const valStr = formatCLIValue(value);
-  return [`delete ${pathStr}${valStr ? " " + valStr : ""}`];
-}
-
-function formatCLIValue(value: unknown): string {
-  if (value === null || value === undefined || value === "") return "";
-  const str = String(value);
-  if (/\s|'/.test(str)) return `'${str.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
-  return str;
-}
-
-function generateCommands(
-  section: Record<string, unknown>,
-  type: "added" | "removed" | "modified"
-): string[] {
-  return Object.entries(section).flatMap(([dotPath, value]) => {
-    const pathParts = dotPath.split(".");
-    if (type === "modified")
-      return expandSetCommands(pathParts, (value as { old: unknown; new: unknown }).new);
-    if (type === "added") return expandSetCommands(pathParts, value);
-    return expandDeleteCommands(pathParts, value);
-  });
-}
-
-function renderValue(value: unknown, depth = 0): React.ReactNode {
-  const indent = depth * 16;
-  if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    return (
-      <div style={{ marginLeft: `${indent}px` }}>
-        {Object.entries(value as Record<string, unknown>).map(([key, val]) => (
-          <div key={key} className="my-1">
-            <span className="text-blue-600 dark:text-blue-400 font-mono">{key}:</span>
-            {typeof val === "object" && val !== null ? (
-              renderValue(val, depth + 1)
-            ) : (
-              <span className="ml-2 text-foreground font-mono">{String(val)}</span>
-            )}
-          </div>
-        ))}
-      </div>
-    );
-  }
-  if (Array.isArray(value)) {
-    return (
-      <div style={{ marginLeft: `${indent}px` }} className="text-foreground font-mono">
-        [{(value as unknown[]).map((v) => (typeof v === "object" ? JSON.stringify(v) : String(v))).join(", ")}]
-      </div>
-    );
-  }
-  return <span className="text-foreground font-mono">{String(value)}</span>;
-}
-
-// ---------------------------------------------------------------------------
-// DiffPanel — the right-hand side
-// ---------------------------------------------------------------------------
-
-function DiffPanel({ diff }: { diff: ConfigDiff }) {
-  const t = useTranslations("systemFlowArchive");
-  const { added, removed, modified, summary } = diff;
-  const hasAdded = summary.added > 0;
-  const hasRemoved = summary.removed > 0;
-  const hasModified = summary.modified > 0;
-  const defaultTab = hasAdded ? "added" : hasRemoved ? "removed" : hasModified ? "modified" : "commands";
-
-  return (
-    <div className="flex flex-col h-full overflow-hidden">
-      {/* Summary badges */}
-      <div className="flex items-center gap-3 pb-3 flex-shrink-0">
-        {hasAdded && (
-          <Badge variant="outline" className="bg-green-500/10 text-green-600 border-green-500/20">
-            <Plus className="h-3 w-3 mr-1" />
-            {t("archive.addedBadge", { count: summary.added })}
-          </Badge>
-        )}
-        {hasRemoved && (
-          <Badge variant="outline" className="bg-red-500/10 text-red-600 border-red-500/20">
-            <Minus className="h-3 w-3 mr-1" />
-            {t("archive.removedBadge", { count: summary.removed })}
-          </Badge>
-        )}
-        {hasModified && (
-          <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20">
-            <Edit className="h-3 w-3 mr-1" />
-            {t("archive.modifiedBadge", { count: summary.modified })}
-          </Badge>
-        )}
-        {!hasAdded && !hasRemoved && !hasModified && (
-          <span className="text-sm text-muted-foreground">{t("archive.noDifferences")}</span>
-        )}
-      </div>
-
-      {/* Tabs */}
-      <Tabs defaultValue={defaultTab} className="flex-1 overflow-hidden flex flex-col">
-        <TabsList className="grid w-full grid-cols-4 flex-shrink-0">
-          <TabsTrigger value="added" disabled={!hasAdded}>
-            {t("archive.addedTab", { count: summary.added })}
-          </TabsTrigger>
-          <TabsTrigger value="removed" disabled={!hasRemoved}>
-            {t("archive.removedTab", { count: summary.removed })}
-          </TabsTrigger>
-          <TabsTrigger value="modified" disabled={!hasModified}>
-            {t("archive.modifiedTab", { count: summary.modified })}
-          </TabsTrigger>
-          <TabsTrigger value="commands">{t("archive.commands")}</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="added" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            <div className="space-y-2 pr-2">
-              {Object.entries(added).map(([path, value]) => (
-                <div key={path} className="p-2 rounded-lg bg-green-500/5 border border-green-500/20">
-                  <div className="flex items-start gap-2">
-                    <Plus className="h-4 w-4 text-green-600 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 overflow-hidden">
-                      <p className="text-xs font-semibold text-green-600 break-all">{path}</p>
-                      <div className="mt-1 text-xs">{renderValue(value)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="removed" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            <div className="space-y-2 pr-2">
-              {Object.entries(removed).map(([path, value]) => (
-                <div key={path} className="p-2 rounded-lg bg-red-500/5 border border-red-500/20">
-                  <div className="flex items-start gap-2">
-                    <Minus className="h-4 w-4 text-red-600 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 overflow-hidden">
-                      <p className="text-xs font-semibold text-red-600 break-all">{path}</p>
-                      <div className="mt-1 text-xs line-through opacity-60">{renderValue(value)}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="modified" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            <div className="space-y-2 pr-2">
-              {Object.entries(modified).map(([path, change]) => (
-                <div key={path} className="p-2 rounded-lg bg-yellow-500/5 border border-yellow-500/20">
-                  <div className="flex items-start gap-2">
-                    <Edit className="h-4 w-4 text-yellow-600 mt-0.5 flex-shrink-0" />
-                    <div className="flex-1 overflow-hidden">
-                      <p className="text-xs font-semibold text-yellow-600 break-all">{path}</p>
-                      <div className="mt-1 space-y-1">
-                        <div>
-                          <span className="text-xs font-semibold text-red-600">{t("archive.old")}</span>
-                          <span className="text-xs line-through opacity-60">
-                            {renderValue((change as { old: unknown; new: unknown }).old)}
-                          </span>
-                        </div>
-                        <div>
-                          <span className="text-xs font-semibold text-green-600">{t("archive.new")}</span>
-                          <span className="text-xs">
-                            {renderValue((change as { old: unknown; new: unknown }).new)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </ScrollArea>
-        </TabsContent>
-
-        <TabsContent value="commands" className="flex-1 overflow-hidden mt-3">
-          <ScrollArea className="h-full">
-            {(() => {
-              const cmds = [
-                ...generateCommands(added, "added"),
-                ...generateCommands(modified, "modified"),
-                ...generateCommands(removed, "removed"),
-              ];
-              return cmds.length === 0 ? (
-                <div className="text-center py-6 text-muted-foreground text-sm">{t("archive.noCommands")}</div>
-              ) : (
-                <div className="space-y-0.5 pr-2">
-                  {cmds.map((cmd, i) => (
-                    <div
-                      key={i}
-                      className={cn(
-                        "px-2 py-1 rounded font-mono text-xs",
-                        cmd.startsWith("set")
-                          ? "bg-green-500/5 text-green-700 dark:text-green-400"
-                          : "bg-red-500/5 text-red-700 dark:text-red-400"
-                      )}
-                    >
-                      {cmd}
-                    </div>
-                  ))}
-                </div>
-              );
-            })()}
-          </ScrollArea>
-        </TabsContent>
-      </Tabs>
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Main component
-// ---------------------------------------------------------------------------
+import { failedSaveMessage } from "./save-results";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
 const DIFF_LOAD_FAILED = "__diff_load_failed__";
@@ -298,8 +59,9 @@ export function ArchiveRestoreModal({
   const canSeeDiff = canRead(FeatureGroup.CONFIGURATION);
   const cannotRestore = isReadOnly || !canWrite(FeatureGroup.CONFIGURATION);
 
+  // The parent keys this modal by location, so every location starts from fresh state.
+  const [filesLoading, setFilesLoading] = useState(location !== null);
   const [files, setFiles] = useState<ArchiveFile[]>([]);
-  const [filesLoading, setFilesLoading] = useState(false);
   const [filesError, setFilesError] = useState<"archive.noFiles" | "archive.listFailed" | null>(null);
   // The backend's reason when the list failed (a changed SSH host key, say).
   const [filesErrorDetail, setFilesErrorDetail] = useState<string | null>(null);
@@ -308,44 +70,24 @@ export function ArchiveRestoreModal({
   const [selected, setSelected] = useState<string | null>(null);
   const [manualFilename, setManualFilename] = useState("");
 
-  const [diff, setDiff] = useState<ConfigDiff | null>(null);
-  const [diffLoading, setDiffLoading] = useState(false);
-  const [diffError, setDiffError] = useState<string | null>(null);
+  // The last diff answer and the file it is for; a different file reads as still loading.
+  const [diffResult, setDiffResult] = useState<{ filename: string; diff: ConfigDiff | null; error: string | null } | null>(null);
 
   const [showConfirm, setShowConfirm] = useState(false);
   const [restoring, setRestoring] = useState(false);
 
-
   const activeFilename = selected ?? (manualFilename.trim() || null);
+  const diffFilename = location && activeFilename && canSeeDiff ? activeFilename : null;
+  const currentDiff = diffResult && diffResult.filename === diffFilename ? diffResult : null;
+  const diff = currentDiff?.diff ?? null;
+  const diffError = currentDiff?.error ?? null;
+  const diffLoading = diffFilename !== null && currentDiff === null;
 
-  const maskCredentials = (url: string): string => {
-    try {
-      const parsed = new URL(url);
-      if (parsed.password) parsed.password = "***";
-      return parsed.toString();
-    } catch {
-      return url.replace(/:([^@/]+)@/, ":***@");
-    }
-  };
-
-  // Load file list when location changes
+  // Load the file list once for this location.
   useEffect(() => {
-    if (!location) {
-      setFiles([]);
-      setFilesError(null);
-      setFilesErrorDetail(null);
-      setSelected(null);
-      setManualFilename("");
-      setDiff(null);
-      setDiffError(null);
-      setSearch("");
-      return;
-    }
-    // A slow list for an earlier location must not land on this one.
+    if (!location) return;
+    // A list that answers after the modal closed must not land.
     const token = { cancelled: false };
-    setFilesLoading(true);
-    setFilesError(null);
-    setFilesErrorDetail(null);
     systemSettingsService
       .listArchiveFiles(location)
       .then((r) => {
@@ -368,48 +110,36 @@ export function ArchiveRestoreModal({
     };
   }, [location]);
 
-  // Fetch diff whenever active filename changes
+  // Fetch the diff of the active file.
   useEffect(() => {
-    if (!location || !activeFilename || !canSeeDiff) {
-      setDiff(null);
-      setDiffError(null);
-      setDiffLoading(false);
-      return;
-    }
-
+    if (!location || !diffFilename) return;
     const token = { cancelled: false };
-    setDiff(null);
-    setDiffError(null);
-    setDiffLoading(true);
-
     systemSettingsService
-      .getArchiveDiff(location, activeFilename)
+      .getArchiveDiff(location, diffFilename)
       .then((d) => {
-        if (!token.cancelled) setDiff(d);
+        if (!token.cancelled) setDiffResult({ filename: diffFilename, diff: d, error: null });
       })
       .catch((err: unknown) => {
         if (!token.cancelled) {
           // apiClient throws a plain object, not an Error; thrownMessage reads
           // its message and gives the fallback for an empty one.
-          setDiffError(thrownMessage(err, DIFF_LOAD_FAILED));
+          setDiffResult({ filename: diffFilename, diff: null, error: thrownMessage(err, DIFF_LOAD_FAILED) });
         }
-      })
-      .finally(() => {
-        if (!token.cancelled) setDiffLoading(false);
       });
 
     return () => {
       token.cancelled = true;
     };
-  }, [location, activeFilename, canSeeDiff]);
+  }, [location, diffFilename]);
 
   const handleRestore = async () => {
     if (!location || !activeFilename) return;
     setRestoring(true);
     try {
       const r = await systemSettingsService.restoreFromArchive(location, activeFilename);
-      if (!r.success) {
-        toast.error(t("archive.restoreFailed"), r.error ?? t("archive.restoreFailedDetail"));
+      const refused = failedSaveMessage(r, t("archive.restoreFailedDetail"));
+      if (refused) {
+        toast.error(t("archive.restoreFailed"), refused);
       } else {
         toast.success(t("archive.restored"));
         setShowConfirm(false);
@@ -419,7 +149,7 @@ export function ArchiveRestoreModal({
     } catch (err: unknown) {
       // Keep the backend's reason, e.g. the 409 naming who started a
       // pending commit-confirm on this router.
-      toast.error(t("error"), thrownMessage(err, t("archive.restoreUnexpected")));
+      toast.error(tc("error"), thrownMessage(err, t("archive.restoreUnexpected")));
     } finally {
       setRestoring(false);
       setShowConfirm(false);
@@ -444,7 +174,7 @@ export function ArchiveRestoreModal({
               <FileJson className="h-5 w-5" />
               {t("archive.title")}
             </DialogTitle>
-            <DialogDescription>{location && maskCredentials(location)}</DialogDescription>
+            <DialogDescription>{location}</DialogDescription>
           </DialogHeader>
 
           {/* Split panel body */}
@@ -557,7 +287,7 @@ export function ArchiveRestoreModal({
               )}
 
               {activeFilename && !diffLoading && diff && (
-                <DiffPanel diff={diff} />
+                <ConfigDiffView diff={diff} />
               )}
 
               {activeFilename && !canSeeDiff && (

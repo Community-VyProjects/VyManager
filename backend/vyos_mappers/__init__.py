@@ -67,8 +67,7 @@ from .vrf import VrfMapper
 from .vrf import VrfOspfMapper, VrfOspfv3Mapper, VrfBgpMapper
 from .vrf.vrf_versions import get_vrf_mapper
 from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
-from .system.performance_versions import get_system_performance_mapper
-from .system.system_mapper import SystemMapper
+from .system.system import SystemMapper
 from .system.system_versions import get_system_mapper
 from .system.updates import SystemUpdatesMapper
 from .power import PowerMapper
@@ -248,7 +247,6 @@ CommandMapperRegistry.register_feature("vrf_ospfv3", VrfOspfv3Mapper)
 # VRF BGP uses a factory for version-specific mappers. VRF IS-IS has no
 # mapper: its ops run the global IS-IS builder.
 CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)
-CommandMapperRegistry.register_feature("system_performance", get_system_performance_mapper)
 # System general mapper (hostname, login, syslog, conntrack, etc.)
 CommandMapperRegistry.register_feature("system", get_system_mapper)
 # Op-mode show system updates; both versions have it

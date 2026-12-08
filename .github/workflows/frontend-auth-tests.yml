@@ -218,6 +218,22 @@ jobs:
         working-directory: frontend
         run: npm run test:host-mapping-form
 
+      - name: Run system settings save-op tests
+        working-directory: frontend
+        run: npm run test:system-save
+
+      - name: Run commit-confirm banner and config diff tests
+        working-directory: frontend
+        run: npm run test:commit-confirm-banner
+
+      - name: Run picker tests
+        working-directory: frontend
+        run: npm run test:pickers
+
+      - name: Check message catalogs
+        working-directory: frontend
+        run: npm run check:messages
+
       - name: Run DHCP server screen tests
         working-directory: frontend
         run: npm run test:dhcp-server

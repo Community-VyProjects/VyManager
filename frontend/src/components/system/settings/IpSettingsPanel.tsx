@@ -1,26 +1,15 @@
 "use client";
 
-import { useState } from "react";
 import { useTranslations } from "next-intl";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Edit2 } from "lucide-react";
 import {
   systemSettingsService,
   type SystemConfig,
   type SystemCapabilities,
 } from "@/lib/api/system-settings";
-import { useToast } from "@/hooks/useToast";
-import { beginSave } from "@/lib/pending-signal";
+import { ipOps, ipValues, ipv6Ops, ipv6Values } from "@/lib/api/system-save-ops";
+import { EditableCard, FlagField, ListField, TextField, useCardDraft } from "./EditableCard";
+import { EntryListCard } from "./EntryListCard";
+import { rangeProblem } from "./settings-ranges";
 
 interface Props {
   config: SystemConfig;
@@ -29,239 +18,145 @@ interface Props {
   onRefresh: () => void;
 }
 
-export function IpSettingsPanel({ config, isReadOnly, onRefresh }: Props) {
-  const t = useTranslations("systemGeneral");
+export function IpSettingsPanel({ config, capabilities, isReadOnly, onRefresh }: Props) {
+  const t = useTranslations("systemAdvanced");
   const tc = useTranslations("common");
-  const { toast } = useToast();
+  const canEdit = !isReadOnly;
+  const { values } = capabilities;
+  const importTableRange = capabilities.ranges.ip_import_table;
 
-  const ip = config.ip;
-  const ipv6 = config.ipv6;
+  const ip = useCardDraft({
+    loaded: ipValues(config),
+    opsOf: ipOps,
+    save: (before, after) => systemSettingsService.saveIpSettings(before, after),
+    check: (draft) => {
+      const range = rangeProblem([
+        [t("ip.tcpMssBase"), draft.tcpMssBase, capabilities.ranges.ip_tcp_mss_base],
+        [t("ip.tcpMssFloor"), draft.tcpMssFloor, capabilities.ranges.ip_tcp_mss_floor],
+      ]);
+      return range ? tc("rangeError", { ...range }) : null;
+    },
+    savedToast: t("ip.ipSaved"),
+    onRefresh,
+  });
+  const ipv6 = useCardDraft({
+    loaded: ipv6Values(config),
+    opsOf: ipv6Ops,
+    save: (before, after) => systemSettingsService.saveIpv6Settings(before, after),
+    check: () => null,
+    savedToast: t("ip.ipv6Saved"),
+    onRefresh,
+  });
 
-  // IP editing state
-  const [editingIp, setEditingIp] = useState(false);
-  const [ipArpSize, setIpArpSize] = useState(ip?.arp_ndp_table_size ? String(ip.arp_ndp_table_size) : "");
-  const [ipDisableForwarding, setIpDisableForwarding] = useState(ip?.disable_forwarding ?? false);
-  const [ipMultipathIgnore, setIpMultipathIgnore] = useState(ip?.multipath_ignore_unreachable ?? false);
-  const [ipMultipathL4, setIpMultipathL4] = useState(ip?.multipath_layer4_hashing ?? false);
-  const [ipNht, setIpNht] = useState(ip?.nht_no_resolve_via_default ?? false);
-  const [ipSaving, setIpSaving] = useState(false);
-  const [ipError, setIpError] = useState<string | null>(null);
-
-  // IPv6 editing state
-  const [editingIpv6, setEditingIpv6] = useState(false);
-  const [ipv6NeighborSize, setIpv6NeighborSize] = useState(ipv6?.neighbor_table_size ? String(ipv6.neighbor_table_size) : "");
-  const [ipv6DisableForwarding, setIpv6DisableForwarding] = useState(ipv6?.disable_forwarding ?? false);
-  const [ipv6MultipathL4, setIpv6MultipathL4] = useState(ipv6?.multipath_layer4_hashing ?? false);
-  const [ipv6Nht, setIpv6Nht] = useState(ipv6?.nht_no_resolve_via_default ?? false);
-  const [ipv6StrictDad, setIpv6StrictDad] = useState(ipv6?.strict_dad ?? false);
-  const [ipv6Saving, setIpv6Saving] = useState(false);
-  const [ipv6Error, setIpv6Error] = useState<string | null>(null);
-
-  const startEditIp = () => {
-    setIpArpSize(ip?.arp_ndp_table_size ? String(ip.arp_ndp_table_size) : "");
-    setIpDisableForwarding(ip?.disable_forwarding ?? false);
-    setIpMultipathIgnore(ip?.multipath_ignore_unreachable ?? false);
-    setIpMultipathL4(ip?.multipath_layer4_hashing ?? false);
-    setIpNht(ip?.nht_no_resolve_via_default ?? false);
-    setIpError(null);
-    setEditingIp(true);
-  };
-
-  const handleSaveIp = async () => {
-    const staged = beginSave();
-    setIpSaving(true);
-    setIpError(null);
-    try {
-      const result = await systemSettingsService.updateIpSettings({
-        arpNdpTableSize: ipArpSize ? parseInt(ipArpSize, 10) : null,
-        clearArpNdpTableSize: !ipArpSize,
-        disableForwarding: ipDisableForwarding,
-        multipathIgnoreUnreachable: ipMultipathIgnore,
-        multipathLayer4Hashing: ipMultipathL4,
-        nhtNoResolveViaDefault: ipNht,
-      });
-      if (!result.success) { setIpError(result.error ?? t("ip.saveIpFailed")); return; }
-      if (staged()) toast.staged(t("ip.ipSaved"));
-      setEditingIp(false);
-      onRefresh();
-    } catch { setIpError(t("unexpectedError")); }
-    finally { setIpSaving(false); }
-  };
-
-  const startEditIpv6 = () => {
-    setIpv6NeighborSize(ipv6?.neighbor_table_size ? String(ipv6.neighbor_table_size) : "");
-    setIpv6DisableForwarding(ipv6?.disable_forwarding ?? false);
-    setIpv6MultipathL4(ipv6?.multipath_layer4_hashing ?? false);
-    setIpv6Nht(ipv6?.nht_no_resolve_via_default ?? false);
-    setIpv6StrictDad(ipv6?.strict_dad ?? false);
-    setIpv6Error(null);
-    setEditingIpv6(true);
-  };
-
-  const handleSaveIpv6 = async () => {
-    const staged = beginSave();
-    setIpv6Saving(true);
-    setIpv6Error(null);
-    try {
-      const result = await systemSettingsService.updateIpv6Settings({
-        neighborTableSize: ipv6NeighborSize ? parseInt(ipv6NeighborSize, 10) : null,
-        clearNeighborTableSize: !ipv6NeighborSize,
-        disableForwarding: ipv6DisableForwarding,
-        multipathLayer4Hashing: ipv6MultipathL4,
-        nhtNoResolveViaDefault: ipv6Nht,
-        strictDad: ipv6StrictDad,
-      });
-      if (!result.success) { setIpv6Error(result.error ?? t("ip.saveIpv6Failed")); return; }
-      if (staged()) toast.staged(t("ip.ipv6Saved"));
-      setEditingIpv6(false);
-      onRefresh();
-    } catch { setIpv6Error(t("unexpectedError")); }
-    finally { setIpv6Saving(false); }
-  };
+  const ipFlags = [
+    { key: "disableForwarding", label: t("ip.disableForwarding") },
+    { key: "multipathIgnoreUnreachable", label: t("ip.multipathIgnoreUnreachable") },
+    { key: "multipathLayer4Hashing", label: t("ip.multipathLayer4Hashing") },
+    { key: "nhtNoResolveViaDefault", label: t("ip.nhtNoResolveViaDefault") },
+  ] as const;
+  const ipv6Flags = [
+    { key: "disableForwarding", label: t("ip.disableForwarding") },
+    { key: "multipathLayer4Hashing", label: t("ip.multipathLayer4Hashing") },
+    { key: "nhtNoResolveViaDefault", label: t("ip.nhtNoResolveViaDefault") },
+    { key: "strictDad", label: t("ip.strictDad") },
+  ] as const;
 
   return (
     <div className="space-y-6">
-      {/* IP Settings */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("ip.ipv4Title")}</CardTitle>
-              <CardDescription>{t("ip.ipv4Description")}</CardDescription>
-            </div>
-            {!isReadOnly && (
-              editingIp ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setEditingIp(false); setIpError(null); }} disabled={ipSaving}>{tc("cancel")}</Button>
-                  <Button size="sm" onClick={handleSaveIp} disabled={ipSaving}>{ipSaving ? tc("saving") : tc("save")}</Button>
-                </div>
-              ) : (
-                <Button variant="outline" size="sm" onClick={startEditIp}>
-                  <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-                </Button>
-              )
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {ipError && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{ipError}</pre>
-              </div>
-            </div>
-          )}
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t("ip.arpNdpTableSize")}</Label>
-              {editingIp ? (
-                <Input
-                  type="number"
-                  min="0"
-                  value={ipArpSize}
-                  onChange={(e) => setIpArpSize(e.target.value)}
-                  placeholder={tc("default")}
-                  className="max-w-xs"
-                />
-              ) : (
-                <p className="text-sm font-medium">
-                  {ip?.arp_ndp_table_size?.toLocaleString() ?? <span className="text-muted-foreground">{tc("default")}</span>}
-                </p>
-              )}
-            </div>
+      <EditableCard title={t("ip.ipv4Title")} card={ip} canEdit={canEdit}>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <ListField
+            id="ip-arp-table-size"
+            label={t("ip.arpNdpTableSize")}
+            value={ip.shown.arpTableSize}
+            names={values.table_sizes}
+            editing={ip.editing}
+            onChange={(arpTableSize) => ip.update({ arpTableSize })}
+          />
+          <ListField
+            id="ip-tcp-mss-probing"
+            label={t("ip.tcpMssProbing")}
+            value={ip.shown.tcpMssProbing}
+            names={values.tcp_mss_probing}
+            editing={ip.editing}
+            onChange={(tcpMssProbing) => ip.update({ tcpMssProbing })}
+          />
+          <TextField
+            id="ip-tcp-mss-base"
+            label={t("ip.tcpMssBase")}
+            value={ip.shown.tcpMssBase}
+            editing={ip.editing}
+            bounds={capabilities.ranges.ip_tcp_mss_base}
+            onChange={(tcpMssBase) => ip.update({ tcpMssBase })}
+          />
+          <TextField
+            id="ip-tcp-mss-floor"
+            label={t("ip.tcpMssFloor")}
+            value={ip.shown.tcpMssFloor}
+            editing={ip.editing}
+            bounds={capabilities.ranges.ip_tcp_mss_floor}
+            onChange={(tcpMssFloor) => ip.update({ tcpMssFloor })}
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-8">
+          {ipFlags.map(({ key, label }) => (
+            <FlagField
+              key={key}
+              id={`ip-${key}`}
+              label={label}
+              checked={ip.shown[key]}
+              editing={ip.editing}
+              onChange={(checked) => ip.update({ [key]: checked })}
+            />
+          ))}
+        </div>
+      </EditableCard>
 
-            {[
-              { label: t("ip.disableForwarding"), key: "disableForwarding" as const, val: editingIp ? ipDisableForwarding : (ip?.disable_forwarding ?? false), set: setIpDisableForwarding },
-              { label: t("ip.multipathIgnoreUnreachable"), key: "multipathIgnoreUnreachable" as const, val: editingIp ? ipMultipathIgnore : (ip?.multipath_ignore_unreachable ?? false), set: setIpMultipathIgnore },
-              { label: t("ip.multipathLayer4Hashing"), key: "multipathLayer4Hashing" as const, val: editingIp ? ipMultipathL4 : (ip?.multipath_layer4_hashing ?? false), set: setIpMultipathL4 },
-              { label: t("ip.nhtNoResolveViaDefault"), key: "nhtNoResolveViaDefault" as const, val: editingIp ? ipNht : (ip?.nht_no_resolve_via_default ?? false), set: setIpNht },
-            ].map(({ label, val, set }) => (
-              <div key={label} className="flex items-center justify-between py-1">
-                <Label className="text-sm">{label}</Label>
-                {editingIp ? (
-                  <Checkbox checked={val} onCheckedChange={(v) => set(!!v)} />
-                ) : (
-                  <span className={`text-sm font-medium ${val ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`}>
-                    {val ? tc("enabled") : tc("disabled")}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <EntryListCard
+        id="ip-import-table"
+        title={t("ip.importTables")}
+        emptyText={t("ip.noImportTables")}
+        nameLabel={t("ip.table")}
+        entries={(config.ip?.import_tables ?? []).map((table) => ({ name: table, value: "" }))}
+        canEdit={canEdit}
+        nameField={{ kind: "text", numeric: true, placeholder: tc("rangePlaceholder", { ...importTableRange }) }}
+        checkAdd={(table) => {
+          const range = rangeProblem([[t("ip.table"), table, importTableRange]]);
+          return range ? tc("rangeError", { ...range }) : null;
+        }}
+        onAdd={(table) => systemSettingsService.addIpImportTable(table)}
+        onRemove={(table) => systemSettingsService.deleteIpImportTable(table)}
+        removeTitle={t("ip.removeImportTableTitle")}
+        removeDescription={(table) => t("ip.removeImportTableConfirm", { table })}
+        savedToast={t("ip.importTableAdded")}
+        removedToast={t("ip.importTableRemoved")}
+        onChanged={onRefresh}
+      />
 
-      {/* IPv6 Settings */}
-      <Card>
-        <CardHeader>
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle>{t("ip.ipv6Title")}</CardTitle>
-              <CardDescription>{t("ip.ipv6Description")}</CardDescription>
-            </div>
-            {!isReadOnly && (
-              editingIpv6 ? (
-                <div className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { setEditingIpv6(false); setIpv6Error(null); }} disabled={ipv6Saving}>{tc("cancel")}</Button>
-                  <Button size="sm" onClick={handleSaveIpv6} disabled={ipv6Saving}>{ipv6Saving ? tc("saving") : tc("save")}</Button>
-                </div>
-              ) : (
-                <Button variant="outline" size="sm" onClick={startEditIpv6}>
-                  <Edit2 className="h-4 w-4 mr-2" />{tc("edit")}
-                </Button>
-              )
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {ipv6Error && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono">{ipv6Error}</pre>
-              </div>
-            </div>
-          )}
-          <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t("ip.neighborTableSize")}</Label>
-              {editingIpv6 ? (
-                <Input
-                  type="number"
-                  min="0"
-                  value={ipv6NeighborSize}
-                  onChange={(e) => setIpv6NeighborSize(e.target.value)}
-                  placeholder={tc("default")}
-                  className="max-w-xs"
-                />
-              ) : (
-                <p className="text-sm font-medium">
-                  {ipv6?.neighbor_table_size?.toLocaleString() ?? <span className="text-muted-foreground">{tc("default")}</span>}
-                </p>
-              )}
-            </div>
-
-            {[
-              { label: t("ip.disableForwarding"), val: editingIpv6 ? ipv6DisableForwarding : (ipv6?.disable_forwarding ?? false), set: setIpv6DisableForwarding },
-              { label: t("ip.multipathLayer4Hashing"), val: editingIpv6 ? ipv6MultipathL4 : (ipv6?.multipath_layer4_hashing ?? false), set: setIpv6MultipathL4 },
-              { label: t("ip.nhtNoResolveViaDefault"), val: editingIpv6 ? ipv6Nht : (ipv6?.nht_no_resolve_via_default ?? false), set: setIpv6Nht },
-              { label: t("ip.strictDad"), val: editingIpv6 ? ipv6StrictDad : (ipv6?.strict_dad ?? false), set: setIpv6StrictDad },
-            ].map(({ label, val, set }) => (
-              <div key={label} className="flex items-center justify-between py-1">
-                <Label className="text-sm">{label}</Label>
-                {editingIpv6 ? (
-                  <Checkbox checked={val} onCheckedChange={(v) => set(!!v)} />
-                ) : (
-                  <span className={`text-sm font-medium ${val ? "text-green-600 dark:text-green-400" : "text-muted-foreground"}`}>
-                    {val ? tc("enabled") : tc("disabled")}
-                  </span>
-                )}
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
+      <EditableCard title={t("ip.ipv6Title")} card={ipv6} canEdit={canEdit}>
+        <div className="max-w-xs">
+          <ListField
+            id="ipv6-neighbor-table-size"
+            label={t("ip.neighborTableSize")}
+            value={ipv6.shown.neighborTableSize}
+            names={values.table_sizes}
+            editing={ipv6.editing}
+            onChange={(neighborTableSize) => ipv6.update({ neighborTableSize })}
+          />
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-y-3 gap-x-8">
+          {ipv6Flags.map(({ key, label }) => (
+            <FlagField
+              key={key}
+              id={`ipv6-${key}`}
+              label={label}
+              checked={ipv6.shown[key]}
+              editing={ipv6.editing}
+              onChange={(checked) => ipv6.update({ [key]: checked })}
+            />
+          ))}
+        </div>
+      </EditableCard>
     </div>
   );
 }

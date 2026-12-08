@@ -1,9 +1,8 @@
 """
-System-related mappers (option performance, general system settings, etc.)
+System-related mappers (general system settings, op-mode updates).
 """
 
-from .performance import SystemPerformanceMapper
-from .system_mapper import SystemMapper
+from .system import SystemMapper
 from .updates import SystemUpdatesMapper
 
-__all__ = ["SystemPerformanceMapper", "SystemMapper", "SystemUpdatesMapper"]
+__all__ = ["SystemMapper", "SystemUpdatesMapper"]

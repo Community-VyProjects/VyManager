@@ -14,7 +14,8 @@
     "noModified": "没有修改项",
     "old": "旧值：",
     "new": "新值：",
-    "noCommands": "没有可显示的命令"
+    "noCommands": "没有可显示的命令",
+    "noDifferences": "与当前配置无差异"
   },
   "banner": {
     "commitConfirmTitle": "确认提交已激活——请在更改自动回滚前确认",

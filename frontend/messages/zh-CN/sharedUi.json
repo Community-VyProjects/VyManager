@@ -7,7 +7,8 @@
   "interfaceSelect": {
     "placeholder": "选择接口",
     "loading": "正在加载接口...",
-    "empty": "没有可用的接口"
+    "empty": "没有可用的接口",
+    "loadFailed": "加载接口失败"
   },
   "theme": {
     "title": "主题",

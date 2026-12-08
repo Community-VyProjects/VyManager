@@ -1,76 +1,50 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, MapPin, Plus, X } from "lucide-react";
-import { systemSettingsService } from "@/lib/api/system-settings";
-import { buildHostMappingCreate, hostMappingProblem, staticHostListWithDraft } from "./host-mapping-form";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MapPin } from "lucide-react";
+import { systemSettingsService, type StaticHostEntry } from "@/lib/api/system-settings";
+import { useSettingsSave } from "./EditableCard";
+import { buildHostMappingCreate, hostMappingProblem, invalidHostAddress } from "./host-mapping-form";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** null = add a mapping; otherwise the stored host being edited. */
+  entry: StaticHostEntry | null;
+  /** Configured host names, refused on add. */
+  existingNames: string[];
   onSuccess: () => void;
 }
 
-export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
+/** The page passes a fresh `key` on every open, so the fields seed from the props. */
+export function HostMappingModal({ open, onOpenChange, entry, existingNames, onSuccess }: Props) {
   const t = useTranslations("systemGeneral");
   const tc = useTranslations("common");
-  const [hostname, setHostname] = useState("");
-  const [inetList, setInetList] = useState<string[]>([]);
+  const isEdit = !!entry;
+  const [hostname, setHostname] = useState(entry?.hostname ?? "");
+  const [inetList, setInetList] = useState<string[]>(entry?.inet ?? []);
   const [inetInput, setInetInput] = useState("");
-  const [aliases, setAliases] = useState<string[]>([]);
+  const [aliases, setAliases] = useState<string[]>(entry?.aliases ?? []);
   const [aliasInput, setAliasInput] = useState("");
-  const [loading, setLoading] = useState(false);
+  const { busy: loading, run } = useSettingsSave(onSuccess);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) {
-      setHostname("");
-      setInetList([]);
-      setInetInput("");
-      setAliases([]);
-      setAliasInput("");
-      setError(null);
-    }
-  }, [open]);
-
-  const close = () => {
-    setError(null);
-    onOpenChange(false);
-  };
-
   // Escape, a click outside and Cancel: not while a save is running.
-  const handleClose = () => {
-    if (!loading) close();
-  };
-
-  const addInet = () => {
-    setInetList(staticHostListWithDraft(inetList, inetInput));
-    setInetInput("");
-  };
-
-  const removeInet = (ip: string) => {
-    setInetList((prev) => prev.filter((i) => i !== ip));
-  };
-
-  const addAlias = () => {
-    setAliases(staticHostListWithDraft(aliases, aliasInput));
-    setAliasInput("");
-  };
-
-  const removeAlias = (alias: string) => {
-    setAliases((prev) => prev.filter((a) => a !== alias));
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -79,9 +53,15 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
 
     // A value typed but not yet added with "+" or Enter still counts.
     const draft = { hostname, inet: inetList, inetInput, aliases, aliasInput };
-    const problem = hostMappingProblem(draft);
+    const problem = hostMappingProblem(draft, isEdit ? null : existingNames);
     if (problem) {
-      setError(t(`hostModal.${problem}`));
+      setError(
+        problem === "exists"
+          ? tc("alreadyConfigured", { name: hostname.trim() })
+          : problem === "ipInvalid"
+            ? t("hostModal.ipInvalid", { address: invalidHostAddress(draft) ?? "" })
+            : t(`hostModal.${problem}`),
+      );
       return;
     }
     const create = buildHostMappingCreate(draft);
@@ -90,134 +70,72 @@ export function HostMappingModal({ open, onOpenChange, onSuccess }: Props) {
     setAliases(create.aliases);
     setAliasInput("");
 
-    setLoading(true);
-    try {
-      const result = await systemSettingsService.createStaticHost(
-        create.hostname,
-        create.inet,
-        create.aliases,
+    const host = entry?.hostname ?? create.hostname;
+    const send = () =>
+      systemSettingsService.saveStaticHost(
+        host,
+        entry ? { inet: entry.inet, aliases: entry.aliases } : null,
+        { inet: create.inet, aliases: create.aliases },
       );
-
-      if (!result.success) {
-        setError(result.error ?? t("hostModal.createFailed"));
-        return;
-      }
-
-      close();
-      onSuccess();
-    } catch {
-      setError(t("unexpectedError"));
-    } finally {
-      setLoading(false);
-    }
+    if (await run(send, t("hostModal.saved", { name: host }), setError)) onOpenChange(false);
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-[480px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-[480px] max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <MapPin className="h-5 w-5" />
-            {t("hostModal.title")}
+            {isEdit ? t("hostModal.editTitle", { name: entry.hostname }) : t("hostModal.title")}
           </DialogTitle>
-          <DialogDescription>
-            {t("hostModal.description")}
-          </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          {error && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono break-words">
-                  {error}
-                </pre>
-              </div>
-            </div>
-          )}
+          <FormErrorLine message={error} />
 
           <div className="space-y-2">
-            <Label htmlFor="hostname">{t("general.hostname")}</Label>
+            <Label htmlFor="host-mapping-hostname">{t("general.hostname")}</Label>
             <Input
-              id="hostname"
+              id="host-mapping-hostname"
               value={hostname}
               onChange={(e) => setHostname(e.target.value)}
+              disabled={isEdit}
               placeholder="myserver.local"
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("hostModal.ipAddresses")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={inetInput}
-                onChange={(e) => setInetInput(e.target.value)}
-                placeholder="192.168.1.100"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addInet();
-                  }
-                }}
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addInet}>
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            {inetList.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {inetList.map((ip) => (
-                  <Badge key={ip} variant="secondary" className="flex items-center gap-1 font-mono">
-                    {ip}
-                    <button type="button" onClick={() => removeInet(ip)}>
-                      <X className="h-3 w-3 ml-1" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </div>
+          <MultiValueInput
+            id="host-mapping-inet"
+            label={t("hostModal.ipAddresses")}
+            values={inetList}
+            onChange={setInetList}
+            draft={inetInput}
+            onDraftChange={setInetInput}
+            placeholder="192.0.2.100"
+            addLabel={tc("addValue", { label: t("hostModal.ipAddresses") })}
+            removeLabel={(value) => tc("removeValue", { value })}
+            disabled={loading}
+          />
 
-          {/* Aliases */}
-          <div className="space-y-2">
-            <Label>{t("hostModal.aliasesOptional")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={aliasInput}
-                onChange={(e) => setAliasInput(e.target.value)}
-                placeholder="myserver"
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addAlias();
-                  }
-                }}
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addAlias}>
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            {aliases.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {aliases.map((a) => (
-                  <Badge key={a} variant="secondary" className="flex items-center gap-1">
-                    {a}
-                    <button type="button" onClick={() => removeAlias(a)}>
-                      <X className="h-3 w-3 ml-1" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </div>
+          <MultiValueInput
+            id="host-mapping-aliases"
+            label={t("hostModal.aliasesOptional")}
+            values={aliases}
+            onChange={setAliases}
+            draft={aliasInput}
+            onDraftChange={setAliasInput}
+            placeholder="myserver"
+            addLabel={tc("addValue", { label: t("hostMap.aliases") })}
+            removeLabel={(value) => tc("removeValue", { value })}
+            disabled={loading}
+          />
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
               {tc("cancel")}
             </Button>
             <Button type="submit" disabled={loading}>
-              {loading ? t("hostModal.adding") : t("hostMap.addMapping")}
+              {loading ? tc("saving") : isEdit ? tc("saveChanges") : t("hostMap.addMapping")}
             </Button>
           </div>
         </form>

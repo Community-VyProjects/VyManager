@@ -1,13 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,231 +20,265 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import { AlertCircle, Plus, X, Server } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Plus, X } from "lucide-react";
 import {
   systemSettingsService,
   type SyslogFacility,
+  type SystemConfig,
 } from "@/lib/api/system-settings";
+import { syslogTargetValues, type SyslogTargetKind, type SyslogTargetValues } from "@/lib/api/system-save-ops";
+import type { SettingsRun } from "./EditableCard";
+import { validName } from "./log-flow-form";
+import { rangeProblem, type NumberBounds } from "./settings-ranges";
 
 interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  kind: SyslogTargetKind;
+  /** The entry edited, or null to add one. */
+  name: string | null;
+  config: SystemConfig;
+  existingNames: string[];
   facilities: string[];
   levels: string[];
-  supportsFormat: boolean;
-  onSuccess: () => void;
+  /** Remote host `port` bounds (capabilities `ranges`). */
+  portRange: NumberBounds;
+  saving: boolean;
+  /** The panel's save (useSettingsSave). */
+  run: SettingsRun;
 }
 
-export function SyslogRemoteModal({ open, onOpenChange, facilities, levels, supportsFormat, onSuccess }: Props) {
+/** Add or edit a remote host, or a 1.4 file or user target. */
+export function SyslogRemoteModal({
+  open,
+  onOpenChange,
+  kind,
+  name,
+  config,
+  existingNames,
+  facilities,
+  levels,
+  portRange,
+  saving,
+  run,
+}: Props) {
   const t = useTranslations("systemSyslog");
   const tc = useTranslations("common");
-  const [host, setHost] = useState("");
-  const [port, setPort] = useState("");
-  const [facList, setFacList] = useState<SyslogFacility[]>([]);
-  const [facInput, setFacInput] = useState("all");
-  const [levelInput, setLevelInput] = useState("info");
-  const [includeTimezone, setIncludeTimezone] = useState(false);
-  const [octetCounted, setOctetCounted] = useState(false);
-  const [loading, setLoading] = useState(false);
+  const loaded: SyslogTargetValues | null = name === null ? null : syslogTargetValues(kind, config, name);
+  const [draft, setDraft] = useState<SyslogTargetValues>(loaded ?? syslogTargetValues(kind, config, null));
+  const [facility, setFacility] = useState("");
+  const [level, setLevel] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const remote = kind === "remote";
+  const free = facilities.filter((entry) => !draft.facilities.some((chosen) => chosen.facility === entry));
+  // A 1.4 user target names a configured login user (lab `allowed: listNodes system login user`).
+  const loginUsers = config.login.users
+    .map((user) => user.username)
+    .filter((username) => !existingNames.includes(username));
 
-  useEffect(() => {
-    if (open) {
-      setHost("");
-      setPort("");
-      setFacList([]);
-      setFacInput("all");
-      setLevelInput("info");
-      setIncludeTimezone(false);
-      setOctetCounted(false);
-      setError(null);
-    }
-  }, [open]);
-
-  const handleClose = () => {
-    setError(null);
-    onOpenChange(false);
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
   const addFacility = () => {
-    const exists = facList.some((f) => f.facility === facInput);
-    if (!exists) {
-      setFacList((prev) => [...prev, { facility: facInput, level: levelInput }]);
+    if (!facility || !level) {
+      setError(t("syslog.facilityLevelRequired"));
+      return;
     }
-  };
-
-  const removeFacility = (fac: string) => {
-    setFacList((prev) => prev.filter((f) => f.facility !== fac));
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
     setError(null);
-
-    if (!host.trim()) {
-      setError(t("remoteModal.hostRequired"));
-      return;
-    }
-    if (facList.length === 0) {
-      setError(t("remoteModal.facilityRequired"));
-      return;
-    }
-
-    setLoading(true);
-    try {
-      const result = await systemSettingsService.createSyslogRemoteHost(
-        host.trim(),
-        facList,
-        port ? parseInt(port, 10) : null,
-        supportsFormat ? includeTimezone : undefined,
-        supportsFormat ? octetCounted : undefined,
-      );
-
-      if (!result.success) {
-        setError(result.error ?? tc("operationFailed"));
-        return;
-      }
-
-      handleClose();
-      onSuccess();
-    } catch {
-      setError(t("unexpectedError"));
-    } finally {
-      setLoading(false);
-    }
+    setDraft({ ...draft, facilities: [...draft.facilities, { facility, level }] });
+    setFacility("");
+    setLevel("");
   };
+
+  const setLevelOf = (target: string, next: string) =>
+    setDraft({
+      ...draft,
+      facilities: draft.facilities.map((entry) => (entry.facility === target ? { ...entry, level: next } : entry)),
+    });
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const target = draft.name.trim();
+    if (!validName(target)) {
+      setError(t("targetModal.nameRequired"));
+      return;
+    }
+    if (!loaded && existingNames.includes(target)) {
+      setError(tc("alreadyConfigured", { name: target }));
+      return;
+    }
+    // A facility and level picked but not yet added with "+" still count.
+    if ((facility || level) && !(facility && level)) {
+      setError(t("syslog.facilityLevelRequired"));
+      return;
+    }
+    const picked: SyslogFacility[] = facility && level ? [{ facility, level }] : [];
+    const chosen = [...draft.facilities, ...picked];
+    // A new target needs a facility; an edit may remove the last one (the bare target stays).
+    if (!loaded && chosen.length === 0) {
+      setError(t("targetModal.facilityRequired"));
+      return;
+    }
+    const range = remote ? rangeProblem([[tc("port"), draft.port, portRange]]) : null;
+    if (range) {
+      setError(tc("rangeError", { ...range }));
+      return;
+    }
+    setError(null);
+    const after = { ...draft, name: target, facilities: chosen };
+    setDraft(after);
+    setFacility("");
+    setLevel("");
+    const saved = await run(
+      () => systemSettingsService.saveSyslogTarget(kind, loaded, after),
+      t("targetModal.saved", { name: target }),
+      setError,
+    );
+    if (saved) onOpenChange(false);
+  };
+
+  const title = {
+    remote: loaded ? t("targetModal.editHost") : t("targetModal.addHost"),
+    file: loaded ? t("targetModal.editFile") : t("targetModal.addFile"),
+    user: loaded ? t("targetModal.editUser") : t("targetModal.addUser"),
+  }[kind];
+  const nameLabel = { remote: t("syslog.host"), file: t("syslog.filename"), user: tc("username") }[kind];
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
-      <DialogContent className="sm:max-w-[520px]">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-[560px] max-h-[85vh] overflow-y-auto" aria-describedby={undefined}>
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Server className="h-5 w-5" />
-            {t("remoteModal.title")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("remoteModal.description")}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="space-y-4 py-2">
-          {error && (
-            <div className="rounded-lg border border-destructive/20 bg-destructive/10 p-3">
-              <div className="flex items-start gap-2">
-                <AlertCircle className="h-5 w-5 text-destructive flex-shrink-0 mt-0.5" />
-                <pre className="text-sm text-destructive whitespace-pre-wrap font-mono break-words">
-                  {error}
-                </pre>
-              </div>
-            </div>
-          )}
+        <form onSubmit={submit} className="space-y-4 py-2">
+          <FormErrorLine message={error} />
 
           <div className="grid grid-cols-3 gap-3">
-            <div className="col-span-2 space-y-2">
-              <Label htmlFor="host">{t("remoteModal.hostIp")}</Label>
-              <Input
-                id="host"
-                value={host}
-                onChange={(e) => setHost(e.target.value)}
-                placeholder="192.168.1.100"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="port">{t("remoteModal.portOptional")}</Label>
-              <Input
-                id="port"
-                type="number"
-                min="1"
-                max="65535"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                placeholder="514"
-              />
-            </div>
-          </div>
-
-          {/* Facilities */}
-          <div className="space-y-2">
-            <Label>{t("syslog.facilities")}</Label>
-            <div className="flex flex-wrap gap-2 min-h-[2rem] p-2 rounded-md border bg-muted/30">
-              {facList.map((f) => (
-                <Badge key={f.facility} variant="secondary" className="flex items-center gap-1">
-                  {f.facility}/{f.level}
-                  <button type="button" onClick={() => removeFacility(f.facility)}>
-                    <X className="h-3 w-3 ml-1" />
-                  </button>
-                </Badge>
-              ))}
-              {facList.length === 0 && (
-                <span className="text-xs text-muted-foreground">{t("remoteModal.noFacilities")}</span>
+            <div className={remote ? "col-span-2 space-y-2" : "col-span-3 space-y-2"}>
+              <Label htmlFor="syslog-target-name">{nameLabel}</Label>
+              {kind === "user" ? (
+                <NamedListSelect
+                  id="syslog-target-name"
+                  value={draft.name}
+                  names={loginUsers}
+                  disabled={!!loaded}
+                  onValueChange={(username) => setDraft({ ...draft, name: username })}
+                />
+              ) : (
+                <Input
+                  id="syslog-target-name"
+                  value={draft.name}
+                  disabled={!!loaded}
+                  onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                  className="font-mono"
+                />
               )}
             </div>
-
-            <div className="flex gap-2 items-end">
-              <div className="flex-1 space-y-1">
-                <Label className="text-xs text-muted-foreground">{t("facility")}</Label>
-                <Select value={facInput} onValueChange={setFacInput}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {facilities.map((f) => (
-                      <SelectItem key={f} value={f}>{f}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+            {remote && (
+              <div className="space-y-2">
+                <Label htmlFor="syslog-target-port">{tc("port")}</Label>
+                <Input
+                  id="syslog-target-port"
+                  inputMode="numeric"
+                  value={draft.port}
+                  placeholder={tc("rangePlaceholder", { ...portRange })}
+                  onChange={(e) => setDraft({ ...draft, port: e.target.value })}
+                />
               </div>
-              <div className="flex-1 space-y-1">
-                <Label className="text-xs text-muted-foreground">{t("level")}</Label>
-                <Select value={levelInput} onValueChange={setLevelInput}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {levels.map((l) => (
-                      <SelectItem key={l} value={l}>{l}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <Button type="button" variant="outline" size="sm" onClick={addFacility}>
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
+            )}
           </div>
 
-          {supportsFormat && (
+          <div className="space-y-2">
+            <Label>{t("syslog.facilities")}</Label>
+            <div className="space-y-2 rounded-md border bg-muted/30 p-2">
+              {draft.facilities.length === 0 && (
+                <span className="text-xs text-muted-foreground">{t("targetModal.noFacilities")}</span>
+              )}
+              {draft.facilities.map((entry) => (
+                <div key={entry.facility} className="flex items-center gap-2">
+                  <Badge variant="secondary" className="font-mono">{entry.facility}</Badge>
+                  <Select value={entry.level} onValueChange={(next) => setLevelOf(entry.facility, next)}>
+                    <SelectTrigger className="w-36" aria-label={t("syslog.levelOf", { facility: entry.facility })}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {levels.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    aria-label={tc("removeValue", { value: entry.facility })}
+                    onClick={() =>
+                      setDraft({ ...draft, facilities: draft.facilities.filter((chosen) => chosen.facility !== entry.facility) })
+                    }
+                  >
+                    <X className="h-3 w-3" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+
+            {free.length > 0 && (
+              <div className="flex gap-2 items-end">
+                <div className="flex-1 space-y-1">
+                  <Label htmlFor="syslog-target-facility" className="text-xs text-muted-foreground">{t("facility")}</Label>
+                  <Select value={facility} onValueChange={setFacility}>
+                    <SelectTrigger id="syslog-target-facility"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {free.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex-1 space-y-1">
+                  <Label htmlFor="syslog-target-level" className="text-xs text-muted-foreground">{t("level")}</Label>
+                  <Select value={level} onValueChange={setLevel}>
+                    <SelectTrigger id="syslog-target-level"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {levels.map((value) => <SelectItem key={value} value={value}>{value}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <Button type="button" variant="outline" size="sm" aria-label={t("syslog.addFacility")} onClick={addFacility}>
+                  <Plus className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
+          </div>
+
+          {remote && (
             <div className="space-y-2">
-              <Label>{t("remoteModal.messageFormat")}</Label>
               <div className="flex items-center gap-2">
                 <Checkbox
-                  id="fmt-tz"
-                  checked={includeTimezone}
-                  onCheckedChange={(v) => setIncludeTimezone(!!v)}
+                  id="syslog-target-tz"
+                  checked={draft.includeTimezone}
+                  onCheckedChange={(value) => setDraft({ ...draft, includeTimezone: value === true })}
                 />
-                <Label htmlFor="fmt-tz" className="text-sm font-normal">
-                  {t("includeTimezone")}
-                </Label>
+                <Label htmlFor="syslog-target-tz" className="text-sm font-normal">{t("includeTimezone")}</Label>
               </div>
               <div className="flex items-center gap-2">
                 <Checkbox
-                  id="fmt-octet"
-                  checked={octetCounted}
-                  onCheckedChange={(v) => setOctetCounted(!!v)}
+                  id="syslog-target-octet"
+                  checked={draft.octetCounted}
+                  onCheckedChange={(value) => setDraft({ ...draft, octetCounted: value === true })}
                 />
-                <Label htmlFor="fmt-octet" className="text-sm font-normal">
-                  {t("octetCounted")}
-                </Label>
+                <Label htmlFor="syslog-target-octet" className="text-sm font-normal">{t("octetCounted")}</Label>
               </div>
             </div>
           )}
 
           <div className="flex justify-end gap-2 pt-2">
-            <Button type="button" variant="outline" onClick={handleClose} disabled={loading}>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
               {tc("cancel")}
             </Button>
-            <Button type="submit" disabled={loading}>
-              {loading ? t("remoteModal.adding") : t("syslog.addHost")}
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : tc("save")}
             </Button>
           </div>
         </form>

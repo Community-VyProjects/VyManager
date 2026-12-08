@@ -435,8 +435,8 @@ def _patch_archive_endpoint(monkeypatch, error):
             return "1.4"
 
     class _Mapper:
-        def parse_config_management(self, system_cfg):
-            return {"archive_locations": ["sftp://backup.example/cfg/"]}
+        def archive_locations(self, system_cfg):
+            return ["sftp://backup.example/cfg/"]
 
     async def fail(*args, **kwargs):
         raise error
@@ -718,8 +718,8 @@ def test_archive_and_container_pins_do_not_join_the_handler_transaction(monkeypa
             return "1.4"
 
     class _Mapper:
-        def parse_config_management(self, system_cfg):
-            return {"archive_locations": ["sftp://backup.example/cfg/"]}
+        def archive_locations(self, system_cfg):
+            return ["sftp://backup.example/cfg/"]
 
     monkeypatch.setattr(system_router, "require_read_permission", allow)
     monkeypatch.setattr(system_router, "get_session_vyos_service", lambda request: _Service())
