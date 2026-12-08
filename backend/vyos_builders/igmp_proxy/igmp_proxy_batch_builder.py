@@ -5,8 +5,9 @@ Provides all batch operations for IGMP proxy configuration.
 No version differences between VyOS 1.4 and 1.5.
 """
 
-from typing import Dict, Any
+from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.igmp_proxy.igmp_proxy import IgmpProxyMapper
 from vyos_builders.base import BatchBuilder
 
 
@@ -18,86 +19,74 @@ class IgmpProxyBatchBuilder(BatchBuilder):
         self.mapper_key = "igmp_proxy"
         self.mappers = {self.mapper_key: CommandMapperRegistry.get_mapper(self.mapper_key, version)}
 
+    @property
+    def m(self) -> IgmpProxyMapper:
+        return cast(IgmpProxyMapper, self.mappers[self.mapper_key])
+
     # ========================================================================
     # Global Operations
     # ========================================================================
 
+    def delete_igmp_proxy(self) -> "IgmpProxyBatchBuilder":
+        return self.add_delete(self.m.get_igmp_proxy_path())
+
     def set_disable(self) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_disable_path()
-        return self.add_set(path)
+        return self.add_set(self.m.get_disable_path())
 
     def delete_disable(self) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_disable_path()
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_disable_path())
 
     def set_disable_quickleave(self) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_disable_quickleave_path()
-        return self.add_set(path)
+        return self.add_set(self.m.get_disable_quickleave_path())
 
     def delete_disable_quickleave(self) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_disable_quickleave_path()
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_disable_quickleave_path())
 
     # ========================================================================
     # Interface Operations
     # ========================================================================
 
     def set_interface(self, interface: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_path(interface)
-        return self.add_set(path)
+        return self.add_set(self.m.get_interface_path(interface))
 
     def delete_interface(self, interface: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_path(interface)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_path(interface))
 
     def set_interface_role(self, interface: str, value: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_role(interface, value)
-        return self.add_set(path)
+        return self.add_set(self.m.get_interface_role(interface, value))
 
     def delete_interface_role(self, interface: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_role_path(interface)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_role_path(interface))
 
     def set_interface_threshold(self, interface: str, value: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_threshold(interface, value)
-        return self.add_set(path)
+        return self.add_set(self.m.get_interface_threshold(interface, value))
 
     def delete_interface_threshold(self, interface: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_threshold_path(interface)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_threshold_path(interface))
 
     def set_interface_alt_subnet(self, interface: str, value: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_alt_subnet(interface, value)
-        return self.add_set(path)
+        return self.add_set(self.m.get_interface_alt_subnet(interface, value))
 
     def delete_interface_alt_subnet(self, interface: str, value: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_alt_subnet(interface, value)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_alt_subnet(interface, value))
 
     def delete_interface_all_alt_subnets(self, interface: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_alt_subnet_path(interface)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_alt_subnet_path(interface))
 
     def set_interface_whitelist(self, interface: str, value: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_whitelist(interface, value)
-        return self.add_set(path)
+        return self.add_set(self.m.get_interface_whitelist(interface, value))
 
     def delete_interface_whitelist(self, interface: str, value: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_whitelist(interface, value)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_whitelist(interface, value))
 
     def delete_interface_all_whitelists(self, interface: str) -> "IgmpProxyBatchBuilder":
-        path = self.mappers[self.mapper_key].get_interface_whitelist_path(interface)
-        return self.add_delete(path)
+        return self.add_delete(self.m.get_interface_whitelist_path(interface))
 
     # ========================================================================
     # Capabilities
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_1_5 = "1.5" in self.version or "latest" in self.version
-        is_1_4 = "1.4" in self.version
-
         return {
             "version": self.version,
             "features": {
@@ -109,9 +98,5 @@ class IgmpProxyBatchBuilder(BatchBuilder):
                 "threshold": {"supported": True, "description": "TTL threshold (1-255)"},
                 "alt_subnet": {"supported": True, "description": "Alternate source subnets"},
                 "whitelist": {"supported": True, "description": "Multicast group whitelist"},
-            },
-            "version_info": {
-                "is_1_4": is_1_4,
-                "is_1_5": is_1_5,
             },
         }

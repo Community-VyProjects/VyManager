@@ -14,6 +14,8 @@
     "loadFailed": "加载 IGMP 代理配置失败",
     "updateStatusFailed": "更新代理状态失败",
     "updateQuickleaveFailed": "更新快速离开 (quickleave) 设置失败",
+    "removeFailed": "移除 IGMP 代理失败",
+    "removeProxy": "移除 IGMP 代理",
     "title": "IGMP 代理",
     "subtitle": "在上游和下游网络之间代理组播流量",
     "proxyEnabled": "启用代理",
@@ -68,6 +70,7 @@
     "disableProxy": "禁用 IGMP 代理？",
     "enableProxy": "启用 IGMP 代理？",
     "disableQuickleave": "禁用快速离开 (Quickleave)？",
-    "enableQuickleave": "启用快速离开 (Quickleave)？"
+    "enableQuickleave": "启用快速离开 (Quickleave)？",
+    "removeProxy": "移除整个 IGMP 代理配置（包括所有接口）？"
   }
 }

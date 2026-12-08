@@ -45,16 +45,21 @@ def parse_interfaces(interfaces_raw) -> List[Dict[str, Any]]:
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Normalise full VyOS config into the GET /vyos/igmp-proxy/config payload."""
-    igmp_config = full_config.get("protocols", {}).get("igmp-proxy", {})
+    protocols = full_config.get("protocols") or {}
 
-    if not igmp_config:
+    # Key membership: a bare `protocols igmp-proxy` (every interface deleted)
+    # parses as {} but still exists on the device.
+    if "igmp-proxy" not in protocols:
         return {
+            "configured": False,
             "disabled": False,
             "disable_quickleave": False,
             "interfaces": [],
         }
 
+    igmp_config = protocols["igmp-proxy"] or {}
     return {
+        "configured": True,
         "disabled": "disable" in igmp_config,
         "disable_quickleave": "disable-quickleave" in igmp_config,
         "interfaces": parse_interfaces(igmp_config.get("interface", {})),

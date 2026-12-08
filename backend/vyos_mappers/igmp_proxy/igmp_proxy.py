@@ -15,17 +15,14 @@ Config tree:
       whitelist      (multi-value, IPv4 prefix)
 """
 
-from typing import List
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
 
 
 class IgmpProxyMapper(BaseFeatureMapper):
     """Mapper for IGMP Proxy commands. Identical on VyOS 1.4 and 1.5."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-
-    def parse_config(self, full_config):
+    def parse_config(self, full_config: Any) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_igmp_proxy_config
 
         return parse_igmp_proxy_config(self, full_config)

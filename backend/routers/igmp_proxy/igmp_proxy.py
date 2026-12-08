@@ -18,15 +18,16 @@ Config tree:
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field
-from typing import List, Dict, Optional, Any
+from typing import List, Dict, Optional, Any, cast
 from session_vyos_service import get_session_vyos_service
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.igmp_proxy import IgmpProxyMapper
 from vyos_builders.igmp_proxy import IgmpProxyBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_item_batch_op, resolve_batch_method
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/igmp-proxy", tags=["igmp-proxy"])
@@ -48,6 +49,7 @@ class IgmpProxyInterface(BaseModel):
 
 class IgmpProxyConfig(BaseModel):
     """Complete IGMP proxy configuration."""
+    configured: bool = False  # a `protocols igmp-proxy` node exists, even a bare one
     disabled: bool = False
     disable_quickleave: bool = False
     interfaces: List[IgmpProxyInterface] = []
@@ -61,7 +63,9 @@ class IgmpProxyBatchOperation(BaseModel):
 
 class IgmpProxyBatchGroup(BaseModel):
     """A group of operations scoped to a single interface (or global)."""
-    interface: Optional[str] = Field(None, description="Interface name")
+    interface: Optional[str] = Field(
+        None, pattern=r"^\S+$", description="Interface name; omitted for global operations"
+    )
     operations: List[IgmpProxyBatchOperation]
 
 
@@ -89,16 +93,17 @@ async def get_igmp_proxy_capabilities(request: Request):
 
     try:
         service = get_session_vyos_service(request)
-        version = service.get_version()
-        builder = IgmpProxyBatchBuilder(version=version)
+        builder = IgmpProxyBatchBuilder(version=service.get_version())
         capabilities = builder.get_capabilities()
 
         if hasattr(request.state, "instance") and request.state.instance:
             capabilities["instance_name"] = request.state.instance.get("name")
             capabilities["instance_id"] = request.state.instance.get("id")
         return capabilities
-    except Exception as e:
-        logger.exception("Unhandled error")
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in get_igmp_proxy_capabilities")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -114,12 +119,13 @@ async def get_igmp_proxy_config(http_request: Request, refresh: bool = False):
 
     try:
         service = get_session_vyos_service(http_request)
-        version = service.get_version()
         full_config = await run_in_threadpool(service.get_full_config, refresh=refresh)
-        mapper = CommandMapperRegistry.get_mapper("igmp_proxy", version)
+        mapper = cast(IgmpProxyMapper, CommandMapperRegistry.get_mapper("igmp_proxy", service.get_version()))
         return IgmpProxyConfig(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
-        logger.exception("Unhandled error")
+        logger.exception("Unhandled error in get_igmp_proxy_config")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -140,26 +146,20 @@ async def igmp_proxy_batch_configure(http_request: Request, body: IgmpProxyBatch
 
     try:
         service = get_session_vyos_service(http_request)
-        version = service.get_version()
-        builder = IgmpProxyBatchBuilder(version=version)
+        builder = IgmpProxyBatchBuilder(version=service.get_version())
 
         for group in body.groups:
             for operation in group.operations:
+                if group.interface is not None:
+                    # Interface ops: the group's interface, then the op value.
+                    call_item_batch_op(builder, operation.op, group.interface, operation.value)
+                    continue
                 method = resolve_batch_method(builder, operation.op)
-                sig = inspect.signature(method)
-                params = [p for p in sig.parameters.keys() if p != "self"]
-
-                # Build arguments dynamically based on parameter names
-                args = []
-
-                if "interface" in params and group.interface:
-                    args.append(group.interface)
-
-                # Add operation value if provided
-                if operation.value and len(params) > len(args):
-                    args.append(operation.value)
-
-                method(*args)
+                if inspect.signature(method).parameters:
+                    raise HTTPException(status_code=400, detail=f"Operation {operation.op} requires an interface")
+                if operation.value:
+                    raise HTTPException(status_code=400, detail=f"Operation {operation.op} takes no value")
+                method()
 
         if builder.is_empty():
             return VyOSResponse(success=True, data={"message": "No operations to execute"})
@@ -168,14 +168,12 @@ async def igmp_proxy_batch_configure(http_request: Request, body: IgmpProxyBatch
 
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "IGMP proxy configuration updated"},
+            data={"message": "IGMP proxy configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None,
         )
     except HTTPException:
         # Includes the 409 execute_batch raises while a commit-confirm is pending.
         raise
-    except AttributeError as e:
-        raise HTTPException(status_code=400, detail=f"Unknown operation: {str(e)}")
-    except Exception as e:
-        logger.exception("Unhandled error")
+    except Exception:
+        logger.exception("Unhandled error in igmp_proxy_batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")
