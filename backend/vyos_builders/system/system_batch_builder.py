@@ -25,17 +25,18 @@ delete of a multi-value leaf or a child node takes the value it removes.
 Leaves both labs have run on every version. Version-only nodes go through
 ``_versioned_path``: the mapper allowlist decides, and a node this device
 lacks raises ``ValueError``, which the batch route answers with a 400. A set
-whose value the lab takes from a fixed ``allowed:`` list is checked against
-that list and raises ``ValueError`` too. Deletes skip the list, so a stale
-value stays deletable; only the rule family (a fixed node) is checked on
-deletes as well.
+whose value the lab takes from a fixed ``allowed:`` list or a numeric range
+(``value_ranges``) is checked and raises ``ValueError`` too. Deletes skip the
+value lists and ranges, so a stale value stays deletable, with three
+exceptions that name a fixed CLI node or a closed list: the conntrack rule
+family, the custom-rule protocol (``tcp``/``udp``) and the performance profile.
 """
 
 from typing import Any, Dict, List, Sequence, cast
 
 from vyos_builders.base import BatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system.performance import SystemPerformanceMapper
+from vyos_mappers.system.archive_location import MASKED_PASSWORD
 from vyos_mappers.system.system import (
     AMD_PSTATE_DRIVERS,
     CONNTRACK_LOG_EVENTS,
@@ -47,8 +48,10 @@ from vyos_mappers.system.system import (
     CONNTRACK_TCP_LOOSE,
     CONNTRACK_TCP_STATES,
     CONNTRACK_TIMEOUT_NODE,
+    CONNTRACK_RULE_TABLES,
     CONSOLE_SPEEDS,
     CTRL_ALT_DELETE_ACTIONS,
+    FLOW_ACCOUNTING_SFLOW_NODE,
     FRR_PROFILE_NODE,
     FRR_SNMP_DAEMONS,
     KERNEL_CPU_NODE,
@@ -85,20 +88,16 @@ GLOBAL_ITEM = "_"
 class SystemBatchBuilder(BatchBuilder):
     """Batch builder for system configuration operations."""
 
+    # Public, but not a batch op: the reorder route calls it.
+    _INTERNAL_BUILDER_METHODS = frozenset({"reorder_conntrack_rules"})
+
     def __init__(self, version: str):
         super().__init__(version)
         self.mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", version))
-        self.performance_mapper = cast(
-            SystemPerformanceMapper, CommandMapperRegistry.get_mapper("system_performance", version)
-        )
 
     # =========================================================================
     # Core helpers
     # =========================================================================
-
-    def clear(self) -> "SystemBatchBuilder":
-        self._operations.clear()
-        return self
 
     def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
         """Path for a node only one VyOS version has; ValueError elsewhere."""
@@ -110,6 +109,13 @@ class SystemBatchBuilder(BatchBuilder):
         """A value the lab takes only from a fixed list."""
         if value not in allowed:
             raise ValueError(f"Invalid {label}: {value}")
+        return value
+
+    def _in_range(self, value: str, key: str, label: str) -> str:
+        """A number inside this version's ``value_ranges()[key]``."""
+        low, high = self.mapper.value_ranges()[key]
+        if not value.isdigit() or not low <= int(value) <= high:
+            raise ValueError(f"Invalid {label}: {value} (expected {low}-{high})")
         return value
 
     def _family(self, ip_version: str) -> str:
@@ -132,12 +138,12 @@ class SystemBatchBuilder(BatchBuilder):
         the remote ``format`` leaves, so those two flags are always on.
         ``versioned_nodes`` maps every version-only CLI node to whether this
         device has it; ``values`` holds the lab ``allowed:`` list of every
-        leaf a set op checks. ``performance_options`` and ``performance_multi``
-        come from the system_performance mapper: the profile list, and whether
-        the leaf takes several profiles (1.5) or one (1.4).
+        leaf a set op checks (``performance_profiles`` included); ``ranges``
+        the ``{min, max}`` of every numeric leaf a set op checks on this
+        version; ``performance_multi`` whether ``option performance`` takes
+        several profiles (1.5) or one (1.4).
         """
         m = self.mapper
-        pm = self.performance_mapper
         nodes = m.versioned_nodes()
         return {
             "syslog": {
@@ -165,7 +171,6 @@ class SystemBatchBuilder(BatchBuilder):
                     "supported": FRR_PROFILE_NODE in nodes,
                     "profiles": list(m.frr_profiles()),
                 },
-                "standalone_sflow": {"supported": m.sflow_is_standalone()},
                 "resource_limits": {"supported": RESOURCE_LIMITS_NODE in nodes},
             },
             "versioned_nodes": {node: node in nodes for node in m.versioned_node_names()},
@@ -192,12 +197,10 @@ class SystemBatchBuilder(BatchBuilder):
                 "hugepage_sizes": list(m.hugepage_sizes()),
                 "netflow_versions": list(NETFLOW_VERSIONS),
                 "wireless_country_codes": list(m.wireless_country_codes()),
+                "performance_profiles": list(m.performance_profiles()),
             },
-            "performance_options": [
-                {"value": value, "label": label, "description": description}
-                for value, label, description in pm.get_valid_performance_options()
-            ],
-            "performance_multi": pm.performance_is_multi(),
+            "ranges": {key: {"min": low, "max": high} for key, (low, high) in sorted(m.value_ranges().items())},
+            "performance_multi": m.performance_is_multi(),
         }
 
     # =========================================================================
@@ -237,22 +240,19 @@ class SystemBatchBuilder(BatchBuilder):
     def delete_time_zone(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_time_zone_path())
 
-    # ``system option performance``: the profile list differs per version, so
-    # the paths and the list come from the system_performance mapper.
+    # ``system option performance``: one profile on 1.4, ``multi:`` on 1.5.
     def set_performance(self, scope: str, profile: str) -> "SystemBatchBuilder":
-        pm = self.performance_mapper
-        self._one_of(profile, pm.get_valid_performance_values(), "performance profile")
-        return self.add_set(pm.get_performance_set_path(profile))
+        self._one_of(profile, self.mapper.performance_profiles(), "performance profile")
+        return self.add_set(self.mapper.get_performance_path(profile))
 
     def delete_performance(self, scope: str) -> "SystemBatchBuilder":
         """Every profile (the whole leaf)."""
-        return self.add_delete(self.performance_mapper.get_performance_delete_path())
+        return self.add_delete(self.mapper.get_delete_performance_path())
 
     def delete_performance_profile(self, scope: str, profile: str) -> "SystemBatchBuilder":
         """One profile; on 1.5 (``multi:``) the others stay."""
-        pm = self.performance_mapper
-        self._one_of(profile, pm.get_valid_performance_values(), "performance profile")
-        return self.add_delete(pm.get_delete_performance_profile_path(profile))
+        self._one_of(profile, self.mapper.performance_profiles(), "performance profile")
+        return self.add_delete(self.mapper.get_performance_path(profile))
 
     # =========================================================================
     # Login / Users
@@ -612,6 +612,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_conntrack_log_level_path())
 
     def set_conntrack_log_queue_size(self, scope: str, size: str) -> "SystemBatchBuilder":
+        self._in_range(size, "conntrack_log_queue_size", "conntrack log queue size")
         return self.add_set(self.mapper.get_conntrack_log_queue_size_path(size))
 
     def delete_conntrack_log_queue_size(self, scope: str) -> "SystemBatchBuilder":
@@ -868,6 +869,8 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_commit_revisions_path())
 
     def add_commit_archive_location(self, scope: str, url: str) -> "SystemBatchBuilder":
+        if MASKED_PASSWORD in url:
+            raise ValueError("Archive location must hold the real password, not the masked one")
         return self.add_set(self.mapper.get_commit_archive_location_path(url))
 
     def delete_commit_archive_location(self, scope: str, url: str) -> "SystemBatchBuilder":
@@ -1020,6 +1023,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_ip_disable_forwarding_path())
 
     def set_ip_import_table(self, table: str) -> "SystemBatchBuilder":
+        self._in_range(table, "ip_import_table", "import table")
         return self.add_set(self.mapper.get_ip_import_table_path(table))
 
     def delete_ip_import_table(self, table: str) -> "SystemBatchBuilder":
@@ -1360,6 +1364,7 @@ class SystemBatchBuilder(BatchBuilder):
     def set_option_kernel_memory_hugepage_count(self, size: str, count: str) -> "SystemBatchBuilder":
         path = self._versioned_path(KERNEL_MEMORY_NODE, "get_option_kernel_memory_hugepage_count_path", size, count)
         self._one_of(size, self.mapper.hugepage_sizes(), "hugepage size")
+        self._in_range(count, "hugepage_count", "hugepage count")
         return self.add_set(path)
 
     def delete_option_kernel_memory_hugepage_size(self, size: str) -> "SystemBatchBuilder":
@@ -1545,6 +1550,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_sflow_agent_interface_path())
 
     def set_sflow_drop_monitor_limit(self, scope: str, limit: str) -> "SystemBatchBuilder":
+        self._in_range(limit, "sflow_drop_monitor_limit", "sFlow drop monitor limit")
         return self.add_set(self.mapper.get_sflow_drop_monitor_limit_path(limit))
 
     def delete_sflow_drop_monitor_limit(self, scope: str) -> "SystemBatchBuilder":
@@ -1564,12 +1570,14 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_delete_sflow_interface_path(iface))
 
     def set_sflow_polling(self, scope: str, interval: str) -> "SystemBatchBuilder":
+        self._in_range(interval, "sflow_polling", "sFlow polling interval")
         return self.add_set(self.mapper.get_sflow_polling_path(interval))
 
     def delete_sflow_polling(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_sflow_polling_path())
 
     def set_sflow_sampling_rate(self, scope: str, rate: str) -> "SystemBatchBuilder":
+        self._in_range(rate, "sflow_sampling_rate", "sFlow sampling rate")
         return self.add_set(self.mapper.get_sflow_sampling_rate_path(rate))
 
     def delete_sflow_sampling_rate(self, scope: str) -> "SystemBatchBuilder":
@@ -1582,6 +1590,7 @@ class SystemBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_sflow_server_path(server))
 
     def set_sflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
+        self._in_range(port, "sflow_server_port", "sFlow server port")
         return self.add_set(self.mapper.get_sflow_server_port_path(server, port))
 
     def delete_sflow_server_port(self, server: str) -> "SystemBatchBuilder":
@@ -1595,6 +1604,82 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_sflow(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_sflow_path())
+
+    # flow-accounting sflow (1.4, beside ``system sflow``)
+    def set_flow_accounting_sflow_agent_address(self, scope: str, addr: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_agent_address_path", addr)
+        )
+
+    def delete_flow_accounting_sflow_agent_address(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_agent_address_path")
+        )
+
+    def set_flow_accounting_sflow_sampling_rate(self, scope: str, rate: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_sampling_rate_path", rate)
+        self._in_range(rate, "flow_accounting_sflow_sampling_rate", "flow-accounting sFlow sampling rate")
+        return self.add_set(path)
+
+    def delete_flow_accounting_sflow_sampling_rate(self, scope: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_sampling_rate_path")
+        )
+
+    def set_flow_accounting_sflow_server(self, server: str) -> "SystemBatchBuilder":
+        return self.add_set(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_path", server)
+        )
+
+    def delete_flow_accounting_sflow_server(self, server: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_path", server)
+        )
+
+    def set_flow_accounting_sflow_server_port(self, server: str, port: str) -> "SystemBatchBuilder":
+        path = self._versioned_path(
+            FLOW_ACCOUNTING_SFLOW_NODE, "get_flow_accounting_sflow_server_port_path", server, port
+        )
+        self._in_range(port, "flow_accounting_sflow_server_port", "flow-accounting sFlow server port")
+        return self.add_set(path)
+
+    def delete_flow_accounting_sflow_server_port(self, server: str) -> "SystemBatchBuilder":
+        return self.add_delete(
+            self._versioned_path(FLOW_ACCOUNTING_SFLOW_NODE, "get_delete_flow_accounting_sflow_server_port_path", server)
+        )
+
+    # =========================================================================
+    # Conntrack rule reorder (the reorder route; not a batch op)
+    # =========================================================================
+
+    def reorder_conntrack_rules(
+        self, table: str, ip_version: str, rules: Dict[str, Any], order: Sequence[int]
+    ) -> bool:
+        """Renumber the rules of one table and family so they run in ``order``.
+
+        ``rules`` is the raw ``rule`` node (number -> subtree) as the device
+        returns it; ``order`` is every configured rule number, in the new
+        order. The sorted numbers are handed out in that order, so the
+        numbering scheme stays. A rule whose number changes is deleted and
+        re-created from its raw subtree under the new number, so every child
+        survives, including the ones the config parse ignores. Returns False
+        (and adds nothing) when no number changes. ValueError when ``order``
+        is not exactly the configured numbers.
+        """
+        self._one_of(table, CONNTRACK_RULE_TABLES, "conntrack rule table")
+        family = self._family(ip_version)
+        configured = sorted(int(number) for number in rules)
+        if len(order) != len(set(order)) or sorted(order) != configured:
+            raise ValueError("order must list every configured rule number exactly once")
+        raw = {int(number): subtree for number, subtree in rules.items()}
+        moves = [(old, new) for old, new in zip(order, configured) if old != new]
+        table_path = self.mapper.conntrack_rule_table_path(table, family)
+        for old, _new in moves:
+            self.add_delete(table_path + [str(old)])
+        for old, new in moves:
+            for path in _set_paths(table_path + [str(new)], raw[old]):
+                self.add_set(path)
+        return bool(moves)
 
     # =========================================================================
     # Task scheduler
@@ -1655,3 +1740,19 @@ class SystemBatchBuilder(BatchBuilder):
 
     def delete_acceleration_qat(self, scope: str) -> "SystemBatchBuilder":
         return self.add_delete(self.mapper.get_delete_acceleration_qat_path())
+
+
+def _set_paths(prefix: List[str], node: Any) -> List[List[str]]:
+    """Every set path that re-creates a raw config subtree below ``prefix``.
+
+    A dict is a node (a bare one, ``{}`` or None, is a flag or an empty tag
+    entry and is set as is); a list is a multi leaf; anything else is a
+    leaf value.
+    """
+    if node is None or node == {}:
+        return [prefix]
+    if isinstance(node, dict):
+        return [path for key, child in node.items() for path in _set_paths(prefix + [str(key)], child)]
+    if isinstance(node, list):
+        return [prefix + [str(item)] for item in node]
+    return [prefix + [str(node)]]

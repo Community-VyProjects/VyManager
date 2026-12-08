@@ -1,20 +1,27 @@
-"""System option performance mapper: profile lists per version, factory, parse."""
+"""System option performance on SystemMapper: profiles and multi flag per version, paths, parse.
+
+The leaf once had its own mapper, registry entry and version package; they
+are gone, and these tests keep it that way.
+"""
 
 import inspect
 from pathlib import Path
 
 import pytest
 
+from vyos_builders.system import SystemBatchBuilder
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.system import performance_versions
-from vyos_mappers.system.performance import SystemPerformanceMapper
-from vyos_mappers.system.performance_versions import SystemPerformanceMapperV1_5, get_system_performance_mapper
+from vyos_mappers.system import config_parse
+from vyos_mappers.system.system_versions import SystemMapperV1_4, SystemMapperV1_5, get_system_mapper
 
 ROLLING = "2026.09.23-0027-rolling"
 
 # Lab `allowed:` lines of system option performance.
 V1_4_PROFILES = ["throughput", "latency"]
 V1_5_PROFILES = ["network-throughput", "network-latency", "power-save", "virtual-host", "virtual-guest"]
+
+# vyos_mappers/system (system_versions' parent).
+SYSTEM_PACKAGE = Path(inspect.getfile(SystemMapperV1_4)).parents[1]
 
 
 @pytest.mark.parametrize(
@@ -29,64 +36,58 @@ V1_5_PROFILES = ["network-throughput", "network-latency", "power-save", "virtual
         (None, []),
     ],
 )
-@pytest.mark.parametrize("version", ["1.4", "1.5"])
-def test_parse_performance_shapes(version, performance_node, expected):
-    mapper = get_system_performance_mapper(version)
-
-    assert mapper.parse_performance({"performance": performance_node}) == expected
+def test_parse_performance_shapes(performance_node, expected):
+    assert config_parse.parse_performance_option({"performance": performance_node}) == expected
 
 
-def test_parse_performance_without_the_leaf():
-    assert SystemPerformanceMapper("1.4").parse_performance({}) == []
-
-
-@pytest.mark.parametrize(
-    "version, multi", [("1.4", False), ("1.4.3", False), ("1.5", True), (ROLLING, True)]
-)
-def test_the_leaf_is_single_on_1_4_and_multi_on_1_5(version, multi):
-    """Lab: ``option performance`` has ``multi:`` on 1.5 only."""
-    assert get_system_performance_mapper(version).performance_is_multi() is multi
+@pytest.mark.parametrize("version", ["1.4", ROLLING])
+def test_get_config_returns_every_profile(version):
+    tree = {"system": {"option": {"performance": ["network-latency", "power-save"]}}}
+    assert get_system_mapper(version).parse_config(tree)["performance"] == ["network-latency", "power-save"]
+    assert get_system_mapper(version).parse_config({"system": {}})["performance"] == []
 
 
 @pytest.mark.parametrize(
-    "version, expected_class, profiles",
+    "version, expected_class, profiles, multi",
     [
-        ("1.4", SystemPerformanceMapper, V1_4_PROFILES),
-        ("1.4.3", SystemPerformanceMapper, V1_4_PROFILES),
-        ("1.5", SystemPerformanceMapperV1_5, V1_5_PROFILES),
-        (ROLLING, SystemPerformanceMapperV1_5, V1_5_PROFILES),
+        ("1.4", SystemMapperV1_4, V1_4_PROFILES, False),
+        ("1.4.3", SystemMapperV1_4, V1_4_PROFILES, False),
+        ("1.5", SystemMapperV1_5, V1_5_PROFILES, True),
+        (ROLLING, SystemMapperV1_5, V1_5_PROFILES, True),
     ],
 )
-def test_factory_class_and_profiles_per_version(version, expected_class, profiles):
-    mapper = CommandMapperRegistry.get_mapper("system_performance", version)
+def test_profiles_and_multi_flag_per_version(version, expected_class, profiles, multi):
+    """Lab: 1.4 takes one of two profiles; 1.5 five others and the leaf is ``multi:``."""
+    mapper = get_system_mapper(version)
     assert type(mapper) is expected_class
-    assert type(get_system_performance_mapper(version)) is expected_class
-    assert isinstance(mapper, SystemPerformanceMapper)
-    assert mapper.get_valid_performance_values() == profiles
-    options = mapper.get_valid_performance_options()
-    assert [option[0] for option in options] == profiles
-    assert all(len(option) == 3 and all(option) for option in options)
+    assert list(mapper.performance_profiles()) == profiles
+    assert mapper.performance_is_multi() is multi
+
+
+def test_the_shared_class_carries_the_1_4_list_and_1_5_overrides_it():
+    assert "performance_profiles" not in vars(SystemMapperV1_4)
+    assert "performance_is_multi" not in vars(SystemMapperV1_4)
+    assert {"performance_profiles", "performance_is_multi"} <= set(vars(SystemMapperV1_5))
 
 
 @pytest.mark.parametrize("version", ["1.4", ROLLING])
 def test_paths_are_the_same_on_both_versions(version):
-    mapper = get_system_performance_mapper(version)
-    assert mapper.get_performance_set_path("latency") == ["system", "option", "performance", "latency"]
-    assert mapper.get_performance_delete_path() == ["system", "option", "performance"]
-    assert mapper.get_delete_performance_profile_path("latency") == ["system", "option", "performance", "latency"]
+    mapper = get_system_mapper(version)
+    assert mapper.get_performance_path("latency") == ["system", "option", "performance", "latency"]
+    assert mapper.get_delete_performance_path() == ["system", "option", "performance"]
 
 
-def test_only_the_1_5_subclass_file_exists():
-    package = Path(inspect.getfile(performance_versions)).parent
-    assert sorted(path.name for path in package.glob("*.py")) == ["__init__.py", "v1_5.py"]
-    assert Path(inspect.getfile(SystemPerformanceMapperV1_5)).name == "v1_5.py"
-    assert Path(inspect.getfile(SystemPerformanceMapper)).name == "performance.py"
+@pytest.mark.parametrize(
+    "version, profiles, multi", [("1.4", V1_4_PROFILES, False), (ROLLING, V1_5_PROFILES, True)]
+)
+def test_capabilities_carry_the_profiles_and_the_multi_flag(version, profiles, multi):
+    caps = SystemBatchBuilder(version=version).get_capabilities()
+    assert caps["values"]["performance_profiles"] == profiles
+    assert caps["performance_multi"] is multi
+    assert "performance_options" not in caps
 
 
-def test_the_subclass_only_overrides_the_profile_list_and_the_multi_flag():
-    assert [name for name in vars(SystemPerformanceMapperV1_5) if not name.startswith("_")] == [
-        "get_valid_performance_options",
-        "performance_is_multi",
-    ]
-    assert "__init__" not in vars(SystemPerformanceMapper)
-    assert "__init__" not in vars(SystemPerformanceMapperV1_5)
+def test_the_separate_performance_mapper_is_gone():
+    assert not (SYSTEM_PACKAGE / "performance.py").exists()
+    assert not (SYSTEM_PACKAGE / "performance_versions").exists()
+    assert "system_performance" not in CommandMapperRegistry._features

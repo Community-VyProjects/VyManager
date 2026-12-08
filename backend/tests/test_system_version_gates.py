@@ -17,6 +17,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system import config_parse, system_versions
 from vyos_mappers.system.system import (
     CONNTRACK_TIMEOUT_NODE,
+    FLOW_ACCOUNTING_SFLOW_NODE,
     FRR_PROFILE_NODE,
     OPERATOR_GROUP_NODE,
     RESOURCE_LIMITS_NODE,
@@ -59,13 +60,8 @@ CAPS_V1_4 = {
         "watchdog": {"supported": False},
         "wireless": {"supported": False},
         "frr_profile": {"supported": False, "profiles": []},
-        "standalone_sflow": {"supported": False},
         "resource_limits": {"supported": False},
     },
-    "performance_options": [
-        {"value": "throughput", "label": "Throughput", "description": "Tune for maximum network throughput"},
-        {"value": "latency", "label": "Latency", "description": "Tune for low network latency"},
-    ],
     "performance_multi": False,
 }
 
@@ -90,16 +86,8 @@ CAPS_V1_5 = {
         "watchdog": {"supported": True},
         "wireless": {"supported": True},
         "frr_profile": {"supported": True, "profiles": ["traditional", "datacenter"]},
-        "standalone_sflow": {"supported": True},
         "resource_limits": {"supported": True},
     },
-    "performance_options": [
-        {"value": "network-throughput", "label": "Network throughput", "description": "Tune for maximum network throughput"},
-        {"value": "network-latency", "label": "Network latency", "description": "Tune for low network latency"},
-        {"value": "power-save", "label": "Power save", "description": "Tune for low power consumption"},
-        {"value": "virtual-host", "label": "Virtual host", "description": "Tune for running guest virtual machines"},
-        {"value": "virtual-guest", "label": "Virtual guest", "description": "Tune for running inside a virtual machine"},
-    ],
     "performance_multi": True,
 }
 
@@ -107,6 +95,7 @@ CAPS_V1_5 = {
 V14_NODES = {
     "conntrack timeout",
     "flow-accounting netflow source-address",
+    "flow-accounting sflow",
     "syslog file",
     "syslog user",
 }
@@ -251,7 +240,7 @@ def test_require_node_names_the_node():
 def test_capabilities_per_version(version, expected):
     caps = SystemBatchBuilder(version=version).get_capabilities()
     assert {key: caps[key] for key in expected} == expected
-    assert set(caps) == set(expected) | {"versioned_nodes", "values"}
+    assert set(caps) == set(expected) | {"versioned_nodes", "values", "ranges"}
 
 
 @pytest.mark.parametrize(
@@ -271,17 +260,22 @@ def test_value_lists_per_version(version):
         assert values["lcd_models"] == LCD_MODELS_V1_4
         assert values["conntrack_timeout_udp_states"] == ["other", "stream"]
         assert values["hugepage_sizes"] == [] and values["wireless_country_codes"] == []
+        assert values["performance_profiles"] == ["throughput", "latency"]
     else:
         assert values["lcd_models"] == LCD_MODELS_V1_4 + ["mtc-s16209x"]
         assert values["conntrack_timeout_udp_states"] == []
         assert values["hugepage_sizes"] == ["2M", "1G"]
         codes = values["wireless_country_codes"]
         assert len(codes) == 174 and codes[:3] == ["00", "ad", "ae"] and codes[-1] == "zw"
+        assert values["performance_profiles"] == [
+            "network-throughput", "network-latency", "power-save", "virtual-host", "virtual-guest",
+        ]  # fmt: skip
     assert set(values) == set(SHARED_VALUES) | {
         "lcd_models",
         "conntrack_timeout_udp_states",
         "hugepage_sizes",
         "wireless_country_codes",
+        "performance_profiles",
     }
 
 
@@ -300,9 +294,15 @@ def test_version_value_lists_follow_the_mapper(monkeypatch, version):
     monkeypatch.setattr(builder.mapper, "hugepage_sizes", lambda: ("h1",))
     monkeypatch.setattr(builder.mapper, "wireless_country_codes", lambda: ("w1",))
     monkeypatch.setattr(builder.mapper, "conntrack_timeout_udp_states", lambda: ("u1",))
-    values = builder.get_capabilities()["values"]
+    monkeypatch.setattr(builder.mapper, "performance_profiles", lambda: ("p1",))
+    monkeypatch.setattr(builder.mapper, "performance_is_multi", lambda: True)
+    monkeypatch.setattr(builder.mapper, "value_ranges", lambda: {"r1": (2, 3)})
+    caps = builder.get_capabilities()
+    values = caps["values"]
     assert values["lcd_models"] == ["l1"] and values["hugepage_sizes"] == ["h1"]
     assert values["wireless_country_codes"] == ["w1"] and values["conntrack_timeout_udp_states"] == ["u1"]
+    assert values["performance_profiles"] == ["p1"] and caps["performance_multi"] is True
+    assert caps["ranges"] == {"r1": {"min": 2, "max": 3}}
 
 
 def test_capabilities_carry_no_version_keys():
@@ -343,7 +343,7 @@ def test_each_flag_follows_the_mapper_allowlist(monkeypatch, version, keys, node
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5", ROLLING])
-def test_targets_lists_and_sflow_flag_follow_the_mapper(monkeypatch, version):
+def test_targets_and_lists_follow_the_mapper(monkeypatch, version):
     builder = SystemBatchBuilder(version=version)
     monkeypatch.setattr(type(builder.mapper), "SYSLOG_LOCAL", "here")
     monkeypatch.setattr(type(builder.mapper), "SYSLOG_REMOTE", "there")
@@ -358,11 +358,7 @@ def test_targets_lists_and_sflow_flag_follow_the_mapper(monkeypatch, version):
     assert caps["syslog"]["levels"] == ["l1"]
     assert caps["conntrack"]["available_modules"] == ["m1"]
     assert caps["features"]["frr_profile"]["profiles"] == ["p1"]
-
-    monkeypatch.setattr(type(builder.mapper), "SFLOW_EXPORT_ROOT", ("system", "sflow"))
-    assert builder.get_capabilities()["features"]["standalone_sflow"]["supported"] is True
-    monkeypatch.setattr(type(builder.mapper), "SFLOW_EXPORT_ROOT", ("system", "flow-accounting", "sflow"))
-    assert builder.get_capabilities()["features"]["standalone_sflow"]["supported"] is False
+    assert "standalone_sflow" not in caps["features"]
 
 
 # -----------------------------------------------------------------------------
@@ -417,6 +413,7 @@ def test_parse_reads_keys_from_the_mapper_not_the_version(monkeypatch):
             },
             "conntrack": {"timeout": {"icmp": "30"}},
             "flow-accounting": {"x": {"interface": ["eth9"]}, "sflow": {"agent-address": "192.0.2.2"}},
+            "sflow": {"agent-address": "192.0.2.3"},
         }
     }
     for version in ("1.4", "1.5"):
@@ -425,8 +422,9 @@ def test_parse_reads_keys_from_the_mapper_not_the_version(monkeypatch):
         monkeypatch.setattr(type(mapper), "SYSLOG_REMOTE", "there")
         monkeypatch.setattr(type(mapper), "SYSLOG_SETTINGS_PARENT", ("here",))
         monkeypatch.setattr(type(mapper), "FLOW_INTERFACE_PARENT", ("x",))
-        monkeypatch.setattr(type(mapper), "SFLOW_EXPORT_ROOT", ("system", "flow-accounting", "sflow"))
-        monkeypatch.setattr(mapper, "versioned_nodes", lambda: frozenset({CONNTRACK_TIMEOUT_NODE}))
+        monkeypatch.setattr(
+            mapper, "versioned_nodes", lambda: frozenset({CONNTRACK_TIMEOUT_NODE, FLOW_ACCOUNTING_SFLOW_NODE})
+        )
         parsed = mapper.parse_config(tree)
         assert parsed["syslog"]["local_facilities"] == [{"facility": "kern", "level": "err"}]
         assert [host["host"] for host in parsed["syslog"]["remote_hosts"]] == ["192.0.2.1"]
@@ -434,10 +432,13 @@ def test_parse_reads_keys_from_the_mapper_not_the_version(monkeypatch):
         assert parsed["conntrack_global_timeouts"]["icmp"] == 30
         assert parsed["flow_accounting"]["interfaces"] == ["eth9"]
         assert parsed["flow_accounting"]["sflow"]["agent_address"] == "192.0.2.2"
-        assert parsed["sflow"] is None
+        assert parsed["sflow"]["agent_address"] == "192.0.2.3"
 
         monkeypatch.setattr(mapper, "versioned_nodes", lambda: frozenset())
-        assert mapper.parse_config(tree)["conntrack_global_timeouts"] is None
+        parsed = mapper.parse_config(tree)
+        assert parsed["conntrack_global_timeouts"] is None
+        assert parsed["flow_accounting"]["sflow"] is None
+        assert parsed["sflow"]["agent_address"] == "192.0.2.3"
 
 
 # -----------------------------------------------------------------------------
@@ -463,6 +464,7 @@ def _batch(client, item, *ops):
         ("1.5", "router.log", "set_syslog_file_facility", "kern,info", "syslog file"),
         ("1.5", "_", "set_conntrack_timeout_tcp", "established,60", "conntrack timeout"),
         (ROLLING, "_", "set_flow_accounting_netflow_source_address", "192.0.2.1", "flow-accounting netflow source-address"),
+        (ROLLING, "_", "set_flow_accounting_sflow_agent_address", "192.0.2.1", "flow-accounting sflow"),
     ],
 )
 def test_batch_answers_400_for_a_node_the_device_lacks(monkeypatch, version, item, op, value, node):
@@ -626,11 +628,11 @@ def test_watchdog_settings_on_1_4_are_a_400_and_nothing_is_sent(monkeypatch):
 
 
 def test_capabilities_route_returns_the_builder_capabilities(monkeypatch):
-    """The route adds nothing: the performance profiles and multi flag come from the builder."""
+    """The route adds nothing: profiles, ranges and the multi flag come from the builder."""
     for version, caps in (("1.4.3", CAPS_V1_4), (ROLLING, CAPS_V1_5)):
         response = system_client(monkeypatch, SystemService(version)).get("/vyos/system/capabilities")
         assert response.status_code == 200, response.text
         body = response.json()
         assert body == SystemBatchBuilder(version=version).get_capabilities()
         assert {key: body[key] for key in caps} == caps
-        assert set(body) == set(caps) | {"versioned_nodes", "values"}
+        assert set(body) == set(caps) | {"versioned_nodes", "values", "ranges"}

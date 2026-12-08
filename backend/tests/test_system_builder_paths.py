@@ -3,8 +3,10 @@
 Every path was checked against the lab template trees (VyOS 1.4.3 and a 1.5
 rolling build). ``COMMON_CASES`` are leaves both labs keep in the same place.
 A leaf both labs have in a different place (the syslog targets, the syslog
-settings parent, the flow-accounting interface list, the sFlow export root)
-has a row in ``V14_CASES`` and one in ``V15_CASES`` with that version's path. A
+settings parent, the flow-accounting interface list) has a row in
+``V14_CASES`` and one in ``V15_CASES`` with that version's path; so does a
+leaf whose allowed values differ (the performance profile). ``system sflow``
+is common: 1.4 has it beside its own ``flow-accounting sflow``. A
 leaf only one lab has is in that version's list only, and the other version
 raises ``ValueError`` from the mapper allowlist.
 
@@ -141,10 +143,14 @@ COMMON_CASES = [
     ("delete_radius_source_address", ("_", "192.0.2.1"), "delete", ["system", "login", "radius", "source-address", "192.0.2.1"]),
     ("delete_radius_vrf", ("_",), "delete", ["system", "login", "radius", "vrf"]),
     ("delete_sflow", ("_",), "delete", ["system", "sflow"]),
+    ("delete_sflow_agent_address", ("_",), "delete", ["system", "sflow", "agent-address"]),
     ("delete_sflow_agent_interface", ("_",), "delete", ["system", "sflow", "agent-interface"]),
     ("delete_sflow_drop_monitor_limit", ("_",), "delete", ["system", "sflow", "drop-monitor-limit"]),
     ("delete_sflow_interface", ("_", "eth2"), "delete", ["system", "sflow", "interface", "eth2"]),
     ("delete_sflow_polling", ("_",), "delete", ["system", "sflow", "polling"]),
+    ("delete_sflow_sampling_rate", ("_",), "delete", ["system", "sflow", "sampling-rate"]),
+    ("delete_sflow_server", ("192.0.2.8",), "delete", ["system", "sflow", "server", "192.0.2.8"]),
+    ("delete_sflow_server_port", ("192.0.2.8",), "delete", ["system", "sflow", "server", "192.0.2.8", "port"]),
     ("delete_sflow_vrf", ("_",), "delete", ["system", "sflow", "vrf"]),
     ("delete_static_host", ("gw.example.net",), "delete", ["system", "static-host-mapping", "host-name", "gw.example.net"]),
     ("delete_static_host_alias", ("gw.example.net", "gw"), "delete", ["system", "static-host-mapping", "host-name", "gw.example.net", "alias", "gw"]),
@@ -269,10 +275,14 @@ COMMON_CASES = [
     ("set_radius_server_timeout", ("192.0.2.20", "5"), "set", ["system", "login", "radius", "server", "192.0.2.20", "timeout", "5"]),
     ("set_radius_source_address", ("_", "192.0.2.1"), "set", ["system", "login", "radius", "source-address", "192.0.2.1"]),
     ("set_radius_vrf", ("_", "MGMT"), "set", ["system", "login", "radius", "vrf", "MGMT"]),
+    ("set_sflow_agent_address", ("_", "10.0.0.1"), "set", ["system", "sflow", "agent-address", "10.0.0.1"]),
     ("set_sflow_agent_interface", ("_", "eth1"), "set", ["system", "sflow", "agent-interface", "eth1"]),
     ("set_sflow_drop_monitor_limit", ("_", "50"), "set", ["system", "sflow", "drop-monitor-limit", "50"]),
     ("set_sflow_interface", ("_", "eth2"), "set", ["system", "sflow", "interface", "eth2"]),
     ("set_sflow_polling", ("_", "30"), "set", ["system", "sflow", "polling", "30"]),
+    ("set_sflow_sampling_rate", ("_", "512"), "set", ["system", "sflow", "sampling-rate", "512"]),
+    ("set_sflow_server", ("192.0.2.8",), "set", ["system", "sflow", "server", "192.0.2.8"]),
+    ("set_sflow_server_port", ("192.0.2.8", "6343"), "set", ["system", "sflow", "server", "192.0.2.8", "port", "6343"]),
     ("set_sflow_vrf", ("_", "MGMT"), "set", ["system", "sflow", "vrf", "MGMT"]),
     ("set_static_host", ("gw.example.net", "192.0.2.53"), "set", ["system", "static-host-mapping", "host-name", "gw.example.net", "inet", "192.0.2.53"]),
     ("set_sysctl_parameter", ("net.ipv4.tcp_syncookies", "1"), "set", ["system", "sysctl", "parameter", "net.ipv4.tcp_syncookies", "value", "1"]),
@@ -307,11 +317,11 @@ V14_CASES = [
     ("delete_conntrack_timeout_udp", ("_", "stream"), "delete", ["system", "conntrack", "timeout", "udp", "stream"]),
     ("delete_flow_accounting_interface", ("_", "eth1"), "delete", ["system", "flow-accounting", "interface", "eth1"]),
     ("delete_flow_accounting_netflow_source_address", ("_",), "delete", ["system", "flow-accounting", "netflow", "source-address"]),
+    ("delete_flow_accounting_sflow_agent_address", ("_",), "delete", ["system", "flow-accounting", "sflow", "agent-address"]),
+    ("delete_flow_accounting_sflow_sampling_rate", ("_",), "delete", ["system", "flow-accounting", "sflow", "sampling-rate"]),
+    ("delete_flow_accounting_sflow_server", ("192.0.2.20",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.20"]),
+    ("delete_flow_accounting_sflow_server_port", ("192.0.2.20",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.20", "port"]),
     ("delete_performance_profile", ("_", "throughput"), "delete", ["system", "option", "performance", "throughput"]),
-    ("delete_sflow_agent_address", ("_",), "delete", ["system", "flow-accounting", "sflow", "agent-address"]),
-    ("delete_sflow_sampling_rate", ("_",), "delete", ["system", "flow-accounting", "sflow", "sampling-rate"]),
-    ("delete_sflow_server", ("192.0.2.8",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.8"]),
-    ("delete_sflow_server_port", ("192.0.2.8",), "delete", ["system", "flow-accounting", "sflow", "server", "192.0.2.8", "port"]),
     ("delete_syslog_file", ("router.log",), "delete", ["system", "syslog", "file", "router.log"]),
     ("delete_syslog_file_facility", ("router.log", "all"), "delete", ["system", "syslog", "file", "router.log", "facility", "all"]),
     ("delete_syslog_local", ("_",), "delete", ["system", "syslog", "global"]),
@@ -331,11 +341,11 @@ V14_CASES = [
     ("set_conntrack_timeout_udp", ("_", "stream", "180"), "set", ["system", "conntrack", "timeout", "udp", "stream", "180"]),
     ("set_flow_accounting_interface", ("_", "eth1"), "set", ["system", "flow-accounting", "interface", "eth1"]),
     ("set_flow_accounting_netflow_source_address", ("_", "192.0.2.1"), "set", ["system", "flow-accounting", "netflow", "source-address", "192.0.2.1"]),
+    ("set_flow_accounting_sflow_agent_address", ("_", "192.0.2.1"), "set", ["system", "flow-accounting", "sflow", "agent-address", "192.0.2.1"]),
+    ("set_flow_accounting_sflow_sampling_rate", ("_", "512"), "set", ["system", "flow-accounting", "sflow", "sampling-rate", "512"]),
+    ("set_flow_accounting_sflow_server", ("192.0.2.20",), "set", ["system", "flow-accounting", "sflow", "server", "192.0.2.20"]),
+    ("set_flow_accounting_sflow_server_port", ("192.0.2.20", "6343"), "set", ["system", "flow-accounting", "sflow", "server", "192.0.2.20", "port", "6343"]),
     ("set_performance", ("_", "throughput"), "set", ["system", "option", "performance", "throughput"]),
-    ("set_sflow_agent_address", ("_", "10.0.0.1"), "set", ["system", "flow-accounting", "sflow", "agent-address", "10.0.0.1"]),
-    ("set_sflow_sampling_rate", ("_", "512"), "set", ["system", "flow-accounting", "sflow", "sampling-rate", "512"]),
-    ("set_sflow_server", ("192.0.2.8",), "set", ["system", "flow-accounting", "sflow", "server", "192.0.2.8"]),
-    ("set_sflow_server_port", ("192.0.2.8", "6343"), "set", ["system", "flow-accounting", "sflow", "server", "192.0.2.8", "port", "6343"]),
     ("set_syslog_file_facility", ("router.log", "all", "notice"), "set", ["system", "syslog", "file", "router.log", "facility", "all", "level", "notice"]),
     ("set_syslog_local_facility", ("all", "info"), "set", ["system", "syslog", "global", "facility", "all", "level", "info"]),
     ("set_syslog_marker_interval", ("_", "60"), "set", ["system", "syslog", "global", "marker", "interval", "60"]),
@@ -370,11 +380,7 @@ V15_CASES = [
     ("delete_option_resource_limits_max_map_count", ("_",), "delete", ["system", "option", "resource-limits", "max-map-count"]),
     ("delete_option_resource_limits_shmmax", ("_",), "delete", ["system", "option", "resource-limits", "shmmax"]),
     ("delete_performance_profile", ("_", "network-throughput"), "delete", ["system", "option", "performance", "network-throughput"]),
-    ("delete_sflow_agent_address", ("_",), "delete", ["system", "sflow", "agent-address"]),
     ("delete_sflow_enable_egress", ("_",), "delete", ["system", "sflow", "enable-egress"]),
-    ("delete_sflow_sampling_rate", ("_",), "delete", ["system", "sflow", "sampling-rate"]),
-    ("delete_sflow_server", ("192.0.2.8",), "delete", ["system", "sflow", "server", "192.0.2.8"]),
-    ("delete_sflow_server_port", ("192.0.2.8",), "delete", ["system", "sflow", "server", "192.0.2.8", "port"]),
     ("delete_syslog_local", ("_",), "delete", ["system", "syslog", "local"]),
     ("delete_syslog_local_facility", ("all",), "delete", ["system", "syslog", "local", "facility", "all"]),
     ("delete_syslog_marker_disable", ("_",), "delete", ["system", "syslog", "marker", "disable"]),
@@ -412,11 +418,7 @@ V15_CASES = [
     ("set_option_resource_limits_max_map_count", ("_", "262144"), "set", ["system", "option", "resource-limits", "max-map-count", "262144"]),
     ("set_option_resource_limits_shmmax", ("_", "8589934592"), "set", ["system", "option", "resource-limits", "shmmax", "8589934592"]),
     ("set_performance", ("_", "network-throughput"), "set", ["system", "option", "performance", "network-throughput"]),
-    ("set_sflow_agent_address", ("_", "10.0.0.1"), "set", ["system", "sflow", "agent-address", "10.0.0.1"]),
     ("set_sflow_enable_egress", ("_",), "set", ["system", "sflow", "enable-egress"]),
-    ("set_sflow_sampling_rate", ("_", "512"), "set", ["system", "sflow", "sampling-rate", "512"]),
-    ("set_sflow_server", ("192.0.2.8",), "set", ["system", "sflow", "server", "192.0.2.8"]),
-    ("set_sflow_server_port", ("192.0.2.8", "6343"), "set", ["system", "sflow", "server", "192.0.2.8", "port", "6343"]),
     ("set_syslog_local_facility", ("all", "info"), "set", ["system", "syslog", "local", "facility", "all", "level", "info"]),
     ("set_syslog_marker_disable", ("_",), "set", ["system", "syslog", "marker", "disable"]),
     ("set_syslog_marker_interval", ("_", "60"), "set", ["system", "syslog", "marker", "interval", "60"]),
@@ -485,6 +487,7 @@ def test_the_version_only_lists_are_not_empty():
     assert "set_syslog_marker_disable" in V15_ONLY
     assert "delete_syslog_file_facility" in V14_ONLY
     assert "delete_syslog_user_facility" in V14_ONLY
+    assert "set_flow_accounting_sflow_server_port" in V14_ONLY
 
 
 def test_a_leaf_in_both_version_lists_has_a_different_path_per_version():
@@ -493,7 +496,6 @@ def test_a_leaf_in_both_version_lists_has_a_different_path_per_version():
     moved = sorted(set(v14) & set(v15))
     assert "set_syslog_local_facility" in moved
     assert "set_flow_accounting_interface" in moved
-    assert "set_sflow_server" in moved
     assert "delete_syslog_remote_facility" in moved
     assert "set_performance" in moved
     assert "delete_performance_profile" in moved
@@ -611,12 +613,16 @@ def test_version_lists_reject_the_other_versions_values():
         SystemBatchBuilder(version="1.4").delete_performance_profile("_", "power-save")
 
 
-@pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
-def test_performance_profiles_are_the_performance_mappers(version):
-    """``set_performance`` takes exactly the profiles the system_performance mapper lists."""
-    from vyos_mappers.system.performance_versions import get_system_performance_mapper
+def test_system_sflow_is_written_on_both_versions():
+    """1.4 has ``system sflow`` beside ``flow-accounting sflow``: the shared ops write ``system sflow``."""
+    for version in V14_VERSIONS + V15_VERSIONS:
+        assert _run(version, "set_sflow_server", ("192.0.2.8",)) == [("set", ["system", "sflow", "server", "192.0.2.8"])]
 
-    for profile in get_system_performance_mapper(version).get_valid_performance_values():
+
+@pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
+def test_performance_profiles_are_the_mappers(version):
+    """``set_performance`` takes exactly the profiles the system mapper lists."""
+    for profile in SystemBatchBuilder(version).mapper.performance_profiles():
         assert _run(version, "set_performance", ("_", profile)) == [
             ("set", ["system", "option", "performance", profile])
         ]
@@ -766,3 +772,132 @@ def test_global_leaves_take_no_server():
         "set_tacacs_vrf",
     ):
         assert _params(OPS[name])[0] == "scope", name
+
+
+# -----------------------------------------------------------------------------
+# Numeric ranges (capabilities ``ranges``; the builder checks the same bounds)
+# -----------------------------------------------------------------------------
+
+RANGE_OPS = [
+    # (op, args with {} for the value, range key)
+    ("set_conntrack_log_queue_size", ("_", "{}"), "conntrack_log_queue_size"),
+    ("set_ip_import_table", ("{}",), "ip_import_table"),
+    ("set_sflow_sampling_rate", ("_", "{}"), "sflow_sampling_rate"),
+    ("set_sflow_polling", ("_", "{}"), "sflow_polling"),
+    ("set_sflow_drop_monitor_limit", ("_", "{}"), "sflow_drop_monitor_limit"),
+    ("set_sflow_server_port", ("192.0.2.8", "{}"), "sflow_server_port"),
+    ("set_flow_accounting_sflow_sampling_rate", ("_", "{}"), "flow_accounting_sflow_sampling_rate"),
+    ("set_flow_accounting_sflow_server_port", ("192.0.2.20", "{}"), "flow_accounting_sflow_server_port"),
+    ("set_option_kernel_memory_hugepage_count", ("2M", "{}"), "hugepage_count"),
+]
+
+# Lab val_help / syntax bounds per version; None where the leaf does not exist.
+LAB_RANGES = {
+    "1.4": {
+        "conntrack_log_queue_size": (100, 999999),
+        "ip_import_table": (1, 252),
+        "sflow_sampling_rate": (1, 65535),
+        "sflow_polling": (1, 600),
+        "sflow_drop_monitor_limit": (1, 65535),
+        "sflow_server_port": (1, 65535),
+        "flow_accounting_sflow_sampling_rate": (0, 4294967295),
+        "flow_accounting_sflow_server_port": (1025, 65535),
+    },
+    "1.5": {
+        "conntrack_log_queue_size": (100, 2147483647),
+        "ip_import_table": (1, 252),
+        "sflow_sampling_rate": (1, 65535),
+        "sflow_polling": (1, 600),
+        "sflow_drop_monitor_limit": (1, 65535),
+        "sflow_server_port": (1, 65535),
+        "hugepage_count": (1, 100000),
+    },
+}
+
+
+@pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
+def test_capabilities_ranges_are_the_lab_bounds(version):
+    expected = LAB_RANGES["1.4" if "1.4" in version else "1.5"]
+    ranges = SystemBatchBuilder(version).get_capabilities()["ranges"]
+    assert ranges == {key: {"min": low, "max": high} for key, (low, high) in expected.items()}
+
+
+@pytest.mark.parametrize("version", V14_VERSIONS + V15_VERSIONS)
+@pytest.mark.parametrize("method, args, key", RANGE_OPS)
+def test_a_set_checks_its_range(version, method, args, key):
+    bounds = LAB_RANGES["1.4" if "1.4" in version else "1.5"].get(key)
+    if bounds is None:
+        with pytest.raises(ValueError, match="not supported on this device"):
+            getattr(SystemBatchBuilder(version), method)(*[a.format(5) for a in args])
+        return
+    low, high = bounds
+    for value in (low, high):
+        assert _run(version, method, tuple(a.format(value) for a in args))
+    for value in (str(low - 1) if low else "-1", str(high + 1), "ten"):
+        with pytest.raises(ValueError, match=f"expected {low}-{high}"):
+            getattr(SystemBatchBuilder(version), method)(*[a.format(value) for a in args])
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_a_masked_archive_location_cannot_be_added(version):
+    with pytest.raises(ValueError, match="real password"):
+        SystemBatchBuilder(version).add_commit_archive_location("_", "sftp://backup:***@192.0.2.9/cfg")
+
+
+# -----------------------------------------------------------------------------
+# Conntrack rule reorder (the reorder route's builder method)
+# -----------------------------------------------------------------------------
+
+RULES = {
+    "10": {"description": "ten", "protocol": "tcp", "source": {"group": {"address-group": "LAN"}}},
+    "20": {"description": "twenty", "tcp": {"flags": {"syn": {}}}},
+    "30": {"inbound-interface": {"name": "eth0"}},
+}
+
+
+def test_reorder_is_not_a_batch_op():
+    assert "reorder_conntrack_rules" in SystemBatchBuilder._INTERNAL_BUILDER_METHODS
+
+
+def test_reorder_moves_only_the_rules_whose_number_changes_with_every_child():
+    builder = SystemBatchBuilder("1.5")
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", RULES, [10, 30, 20]) is True
+    root = ["system", "conntrack", "ignore", "ipv4", "rule"]
+    assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
+        ("delete", root + ["30"]),
+        ("delete", root + ["20"]),
+        ("set", root + ["20", "inbound-interface", "name", "eth0"]),
+        ("set", root + ["30", "description", "twenty"]),
+        ("set", root + ["30", "tcp", "flags", "syn"]),
+    ]
+
+
+def test_reorder_of_custom_timeout_rules_keeps_the_numbering_scheme():
+    builder = SystemBatchBuilder("1.4")
+    rules = {"5": {"protocol": {"udp": {"replied": "30"}}}, "100": {}}
+    assert builder.reorder_conntrack_rules("timeout", "ipv6", rules, [100, 5]) is True
+    root = ["system", "conntrack", "timeout", "custom", "ipv6", "rule"]
+    assert [(op["op"], op["path"]) for op in builder.get_operations()] == [
+        ("delete", root + ["100"]),
+        ("delete", root + ["5"]),
+        ("set", root + ["5"]),
+        ("set", root + ["100", "protocol", "udp", "replied", "30"]),
+    ]
+
+
+def test_an_unchanged_order_adds_nothing():
+    builder = SystemBatchBuilder("1.5")
+    assert builder.reorder_conntrack_rules("ignore", "ipv4", RULES, [10, 20, 30]) is False
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("order", [[10, 20], [10, 20, 30, 40], [10, 10, 30], [10, 20, 31]])
+def test_an_order_that_is_not_the_configured_numbers_is_refused(order):
+    with pytest.raises(ValueError, match="every configured rule number exactly once"):
+        SystemBatchBuilder("1.5").reorder_conntrack_rules("ignore", "ipv4", RULES, order)
+
+
+@pytest.mark.parametrize("table, family", [("custom", "ipv4"), ("ignore", "ip")])
+def test_reorder_checks_the_table_and_family(table, family):
+    with pytest.raises(ValueError, match="Invalid conntrack rule"):
+        SystemBatchBuilder("1.5").reorder_conntrack_rules(table, family, RULES, [10, 20, 30])

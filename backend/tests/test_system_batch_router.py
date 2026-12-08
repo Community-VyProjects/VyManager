@@ -178,6 +178,7 @@ ROUTES = [
     ("get", "/vyos/system/capabilities", {}),
     ("get", "/vyos/system/config", {}),
     ("post", "/vyos/system/batch", {"json": {"item_name": "_", "operations": [{"op": "set_hostname", "value": "r1"}]}}),
+    ("post", "/vyos/system/conntrack/reorder", {"json": {"table": "ignore", "family": "ipv4", "order": [20, 10]}}),
     ("get", "/vyos/system/info", {}),
 ]
 

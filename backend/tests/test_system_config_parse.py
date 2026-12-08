@@ -19,6 +19,7 @@ from tests.system_config_expected import (
 from tests.system_config_samples import TREE_UNCONFIGURED, TREE_V1_4, TREE_V1_5
 from tests.system_router_client import SystemService, system_client
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.system import config_parse
 from vyos_mappers.system.system_versions import get_system_mapper
 
 ROLLING = "2026.09.23-0027-rolling"
@@ -251,10 +252,11 @@ def test_1_4_syslog_uses_global_and_host_keys():
 
 
 def test_parse_config_management_archive_locations():
-    mapper = get_system_mapper("1.5")
-    cm = mapper.parse_config_management(_tree_with_versioned_nodes()["system"])
+    system = _tree_with_versioned_nodes()["system"]
+    cm = config_parse.parse_config_management(system)
     assert cm["commit_revisions"] == 20
     assert cm["archive_locations"] == ["scp://backup.example/cfg"]
+    assert get_system_mapper("1.5").archive_locations(system) == ["scp://backup.example/cfg"]
 
 
 def test_system_router_has_no_parse_helpers():

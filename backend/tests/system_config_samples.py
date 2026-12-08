@@ -120,7 +120,7 @@ _SHARED_SYSTEM: Dict[str, Any] = {
     },
     "config-management": {
         "commit-revisions": "20",
-        "commit-archive": {"location": ["scp://backup.example/cfg", "sftp://b/cfg/"]},
+        "commit-archive": {"location": ["scp://backup.example/cfg", "sftp://b/cfg/", "sftp://backup:s3cret@192.0.2.9/cfg"]},
     },
     "static-host-mapping": {
         "host-name": {

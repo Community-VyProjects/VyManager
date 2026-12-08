@@ -6,32 +6,31 @@ mapper's class constants and ``versioned_nodes()``, never from the version
 string.
 
 Every leaf a builder op writes is returned under a stable key, so a screen
-can show it and diff an edit against it. A flag leaf is key membership
-(``"x" in raw``), never truthiness: a bare node parses as ``{}``. Secrets the
-lab requires (RADIUS and TACACS server keys, user passwords) are never
-returned; the optional proxy password comes back as ``MASKED_SECRET`` when set.
+can show it and diff an edit against it, except secrets and key material:
+RADIUS and TACACS server keys, user passwords (``has_password`` instead) and
+SSH public-key bodies (the key name and type only) are never returned; the
+optional proxy password comes back as ``MASKED_SECRET`` when set, and a
+commit-archive location with a password comes back masked
+(``scheme://user:***@host/path``). A flag leaf is key membership
+(``"x" in raw``), never truthiness: a bare node parses as ``{}``.
 """
 
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
-from .system import CONNTRACK_TIMEOUT_NODE
+from .archive_location import MASKED_PASSWORD, archive_locations, mask_archive_location
+from .system import (
+    CONNTRACK_RULE_FAMILIES,
+    CONNTRACK_RULE_UDP_STATES,
+    CONNTRACK_TCP_STATES,
+    CONNTRACK_TIMEOUT_NODE,
+    FLOW_ACCOUNTING_SFLOW_NODE,
+)
 
 if TYPE_CHECKING:
     from .system import SystemMapper
 
 # Stands in for a secret the device has, as the sibling config routes mask it.
-MASKED_SECRET = "***"
-
-_TCP_STATES = (
-    "close",
-    "close-wait",
-    "established",
-    "fin-wait",
-    "last-ack",
-    "syn-recv",
-    "syn-sent",
-    "time-wait",
-)
+MASKED_SECRET = MASKED_PASSWORD
 
 
 def _as_list(val: Any) -> List[Any]:
@@ -287,7 +286,7 @@ def _rules(raw: Dict[str, Any]) -> List[Tuple[str, int, Dict[str, Any]]]:
     """``(family, rule number, rule node)`` for every rule under ``ipv4`` and ``ipv6``."""
     return [
         (family, int(rule_id), rule_cfg)
-        for family in ("ipv4", "ipv6")
+        for family in CONNTRACK_RULE_FAMILIES
         for rule_id, rule_cfg in sorted(_entries(_node(raw, family), "rule").items(), key=lambda x: int(x[0]))
     ]
 
@@ -315,7 +314,12 @@ def parse_conntrack_ignore(system_config: dict) -> List[Dict[str, Any]]:
 
 
 def _tcp_timeouts(tcp_raw: Dict[str, Any]) -> Dict[str, Optional[int]]:
-    return {state.replace("-", "_"): _int(tcp_raw.get(state)) for state in _TCP_STATES}
+    return {state.replace("-", "_"): _int(tcp_raw.get(state)) for state in CONNTRACK_TCP_STATES}
+
+
+def _states(raw: Dict[str, Any], states: Sequence[str]) -> Dict[str, Optional[int]]:
+    """Each state leaf of a ``udp`` node (the version's child names) as an int or None."""
+    return {state: _int(raw.get(state)) for state in states}
 
 
 def parse_conntrack_global_timeouts(system_config: dict, mapper: "SystemMapper") -> Optional[Dict[str, Any]]:
@@ -332,7 +336,7 @@ def parse_conntrack_global_timeouts(system_config: dict, mapper: "SystemMapper")
         "icmp": _int(icmp),
         "other": _int(other),
         "tcp": _tcp_timeouts(tcp_raw),
-        "udp": {"other": _int(udp_raw.get("other")), "stream": _int(udp_raw.get("stream"))},
+        "udp": _states(udp_raw, mapper.conntrack_timeout_udp_states()),
     }
 
 
@@ -348,11 +352,7 @@ def parse_conntrack_timeout_custom(system_config: dict) -> List[Dict[str, Any]]:
                 "ip_version": family,
                 **_rule_match(rule_cfg),
                 "tcp": _tcp_timeouts(_node(protocol_raw, "tcp")) if "tcp" in protocol_raw else None,
-                "udp": (
-                    {"replied": _int(udp_raw.get("replied")), "unreplied": _int(udp_raw.get("unreplied"))}
-                    if "udp" in protocol_raw
-                    else None
-                ),
+                "udp": _states(udp_raw, CONNTRACK_RULE_UDP_STATES) if "udp" in protocol_raw else None,
             }
         )
     return rules
@@ -401,10 +401,11 @@ def parse_ipv6_settings(system_config: dict) -> Optional[Dict[str, Any]]:
 
 
 def parse_config_management(system_config: dict) -> Dict[str, Any]:
+    """Archive locations come back masked; the routes resolve them with ``resolve_archive_location``."""
     cm_raw = _node(system_config, "config-management")
     return {
         "commit_revisions": _int(cm_raw.get("commit-revisions")),
-        "archive_locations": _as_list(_node(cm_raw, "commit-archive").get("location")),
+        "archive_locations": [mask_archive_location(url) for url in archive_locations(system_config)],
     }
 
 
@@ -588,7 +589,7 @@ def parse_proxy(system_config: dict) -> Optional[Dict[str, Any]]:
 
 
 def _sflow_export(sflow_raw: Dict[str, Any]) -> Dict[str, Any]:
-    """The sFlow leaves both sFlow trees have: agent address, sampling rate, servers."""
+    """The leaves ``system sflow`` and 1.4 ``flow-accounting sflow`` share: agent address, sampling rate, servers."""
     return {
         "agent_address": sflow_raw.get("agent-address"),
         "sampling_rate": _int(sflow_raw.get("sampling-rate")),
@@ -633,7 +634,7 @@ def parse_flow_accounting(system_config: dict, mapper: "SystemMapper") -> Option
             "timeouts": _netflow_timeouts(_node(netflow_raw, "timeout")),
         }
     sflow = None
-    if not mapper.sflow_is_standalone() and "sflow" in fa_raw:
+    if FLOW_ACCOUNTING_SFLOW_NODE in mapper.versioned_nodes() and "sflow" in fa_raw:
         sflow = _sflow_export(_node(fa_raw, "sflow"))
     return {
         "interfaces": _as_list(_below(fa_raw, mapper.FLOW_INTERFACE_PARENT).get("interface")),
@@ -645,7 +646,7 @@ def parse_flow_accounting(system_config: dict, mapper: "SystemMapper") -> Option
 
 
 def parse_sflow(system_config: dict) -> Optional[Dict[str, Any]]:
-    """``system sflow`` (both labs). On 1.4 the export leaves the screen edits sit in ``flow_accounting.sflow``."""
+    """``system sflow`` (both labs); 1.4 ``flow-accounting sflow`` is ``flow_accounting.sflow``."""
     if "sflow" not in system_config:
         return None
     sflow_raw = _node(system_config, "sflow")

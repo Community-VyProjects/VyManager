@@ -82,3 +82,14 @@ def test_an_oversized_backup_is_refused_before_parsing(client, fetched, offloade
     assert response.status_code == 413
     assert response.json()["detail"] == "Backup file is too large to compare"
     assert "_diff_backup_against_running" not in offloaded
+
+
+def test_blocks_nested_too_deeply_are_a_400_not_a_500(client, fetched):
+    """The strict parse and the diff recurse per block; a hostile backup nests thousands deep."""
+    depth = 3000
+    fetched["content"] = "".join(f"n{i} {{\n" for i in range(depth)) + "}\n" * depth
+
+    response = client.get("/vyos/system/config/archive-diff", params=PARAMS)
+
+    assert response.status_code == 400, response.text
+    assert response.json()["detail"] == "Backup file is not a valid VyOS config: blocks are nested too deeply"

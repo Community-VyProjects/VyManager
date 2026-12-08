@@ -44,7 +44,6 @@ export interface SystemCapabilities {
     watchdog: { supported: boolean };
     wireless: { supported: boolean };
     frr_profile: { supported: boolean; profiles: string[] };
-    standalone_sflow: { supported: boolean };
     resource_limits: { supported: boolean };
   };
   /** Every version-only CLI node below ``system`` (e.g. "option kernel cpu") and whether this device has it. */
@@ -73,8 +72,11 @@ export interface SystemCapabilities {
     hugepage_sizes: string[];
     netflow_versions: string[];
     wireless_country_codes: string[];
+    /** ``option performance`` CLI values (1.4: throughput, latency; 1.5: five others). */
+    performance_profiles: string[];
   };
-  performance_options: PerformanceOption[];
+  /** ``{min, max}`` of each numeric leaf the builder checks on this version (lab val_help/syntax ranges). */
+  ranges: Record<string, { min: number; max: number }>;
   /** True where ``system option performance`` takes several profiles (1.5); false: one (1.4). */
   performance_multi: boolean;
 }
@@ -308,7 +310,7 @@ export interface SflowServer {
   port: number | null;
 }
 
-/** ``flow-accounting sflow`` (1.4): the export leaves the 1.4 sFlow ops write. */
+/** ``flow-accounting sflow`` (1.4 only; null on 1.5): the leaves the ``flow_accounting_sflow_*`` ops write. */
 export interface FlowAccountingSflow {
   agent_address: string | null;
   sampling_rate: number | null;

@@ -284,7 +284,10 @@ SYSTEM_OFFLOADED = [
     ("restore_config", "routers/system/system.py", "get_full_config", 1),
     ("restore_config", "routers/system/system.py", "load_config_file", 1),
     ("get_system_config", "routers/system/system.py", "get_full_config", 1),
+    ("system_batch_configure", "routers/system/system.py", "get_full_config", 1),
     ("system_batch_configure", "routers/system/system.py", "execute_batch", 1),
+    ("reorder_conntrack_rules", "routers/system/system.py", "get_full_config", 1),
+    ("reorder_conntrack_rules", "routers/system/system.py", "execute_batch", 1),
     ("get_system_info", "routers/system/system.py", "get_full_config", 1),
 ]
 

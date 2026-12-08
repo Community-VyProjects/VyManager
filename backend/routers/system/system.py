@@ -2,16 +2,24 @@
 System Configuration Endpoints
 
 API endpoints for managing VyOS system configuration:
-  - GET  /vyos/system/capabilities  — version-aware feature flags
-  - GET  /vyos/system/config        — full system config (all subsections)
-  - POST /vyos/system/batch         — atomic batch operations
-  - GET  /vyos/system/info          — instance/connection info (legacy)
+  - GET  /vyos/system/capabilities          — version flags, value lists, ranges
+  - GET  /vyos/system/config                — full system config (all subsections)
+  - POST /vyos/system/batch                 — atomic batch operations
+  - POST /vyos/system/conntrack/reorder     — renumber conntrack ignore/timeout rules
+  - GET  /vyos/system/config/archive-files  — backups at a commit-archive location
+  - GET  /vyos/system/config/archive-diff   — running config vs one backup
+  - POST /vyos/system/config/restore        — load one backup
+  - GET  /vyos/system/info                  — instance/connection info (legacy)
+
+Commit-archive locations are shown masked (``scheme://user:***@host/path``);
+the archive routes and the location delete op take the masked or the real
+form and resolve it against the device's locations.
 """
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
-from typing import Optional, Dict, List, Any, cast
+from typing import Optional, Dict, List, Any, Literal, cast
 import logging
 
 from routers.config.config import deep_diff
@@ -19,6 +27,7 @@ from session_vyos_service import get_live_vyos_service, get_session_vyos_service
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.system.archive_location import mask_archive_location, resolve_archive_location
 from vyos_mappers.system.system import SystemMapper
 from vyos_builders.system import SystemBatchBuilder
 from vyos_builders.system.system_batch_builder import GLOBAL_ITEM
@@ -46,10 +55,23 @@ def _diff_backup_against_running(content: str, full_config: Dict[str, Any]) -> t
     """Strict-parse a backup file and diff it against the running config.
 
     CPU-bound; the handler runs it in the threadpool. Raises ValueError for text
-    that is not well formed.
+    that is not well formed, and for blocks nested deeper than the recursive
+    parse and diff can walk (no VyOS config nests that deep).
     """
-    backup_config = parse_vyos_config(content, strict=True)
-    return deep_diff(backup_config, full_config)
+    try:
+        backup_config = parse_vyos_config(content, strict=True)
+        return deep_diff(backup_config, full_config)
+    except RecursionError:
+        raise ValueError("blocks are nested too deeply") from None
+
+
+def _resolve_location(service: Any, full_config: Dict[str, Any], given: str) -> str:
+    """The device's real archive location ``given`` names (masked or real); HTTP 400 otherwise."""
+    mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", service.get_version()))
+    try:
+        return resolve_archive_location(given, mapper.archive_locations(full_config.get("system", {}) or {}))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
 
 
 # =============================================================================
@@ -561,8 +583,15 @@ class VyOSResponse(BaseModel):
 
 class ConfigRestoreRequest(BaseModel):
     """Request to restore config from an archive location."""
-    archive_location: str = Field(..., description="Archive URL (must be in device config)")
+    archive_location: str = Field(..., description="Archive URL as GET /config shows it (masked) or the real one")
     filename: str = Field(..., description="Backup filename to restore")
+
+
+class ConntrackReorderRequest(BaseModel):
+    """New order of one conntrack rule table: every configured rule number, once."""
+    table: Literal["ignore", "timeout"]
+    family: Literal["ipv4", "ipv6"]
+    order: List[int] = Field(..., description="The configured rule numbers in the new order")
 
 
 
@@ -582,19 +611,8 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
     try:
         service = get_live_vyos_service(request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", service.get_version()))
-        locations = mapper.parse_config_management(
-            full_config.get("system", {}) or {}
-        )["archive_locations"]
-
-        if archive_location not in locations:
-            raise HTTPException(
-                status_code=400,
-                detail="Archive location not found in device configuration",
-            )
-
-        # Use the value from device config (not user input) to break taint chain
-        validated_location = locations[locations.index(archive_location)]
+        # The device's own value (not user input) breaks the taint chain.
+        validated_location = _resolve_location(service, full_config, archive_location)
         instance = getattr(request.state, "instance", None)
         if not instance or not instance.get("id"):
             raise HTTPException(status_code=400, detail="No active instance")
@@ -603,7 +621,7 @@ async def list_archive_files_endpoint(request: Request, archive_location: str):
             open_conn=lambda: independent_org_conn(request),
             instance_id=instance["id"],
         )
-        return {"files": files, "archive_location": validated_location}
+        return {"files": files, "archive_location": mask_archive_location(validated_location)}
     except HTTPException:
         raise
     except SshHostKeyRejected as exc:
@@ -637,18 +655,7 @@ async def get_archive_diff(request: Request, archive_location: str, filename: st
 
         service = get_live_vyos_service(request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", service.get_version()))
-        locations = mapper.parse_config_management(
-            full_config.get("system", {}) or {}
-        )["archive_locations"]
-
-        if archive_location not in locations:
-            raise HTTPException(
-                status_code=400,
-                detail="Archive location not found in device configuration",
-            )
-
-        validated_location = locations[locations.index(archive_location)]
+        validated_location = _resolve_location(service, full_config, archive_location)
 
         try:
             instance = getattr(request.state, "instance", None)
@@ -707,7 +714,7 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
     Restore configuration from a backup file at an archive location.
 
     Validates:
-      - archive_location is in device config
+      - archive_location (masked or real) names exactly one device location
       - filename matches allowed pattern (prevents path traversal)
 
     Uses VyOS config_file_load API with protocol-specific URL transformation.
@@ -725,19 +732,8 @@ async def restore_config(http_request: Request, body: ConfigRestoreRequest):
 
         service = get_live_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh=False)
-        mapper = cast(SystemMapper, CommandMapperRegistry.get_mapper("system", service.get_version()))
-        locations = mapper.parse_config_management(
-            full_config.get("system", {}) or {}
-        )["archive_locations"]
-
-        if body.archive_location not in locations:
-            raise HTTPException(
-                status_code=400,
-                detail="Archive location not found in device configuration",
-            )
-
-        # Use the value from device config (not user input) to break taint chain
-        validated_location = locations[locations.index(body.archive_location)]
+        # The device's own value (not user input) breaks the taint chain.
+        validated_location = _resolve_location(service, full_config, body.archive_location)
 
         try:
             load_url = transform_archive_to_load_url(
@@ -798,11 +794,11 @@ async def get_system_config(request: Request, refresh: bool = False) -> SystemCo
     """
     Return full system configuration across all subsections.
 
-    Every leaf a batch op writes is returned under a stable key. Leaves that
-    sit in a different place per version (the syslog targets, the
-    flow-accounting interface list) are read from this device's place; the
-    1.4 sFlow export leaves come back in ``flow_accounting.sflow``
-    (``features.standalone_sflow`` says which sFlow tree the ops write).
+    Every leaf a batch op writes is returned under a stable key (secrets
+    excepted; archive locations masked). Leaves that sit in a different place
+    per version (the syslog targets, the flow-accounting interface list) are
+    read from this device's place; ``sflow`` is ``system sflow`` and
+    ``flow_accounting.sflow`` the 1.4-only ``flow-accounting sflow``.
     """
     await require_read_permission(request, FeatureGroup.SYSTEM)
     try:
@@ -861,10 +857,22 @@ async def system_batch_configure(
         service = get_session_vyos_service(http_request)
         version = service.get_version()
         builder = SystemBatchBuilder(version=version)
+        operations = [(operation.op, operation.value) for operation in body.operations]
+
+        # A location delete names the location as the screen shows it (masked):
+        # map it onto the device's real value. Only then is the config read.
+        if any(op == "delete_commit_archive_location" and value for op, value in operations):
+            full_config = await run_in_threadpool(service.get_full_config, refresh=True)
+            operations = [
+                (op, _resolve_location(service, full_config, value))
+                if op == "delete_commit_archive_location" and value
+                else (op, value)
+                for op, value in operations
+            ]
 
         try:
-            for operation in body.operations:
-                call_item_batch_op(builder, operation.op, body.item_name, operation.value, separator=",")
+            for op, value in operations:
+                call_item_batch_op(builder, op, body.item_name, value, separator=",")
         except ValueError as e:
             # The builder or the version mapper rejects the op (a node this
             # device lacks, a value outside the lab list). An empty batch
@@ -883,6 +891,49 @@ async def system_batch_configure(
         raise
     except Exception:
         logger.exception("Unhandled error in system_batch_configure")
+        raise HTTPException(status_code=500, detail="Internal server error")
+
+
+# =============================================================================
+# Endpoint 4: Conntrack rule reorder
+# =============================================================================
+
+
+@router.post("/conntrack/reorder", response_model=VyOSResponse)
+async def reorder_conntrack_rules(http_request: Request, body: ConntrackReorderRequest) -> VyOSResponse:
+    """
+    Renumber one conntrack rule table so its rules run in ``order``.
+
+    ``order`` lists every configured rule number of the table and family in
+    the new order (400 otherwise). The configured numbers, sorted, are handed
+    out in that order; each rule whose number changes is deleted and
+    re-created from the device's raw subtree in one commit, so children the
+    screen does not show survive. An unchanged order commits nothing.
+    """
+    await require_write_permission(http_request, FeatureGroup.SYSTEM)
+    try:
+        service = get_session_vyos_service(http_request)
+        builder = SystemBatchBuilder(version=service.get_version())
+        full_config = await run_in_threadpool(service.get_full_config, refresh=True)
+        rules = builder.mapper.conntrack_rules(full_config, body.table, body.family)
+        try:
+            changed = builder.reorder_conntrack_rules(body.table, body.family, rules, body.order)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        if not changed:
+            return VyOSResponse(success=True, data={"message": "Rule order unchanged"})
+
+        response = await run_in_threadpool(service.execute_batch, builder)
+        return VyOSResponse(
+            success=response.status == 200,
+            data={"message": "Conntrack rules reordered"} if response.status == 200 else None,
+            error=response.error if response.error else None,
+        )
+    except HTTPException:
+        # Includes the 409 execute_batch raises while a commit-confirm is pending.
+        raise
+    except Exception:
+        logger.exception("Unhandled error in reorder_conntrack_rules")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 

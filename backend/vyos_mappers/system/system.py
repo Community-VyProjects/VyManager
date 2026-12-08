@@ -9,15 +9,20 @@ Leaves both labs have in a different place are class constants each subclass
 sets: the syslog targets (1.4 ``global`` and ``host``, 1.5 ``local`` and
 ``remote``), the parent of ``preserve-fqdn`` and ``marker`` (1.4 under
 ``global``, 1.5 under ``syslog``), the parent of the flow-accounting
-``interface`` list (1.4 ``flow-accounting``, 1.5 ``flow-accounting netflow``)
-and the sFlow export root (1.4 ``flow-accounting sflow``, 1.5 ``sflow``).
+``interface`` list (1.4 ``flow-accounting``, 1.5 ``flow-accounting netflow``).
+Both labs have ``system sflow``; 1.4 also has ``flow-accounting sflow``, a
+version-only node with ops of its own.
 
-Value lists the screen reads are tuples named without ``get_``, so nothing
-mistakes them for a path: the 1.4 list here when 1.5 only adds values, an
-empty tuple here when the leaf does not exist on 1.4.
+Value lists and ranges the screen reads are named without ``get_``, so
+nothing mistakes them for a path: the 1.4 list here when 1.5 only adds or
+changes values, an empty tuple here when the leaf does not exist on 1.4.
+A leaf that holds one value on one version and is ``multi:`` on the other
+has a bool method (``performance_is_multi``).
 """
 
 from typing import Any, Dict, FrozenSet, List, Tuple
+
+from .archive_location import archive_locations as _archive_locations
 
 from ..base import BaseFeatureMapper
 
@@ -33,6 +38,7 @@ SYSLOG_FILE_NODE = "syslog file"
 SYSLOG_USER_NODE = "syslog user"
 CONNTRACK_TIMEOUT_NODE = "conntrack timeout"
 NETFLOW_SOURCE_ADDRESS_NODE = "flow-accounting netflow source-address"
+FLOW_ACCOUNTING_SFLOW_NODE = "flow-accounting sflow"
 # 1.5
 SYSLOG_MARKER_DISABLE_NODE = "syslog marker disable"
 OPERATOR_GROUP_NODE = "login operator-group"
@@ -130,6 +136,23 @@ CTRL_ALT_DELETE_ACTIONS: Tuple[str, ...] = ("ignore", "reboot", "poweroff")
 AMD_PSTATE_DRIVERS: Tuple[str, ...] = ("active", "passive", "guided")
 # ``lcd model`` on 1.4; 1.5 adds a model.
 LCD_MODELS: Tuple[str, ...] = ("cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec")
+# ``option performance`` on 1.4 (one value); 1.5 has other names and is ``multi:``.
+PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
+# The rule tables a conntrack reorder walks: name -> node below ``conntrack``.
+CONNTRACK_RULE_TABLES: Tuple[str, ...] = ("ignore", "timeout")
+
+# (min, max) of the numeric leaves the screen checks, from the lab val_help /
+# syntax ranges. Keys both labs share with the same bounds; the subclasses add
+# version-only leaves and override the bounds that differ.
+VALUE_RANGES: Dict[str, Tuple[int, int]] = {
+    # conntrack log queue-size: val_help (the error text) says 100; 1.5 raises the max.
+    "conntrack_log_queue_size": (100, 999999),
+    "ip_import_table": (1, 252),
+    "sflow_sampling_rate": (1, 65535),
+    "sflow_polling": (1, 600),
+    "sflow_drop_monitor_limit": (1, 65535),
+    "sflow_server_port": (1, 65535),
+}
 
 
 class SystemMapper(BaseFeatureMapper):
@@ -143,8 +166,6 @@ class SystemMapper(BaseFeatureMapper):
     SYSLOG_SETTINGS_PARENT: Tuple[str, ...]
     # Nodes between ``flow-accounting`` and its ``interface`` list.
     FLOW_INTERFACE_PARENT: Tuple[str, ...]
-    # Tree the sFlow agent-address, sampling-rate and server ops write.
-    SFLOW_EXPORT_ROOT: Tuple[str, ...]
 
     # Version-only CLI node -> every path method under it (on a subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
@@ -172,6 +193,15 @@ class SystemMapper(BaseFeatureMapper):
         NETFLOW_SOURCE_ADDRESS_NODE: (
             "get_flow_accounting_netflow_source_address_path",
             "get_delete_flow_accounting_netflow_source_address_path",
+        ),
+        FLOW_ACCOUNTING_SFLOW_NODE: (
+            "get_flow_accounting_sflow_agent_address_path",
+            "get_delete_flow_accounting_sflow_agent_address_path",
+            "get_flow_accounting_sflow_sampling_rate_path",
+            "get_delete_flow_accounting_sflow_sampling_rate_path",
+            "get_flow_accounting_sflow_server_path",
+            "get_flow_accounting_sflow_server_port_path",
+            "get_delete_flow_accounting_sflow_server_port_path",
         ),
         # 1.5
         SYSLOG_MARKER_DISABLE_NODE: ("get_syslog_marker_disable_path",),
@@ -257,10 +287,6 @@ class SystemMapper(BaseFeatureMapper):
         """Every version-only node, on this device or not (sorted)."""
         return tuple(sorted(self._VERSIONED_NODES))
 
-    def sflow_is_standalone(self) -> bool:
-        """True when the sFlow export ops write ``system sflow``, not ``flow-accounting sflow``."""
-        return list(self.SFLOW_EXPORT_ROOT) == SFLOW
-
     # =========================================================================
     # Value lists (lab templates)
     # =========================================================================
@@ -297,6 +323,43 @@ class SystemMapper(BaseFeatureMapper):
         """``wireless country-code`` values. The leaf does not exist on 1.4."""
         return ()
 
+    def performance_profiles(self) -> Tuple[str, ...]:
+        """``option performance`` values (1.4 lab ``allowed:``; 1.5 overrides)."""
+        return PERFORMANCE_PROFILES
+
+    def performance_is_multi(self) -> bool:
+        """True where ``option performance`` is ``multi:`` (several profiles at once)."""
+        return False
+
+    def value_ranges(self) -> Dict[str, Tuple[int, int]]:
+        """(min, max) of the numeric leaves the screen and the builder check."""
+        return dict(VALUE_RANGES)
+
+    # =========================================================================
+    # Raw-tree readers (server side; never sent to a client as is)
+    # =========================================================================
+
+    def archive_locations(self, system_config: Dict[str, Any]) -> List[str]:
+        """The real ``commit-archive location`` URLs, credentials included."""
+        return _archive_locations(system_config)
+
+    def conntrack_rule_table_path(self, table: str, af: str) -> List[str]:
+        """The ``rule`` tag node of the ``ignore`` or ``timeout`` (custom) table of family ``af``."""
+        if table == "ignore":
+            return ["system", "conntrack", "ignore", af, "rule"]
+        if table == "timeout":
+            return ["system", "conntrack", "timeout", "custom", af, "rule"]
+        raise ValueError(f"Invalid conntrack rule table: {table}")
+
+    def conntrack_rules(self, full_config: Dict[str, Any], table: str, af: str) -> Dict[str, Any]:
+        """Rule number -> raw subtree of one rule table (every child, parsed or not)."""
+        node: Any = full_config
+        for key in self.conntrack_rule_table_path(table, af):
+            node = node.get(key) if isinstance(node, dict) else None
+        if not isinstance(node, dict):
+            return {}
+        return {str(number): subtree for number, subtree in node.items()}
+
     # =========================================================================
     # Config parsing (for READ)
     # =========================================================================
@@ -305,11 +368,6 @@ class SystemMapper(BaseFeatureMapper):
         from .config_parse import parse_config
 
         return parse_config(self, full_config)
-
-    def parse_config_management(self, system_config: Dict[str, Any]) -> Dict[str, Any]:
-        from .config_parse import parse_config_management
-
-        return parse_config_management(system_config)
 
     # =========================================================================
     # General system settings
@@ -338,6 +396,13 @@ class SystemMapper(BaseFeatureMapper):
 
     def get_time_zone_path(self, tz: str) -> List[str]:
         return ["system", "time-zone", tz]
+
+    def get_performance_path(self, profile: str) -> List[str]:
+        """One profile: the set path, and the delete of that profile (1.5 ``multi:``)."""
+        return self.get_delete_performance_path() + [profile]
+
+    def get_delete_performance_path(self) -> List[str]:
+        return ["system", "option", "performance"]
 
     def get_delete_time_zone_path(self) -> List[str]:
         return ["system", "time-zone"]
@@ -623,7 +688,7 @@ class SystemMapper(BaseFeatureMapper):
 
     # Conntrack ignore rules
     def get_conntrack_ignore_rule_path(self, af: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "ignore", af, "rule", rule]
+        return self.conntrack_rule_table_path("ignore", af) + [rule]
 
     def get_conntrack_ignore_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
         return self.get_delete_conntrack_ignore_rule_description_path(af, rule) + [desc]
@@ -669,7 +734,7 @@ class SystemMapper(BaseFeatureMapper):
 
     # Conntrack timeout custom rules
     def get_conntrack_timeout_custom_rule_path(self, af: str, rule: str) -> List[str]:
-        return ["system", "conntrack", "timeout", "custom", af, "rule", rule]
+        return self.conntrack_rule_table_path("timeout", af) + [rule]
 
     def get_conntrack_timeout_custom_rule_description_path(self, af: str, rule: str, desc: str) -> List[str]:
         return self.get_delete_conntrack_timeout_custom_rule_description_path(af, rule) + [desc]
@@ -1000,18 +1065,14 @@ class SystemMapper(BaseFeatureMapper):
         return ["system", "flow-accounting"]
 
     # =========================================================================
-    # sFlow
-    #
-    # agent-address, sampling-rate and server sit below SFLOW_EXPORT_ROOT: the
-    # 1.4 screen edits ``flow-accounting sflow``, the 1.5 screen ``sflow``. The
-    # other leaves exist only below ``system sflow``, which both labs have.
+    # sFlow (``system sflow``, both labs; 1.4 ``flow-accounting sflow`` is on V1_4)
     # =========================================================================
 
     def get_sflow_agent_address_path(self, addr: str) -> List[str]:
         return self.get_delete_sflow_agent_address_path() + [addr]
 
     def get_delete_sflow_agent_address_path(self) -> List[str]:
-        return [*self.SFLOW_EXPORT_ROOT, "agent-address"]
+        return SFLOW + ["agent-address"]
 
     def get_sflow_agent_interface_path(self, iface: str) -> List[str]:
         return ["system", "sflow", "agent-interface", iface]
@@ -1041,10 +1102,10 @@ class SystemMapper(BaseFeatureMapper):
         return self.get_delete_sflow_sampling_rate_path() + [rate]
 
     def get_delete_sflow_sampling_rate_path(self) -> List[str]:
-        return [*self.SFLOW_EXPORT_ROOT, "sampling-rate"]
+        return SFLOW + ["sampling-rate"]
 
     def get_sflow_server_path(self, server: str) -> List[str]:
-        return [*self.SFLOW_EXPORT_ROOT, "server", server]
+        return SFLOW + ["server", server]
 
     def get_sflow_server_port_path(self, server: str, port: str) -> List[str]:
         return self.get_delete_sflow_server_port_path(server) + [port]

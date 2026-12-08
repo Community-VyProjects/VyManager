@@ -2,8 +2,7 @@
 
 On 1.4 the local syslog target is ``global`` and remote hosts sit under
 ``host``; ``preserve-fqdn`` and ``marker`` sit under ``global``; the
-flow-accounting ``interface`` list sits directly under ``flow-accounting``; the
-sFlow export leaves the screen edits sit under ``flow-accounting sflow``; and
+flow-accounting ``interface`` list sits directly under ``flow-accounting``; and
 these nodes exist only here (lab template tree)::
 
   syslog file <name> facility <f> level <l>
@@ -12,16 +11,19 @@ these nodes exist only here (lab template tree)::
   conntrack timeout tcp <state> <1-21474836>
   conntrack timeout udp other|stream <1-21474836>
   flow-accounting netflow source-address <ip>
+  flow-accounting sflow agent-address <ip>, sampling-rate <u32>,
+    server <ip> port <1025-65535>
 
 Path methods do not re-check the node: the builder already called
 ``require_node``.
 """
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from ..system import FLOW_ACCOUNTING, SYSLOG, SystemMapper
 
 CONNTRACK_TIMEOUT = ["system", "conntrack", "timeout"]
+FLOW_ACCOUNTING_SFLOW = FLOW_ACCOUNTING + ["sflow"]
 
 # Child nodes of ``conntrack timeout udp``.
 CONNTRACK_UDP_STATES: Tuple[str, ...] = ("other", "stream")
@@ -34,7 +36,6 @@ class SystemMapperV1_4(SystemMapper):
     SYSLOG_REMOTE = "host"
     SYSLOG_SETTINGS_PARENT: Tuple[str, ...] = ("global",)
     FLOW_INTERFACE_PARENT: Tuple[str, ...] = ()
-    SFLOW_EXPORT_ROOT: Tuple[str, ...] = (*FLOW_ACCOUNTING, "sflow")
 
     # =========================================================================
     # Value lists
@@ -42,6 +43,13 @@ class SystemMapperV1_4(SystemMapper):
 
     def conntrack_timeout_udp_states(self) -> Tuple[str, ...]:
         return CONNTRACK_UDP_STATES
+
+    def value_ranges(self) -> Dict[str, Tuple[int, int]]:
+        return {
+            **super().value_ranges(),
+            "flow_accounting_sflow_sampling_rate": (0, 4294967295),
+            "flow_accounting_sflow_server_port": (1025, 65535),
+        }
 
     # =========================================================================
     # Syslog file and user targets
@@ -102,3 +110,29 @@ class SystemMapperV1_4(SystemMapper):
 
     def get_delete_flow_accounting_netflow_source_address_path(self) -> List[str]:
         return FLOW_ACCOUNTING + ["netflow", "source-address"]
+
+    # =========================================================================
+    # flow-accounting sflow (beside ``system sflow``, which 1.4 also has)
+    # =========================================================================
+
+    def get_flow_accounting_sflow_agent_address_path(self, addr: str) -> List[str]:
+        return self.get_delete_flow_accounting_sflow_agent_address_path() + [addr]
+
+    def get_delete_flow_accounting_sflow_agent_address_path(self) -> List[str]:
+        return FLOW_ACCOUNTING_SFLOW + ["agent-address"]
+
+    def get_flow_accounting_sflow_sampling_rate_path(self, rate: str) -> List[str]:
+        return self.get_delete_flow_accounting_sflow_sampling_rate_path() + [rate]
+
+    def get_delete_flow_accounting_sflow_sampling_rate_path(self) -> List[str]:
+        return FLOW_ACCOUNTING_SFLOW + ["sampling-rate"]
+
+    def get_flow_accounting_sflow_server_path(self, server: str) -> List[str]:
+        """``server`` is a tag node: the path names the server it creates or removes."""
+        return FLOW_ACCOUNTING_SFLOW + ["server", server]
+
+    def get_flow_accounting_sflow_server_port_path(self, server: str, port: str) -> List[str]:
+        return self.get_delete_flow_accounting_sflow_server_port_path(server) + [port]
+
+    def get_delete_flow_accounting_sflow_server_port_path(self, server: str) -> List[str]:
+        return self.get_flow_accounting_sflow_server_path(server) + ["port"]

@@ -2,9 +2,10 @@
 
 On 1.5 the local syslog target is ``local`` and remote hosts sit under
 ``remote``; ``preserve-fqdn`` and ``marker`` sit directly under ``syslog``; the
-flow-accounting ``interface`` list sits under ``flow-accounting netflow``; the
-sFlow export leaves the screen edits sit under ``sflow``; ``conntrack modules``
-has ``rtsp``; and these nodes exist only here (lab template tree)::
+flow-accounting ``interface`` list sits under ``flow-accounting netflow``;
+``conntrack modules`` has ``rtsp``; ``option performance`` has other profile
+names and is ``multi:``; ``conntrack log queue-size`` goes up to 2147483647;
+and these nodes exist only here (lab template tree)::
 
   syslog marker disable
   login operator-group <name> command-policy allow <command>      multi
@@ -16,7 +17,7 @@ has ``rtsp``; and these nodes exist only here (lab template tree)::
   option kernel cpu isolate-cpus|nohz-full|rcu-no-cbs <cpu list>
   option kernel memory default-hugepage-size <2M|1G>
   option kernel memory disable-numa-balancing
-  option kernel memory hugepage-size <2M|1G> hugepage-count <n>  tag
+  option kernel memory hugepage-size <2M|1G> hugepage-count <1-100000>  tag
   option kernel disable-hpet | disable-mce | disable-softlockup
   option reboot-on-upgrade-failure <5-30>
   option resource-limits max-map-count <65530-2147483647>
@@ -28,7 +29,7 @@ Path methods do not re-check the node: the builder already called
 ``require_node``.
 """
 
-from typing import List, Tuple
+from typing import Dict, List, Tuple
 
 from ..system import CONNTRACK_MODULES, FLOW_ACCOUNTING, LCD_MODELS, SFLOW, SYSLOG, SystemMapper
 
@@ -40,6 +41,13 @@ WATCHDOG = ["system", "watchdog"]
 # Lab `allowed:` lines of the leaves only 1.5 has.
 FRR_PROFILES: Tuple[str, ...] = ("traditional", "datacenter")
 HUGEPAGE_SIZES: Tuple[str, ...] = ("2M", "1G")
+PERFORMANCE_PROFILES: Tuple[str, ...] = (
+    "network-throughput",
+    "network-latency",
+    "power-save",
+    "virtual-host",
+    "virtual-guest",
+)
 WIRELESS_COUNTRY_CODES: Tuple[str, ...] = tuple(
     """
     00 ad ae af ai al am an ar as at au aw az ba bb bd be bf bg bh bl bm bn bo br bs bt by bz ca cf ch ci cl cn co
@@ -58,7 +66,6 @@ class SystemMapperV1_5(SystemMapper):
     SYSLOG_REMOTE = "remote"
     SYSLOG_SETTINGS_PARENT: Tuple[str, ...] = ()
     FLOW_INTERFACE_PARENT: Tuple[str, ...] = ("netflow",)
-    SFLOW_EXPORT_ROOT: Tuple[str, ...] = tuple(SFLOW)
 
     # =========================================================================
     # Value lists
@@ -78,6 +85,19 @@ class SystemMapperV1_5(SystemMapper):
 
     def wireless_country_codes(self) -> Tuple[str, ...]:
         return WIRELESS_COUNTRY_CODES
+
+    def performance_profiles(self) -> Tuple[str, ...]:
+        return PERFORMANCE_PROFILES
+
+    def performance_is_multi(self) -> bool:
+        return True
+
+    def value_ranges(self) -> Dict[str, Tuple[int, int]]:
+        return {
+            **super().value_ranges(),
+            "conntrack_log_queue_size": (100, 2147483647),
+            "hugepage_count": (1, 100000),
+        }
 
     # =========================================================================
     # Syslog marker
