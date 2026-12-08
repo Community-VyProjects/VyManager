@@ -1,11 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -13,161 +12,150 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { RefreshCw } from "lucide-react";
+import { bridgeFirewallService, type BridgeCapabilities } from "@/lib/api/firewall-bridge";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { RefreshCw, AlertCircle } from "lucide-react";
-import { bridgeFirewallService } from "@/lib/api/firewall-bridge";
+  DESCRIPTION_MAX_BYTES,
+  bridgeChainProblem,
+  chainDraftFrom,
+  chainNameProblem,
+  type BridgeChainDraft,
+} from "@/lib/api/firewall-bridge-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { isActionOption } from "./bridge-firewall-form";
 
 interface CreateCustomBridgeChainModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  capabilities: BridgeCapabilities | null;
+  /** Named chains already configured (duplicate check and jump targets). */
+  customChainNames: string[];
   onSuccess: () => void;
 }
 
 export function CreateCustomBridgeChainModal({
   open,
   onOpenChange,
+  capabilities,
+  customChainNames,
   onSuccess,
 }: CreateCustomBridgeChainModalProps) {
   const t = useTranslations("firewallBridge");
   const tc = useTranslations("common");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Form state
   const [chainName, setChainName] = useState("");
-  const [description, setDescription] = useState("");
-  const [defaultAction, setDefaultAction] = useState("_none_");
+  const [draft, setDraft] = useState<BridgeChainDraft>(() => chainDraftFrom(null));
 
-  const resetForm = () => {
-    setChainName("");
-    setDescription("");
-    setDefaultAction("_none_");
-    setError(null);
+  const actions = capabilities?.custom_default_actions || [];
+  const actionLabels = Object.fromEntries(
+    actions.map((action) => [action, isActionOption(action) ? t(`actionOptions.${action}`) : action]),
+  );
+  const showJumpTarget = draft.default_action === "jump";
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
   };
 
-  const validateChainName = (name: string): string | null => {
-    if (!name) {
-      return t("createChain.nameRequired");
-    }
-    if (!/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(name)) {
-      return t("createChain.nameInvalid");
-    }
-    if (name.length > 28) {
-      return t("createChain.nameTooLong");
-    }
-    const reserved = ["forward", "input", "output", "prerouting"];
-    if (reserved.includes(name.toLowerCase())) {
-      return t("createChain.nameReserved");
-    }
-    return null;
-  };
-
-  const handleSubmit = async () => {
-    const nameError = validateChainName(chainName);
-    if (nameError) {
-      setError(nameError);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const nameProblem = chainNameProblem(chainName, customChainNames);
+    if (nameProblem) {
+      setError(t(`createChain.${nameProblem}`));
       return;
     }
-
+    const name = chainName.trim();
+    const problem = bridgeChainProblem(name, draft);
+    if (problem) {
+      setError(t(`problems.${problem.key}`, problem.values));
+      return;
+    }
     setSaving(true);
     setError(null);
-
     try {
-      const response = await bridgeFirewallService.createCustomChain(chainName, {
-        description: description || undefined,
-        default_action: defaultAction !== "_none_" ? defaultAction : undefined,
-      });
-
-      if (response.success) {
-        resetForm();
-        onSuccess();
-      } else {
-        setError(response.error || t("createChain.createFailed"));
-      }
+      await bridgeFirewallService.createChain(name, draft);
+      onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("createChain.createFailed"));
+      setError(thrownMessage(err, t("createChain.createFailed")));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) resetForm(); onOpenChange(o); }}>
-      <DialogContent className="max-w-md">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-md" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>{t("createChain.title")}</DialogTitle>
-          <DialogDescription>
-            {t("createChain.description")}
-          </DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="bg-destructive/10 border border-destructive/20 rounded-md px-3 py-2 flex items-center gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive" />
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <FormErrorLine message={error} />
 
-        <div className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="chainName">{t("createChain.chainName")}</Label>
+            <Label htmlFor="bridge-chain-name">{t("createChain.chainName")}</Label>
             <Input
-              id="chainName"
+              id="bridge-chain-name"
               placeholder={t("createChain.chainNamePlaceholder")}
               value={chainName}
               onChange={(e) => setChainName(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">
-              {t("createChain.chainNameHelp")}
-            </p>
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="description">{tc("description")}</Label>
+            <Label htmlFor="bridge-chain-description">{tc("description")}</Label>
             <Input
-              id="description"
+              id="bridge-chain-description"
               placeholder={tc("optionalDescription")}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
+              value={draft.description}
+              maxLength={DESCRIPTION_MAX_BYTES}
+              onChange={(e) => setDraft((current) => ({ ...current, description: e.target.value }))}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="defaultAction">{t("createChain.defaultAction")}</Label>
-            <Select value={defaultAction} onValueChange={setDefaultAction}>
-              <SelectTrigger>
-                <SelectValue placeholder={t("actionOptions.notSet")} />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="_none_">{t("actionOptions.notSet")}</SelectItem>
-                <SelectItem value="accept">{t("actionOptions.accept")}</SelectItem>
-                <SelectItem value="drop">{t("actionOptions.drop")}</SelectItem>
-              </SelectContent>
-            </Select>
+            <Label htmlFor="bridge-chain-default-action">{t("createChain.defaultAction")}</Label>
+            <NamedListSelect
+              id="bridge-chain-default-action"
+              value={draft.default_action}
+              names={actions}
+              labels={actionLabels}
+              noneLabel={tc("notSet")}
+              onValueChange={(value) => setDraft((current) => ({ ...current, default_action: value }))}
+            />
           </div>
-        </div>
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={saving}>
-            {saving ? (
-              <>
-                <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />
-                {tc("creating")}
-              </>
-            ) : (
-              t("createChain.createChain")
-            )}
-          </Button>
-        </DialogFooter>
+          {showJumpTarget && (
+            <div className="space-y-2">
+              <Label htmlFor="bridge-chain-jump-target">{t("page.defaultJumpTarget")}</Label>
+              <NamedListSelect
+                id="bridge-chain-jump-target"
+                value={draft.default_jump_target}
+                names={customChainNames}
+                onValueChange={(value) => setDraft((current) => ({ ...current, default_jump_target: value }))}
+              />
+            </div>
+          )}
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? (
+                <>
+                  <RefreshCw className="h-4 w-4 mr-1.5 animate-spin" />
+                  {tc("creating")}
+                </>
+              ) : (
+                t("createChain.createChain")
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

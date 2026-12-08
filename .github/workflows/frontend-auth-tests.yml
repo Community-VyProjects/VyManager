@@ -102,6 +102,10 @@ jobs:
         working-directory: frontend
         run: npm run test:nat66-save
 
+      - name: Run bridge firewall save op tests
+        working-directory: frontend
+        run: npm run test:firewall-bridge-save
+
       - name: Run VRF RPKI save op tests
         working-directory: frontend
         run: npm run test:vrf-rpki-save
