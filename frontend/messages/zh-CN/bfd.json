@@ -22,7 +22,6 @@
     "shutdown": "已关闭",
     "echo": "回显",
     "passive": "被动",
-    "vrf": "VRF",
     "vrfBadge": "VRF：{vrf}",
     "milliseconds": "{value} 毫秒",
     "liveDescription": "来自路由守护进程的运行中 BFD 会话，包括由启用了 BFD 的协议（BGP/OSPF）创建的动态对等体。只读。",
@@ -43,7 +42,10 @@
     "usedBy": "使用者",
     "peerCount": "{count} 个对等体",
     "sessionUp": "在线",
-    "sessionDown": "离线"
+    "sessionDown": "离线",
+    "peerTypeConfigured": "已配置",
+    "peerTypeDynamic": "动态",
+    "sessionInit": "初始化"
   },
   "form": {
     "statusAndMode": "状态与模式",
@@ -96,7 +98,8 @@
   },
   "deleteProfile": {
     "title": "删除 BFD 配置文件",
-    "description": "确定要删除 BFD 配置文件 <mono>{name}</mono> 吗？请先修改仍在使用它的对等体，否则提交会被拒绝。",
-    "confirm": "删除配置文件"
+    "description": "确定要删除 BFD 配置文件 <mono>{name}</mono> 吗？",
+    "confirm": "删除配置文件",
+    "inUse": "{name} 仍被 {peers} 使用。"
   }
 }

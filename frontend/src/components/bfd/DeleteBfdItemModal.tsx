@@ -12,7 +12,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Loader2 } from "lucide-react";
 import { thrownMessage } from "@/lib/api-error";
 
 /** A `protocols bfd peer` or `protocols bfd profile` node. */
@@ -24,16 +25,19 @@ interface DeleteBfdItemModalProps {
   kind: BfdDeleteKind;
   /** Peer address or profile name. */
   name: string;
+  /** Peers that still name the profile; the delete is refused while any do. */
+  users: string[];
   /** Commits the delete and closes the dialog; a rejection keeps it open with the device error. */
   onConfirm: () => Promise<void>;
 }
 
-export function DeleteBfdItemModal({ open, onOpenChange, kind, name, onConfirm }: DeleteBfdItemModalProps) {
+export function DeleteBfdItemModal({ open, onOpenChange, kind, name, users, onConfirm }: DeleteBfdItemModalProps) {
   const t = useTranslations("bfd");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const section = kind === "peer" ? "deletePeer" : "deleteProfile";
+  const blocked = users.length > 0;
 
   const handleConfirm = async (event: React.MouseEvent) => {
     // AlertDialogAction closes on click; close only after the commit succeeds.
@@ -67,18 +71,15 @@ export function DeleteBfdItemModal({ open, onOpenChange, kind, name, onConfirm }
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine
+          message={blocked ? t("deleteProfile.inUse", { name, peers: users.join(", ") }) : error}
+        />
 
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
           <AlertDialogAction
             onClick={handleConfirm}
-            disabled={loading}
+            disabled={loading || blocked}
             className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
             {loading ? (

@@ -22,7 +22,6 @@
     "shutdown": "Shutdown",
     "echo": "Echo",
     "passive": "Passive",
-    "vrf": "VRF",
     "vrfBadge": "VRF: {vrf}",
     "milliseconds": "{value} ms",
     "liveDescription": "Running BFD sessions from the routing daemon, including dynamic peers created by protocols (BGP/OSPF) with BFD enabled. Read-only.",
@@ -33,7 +32,7 @@
     "interface": "Interface",
     "uptime": "Uptime",
     "diagnostic": "Diagnostic",
-    "unknown": "unknown",
+    "unknown": "Unknown",
     "profilesDescription": "Reusable timer templates that can be assigned to peers",
     "addProfile": "Add Profile",
     "noProfiles": "No BFD profiles configured",
@@ -43,7 +42,10 @@
     "usedBy": "Used By",
     "peerCount": "{count, plural, one {# peer} other {# peers}}",
     "sessionUp": "Up",
-    "sessionDown": "Down"
+    "sessionDown": "Down",
+    "peerTypeConfigured": "Configured",
+    "peerTypeDynamic": "Dynamic",
+    "sessionInit": "Init"
   },
   "form": {
     "statusAndMode": "Status & Mode",
@@ -96,7 +98,8 @@
   },
   "deleteProfile": {
     "title": "Delete BFD Profile",
-    "description": "Are you sure you want to delete the BFD profile <mono>{name}</mono>? Change the peers that still use it first, or the commit is rejected.",
-    "confirm": "Delete Profile"
+    "description": "Are you sure you want to delete the BFD profile <mono>{name}</mono>?",
+    "confirm": "Delete Profile",
+    "inUse": "{name} is still used by {peers}."
   }
 }

@@ -1,5 +1,6 @@
 import type { BfdBatchOperation, BfdPeer, BfdProfile } from "./bfd";
-import { ipv6Groups, isIpv4 } from "./ospfv3-save-ops";
+import { canonicalAddress } from "./bgp-ranges";
+import { isIPAddressLeaf } from "./ip-address-leaf";
 import { inRange, type NumberRange } from "./rip-ranges";
 
 // ============================================================================
@@ -141,23 +142,15 @@ function normalizePeer(fields: BfdPeerFields): BfdPeerFields {
 }
 
 // ============================================================================
-// Addresses
+// Addresses (the peer tag and `source address` are VyOS `ip-address` leaves)
 // ============================================================================
 
-/** An address the lab `ip-address` validator takes: IPv4 or IPv6, no zone. */
-export function isBfdAddress(value: string): boolean {
-  return isIpv4(value) || ipv6Groups(value) !== null;
-}
-
-/** One key per address, so `2001:DB8::1` and `2001:db8:0::1` are the same peer. */
-export function bfdAddressKey(value: string): string {
-  const groups = ipv6Groups(value);
-  return groups ? groups.map((g) => g.toString(16)).join(":") : value.toLowerCase();
+function isIpv6(value: string): boolean {
+  return isIPAddressLeaf(value) && value.includes(":");
 }
 
 function isLinkLocal(value: string): boolean {
-  const groups = ipv6Groups(value);
-  return groups !== null && (groups[0] & 0xffc0) === 0xfe80;
+  return isIpv6(value) && (parseInt(canonicalAddress(value).split(":")[0] || "0", 16) & 0xffc0) === 0xfe80;
 }
 
 // ============================================================================
@@ -201,19 +194,18 @@ export function bfdPeerProblem(
   const fields = normalizePeer(updated);
   if (original === null) {
     if (!fields.address) return { key: "addressRequired" };
-    if (!isBfdAddress(fields.address)) return { key: "addressInvalid" };
-    const key = bfdAddressKey(fields.address);
-    const taken = existing.find((address) => bfdAddressKey(address) === key);
+    if (!isIPAddressLeaf(fields.address)) return { key: "addressInvalid" };
+    const key = canonicalAddress(fields.address);
+    const taken = existing.find((address) => canonicalAddress(address) === key);
     if (taken !== undefined) return { key: "addressExists", name: taken };
   }
-  const ipv6 = ipv6Groups(fields.address) !== null;
   return first(
     timerProblem(fields),
-    fields.sourceAddress && !isBfdAddress(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
+    fields.sourceAddress && !isIPAddressLeaf(fields.sourceAddress) ? { key: "sourceAddressInvalid" } : null,
     isLinkLocal(fields.address) && !(fields.sourceAddress && fields.sourceInterface)
       ? { key: "linkLocalSourceRequired" }
       : null,
-    ipv6 && !fields.sourceAddress ? { key: "ipv6SourceAddressRequired" } : null,
+    isIpv6(fields.address) && !fields.sourceAddress ? { key: "ipv6SourceAddressRequired" } : null,
     fields.multihop && !fields.sourceAddress ? { key: "multihopSourceAddressRequired" } : null,
     fields.multihop && fields.echoMode ? { key: "multihopEchoMode" } : null,
     fields.multihop && fields.sourceInterface ? { key: "multihopSourceInterface" } : null,
@@ -277,3 +269,8 @@ export const bfdDeleteOps = {
   peer: (address: string): Op[] => [{ op: "delete_peer", value: address }],
   profile: (name: string): Op[] => [{ op: "delete_profile", value: name }],
 };
+
+/** Peers that name the profile; both labs reject deleting a profile a peer still uses. */
+export function bfdProfileUsers(name: string, peers: BfdPeer[]): string[] {
+  return peers.filter((peer) => peer.profile === name).map((peer) => peer.address);
+}

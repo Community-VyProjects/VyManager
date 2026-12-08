@@ -17,7 +17,6 @@ import {
 } from "@/components/ui/table";
 import {
   Activity,
-  AlertCircle,
   Plus,
   RefreshCw,
   Pencil,
@@ -26,6 +25,7 @@ import {
   FileSliders,
   Waypoints,
 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
 import { thrownMessage } from "@/lib/api-error";
@@ -38,12 +38,7 @@ import {
   type BfdProfile,
   type BfdPeerStatus,
 } from "@/lib/api/bfd";
-import {
-  BFD_DEFAULT_INTERVAL,
-  BFD_DEFAULT_MULTIPLIER,
-  type BfdPeerFields,
-  type BfdProfileFields,
-} from "@/lib/api/bfd-save-ops";
+import { bfdProfileUsers, type BfdPeerFields, type BfdProfileFields } from "@/lib/api/bfd-save-ops";
 import { BfdPeerModal } from "./BfdPeerModal";
 import { BfdProfileModal } from "./BfdProfileModal";
 import { DeleteBfdItemModal, type BfdDeleteKind } from "./DeleteBfdItemModal";
@@ -148,10 +143,26 @@ export function BfdContent() {
   const activePeers = peers.filter((p) => !p.shutdown).length;
   const multihopPeers = peers.filter((p) => p.multihop).length;
   const profileNames = profiles.map((p) => p.name);
+  const peersSupported = capabilities?.features.peers.supported ?? false;
+  const profilesSupported = capabilities?.features.profiles.supported ?? false;
   const writeBusy = refreshing;
 
-  const ms = (value: number | null, fallback: number) =>
-    t("content.milliseconds", { value: String(value ?? fallback) });
+  /** A value the router did not report or configure shows as "-", not as a guessed default. */
+  const unset = <span className="text-muted-foreground">-</span>;
+  const ms = (value: number | null) =>
+    value == null ? unset : t("content.milliseconds", { value: String(value) });
+
+  const peerTypeLabel = (type: string | null) => {
+    if (type === "configured") return t("content.peerTypeConfigured");
+    if (type === "dynamic") return t("content.peerTypeDynamic");
+    return type ?? t("content.unknown");
+  };
+
+  const sessionLabel = (status: string | null) => {
+    if (status === "init") return t("content.sessionInit");
+    if (status === "shutdown") return t("content.shutdown");
+    return status && status !== "down" ? status : t("content.sessionDown");
+  };
 
   // ==========================================================================
   // Handlers
@@ -210,7 +221,7 @@ export function BfdContent() {
   if (error && !config) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-4">
-        <p className="text-destructive">{error}</p>
+        <FormErrorLine message={error} />
         <Button variant="outline" onClick={retry}>
           {tc("retry")}
         </Button>
@@ -286,9 +297,8 @@ export function BfdContent() {
           </div>
 
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-md bg-destructive/10 p-3">
-              <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-              <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
+            <div className="mb-4">
+              <FormErrorLine message={error} />
             </div>
           )}
 
@@ -381,7 +391,7 @@ export function BfdContent() {
                 <p className="text-sm text-muted-foreground">
                   {t("content.peersDescription")}
                 </p>
-                {hasWritePermission && addPeerButton}
+                {hasWritePermission && peersSupported && addPeerButton}
               </div>
 
               {peerCount === 0 ? (
@@ -392,7 +402,7 @@ export function BfdContent() {
                     <p className="text-xs text-muted-foreground mb-4">
                       {t("content.noPeersHint")}
                     </p>
-                    {hasWritePermission && addPeerButton}
+                    {hasWritePermission && peersSupported && addPeerButton}
                   </CardContent>
                 </Card>
               ) : (
@@ -452,12 +462,10 @@ export function BfdContent() {
                               </div>
                             </TableCell>
                             <TableCell className="font-mono text-sm">
-                              {ms(peer.interval.transmit, BFD_DEFAULT_INTERVAL)} / {ms(peer.interval.receive, BFD_DEFAULT_INTERVAL)}
+                              {ms(peer.interval.transmit)} / {ms(peer.interval.receive)}
                             </TableCell>
                             <TableCell>
-                              {peer.interval.multiplier ?? (
-                                <span className="text-muted-foreground">{BFD_DEFAULT_MULTIPLIER}</span>
-                              )}
+                              {peer.interval.multiplier ?? unset}
                             </TableCell>
                             <TableCell>
                               {peer.profile ? (
@@ -500,8 +508,8 @@ export function BfdContent() {
               </div>
 
               {liveError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
-                  {liveError}
+                <div className="mb-4">
+                  <FormErrorLine message={liveError} />
                 </div>
               )}
 
@@ -525,7 +533,7 @@ export function BfdContent() {
                           <TableHead>{t("content.type")}</TableHead>
                           <TableHead>{tc("status")}</TableHead>
                           <TableHead>{t("content.interface")}</TableHead>
-                          <TableHead>{t("content.vrf")}</TableHead>
+                          <TableHead>{tc("vrf")}</TableHead>
                           <TableHead>{t("content.uptime")}</TableHead>
                           <TableHead>{t("content.txRx")}</TableHead>
                           <TableHead>{t("content.multiplier")}</TableHead>
@@ -543,7 +551,7 @@ export function BfdContent() {
                             </TableCell>
                             <TableCell>
                               <Badge variant={s.peer_type === "dynamic" ? "secondary" : "outline"}>
-                                {s.peer_type ?? t("content.unknown")}
+                                {peerTypeLabel(s.peer_type)}
                               </Badge>
                             </TableCell>
                             <TableCell>
@@ -551,7 +559,7 @@ export function BfdContent() {
                                 <Badge variant="secondary" className="bg-green-500/10 text-green-600">{t("content.sessionUp")}</Badge>
                               ) : (
                                 <Badge variant="secondary" className="bg-red-500/10 text-red-600">
-                                  {s.status && s.status !== "down" ? s.status : t("content.sessionDown")}
+                                  {sessionLabel(s.status)}
                                 </Badge>
                               )}
                             </TableCell>
@@ -567,12 +575,10 @@ export function BfdContent() {
                                 : <span className="text-muted-foreground">{s.downtime || "-"}</span>}
                             </TableCell>
                             <TableCell className="font-mono text-sm">
-                              {ms(s.transmit_interval, BFD_DEFAULT_INTERVAL)} / {ms(s.receive_interval, BFD_DEFAULT_INTERVAL)}
+                              {ms(s.transmit_interval)} / {ms(s.receive_interval)}
                             </TableCell>
                             <TableCell>
-                              {s.detect_multiplier ?? (
-                                <span className="text-muted-foreground">{BFD_DEFAULT_MULTIPLIER}</span>
-                              )}
+                              {s.detect_multiplier ?? unset}
                             </TableCell>
                             <TableCell className="text-sm">
                               {s.diagnostic || <span className="text-muted-foreground">-</span>}
@@ -594,7 +600,7 @@ export function BfdContent() {
                 <p className="text-sm text-muted-foreground">
                   {t("content.profilesDescription")}
                 </p>
-                {hasWritePermission && addProfileButton}
+                {hasWritePermission && profilesSupported && addProfileButton}
               </div>
 
               {profileCount === 0 ? (
@@ -605,7 +611,7 @@ export function BfdContent() {
                     <p className="text-xs text-muted-foreground mb-4">
                       {t("content.noProfilesHint")}
                     </p>
-                    {hasWritePermission && addProfileButton}
+                    {hasWritePermission && profilesSupported && addProfileButton}
                   </CardContent>
                 </Card>
               ) : (
@@ -628,7 +634,7 @@ export function BfdContent() {
                       </TableHeader>
                       <TableBody>
                         {profiles.map((profile) => {
-                          const usedByCount = peers.filter((p) => p.profile === profile.name).length;
+                          const usedByCount = bfdProfileUsers(profile.name, peers).length;
 
                           return (
                             <TableRow key={profile.name}>
@@ -660,15 +666,13 @@ export function BfdContent() {
                                 </div>
                               </TableCell>
                               <TableCell className="font-mono text-sm">
-                                {ms(profile.interval.transmit, BFD_DEFAULT_INTERVAL)} / {ms(profile.interval.receive, BFD_DEFAULT_INTERVAL)}
+                                {ms(profile.interval.transmit)} / {ms(profile.interval.receive)}
                               </TableCell>
                               <TableCell>
-                                {profile.interval.multiplier ?? (
-                                  <span className="text-muted-foreground">{BFD_DEFAULT_MULTIPLIER}</span>
-                                )}
+                                {profile.interval.multiplier ?? unset}
                               </TableCell>
                               <TableCell>
-                                {profile.minimum_ttl ?? <span className="text-muted-foreground">-</span>}
+                                {profile.minimum_ttl ?? unset}
                               </TableCell>
                               <TableCell>
                                 {usedByCount > 0 ? (
@@ -725,6 +729,7 @@ export function BfdContent() {
         onOpenChange={setDeleteOpen}
         kind={deleteTarget.kind}
         name={deleteTarget.name}
+        users={deleteTarget.kind === "profile" ? bfdProfileUsers(deleteTarget.name, peers) : []}
         onConfirm={confirmDelete}
       />
     </>

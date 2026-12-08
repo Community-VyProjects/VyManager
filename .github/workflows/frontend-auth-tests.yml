@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'frontend/**'
+      - 'backend/vyos_builders/bfd/**'
       - '.github/workflows/frontend-auth-tests.yml'
   push:
     branches:

@@ -1,6 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -17,6 +18,26 @@ const DEFAULTS: Partial<Record<BfdNumberKey, number>> = {
   receive: BFD_DEFAULT_INTERVAL,
   multiplier: BFD_DEFAULT_MULTIPLIER,
 };
+
+interface BfdCheckProps {
+  id: string;
+  label: string;
+  checked: boolean;
+  onChange: (value: boolean) => void;
+  disabled: boolean;
+}
+
+/** One flag leaf (shutdown, passive, echo-mode, multihop) as a labelled checkbox. */
+export function BfdCheck({ id, label, checked, onChange, disabled }: BfdCheckProps) {
+  return (
+    <div className="flex items-center space-x-3">
+      <Checkbox id={id} checked={checked} onCheckedChange={(value) => onChange(value === true)} disabled={disabled} />
+      <Label htmlFor={id} className="cursor-pointer">
+        {label}
+      </Label>
+    </div>
+  );
+}
 
 interface BfdNumberFieldProps {
   /** Element id prefix of the dialog (`bfd-peer`, `bfd-profile`). */

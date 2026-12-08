@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   BFD_RANGES,
-  bfdAddressKey,
   bfdDeleteOps,
   bfdPeerFields,
   bfdPeerMinimumTtl,
@@ -12,7 +12,7 @@ import {
   bfdProfileFields,
   bfdProfileOps,
   bfdProfileProblem,
-  isBfdAddress,
+  bfdProfileUsers,
   type BfdPeerFields,
   type BfdProfileFields,
 } from "./bfd-save-ops";
@@ -78,18 +78,23 @@ function profileFields(over: Partial<BfdProfileFields> = {}, base: BfdProfile | 
 }
 
 describe("addresses", () => {
+  const address = (value: string) => bfdPeerProblem(null, peerFields({ address: value, sourceAddress: "2001:db8::2" }), []);
+
   it("takes IPv4 and IPv6 as the lab ip-address validator does", () => {
-    for (const ok of ["192.0.2.1", "0.0.0.0", "2001:db8::1", "fe80::1", "::1"]) {
-      assert.equal(isBfdAddress(ok), true, ok);
+    for (const ok of ["192.0.2.1", "2001:db8::1", "::1"]) {
+      assert.equal(address(ok), null, ok);
     }
-    for (const bad of ["", "foo.bar", "999.1.1.1", "010.0.0.1", "1.2.3", "2001:db8::1::2", "fe80::1%eth0", "a:b"]) {
-      assert.equal(isBfdAddress(bad), false, bad);
+    for (const bad of ["foo.bar", "999.1.1.1", "1.2.3", "2001:db8::1::2", "fe80::1%eth0", "::ffff:192.0.2.1"]) {
+      assert.deepEqual(address(bad), { key: "addressInvalid" }, bad);
     }
   });
 
-  it("keys IPv6 case and zero runs together", () => {
-    assert.equal(bfdAddressKey("2001:DB8::1"), bfdAddressKey("2001:db8:0::1"));
-    assert.notEqual(bfdAddressKey("2001:db8::1"), bfdAddressKey("2001:db8::2"));
+  it("finds a configured peer whatever its IPv6 spelling", () => {
+    assert.deepEqual(bfdPeerProblem(null, peerFields({ address: "2001:DB8:0::1", sourceAddress: "2001:db8::2" }), ["2001:db8::1"]), {
+      key: "addressExists",
+      name: "2001:db8::1",
+    });
+    assert.equal(bfdPeerProblem(null, peerFields({ address: "2001:db8::3", sourceAddress: "2001:db8::2" }), ["2001:db8::1"]), null);
   });
 });
 
@@ -274,8 +279,19 @@ describe("peer emit", () => {
   });
 });
 
+describe("profile users", () => {
+  it("lists the peers that name the profile", () => {
+    const peers = [peer({ address: "192.0.2.1", profile: "CORE" }), peer({ address: "192.0.2.2" }), peer({ address: "192.0.2.3", profile: "EDGE" })];
+    assert.deepEqual(bfdProfileUsers("CORE", peers), ["192.0.2.1"]);
+    assert.deepEqual(bfdProfileUsers("OTHER", peers), []);
+  });
+});
+
 describe("op coverage", () => {
-  it("emits every builder op and nothing else", { skip: !existsSync("../backend") }, () => {
+  const BUILDER = fileURLToPath(new URL("../../../../backend/vyos_builders/bfd/bfd_batch_builder.py", import.meta.url));
+
+  // The frontend image is built from frontend/ alone, so the backend file is only there in the repo.
+  it("emits every builder op and nothing else", { skip: !existsSync(BUILDER) }, () => {
     const emitted = new Set<string>();
     const add = (ops: BfdBatchOperation[]) => ops.forEach((o) => emitted.add(o.op));
     add(bfdPeerOps(null, bfdPeerFields(FULL_PEER)));
@@ -286,7 +302,7 @@ describe("op coverage", () => {
     add(bfdProfileOps(FULL_PROFILE, profileFields({ name: "CORE" })));
     add(bfdDeleteOps.peer("192.0.2.1"));
     add(bfdDeleteOps.profile("CORE"));
-    const source = readFileSync("../backend/vyos_builders/bfd/bfd_batch_builder.py", "utf8");
+    const source = readFileSync(BUILDER, "utf8");
     const builder = new Set([...source.matchAll(/def ((?:set|delete|create)_\w+)\(/g)].map((m) => m[1]));
     assert.deepEqual([...emitted].sort(), [...builder].sort());
   });

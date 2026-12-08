@@ -1,6 +1,6 @@
 """Golden (method, args, expected_path) cases for BfdBatchBuilder.
 
-Paths checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5 (100.64.64.5).
+Paths checked with validateTmplPath on 1.4 (100.64.64.4) and 1.5 (100.64.64.5).
 """
 
 import ast
