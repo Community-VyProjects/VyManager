@@ -32,6 +32,8 @@ SAMPLES = {
     "protocol": "bgp",
     "level": "level-1",
     "circuit_type": "level-1-2",
+    "style": "wide",
+    "topology": "ipv6-unicast",
     "priority": "critical",
     "tb_type": "downstream",
     "msd_type": "max-end-d",

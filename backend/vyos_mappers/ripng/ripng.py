@@ -20,10 +20,6 @@ class RipNgMapper(BaseFeatureMapper):
         """protocols ripng redistribute children (lab node.def list)."""
         return ["babel", "bgp", "connected", "kernel", "ospfv3", "static"]
 
-    def _require_redistribute(self, protocol: str) -> None:
-        if protocol not in self.redistribute_protocol_list():
-            raise ValueError(f"redistribute {protocol} is not supported on this device")
-
     def _ripng(self) -> List[str]:
         return ["protocols", "ripng"]
 
@@ -171,27 +167,23 @@ class RipNgMapper(BaseFeatureMapper):
     # Redistribute
     # ========================================================================
 
-    def _redistribute(self, protocol: str) -> List[str]:
-        self._require_redistribute(protocol)
+    def get_redistribute(self, protocol: str) -> List[str]:
         return self._ripng() + ["redistribute", protocol]
 
-    def get_redistribute(self, protocol: str) -> List[str]:
-        return self._redistribute(protocol)
-
     def get_redistribute_metric(self, protocol: str, value: str) -> List[str]:
-        return self._redistribute(protocol) + ["metric", value]
+        return self._ripng() + ["redistribute", protocol, "metric", value]
 
     def get_redistribute_metric_delete(self, protocol: str) -> List[str]:
-        return self._redistribute(protocol) + ["metric"]
+        return self._ripng() + ["redistribute", protocol, "metric"]
 
     def get_redistribute_route_map(self, protocol: str, value: str) -> List[str]:
-        return self._redistribute(protocol) + ["route-map", value]
+        return self._ripng() + ["redistribute", protocol, "route-map", value]
 
     def get_redistribute_route_map_delete(self, protocol: str) -> List[str]:
-        return self._redistribute(protocol) + ["route-map"]
+        return self._ripng() + ["redistribute", protocol, "route-map"]
 
     def get_redistribute_delete(self, protocol: str) -> List[str]:
-        return self._redistribute(protocol)
+        return self._ripng() + ["redistribute", protocol]
 
     # ========================================================================
     # Timers

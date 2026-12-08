@@ -95,7 +95,7 @@ def test_batch_ops_are_exact(monkeypatch, version):
     ("set_area_type_normal", "Unknown operation: set_area_type_normal"),
     ("set_area_type_stub_default_cost", "Unknown operation: set_area_type_stub_default_cost"),
     ("set_area_type_nssa_default_cost", "Unknown operation: set_area_type_nssa_default_cost"),
-    ("_metric_type", "Invalid operation: _metric_type"),
+    ("_protocol", "Invalid operation: _protocol"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_bad_op_is_400(client, op, detail):

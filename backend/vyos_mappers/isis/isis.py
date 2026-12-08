@@ -23,9 +23,6 @@ class IsisMapper(BaseFeatureMapper):
     # Level children of redistribute, default-information originate and the
     # fast-reroute priority-limit, tiebreaker index and remote prefix-list nodes.
     _ROUTE_LEVELS = ["level-1", "level-2"]
-    # ``allowed:`` of ``level`` and of ``interface <if> circuit-type`` (both labs).
-    _LEVELS = ["level-1", "level-1-2", "level-2"]
-    _CIRCUIT_TYPES = ["level-1", "level-1-2", "level-2-only"]
 
     # Version-only nodes, each with the path methods below it. The methods
     # live on the version subclass; the builder calls ``require_node`` before
@@ -116,6 +113,22 @@ class IsisMapper(BaseFeatureMapper):
         """``fast-reroute lfa local tiebreaker`` children."""
         return ["downstream", "lowest-backup-metric", "node-protecting"]
 
+    def level_values(self) -> List[str]:
+        """``level`` allowed values (both labs)."""
+        return ["level-1", "level-1-2", "level-2"]
+
+    def circuit_type_values(self) -> List[str]:
+        """``interface <if> circuit-type`` allowed values (both labs)."""
+        return ["level-1", "level-1-2", "level-2-only"]
+
+    def metric_style_values(self) -> List[str]:
+        """``metric-style`` allowed values (both labs)."""
+        return ["narrow", "transition", "wide"]
+
+    def topology_values(self) -> List[str]:
+        """``topology`` allowed values (both labs)."""
+        return ["ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc"]
+
     def lsp_refresh_interval_range(self) -> Tuple[int, int]:
         """``lsp-refresh-interval`` val_help bounds."""
         return (1, 65235)
@@ -185,13 +198,14 @@ class IsisMapper(BaseFeatureMapper):
     # -----------------------------------------------------------------------
 
     def get_level_path(self, level: str) -> List[str]:
-        self._require_choice("level", level, self._LEVELS)
+        self._require_choice("level", level, self.level_values())
         return BASE + ["level", level]
 
     def get_level_delete_path(self) -> List[str]:
         return BASE + ["level"]
 
     def get_metric_style_path(self, style: str) -> List[str]:
+        self._require_choice("metric-style", style, self.metric_style_values())
         return BASE + ["metric-style", style]
 
     def get_metric_style_delete_path(self) -> List[str]:
@@ -219,6 +233,7 @@ class IsisMapper(BaseFeatureMapper):
         return BASE + ["log-adjacency-changes"]
 
     def get_topology_path(self, topology: str) -> List[str]:
+        self._require_choice("topology", topology, self.topology_values())
         return BASE + ["topology", topology]
 
     def get_topology_delete_path(self) -> List[str]:
@@ -378,7 +393,7 @@ class IsisMapper(BaseFeatureMapper):
         return self._interface(iface)
 
     def get_interface_circuit_type_path(self, iface: str, circuit_type: str) -> List[str]:
-        self._require_choice("circuit-type", circuit_type, self._CIRCUIT_TYPES)
+        self._require_choice("circuit-type", circuit_type, self.circuit_type_values())
         return self._interface(iface) + ["circuit-type", circuit_type]
 
     def get_interface_circuit_type_delete_path(self, iface: str) -> List[str]:

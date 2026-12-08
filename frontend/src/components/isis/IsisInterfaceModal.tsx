@@ -31,7 +31,6 @@ import type { IsisCapabilities, IsisInterface } from "@/lib/api/isis";
 import type { InterfaceName } from "@/lib/api/show";
 import type { ApiError } from "@/lib/types/api";
 import {
-  ISIS_CIRCUIT_TYPES,
   ISIS_FRR_LEVELS,
   ISIS_HELLO_INTERVAL,
   ISIS_HELLO_MULTIPLIER,
@@ -210,7 +209,7 @@ export function IsisInterfaceModal({
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NONE_SENTINEL}>{t("interfaceModal.circuitTypePlaceholder")}</SelectItem>
-                  {ISIS_CIRCUIT_TYPES.map((ct) => (
+                  {(capabilities?.circuit_type_values ?? []).map((ct) => (
                     <SelectItem key={ct} value={ct}>{ct}</SelectItem>
                   ))}
                 </SelectContent>

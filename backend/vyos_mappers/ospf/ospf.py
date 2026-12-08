@@ -55,8 +55,11 @@ class OspfMapper(BaseFeatureMapper):
     def redistribute_protocol_list(self) -> List[str]:
         return list(self._REDIST)
 
+    def redistribute_protocols(self) -> FrozenSet[str]:
+        return frozenset(self.redistribute_protocol_list())
+
     def _require_redistribute(self, protocol: str) -> None:
-        if protocol not in self.redistribute_protocol_list():
+        if protocol not in self.redistribute_protocols():
             raise ValueError(
                 f"redistribute {protocol} is not supported on this device")
 

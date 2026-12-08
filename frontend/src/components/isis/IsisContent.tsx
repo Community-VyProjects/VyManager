@@ -51,9 +51,6 @@ import {
 } from "@/lib/api/isis";
 import {
   ISIS_GENERAL_FLAGS,
-  ISIS_LEVELS,
-  ISIS_METRIC_STYLES,
-  ISIS_TOPOLOGIES,
   isisGeneralForm,
   isisGeneralProblem,
   isisDeleteInterfaceProblem,
@@ -631,11 +628,11 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                           />
                         </div>
 
-                        {optionalSelect("isis-level", t("fields.isisLevel"), shownGeneral.level, ISIS_LEVELS,
+                        {optionalSelect("isis-level", t("fields.isisLevel"), shownGeneral.level, capabilities?.level_values ?? [],
                           t("overview.levelPlaceholder"), (v) => general.update({ level: v }))}
                         {optionalSelect("isis-metric-style", t("overview.metricStyle"), shownGeneral.metric_style,
-                          ISIS_METRIC_STYLES, t("overview.metricStylePlaceholder"), (v) => general.update({ metric_style: v }))}
-                        {optionalSelect("isis-topology", t("overview.topology"), shownGeneral.topology, ISIS_TOPOLOGIES,
+                          capabilities?.metric_style_values ?? [], t("overview.metricStylePlaceholder"), (v) => general.update({ metric_style: v }))}
+                        {optionalSelect("isis-topology", t("overview.topology"), shownGeneral.topology, capabilities?.topology_values ?? [],
                           tc("none"), (v) => general.update({ topology: v }))}
 
                         {passwordFields("isis-area-pw", t("password.area"), shownGeneral.area_password,

@@ -97,12 +97,6 @@ function firstDuplicate(values: Scalar[]): string | null {
 // Allowed values (lab `allowed:` lists)
 // ============================================================================
 
-export const ISIS_LEVELS = ["level-1", "level-1-2", "level-2"] as const;
-export const ISIS_CIRCUIT_TYPES = ["level-1", "level-1-2", "level-2-only"] as const;
-export const ISIS_METRIC_STYLES = ["narrow", "transition", "wide"] as const;
-export const ISIS_TOPOLOGIES = [
-  "ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc",
-] as const;
 /** Levels of redistribute, default-information and global fast-reroute entries. */
 export const ISIS_SPLIT_LEVELS = ["level-1", "level-2"] as const;
 

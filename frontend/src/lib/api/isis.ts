@@ -254,6 +254,10 @@ export interface IsisCapabilities {
   lsp_timer_checks: boolean;
   area_password_modes: string[];
   domain_password_modes: string[];
+  level_values: string[];
+  circuit_type_values: string[];
+  metric_style_values: string[];
+  topology_values: string[];
   srv6_node_msd_types: string[];
   lfa_priority_limit_values: string[];
   lfa_tiebreaker_values: string[];

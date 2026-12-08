@@ -98,6 +98,11 @@ class RipNgBatchBuilder(BatchBuilder):
     def m(self) -> RipNgMapper:
         return cast(RipNgMapper, self.mappers[self.mapper_key])
 
+    def _protocol(self, protocol: str) -> str:
+        if protocol not in self.m.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported")
+        return protocol
+
     # ========================================================================
     # Capabilities
     # ========================================================================
@@ -294,22 +299,22 @@ class RipNgBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def set_redistribute(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute(protocol))
+        return self.add_set(self.m.get_redistribute(self._protocol(protocol)))
 
     def set_redistribute_metric(self, protocol: str, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute_metric(protocol, _number("metric", value)))
+        return self.add_set(self.m.get_redistribute_metric(self._protocol(protocol), _number("metric", value)))
 
     def delete_redistribute_metric(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_metric_delete(protocol))
+        return self.add_delete(self.m.get_redistribute_metric_delete(self._protocol(protocol)))
 
     def set_redistribute_route_map(self, protocol: str, value: str) -> "RipNgBatchBuilder":
-        return self.add_set(self.m.get_redistribute_route_map(protocol, _route_map(value)))
+        return self.add_set(self.m.get_redistribute_route_map(self._protocol(protocol), _route_map(value)))
 
     def delete_redistribute_route_map(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_route_map_delete(protocol))
+        return self.add_delete(self.m.get_redistribute_route_map_delete(self._protocol(protocol)))
 
     def delete_redistribute(self, protocol: str) -> "RipNgBatchBuilder":
-        return self.add_delete(self.m.get_redistribute_delete(protocol))
+        return self.add_delete(self.m.get_redistribute_delete(self._protocol(protocol)))
 
     # ========================================================================
     # Timers

@@ -341,6 +341,13 @@ def test_isis_capabilities_read_mapper_allowlists():
     assert v14["features"]["ldp_sync"]["supported"] is True
     assert v15["features"]["ldp_sync"]["supported"] is True
     assert "redistribute_protocols" not in v14
+    for caps in (v14, v15):
+        assert caps["level_values"] == ["level-1", "level-1-2", "level-2"]
+        assert caps["circuit_type_values"] == ["level-1", "level-1-2", "level-2-only"]
+        assert caps["metric_style_values"] == ["narrow", "transition", "wide"]
+        assert caps["topology_values"] == [
+            "ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc",
+        ]
     redist_14 = v14["features"]["redistribute"]["protocols"]
     redist_15 = v15["features"]["redistribute"]["protocols"]
     assert "babel" in redist_14["ipv4"]
@@ -372,6 +379,8 @@ def test_isis_capabilities_read_mapper_allowlists():
     ("delete_frr_lfa_remote_prefix_list", ("FOO", "level-3")),
     ("set_level", ("level-2-only",)),
     ("set_interface_circuit_type", ("eth0", "level-2")),
+    ("set_metric_style", ("medium",)),
+    ("set_topology", ("ipv4-unicast",)),
 ])
 def test_builder_rejects_values_the_lab_does_not_allow(version, method, args):
     builder = IsisBatchBuilder(version=version)
