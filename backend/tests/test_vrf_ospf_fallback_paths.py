@@ -47,9 +47,7 @@ NULL_AUTH_OPS = [
 
 
 def _nhrp_flag(version: str) -> bool:
-    capabilities = VrfBatchBuilder(version).get_capabilities()
-    assert "ospf_redistribute_nhrp" not in capabilities["features"]
-    return "nhrp" in capabilities["ospf"]["features"]["redistribute"]["protocols"]
+    return VrfBatchBuilder(version).get_capabilities()["features"]["ospf_redistribute_nhrp"]["supported"]
 
 
 def _run(version: str, op: str, value: str):

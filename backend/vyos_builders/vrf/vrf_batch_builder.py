@@ -283,6 +283,10 @@ class VrfBatchBuilder(BatchBuilder):
                     } <= ospf_nodes,
                     "description": "OSPF retransmit-window on interfaces and virtual-links",
                 },
+                "ospf_redistribute_nhrp": {
+                    "supported": "nhrp" in ospf.redistribute_protocols(),
+                    "description": "OSPF redistribute NHRP (VyOS 1.5+ only)",
+                },
                 "bgp_redistribute_nhrp": {
                     "supported": "nhrp" in vrf_bgp.redistribute_ipv4_protocols(),
                     "description": "BGP redistribute NHRP (VyOS 1.5+ only)",
@@ -292,8 +296,7 @@ class VrfBatchBuilder(BatchBuilder):
                     "description": "BGP L2VPN EVPN address-family control flags",
                 },
             },
-            # VRF OSPF and IS-IS ops run the global builders, so the VRF tabs
-            # read those builders' capabilities as they hold below a VRF.
-            "ospf": vrf_protocol_capabilities("ospf", self.version),
+            # VRF IS-IS ops run the global IS-IS builder, so the VRF tab reads
+            # that builder's capabilities as they hold below a VRF.
             "isis": vrf_protocol_capabilities("isis", self.version),
         }
