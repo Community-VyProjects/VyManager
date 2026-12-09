@@ -273,8 +273,7 @@
     "static": "Static"
   },
   "vpp": {
-    "memberCount": "{count, plural, one {# member} other {# members}}",
-    "bviCount": " ({count} BVI)"
+    "bridgeMembers": "{count, plural, one {# member} other {# members}}{bvi, plural, =0 {} other { (# BVI)}}"
   },
   "bridge": {
     "vifCount": "{count, plural, one {# VIF} other {# VIFs}}",

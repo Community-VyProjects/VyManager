@@ -277,7 +277,7 @@ function isAddress(value: string): boolean {
  * 1.5 interface-address validator; 1.4 accepts a broadcast address, so a
  * stored one is not re-checked. IPv6 network addresses are left to the device.
  */
-function isHostAddress(value: string): boolean {
+export function isHostAddress(value: string): boolean {
   if (value.includes(":")) return true;
   const [ip, length] = value.split("/");
   const prefix = Number(length);

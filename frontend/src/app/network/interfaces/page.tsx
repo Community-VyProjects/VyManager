@@ -72,7 +72,7 @@ import { CreateVirtualEthernetModal } from "@/components/interfaces/CreateVirtua
 import { EditVirtualEthernetModal } from "@/components/interfaces/EditVirtualEthernetModal";
 import { DeleteVirtualEthernetModal } from "@/components/interfaces/DeleteVirtualEthernetModal";
 import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig } from "@/lib/api/vpp";
-import type { VppRows } from "@/lib/api/vpp-save-ops";
+import { ALL_VPP_SUB_TYPES, type VppRows } from "@/lib/api/vpp-save-ops";
 import { VppModal } from "@/components/vpp/VppModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
@@ -1143,14 +1143,15 @@ function InterfacesPageInner() {
     return items.filter((i) => i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
   };
 
+  const vppSubTypeLabel = (st: VppSubType) => tVpp(`subTypes.${st}.label`);
   const vppSubTabData: Record<VppSubType, { items: VppAnyConfig[]; label: string }> = {
-    bonding: { items: filterVppIface(vppBonding), label: t("types.bonding") },
-    bridge: { items: filterVppIface(vppBridge), label: t("types.bridge") },
-    gre: { items: filterVppIface(vppGre), label: "GRE" },
-    ipip: { items: filterVppIface(vppIpip), label: "IPIP" },
-    loopback: { items: filterVppIface(vppLoopback), label: t("types.loopback") },
-    vxlan: { items: filterVppIface(vppVxlanIfaces), label: "VXLAN" },
-    xconnect: { items: filterVppIface(vppXconnect), label: "XConnect" },
+    bonding: { items: filterVppIface(vppBonding), label: vppSubTypeLabel("bonding") },
+    bridge: { items: filterVppIface(vppBridge), label: vppSubTypeLabel("bridge") },
+    gre: { items: filterVppIface(vppGre), label: vppSubTypeLabel("gre") },
+    ipip: { items: filterVppIface(vppIpip), label: vppSubTypeLabel("ipip") },
+    loopback: { items: filterVppIface(vppLoopback), label: vppSubTypeLabel("loopback") },
+    vxlan: { items: filterVppIface(vppVxlanIfaces), label: vppSubTypeLabel("vxlan") },
+    xconnect: { items: filterVppIface(vppXconnect), label: vppSubTypeLabel("xconnect") },
   };
 
   // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
@@ -3411,19 +3412,11 @@ function InterfacesPageInner() {
                 <div className="mb-4">
                   <Tabs value={vppSubTab} onValueChange={(v) => setVppSubTab(v as VppSubType)}>
                     <TabsList>
-                      {(["bonding", "bridge", "gre", "ipip", "loopback", "vxlan", "xconnect"] as VppSubType[]).map((st) => {
-                        const counts: Record<VppSubType, number> = {
-                          bonding: vppBonding.length, bridge: vppBridge.length, gre: vppGre.length,
-                          ipip: vppIpip.length, loopback: vppLoopback.length, vxlan: vppVxlanIfaces.length, xconnect: vppXconnect.length,
-                        };
-                        const labels: Record<VppSubType, string> = {
-                          bonding: t("types.bonding"), bridge: t("types.bridge"), gre: "GRE", ipip: "IPIP",
-                          loopback: t("types.loopback"), vxlan: "VXLAN", xconnect: "XConnect",
-                        };
+                      {ALL_VPP_SUB_TYPES.map((st) => {
                         return (
                           <TabsTrigger key={st} value={st} className="gap-1.5">
-                            {labels[st]}
-                            <Badge variant="secondary" className="text-xs px-1.5 py-0 ml-1">{counts[st]}</Badge>
+                            {vppSubTypeLabel(st)}
+                            <Badge variant="secondary" className="text-xs px-1.5 py-0 ml-1">{vppRows[st].length}</Badge>
                           </TabsTrigger>
                         );
                       })}
@@ -3492,7 +3485,7 @@ function InterfacesPageInner() {
                                     return (
                                       <TableCell>
                                         {b.members.length > 0 ? (
-                                          <span className="text-sm">{t("vpp.memberCount", { count: b.members.length })}{bviCount > 0 ? t("vpp.bviCount", { count: bviCount }) : ""}</span>
+                                          <span className="text-sm">{t("vpp.bridgeMembers", { count: b.members.length, bvi: bviCount })}</span>
                                         ) : <span className="text-muted-foreground">—</span>}
                                       </TableCell>
                                     );

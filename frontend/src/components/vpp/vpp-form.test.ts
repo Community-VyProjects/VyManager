@@ -71,6 +71,38 @@ describe("VPP dialogs", () => {
     assert.ok(!page.includes("DeleteVppModal"));
   });
 
+  it("gates VPP writes on the VPP or Interfaces feature group", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.match(page, /case "vpp":\s*return canWrite\(FeatureGroup\.VPP\) \|\| canWrite\(FeatureGroup\.INTERFACES\);/);
+    // The row's edit and delete buttons sit under the same gate.
+    const rowGate = /\{\(canWrite\(FeatureGroup\.VPP\) \|\| canWrite\(FeatureGroup\.INTERFACES\)\) && \(\s*<>[\s\S]{0,400}?openVppModal\(\{ data: iface, subType \}\)[\s\S]{0,400}?openDeleteVpp\(\{ name: iface\.name, subType \}\)/;
+    assert.match(page, rowGate);
+    assert.equal(page.match(/openVppModal\(\{ data: iface, subType \}\)/g)?.length, 1);
+    assert.equal(page.match(/openDeleteVpp\(\{ name: iface\.name, subType \}\)/g)?.length, 1);
+  });
+
+  it("reads sub-type labels and the sub-type list from the VPP catalog and save ops", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.ok(page.includes("tVpp(`subTypes.${st}.label`)"));
+    assert.ok(page.includes("{ALL_VPP_SUB_TYPES.map((st) => {"));
+    assert.ok(page.includes('t("vpp.bridgeMembers", { count: b.members.length, bvi: bviCount })'));
+    for (const literal of ['label: "GRE"', 'label: "XConnect"', 'gre: "GRE"', '"vpp.memberCount"', '"vpp.bviCount"']) {
+      assert.ok(!page.includes(literal), literal);
+    }
+  });
+
+  it("uses the shared interface pickers and keeps the tunnel type controlled", () => {
+    const s = source("./VppModal.tsx");
+    assert.ok(s.includes("<InterfaceMultiSelect"));
+    assert.ok(s.includes("<InterfaceSelect"));
+    assert.ok(!s.includes("<Badge"));
+    assert.ok(s.includes("<Select value={draft.tunnel_type} onValueChange="));
+    assert.ok(!s.includes("|| undefined"));
+    // Each vif row's add box has its own id, so its datalist id is unique too.
+    assert.ok(s.includes("id={`vpp-vif-${i}-addresses`}"));
+    assert.ok(source("../service/webproxy/MultiValueInput.tsx").includes("id ? `${id}-options`"));
+  });
+
   it("reads value lists only from capabilities", () => {
     const s = source("./VppModal.tsx");
     for (const literal of ["802.3ad", "layer2", "\"teb\"", "\"erspan\"", "showService"]) assert.ok(!s.includes(literal), literal);

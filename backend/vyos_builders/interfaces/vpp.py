@@ -17,11 +17,6 @@ from vyos_mappers.interfaces.vpp import VPP_NODE, VppInterfaceMapper
 class VppInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for all VPP interface types."""
 
-    _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "clear",
-        "get_operations", "operation_count", "is_empty", "get_capabilities",
-    })
-
     def __init__(self, version: str):
         super().__init__(version)
         self.mapper_key = "interface_vpp"
@@ -30,12 +25,6 @@ class VppInterfaceBuilderMixin(BatchBuilder):
     # =========================================================================
     # Core batch helpers
     # =========================================================================
-
-    def clear(self) -> None:
-        self._operations = []
-
-    def operation_count(self) -> int:
-        return len(self._operations)
 
     def _mapper(self) -> VppInterfaceMapper:
         return cast(VppInterfaceMapper, self.mappers[self.mapper_key])
@@ -58,13 +47,8 @@ class VppInterfaceBuilderMixin(BatchBuilder):
             "version": self.version,
             "supported": supported,
             "features": {
-                "bonding": {"supported": supported, "description": "Bond/LAG interfaces (vppbondN)"},
-                "bridge": {"supported": supported, "description": "Bridge domain interfaces (vppbrN, vppbr0 reserved)"},
-                "gre": {"supported": supported, "description": "GRE tunnel interfaces (vppgreN)"},
-                "ipip": {"supported": supported, "description": "IP-in-IP tunnel interfaces (vppipipN)"},
-                "loopback": {"supported": supported, "description": "Loopback interfaces (vpploN)"},
-                "vxlan": {"supported": supported, "description": "VXLAN tunnel interfaces (vppvxlanN)"},
-                "xconnect": {"supported": supported, "description": "Layer 2 cross-connect interfaces (vppxconN)"},
+                sub_type: {"supported": supported}
+                for sub_type in ("bonding", "bridge", "gre", "ipip", "loopback", "vxlan", "xconnect")
             },
             # Lab ``allowed:`` values; empty where the node does not exist.
             "values": {

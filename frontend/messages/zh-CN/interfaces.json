@@ -273,8 +273,7 @@
     "static": "静态"
   },
   "vpp": {
-    "memberCount": "{count} 个成员",
-    "bviCount": "（{count} 个 BVI）"
+    "bridgeMembers": "{count, plural, one {# 个成员} other {# 个成员}}{bvi, plural, =0 {} other {（# 个 BVI）}}"
   },
   "bridge": {
     "vifCount": "{count} 个 VIF",

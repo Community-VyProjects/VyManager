@@ -49,7 +49,8 @@ export function MultiValueInput({
     if (onDraftChange) onDraftChange(next);
     else setLocalDraft(next);
   };
-  const listId = suggestions ? `mv-${label.replace(/\s+/g, "-").toLowerCase()}` : undefined;
+  // A caller's add-box id is unique per form; the label is not (rows of one list repeat it).
+  const listId = suggestions ? (id ? `${id}-options` : `mv-${label.replace(/\s+/g, "-").toLowerCase()}`) : undefined;
 
   const add = () => {
     const v = draft.trim();

@@ -1,37 +1,30 @@
 {
   "subTypes": {
     "bonding": {
-      "label": "绑定",
-      "description": "用于链路聚合的 Bond/LAG 接口"
+      "label": "链路聚合"
     },
     "bridge": {
-      "label": "网桥",
-      "description": "网桥域接口（vppbr0 为保留名称）"
+      "label": "网桥"
     },
     "gre": {
-      "label": "GRE",
-      "description": "GRE 隧道接口"
+      "label": "GRE"
     },
     "ipip": {
-      "label": "IPIP",
-      "description": "IP-in-IP 隧道接口"
+      "label": "IPIP"
     },
     "loopback": {
-      "label": "环回",
-      "description": "环回接口"
+      "label": "环回"
     },
     "vxlan": {
-      "label": "VXLAN",
-      "description": "VXLAN 隧道接口"
+      "label": "VXLAN"
     },
     "xconnect": {
-      "label": "XConnect",
-      "description": "二层交叉连接接口"
+      "label": "XConnect"
     }
   },
   "delete": {
     "title": "删除 VPP {type}：{name}",
-    "confirm": "删除此 VPP 接口？",
+    "confirm": "这将从路由器中移除该配置。",
     "failed": "删除 VPP 接口失败"
   },
   "modal": {
@@ -49,7 +42,7 @@
     "namePattern": "接口名称应形如 {example}。",
     "descriptionTooLong": "描述最多 {max} 个字符。",
     "macInvalid": "MAC 地址无效。",
-    "macMulticast": "绑定的 MAC 地址必须是单播地址。",
+    "macMulticast": "链路聚合的 MAC 地址必须是单播地址。",
     "remoteRequired": "必须填写远端 IP。",
     "remoteInvalid": "远端 IP {value} 不是有效的 IP 地址。",
     "sourceRequired": "必须填写源地址。",
@@ -94,13 +87,11 @@
   "members": {
     "bridgeMembers": "网桥成员",
     "xconnectMembers": "XConnect 成员",
-    "bondMembers": "绑定成员",
+    "bondMembers": "链路聚合成员",
     "selectToAdd": "选择要添加的接口...",
-    "allAdded": "没有可添加的接口",
     "bvi": "BVI"
   },
   "vif": {
-    "title": "VIF 子接口",
     "add": "添加 VIF",
     "remove": "移除 VIF",
     "vlanId": "VLAN ID",

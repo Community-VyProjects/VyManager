@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
@@ -24,9 +23,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import type { InterfaceName } from "@/lib/api/show";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
-import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2, X } from "lucide-react";
+import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
 import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } from "@/lib/api/vpp";
 import {
   ALL_VPP_SUB_TYPES,
@@ -68,6 +70,9 @@ interface VppModalProps {
   /** Sub-type of `existing`. Ignored on create, where the operator picks one. */
   existingSubType?: VppSubType | null;
 }
+
+/** Plain member names as the shared interface pickers' option shape. */
+const asInterfaces = (names: string[]): InterfaceName[] => names.map((name) => ({ name, type: "", description: null }));
 
 type TextField = "mtu" | "mac" | "remote" | "source_address" | "key" | "vni";
 
@@ -219,7 +224,6 @@ export function VppModal({
           >
             <div className="flex-1 min-w-0">
               <div className="font-medium text-sm">{subTypeLabel(st)}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{t(`subTypes.${st}.description`)}</div>
               <code className="text-xs text-muted-foreground mt-1 block">{VPP_NAME_EXAMPLES[st]}</code>
             </div>
             <ChevronRight className="h-4 w-4 text-muted-foreground flex-shrink-0 mt-0.5" />
@@ -286,7 +290,7 @@ export function VppModal({
         {vppHas(st, "tunnel_type") && (
           <div className="space-y-2">
             <Label htmlFor="vpp-tunnel-type">{t("form.tunnelType")}</Label>
-            <Select value={draft.tunnel_type || undefined} onValueChange={(tunnel_type) => patch({ tunnel_type })}>
+            <Select value={draft.tunnel_type} onValueChange={(tunnel_type) => patch({ tunnel_type })}>
               <SelectTrigger id="vpp-tunnel-type">
                 <SelectValue placeholder={t("form.selectTunnelType")} />
               </SelectTrigger>
@@ -327,22 +331,6 @@ export function VppModal({
     );
   };
 
-  const addPicker = (options: string[], onAdd: (name: string) => void) => (
-    <Select value="" onValueChange={(v) => v && onAdd(v)}>
-      <SelectTrigger id="vpp-member-add">
-        <SelectValue placeholder={t("members.selectToAdd")} />
-      </SelectTrigger>
-      <SelectContent>
-        {options.map((i) => (
-          <SelectItem key={i} value={i} className="font-mono">{i}</SelectItem>
-        ))}
-        {options.length === 0 && (
-          <div className="px-3 py-2 text-xs text-muted-foreground">{t("members.allAdded")}</div>
-        )}
-      </SelectContent>
-    </Select>
-  );
-
   const renderMembers = (st: VppSubType) => {
     const self = lockedName.value.trim();
     const options = vppMemberOptions(st, self, ctx);
@@ -351,7 +339,13 @@ export function VppModal({
       return (
         <TabsContent value="members" className="space-y-3 mt-4">
           <Label htmlFor="vpp-member-add">{t("members.bridgeMembers")}</Label>
-          {addPicker(free, (v) => patch({ bridge_members: [...draft.bridge_members, { interface: v, bvi: false }] }))}
+          <InterfaceSelect
+            id="vpp-member-add"
+            value=""
+            onValueChange={(v) => v && patch({ bridge_members: [...draft.bridge_members, { interface: v, bvi: false }] })}
+            interfaces={asInterfaces(free)}
+            placeholder={t("members.selectToAdd")}
+          />
           <div className="space-y-2">
             {draft.bridge_members.map((m, i) => (
               <div key={m.interface} className="flex items-center gap-3 rounded-md border px-3 py-2">
@@ -381,35 +375,25 @@ export function VppModal({
         </TabsContent>
       );
     }
-    const free = options.filter((i) => !draft.members.includes(i));
     return (
       <TabsContent value="members" className="space-y-3 mt-4">
         <Label htmlFor="vpp-member-add">
           {st === "xconnect" ? t("members.xconnectMembers") : t("members.bondMembers")}
         </Label>
-        {addPicker(free, (v) => patch({ members: [...draft.members, v] }))}
-        <div className="flex flex-wrap gap-1">
-          {draft.members.map((m) => (
-            <Badge key={m} variant="secondary" className="gap-1 pr-1">
-              <code className="font-mono">{m}</code>
-              <button
-                type="button"
-                aria-label={tc("removeValue", { value: m })}
-                onClick={() => patch({ members: draft.members.filter((x) => x !== m) })}
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
+        <InterfaceMultiSelect
+          id="vpp-member-add"
+          values={draft.members}
+          onChange={(members) => patch({ members })}
+          interfaces={asInterfaces([...new Set([...draft.members, ...options])])}
+          placeholder={t("members.selectToAdd")}
+        />
       </TabsContent>
     );
   };
 
   const renderVifs = () => (
     <TabsContent value="vif" className="space-y-4 mt-4">
-      <div className="flex items-center justify-between">
-        <Label>{t("vif.title")}</Label>
+      <div className="flex justify-end">
         <Button type="button" variant="outline" size="sm" onClick={addVif}>
           <Plus className="h-3.5 w-3.5 mr-1" /> {t("vif.add")}
         </Button>

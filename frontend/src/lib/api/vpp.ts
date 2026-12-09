@@ -101,7 +101,6 @@ export type VppAnyConfig =
 
 export interface VppFeatureCapability {
   supported: boolean;
-  description: string;
 }
 
 export interface VppCapabilities {

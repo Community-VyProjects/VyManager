@@ -559,17 +559,20 @@ describe("vppProblem", () => {
     assert.equal(problemKey("vxlan", null, vx), "vniRequired");
   });
 
-  it("interface addresses take only ipv4net/ipv6net", () => {
-    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { addresses: ["10.0.0.1/24", "2001:db8::1/128"] })), null);
-    for (const bad of ["10.0.0.1", "dhcp", "10.0.0.1/33", "2001:db8::1/129", "010.0.0.1/8", "10.0.0.1/08"]) {
+  it("interface addresses take only a usable host with a prefix length", () => {
+    const good = ["10.0.0.1/24", "192.0.2.254/24", "10.0.0.0/31", "10.0.0.1/31", "192.0.2.0/32", "192.0.2.255/32", "2001:db8::1/128", "2001:db8::/64"];
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { addresses: good })), null);
+    for (const bad of ["10.0.0.1", "dhcp", "10.0.0.1/33", "2001:db8::1/129", "010.0.0.1/8", "10.0.0.1/08", "192.0.2.0/24", "192.0.2.255/24", "10.0.0.0/30", "10.0.0.3/30"]) {
       assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { addresses: [bad] }), ctx()), {
         key: "addressInvalid", values: { value: bad },
       }, bad);
     }
-    assert.equal(isInterfaceAddress("192.0.2.0/24"), true);
+    assert.equal(isInterfaceAddress("192.0.2.0/24"), false);
+    assert.equal(isInterfaceAddress("192.0.2.255/24"), false);
+    assert.equal(isInterfaceAddress("10.0.0.0/31"), true);
   });
 
-  it("members: in use by another interface of the type, or not allowed", () => {
+  it("members: in use by another bond, bridge or xconnect, or not allowed", () => {
     const other = bond({ name: "vppbond5", members: ["eth1"] });
     const c = ctx({ rows: rows({ bonding: [other] }) });
     assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth2", "eth1"] }), c), {
@@ -581,6 +584,34 @@ describe("vppProblem", () => {
     // A member stored on the edited bond stays even when the pick list lacks it.
     const own = bond({ members: ["eth9"] });
     assert.equal(problemKey("bonding", own, vppForm("bonding", own), ctx({ rows: rows({ bonding: [own] }) })), null);
+  });
+
+  it("member ownership crosses sub-types (verify_member_conflicts)", () => {
+    const c = ctx({
+      rows: rows({
+        bonding: [bond({ members: ["eth1"] })],
+        bridge: [bridge({ name: "vppbr7", members: [{ interface: "eth4", bvi: false }] })],
+        xconnect: [xconnect({ members: ["eth2", "eth3"] })],
+        loopback: [loopback()],
+      }),
+    });
+    // A bond member cannot join a bridge or an xconnect.
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "eth1", bvi: false }] }), c), {
+      key: "memberInUse", values: { name: "eth1", owner: "vppbond0" },
+    });
+    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth1", "eth4"] }), c), {
+      key: "memberInUse", values: { name: "eth1", owner: "vppbond0" },
+    });
+    // A bridge member cannot join a bond; an xconnect member cannot join a bridge.
+    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth4"] }), c), {
+      key: "memberInUse", values: { name: "eth4", owner: "vppbr7" },
+    });
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "eth3", bvi: false }] }), c), {
+      key: "memberInUse", values: { name: "eth3", owner: "vppxcon0" },
+    });
+    // The edited interface's own members are not a conflict.
+    const own = c.rows.xconnect[0];
+    assert.equal(problemKey("xconnect", own, edit("xconnect", own, { members: ["eth3", "eth2"] }), c), null);
   });
 
   it("xconnect: exactly two members, never a bond, bridge or loopback, one xconnect per interface", () => {
@@ -627,7 +658,12 @@ describe("vppProblem", () => {
     assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), mtu: "20000" }]), ctx()), {
       key: "vifMtuRange", values: { vlan: "1", ...MTU_RANGE },
     });
-    assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["dhcp", "dhcpv6", "10.0.0.1/24"] }])), null);
+    assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["dhcp", "dhcpv6", "10.0.0.1/24", "10.0.0.0/31", "2001:db8::/64"] }])), null);
+    for (const bad of ["192.0.2.0/24", "192.0.2.255/24"]) {
+      assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: [bad] }]), ctx()), {
+        key: "vifAddressInvalid", values: { vlan: "1", value: bad },
+      }, bad);
+    }
     assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["bootp"] }]), ctx()), {
       key: "vifAddressInvalid", values: { vlan: "1", value: "bootp" },
     });
@@ -641,32 +677,40 @@ describe("vppProblem", () => {
 // ============================================================================
 
 describe("vppMemberOptions", () => {
+  const vif = (vlan_id: string) => ({ vlan_id, description: null, disabled: false, addresses: [], mtu: null });
   const c = ctx({
     rows: rows({
-      bonding: [bond({ name: "vppbond0", members: ["eth1"] }), bond({ name: "vppbond1", members: ["eth2"] })],
+      bonding: [bond({ name: "vppbond0", members: ["eth1"] }), bond({ name: "vppbond1", members: ["eth2"], vif: [vif("10")] })],
       bridge: [bridge({ name: "vppbr1", members: [{ interface: "vppbond0", bvi: false }] })],
       gre: [gre()],
       ipip: [ipip()],
-      loopback: [loopback()],
+      loopback: [loopback({ vif: [vif("5")] })],
       vxlan: [vxlan()],
       xconnect: [xconnect({ members: ["eth3", "vppipip0"] })],
     }),
   });
 
-  it("bonding offers settings interfaces not in another bond", () => {
-    assert.deepEqual(vppMemberOptions("bonding", "vppbond0", c), ["eth1", "eth3", "eth4"]);
-    assert.deepEqual(vppMemberOptions("bonding", "vppbond9", c), ["eth3", "eth4"]);
+  it("bonding offers settings interfaces no other bond, bridge or xconnect holds", () => {
+    assert.deepEqual(vppMemberOptions("bonding", "vppbond0", c), ["eth1", "eth4"]);
+    assert.deepEqual(vppMemberOptions("bonding", "vppbond9", c), ["eth4"]);
   });
 
-  it("bridge offers settings interfaces and bond/gre/loopback/vxlan interfaces not in another bridge", () => {
-    assert.deepEqual(vppMemberOptions("bridge", "vppbr2", c), ["eth1", "eth2", "eth3", "eth4", "vppbond1", "vppgre0", "vpplo0", "vppvxlan0"]);
+  it("bridge offers settings interfaces, bond/gre/loopback/vxlan interfaces and their vifs, none held elsewhere", () => {
+    assert.deepEqual(vppMemberOptions("bridge", "vppbr2", c), ["eth4", "vppbond1", "vppgre0", "vpplo0", "vppvxlan0", "vppbond1.10", "vpplo0.5"]);
     assert.ok(vppMemberOptions("bridge", "vppbr1", c).includes("vppbond0"));
   });
 
-  it("xconnect offers no bond, bridge or loopback, not itself, and nothing another xconnect holds", () => {
-    assert.deepEqual(vppMemberOptions("xconnect", "vppxcon1", c), ["eth1", "eth2", "eth4", "vppgre0", "vppvxlan0", "vppxcon0"]);
-    assert.deepEqual(vppMemberOptions("xconnect", "vppxcon0", c), ["eth1", "eth2", "eth3", "eth4", "vppgre0", "vppipip0", "vppvxlan0"]);
-    assert.equal(vppMemberOwner("xconnect", "eth3", "vppxcon1", c.rows), "vppxcon0");
+  it("xconnect offers no bond, bridge or loopback, not itself, and nothing another bond, bridge or xconnect holds", () => {
+    assert.deepEqual(vppMemberOptions("xconnect", "vppxcon1", c), ["eth4", "vppgre0", "vppvxlan0", "vppxcon0"]);
+    assert.deepEqual(vppMemberOptions("xconnect", "vppxcon0", c), ["eth3", "eth4", "vppgre0", "vppipip0", "vppvxlan0"]);
+  });
+
+  it("vppMemberOwner finds the holder across sub-types and skips the edited interface", () => {
+    assert.equal(vppMemberOwner("eth3", "vppxcon1", c.rows), "vppxcon0");
+    assert.equal(vppMemberOwner("eth1", "vppbr2", c.rows), "vppbond0");
+    assert.equal(vppMemberOwner("vppbond0", "vppxcon1", c.rows), "vppbr1");
+    assert.equal(vppMemberOwner("eth1", "vppbond0", c.rows), null);
+    assert.equal(vppMemberOwner("eth4", "vppbr2", c.rows), null);
   });
 
   it("tunnels and loopbacks have no members", () => {

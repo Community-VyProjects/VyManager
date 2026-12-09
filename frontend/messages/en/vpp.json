@@ -1,37 +1,30 @@
 {
   "subTypes": {
     "bonding": {
-      "label": "Bonding",
-      "description": "Bond/LAG interfaces for link aggregation"
+      "label": "Bonding"
     },
     "bridge": {
-      "label": "Bridge",
-      "description": "Bridge domain interfaces (vppbr0 reserved)"
+      "label": "Bridge"
     },
     "gre": {
-      "label": "GRE",
-      "description": "GRE tunnel interfaces"
+      "label": "GRE"
     },
     "ipip": {
-      "label": "IPIP",
-      "description": "IP-in-IP tunnel interfaces"
+      "label": "IPIP"
     },
     "loopback": {
-      "label": "Loopback",
-      "description": "Loopback interfaces"
+      "label": "Loopback"
     },
     "vxlan": {
-      "label": "VXLAN",
-      "description": "VXLAN tunnel interfaces"
+      "label": "VXLAN"
     },
     "xconnect": {
-      "label": "XConnect",
-      "description": "Layer 2 cross-connect interfaces"
+      "label": "XConnect"
     }
   },
   "delete": {
     "title": "Delete VPP {type}: {name}",
-    "confirm": "Delete this VPP interface?",
+    "confirm": "This removes the configuration from the router.",
     "failed": "Failed to delete VPP interface"
   },
   "modal": {
@@ -96,11 +89,9 @@
     "xconnectMembers": "XConnect Members",
     "bondMembers": "Bond Members",
     "selectToAdd": "Select interface to add...",
-    "allAdded": "No more interfaces to add",
     "bvi": "BVI"
   },
   "vif": {
-    "title": "VIF Sub-interfaces",
     "add": "Add VIF",
     "remove": "Remove VIF",
     "vlanId": "VLAN ID",

@@ -20,6 +20,7 @@ import type {
 } from "./vpp";
 import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { isIPAddressLeaf } from "./ip-address-leaf";
+import { isHostAddress } from "./dummy-save-ops";
 import { isValidMACAddress } from "../validators/firewall";
 import { inRange, type NumberRange } from "../validators/number-range";
 
@@ -433,10 +434,18 @@ function configuredNames(rows: VppRows, types: VppSubType[]): string[] {
   return types.flatMap((t) => rows[t].map((r) => r.name));
 }
 
+/** Sub-types whose rows hold members; the lab lets an interface sit in only one of them. */
+const MEMBER_HOLDERS: VppSubType[] = ["bonding", "bridge", "xconnect"];
+
 function memberNamesOf(subType: VppSubType, row: VppAnyConfig): string[] {
   const members = (row as unknown as Loaded).members;
   if (!Array.isArray(members)) return [];
   return subType === "bridge" ? (members as VppBridgeMember[]).map((m) => m.interface) : (members as string[]);
+}
+
+/** `<parent>.<vlan>` for every vif of the configured bonds and loopbacks. */
+function vifNames(rows: VppRows): string[] {
+  return [...rows.bonding, ...rows.loopback].flatMap((r) => r.vif.map((v) => `${r.name}.${v.vlan_id}`));
 }
 
 /** Every name the lab accepts as a member of this sub-type, before taking used ones out. */
@@ -445,7 +454,12 @@ function allowedMembers(subType: VppSubType, self: string, ctx: VppSaveContext):
   if (subType === "bonding") {
     names = ctx.settingsInterfaces;
   } else if (subType === "bridge") {
-    names = [...ctx.settingsInterfaces, ...configuredNames(ctx.rows, ["bonding", "gre", "loopback", "vxlan"])];
+    // verify: settings interfaces and any name starting vppbond / vppgre / vpplo / vppvxlan, vifs included.
+    names = [
+      ...ctx.settingsInterfaces,
+      ...configuredNames(ctx.rows, ["bonding", "gre", "loopback", "vxlan"]),
+      ...vifNames(ctx.rows),
+    ];
   } else if (subType === "xconnect") {
     const vpp = configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).filter((n) => !/^vpp(bond|br|lo)/.test(n));
     names = [...ctx.settingsInterfaces, ...vpp];
@@ -455,19 +469,26 @@ function allowedMembers(subType: VppSubType, self: string, ctx: VppSaveContext):
   return [...new Set(names)].filter((n) => n !== self);
 }
 
-/** The other interface of the same sub-type that already holds `member`, or null. */
-export function vppMemberOwner(subType: VppSubType, member: string, self: string, rows: VppRows): string | null {
-  const owner = rows[subType].find((r) => r.name !== self && memberNamesOf(subType, r).includes(member));
-  return owner ? owner.name : null;
+/**
+ * The bond, bridge or xconnect other than `self` that already holds `member`,
+ * or null. The lab's `verify_member_conflicts` refuses an interface that is a
+ * member of any of them, whatever the sub-type being saved.
+ */
+export function vppMemberOwner(member: string, self: string, rows: VppRows): string | null {
+  for (const t of MEMBER_HOLDERS) {
+    const owner = rows[t].find((r) => r.name !== self && memberNamesOf(t, r).includes(member));
+    if (owner) return owner.name;
+  }
+  return null;
 }
 
 /**
- * Names the member picker offers: VPP interfaces the lab accepts for this
- * sub-type, minus the interface itself and members another interface of the
- * same sub-type already holds.
+ * Names the member picker offers: interfaces the lab accepts for this
+ * sub-type, minus the interface itself and members any other bond, bridge or
+ * xconnect already holds.
  */
 export function vppMemberOptions(subType: VppSubType, self: string, ctx: VppSaveContext): string[] {
-  return allowedMembers(subType, self, ctx).filter((n) => vppMemberOwner(subType, n, self, ctx.rows) === null);
+  return allowedMembers(subType, self, ctx).filter((n) => vppMemberOwner(n, self, ctx.rows) === null);
 }
 
 // ============================================================================
@@ -519,14 +540,20 @@ const bounds = (range: NumberRange) => ({ min: range.min, max: range.max });
 /** Length in code points, as the lab's `.{0,255}` counts. */
 const length = (value: string) => [...value].length;
 
-/** An `ipv4net` / `ipv6net` value: an address with a prefix length (host bits allowed). */
+/**
+ * An `interface-address` value: an address with a prefix length whose host
+ * part is usable. Below /31 the IPv4 network and broadcast addresses are
+ * refused (`isHostAddress`, shared with the dummy screen); /31, /32 and IPv6
+ * pass on format alone.
+ */
 export function isInterfaceAddress(value: string): boolean {
   const slash = value.lastIndexOf("/");
   if (slash < 0) return false;
   const ip = value.slice(0, slash);
   const prefix = value.slice(slash + 1);
   if (!/^(0|[1-9]\d{0,2})$/.test(prefix) || !isIPAddressLeaf(ip)) return false;
-  return Number(prefix) <= (ip.includes(":") ? 128 : 32);
+  if (Number(prefix) > (ip.includes(":") ? 128 : 32)) return false;
+  return isHostAddress(value);
 }
 
 /** A unicast MAC: the group bit of the first octet is clear. */
@@ -554,7 +581,7 @@ function memberProblem(
   // A member already stored was committed on this device; only added ones are checked against the pick list.
   for (const name of members) {
     if (stored.includes(name)) continue;
-    const owner = vppMemberOwner(subType, name, self, ctx.rows);
+    const owner = vppMemberOwner(name, self, ctx.rows);
     if (owner) return problem("memberInUse", { name, owner });
     if (!allowed.includes(name)) return problem("memberInvalid", { name });
   }
