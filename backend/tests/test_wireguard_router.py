@@ -9,6 +9,7 @@ Op-mode text below was captured from the labs (VyOS 1.4.3 at 100.64.64.4 and
 import inspect
 import threading
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import requests
@@ -63,7 +64,7 @@ ABSENT_14 = "Unable to access interface: No such device\n"
 ABSENT_15 = "WireGuard interface wg97 is not configured!\n"
 
 
-def _reply(result="", status=200, error=None):
+def _reply(result: Any = "", status=200, error=None):
     return SimpleNamespace(status=status, error=error, result=result)
 
 
@@ -153,17 +154,20 @@ def client(monkeypatch, commit):
         yield test_client, service, app
 
 
+BATCH = "/vyos/vpn/wireguard/batch"
+
+
 def _iface_batch(test_client, operations, peers=None):
     body = {"interface": "wg0", "operations": operations}
     if peers is not None:
         body["peers"] = peers
-    return test_client.post("/vyos/vpn/wireguard/interface/batch", json=body)
+    return test_client.post(BATCH, json=body)
 
 
 def _peer_batch(test_client, operations):
     return test_client.post(
-        "/vyos/vpn/wireguard/peer/batch",
-        json={"interface": "wg0", "peer": "phone", "operations": operations},
+        BATCH,
+        json={"interface": "wg0", "peers": [{"peer": "phone", "operations": operations}]},
     )
 
 
@@ -207,7 +211,7 @@ def test_interface_batch_binds_interface_and_peer_groups(client):
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
         "success": True,
-        "data": {"message": "Interface configuration updated"},
+        "data": {"message": "WireGuard configuration updated"},
         "error": None,
     }
     assert service.executed == [[
@@ -226,7 +230,7 @@ def test_peer_batch_binds_interface_and_peer(client):
         {"op": "delete_peer_port"},
     ])
     assert resp.status_code == 200, resp.text
-    assert resp.json()["data"] == {"message": "Peer configuration updated"}
+    assert resp.json()["data"] == {"message": "WireGuard configuration updated"}
     assert service.executed == [[
         {"op": "set", "path": WG + ["wg0", "peer", "phone", "allowed-ips", "10.0.0.2/32"]},
         {"op": "delete", "path": WG + ["wg0", "peer", "phone", "port"]},
@@ -316,6 +320,7 @@ FULL_TREE = {
                 "per-client-thread": {},
                 "disable": {},
                 "ip": {"adjust-mss": "clamp-mss-to-pmtu"},
+                "max-dns-retry": "5",
                 "peer": {
                     "phone": {
                         "public-key": KEY_B,
@@ -354,6 +359,7 @@ def test_config_returns_every_leaf_with_secrets_masked(client):
                 "per_client_thread": True,
                 "disabled": True,
                 "mss_clamping": "clamp-mss-to-pmtu",
+                "max_dns_retry": "5",
                 "peers": [{
                     "name": "phone",
                     "public_key": KEY_B,
@@ -379,6 +385,7 @@ def test_config_returns_every_leaf_with_secrets_masked(client):
                 "per_client_thread": False,
                 "disabled": False,
                 "mss_clamping": None,
+                "max_dns_retry": None,
                 "peers": [],
                 "peer_count": 0,
             },
@@ -607,11 +614,10 @@ def test_bad_interface_name_is_400(client, suffix, name):
 @pytest.mark.parametrize("name", ["eth0", "wg", "wg0 "])
 def test_batch_with_a_bad_interface_name_is_400(client, send, name):
     test_client, service, _app_ = client
-    path = "/vyos/vpn/wireguard/interface/batch" if send == "iface" else "/vyos/vpn/wireguard/peer/batch"
-    body = {"interface": name, "peer": "phone", "operations": [{"op": "delete_peer_port"}]}
+    body = {"interface": name, "peers": [{"peer": "phone", "operations": [{"op": "delete_peer_port"}]}]}
     if send == "iface":
         body = {"interface": name, "operations": [{"op": "delete_interface"}]}
-    resp = test_client.post(path, json=body)
+    resp = test_client.post(BATCH, json=body)
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "WireGuard interface must be named wgN"
     assert service.executed == []
@@ -635,8 +641,7 @@ class _RaisingService(Service):
 ])
 @pytest.mark.parametrize("method,path", [
     ("get", "/vyos/vpn/wireguard/config"),
-    ("post", "/vyos/vpn/wireguard/interface/batch"),
-    ("post", "/vyos/vpn/wireguard/peer/batch"),
+    ("post", BATCH),
 ])
 def test_config_and_batch_device_failures(monkeypatch, exc, status, method, path):
     service = _RaisingService(exc)
@@ -667,8 +672,7 @@ def test_device_call_runs_off_the_event_loop(client, method, path, _detail):
 ALL_ROUTES = [
     ("get", "/vyos/vpn/wireguard/capabilities", "read"),
     ("get", "/vyos/vpn/wireguard/config", "read"),
-    ("post", "/vyos/vpn/wireguard/interface/batch", "write"),
-    ("post", "/vyos/vpn/wireguard/peer/batch", "write"),
+    ("post", BATCH, "write"),
     ("post", "/vyos/vpn/wireguard/generate-keypair", "write"),
     ("post", "/vyos/vpn/wireguard/generate-psk", "write"),
     ("get", "/vyos/vpn/wireguard/interface/wg0/status", "read"),
@@ -676,8 +680,7 @@ ALL_ROUTES = [
 ]
 
 BODIES = {
-    "/vyos/vpn/wireguard/interface/batch": {"interface": "wg0", "operations": [{"op": "create_interface"}]},
-    "/vyos/vpn/wireguard/peer/batch": {"interface": "wg0", "peer": "p", "operations": [{"op": "create_peer"}]},
+    BATCH: {"interface": "wg0", "operations": [{"op": "create_interface"}]},
 }
 
 

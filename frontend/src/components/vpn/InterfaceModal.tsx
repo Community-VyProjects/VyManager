@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,8 +14,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   AlertCircle,
   Key,
@@ -29,56 +31,55 @@ import {
 } from "lucide-react";
 import {
   wireguardService,
-  WireGuardCapabilities,
-  WireGuardInterface,
+  type WireGuardCapabilities,
+  type WireGuardInterface,
+  type WireGuardRange,
 } from "@/lib/api/wireguard";
-import { ApiError } from "@/lib/types/api";
-import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import {
-  buildInterfaceCreateConfig,
-  buildInterfaceUpdateConfig,
-  interfaceDraftFrom,
-  validateInterfaceCreate,
-  validateInterfaceFields,
-  FWMARK_RANGE,
-  type InterfaceDraft,
-} from "./wireguard-form";
+  MSS_CUSTOM,
+  MSS_NONE,
+  interfaceForm,
+  interfaceProblem,
+  maxDnsRetrySupported,
+  peerRequiredOnCreate,
+  wireguardRange,
+  type InterfaceForm,
+} from "@/lib/api/wireguard-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
+import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { useWireGuardProblemText } from "./wireguard-problem";
 
 interface InterfaceModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: WireGuardCapabilities | null;
-  existingInterfaces: string[];
+  /** Every configured WireGuard interface (names and listen ports in use). */
+  interfaces: WireGuardInterface[];
   existing?: WireGuardInterface | null;
 }
 
+/** Seeded from props on mount; the page remounts it (a new `key`) on every open. */
 export function InterfaceModal({
   open,
   onOpenChange,
   onSuccess,
   capabilities,
-  existingInterfaces,
+  interfaces,
   existing,
 }: InterfaceModalProps) {
   const t = useTranslations("wireguard");
   const tc = useTranslations("common");
+  const problemText = useWireGuardProblemText();
   const isEdit = modalIsEdit(existing);
 
-  // Form state
-  const [name, setName] = useState("wg0");
-  const [description, setDescription] = useState("");
-  const [addresses, setAddresses] = useState("");
-  const [port, setPort] = useState("51820");
-  const [privateKey, setPrivateKey] = useState("");
-  const [mtu, setMtu] = useState("");
-  const [fwmark, setFwmark] = useState("");
-  const [perClientThread, setPerClientThread] = useState(false);
-  const [mssClamping, setMssClamping] = useState<string>("off");
-  const [mssCustomValue, setMssCustomValue] = useState("");
-  const [disabled, setDisabled] = useState(false);
+  const [form, setForm] = useState<InterfaceForm>(() =>
+    interfaceForm(existing ?? null, capabilities, interfaces.map((i) => i.name))
+  );
+  const update = (patch: Partial<InterfaceForm>) => setForm((f) => ({ ...f, ...patch }));
+  const name = form.name;
 
-  // UI state
   const [loading, setLoading] = useState(false);
   const [generating, setGenerating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,193 +87,78 @@ export function InterfaceModal({
   const [generatedPublicKey, setGeneratedPublicKey] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  // Generate next available interface name
-  const getNextInterfaceName = (): string => {
-    let i = 0;
-    while (existingInterfaces.includes(`wg${i}`)) {
-      i++;
-    }
-    return `wg${i}`;
-  };
-
-  // Reset form
-  const resetForm = () => {
-    setName(getNextInterfaceName());
-    setDescription("");
-    setAddresses("");
-    setPort("51820");
-    setPrivateKey("");
-    setMtu("");
-    setFwmark("");
-    setPerClientThread(false);
-    setMssClamping("off");
-    setMssCustomValue("");
-    setDisabled(false);
-    setError(null);
-    setShowPrivateKey(false);
-    setGeneratedPublicKey(null);
-  };
-
-  // Populate form from the interface being edited
-  const populateForm = (interfaceData: WireGuardInterface) => {
-    const draft = interfaceDraftFrom(interfaceData);
-    setName(draft.name);
-    setDescription(draft.description);
-    setAddresses(draft.addresses);
-    setPort(draft.port);
-    setPrivateKey(draft.privateKey);
-    setMtu(draft.mtu);
-    setFwmark(draft.fwmark);
-    setPerClientThread(draft.perClientThread);
-    setMssClamping(draft.mssClamping);
-    setMssCustomValue(draft.mssCustomValue);
-    setDisabled(draft.disabled);
-    setError(null);
-    setShowPrivateKey(false);
-    setGeneratedPublicKey(null);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      populateForm(existing);
-    } else {
-      resetForm();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
-
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
+  const peerRequired = !isEdit && peerRequiredOnCreate(capabilities);
+  const mssKeywords = capabilities?.values.adjust_mss ?? [];
+  const rangeHint = (range: WireGuardRange | undefined) => (range ? tc("rangePlaceholder", { ...range }) : undefined);
 
-  // Generate keypair
+  // A close while the save runs would drop a failed save's error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const handleGenerateKey = async () => {
     setGenerating(true);
     setError(null);
     try {
       const result = await wireguardService.generateKeypair();
-      setPrivateKey(result.private_key);
+      update({ privateKey: result.private_key });
       setGeneratedPublicKey(result.public_key);
     } catch (err) {
-      setError((err as ApiError).message || t("interfaceModal.generateKeypairFailed"));
+      setError(thrownMessage(err, t("interfaceModal.generateKeypairFailed")));
     } finally {
       setGenerating(false);
     }
   };
 
-  // Copy public key to clipboard
   const handleCopyPublicKey = async () => {
-    if (generatedPublicKey) {
-      await navigator.clipboard.writeText(generatedPublicKey);
+    if (generatedPublicKey && (await copyText(generatedPublicKey))) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
   };
 
-  // Handle close
-  const handleClose = () => {
-    onOpenChange(false);
-  };
-
-  // Current form state as the plain draft the submit builders consume.
-  const draft = (): InterfaceDraft => ({
-    name,
-    description,
-    addresses,
-    port,
-    privateKey,
-    mtu,
-    fwmark,
-    perClientThread,
-    mssClamping,
-    mssCustomValue,
-    disabled,
-  });
-
-  // Validate create-only identity rules
-  const validateCreate = (): string | null => {
-    const error = validateInterfaceCreate(draft(), existingInterfaces);
-    if (!error) return null;
-    if (error === "interfaceNameRequired") return tc("interfaceNameRequired");
-    return t(`validation.${error}`, { name: draft().name, ...FWMARK_RANGE });
-  };
-
-  const submitCreate = async () => {
-    const config = buildInterfaceCreateConfig(
-      draft(),
-      !!capabilities?.features.per_client_thread.supported,
-    );
-    return wireguardService.createInterface(config);
-  };
-
-  // Only the fields the operator actually changed are sent, so an untouched
-  // leaf is never rewritten and a cleared one is deleted.
-  const submitUpdate = async (current: WireGuardInterface, targetName: string) => {
-    const newConfig = buildInterfaceUpdateConfig(draft(), current);
-
-    // Nothing changed: no write to send.
-    if (newConfig === null) {
-      return null;
-    }
-
-    return wireguardService.updateInterface(targetName, current, newConfig);
-  };
-
-  // Handle submit
-  const handleSubmit = async () => {
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
     const write = modalWriteKind(existing);
-
-    if (write.kind === "create") {
-      const validationError = validateCreate();
-      if (validationError) {
-        setError(validationError);
-        return;
-      }
-    } else if (!existing) {
+    const issue = interfaceProblem(existing ?? null, form, capabilities, interfaces);
+    if (issue) {
+      setError(problemText(issue));
       return;
-    } else {
-      const fieldError = validateInterfaceFields(draft());
-      if (fieldError) {
-        setError(t(`validation.${fieldError}`, { ...FWMARK_RANGE }));
-        return;
-      }
     }
 
     setLoading(true);
     setError(null);
-
     try {
-      const result =
-        write.kind === "update" && existing
-          ? await submitUpdate(existing, write.name)
-          : await submitCreate();
-
-      if (result === null) {
-        handleClose();
-        return;
-      }
-
-      if (result.success) {
-        handleClose();
-        onSuccess();
+      if (write.kind === "update" && existing) {
+        await wireguardService.updateInterface(existing, form, capabilities);
       } else {
-        setError(
-          result.error ||
-            (isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed"))
-        );
+        await wireguardService.createInterface(form, capabilities);
       }
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed"))
-      );
+      setError(thrownMessage(err, isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed")));
+      return;
     } finally {
       setLoading(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
+  const numberInput = (id: string, value: string, onChange: (value: string) => void, range?: WireGuardRange) => (
+    <Input
+      id={id}
+      inputMode="numeric"
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      placeholder={rangeHint(range)}
+    />
+  );
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[90vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {isEdit ? (
@@ -289,311 +175,267 @@ export function InterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs defaultValue="basic" className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="basic">{t("interfaceModal.tabBasic")}</TabsTrigger>
-            <TabsTrigger value="advanced">{t("interfaceModal.tabAdvanced")}</TabsTrigger>
-          </TabsList>
+        <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
+          <ScrollArea className="flex-1 min-h-0 pr-4">
+            <Tabs defaultValue="basic" className="w-full">
+              <TabsList className="grid w-full grid-cols-2">
+                <TabsTrigger value="basic">{t("interfaceModal.tabBasic")}</TabsTrigger>
+                <TabsTrigger value="advanced">{t("interfaceModal.tabAdvanced")}</TabsTrigger>
+              </TabsList>
 
-          <TabsContent value="basic" className="space-y-4 mt-4">
-            {/* Interface Status */}
-            {isEdit && (
-              <div className={`flex items-center space-x-2 rounded-lg border p-3 ${disabled ? 'border-amber-500/50 bg-amber-500/5' : ''}`}>
-                <Checkbox
-                  id="wg-disabled"
-                  checked={disabled}
-                  onCheckedChange={(checked) => setDisabled(checked === true)}
-                />
-                <div className="flex-1">
-                  <Label htmlFor="wg-disabled" className="cursor-pointer">
-                    {t("interfaceModal.disableInterface")}
-                  </Label>
+              <TabsContent value="basic" className="space-y-4 mt-4">
+                {isEdit && (
+                  <div className={`flex items-center space-x-2 rounded-lg border p-3 ${form.disabled ? 'border-amber-500/50 bg-amber-500/5' : ''}`}>
+                    <Checkbox
+                      id="wg-disabled"
+                      checked={form.disabled}
+                      onCheckedChange={(checked) => update({ disabled: checked === true })}
+                    />
+                    <div className="flex-1">
+                      <Label htmlFor="wg-disabled" className="cursor-pointer">
+                        {t("interfaceModal.disableInterface")}
+                      </Label>
+                      <p className="text-xs text-muted-foreground">
+                        {t("interfaceModal.disableInterfaceHint")}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  <Label htmlFor="wg-name">{t("interfaceModal.interfaceName")}</Label>
+                  <Input
+                    id="wg-name"
+                    value={lockedName.value}
+                    onChange={(e) => update({ name: e.target.value })}
+                    placeholder="wg0"
+                    disabled={lockedName.disabled}
+                    className={lockedName.disabled ? "bg-muted" : undefined}
+                  />
+                  {!isEdit && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("interfaceModal.nameFormat")}
+                    </p>
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="wg-description">{t("interfaceModal.descriptionOptional")}</Label>
+                  <Input
+                    id="wg-description"
+                    value={form.description}
+                    onChange={(e) => update({ description: e.target.value })}
+                    placeholder={t("interfaceModal.descriptionPlaceholder")}
+                    maxLength={capabilities?.limits.description_max}
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="wg-privateKey">{t("interfaceModal.privateKey")}</Label>
+                  <div className="flex gap-2">
+                    <div className="relative flex-1">
+                      <Input
+                        id="wg-privateKey"
+                        type={showPrivateKey ? "text" : "password"}
+                        autoComplete="new-password"
+                        value={form.privateKey}
+                        onChange={(e) => {
+                          update({ privateKey: e.target.value });
+                          setGeneratedPublicKey(null);
+                        }}
+                        placeholder={
+                          isEdit
+                            ? t("interfaceModal.keepKeyPlaceholder")
+                            : t("interfaceModal.privateKeyPlaceholder")
+                        }
+                        className="pr-10 font-mono text-sm"
+                      />
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        className="absolute right-0 top-0 h-full px-3"
+                        onClick={() => setShowPrivateKey(!showPrivateKey)}
+                        aria-label={showPrivateKey ? t("keyVisibility.hide") : t("keyVisibility.show")}
+                      >
+                        {showPrivateKey ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </Button>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={handleGenerateKey}
+                      disabled={generating || loading}
+                      className="gap-2"
+                    >
+                      {generating ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-4 w-4" />
+                      )}
+                      {isEdit ? t("interfaceModal.regenerate") : t("interfaceModal.generate")}
+                    </Button>
+                  </div>
                   <p className="text-xs text-muted-foreground">
-                    {t("interfaceModal.disableInterfaceHint")}
+                    {isEdit
+                      ? t("interfaceModal.privateKeyEditHint")
+                      : t("interfaceModal.privateKeyCreateHint")}
                   </p>
                 </div>
-              </div>
-            )}
 
-            {/* Interface Name */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-name">{t("interfaceModal.interfaceName")}</Label>
-              <Input
-                id="wg-name"
-                value={lockedName.value}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="wg0"
-                disabled={lockedName.disabled}
-                className={lockedName.disabled ? "bg-muted" : undefined}
-              />
-              <p className="text-xs text-muted-foreground">
-                {isEdit
-                  ? t("interfaceModal.nameLocked")
-                  : t("interfaceModal.nameFormat")}
-              </p>
-            </div>
+                {generatedPublicKey && (
+                  <div className="rounded-lg bg-green-500/10 border border-green-500/20 p-3">
+                    <div className="flex items-center justify-between mb-1">
+                      <Label className="text-sm font-medium text-green-600">
+                        {isEdit
+                          ? t("interfaceModal.newPublicKeyShare")
+                          : t("interfaceModal.publicKeyShare")}
+                      </Label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        onClick={handleCopyPublicKey}
+                        className="h-7 gap-1 text-xs"
+                      >
+                        {copied ? (
+                          <>
+                            <Check className="h-3 w-3" />
+                            {t("interfaceModal.copied")}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />
+                            {t("interfaceModal.copy")}
+                          </>
+                        )}
+                      </Button>
+                    </div>
+                    <p className="font-mono text-xs text-green-700 break-all">
+                      {generatedPublicKey}
+                    </p>
+                  </div>
+                )}
 
-            {/* Description */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-description">{t("interfaceModal.descriptionOptional")}</Label>
-              <Input
-                id="wg-description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={t("interfaceModal.descriptionPlaceholder")}
-              />
-            </div>
-
-            {/* Private Key */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-privateKey">{t("interfaceModal.privateKey")}</Label>
-              <div className="flex gap-2">
-                <div className="relative flex-1">
-                  <Input
-                    id="wg-privateKey"
-                    type={showPrivateKey ? "text" : "password"}
-                    value={privateKey}
-                    onChange={(e) => {
-                      setPrivateKey(e.target.value);
-                      setGeneratedPublicKey(null);
-                    }}
-                    placeholder={
-                      isEdit
-                        ? t("interfaceModal.keepKeyPlaceholder")
-                        : t("interfaceModal.privateKeyPlaceholder")
-                    }
-                    className="pr-10 font-mono text-sm"
-                  />
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="absolute right-0 top-0 h-full px-3"
-                    onClick={() => setShowPrivateKey(!showPrivateKey)}
-                  >
-                    {showPrivateKey ? (
-                      <EyeOff className="h-4 w-4" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
-                  </Button>
-                </div>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={handleGenerateKey}
-                  disabled={generating}
-                  className="gap-2"
-                >
-                  {generating ? (
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                  ) : (
-                    <Sparkles className="h-4 w-4" />
-                  )}
-                  {isEdit ? t("interfaceModal.regenerate") : t("interfaceModal.generate")}
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                {isEdit
-                  ? t("interfaceModal.privateKeyEditHint")
-                  : t("interfaceModal.privateKeyCreateHint")}
-              </p>
-            </div>
-
-            {/* Show Public Key after generation */}
-            {generatedPublicKey && (
-              <div className="rounded-lg bg-green-500/10 border border-green-500/20 p-3">
-                <div className="flex items-center justify-between mb-1">
-                  <Label className="text-sm font-medium text-green-600">
-                    {isEdit
-                      ? t("interfaceModal.newPublicKeyShare")
-                      : t("interfaceModal.publicKeyShare")}
+                <div className="space-y-2">
+                  <Label htmlFor="wg-addresses">
+                    {isEdit ? t("interfaceModal.addresses") : t("interfaceModal.addressesOptional")}
                   </Label>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={handleCopyPublicKey}
-                    className="h-7 gap-1 text-xs"
-                  >
-                    {copied ? (
-                      <>
-                        <Check className="h-3 w-3" />
-                        {t("interfaceModal.copied")}
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="h-3 w-3" />
-                        {t("interfaceModal.copy")}
-                      </>
-                    )}
-                  </Button>
+                  <Input
+                    id="wg-addresses"
+                    value={form.addresses}
+                    onChange={(e) => update({ addresses: e.target.value })}
+                    placeholder="10.0.0.1/24, fd00::1/64"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {t("interfaceModal.addressesHint")}
+                  </p>
                 </div>
-                <p className="font-mono text-xs text-green-700 break-all">
-                  {generatedPublicKey}
-                </p>
-              </div>
-            )}
 
-            {/* Addresses */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-addresses">
-                {isEdit ? t("interfaceModal.addresses") : t("interfaceModal.addressesOptional")}
-              </Label>
-              <Input
-                id="wg-addresses"
-                value={addresses}
-                onChange={(e) => setAddresses(e.target.value)}
-                placeholder="10.0.0.1/24, fd00::1/64"
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("interfaceModal.addressesHint")}
-              </p>
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="wg-port">{t("interfaceModal.listenPort")}</Label>
+                  {numberInput("wg-port", form.port, (port) => update({ port }), wireguardRange(capabilities, "port"))}
+                </div>
+              </TabsContent>
 
-            {/* Listen Port */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-port">{t("interfaceModal.listenPort")}</Label>
-              <Input
-                id="wg-port"
-                type="number"
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-                placeholder="51820"
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("interfaceModal.listenPortHint", { port: "51820" })}
-              </p>
-            </div>
-          </TabsContent>
+              <TabsContent value="advanced" className="space-y-4 mt-4">
+                <div className="space-y-2">
+                  <Label htmlFor="wg-mtu">{t("interfaceModal.mtuOptional")}</Label>
+                  {numberInput("wg-mtu", form.mtu, (mtu) => update({ mtu }), wireguardRange(capabilities, "mtu"))}
+                </div>
 
-          <TabsContent value="advanced" className="space-y-4 mt-4">
-            {/* MTU */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-mtu">{t("interfaceModal.mtuOptional")}</Label>
-              <Input
-                id="wg-mtu"
-                type="number"
-                value={mtu}
-                onChange={(e) => setMtu(e.target.value)}
-                placeholder="1420"
-              />
-              <p className="text-xs text-muted-foreground">
-                {t("interfaceModal.mtuHint")}
-              </p>
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="wg-fwmark">{t("interfaceModal.fwmarkOptional")}</Label>
+                  {numberInput("wg-fwmark", form.fwmark, (fwmark) => update({ fwmark }), wireguardRange(capabilities, "fwmark"))}
+                </div>
 
-            {/* Firewall mark */}
-            <div className="space-y-2">
-              <Label htmlFor="wg-fwmark">{t("interfaceModal.fwmarkOptional")}</Label>
-              <Input
-                id="wg-fwmark"
-                type="number"
-                min={FWMARK_RANGE.min}
-                max={FWMARK_RANGE.max}
-                value={fwmark}
-                onChange={(e) => setFwmark(e.target.value)}
-                placeholder="0"
-              />
-            </div>
+                {maxDnsRetrySupported(capabilities) && (
+                  <div className="space-y-2">
+                    <Label htmlFor="wg-maxDnsRetry">{t("interfaceModal.maxDnsRetryOptional")}</Label>
+                    {numberInput(
+                      "wg-maxDnsRetry",
+                      form.maxDnsRetry,
+                      (maxDnsRetry) => update({ maxDnsRetry }),
+                      wireguardRange(capabilities, "max_dns_retry"),
+                    )}
+                  </div>
+                )}
 
-            {/* Per-Client Thread */}
-            {capabilities?.features.per_client_thread.supported && (
-              <div className="flex items-center space-x-2 rounded-lg border p-3">
-                <Checkbox
-                  id="wg-perClientThread"
-                  checked={perClientThread}
-                  onCheckedChange={(checked) =>
-                    setPerClientThread(checked === true)
-                  }
-                />
-                <div className="flex-1">
+                <div className="flex items-center space-x-2 rounded-lg border p-3">
+                  <Checkbox
+                    id="wg-perClientThread"
+                    checked={form.perClientThread}
+                    onCheckedChange={(checked) => update({ perClientThread: checked === true })}
+                  />
                   <Label htmlFor="wg-perClientThread" className="cursor-pointer">
                     {t("interfaceModal.perClientThread")}
                   </Label>
-                  <p className="text-xs text-muted-foreground">
-                    {capabilities.features.per_client_thread.description}
-                  </p>
                 </div>
-              </div>
-            )}
 
-            <div className="space-y-2 rounded-lg border p-3">
-              <Label>{t("interfaceModal.mssClamping")}</Label>
-              <Select value={mssClamping} onValueChange={setMssClamping}>
-                <SelectTrigger>
-                  <SelectValue placeholder={tc("disabled")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="off">{tc("disabled")}</SelectItem>
-                  <SelectItem value="auto">{t("interfaceModal.mssAuto")}</SelectItem>
-                  <SelectItem value="custom">{t("interfaceModal.mssCustom")}</SelectItem>
-                </SelectContent>
-              </Select>
-              {mssClamping === "custom" && (
-                <Input
-                  type="number"
-                  min={536}
-                  max={65535}
-                  placeholder="536–65535"
-                  value={mssCustomValue}
-                  onChange={(e) => setMssCustomValue(e.target.value)}
-                />
-              )}
-              <p className="text-xs text-muted-foreground">
-                {mssClamping === "auto"
-                  ? t("interfaceModal.mssAutoHint")
-                  : mssClamping === "custom"
-                    ? t("interfaceModal.mssCustomHint")
-                    : t("interfaceModal.mssOffHint")}
+                <div className="space-y-2 rounded-lg border p-3">
+                  <Label htmlFor="wg-mss">{t("interfaceModal.mssClamping")}</Label>
+                  <Select value={form.mssMode} onValueChange={(mssMode) => update({ mssMode })}>
+                    <SelectTrigger id="wg-mss">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={MSS_NONE}>{tc("default")}</SelectItem>
+                      {mssKeywords.map((keyword) => (
+                        <SelectItem key={keyword} value={keyword}>{keyword}</SelectItem>
+                      ))}
+                      <SelectItem value={MSS_CUSTOM}>{t("interfaceModal.mssCustom")}</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {form.mssMode === MSS_CUSTOM && (
+                    <Input
+                      id="wg-mssValue"
+                      aria-label={t("interfaceModal.mssCustom")}
+                      inputMode="numeric"
+                      value={form.mssCustom}
+                      onChange={(e) => update({ mssCustom: e.target.value })}
+                      placeholder={rangeHint(wireguardRange(capabilities, "adjust_mss"))}
+                    />
+                  )}
+                </div>
+              </TabsContent>
+            </Tabs>
+          </ScrollArea>
+
+          {peerRequired && (
+            <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">
+              <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-sm text-amber-700">
+                {t.rich("interfaceModal.peerRequiredNotice", {
+                  strong: (chunks) => <strong>{chunks}</strong>,
+                })}
               </p>
             </div>
-          </TabsContent>
-        </Tabs>
+          )}
 
-        {/* Peer requirement notice */}
-        {!isEdit && capabilities?.features.peer_required_on_create?.supported && (
-          <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">
-            <AlertCircle className="h-5 w-5 text-amber-600 shrink-0 mt-0.5" />
-            <p className="text-sm text-amber-700">
-              {t.rich("interfaceModal.peerRequiredNotice", {
-                strong: (chunks) => <strong>{chunks}</strong>,
-              })}
-            </p>
-          </div>
-        )}
+          <FormErrorLine message={error} />
 
-        {/* Error Display */}
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button
-            onClick={handleSubmit}
-            disabled={
-              loading ||
-              (!isEdit && !!capabilities?.features.peer_required_on_create?.supported)
-            }
-          >
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEdit ? tc("saving") : tc("creating")}
-              </>
-            ) : isEdit ? (
-              tc("saveChanges")
-            ) : (
-              t("interfaceModal.createInterface")
-            )}
-          </Button>
-        </DialogFooter>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={loading || peerRequired}>
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {isEdit ? tc("saving") : tc("creating")}
+                </>
+              ) : isEdit ? (
+                tc("saveChanges")
+              ) : (
+                t("interfaceModal.createInterface")
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

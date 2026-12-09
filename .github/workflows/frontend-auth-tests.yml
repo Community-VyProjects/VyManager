@@ -239,9 +239,9 @@ jobs:
         working-directory: frontend
         run: npm run test:policies
 
-      - name: Run WireGuard form tests
+      - name: Run WireGuard save-ops tests
         working-directory: frontend
-        run: npm run test:wireguard-form
+        run: npm run test:wireguard-save
 
       - name: Run site and instance form tests
         working-directory: frontend

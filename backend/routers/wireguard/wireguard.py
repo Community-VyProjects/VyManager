@@ -50,23 +50,19 @@ class WireGuardBatchOperation(BaseModel):
 
 
 class PeerBatchGroup(BaseModel):
-    """A group of operations for a single peer, used for atomic interface+peer creation."""
+    """Operations for one peer of the interface."""
     peer: str = Field(..., description="Peer name")
     operations: List[WireGuardBatchOperation]
 
 
-class WireGuardInterfaceBatchRequest(BaseModel):
-    """Model for interface batch configuration."""
-    interface: str = Field(..., description="Interface name (e.g., wg0)")
-    operations: List[WireGuardBatchOperation]
-    peers: Optional[List[PeerBatchGroup]] = Field(None, description="Optional peer operations to commit atomically with the interface")
+class WireGuardBatchRequest(BaseModel):
+    """Interface ops plus per-peer ops, committed together.
 
-
-class WireGuardPeerBatchRequest(BaseModel):
-    """Model for peer batch configuration."""
+    A 1.4 interface needs a peer in the same commit as its creation.
+    """
     interface: str = Field(..., description="Interface name (e.g., wg0)")
-    peer: str = Field(..., description="Peer name")
-    operations: List[WireGuardBatchOperation]
+    operations: List[WireGuardBatchOperation] = Field(default_factory=list)
+    peers: List[PeerBatchGroup] = Field(default_factory=list)
 
 
 class VyOSResponse(BaseModel):
@@ -102,6 +98,7 @@ class WireGuardInterfaceConfig(BaseModel):
     per_client_thread: bool
     disabled: bool
     mss_clamping: Optional[str] = None
+    max_dns_retry: Optional[str] = None
     peers: List[WireGuardPeerConfig]
     peer_count: int
 
@@ -112,7 +109,7 @@ class WireGuardConfigResponse(BaseModel):
 
 
 def _mapper(service: Any) -> WireGuardMapper:
-    return cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", service.get_version() or ""))
+    return cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", service.get_version()))
 
 
 def _require_interface_name(interface_name: str) -> None:
@@ -195,23 +192,18 @@ async def get_wireguard_config(request: Request, refresh: bool = False):
 
 
 # ========================================================================
-# Endpoint 3: Interface Batch Operations
+# Endpoint 3: Batch
 # ========================================================================
 
-@router.post("/interface/batch")
-async def wireguard_interface_batch(request: Request, body: WireGuardInterfaceBatchRequest):
-    """
-    Execute a batch of interface configuration operations.
-
-    Allows multiple changes in a single VyOS commit for efficiency.
-    """
+@router.post("/batch")
+async def wireguard_batch(request: Request, body: WireGuardBatchRequest):
+    """Run interface ops (bound to the interface) and each group's peer ops
+    (bound to the interface and that peer) in one VyOS commit."""
     await require_write_permission(request, FeatureGroup.WIREGUARD)
     _require_interface_name(body.interface)
     try:
         service = get_session_vyos_service(request)
-        version = service.get_version()
-
-        builder = WireGuardBatchBuilder(version=version)
+        builder = WireGuardBatchBuilder(version=service.get_version())
 
         try:
             for operation in body.operations:
@@ -219,9 +211,7 @@ async def wireguard_interface_batch(request: Request, body: WireGuardInterfaceBa
                     builder, operation.op, body.interface, operation.value,
                     bound={"peer": None},
                 )
-
-            # Optional peer operations, committed with the interface (a 1.4 interface needs a peer)
-            for peer_group in body.peers or []:
+            for peer_group in body.peers:
                 for operation in peer_group.operations:
                     call_item_batch_op(
                         builder, operation.op, body.interface, operation.value,
@@ -234,16 +224,16 @@ async def wireguard_interface_batch(request: Request, body: WireGuardInterfaceBa
 
         return VyOSResponse(
             success=response.status == 200,
-            data={"message": "Interface configuration updated"} if response.status == 200 else None,
+            data={"message": "WireGuard configuration updated"} if response.status == 200 else None,
             error=response.error if response.error else None
         )
     except HTTPException:
         raise
     except _requests.exceptions.Timeout:
-        logger.warning("VyOS API timed out during interface batch operation")
+        logger.warning("VyOS API timed out during WireGuard batch operation")
         raise HTTPException(status_code=504, detail=_TIMEOUT_DETAIL)
     except _requests.exceptions.RequestException as e:
-        logger.warning("VyOS API request failed during interface batch operation: %s", e)
+        logger.warning("VyOS API request failed during WireGuard batch operation: %s", e)
         raise HTTPException(status_code=502, detail="VyOS API request failed")
     except Exception:
         logger.exception("Unhandled error")
@@ -251,55 +241,7 @@ async def wireguard_interface_batch(request: Request, body: WireGuardInterfaceBa
 
 
 # ========================================================================
-# Endpoint 4: Peer Batch Operations
-# ========================================================================
-
-@router.post("/peer/batch")
-async def wireguard_peer_batch(request: Request, body: WireGuardPeerBatchRequest):
-    """
-    Execute a batch of peer configuration operations.
-
-    Allows multiple changes in a single VyOS commit for efficiency.
-    """
-    await require_write_permission(request, FeatureGroup.WIREGUARD)
-    _require_interface_name(body.interface)
-    try:
-        service = get_session_vyos_service(request)
-        version = service.get_version()
-
-        builder = WireGuardBatchBuilder(version=version)
-
-        try:
-            for operation in body.operations:
-                call_item_batch_op(
-                    builder, operation.op, body.interface, operation.value,
-                    bound={"peer": body.peer},
-                )
-        except ValueError as e:
-            raise HTTPException(status_code=400, detail=str(e))
-
-        response = await run_in_threadpool(service.execute_batch, builder)
-
-        return VyOSResponse(
-            success=response.status == 200,
-            data={"message": "Peer configuration updated"} if response.status == 200 else None,
-            error=response.error if response.error else None
-        )
-    except HTTPException:
-        raise
-    except _requests.exceptions.Timeout:
-        logger.warning("VyOS API timed out during peer batch operation")
-        raise HTTPException(status_code=504, detail=_TIMEOUT_DETAIL)
-    except _requests.exceptions.RequestException as e:
-        logger.warning("VyOS API request failed during peer batch operation: %s", e)
-        raise HTTPException(status_code=502, detail="VyOS API request failed")
-    except Exception:
-        logger.exception("Unhandled error")
-        raise HTTPException(status_code=500, detail="Internal server error")
-
-
-# ========================================================================
-# Endpoint 5: Generate Keypair
+# Endpoint 4: Generate Keypair
 # ========================================================================
 
 @router.post("/generate-keypair")
@@ -339,7 +281,7 @@ async def generate_keypair(request: Request):
 
 
 # ========================================================================
-# Endpoint 6: Generate Preshared Key
+# Endpoint 5: Generate Preshared Key
 # ========================================================================
 
 @router.post("/generate-psk")
@@ -378,7 +320,7 @@ async def generate_psk(request: Request):
 
 
 # ========================================================================
-# Endpoint 7: Interface Status
+# Endpoint 6: Interface Status
 # ========================================================================
 
 @router.get("/interface/{interface_name}/status")
@@ -421,7 +363,7 @@ async def get_interface_status(request: Request, interface_name: str):
 
 
 # ========================================================================
-# Endpoint 8: Interface Public Key
+# Endpoint 7: Interface Public Key
 # ========================================================================
 
 @router.get("/interface/{interface_name}/public-key")
