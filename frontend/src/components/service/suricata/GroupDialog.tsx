@@ -74,10 +74,6 @@ export function GroupDialog({
   }
 
   function addRef() {
-    if (!isGroupName(refName)) {
-      setError(t("chooseAnotherGroup"));
-      return;
-    }
     if (refName === name) {
       setError(t("groupCannotIncludeItself"));
       return;
@@ -109,7 +105,7 @@ export function GroupDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editing

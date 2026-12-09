@@ -40,28 +40,38 @@ export function SuricataContent() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [interfacesError, setInterfacesError] = useState<string | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [confirmRefresh, setConfirmRefresh] = useState(false);
+
+  /** Reads capabilities, config and interfaces; throws when Suricata itself cannot be read. */
+  const fetchAll = useCallback(async (refresh: boolean) => {
+    const [caps, cfg, ifaces] = await Promise.all([
+      suricataService.getCapabilities(),
+      suricataService.getConfig(refresh),
+      showService.getAllInterfaces().then(
+        (result) => ({ interfaces: result.interfaces, error: null }),
+        (err: unknown) => ({ interfaces: [] as InterfaceName[], error: thrownMessage(err, t("interfacesLoadFailed")) }),
+      ),
+    ]);
+    setCapabilities(caps);
+    setOriginal(cfg);
+    setDraft(cloneConfig(cfg));
+    setInterfaces(ifaces.interfaces);
+    setInterfacesError(ifaces.error);
+  }, [t]);
 
   const load = useCallback(async (refresh = false) => {
     setLoading(true);
     setError(null);
     try {
-      const [caps, cfg, ifaces] = await Promise.all([
-        suricataService.getCapabilities(),
-        suricataService.getConfig(refresh),
-        showService.getAllInterfaces().catch(() => ({ interfaces: [] as InterfaceName[] })),
-      ]);
-      setCapabilities(caps);
-      setOriginal(cfg);
-      setDraft(cloneConfig(cfg));
-      setInterfaces(ifaces.interfaces);
+      await fetchAll(refresh);
     } catch (err) {
       setError(thrownMessage(err, t("loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [fetchAll, t]);
 
   useEffect(() => {
     void load(false);
@@ -171,6 +181,7 @@ export function SuricataContent() {
           <p className="mt-3 text-sm text-destructive">{issueText(saveBlocked[0])}</p>
         ) : null}
         {error ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{error}</p> : null}
+        {interfacesError ? <p className="mt-3 text-sm text-destructive whitespace-pre-wrap">{interfacesError}</p> : null}
       </div>
 
       <div className="flex-1 space-y-6 overflow-auto p-6">
@@ -234,8 +245,7 @@ export function SuricataContent() {
           description: t("discardUnsavedDescription"),
           confirmLabel: tc("refresh"),
           failedMessage: t("loadFailed"),
-          run: async () => {},
-          onSuccess: () => void load(true),
+          run: () => fetchAll(true),
         }}
       />
     </div>

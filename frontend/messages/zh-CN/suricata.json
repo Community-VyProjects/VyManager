@@ -13,7 +13,6 @@
   "addressEntryError": "请使用地址或网络前缀，例如 10.1.0.0/16。前缀必须是网络地址，不能是其中的主机地址。",
   "portEntryError": "请使用 1 到 65535 的端口、类似 1000-1005 的范围，或类似 http 的服务名。",
   "entryAlreadyInGroup": "该条目已在组中。",
-  "chooseAnotherGroup": "请选择另一个组。",
   "groupCannotIncludeItself": "组不能包含自身。",
   "groupAlreadyIncluded": "该组已被包含。",
   "invalidGroupName": "请用小写字母、数字和连字符为组命名。规则会把它视为变量。",
@@ -28,7 +27,7 @@
   "addresses": "地址",
   "ports": "端口",
   "addressOrPrefix": "地址或前缀",
-  "portOrRange": "端口或范围",
+  "portOrRange": "端口、范围或服务名",
   "excludeThisAddress": "排除此地址，而不是包含它",
   "excludeThisPort": "排除此端口，而不是包含它",
   "includeAnotherGroup": "包含另一个组",
@@ -137,6 +136,7 @@
   "viewOnly": "你可以查看此页面，但不能修改。",
   "loadFailed": "无法加载 Suricata。",
   "removeFailed": "无法移除 Suricata。",
+  "interfacesLoadFailed": "无法加载路由器接口。",
   "issues": {
     "noInterface": "请至少选择一个接口。没有接口时设备不会保存 Suricata。",
     "badInterface": "{name} 不是 Suricata 可以监视的接口。",
@@ -156,7 +156,7 @@
     "noExternalNet": "检测规则会查找 $EXTERNAL_NET。请添加 external-net 组，否则针对外部网络的规则不会匹配。",
     "missingCapturePorts": "缺少 {variables} 时 Suricata 将无法启动。此设备上的抓包配置引用了它们。",
     "badFiletype": "此设备不接受该日志目标。",
-    "badFilename": "日志文件名不能包含逗号或换行符。",
+    "badFilename": "日志文件名不能包含逗号或控制字符。",
     "badLogType": "{type} 不是此设备接受的日志类型。",
     "noLogType": "请至少选择一种日志类型，或关闭日志。"
   }

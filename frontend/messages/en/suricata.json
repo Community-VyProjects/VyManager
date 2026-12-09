@@ -13,7 +13,6 @@
   "addressEntryError": "Use an address or network prefix, such as 10.1.0.0/16. A prefix must be the network address, not a host inside it.",
   "portEntryError": "Use a port from 1 to 65535, a range such as 1000-1005, or a service name such as http.",
   "entryAlreadyInGroup": "That entry is already in the group.",
-  "chooseAnotherGroup": "Choose another group.",
   "groupCannotIncludeItself": "A group cannot include itself.",
   "groupAlreadyIncluded": "That group is already included.",
   "invalidGroupName": "Name the group with lowercase letters, digits, and hyphens. Rules will see it as a variable.",
@@ -28,7 +27,7 @@
   "addresses": "Addresses",
   "ports": "Ports",
   "addressOrPrefix": "address or prefix",
-  "portOrRange": "port or range",
+  "portOrRange": "port, range, or service name",
   "excludeThisAddress": "Exclude this address instead of including it",
   "excludeThisPort": "Exclude this port instead of including it",
   "includeAnotherGroup": "Include another group",
@@ -137,6 +136,7 @@
   "viewOnly": "You can view this page, but not change it.",
   "loadFailed": "Could not load Suricata.",
   "removeFailed": "Could not remove Suricata.",
+  "interfacesLoadFailed": "Could not load the router interfaces.",
   "issues": {
     "noInterface": "Choose at least one interface. The device will not save Suricata without one.",
     "badInterface": "{name} is not an interface Suricata can watch.",
@@ -156,7 +156,7 @@
     "noExternalNet": "Detection rules look for $EXTERNAL_NET. Add an external-net group or outside-network rules will not match.",
     "missingCapturePorts": "Suricata will fail to start without {variables}. The capture config on this device references them.",
     "badFiletype": "This device does not accept that log destination.",
-    "badFilename": "Log file name cannot contain a comma or a line break.",
+    "badFilename": "Log file name cannot contain a comma or a control character.",
     "badLogType": "{type} is not a log type this device accepts.",
     "noLogType": "Choose at least one log type, or turn logging off."
   }

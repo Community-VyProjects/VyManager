@@ -141,6 +141,11 @@ def test_suricata_capabilities_follow_the_device():
     "method, args, detail",
     [
         ("set_interface", ("eth0\n",), "Invalid interface name"),
+        ("set_interface", ("eth0.\u0661\u0660",), "Invalid interface name"),
+        ("set_interface", ("eth\x000",), "Invalid interface name"),
+        ("set_interface", ("eth0\x7f",), "Invalid interface name"),
+        ("set_interface", ("eth0\u00a0eth1",), "Invalid interface name"),
+        ("set_interface", ("eth0\u2028",), "Invalid interface name"),
         ("set_interface", ("eth0 eth1",), "Invalid interface name"),
         ("set_interface", ("eth0,eth1",), "Invalid interface name"),
         ("set_interface", ("eth'0",), "Invalid interface name"),

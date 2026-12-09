@@ -29,9 +29,9 @@ BASE = ["service", "suricata"]
 
 # The interface leaf passes validate-value when either its regex or
 # interface-exists passes (any existing interface, QinQ and host names
-# included), so only a shape that cannot reach the CLI as one word is refused.
-# ASCII and \Z so a trailing newline cannot pass.
-_INTERFACE = re.compile(r"[^\s,'\"]+\Z", re.ASCII)
+# included), so only a shape that cannot reach the CLI as one word is refused:
+# printable ASCII without a comma or a quote. \Z so a trailing newline cannot pass.
+_INTERFACE = re.compile(r"(?:(?![,'\"])[\x21-\x7e])+\Z")
 _GROUP_NAME = re.compile(r"^[a-z0-9-]+\Z")
 _FILENAME = re.compile(r"^[^\x00-\x1f,]+\Z")
 # Lab port-range validator: a range is ^[0-9]{1,5}-[0-9]{1,5}$; any other

@@ -132,7 +132,7 @@ describe("suricata review", () => {
     for (const name of ["eth0", "eth0.10.20", "tailscale0", "pim6reg", "lo"]) {
       assert.equal(isSuricataInterfaceName(name), true, name);
     }
-    for (const name of ["", "eth0 eth1", "eth0,eth1", "eth'0", "eth\"0"]) {
+    for (const name of ["", "eth0 eth1", "eth0,eth1", "eth'0", "eth\"0", "eth\u00000", "eth0\u007f", "eth0\u00a0eth1", "eth0.\u0661\u0660"]) {
       assert.equal(isSuricataInterfaceName(name), false, name);
     }
     const config = setup({ interfaces: ["eth0,eth1"] });

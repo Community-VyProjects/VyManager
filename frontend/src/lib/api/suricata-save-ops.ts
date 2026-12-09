@@ -90,8 +90,9 @@ export const REQUIRED_PORT_GROUPS = ["geneve-ports", "vxlan-ports", "teredo-port
 
 // The interface leaf passes when either its node.def regex or interface-exists
 // passes, so any existing interface (QinQ, host names) is accepted. Only a
-// shape that cannot reach the CLI as one word is refused, as the mapper does.
-const INTERFACE_NAME = /^[^\s,'"]+$/;
+// shape that cannot reach the CLI as one word is refused, as the mapper does:
+// printable ASCII without a comma or a quote.
+const INTERFACE_NAME = /^(?:(?![,'"])[\x21-\x7e])+$/;
 
 const GROUP_NAME = /^[a-z0-9-]+$/;
 // Lab port-range validator: a range is 1-5 digits on each side; any other

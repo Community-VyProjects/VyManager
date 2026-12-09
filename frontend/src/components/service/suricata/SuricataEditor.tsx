@@ -354,18 +354,16 @@ export function SuricataEditor({
                 onValueChange={(filetype) => onChange({ ...draft, log: { ...draft.log, filetype: filetype || null } })}
               />
             </div>
-            {draft.log.filetype !== "syslog" ? (
-              <div className="space-y-1">
-                <Label htmlFor="suricata-filename">{t("fileName")}</Label>
-                <Input
-                  id="suricata-filename"
-                  value={draft.log.filename || ""}
-                  disabled={disabled}
-                  onChange={(event) => onChange({ ...draft, log: { ...draft.log, filename: event.target.value } })}
-                  placeholder="eve.json"
-                />
-              </div>
-            ) : null}
+            <div className="space-y-1">
+              <Label htmlFor="suricata-filename">{t("fileName")}</Label>
+              <Input
+                id="suricata-filename"
+                value={draft.log.filename || ""}
+                disabled={disabled}
+                onChange={(event) => onChange({ ...draft, log: { ...draft.log, filename: event.target.value } })}
+                placeholder="eve.json"
+              />
+            </div>
             <div className="flex flex-wrap gap-2">
               {EVE_PRESETS.map((preset) => (
                 <Button
