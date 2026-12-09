@@ -50,6 +50,8 @@ interface PeerModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   interfaceData: WireGuardInterface | null;
+  /** The interface's own public key, when the page could read it. */
+  interfacePublicKey: string | null;
   capabilities: WireGuardCapabilities | null;
   existing?: WireGuardPeer | null;
 }
@@ -60,6 +62,7 @@ export function PeerModal({
   onOpenChange,
   onSuccess,
   interfaceData,
+  interfacePublicKey,
   capabilities,
   existing,
 }: PeerModalProps) {
@@ -106,7 +109,7 @@ export function PeerModal({
     event.preventDefault();
     if (!interfaceData) return;
     const write = modalWriteKind(existing);
-    const issue = peerProblem(existing ?? null, form, capabilities, interfaceData.peers);
+    const issue = peerProblem(existing ?? null, form, capabilities, interfaceData.peers, interfacePublicKey);
     if (issue) {
       setError(problemText(issue));
       return;
@@ -171,11 +174,11 @@ export function PeerModal({
                     className={lockedName.disabled ? "bg-muted" : undefined}
                     maxLength={capabilities?.limits.peer_name_max}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.nameLocked")
-                      : t("peerModal.nameHint")}
-                  </p>
+                  {!isEdit && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("peerModal.nameHint")}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">

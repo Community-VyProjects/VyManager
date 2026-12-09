@@ -5,9 +5,12 @@ import {
   MSS_CUSTOM,
   MSS_NONE,
   clientConfigProblem,
+  clientConfigText,
   clientPeerForm,
   createProblem,
   importForms,
+  importPeerNames,
+  importProblem,
   interfaceCreateBatch,
   interfaceDeleteBatch,
   interfaceForm,
@@ -15,6 +18,7 @@ import {
   interfaceUpdateBatch,
   isWireGuardKey,
   mssMode,
+  nextClientAddress,
   nextInterfaceName,
   parseWireGuardConfig,
   peerCreateBatch,
@@ -438,6 +442,11 @@ describe("interfaceProblem", () => {
     assert.equal(base((f) => (f.name = " wg1 ")), "interfaceExists");
     assert.equal(base((f) => (f.privateKey = "")), "privateKeyRequired");
     assert.equal(base((f) => (f.privateKey = "abc=")), "privateKeyInvalid");
+    assert.equal(base((f) => (f.privateKey = ` ${MASKED_SECRET} `)), "privateKeyMask");
+    // An edit keeps the stored key with the mask; without a stored key the mask is refused.
+    assert.equal(interfaceProblem(iface(), interfaceForm(iface(), CAPS15), CAPS15, others), null);
+    const keyless = iface({ private_key: null });
+    assert.equal(key(interfaceProblem(keyless, { ...interfaceForm(keyless, CAPS15), privateKey: MASKED_SECRET }, CAPS15, others)), "privateKeyMask");
     assert.equal(base(() => undefined, CAPS14), "peerRequired");
     assert.equal(key(interfaceProblem(null, editInterface(null, CAPS14, (g) => {
       g.name = "wg5";
@@ -531,11 +540,32 @@ describe("peerProblem", () => {
       f.hostName = "vpn.example.com";
       f.port = "51820";
     })), "endpointAddressAndHostName");
-    // 1.4 has no host-name: the hidden field never pairs with a port.
+    // 1.4 has no host-name: a host name (from an import) is refused by name.
     assert.equal(key(fresh((f) => {
       f.hostName = "vpn.example.com";
       f.port = "51820";
-    }, CAPS14)), "endpointIncomplete");
+    }, CAPS14)), "hostNameUnsupported");
+  });
+
+  it("refuses an enabled peer with the interface's own public key (both labs)", () => {
+    for (const c of [CAPS14, CAPS15]) {
+      const f = editPeer(null, (g) => {
+        g.name = "self";
+        g.publicKey = ` ${K1} `;
+        g.allowedIps = "10.0.0.5/32";
+      });
+      assert.deepEqual(peerProblem(null, f, c, peers, K1), { key: "publicKeyIsInterface", values: { name: "self" } });
+      assert.equal(peerProblem(null, { ...f, disabled: true }, c, peers, K1), null);
+      assert.equal(peerProblem(null, f, c, peers, null), null);
+      assert.equal(peerProblem(null, f, c, peers, K2), null);
+    }
+    const loaded = peer({ public_key: K1 });
+    assert.equal(key(peerProblem(loaded, peerForm(loaded), CAPS15, [loaded], K1)), "publicKeyIsInterface");
+    const sp = quickSetupForms({
+      interfaceName: "wg1", serverAddress: "10.10.0.1/24", listenPort: "51821", publicEndpoint: "x",
+      createClient: true, clientName: "dev", clientAddress: "10.10.0.2/32",
+    }, K3, K1, CAPS15);
+    assert.equal(key(createProblem(sp.iface, sp.peers, CAPS15, [], K1)), "publicKeyIsInterface");
   });
 
   it("lets an edited peer keep its own key and mask", () => {
@@ -605,7 +635,10 @@ PersistentKeepalive = 25`;
   it("rejects a host-name endpoint on 1.4, a used port, and duplicate peers in the file", () => {
     const parsed = parseWireGuardConfig(conf);
     const on14 = importForms(parsed, "wg2", ["vpn"], CAPS14);
-    assert.equal(key(createProblem(on14.iface, on14.peers, CAPS14, [])), "endpointIncomplete");
+    assert.deepEqual(createProblem(on14.iface, on14.peers, CAPS14, []), {
+      key: "hostNameUnsupported",
+      values: { name: "vpn" },
+    });
     assert.equal(key(createProblem(on14.iface, on14.peers, CAPS15, [iface({ port: "51820" })])), "portInUse");
     const twice = parseWireGuardConfig(`${conf}\n\n[Peer]\nPublicKey = ${K2}\nAllowedIPs = 10.9.0.0/24`);
     const forms = importForms(twice, "wg2", ["a", "b"], CAPS15);
@@ -614,22 +647,110 @@ PersistentKeepalive = 25`;
       values: { name: "b", other: "a" },
     });
   });
+
+  it("checks the paste step with the preview step's suggested names", () => {
+    const parsed = parseWireGuardConfig(conf);
+    const names = [nextInterfaceName(["wg0"]), importPeerNames(parsed)] as const;
+    assert.deepEqual(names, ["wg1", ["vpn-example-com"]]);
+    assert.equal(importProblem(parsed, names[0], names[1], CAPS15, [iface({ port: "1" })]), null);
+    // The same checks as the save: MTU, keepalive, keys, the missing private key.
+    const bad = (text: string, c = CAPS15) =>
+      key(importProblem(parseWireGuardConfig(text), "wg1", importPeerNames(parseWireGuardConfig(text)), c, []));
+    assert.equal(bad(conf.replace("DNS = 1.1.1.1", "MTU = 20")), "mtuRange");
+    assert.equal(bad(conf.replace("PersistentKeepalive = 25", "PersistentKeepalive = 0")), "keepaliveRange");
+    assert.equal(bad(conf.replace(`PrivateKey = ${K1}\n`, "")), "privateKeyRequired");
+    assert.equal(bad(conf.replace(`PublicKey = ${K2}`, "PublicKey = abc")), "publicKeyInvalid");
+    assert.equal(bad(conf.replace("Endpoint = vpn.example.com:51820", "Endpoint = 203.0.113.1")), "endpointIncomplete");
+    assert.equal(bad(conf.replace(/\n\[Peer\][\s\S]*$/, ""), CAPS14), "peerRequired");
+  });
+
+  it("gives repeated suggested peer names a suffix", () => {
+    const twice = parseWireGuardConfig(`${conf}\n\n[Peer]\nPublicKey = ${K4}\nAllowedIPs = 10.9.0.0/24\nEndpoint = vpn.example.com:51821`);
+    assert.deepEqual(importPeerNames(twice), ["vpn-example-com", "vpn-example-com-2"]);
+  });
+
+  it("keeps a bare endpoint host so the save check can flag the missing port", () => {
+    const parsed = parseWireGuardConfig(conf.replace("vpn.example.com:51820", "[2001:db8::1]"));
+    assert.equal(parsed.peers[0].endpoint_address, "2001:db8::1");
+    assert.equal(parsed.peers[0].endpoint_port, undefined);
+  });
 });
 
 describe("client config and quick setup", () => {
-  const input = { name: "phone2", publicKey: K4, address: "10.0.0.9/32", endpoint: "vpn.example.com", endpointPort: "" };
+  const input = {
+    name: "phone2",
+    privateKey: K1,
+    publicKey: K4,
+    address: "10.0.0.9/32",
+    endpoint: "vpn.example.com",
+    endpointPort: "",
+  };
+  const SERVER = K3;
 
   it("needs an endpoint port when the interface has none, and a new peer name", () => {
-    assert.equal(clientConfigProblem(iface(), input, CAPS15, true), null);
-    assert.equal(key(clientConfigProblem(iface({ port: null }), input, CAPS15, true)), "portRequired");
-    assert.equal(key(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "0" }, CAPS15, true)), "portRange");
-    assert.equal(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "443" }, CAPS15, true), null);
-    assert.deepEqual(clientConfigProblem(iface(), { ...input, name: "phone" }, CAPS15, true), {
+    assert.equal(clientConfigProblem(iface(), input, CAPS15, SERVER), null);
+    assert.equal(key(clientConfigProblem(iface({ port: null }), input, CAPS15, SERVER)), "serverPortRequired");
+    assert.equal(key(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "0" }, CAPS15, SERVER)), "portRange");
+    assert.equal(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "443" }, CAPS15, SERVER), null);
+    assert.deepEqual(clientConfigProblem(iface(), { ...input, name: "phone" }, CAPS15, SERVER), {
       key: "peerExists",
       values: { name: "phone" },
     });
-    assert.equal(key(clientConfigProblem(iface(), input, CAPS15, false)), "serverKeyUnavailable");
-    assert.equal(key(clientConfigProblem(iface(), { ...input, endpoint: " " }, CAPS15, true)), "endpointRequired");
+    assert.equal(key(clientConfigProblem(iface(), { ...input, endpoint: " " }, CAPS15, SERVER)), "endpointRequired");
+  });
+
+  it("checks the client private key and never pairs a typed one with a stale public key", () => {
+    assert.equal(key(clientConfigProblem(iface(), { ...input, privateKey: " " }, CAPS15, SERVER)), "clientPrivateKeyRequired");
+    assert.deepEqual(clientConfigProblem(iface(), { ...input, privateKey: "short=" }, CAPS15, SERVER), {
+      key: "clientPrivateKeyInvalid",
+      values: { size: 32 },
+    });
+    // The dialog clears the public key when the private key is typed over.
+    assert.equal(key(clientConfigProblem(iface(), { ...input, publicKey: "" }, CAPS15, SERVER)), "clientKeyRequired");
+  });
+
+  it("rejects a client whose public key is the interface's own", () => {
+    assert.deepEqual(clientConfigProblem(iface(), { ...input, publicKey: SERVER }, CAPS15, SERVER), {
+      key: "publicKeyIsInterface",
+      values: { name: "phone2" },
+    });
+  });
+
+  it("writes one client .conf, with DNS only when given", () => {
+    const parts = {
+      privateKey: ` ${K1} `,
+      address: " 10.0.0.9/32 ",
+      serverPublicKey: SERVER,
+      endpoint: " vpn.example.com ",
+      port: "51820",
+    };
+    assert.equal(
+      clientConfigText({ ...parts, dns: " 1.1.1.1 " }),
+      [
+        "[Interface]",
+        `PrivateKey = ${K1}`,
+        "Address = 10.0.0.9/32",
+        "DNS = 1.1.1.1",
+        "",
+        "[Peer]",
+        `PublicKey = ${SERVER}`,
+        "Endpoint = vpn.example.com:51820",
+        "AllowedIPs = 0.0.0.0/0, ::/0",
+        "PersistentKeepalive = 25",
+      ].join("\n"),
+    );
+    assert.equal(clientConfigText({ ...parts, dns: "  " }).includes("DNS"), false);
+  });
+
+  it("suggests the next client address no peer or interface address uses", () => {
+    const wg = iface({
+      addresses: ["10.0.0.1/24"],
+      peers: [peer({ allowed_ips: ["10.0.0.2/32"] }), peer({ name: "b", allowed_ips: ["10.0.0.4/32", "192.168.1.0/24"] })],
+    });
+    assert.equal(nextClientAddress(wg), "10.0.0.3/32");
+    assert.equal(nextClientAddress({ ...wg, peers: [...wg.peers, peer({ name: "c", allowed_ips: ["10.0.0.3/32"] })] }), "10.0.0.5/32");
+    assert.equal(nextClientAddress(iface({ addresses: ["fd00::1/64"] })), "");
+    assert.equal(nextClientAddress(null), "");
   });
 
   it("adds the client as a peer with a keepalive", () => {

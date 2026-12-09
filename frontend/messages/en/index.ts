@@ -136,7 +136,6 @@ import vxlan from "./vxlan.json";
 import wanLoadBalancing from "./wanLoadBalancing.json";
 import webproxy from "./webproxy.json";
 import wireguard from "./wireguard.json";
-import wireguardTools from "./wireguardTools.json";
 import wireless from "./wireless.json";
 import wwan from "./wwan.json";
 
@@ -276,7 +275,6 @@ const messages = {
   wanLoadBalancing,
   webproxy,
   wireguard,
-  wireguardTools,
   wireless,
   wwan,
 };

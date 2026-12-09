@@ -32,16 +32,20 @@ import {
   wireguardService,
   type WireGuardCapabilities,
   type WireGuardInterface,
+  type WireGuardPeer,
 } from "@/lib/api/wireguard";
 import {
-  CLIENT_KEEPALIVE,
   clientConfigProblem,
+  clientConfigText,
   clientEndpointPort,
   clientPeerForm,
+  nextClientAddress,
   wireguardRange,
   type ClientConfigInput,
 } from "@/lib/api/wireguard-save-ops";
 import { thrownMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
+import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
 interface GenerateClientConfigModalProps {
@@ -52,12 +56,14 @@ interface GenerateClientConfigModalProps {
   capabilities: WireGuardCapabilities | null;
 }
 
-/** The next host after the interface's first IPv4 address, counting its peers. */
-function suggestedClientAddress(iface: WireGuardInterface | null): string {
-  const match = iface?.addresses[0]?.match(/^(\d+\.\d+\.\d+\.)(\d+)(\/\d+)?$/);
-  if (!iface || !match) return "";
-  const next = parseInt(match[2], 10) + iface.peer_count + 1;
-  return next <= 254 ? `${match[1]}${next}/32` : "";
+/**
+ * The interface plus the clients this dialog added, so the next client is
+ * checked and numbered against them before the page reload brings them in.
+ */
+function withAddedPeers(iface: WireGuardInterface, added: WireGuardPeer[]): WireGuardInterface {
+  const known = new Set(iface.peers.map((p) => p.name));
+  const peers = [...iface.peers, ...added.filter((p) => !known.has(p.name))];
+  return { ...iface, peers, peer_count: peers.length };
 }
 
 /**
@@ -71,21 +77,23 @@ export function GenerateClientConfigModal({
   interfaceData,
   capabilities,
 }: GenerateClientConfigModalProps) {
-  const t = useTranslations("wireguardTools");
-  const tw = useTranslations("wireguard");
+  const t = useTranslations("wireguard");
   const tc = useTranslations("common");
   const problemText = useWireGuardProblemText();
 
-  const emptyInput = (): ClientConfigInput => ({
+  const [added, setAdded] = useState<WireGuardPeer[]>([]);
+  const iface = interfaceData ? withAddedPeers(interfaceData, added) : null;
+
+  const emptyInput = (from: WireGuardInterface | null): ClientConfigInput => ({
     name: "",
+    privateKey: "",
     publicKey: "",
-    address: suggestedClientAddress(interfaceData),
+    address: nextClientAddress(from),
     endpoint: "",
     endpointPort: "",
   });
-  const [input, setInput] = useState<ClientConfigInput>(emptyInput);
+  const [input, setInput] = useState<ClientConfigInput>(() => emptyInput(interfaceData));
   const update = (patch: Partial<ClientConfigInput>) => setInput((i) => ({ ...i, ...patch }));
-  const [clientPrivateKey, setClientPrivateKey] = useState("");
   const [dns, setDns] = useState("");
 
   // Server public key, read when the dialog opens.
@@ -136,8 +144,7 @@ export function GenerateClientConfigModal({
     setError(null);
     try {
       const result = await wireguardService.generateKeypair();
-      setClientPrivateKey(result.private_key);
-      update({ publicKey: result.public_key });
+      update({ privateKey: result.private_key, publicKey: result.public_key });
     } catch (err) {
       setError(thrownMessage(err, t("generateClient.generateKeypairFailed")));
     } finally {
@@ -145,54 +152,47 @@ export function GenerateClientConfigModal({
     }
   };
 
-  const buildClientConfig = (iface: WireGuardInterface, serverKey: string): string => {
-    let interfaceSection = `[Interface]
-PrivateKey = ${clientPrivateKey.trim()}
-Address = ${input.address.trim()}`;
-    if (dns.trim()) {
-      interfaceSection += `\nDNS = ${dns.trim()}`;
-    }
-    return `${interfaceSection}
-
-[Peer]
-PublicKey = ${serverKey}
-Endpoint = ${input.endpoint.trim()}:${clientEndpointPort(iface, input)}
-AllowedIPs = 0.0.0.0/0, ::/0
-PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
-  };
-
   const handleGenerate = async (event: FormEvent) => {
     event.preventDefault();
-    if (!interfaceData) return;
-    const issue = clientConfigProblem(interfaceData, input, capabilities, !!serverPublicKey);
-    if (issue || !serverPublicKey) {
-      if (issue) setError(problemText(issue));
+    if (!iface || !serverPublicKey) return;
+    const issue = clientConfigProblem(iface, input, capabilities, serverPublicKey);
+    if (issue) {
+      setError(problemText(issue));
       return;
     }
 
     setLoading(true);
     setError(null);
+    const peer = clientPeerForm(input.name, input.publicKey, input.address);
     try {
-      await wireguardService.createPeer(
-        interfaceData.name,
-        clientPeerForm(input.name, input.publicKey, input.address),
-        capabilities,
-      );
+      await wireguardService.createPeer(iface.name, peer, capabilities);
     } catch (err) {
       setError(thrownMessage(err, t("generateClient.createPeerFailed")));
       return;
     } finally {
       setLoading(false);
     }
-    setConfig(buildClientConfig(interfaceData, serverPublicKey));
+    setAdded((list) => [
+      ...list,
+      { name: peer.name.trim(), public_key: peer.publicKey.trim(), allowed_ips: [peer.allowedIps.trim()] },
+    ]);
+    setConfig(
+      clientConfigText({
+        privateKey: input.privateKey,
+        address: input.address,
+        dns,
+        serverPublicKey,
+        endpoint: input.endpoint,
+        port: clientEndpointPort(iface, input),
+      }),
+    );
     setStep("result");
     onSuccess();
   };
 
-  // Next client: a clean form against the reloaded interface.
+  // Next client: a clean form, numbered past every client added so far.
   const handleAddAnother = () => {
-    setInput({ ...emptyInput(), endpoint: input.endpoint, endpointPort: input.endpointPort });
-    setClientPrivateKey("");
+    setInput({ ...emptyInput(iface), endpoint: input.endpoint, endpointPort: input.endpointPort });
     setDns("");
     setConfig(null);
     setError(null);
@@ -201,44 +201,17 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
   };
 
   const handleCopy = async () => {
-    if (!config) return;
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(config);
-      } else {
-        // Fallback for non-HTTPS or older browsers
-        const textArea = document.createElement("textarea");
-        textArea.value = config;
-        textArea.style.position = "fixed";
-        textArea.style.left = "-999999px";
-        textArea.style.top = "-999999px";
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textArea);
-      }
+    if (config && (await copyText(config))) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error("Failed to copy:", err);
     }
   };
 
   const handleDownload = () => {
-    if (!config) return;
-    const blob = new Blob([config], { type: "text/plain" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${input.name.trim()}.conf`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    if (config) downloadText(`${input.name.trim()}.conf`, config);
   };
 
-  if (!interfaceData) return null;
+  if (!iface) return null;
   const portRange = wireguardRange(capabilities, "port");
 
   return (
@@ -247,7 +220,7 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Smartphone className="h-5 w-5 text-primary" />
-            {t("generateClient.title", { interface: interfaceData.name })}
+            {t("generateClient.title", { interface: iface.name })}
           </DialogTitle>
           <DialogDescription>
             {step === "input"
@@ -282,8 +255,9 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                         id="config-client-key"
                         type={showPrivateKey ? "text" : "password"}
                         autoComplete="new-password"
-                        value={clientPrivateKey}
-                        onChange={(e) => setClientPrivateKey(e.target.value)}
+                        value={input.privateKey}
+                        // A typed key no longer matches the generated public key.
+                        onChange={(e) => update({ privateKey: e.target.value, publicKey: "" })}
                         placeholder={t("generateClient.privateKeyPlaceholder")}
                         className="pr-10 font-mono text-xs"
                       />
@@ -293,7 +267,7 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                         size="icon"
                         className="absolute right-0 top-0 h-full px-3"
                         onClick={() => setShowPrivateKey(!showPrivateKey)}
-                        aria-label={showPrivateKey ? tw("keyVisibility.hide") : tw("keyVisibility.show")}
+                        aria-label={showPrivateKey ? t("keyVisibility.hide") : t("keyVisibility.show")}
                       >
                         {showPrivateKey ? (
                           <EyeOff className="h-4 w-4" />
@@ -333,12 +307,9 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                     onChange={(e) => update({ endpoint: e.target.value })}
                     placeholder={t("generateClient.serverEndpointPlaceholder")}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("generateClient.serverEndpointHint")}
-                  </p>
                 </div>
 
-                {!interfaceData.port && (
+                {!iface.port && (
                   <div className="space-y-2">
                     <Label htmlFor="config-server-port">{t("generateClient.serverPort")}</Label>
                     <Input
@@ -359,9 +330,6 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                     onChange={(e) => update({ address: e.target.value })}
                     placeholder="10.0.0.2/32"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("generateClient.clientAddressHint")}
-                  </p>
                 </div>
 
                 <div className="space-y-2">

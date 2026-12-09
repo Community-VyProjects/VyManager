@@ -109,7 +109,7 @@ class WireGuardConfigResponse(BaseModel):
 
 
 def _mapper(service: Any) -> WireGuardMapper:
-    return cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", service.get_version() or ""))
+    return cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", service.get_version()))
 
 
 def _require_interface_name(interface_name: str) -> None:

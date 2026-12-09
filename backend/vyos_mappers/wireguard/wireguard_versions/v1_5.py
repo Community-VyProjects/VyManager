@@ -35,7 +35,7 @@ class WireGuardMapperV1_5(WireGuardMapper):
         return BASE + [
             interface,
             "max-dns-retry",
-            number(retries, "max_dns_retry", RANGES_V1_5["max_dns_retry"]),
+            number(retries, "Max DNS retry", RANGES_V1_5["max_dns_retry"]),
         ]
 
     def get_interface_max_dns_retry_delete(self, interface: str) -> List[str]:

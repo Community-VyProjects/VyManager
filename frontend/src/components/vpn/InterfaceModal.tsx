@@ -46,6 +46,7 @@ import {
   type InterfaceForm,
 } from "@/lib/api/wireguard-save-ops";
 import { thrownMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
@@ -112,8 +113,7 @@ export function InterfaceModal({
   };
 
   const handleCopyPublicKey = async () => {
-    if (generatedPublicKey) {
-      await navigator.clipboard.writeText(generatedPublicKey);
+    if (generatedPublicKey && (await copyText(generatedPublicKey))) {
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     }
@@ -212,11 +212,11 @@ export function InterfaceModal({
                     disabled={lockedName.disabled}
                     className={lockedName.disabled ? "bg-muted" : undefined}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("interfaceModal.nameLocked")
-                      : t("interfaceModal.nameFormat")}
-                  </p>
+                  {!isEdit && (
+                    <p className="text-xs text-muted-foreground">
+                      {t("interfaceModal.nameFormat")}
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -346,9 +346,6 @@ export function InterfaceModal({
                 <div className="space-y-2">
                   <Label htmlFor="wg-mtu">{t("interfaceModal.mtuOptional")}</Label>
                   {numberInput("wg-mtu", form.mtu, (mtu) => update({ mtu }), wireguardRange(capabilities, "mtu"))}
-                  <p className="text-xs text-muted-foreground">
-                    {t("interfaceModal.mtuHint")}
-                  </p>
                 </div>
 
                 <div className="space-y-2">

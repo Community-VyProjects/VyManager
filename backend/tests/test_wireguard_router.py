@@ -9,6 +9,7 @@ Op-mode text below was captured from the labs (VyOS 1.4.3 at 100.64.64.4 and
 import inspect
 import threading
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 import requests
@@ -63,7 +64,7 @@ ABSENT_14 = "Unable to access interface: No such device\n"
 ABSENT_15 = "WireGuard interface wg97 is not configured!\n"
 
 
-def _reply(result="", status=200, error=None):
+def _reply(result: Any = "", status=200, error=None):
     return SimpleNamespace(status=status, error=error, result=result)
 
 

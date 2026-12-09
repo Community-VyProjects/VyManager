@@ -20,7 +20,6 @@ import { Separator } from "@/components/ui/separator";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   AlertCircle,
-  CheckCircle2,
   AlertTriangle,
   Upload,
   ArrowRight,
@@ -37,210 +36,46 @@ import {
   type WireGuardInterface,
 } from "@/lib/api/wireguard";
 import {
-  createProblem,
   importForms,
-  isWireGuardKey,
+  importPeerNames,
+  importProblem,
   nextInterfaceName,
   parseWireGuardConfig,
-  suggestedPeerName,
-  wireguardRange,
   type ParsedConfig,
 } from "@/lib/api/wireguard-save-ops";
-import { inRange } from "@/lib/validators/number-range";
 import { thrownMessage } from "@/lib/api-error";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
 // ============================================================================
-// Config check (shown while pasting; the save check runs on import)
+// Paste-step notices: parts of the file the router will not get. Problems
+// that block the import come from the save check (`importProblem`).
 // ============================================================================
 
-type ValidationMessageKey =
-  | "noPeerSection"
-  | "privateKeyMissing"
-  | "invalidKeyFormat"
-  | "valid"
-  | "noAddress"
-  | "invalidCidr"
-  | "invalidPort"
-  | "invalidFwmark"
-  | "dnsIgnored"
-  | "scriptsIgnored"
-  | "unknownIgnored"
-  | "publicKeyRequired"
-  | "noAllowedIps"
-  | "missingPort";
+type NoticeKey = "noAddress" | "dnsIgnored" | "scriptsIgnored" | "unknownIgnored";
 
-interface ValidationItem {
-  // Config identifiers ("[Interface] Address") are shown as-is; fieldKey marks
-  // the few English field labels that are translated at render time.
+interface Notice {
+  // Config identifiers ("[Interface] DNS") are shown as-is; fieldKey marks the
+  // English field label that is translated at render time.
   field: string;
-  fieldKey?: "config" | "unknownFields";
-  // Either a message key (translated in ValidationPanel) or a raw value from the config.
-  message: { key: ValidationMessageKey; values?: Record<string, string | number> } | { text: string };
-  severity: "error" | "warning" | "ok";
+  fieldKey?: "unknownFields";
+  key: NoticeKey;
+  values?: Record<string, string>;
 }
 
-function validateConfig(config: ParsedConfig, caps: WireGuardCapabilities | null): ValidationItem[] {
-  const items: ValidationItem[] = [];
-  const keyBytes = caps?.limits.key_bytes;
-  const keyOk = (key: string) => keyBytes === undefined || isWireGuardKey(key, keyBytes);
-  const keyItem = (field: string, key: string): ValidationItem =>
-    keyOk(key)
-      ? { field, message: { key: "valid" }, severity: "ok" }
-      : { field, message: { key: "invalidKeyFormat", values: { size: keyBytes ?? "" } }, severity: "error" };
-  const numberItem = (
-    field: string,
-    value: string,
-    range: { min: number; max: number } | undefined,
-    key: "invalidPort" | "invalidFwmark",
-  ): ValidationItem =>
-    range && !inRange(value, range)
-      ? { field, message: { key, values: { value, ...range } }, severity: "error" }
-      : { field, message: { text: value }, severity: "ok" };
-  const isCidrOrIp = (value: string) =>
-    /^[0-9a-fA-F.:]+\/\d+$/.test(value) || /^\d{1,3}(\.\d{1,3}){3}$/.test(value) || /^[0-9a-fA-F:]+$/.test(value);
-
-  if (config.peers.length === 0) {
-    items.push({ field: "Config", fieldKey: "config", message: { key: "noPeerSection" }, severity: "error" });
-  }
-
-  if (!config.interface.private_key) {
-    items.push({ field: "[Interface] PrivateKey", message: { key: "privateKeyMissing" }, severity: "error" });
-  } else {
-    items.push(keyItem("[Interface] PrivateKey", config.interface.private_key));
-  }
-
-  if (config.interface.addresses.length === 0) {
-    items.push({ field: "[Interface] Address", message: { key: "noAddress" }, severity: "warning" });
-  }
-  for (const addr of config.interface.addresses) {
-    items.push(
-      isCidrOrIp(addr)
-        ? { field: "[Interface] Address", message: { text: addr }, severity: "ok" }
-        : { field: "[Interface] Address", message: { key: "invalidCidr", values: { value: addr } }, severity: "error" },
-    );
-  }
-
-  if (config.interface.listen_port) {
-    items.push(numberItem("[Interface] ListenPort", config.interface.listen_port, wireguardRange(caps, "port"), "invalidPort"));
-  }
-  if (config.interface.fwmark) {
-    items.push(numberItem("[Interface] FwMark", config.interface.fwmark, wireguardRange(caps, "fwmark"), "invalidFwmark"));
-  }
-  if (config.interface.has_dns) {
-    items.push({ field: "[Interface] DNS", message: { key: "dnsIgnored" }, severity: "warning" });
-  }
-  if (config.interface.has_scripts) {
-    items.push({ field: "PostUp / PostDown", message: { key: "scriptsIgnored" }, severity: "warning" });
-  }
+function configNotices(config: ParsedConfig): Notice[] {
+  const notices: Notice[] = [];
+  if (config.interface.addresses.length === 0) notices.push({ field: "[Interface] Address", key: "noAddress" });
+  if (config.interface.has_dns) notices.push({ field: "[Interface] DNS", key: "dnsIgnored" });
+  if (config.interface.has_scripts) notices.push({ field: "PostUp / PostDown", key: "scriptsIgnored" });
   if (config.interface.unknown_keys.length > 0) {
-    items.push({
+    notices.push({
       field: "Unknown interface fields",
       fieldKey: "unknownFields",
-      message: { key: "unknownIgnored", values: { keys: config.interface.unknown_keys.join(", ") } },
-      severity: "warning",
+      key: "unknownIgnored",
+      values: { keys: config.interface.unknown_keys.join(", ") },
     });
   }
-
-  config.peers.forEach((peer, idx) => {
-    const label = config.peers.length > 1 ? `[Peer ${idx + 1}]` : "[Peer]";
-
-    if (!peer.public_key) {
-      items.push({ field: `${label} PublicKey`, message: { key: "publicKeyRequired" }, severity: "error" });
-    } else {
-      items.push(keyItem(`${label} PublicKey`, peer.public_key));
-    }
-    if (peer.preshared_key) {
-      items.push(keyItem(`${label} PresharedKey`, peer.preshared_key));
-    }
-
-    if (peer.allowed_ips.length === 0) {
-      items.push({ field: `${label} AllowedIPs`, message: { key: "noAllowedIps" }, severity: "error" });
-    }
-    for (const ip of peer.allowed_ips) {
-      items.push(
-        isCidrOrIp(ip)
-          ? { field: `${label} AllowedIPs`, message: { text: ip }, severity: "ok" }
-          : { field: `${label} AllowedIPs`, message: { key: "invalidCidr", values: { value: ip } }, severity: "error" },
-      );
-    }
-
-    if (peer.raw_endpoint) {
-      if (!peer.endpoint_port) {
-        items.push({
-          field: `${label} Endpoint`,
-          message: { key: "missingPort", values: { value: peer.raw_endpoint } },
-          severity: "error",
-        });
-      } else {
-        const range = wireguardRange(caps, "peer_port");
-        items.push(
-          range && !inRange(peer.endpoint_port, range)
-            ? {
-                field: `${label} Endpoint`,
-                message: { key: "invalidPort", values: { value: peer.endpoint_port, ...range } },
-                severity: "error",
-              }
-            : { field: `${label} Endpoint`, message: { text: peer.raw_endpoint }, severity: "ok" },
-        );
-      }
-    }
-  });
-
-  return items;
-}
-
-// ============================================================================
-// Sub-components
-// ============================================================================
-
-function ValidationIcon({ severity }: { severity: ValidationItem["severity"] }) {
-  if (severity === "error") return <AlertCircle className="h-3.5 w-3.5 text-destructive flex-shrink-0" />;
-  if (severity === "warning") return <AlertTriangle className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />;
-  return <CheckCircle2 className="h-3.5 w-3.5 text-green-500 flex-shrink-0" />;
-}
-
-function ValidationPanel({ items }: { items: ValidationItem[] }) {
-  const t = useTranslations("wireguardTools");
-  if (items.length === 0) return null;
-
-  const errors = items.filter((i) => i.severity === "error");
-  const warnings = items.filter((i) => i.severity === "warning");
-  const oks = items.filter((i) => i.severity === "ok");
-
-  return (
-    <div className="space-y-1 text-sm">
-      <div className="flex gap-2 mb-2 text-xs text-muted-foreground">
-        {errors.length > 0 && (
-          <span className="text-destructive font-medium">{t("importConfig.errorCount", { count: errors.length })}</span>
-        )}
-        {warnings.length > 0 && (
-          <span className="text-amber-600 font-medium">{t("importConfig.warningCount", { count: warnings.length })}</span>
-        )}
-        {oks.length > 0 && (
-          <span className="text-green-600 font-medium">{t("importConfig.validCount", { count: oks.length })}</span>
-        )}
-      </div>
-      <div className="space-y-1 pr-2">
-        {[...errors, ...warnings, ...oks].map((item, idx) => (
-          <div
-            key={idx}
-            className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50"
-          >
-            <ValidationIcon severity={item.severity} />
-            <div className="min-w-0 flex-1">
-              <span className="font-medium text-xs text-muted-foreground">{item.fieldKey ? t(`importConfig.fields.${item.fieldKey}`) : item.field}: </span>
-              <span className="text-xs">
-                {"key" in item.message
-                  ? t(`importConfig.validation.${item.message.key}`, item.message.values)
-                  : item.message.text}
-              </span>
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  );
+  return notices;
 }
 
 // ============================================================================
@@ -264,19 +99,25 @@ export function ImportConfigModal({
   interfaces,
   capabilities,
 }: ImportConfigModalProps) {
-  const t = useTranslations("wireguardTools");
+  const t = useTranslations("wireguard");
   const tc = useTranslations("common");
   const problemText = useWireGuardProblemText();
   const [step, setStep] = useState<1 | 2>(1);
   const [configText, setConfigText] = useState("");
   const [parsedConfig, setParsedConfig] = useState<ParsedConfig | null>(null);
-  const [validationItems, setValidationItems] = useState<ValidationItem[]>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [interfaceName, setInterfaceName] = useState("");
   const [peerNames, setPeerNames] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const existingNames = interfaces.map((i) => i.name);
+
+  // The paste step checks the file with the names the preview step will suggest.
+  const pasteProblem = parsedConfig
+    ? importProblem(parsedConfig, nextInterfaceName(existingNames), importPeerNames(parsedConfig), capabilities, interfaces)
+    : null;
+  const notices = parsedConfig ? configNotices(parsedConfig) : [];
 
   // A close while the import runs would drop a failed import's error.
   const handleOpenChange = (next: boolean) => {
@@ -286,14 +127,8 @@ export function ImportConfigModal({
 
   const handleConfigChange = (source: string) => {
     setConfigText(source);
-    if (source.trim()) {
-      const parsed = parseWireGuardConfig(source);
-      setParsedConfig(parsed);
-      setValidationItems(validateConfig(parsed, capabilities));
-    } else {
-      setParsedConfig(null);
-      setValidationItems([]);
-    }
+    setFileError(null);
+    setParsedConfig(source.trim() ? parseWireGuardConfig(source) : null);
   };
 
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -301,6 +136,7 @@ export function ImportConfigModal({
     if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => handleConfigChange(ev.target?.result as string ?? "");
+    reader.onerror = () => setFileError(t("importConfig.fileReadFailed"));
     reader.readAsText(file);
     e.target.value = "";
   };
@@ -308,19 +144,19 @@ export function ImportConfigModal({
   const handleNextStep = () => {
     if (!parsedConfig) return;
     setInterfaceName(nextInterfaceName(existingNames));
-    setPeerNames(parsedConfig.peers.map((p, idx) => suggestedPeerName(p, idx)));
+    setPeerNames(importPeerNames(parsedConfig));
     setImportError(null);
     setStep(2);
   };
 
   const handleImport = async () => {
     if (!parsedConfig) return;
-    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames, capabilities);
-    const issue = createProblem(iface, peers, capabilities, interfaces);
+    const issue = importProblem(parsedConfig, interfaceName, peerNames, capabilities, interfaces);
     if (issue) {
       setImportError(problemText(issue));
       return;
     }
+    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames, capabilities);
 
     setLoading(true);
     setImportError(null);
@@ -336,8 +172,7 @@ export function ImportConfigModal({
     onSuccess();
   };
 
-  const hasErrors = validationItems.some((v) => v.severity === "error");
-  const canProceed = !!parsedConfig && !hasErrors && configText.trim() !== "";
+  const canProceed = !!parsedConfig && !pasteProblem;
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -394,14 +229,39 @@ export function ImportConfigModal({
                 placeholder={"[Interface]\nPrivateKey = ...\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = ...\nAllowedIPs = 0.0.0.0/0\nEndpoint = vpn.example.com:51820"}
                 value={configText}
                 onChange={(e) => handleConfigChange(e.target.value)}
+                spellCheck={false}
+                autoComplete="off"
                 className="font-mono text-xs min-h-[180px] resize-none"
               />
             </div>
 
-            {validationItems.length > 0 && (
+            <FormErrorLine message={fileError} />
+
+            {parsedConfig && (pasteProblem || notices.length > 0) && (
               <div className="space-y-2">
                 <Label className="text-xs font-medium">{t("importConfig.configCheck")}</Label>
-                <ValidationPanel items={validationItems} />
+                <div className="space-y-1 text-sm">
+                  {pasteProblem && (
+                    <div className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50">
+                      <AlertCircle className="h-3.5 w-3.5 text-destructive flex-shrink-0" />
+                      <span className="text-xs">{problemText(pasteProblem)}</span>
+                    </div>
+                  )}
+                  {notices.map((notice) => (
+                    <div
+                      key={`${notice.field}:${notice.key}`}
+                      className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50"
+                    >
+                      <AlertTriangle className="h-3.5 w-3.5 text-amber-500 flex-shrink-0" />
+                      <div className="min-w-0 flex-1">
+                        <span className="font-medium text-xs text-muted-foreground">
+                          {notice.fieldKey ? t(`importConfig.fields.${notice.fieldKey}`) : notice.field}:{" "}
+                        </span>
+                        <span className="text-xs">{t(`importConfig.validation.${notice.key}`, notice.values)}</span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
               </div>
             )}
 
@@ -434,7 +294,7 @@ export function ImportConfigModal({
                   />
                   {existingNames.includes(interfaceName.trim()) && (
                     <p className="text-xs text-destructive">
-                      {t("importConfig.interfaceExists", { name: interfaceName.trim() })}
+                      {t("validation.interfaceExists", { name: interfaceName.trim() })}
                     </p>
                   )}
                 </div>
@@ -443,18 +303,12 @@ export function ImportConfigModal({
                   <div className="flex items-center gap-2 py-1">
                     <Key className="h-3.5 w-3.5 text-amber-500" />
                     <span className="text-muted-foreground">{t("importConfig.privateKey")}</span>
-                    {parsedConfig.interface.private_key ? (
-                      <Badge variant="secondary" className="bg-green-500/10 text-green-600 text-[10px] px-1">
-                        {t("importConfig.configured")}
-                      </Badge>
-                    ) : (
-                      <Badge variant="secondary" className="bg-amber-500/10 text-amber-600 text-[10px] px-1">
-                        {tc("notSet")}
-                      </Badge>
-                    )}
+                    <Badge variant="secondary" className="bg-green-500/10 text-green-600 text-[10px] px-1">
+                      {t("importConfig.configured")}
+                    </Badge>
                   </div>
-                  {parsedConfig.interface.addresses.map((addr, i) => (
-                    <div key={i} className="flex items-center gap-2 py-1">
+                  {parsedConfig.interface.addresses.map((addr) => (
+                    <div key={addr} className="flex items-center gap-2 py-1">
                       <Network className="h-3.5 w-3.5 text-green-500" />
                       <span className="text-muted-foreground">{t("importConfig.address")}</span>
                       <span className="font-mono">{addr}</span>
@@ -544,13 +398,17 @@ export function ImportConfigModal({
                   </div>
                 ))}
               </div>
-
-              <FormErrorLine message={importError} />
           </div>
         )}
 
           </div>
         </ScrollArea>
+
+        {step === 2 && importError && (
+          <div className="flex-shrink-0 px-6">
+            <FormErrorLine message={importError} />
+          </div>
+        )}
 
         <DialogFooter className="flex-shrink-0 px-6 py-4 border-t border-border">
           {step === 1 ? (

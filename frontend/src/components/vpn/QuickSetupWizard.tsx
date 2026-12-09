@@ -21,7 +21,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Wand2, Loader2, Check, Copy, ArrowRight, ArrowLeft, Server, Users, Sparkles, ShieldCheck, Download } from "lucide-react";
 import { wireguardService, type WireGuardCapabilities, type WireGuardInterface } from "@/lib/api/wireguard";
 import {
-  CLIENT_KEEPALIVE,
+  clientConfigText,
   createProblem,
   nextInterfaceName,
   peerRequiredOnCreate,
@@ -32,6 +32,8 @@ import {
   type QuickSetupInput,
 } from "@/lib/api/wireguard-save-ops";
 import { thrownMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
+import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
 interface QuickSetupWizardProps {
@@ -70,7 +72,7 @@ export function QuickSetupWizard({
   capabilities,
   interfaces,
 }: QuickSetupWizardProps) {
-  const t = useTranslations("wireguardTools");
+  const t = useTranslations("wireguard");
   const problemText = useWireGuardProblemText();
   const tc = useTranslations("common");
   const peerRequired = peerRequiredOnCreate(capabilities);
@@ -113,32 +115,13 @@ export function QuickSetupWizard({
     }
   };
 
-  const buildClientConfig = (serverPublicKey: string, clientPrivateKey: string): string => `[Interface]
-PrivateKey = ${clientPrivateKey}
-Address = ${input.clientAddress.trim()}
-
-[Peer]
-PublicKey = ${serverPublicKey}
-Endpoint = ${input.publicEndpoint.trim()}:${input.listenPort.trim()}
-AllowedIPs = 0.0.0.0/0, ::/0
-PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
-
   const runSetup = async () => {
     setLoading(true);
     setError(null);
     try {
       const serverKeypair = await wireguardService.generateKeypair();
-      if (!serverKeypair.private_key || !serverKeypair.public_key) {
-        throw new Error(t("quickSetup.serverKeypairFailed"));
-      }
       // The client peer goes in the same commit as the interface (1.4 needs one).
-      let clientKeypair: { private_key: string; public_key: string } | null = null;
-      if (input.createClient) {
-        clientKeypair = await wireguardService.generateKeypair();
-        if (!clientKeypair.private_key || !clientKeypair.public_key) {
-          throw new Error(t("quickSetup.clientKeypairFailed"));
-        }
-      }
+      const clientKeypair = input.createClient ? await wireguardService.generateKeypair() : null;
 
       const { iface, peers } = quickSetupForms(
         input,
@@ -146,7 +129,7 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
         clientKeypair?.public_key ?? null,
         capabilities,
       );
-      const issue = createProblem(iface, peers, capabilities, interfaces);
+      const issue = createProblem(iface, peers, capabilities, interfaces, serverKeypair.public_key);
       if (issue) throw new Error(problemText(issue));
       await wireguardService.createInterface(iface, capabilities, peers);
 
@@ -157,7 +140,13 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
         serverPublicKey: serverKeypair.public_key,
         ...(clientKeypair
           ? {
-              clientConfig: buildClientConfig(serverKeypair.public_key, clientKeypair.private_key),
+              clientConfig: clientConfigText({
+                privateKey: clientKeypair.private_key,
+                address: input.clientAddress,
+                serverPublicKey: serverKeypair.public_key,
+                endpoint: input.publicEndpoint,
+                port: input.listenPort,
+              }),
               clientName: input.clientName.trim(),
             }
           : {}),
@@ -206,8 +195,7 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
 
   const handleCopy = async (type: "server" | "client") => {
     const text = type === "server" ? result?.serverPublicKey : result?.clientConfig;
-    if (text) {
-      await navigator.clipboard.writeText(text);
+    if (text && (await copyText(text))) {
       setCopied(type);
       setTimeout(() => setCopied(null), 2000);
     }
@@ -215,15 +203,7 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
 
   const handleDownloadConfig = () => {
     if (result?.clientConfig && result?.clientName) {
-      const blob = new Blob([result.clientConfig], { type: "text/plain" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `${result.clientName}.conf`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadText(`${result.clientName}.conf`, result.clientConfig);
     }
   };
 
@@ -358,9 +338,6 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                     onChange={(e) => update({ publicEndpoint: e.target.value })}
                     placeholder={t("quickSetup.publicEndpointPlaceholder")}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("quickSetup.publicEndpointHint")}
-                  </p>
                 </div>
               )}
             </div>
@@ -377,9 +354,6 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                   placeholder="my-phone"
                   maxLength={capabilities?.limits.peer_name_max}
                 />
-                <p className="text-xs text-muted-foreground">
-                  {t("quickSetup.clientNameHint")}
-                </p>
               </div>
 
               <div className="space-y-2">
@@ -390,9 +364,6 @@ PersistentKeepalive = ${CLIENT_KEEPALIVE}`;
                   onChange={(e) => update({ clientAddress: e.target.value })}
                   placeholder="10.10.0.2/32"
                 />
-                <p className="text-xs text-muted-foreground">
-                  {t("quickSetup.clientAddressHint")}
-                </p>
               </div>
 
               <div className="rounded-lg bg-muted/50 border p-3">

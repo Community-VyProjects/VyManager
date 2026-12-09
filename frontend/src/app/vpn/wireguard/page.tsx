@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
@@ -75,6 +75,7 @@ function formatHandshakeTime(
 
 // Import modals
 import { thrownMessage } from "@/lib/api-error";
+import { copyText } from "@/lib/clipboard";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -171,37 +172,44 @@ export default function WireGuardPage() {
     fetchConfig();
   }, [fetchConfig]);
 
-  // Fetch public key when selected interface changes
+  // Fetch the public key of the selected interface, again after every reload
+  // (an edit may have set a new private key). Only the latest request applies.
   useEffect(() => {
-    const fetchPublicKey = async () => {
-      if (!selectedInterface) {
-        setPublicKey(null);
-        setPublicKeyError(null);
-        return;
-      }
-
-      setLoadingPublicKey(true);
+    if (!selectedInterface) {
+      setPublicKey(null);
       setPublicKeyError(null);
-      try {
-        const result = await wireguardService.getInterfacePublicKey(selectedInterface);
-        setPublicKey(result?.public_key || null);
-      } catch (err) {
+      return;
+    }
+    let cancelled = false;
+    setLoadingPublicKey(true);
+    setPublicKeyError(null);
+    wireguardService
+      .getInterfacePublicKey(selectedInterface)
+      .then((result) => {
+        if (!cancelled) setPublicKey(result?.public_key || null);
+      })
+      .catch((err) => {
+        if (cancelled) return;
         setPublicKey(null);
         setPublicKeyError(thrownMessage(err, t("page.unableToRetrievePublicKey")));
-      } finally {
-        setLoadingPublicKey(false);
-      }
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPublicKey(false);
+      });
+    return () => {
+      cancelled = true;
     };
+  }, [selectedInterface, config, t]);
 
-    fetchPublicKey();
-  }, [selectedInterface, t]);
-
-  // Fetch interface status (handshake times, transfer) when selected interface changes
-
+  // Fetch interface status (handshake times, transfer). A reply for an
+  // interface that is no longer selected, or for an older request, is dropped.
+  const statusRequest = useRef(0);
   const fetchStatus = useCallback(async () => {
+    const request = ++statusRequest.current;
     if (!selectedInterface) {
       setInterfaceStatus(null);
       setStatusError(null);
+      setLoadingStatus(false);
       return;
     }
 
@@ -209,18 +217,20 @@ export default function WireGuardPage() {
     setStatusError(null);
     try {
       const result = await wireguardService.getInterfaceStatus(selectedInterface);
+      if (request !== statusRequest.current) return;
       setInterfaceStatus(result);
     } catch (err) {
+      if (request !== statusRequest.current) return;
       setInterfaceStatus(null);
       setStatusError(thrownMessage(err, t("page.statusLoadFailed")));
     } finally {
-      setLoadingStatus(false);
+      if (request === statusRequest.current) setLoadingStatus(false);
     }
   }, [selectedInterface, t]);
 
   useEffect(() => {
     fetchStatus();
-  }, [selectedInterface, fetchStatus]);
+  }, [fetchStatus]);
 
   // Helper to get peer status by public key
   const getPeerStatus = (peer: WireGuardPeer) => {
@@ -244,28 +254,9 @@ export default function WireGuardPage() {
 
   // Copy to clipboard helper
   const copyToClipboard = async (text: string, key: string) => {
-    try {
-      // Try modern clipboard API first
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        await navigator.clipboard.writeText(text);
-      } else {
-        // Fallback for non-HTTPS or older browsers
-        const textArea = document.createElement("textarea");
-        textArea.value = text;
-        textArea.style.position = "fixed";
-        textArea.style.left = "-999999px";
-        textArea.style.top = "-999999px";
-        document.body.appendChild(textArea);
-        textArea.focus();
-        textArea.select();
-        document.execCommand("copy");
-        document.body.removeChild(textArea);
-      }
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 2000);
-    } catch (err) {
-      console.error("Failed to copy:", err);
-    }
+    if (!(await copyText(text))) return;
+    setCopiedKey(key);
+    setTimeout(() => setCopiedKey(null), 2000);
   };
 
   // Render loading state
@@ -835,8 +826,8 @@ export default function WireGuardPage() {
                                 {/* Allowed IPs */}
                                 <TableCell>
                                   <div className="flex flex-wrap gap-1">
-                                    {peer.allowed_ips.slice(0, 2).map((ip, idx) => (
-                                      <Badge key={idx} variant="outline" className="font-mono text-xs">
+                                    {peer.allowed_ips.slice(0, 2).map((ip) => (
+                                      <Badge key={ip} variant="outline" className="font-mono text-xs">
                                         {ip}
                                       </Badge>
                                     ))}
@@ -937,6 +928,7 @@ export default function WireGuardPage() {
                 open={peerModalOpen}
                 onOpenChange={setPeerModalOpen}
                 interfaceData={currentInterface}
+                interfacePublicKey={publicKey}
                 capabilities={capabilities}
                 existing={editingPeer}
                 onSuccess={() => fetchConfig(true)}

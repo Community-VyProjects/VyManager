@@ -428,23 +428,28 @@ export interface ParsedConfig {
   peers: ParsedPeer[];
 }
 
+function setEndpointHost(peer: ParsedPeer, host: string): void {
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) peer.endpoint_address = host;
+  else if (host) peer.endpoint_hostname = host;
+}
+
 function parseEndpoint(peer: ParsedPeer, endpoint: string): void {
-  // IPv6 literal: [::1]:51820
+  // IPv6 literal: [::1]:51820 (a missing port is left for the save check).
   if (endpoint.startsWith("[")) {
     const close = endpoint.indexOf("]");
-    if (close >= 0 && endpoint[close + 1] === ":") {
-      peer.endpoint_address = endpoint.slice(1, close);
-      peer.endpoint_port = endpoint.slice(close + 2);
-    }
+    if (close < 0) return;
+    peer.endpoint_address = endpoint.slice(1, close);
+    if (endpoint[close + 1] === ":") peer.endpoint_port = endpoint.slice(close + 2);
     return;
   }
-  // host:port or IPv4:port, split at the last ":"
+  // host:port or IPv4:port, split at the last ":"; a bare host keeps no port.
   const colon = endpoint.lastIndexOf(":");
-  if (colon < 0) return;
-  const host = endpoint.slice(0, colon);
+  if (colon < 0) {
+    setEndpointHost(peer, endpoint);
+    return;
+  }
   peer.endpoint_port = endpoint.slice(colon + 1);
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) peer.endpoint_address = host;
-  else peer.endpoint_hostname = host;
+  setEndpointHost(peer, endpoint.slice(0, colon));
 }
 
 /** Read a wg-quick `.conf` file. */
@@ -504,7 +509,7 @@ export function parseWireGuardConfig(source: string): ParsedConfig {
 }
 
 /** A peer name suggested for an imported `[Peer]`. */
-export function suggestedPeerName(peer: ParsedPeer, idx: number): string {
+function suggestedPeerName(peer: ParsedPeer, idx: number): string {
   if (peer.endpoint_hostname) {
     const sanitized = peer.endpoint_hostname
       .toLowerCase()
@@ -515,6 +520,18 @@ export function suggestedPeerName(peer: ParsedPeer, idx: number): string {
     if (sanitized) return sanitized;
   }
   return `imported-peer-${idx + 1}`;
+}
+
+/** Distinct suggested names for every imported `[Peer]` (a repeat gets `-2`, `-3`, ...). */
+export function importPeerNames(parsed: ParsedConfig): string[] {
+  const names: string[] = [];
+  parsed.peers.forEach((peer, idx) => {
+    const base = suggestedPeerName(peer, idx);
+    let name = base;
+    for (let n = 2; names.includes(name); n += 1) name = `${base}-${n}`;
+    names.push(name);
+  });
+  return names;
 }
 
 /** The forms an import creates: the interface and one peer per `[Peer]`. */
@@ -545,6 +562,21 @@ export function importForms(
     persistentKeepalive: s(p.persistent_keepalive),
   }));
   return { iface, peers };
+}
+
+/**
+ * The save check of an import. The paste step runs it with the names the
+ * preview step suggests, so both steps report the same problems.
+ */
+export function importProblem(
+  parsed: ParsedConfig,
+  interfaceName: string,
+  peerNames: string[],
+  caps: Caps,
+  interfaces: WireGuardInterface[],
+): WireGuardProblem | null {
+  const { iface, peers } = importForms(parsed, interfaceName, peerNames, caps);
+  return createProblem(iface, peers, caps, interfaces);
 }
 
 // ============================================================================
@@ -593,6 +625,7 @@ export type WireGuardProblemKey =
   | "descriptionNewline"
   | "privateKeyRequired"
   | "privateKeyInvalid"
+  | "privateKeyMask"
   | "addressRequired"
   | "portRequired"
   | "portRange"
@@ -612,6 +645,7 @@ export type WireGuardProblemKey =
   | "publicKeyRequired"
   | "publicKeyInvalid"
   | "publicKeyDuplicate"
+  | "publicKeyIsInterface"
   | "allowedIpsRequired"
   | "presharedKeyMask"
   | "presharedKeyInvalid"
@@ -619,13 +653,16 @@ export type WireGuardProblemKey =
   | "peerDescriptionNewline"
   | "peerPortRange"
   | "keepaliveRange"
+  | "hostNameUnsupported"
   | "endpointAddressAndHostName"
   | "endpointIncomplete"
   | "lastPeer"
   | "endpointRequired"
+  | "serverPortRequired"
   | "clientAddressRequired"
-  | "clientKeyRequired"
-  | "serverKeyUnavailable";
+  | "clientPrivateKeyRequired"
+  | "clientPrivateKeyInvalid"
+  | "clientKeyRequired";
 
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
@@ -710,6 +747,8 @@ export function interfaceProblem(
   const description = descriptionProblem(n.description, caps, "descriptionTooLong", "descriptionNewline");
   if (description) return description;
   if (!original && !n.privateKey) return problem("privateKeyRequired");
+  // The mask only stands for a key the device already has; otherwise it would be dropped.
+  if (n.privateKey === MASKED_SECRET && original?.private_key !== MASKED_SECRET) return problem("privateKeyMask");
   if (n.privateKey && n.privateKey !== MASKED_SECRET && !keyOk(n.privateKey, caps)) {
     return problem("privateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
   }
@@ -753,13 +792,16 @@ export interface PeerRef {
 
 /**
  * The first reason the lab would reject this peer save, or null. `peers` is
- * every peer of the interface (the edited one included).
+ * every peer of the interface (the edited one included). `interfacePublicKey`
+ * is the interface's own public key where it is known: both labs reject an
+ * enabled peer with the same key.
  */
 export function peerProblem(
   original: WireGuardPeer | null,
   form: PeerForm,
   caps: Caps,
   peers: PeerRef[],
+  interfacePublicKey?: string | null,
 ): WireGuardProblem | null {
   const n = normPeer(form, caps);
   const name = original ? original.name : n.name;
@@ -775,6 +817,9 @@ export function peerProblem(
   if (!keyOk(n.publicKey, caps)) return problem("publicKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
   const twin = others.find((p) => text(p.public_key) === n.publicKey);
   if (twin) return problem("publicKeyDuplicate", { name, other: twin.name });
+  if (!n.disabled && interfacePublicKey && n.publicKey === text(interfacePublicKey)) {
+    return problem("publicKeyIsInterface", { name });
+  }
   if (n.allowedIps.length === 0) return problem("allowedIpsRequired", { name });
   const storedPsk = original?.preshared_key === MASKED_SECRET;
   if (n.presharedKey === MASKED_SECRET && !storedPsk) return problem("presharedKeyMask", { name });
@@ -787,24 +832,31 @@ export function peerProblem(
   if (port) return problem("peerPortRange", { name, ...port });
   const keepalive = outOfRange(n.persistentKeepalive, caps, "persistent_keepalive");
   if (keepalive) return problem("keepaliveRange", { name, ...keepalive });
+  // A host name on a device without `peer host-name` (an import) would be dropped.
+  if (text(form.hostName) && !hostNameSupported(caps)) return problem("hostNameUnsupported", { name });
   if (n.address && n.hostName) return problem("endpointAddressAndHostName", { name });
   // An endpoint is a host (address or host-name) and a port, set or cleared together.
   if (Boolean(n.port) !== Boolean(n.address || n.hostName)) return problem("endpointIncomplete", { name });
   return null;
 }
 
-/** An interface create with its first peers: the interface, then each peer against the ones before it. */
+/**
+ * An interface create with its first peers: the interface, then each peer
+ * against the ones before it. `interfacePublicKey` is known when the screen
+ * generated the interface keypair.
+ */
 export function createProblem(
   form: InterfaceForm,
   peers: PeerForm[],
   caps: Caps,
   interfaces: WireGuardInterface[],
+  interfacePublicKey?: string | null,
 ): WireGuardProblem | null {
   const iface = interfaceProblem(null, form, caps, interfaces, peers.length);
   if (iface) return iface;
   const sent: PeerRef[] = [];
   for (const p of peers) {
-    const issue = peerProblem(null, p, caps, sent);
+    const issue = peerProblem(null, p, caps, sent, interfacePublicKey);
     if (issue) return issue;
     sent.push({ name: text(p.name), public_key: text(p.publicKey) });
   }
@@ -818,6 +870,8 @@ export function peerDeleteProblem(iface: WireGuardInterface, caps: Caps): WireGu
 
 export interface ClientConfigInput {
   name: string;
+  /** The client's own key; it goes into the `.conf`, never to the router. */
+  privateKey: string;
   publicKey: string;
   address: string;
   endpoint: string;
@@ -830,24 +884,71 @@ export function clientEndpointPort(iface: WireGuardInterface, input: ClientConfi
   return text(iface.port) || text(input.endpointPort);
 }
 
-/** Checks for a generated client: the config fields, then the peer it adds. */
+/**
+ * Checks for a generated client: the config fields, then the peer it adds.
+ * `serverPublicKey` is the interface's own public key.
+ */
 export function clientConfigProblem(
   iface: WireGuardInterface,
   input: ClientConfigInput,
   caps: Caps,
-  serverKeyAvailable: boolean,
+  serverPublicKey: string | null,
 ): WireGuardProblem | null {
   if (!text(input.endpoint)) return problem("endpointRequired");
   if (!text(iface.port)) {
     const port = text(input.endpointPort);
-    if (!port) return problem("portRequired");
+    if (!port) return problem("serverPortRequired");
     const range = outOfRange(port, caps, "port");
     if (range) return problem("portRange", { ...range });
   }
   if (!text(input.address)) return problem("clientAddressRequired");
+  const privateKey = text(input.privateKey);
+  if (!privateKey) return problem("clientPrivateKeyRequired");
+  if (!keyOk(privateKey, caps)) return problem("clientPrivateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
   if (!text(input.publicKey)) return problem("clientKeyRequired");
-  if (!serverKeyAvailable) return problem("serverKeyUnavailable");
-  return peerProblem(null, clientPeerForm(input.name, input.publicKey, input.address), caps, iface.peers);
+  return peerProblem(null, clientPeerForm(input.name, input.publicKey, input.address), caps, iface.peers, serverPublicKey);
+}
+
+/** What a client `.conf` names: its own key and address, and how to reach the router. */
+export interface ClientConfigParts {
+  privateKey: string;
+  address: string;
+  /** Comma-separated DNS servers; omitted when blank. */
+  dns?: string;
+  serverPublicKey: string;
+  endpoint: string;
+  port: string;
+}
+
+/** The wg-quick `.conf` for a generated client (all traffic through the tunnel). */
+export function clientConfigText(parts: ClientConfigParts): string {
+  const lines = ["[Interface]", `PrivateKey = ${text(parts.privateKey)}`, `Address = ${text(parts.address)}`];
+  if (text(parts.dns)) lines.push(`DNS = ${text(parts.dns)}`);
+  lines.push(
+    "",
+    "[Peer]",
+    `PublicKey = ${text(parts.serverPublicKey)}`,
+    `Endpoint = ${text(parts.endpoint)}:${text(parts.port)}`,
+    "AllowedIPs = 0.0.0.0/0, ::/0",
+    `PersistentKeepalive = ${CLIENT_KEEPALIVE}`,
+  );
+  return lines.join("\n");
+}
+
+/**
+ * The next free /32 after the interface's first IPv4 address: no peer's
+ * allowed-ips and no interface address uses it. Blank when none is left.
+ */
+export function nextClientAddress(iface: WireGuardInterface | null): string {
+  const match = iface?.addresses[0]?.match(/^(\d+\.\d+\.\d+\.)(\d+)(\/\d+)?$/);
+  if (!iface || !match) return "";
+  const used = new Set<string>();
+  for (const address of iface.addresses) used.add(address.split("/")[0]);
+  for (const p of iface.peers) for (const ip of p.allowed_ips) used.add(ip.split("/")[0]);
+  for (let host = parseInt(match[2], 10) + 1; host <= 254; host += 1) {
+    if (!used.has(`${match[1]}${host}`)) return `${match[1]}${host}/32`;
+  }
+  return "";
 }
 
 /** The wizard's server step. */

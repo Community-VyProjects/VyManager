@@ -60,13 +60,11 @@ _LABELS: Dict[str, str] = {
     "adjust_mss": "Adjust MSS",
     "peer_port": "Peer port",
     "persistent_keepalive": "Persistent keepalive",
-    "max_dns_retry": "Max DNS retry",
 }
 
 
-def number(value: str, key: str, bounds: Dict[str, int]) -> str:
+def number(value: str, label: str, bounds: Dict[str, int]) -> str:
     """A numeric leaf: ASCII digits inside the lab range."""
-    label = _LABELS[key]
     if not value.isascii() or not value.isdigit():
         raise ValueError(f"Invalid {label.lower()}")
     if not bounds["min"] <= int(value) <= bounds["max"]:
@@ -75,7 +73,7 @@ def number(value: str, key: str, bounds: Dict[str, int]) -> str:
 
 
 def _n(value: str, key: str) -> str:
-    return number(value, key, RANGES[key])
+    return number(value, _LABELS[key], RANGES[key])
 
 
 def _key(value: str, label: str) -> str:
