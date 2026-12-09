@@ -1,13 +1,11 @@
 import { apiClient } from "./client";
-import { buildOps, type SuricataConfig, type SuricataOp } from "@/lib/suricata-model";
+import { buildOps, type SuricataConfig, type SuricataOp } from "./suricata-save-ops";
+import type { ApiError } from "@/lib/types/api";
 
 export interface SuricataCapabilities {
-  version: string;
   features: {
-    suricata: { supported: boolean; description: string };
+    suricata: { supported: boolean };
     eve_log: {
-      supported: boolean;
-      description: string;
       filetypes: string[];
       types: string[];
     };
@@ -22,13 +20,7 @@ export interface VyOSResponse {
   error?: string | null;
 }
 
-export function requestError(err: unknown): string {
-  if (err && typeof err === "object" && "message" in err) {
-    const message = (err as { message?: unknown }).message;
-    if (typeof message === "string" && message) return message;
-  }
-  return err instanceof Error ? err.message : "Request failed";
-}
+const NO_CHANGES: VyOSResponse = { success: true };
 
 class SuricataService {
   async getCapabilities(): Promise<SuricataCapabilities> {
@@ -41,22 +33,23 @@ class SuricataService {
     });
   }
 
-  async batch(operations: SuricataOp[]): Promise<VyOSResponse> {
+  /** Posts the ops; a refused commit (`success: false`) throws its device error. */
+  async batchConfigure(operations: SuricataOp[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/suricata/batch", { operations });
     if (!result.success) {
-      throw new Error(result.error || "Suricata update failed");
+      const error: ApiError = { message: result.error || "" };
+      throw error;
     }
     return result;
   }
 
   async save(original: SuricataConfig, updated: SuricataConfig): Promise<VyOSResponse> {
-    const operations = buildOps(original, updated);
-    if (operations.length === 0) return { success: true };
-    return this.batch(operations);
+    return this.batchConfigure(buildOps(original, updated));
   }
 
   async remove(): Promise<VyOSResponse> {
-    return this.batch([{ op: "delete_suricata" }]);
+    return this.batchConfigure([{ op: "delete_suricata" }]);
   }
 }
 

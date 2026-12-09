@@ -17,6 +17,8 @@ const CALLERS = [
   "src/components/isis/IsisContent.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
+  "src/components/service/suricata/SuricataContent.tsx",
+  "src/components/service/suricata/SuricataEditor.tsx",
 ];
 const REMOVED_COPIES = [
   "src/components/isis/IsisConfirmDialog.tsx",

@@ -7,7 +7,13 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import type { InterfaceName } from "@/lib/api/show";
-import { isSuricataInterfaceName } from "@/lib/suricata-model";
+import { isSuricataInterfaceName, type SuricataIssue } from "@/lib/api/suricata-save-ops";
+
+/** Translates a save-check issue from its message key. */
+export function useIssueText(): (issue: SuricataIssue) => string {
+  const t = useTranslations("suricata");
+  return (issue) => t(`issues.${issue.key}`, issue.values);
+}
 
 export function IssueList({
   items,

@@ -7,33 +7,26 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import type { InterfaceName } from "@/lib/api/show";
 import {
   displayedLogTypes,
-  EVE_TYPE_GROUPS,
   groupPreview,
   isAddress,
   mergeMissingStandardGroups,
   referrers,
   reviewConfig,
   setLoggingEnabled,
+  STANDARD_GROUP_ISSUES,
   variableName,
   withLogTypes,
+  type EveValues,
   type SuricataConfig,
   type SuricataGroup,
-} from "@/lib/suricata-model";
+} from "@/lib/api/suricata-save-ops";
 import { GroupDialog } from "./GroupDialog";
-import { InterfacePicker, IssueList } from "./SuricataFields";
+import { InterfacePicker, IssueList, useIssueText } from "./SuricataFields";
 
 const PURPOSE_KEYS = {
   "home-net": "purposeHomeNet",
@@ -64,11 +57,13 @@ const PURPOSE_KEYS = {
   "teredo-ports": "purposeTeredoPorts",
 } as const;
 
-const EVE_TITLE_KEYS = {
-  Alerts: "eveAlerts",
-  Connections: "eveConnections",
-  Applications: "eveApplications",
-} as const;
+// Section and label per `log eve type` value. The values shown come from
+// capabilities; a value with no entry here is an application protocol and
+// shows its CLI name.
+const EVE_SECTIONS = [
+  { title: "eveAlerts", types: ["alert", "drop", "anomaly", "files"] },
+  { title: "eveConnections", types: ["flow", "netflow"] },
+] as const;
 
 const EVE_LABEL_KEYS = {
   alert: "eveRuleMatches",
@@ -79,31 +74,52 @@ const EVE_LABEL_KEYS = {
   netflow: "eveNetflow",
 } as const;
 
+const EVE_PRESETS = [
+  { label: "alertsOnly", types: ["alert"] },
+  { label: "alertsAndProblems", types: ["alert", "drop", "anomaly"] },
+  { label: "alertsFlowsWeb", types: ["alert", "drop", "flow", "http", "dns", "tls"] },
+] as const;
+
+function eveSections(types: string[]): { title: "eveAlerts" | "eveConnections" | "eveApplications"; types: string[] }[] {
+  const named = new Set<string>(EVE_SECTIONS.flatMap((section) => section.types));
+  return [
+    ...EVE_SECTIONS.map((section) => ({
+      title: section.title,
+      types: section.types.filter((type) => types.includes(type)),
+    })),
+    { title: "eveApplications" as const, types: types.filter((type) => !named.has(type)) },
+  ].filter((section) => section.types.length > 0);
+}
+
 export function SuricataEditor({
   draft,
   onChange,
   interfaces,
+  eve,
   hasWrite,
   saving,
 }: {
   draft: SuricataConfig;
   onChange: (config: SuricataConfig) => void;
   interfaces: InterfaceName[];
+  eve: EveValues;
   hasWrite: boolean;
   saving: boolean;
 }) {
   const t = useTranslations("suricata");
   const tc = useTranslations("common");
+  const issueText = useIssueText();
   const [dialog, setDialog] = useState<{ kind: "address" | "port"; group: SuricataGroup | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ kind: "address" | "port"; name: string } | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [prefix, setPrefix] = useState("");
   const [prefixError, setPrefixError] = useState<string | null>(null);
-  const [actionError, setActionError] = useState<string | null>(null);
   const [showVariables, setShowVariables] = useState(false);
 
-  const issues = useMemo(() => reviewConfig(draft), [draft]);
-  const blocks = issues.filter((issue) => issue.level === "block").map((issue) => issue.message);
-  const warnings = issues.filter((issue) => issue.level === "warn").map((issue) => issue.message);
+  const issues = useMemo(() => reviewConfig(draft, eve), [draft, eve]);
+  const blocks = issues.filter((issue) => issue.level === "block").map(issueText);
+  const warnings = issues.filter((issue) => issue.level === "warn");
+  const canAddStandard = warnings.some((issue) => STANDARD_GROUP_ISSUES.includes(issue.key));
   const home = draft.address_groups.find((group) => group.name === "home-net");
   const external = draft.address_groups.find((group) => group.name === "external-net");
   const externalIsDefault = external?.members.length === 0
@@ -112,6 +128,7 @@ export function SuricataEditor({
     && external.groups[0].exclude;
   const disabled = !hasWrite || saving;
   const logTypes = displayedLogTypes(draft.log);
+  const sections = eveSections(eve.types);
 
   function updateGroup(kind: "address" | "port", next: SuricataGroup) {
     const key = kind === "address" ? "address_groups" : "port_groups";
@@ -123,17 +140,27 @@ export function SuricataEditor({
     });
   }
 
-  function removeGroup(kind: "address" | "port", name: string) {
+  async function removeGroup(kind: "address" | "port", name: string) {
     const key = kind === "address" ? "address_groups" : "port_groups";
     const usedBy = referrers(draft[key], name);
     if (usedBy.length > 0) {
-      setDeleteTarget(null);
-      setActionError(t("groupStillUsed", { name, groups: usedBy.join(", ") }));
-      return;
+      throw new Error(t("groupStillUsed", { name, groups: usedBy.join(", ") }));
     }
-    setActionError(null);
     onChange({ ...draft, [key]: draft[key].filter((group) => group.name !== name) });
-    setDeleteTarget(null);
+  }
+
+  const deleteAction: PageConfirmAction | null = deleteTarget && {
+    title: t("deleteNamed", { name: deleteTarget.name }),
+    description: t("deleteGroupDescription", { variable: `$${variableName(deleteTarget.name)}` }),
+    confirmLabel: tc("delete"),
+    failedMessage: tc("deleteFailed"),
+    destructive: true,
+    run: () => removeGroup(deleteTarget.kind, deleteTarget.name),
+  };
+
+  function confirmDelete(kind: "address" | "port", name: string) {
+    setDeleteTarget({ kind, name });
+    setDeleteOpen(true);
   }
 
   function addHomePrefix() {
@@ -159,15 +186,14 @@ export function SuricataEditor({
     const current = new Set(logTypes);
     if (checked) current.add(id);
     else current.delete(id);
-    onChange({ ...draft, log: { ...draft.log, ...withLogTypes(draft.log, [...current]) } });
+    onChange({ ...draft, log: withLogTypes(draft.log, [...current]) });
   }
 
   return (
     <div className="space-y-6">
       <IssueList items={blocks} tone="block" />
-      {actionError ? <IssueList items={[actionError]} tone="block" /> : null}
-      <IssueList items={warnings} tone="warn" />
-      {warnings.some((item) => item.includes("fail to start") || item.includes("$HOME_NET") || item.includes("$EXTERNAL_NET")) ? (
+      <IssueList items={warnings.map(issueText)} tone="warn" />
+      {canAddStandard ? (
         <Button
           type="button"
           variant="outline"
@@ -290,7 +316,7 @@ export function SuricataEditor({
               groups={draft.address_groups}
               disabled={disabled}
               onEdit={(group) => setDialog({ kind: "address", group })}
-              onDelete={(name) => setDeleteTarget({ kind: "address", name })}
+              onDelete={(name) => confirmDelete("address", name)}
               onAdd={() => setDialog({ kind: "address", group: null })}
             />
             <GroupTable
@@ -298,7 +324,7 @@ export function SuricataEditor({
               groups={draft.port_groups}
               disabled={disabled}
               onEdit={(group) => setDialog({ kind: "port", group })}
-              onDelete={(name) => setDeleteTarget({ kind: "port", name })}
+              onDelete={(name) => confirmDelete("port", name)}
               onAdd={() => setDialog({ kind: "port", group: null })}
             />
           </div>
@@ -317,32 +343,18 @@ export function SuricataEditor({
         </label>
         {draft.log.enabled ? (
           <div className="space-y-4 rounded-md border p-4">
-            <div className="flex flex-wrap gap-4 text-sm">
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="suricata-filetype"
-                  checked={(draft.log.filetype || "regular") === "regular"}
-                  disabled={disabled}
-                  onChange={() => {
-                    if ((draft.log.filetype || "regular") === "regular") return;
-                    onChange({ ...draft, log: { ...draft.log, filetype: "regular" } });
-                  }}
-                />
-                {t("file")}
-              </label>
-              <label className="flex items-center gap-2">
-                <input
-                  type="radio"
-                  name="suricata-filetype"
-                  checked={draft.log.filetype === "syslog"}
-                  disabled={disabled}
-                  onChange={() => onChange({ ...draft, log: { ...draft.log, filetype: "syslog" } })}
-                />
-                Syslog
-              </label>
+            <div className="space-y-1">
+              <Label htmlFor="suricata-filetype">{t("logDestination")}</Label>
+              <NamedListSelect
+                id="suricata-filetype"
+                value={draft.log.filetype || ""}
+                names={eve.filetypes}
+                noneLabel={tc("default")}
+                disabled={disabled}
+                onValueChange={(filetype) => onChange({ ...draft, log: { ...draft.log, filetype: filetype || null } })}
+              />
             </div>
-            {(draft.log.filetype || "regular") === "regular" ? (
+            {draft.log.filetype !== "syslog" ? (
               <div className="space-y-1">
                 <Label htmlFor="suricata-filename">{t("fileName")}</Label>
                 <Input
@@ -352,45 +364,45 @@ export function SuricataEditor({
                   onChange={(event) => onChange({ ...draft, log: { ...draft.log, filename: event.target.value } })}
                   placeholder="eve.json"
                 />
-                <p className="text-xs text-muted-foreground">
-                  {t("fileNameHint")}
-                </p>
               </div>
             ) : null}
             <div className="flex flex-wrap gap-2">
-              <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onChange({ ...draft, log: { ...draft.log, ...withLogTypes(draft.log, ["alert"]) } })}>
-                {t("alertsOnly")}
-              </Button>
-              <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onChange({ ...draft, log: { ...draft.log, ...withLogTypes(draft.log, ["alert", "drop", "anomaly"]) } })}>
-                {t("alertsAndProblems")}
-              </Button>
-              <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onChange({ ...draft, log: { ...draft.log, ...withLogTypes(draft.log, ["alert", "drop", "flow", "http", "dns", "tls"]) } })}>
-                {t("alertsFlowsWeb")}
-              </Button>
+              {EVE_PRESETS.map((preset) => (
+                <Button
+                  key={preset.label}
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  disabled={disabled}
+                  onClick={() => onChange({
+                    ...draft,
+                    log: withLogTypes(draft.log, preset.types.filter((type) => eve.types.includes(type))),
+                  })}
+                >
+                  {t(preset.label)}
+                </Button>
+              ))}
             </div>
-            {EVE_TYPE_GROUPS.map((group) => {
-              const titleKey = EVE_TITLE_KEYS[group.title as keyof typeof EVE_TITLE_KEYS];
-              return (
-                <div key={group.title}>
-                  <p className="mb-2 text-sm font-medium">{titleKey ? t(titleKey) : group.title}</p>
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {group.types.map((eventType) => {
-                      const labelKey = EVE_LABEL_KEYS[eventType.id as keyof typeof EVE_LABEL_KEYS];
-                      return (
-                        <label key={eventType.id} className="flex items-center gap-2 text-sm">
-                          <Checkbox
-                            checked={logTypes.includes(eventType.id)}
-                            disabled={disabled}
-                            onCheckedChange={(checked) => toggleLogType(eventType.id, checked === true)}
-                          />
-                          {labelKey ? t(labelKey) : eventType.label}
-                        </label>
-                      );
-                    })}
-                  </div>
+            {sections.map((section) => (
+              <div key={section.title}>
+                <p className="mb-2 text-sm font-medium">{t(section.title)}</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {section.types.map((eventType) => {
+                    const labelKey = EVE_LABEL_KEYS[eventType as keyof typeof EVE_LABEL_KEYS];
+                    return (
+                      <label key={eventType} className="flex items-center gap-2 text-sm">
+                        <Checkbox
+                          checked={logTypes.includes(eventType)}
+                          disabled={disabled}
+                          onCheckedChange={(checked) => toggleLogType(eventType, checked === true)}
+                        />
+                        {labelKey ? t(labelKey) : eventType}
+                      </label>
+                    );
+                  })}
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         ) : (
           <p className="text-sm text-muted-foreground">{t("loggingOff")}</p>
@@ -423,26 +435,7 @@ export function SuricataEditor({
         />
       ) : null}
 
-      <AlertDialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open) setDeleteTarget(null); }}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>{t("deleteNamed", { name: deleteTarget?.name ?? "" })}</AlertDialogTitle>
-            <AlertDialogDescription>
-              {t("deleteGroupDescription", { variable: `$${deleteTarget ? variableName(deleteTarget.name) : ""}` })}
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>{tc("cancel")}</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (deleteTarget) removeGroup(deleteTarget.kind, deleteTarget.name);
-              }}
-            >
-              {tc("delete")}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <PageConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} action={deleteAction} />
     </div>
   );
 }
