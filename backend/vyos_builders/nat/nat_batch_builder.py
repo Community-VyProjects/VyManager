@@ -887,6 +887,11 @@ class NATBatchBuilder(BatchBuilder):
     # CGNAT Operations (1.5 only)
     # ========================================================================
 
+    def delete_cgnat(self) -> "NATBatchBuilder":
+        """Delete the whole CGNAT tree (pools and rules depend on each other)."""
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat")
+        return self.add_delete(path)
+
     def set_cgnat_log_allocation(self) -> "NATBatchBuilder":
         """Enable CGNAT log-allocation."""
         path = self._versioned_path(CGNAT_NODE, "get_cgnat_log_allocation")
@@ -1185,6 +1190,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_static_rule_translation_address",
                 ],
                 "cgnat": [
+                    "delete_cgnat",
                     "set_cgnat_log_allocation",
                     "delete_cgnat_log_allocation",
                     "set_cgnat_pool_external",

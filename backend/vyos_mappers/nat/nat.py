@@ -20,6 +20,7 @@ class NATMapper(BaseFeatureMapper):
     # Version-only CLI node -> every path method under it (on the subclass).
     _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
         CGNAT_NODE: (
+            "get_cgnat",
             "get_cgnat_log_allocation",
             "get_cgnat_pool_external",
             "get_cgnat_pool_external_port_range",

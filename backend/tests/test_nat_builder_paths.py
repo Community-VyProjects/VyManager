@@ -135,6 +135,7 @@ def test_nat_common_paths(method, args, op, expected_path, version):
 
 
 V15_ONLY_CASES = [
+    ('delete_cgnat', (), 'delete', ['nat', 'cgnat']),
     ('delete_cgnat_log_allocation', (), 'delete', ['nat', 'cgnat', 'log-allocation']),
     ('delete_cgnat_pool_external', ('POOL1',), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1']),
     ('delete_cgnat_pool_external_per_user_limit', ('POOL1',), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1', 'per-user-limit']),

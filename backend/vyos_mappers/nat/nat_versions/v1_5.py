@@ -49,6 +49,10 @@ class NATMapper_v1_5(NATMapper):
 
     # ==================== CGNAT ====================
 
+    def get_cgnat(self) -> List[str]:
+        """Get command path for the whole CGNAT tree (for deletion)."""
+        return ["nat", "cgnat"]
+
     def get_cgnat_log_allocation(self) -> List[str]:
         """Get command path for CGNAT log-allocation."""
         return ["nat", "cgnat", "log-allocation"]

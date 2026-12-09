@@ -40,7 +40,7 @@ def test_every_cgnat_path_method_is_listed():
         if name.startswith("get_cgnat")
     }
     assert on_subclass == set(CGNAT_METHODS)
-    assert len(CGNAT_METHODS) == 18
+    assert len(CGNAT_METHODS) == 19
 
 
 @pytest.mark.parametrize("name", CGNAT_METHODS)
