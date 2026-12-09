@@ -4,7 +4,8 @@ import type {
   BroadcastRelayConfig,
   BroadcastRelayInstance,
 } from "./broadcast-relay";
-import { isIPv4Address } from "../validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import type { NumberRange } from "../validators/number-range";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
@@ -15,17 +16,12 @@ export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;
  */
 export const BROADCAST_RELAY_MIN_INTERFACES = 2;
 
-export interface BroadcastRelayRange {
-  min: number;
-  max: number;
-}
-
 export interface BroadcastRelayRanges {
-  id: BroadcastRelayRange;
-  port: BroadcastRelayRange;
+  id: NumberRange;
+  port: NumberRange;
 }
 
-function range(node: unknown): BroadcastRelayRange | null {
+function range(node: unknown): NumberRange | null {
   if (!node || typeof node !== "object") return null;
   const { min, max } = node as { min?: unknown; max?: unknown };
   return typeof min === "number" && typeof max === "number" ? { min, max } : null;
@@ -91,7 +87,8 @@ export function normalizeBroadcastRelayDraft(draft: BroadcastRelayDraft): Broadc
   };
 }
 
-function inRange(value: number | null, bounds: BroadcastRelayRange): boolean {
+/** A number the normalizer already parsed (the same value the emit sends) inside the bounds. */
+function withinBounds(value: number | null, bounds: NumberRange): boolean {
   return value != null && value >= bounds.min && value <= bounds.max;
 }
 
@@ -113,13 +110,13 @@ export function broadcastRelayProblem(
   existingIds: readonly string[] = [],
 ): BroadcastRelayProblem | null {
   const instance = normalizeBroadcastRelayDraft(draft);
-  if (!inRange(integer(draft.id), ranges.id)) {
+  if (!withinBounds(integer(draft.id), ranges.id)) {
     return { key: "idRange", values: { min: ranges.id.min, max: ranges.id.max } };
   }
   if (existingIds.includes(instance.id)) {
     return { key: "idExists", values: { id: instance.id } };
   }
-  if (!inRange(instance.port ?? null, ranges.port)) {
+  if (!withinBounds(instance.port ?? null, ranges.port)) {
     return { key: "portRange", values: { min: ranges.port.min, max: ranges.port.max } };
   }
   if (instance.interfaces.length < BROADCAST_RELAY_MIN_INTERFACES) {

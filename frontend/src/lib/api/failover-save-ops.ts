@@ -17,8 +17,8 @@
  * screen removes targets one by one by address).
  */
 import type { FailoverBatchOperation, FailoverCapabilities, FailoverRoute } from "./failover";
-// The strict check: the lab `ipv4-address` validator refuses leading-zero octets.
-import { isIPv4Address, isIPv4Prefix } from "../validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================

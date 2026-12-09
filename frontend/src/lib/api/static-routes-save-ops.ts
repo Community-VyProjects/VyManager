@@ -17,7 +17,8 @@ import {
   isValidIPv6CIDR,
   isValidMACAddress,
 } from "@/lib/validators/firewall";
-import { isIPv4Address, isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
@@ -86,7 +87,7 @@ function isPrefix(value: string, family: RouteFamily): boolean {
   if (family === "ipv4") return isIPv4Prefix(value);
   if (!value.includes("/") || !isValidIPv6CIDR(value)) return false;
   const [address, length] = value.split("/");
-  if (!/^\d{1,3}$/.test(length)) return false;
+  if (!/^(0|[1-9]\d{0,2})$/.test(length)) return false;
   const bits = ipv6Bits(address);
   return bits !== null && bits.slice(Number(length)).every((bit) => bit === 0);
 }

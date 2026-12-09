@@ -170,6 +170,9 @@ describe("static route save ops", () => {
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceDuplicate");
     f.nextHops[0].sources = [{ address: "", profile: "T-P" }];
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceRequired");
+    f.nextHops[0].sources = [{ address: "192.0.2.09", profile: "" }];
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V14)?.key, "sourceInvalid");
+    assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "sourceInvalid");
   });
 
   it("IPv4 segments are emitted only where the device has them", () => {
@@ -249,7 +252,7 @@ describe("static route save ops", () => {
     f.nextHops = [{ ...emptyNextHop(), distance: "4" }];
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "nextHopAddressRequired");
     f.nextHops = [];
-    for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"], ["ipv4", "010.0.0.0/8"], ["ipv4", "10.0.0.0/08"]] as const) {
+    for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"], ["ipv4", "010.0.0.0/8"], ["ipv4", "10.0.0.0/08"], ["ipv6", "2001:db8::/032"]] as const) {
       assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15)?.key, "destinationInvalid");
     }
     f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.01" }];
@@ -297,6 +300,7 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
     assert.deepEqual(deleteArpEntryOps("eth1", "192.0.2.5", 2), [{ op: "delete_arp_entry", value: "eth1,192.0.2.5" }]);
     assert.equal(arpProblem(null, fields, ["eth1|192.0.2.5"])?.key, "arpEntryExists");
     assert.equal(arpProblem(null, { ...fields, mac: "00-11-22-33-44-55" }, [])?.key, "invalidMacAddress");
+    assert.equal(arpProblem(null, { ...fields, address: "192.0.2.05" }, [])?.key, "invalidIpv4Address");
   });
 
   it("neighbor proxy interfaces are diffed", () => {
@@ -306,6 +310,9 @@ describe("routing table, route-map, ARP and neighbor proxy ops", () => {
       { op: "set_neighbor_proxy_nd", value: "2001:db8::5,eth3" },
     ]);
     assert.equal(neighborProxyProblem(before, { ...before, interfaces: [] }, [])?.key, "interfaceRequired");
+    const arp = { kind: "arp" as const, address: "192.0.2.05", interfaces: ["eth1"] };
+    assert.equal(neighborProxyProblem(null, arp, [])?.key, "invalidIpv4Address");
+    assert.equal(neighborProxyProblem(null, { ...arp, address: "192.0.2.5" }, []), null);
     assert.deepEqual(deleteNeighborProxyOps("arp", "192.0.2.5"), [
       { op: "delete_neighbor_proxy_arp", value: "192.0.2.5" },
     ]);
@@ -345,6 +352,13 @@ describe("multicast route ops", () => {
     create.prefix = "233.252.0.0/24";
     assert.equal(mrouteProblem(null, create, [], { mroute: false })?.key, "targetRequired");
     assert.equal(mrouteProblem(null, create, [], { mroute: true }), null);
+    for (const prefix of ["010.0.0.0/8", "10.0.0.0/08"]) {
+      assert.equal(mrouteProblem(null, { ...create, prefix }, [], { mroute: true })?.key, "prefixInvalid", prefix);
+    }
+    const hop = { name: "192.0.2.01", distance: "", disable: false };
+    assert.equal(mrouteProblem(null, { ...create, nextHops: [hop] }, [], { mroute: true })?.key, "nextHopAddressInvalid");
+    const hopRange = { name: "192.0.2.1", distance: "256", disable: false };
+    assert.equal(mrouteProblem(null, { ...create, nextHops: [hopRange] }, [], { mroute: true })?.key, "range");
     const emptied = mrouteFields(loaded);
     emptied.nextHops = [];
     emptied.interfaces = [];

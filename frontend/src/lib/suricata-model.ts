@@ -8,7 +8,8 @@
  * and $EXTERNAL_NET. This module keeps those facts out of the components.
  */
 
-import { isIPv4Address, isIPv4Prefix } from "./validators/ipv4-prefix";
+import { isIPv4Address } from "./validators/ipv4-address";
+import { isIPv4Prefix } from "./validators/ipv4-prefix";
 
 export interface SuricataMember {
   value: string;
