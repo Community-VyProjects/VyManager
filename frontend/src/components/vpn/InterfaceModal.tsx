@@ -169,13 +169,13 @@ export function InterfaceModal({
     }
   };
 
-  // Handle close
   // Esc or an overlay click mid-save would drop a failed save's error.
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
   };
 
+  // Handle close
   const handleClose = () => {
     onOpenChange(false);
   };

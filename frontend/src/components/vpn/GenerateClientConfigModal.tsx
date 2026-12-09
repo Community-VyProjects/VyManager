@@ -137,16 +137,20 @@ export function GenerateClientConfigModal({
     setShowPrivateKey(false);
   };
 
-  // Esc or an overlay click mid-save would drop a failed save's error.
-  const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
-    onOpenChange(next);
-  };
-
   // Handle close
   const handleClose = () => {
     resetForm();
     onOpenChange(false);
+  };
+
+  // Esc, the X or an overlay click closes like Cancel (reset), but not mid-save,
+  // which would drop a failed save's error.
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
+      onOpenChange(true);
+    } else if (!loading) {
+      handleClose();
+    }
   };
 
   // Validate form
@@ -318,6 +322,7 @@ PersistentKeepalive = 25`;
                 <div className="relative flex-1">
                   <Input
                     type={showPrivateKey ? "text" : "password"}
+                    autoComplete="new-password"
                     value={clientPrivateKey}
                     onChange={(e) => setClientPrivateKey(e.target.value)}
                     placeholder={t("generateClient.privateKeyPlaceholder")}
