@@ -80,9 +80,9 @@ def _area_id(value: str) -> str:
     else:
         try:
             ipaddress.IPv4Address(text)
-            return text
         except ValueError:
-            pass
+            raise ValueError("area_id must be 0-4294967295 or an IPv4 address") from None
+        return text
     raise ValueError("area_id must be 0-4294967295 or an IPv4 address")
 
 
