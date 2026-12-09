@@ -135,6 +135,7 @@ class VppConfigResponse(BaseModel):
     xconnect: List[XconnectConfig] = Field(default_factory=list)
     total: int = 0
     settings_interfaces: List[str] = Field(default_factory=list)
+    feature_interfaces: List[str] = Field(default_factory=list)
 
 
 # =============================================================================

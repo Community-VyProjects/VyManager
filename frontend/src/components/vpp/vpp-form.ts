@@ -44,6 +44,8 @@ export const VPP_PROBLEM_TAB: Record<VppProblemKey, VppTab> = {
   addressInvalid: "addresses",
   memberInvalid: "members",
   memberInUse: "members",
+  memberInFeature: "members",
+  greInBridgeNotTeb: "basic",
   xconnectMemberCount: "members",
   bviNotLoopback: "members",
   bviMultiple: "members",

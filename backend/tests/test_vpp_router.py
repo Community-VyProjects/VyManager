@@ -105,7 +105,23 @@ def _tree():
                 },
             }
         },
-        "vpp": {"settings": {"interface": {"eth2": {}, "eth1": {}}}},
+        "vpp": {
+            "settings": {"interface": {"eth2": {}, "eth1": {}}},
+            "nat": {
+                "cgnat": {"interface": {"inside": "eth5", "outside": ["eth6", "eth7"]}},
+                "nat44": {
+                    "interface": {"inside": ["eth8"], "outside": "eth9"},
+                    "address-pool": {
+                        "translation": {"interface": "eth10"},
+                        "twice-nat": {"interface": ["eth11"]},
+                    },
+                    "exclude": {"rule": {"10": {"external-interface": "eth12"}, "20": {}}},
+                },
+            },
+            "acl": {"ip": {"interface": {"eth13": {}}}, "mac": {"interface": {"eth14": {}}}},
+            "ipfix": {"interface": {"eth15": {}}},
+            "sflow": {"interface": ["eth16", "eth5"]},
+        },
     }
 
 
@@ -198,6 +214,9 @@ def test_parse_config_fills_every_leaf_through_the_response_model():
 
     assert response.total == 8
     assert response.settings_interfaces == ["eth1", "eth2"]
+    assert response.feature_interfaces == [
+        "eth10", "eth11", "eth12", "eth13", "eth14", "eth15", "eth16", "eth5", "eth6", "eth7", "eth8", "eth9",
+    ]
 
 
 @pytest.mark.parametrize("version", ["1.4.3", ROLLING])
@@ -214,6 +233,7 @@ def test_unconfigured_returns_the_same_shape(version):
         "xconnect": [],
         "total": 0,
         "settings_interfaces": [],
+        "feature_interfaces": [],
     }
 
 

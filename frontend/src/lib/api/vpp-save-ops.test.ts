@@ -4,6 +4,7 @@ import {
   DESCRIPTION_MAX,
   GRE_KEY_RANGE,
   MTU_RANGE,
+  IPV6_MTU_RANGE,
   NO_DRAFTS,
   NO_VPP_ROWS,
   VLAN_ID_RANGE,
@@ -14,6 +15,7 @@ import {
   vppForm,
   vppMemberOptions,
   vppMemberOwner,
+  vppMtuRange,
   vppOps,
   vppProblem,
   withDrafts,
@@ -83,7 +85,7 @@ function rows(over: Partial<VppRows> = {}): VppRows {
 }
 
 function ctx(over: Partial<VppSaveContext> = {}): VppSaveContext {
-  return { rows: rows(), settingsInterfaces: SETTINGS, vifAddressKeywords: ["dhcp", "dhcpv6"], ...over };
+  return { rows: rows(), settingsInterfaces: SETTINGS, vifAddressKeywords: ["dhcp", "dhcpv6"], featureInterfaces: [], ...over };
 }
 
 /** A create form for the sub-type with the given fields. */
@@ -521,6 +523,29 @@ describe("vppProblem", () => {
     assert.deepEqual(vppProblem("vxlan", null, vx, ctx()), { key: "vniRange", values: { ...VNI_RANGE } });
   });
 
+  it("bond, GRE, IPIP and VXLAN MTU starts at 1280 (verify_mtu_ipv6); loopback and vif MTU at 68", () => {
+    assert.deepEqual(IPV6_MTU_RANGE, { min: 1280, max: 16000 });
+    const forms: [VppSubType, VppForm][] = [
+      ["bonding", createForm("bonding", "vppbond1")],
+      ["gre", okGre()],
+      ["ipip", createForm("ipip", "vppipip1", { remote: "192.0.2.2", source_address: "192.0.2.1" })],
+      ["vxlan", createForm("vxlan", "vppvxlan1", { remote: "192.0.2.2", source_address: "192.0.2.1", vni: "1" })],
+    ];
+    for (const [t, form] of forms) {
+      assert.deepEqual(vppMtuRange(t), IPV6_MTU_RANGE, t);
+      assert.deepEqual(vppProblem(t, null, { ...form, mtu: "1279" }, ctx()), { key: "mtuRange", values: { min: 1280, max: 16000 } }, t);
+      assert.equal(problemKey(t, null, { ...form, mtu: "1280" }), null, t);
+      assert.equal(problemKey(t, null, { ...form, mtu: "16001" }), "mtuRange", t);
+    }
+    for (const t of ["loopback", "bridge", "xconnect"] as VppSubType[]) assert.deepEqual(vppMtuRange(t), MTU_RANGE, t);
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { mtu: "68" })), null);
+    const bondVif = createForm("bonding", "vppbond1", { vifs: [{ ...emptyVifForm("10"), mtu: "68" }] });
+    assert.equal(problemKey("bonding", null, bondVif), null);
+    // A stored bond MTU below 1280 is refused on the next save too: the lab would refuse the commit.
+    const low = bond({ mtu: "1500" });
+    assert.equal(problemKey("bonding", low, edit("bonding", low, { mtu: "1000" })), "mtuRange");
+  });
+
   it("bad numeric text on edit is a problem, never a delete", () => {
     const row = bond({ mtu: "9000" });
     assert.equal(problemKey("bonding", row, edit("bonding", row, { mtu: "abc" })), "mtuRange");
@@ -584,6 +609,33 @@ describe("vppProblem", () => {
     // A member stored on the edited bond stays even when the pick list lacks it.
     const own = bond({ members: ["eth9"] });
     assert.equal(problemKey("bonding", own, vppForm("bonding", own), ctx({ rows: rows({ bonding: [own] }) })), null);
+  });
+
+  it("a member a VPP feature holds is refused on bond, bridge and xconnect", () => {
+    const c = ctx({ featureInterfaces: ["eth3", "vppgre0"], rows: rows({ gre: [gre({ tunnel_type: "teb" })] }) });
+    assert.deepEqual(vppProblem("bonding", null, createForm("bonding", "vppbond1", { members: ["eth3"] }), c), {
+      key: "memberInFeature", values: { name: "eth3" },
+    });
+    assert.deepEqual(vppProblem("bridge", null, createForm("bridge", "vppbr2", { bridge_members: [{ interface: "vppgre0", bvi: false }] }), c), {
+      key: "memberInFeature", values: { name: "vppgre0" },
+    });
+    assert.deepEqual(vppProblem("xconnect", null, createForm("xconnect", "vppxcon1", { members: ["eth4", "eth3"] }), c), {
+      key: "memberInFeature", values: { name: "eth3" },
+    });
+    // A stored member is not re-checked.
+    const own = bond({ members: ["eth3"] });
+    assert.equal(problemKey("bonding", own, vppForm("bonding", own), { ...c, rows: rows({ bonding: [own] }) }), null);
+  });
+
+  it("a GRE that a bridge holds keeps tunnel type teb", () => {
+    const held = gre({ tunnel_type: "teb" });
+    const c = ctx({ rows: rows({ gre: [held], bridge: [bridge({ name: "vppbr3", members: [{ interface: "vppgre0", bvi: false }] })] }) });
+    assert.deepEqual(vppProblem("gre", held, edit("gre", held, { tunnel_type: "l3" }), c), {
+      key: "greInBridgeNotTeb", values: { bridge: "vppbr3" },
+    });
+    assert.equal(problemKey("gre", held, edit("gre", held, { description: "x" }), c), null);
+    const free = gre({ name: "vppgre1", tunnel_type: "teb" });
+    assert.equal(problemKey("gre", free, edit("gre", free, { tunnel_type: "l3" }), { ...c, rows: rows({ ...c.rows, gre: [held, free] }) }), null);
   });
 
   it("member ownership crosses sub-types (verify_member_conflicts)", () => {
@@ -711,6 +763,13 @@ describe("vppMemberOptions", () => {
     assert.equal(vppMemberOwner("vppbond0", "vppxcon1", c.rows), "vppbr1");
     assert.equal(vppMemberOwner("eth1", "vppbond0", c.rows), null);
     assert.equal(vppMemberOwner("eth4", "vppbr2", c.rows), null);
+  });
+
+  it("drops interfaces a VPP feature holds", () => {
+    const f = { ...c, featureInterfaces: ["eth4", "vppgre0"] };
+    assert.deepEqual(vppMemberOptions("bonding", "vppbond0", f), ["eth1"]);
+    assert.deepEqual(vppMemberOptions("bridge", "vppbr2", f), ["vppbond1", "vpplo0", "vppvxlan0", "vppbond1.10", "vpplo0.5"]);
+    assert.deepEqual(vppMemberOptions("xconnect", "vppxcon1", f), ["vppvxlan0", "vppxcon0"]);
   });
 
   it("tunnels and loopbacks have no members", () => {

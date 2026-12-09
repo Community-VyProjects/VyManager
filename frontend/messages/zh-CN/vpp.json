@@ -25,6 +25,7 @@
   "delete": {
     "title": "删除 VPP {type}：{name}",
     "confirm": "这将从路由器中移除该配置。",
+    "inUse": "{name} 是 {owner} 的成员。请先从 {owner} 中移除。",
     "failed": "删除 VPP 接口失败"
   },
   "modal": {
@@ -52,6 +53,8 @@
     "vniRequired": "必须填写 VNI。",
     "addressInvalid": "{value} 不是带前缀长度的 IP 地址。",
     "memberInvalid": "{name} 不能作为此类接口的成员。",
+    "memberInFeature": "{name} 已被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用，不能作为成员。",
+    "greInBridgeNotTeb": "此 GRE 是网桥 {bridge} 的成员，隧道类型必须保持为 teb。",
     "memberInUse": "{name} 已是 {owner} 的成员。",
     "xconnectMemberCount": "XConnect 必须正好有 {count} 个成员。",
     "bviNotLoopback": "{name}：只有 VPP 环回成员可以设为 BVI。",

@@ -21,6 +21,7 @@ import type {
 import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { isIPAddressLeaf } from "./ip-address-leaf";
 import { isInterfaceAddress } from "../validators/interface-address";
+import { IPV6_MIN_MTU } from "./vxlan-save-ops";
 import { isValidMACAddress } from "../validators/firewall";
 import { inRange, type NumberRange } from "../validators/number-range";
 
@@ -29,6 +30,18 @@ import { inRange, type NumberRange } from "../validators/number-range";
 // ============================================================================
 
 export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
+/**
+ * Bond, GRE, IPIP and VXLAN verify run `verify_mtu_ipv6`, which refuses an MTU
+ * below 1280 unless `ipv6 address no-default-link-local` is set; VPP interfaces
+ * have no ipv6 node, so the floor always applies. Loopback and vif MTU do not.
+ */
+export const IPV6_MTU_RANGE: NumberRange = { min: IPV6_MIN_MTU, max: MTU_RANGE.max };
+const IPV6_MTU_TYPES: ReadonlySet<VppSubType> = new Set(["bonding", "gre", "ipip", "vxlan"]);
+
+/** The MTU range the lab accepts on this sub-type's own `mtu` leaf. */
+export function vppMtuRange(subType: VppSubType): NumberRange {
+  return IPV6_MTU_TYPES.has(subType) ? IPV6_MTU_RANGE : MTU_RANGE;
+}
 export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
 export const GRE_KEY_RANGE: NumberRange = { min: 0, max: 4294967295 };
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
@@ -428,6 +441,8 @@ export interface VppSaveContext {
   settingsInterfaces: string[];
   /** `capabilities.values.vif_address_keywords` (dhcp, dhcpv6). */
   vifAddressKeywords: string[];
+  /** Interfaces a VPP feature already holds (`verify_vpp_interface_not_in_feature`). */
+  featureInterfaces: string[];
 }
 
 function configuredNames(rows: VppRows, types: VppSubType[]): string[] {
@@ -484,11 +499,18 @@ export function vppMemberOwner(member: string, self: string, rows: VppRows): str
 
 /**
  * Names the member picker offers: interfaces the lab accepts for this
- * sub-type, minus the interface itself and members any other bond, bridge or
- * xconnect already holds.
+ * sub-type, minus the interface itself, members any other bond, bridge or
+ * xconnect already holds, and interfaces a VPP feature uses.
  */
 export function vppMemberOptions(subType: VppSubType, self: string, ctx: VppSaveContext): string[] {
-  return allowedMembers(subType, self, ctx).filter((n) => vppMemberOwner(n, self, ctx.rows) === null);
+  return allowedMembers(subType, self, ctx).filter(
+    (n) => vppMemberOwner(n, self, ctx.rows) === null && !ctx.featureInterfaces.includes(n),
+  );
+}
+
+/** The bridges that list `gre` as a member. */
+function bridgesHolding(gre: string, rows: VppRows): string[] {
+  return rows.bridge.filter((b) => b.members.some((m) => m.interface === gre)).map((b) => b.name);
 }
 
 // ============================================================================
@@ -515,6 +537,8 @@ export type VppProblemKey =
   | "addressInvalid"
   | "memberInvalid"
   | "memberInUse"
+  | "memberInFeature"
+  | "greInBridgeNotTeb"
   | "xconnectMemberCount"
   | "bviNotLoopback"
   | "bviMultiple"
@@ -567,6 +591,7 @@ function memberProblem(
     if (stored.includes(name)) continue;
     const owner = vppMemberOwner(name, self, ctx.rows);
     if (owner) return problem("memberInUse", { name, owner });
+    if (ctx.featureInterfaces.includes(name)) return problem("memberInFeature", { name });
     if (!allowed.includes(name)) return problem("memberInvalid", { name });
   }
   return null;
@@ -623,7 +648,8 @@ export function vppProblem(
     if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return problem("nameExists", { name: n.name });
   }
   if (length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  if (!inRange(n.mtu, MTU_RANGE)) return problem("mtuRange", bounds(MTU_RANGE));
+  const mtuRange = vppMtuRange(subType);
+  if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {
     if (!isValidMACAddress(n.mac)) return problem("macInvalid");
     if (subType === "bonding" && !isUnicastMac(n.mac)) return problem("macMulticast");
@@ -633,6 +659,11 @@ export function vppProblem(
     if (endpoints) return endpoints;
   }
   if (has("tunnel_type") && !n.tunnel_type) return problem("tunnelTypeRequired");
+  if (subType === "gre" && original && n.tunnel_type !== "teb") {
+    // A bridge's GRE member must stay teb (bridge verify).
+    const [bridge] = bridgesHolding(original.name, ctx.rows);
+    if (bridge) return problem("greInBridgeNotTeb", { bridge });
+  }
   if (!inRange(n.key, GRE_KEY_RANGE)) return problem("keyRange", bounds(GRE_KEY_RANGE));
   if (has("vni")) {
     if (!n.vni) return problem("vniRequired");

@@ -67,8 +67,24 @@ describe("VPP dialogs", () => {
   it("deletes through the shared page confirm dialog", () => {
     const page = source("../../app/network/interfaces/page.tsx");
     assert.ok(page.includes("<PageConfirmDialog open={deleteVppOpen} onOpenChange={setDeleteVppOpen} action={deleteVppAction} />"));
-    assert.ok(page.includes("run: () => vppService.deleteInterface(target.subType, target.name),"));
+    assert.ok(page.includes("return vppService.deleteInterface(target.subType, target.name);"));
     assert.ok(!page.includes("DeleteVppModal"));
+  });
+
+  it("refuses to delete a bond, bridge or xconnect member without posting", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.match(
+      page,
+      /run: async \(\) => \{[\s\S]{0,200}?const owner = vppMemberOwner\(target\.name, target\.name, vppRows\);\s*if \(owner\) \{\s*const refused: ApiError = \{ message: tVpp\("delete\.inUse", \{ name: target\.name, owner \}\) \};\s*throw refused;\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
+    );
+  });
+
+  it("passes feature interfaces to the modal and counts the footer per tab", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.ok(page.includes("setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);"));
+    assert.ok(page.includes("featureInterfaces={vppFeatureInterfaces}"));
+    assert.ok(page.includes('t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })'));
+    assert.ok(source("./VppModal.tsx").includes("range(vppMtuRange(st))"));
   });
 
   it("gates VPP writes on the VPP or Interfaces feature group", () => {

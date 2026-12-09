@@ -43,6 +43,7 @@ import {
   vppForm,
   vppHas,
   vppMemberOptions,
+  vppMtuRange,
   vppProblem,
   withDrafts,
   type VppDrafts,
@@ -65,6 +66,8 @@ interface VppModalProps {
   rows: VppRows;
   /** Names under `vpp settings interface`. */
   settingsInterfaces: string[];
+  /** Interfaces a VPP feature already holds. */
+  featureInterfaces: string[];
   /** The interface being edited, or null when creating. */
   existing?: VppAnyConfig | null;
   /** Sub-type of `existing`. Ignored on create, where the operator picks one. */
@@ -84,6 +87,7 @@ export function VppModal({
   capabilities,
   rows,
   settingsInterfaces,
+  featureInterfaces,
   existing,
   existingSubType,
 }: VppModalProps) {
@@ -114,6 +118,7 @@ export function VppModal({
     rows,
     settingsInterfaces,
     vifAddressKeywords: values?.vif_address_keywords || [],
+    featureInterfaces,
   };
 
   const patch = (fields: Partial<VppForm>) => setDraft((d) => ({ ...d, ...fields }));
@@ -307,7 +312,7 @@ export function VppModal({
           {textField(st, "key", t("form.key"), range(GRE_KEY_RANGE), true)}
           {textField(st, "vni", t("form.vni"), range(VNI_RANGE), true)}
           {textField(st, "mac", t("form.macAddress"), example("02:00:00:00:00:01"))}
-          {textField(st, "mtu", t("form.mtu"), range(MTU_RANGE), true)}
+          {textField(st, "mtu", t("form.mtu"), range(vppMtuRange(st)), true)}
         </div>
 
         <div className="space-y-2">

@@ -25,6 +25,7 @@
   "delete": {
     "title": "Delete VPP {type}: {name}",
     "confirm": "This removes the configuration from the router.",
+    "inUse": "{name} is a member of {owner}. Remove it from {owner} first.",
     "failed": "Failed to delete VPP interface"
   },
   "modal": {
@@ -52,6 +53,8 @@
     "vniRequired": "VNI is required.",
     "addressInvalid": "{value} is not an IP address with a prefix length.",
     "memberInvalid": "{name} cannot be a member of this interface type.",
+    "memberInFeature": "{name} is used by a VPP feature (NAT, ACL, IPFIX or sFlow) and cannot be a member.",
+    "greInBridgeNotTeb": "This GRE is a member of bridge {bridge}, so its tunnel type must stay teb.",
     "memberInUse": "{name} is already a member of {owner}.",
     "xconnectMemberCount": "An XConnect needs exactly {count, plural, one {# member} other {# members}}.",
     "bviNotLoopback": "{name}: BVI is allowed only on a VPP loopback member.",

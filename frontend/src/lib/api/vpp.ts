@@ -127,6 +127,8 @@ export interface VppConfigResponse {
   total: number;
   /** Names under `vpp settings interface`, the interfaces VPP drives. */
   settings_interfaces: string[];
+  /** Interfaces a VPP feature (NAT, ACL, IPFIX, sFlow) already holds; none may be a member. */
+  feature_interfaces: string[];
 }
 
 export interface VppBatchOperation {

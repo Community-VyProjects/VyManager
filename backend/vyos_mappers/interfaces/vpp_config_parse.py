@@ -141,8 +141,35 @@ _PARSERS = {
 }
 
 
+def _feature_interfaces(vpp_root: Dict[str, Any]) -> List[str]:
+    """Interfaces a VPP feature (NAT, ACL, IPFIX, sFlow) already uses.
+
+    The lab's ``verify_vpp_interface_not_in_feature`` refuses these as bond,
+    bridge or cross-connect members.
+    """
+    names = set()
+    nat = _section(vpp_root, "nat")
+    nat44 = _section(nat, "nat44")
+    for family in (_section(nat, "cgnat"), nat44):
+        interface = _section(family, "interface")
+        for side in ("inside", "outside"):
+            names.update(_as_list(interface.get(side)))
+    pool = _section(nat44, "address-pool")
+    for kind in ("translation", "twice-nat"):
+        names.update(_as_list(_section(pool, kind).get("interface")))
+    for rule in _tags(_section(nat44, "exclude"), "rule").values():
+        names.update(_as_list(rule.get("external-interface")))
+    acl = _section(vpp_root, "acl")
+    for family in ("ip", "mac"):
+        names.update(_tags(_section(acl, family), "interface"))
+    names.update(_tags(_section(vpp_root, "ipfix"), "interface"))
+    names.update(_as_list(_section(vpp_root, "sflow").get("interface")))
+    return sorted(names)
+
+
 def parse_config(_mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Every VPP interface by sub-type, plus the VPP settings interface names.
+    """Every VPP interface by sub-type, plus the VPP settings interface names
+    and the interfaces VPP features hold.
 
     An unconfigured device returns the same keys with empty lists.
     """
@@ -152,6 +179,7 @@ def parse_config(_mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> 
         for sub_type in SUB_TYPES
     }
     result["total"] = sum(len(result[sub_type]) for sub_type in SUB_TYPES)
-    settings = _section(_section(full_config, "vpp"), "settings")
-    result["settings_interfaces"] = sorted(_tags(settings, "interface"))
+    vpp_root = _section(full_config, "vpp")
+    result["settings_interfaces"] = sorted(_tags(_section(vpp_root, "settings"), "interface"))
+    result["feature_interfaces"] = _feature_interfaces(vpp_root)
     return result
