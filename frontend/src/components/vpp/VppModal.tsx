@@ -70,6 +70,8 @@ interface VppModalProps {
   featureInterfaces: string[];
   /** Names under `service pppoe-server interface`. */
   pppoeServerInterfaces: string[];
+  /** Static addresses on the VPP ethernets and their vifs, offered as tunnel sources. */
+  tunnelSourceAddresses: string[];
   /** The interface being edited, or null when creating. */
   existing?: VppAnyConfig | null;
   /** Sub-type of `existing`. Ignored on create, where the operator picks one. */
@@ -91,6 +93,7 @@ export function VppModal({
   settingsInterfaces,
   featureInterfaces,
   pppoeServerInterfaces,
+  tunnelSourceAddresses,
   existing,
   existingSubType,
 }: VppModalProps) {
@@ -202,7 +205,14 @@ export function VppModal({
   const example = (value: string) => t("form.examplePlaceholder", { value });
   const range = (r: { min: number; max: number }) => tc("rangePlaceholder", r);
 
-  const textField = (st: VppSubType, field: TextField, label: string, placeholder: string, numeric = false) =>
+  const textField = (
+    st: VppSubType,
+    field: TextField,
+    label: string,
+    placeholder: string,
+    numeric = false,
+    suggestions: string[] = [],
+  ) =>
     vppHas(st, field) ? (
       <div className="space-y-2">
         <Label htmlFor={`vpp-${field}`}>{label}</Label>
@@ -216,7 +226,15 @@ export function VppModal({
           placeholder={placeholder}
           inputMode={numeric ? "numeric" : undefined}
           className={field === "mac" ? "font-mono" : undefined}
+          list={suggestions.length > 0 ? `vpp-${field}-options` : undefined}
         />
+        {suggestions.length > 0 && (
+          <datalist id={`vpp-${field}-options`}>
+            {suggestions.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+        )}
       </div>
     ) : null;
 
@@ -291,7 +309,7 @@ export function VppModal({
 
         {(vppHas(st, "remote") || vppHas(st, "source_address")) && (
           <div className="grid grid-cols-2 gap-4">
-            {textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"))}
+            {textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), false, tunnelSourceAddresses)}
             {textField(st, "remote", t("form.remoteIp"), example("192.0.2.2"))}
           </div>
         )}

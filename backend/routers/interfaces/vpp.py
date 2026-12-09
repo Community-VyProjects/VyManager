@@ -137,6 +137,7 @@ class VppConfigResponse(BaseModel):
     settings_interfaces: List[str] = Field(default_factory=list)
     feature_interfaces: List[str] = Field(default_factory=list)
     pppoe_server_interfaces: List[str] = Field(default_factory=list)
+    tunnel_source_addresses: List[str] = Field(default_factory=list)
 
 
 # =============================================================================

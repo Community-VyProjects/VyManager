@@ -394,6 +394,7 @@ function InterfacesPageInner() {
   const [vppSettingsInterfaces, setVppSettingsInterfaces] = useState<string[]>([]);
   const [vppFeatureInterfaces, setVppFeatureInterfaces] = useState<string[]>([]);
   const [vppPppoeServerInterfaces, setVppPppoeServerInterfaces] = useState<string[]>([]);
+  const [vppTunnelSourceAddresses, setVppTunnelSourceAddresses] = useState<string[]>([]);
   // The subject stays set after close so the dialog does not flip mode while it animates out;
   // the key changes per open so the modal seeds its form from props.
   const [vppModalOpen, setVppModalOpen] = useState(false);
@@ -598,6 +599,7 @@ function InterfacesPageInner() {
       setVppSettingsInterfaces(vpp?.settings_interfaces ?? []);
       setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);
       setVppPppoeServerInterfaces(vpp?.pppoe_server_interfaces ?? []);
+      setVppTunnelSourceAddresses(vpp?.tunnel_source_addresses ?? []);
       setVtiInterfaces(vtiData?.interfaces ?? []);
       setVtiCapabilities(vtiCapData);
       setWirelessInterfaces(wirelessData?.interfaces ?? []);
@@ -4673,6 +4675,7 @@ function InterfacesPageInner() {
         settingsInterfaces={vppSettingsInterfaces}
         featureInterfaces={vppFeatureInterfaces}
         pppoeServerInterfaces={vppPppoeServerInterfaces}
+        tunnelSourceAddresses={vppTunnelSourceAddresses}
         existing={editingVpp?.data ?? null}
         existingSubType={editingVpp?.subType ?? null}
       />

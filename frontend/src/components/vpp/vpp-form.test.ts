@@ -82,6 +82,12 @@ describe("VPP dialogs", () => {
     }
     assert.ok(page.includes("setVppPppoeServerInterfaces(vpp?.pppoe_server_interfaces ?? []);"));
     assert.ok(page.includes("pppoeServerInterfaces={vppPppoeServerInterfaces}"));
+    // Tunnel sources: loaded on the page, offered by the modal's source address box.
+    assert.ok(page.includes("setVppTunnelSourceAddresses(vpp?.tunnel_source_addresses ?? []);"));
+    assert.ok(page.includes("tunnelSourceAddresses={vppTunnelSourceAddresses}"));
+    const modal = source("./VppModal.tsx");
+    assert.ok(modal.includes('textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), false, tunnelSourceAddresses)'));
+    assert.ok(modal.includes("<datalist id={`vpp-${field}-options`}>"));
     // The hold logic lives in vpp-save-ops, not inline in the page.
     assert.ok(!page.includes("vppMemberOwner("));
     assert.ok(!page.includes(".startsWith(`${target.name}.`)"));

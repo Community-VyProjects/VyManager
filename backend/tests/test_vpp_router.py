@@ -27,7 +27,7 @@ ROLLING = "2026.09.23-0027-rolling"
 
 def _tree():
     """Every VPP leaf on 1.5, in the JSON shape the device returns."""
-    return {
+    tree = {
         "interfaces": {
             "vpp": {
                 "bonding": {
@@ -124,6 +124,17 @@ def _tree():
         },
         "service": {"pppoe-server": {"interface": {"vppbond0.10": {}, "eth3": {"vlan": "20"}}}},
     }
+    tree["interfaces"]["ethernet"] = {
+        "eth1": {
+            "address": ["203.0.113.1/24", "dhcp", "2001:db8::1/64"],
+            "vif": {"10": {"address": "198.51.100.5/24"}},
+            "vif-s": {"20": {"address": ["192.0.2.33/28", "dhcpv6"]}},
+        },
+        "eth2": {"address": "dhcp"},
+        # Not a VPP settings interface: its address is no tunnel source.
+        "eth0": {"address": "192.0.2.200/24"},
+    }
+    return tree
 
 
 def _client(monkeypatch, version, full_config=None, session_error=None, status=200):
@@ -219,6 +230,7 @@ def test_parse_config_fills_every_leaf_through_the_response_model():
         "eth10", "eth11", "eth12", "eth13", "eth14", "eth15", "eth16", "eth5", "eth6", "eth7", "eth8", "eth9",
     ]
     assert response.pppoe_server_interfaces == ["eth3", "vppbond0.10"]
+    assert response.tunnel_source_addresses == ["192.0.2.33", "198.51.100.5", "2001:db8::1", "203.0.113.1"]
 
 
 @pytest.mark.parametrize("version", ["1.4.3", ROLLING])
@@ -237,6 +249,7 @@ def test_unconfigured_returns_the_same_shape(version):
         "settings_interfaces": [],
         "feature_interfaces": [],
         "pppoe_server_interfaces": [],
+        "tunnel_source_addresses": [],
     }
 
 

@@ -180,9 +180,29 @@ def _pppoe_server_interfaces(version: str, full_config: Dict[str, Any]) -> List[
     return sorted(row["interface"] for row in pppoe.parse_config(full_config)["interfaces"])
 
 
+def _tunnel_source_addresses(full_config: Dict[str, Any], settings: List[str]) -> List[str]:
+    """Static addresses on the VPP ethernets and their ``vif``/``vif-s``.
+
+    The lab's ``verify_vpp_tunnel_source_address`` takes a GRE, IPIP or VXLAN
+    source only when it is assigned on one of those interfaces. A DHCP lease
+    also counts there, so the screen offers these and still takes free text.
+    """
+    ethernet = _section(_section(full_config, "interfaces"), "ethernet")
+    addresses = set()
+    for name in settings:
+        eth = _section(ethernet, name)
+        nodes = [eth, *_tags(eth, "vif").values(), *_tags(eth, "vif-s").values()]
+        for node in nodes:
+            for address in _as_list(node.get("address")):
+                if "/" in address:
+                    addresses.add(address.split("/", 1)[0])
+    return sorted(addresses)
+
+
 def parse_config(mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
     """Every VPP interface by sub-type, plus the VPP settings interface names,
-    the interfaces VPP features hold and the PPPoE server interfaces.
+    the interfaces VPP features hold, the PPPoE server interfaces and the
+    addresses a tunnel may use as its source.
 
     An unconfigured device returns the same keys with empty lists.
     """
@@ -196,4 +216,5 @@ def parse_config(mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> D
     result["settings_interfaces"] = sorted(_tags(_section(vpp_root, "settings"), "interface"))
     result["feature_interfaces"] = _feature_interfaces(vpp_root)
     result["pppoe_server_interfaces"] = _pppoe_server_interfaces(mapper.version, full_config)
+    result["tunnel_source_addresses"] = _tunnel_source_addresses(full_config, result["settings_interfaces"])
     return result

@@ -131,6 +131,8 @@ export interface VppConfigResponse {
   feature_interfaces: string[];
   /** Names under `service pppoe-server interface` (e.g. `vppbond0.10`). */
   pppoe_server_interfaces: string[];
+  /** Static addresses on the VPP ethernets and their vif/vif-s: tunnel source suggestions. */
+  tunnel_source_addresses: string[];
 }
 
 export interface VppBatchOperation {
