@@ -29,7 +29,9 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { AlertCircle, ArrowRight, ChevronDown, RefreshCw, Trash2 } from "lucide-react";
+import { ArrowRight, ChevronDown, RefreshCw, Trash2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import type { ApiError } from "@/lib/types/api";
 import {
   firewallIPv4Service,
   type FirewallRule,
@@ -992,13 +994,13 @@ export function ZoneRulePanel({
         const nextNum = getNextRuleNumber(chainRules);
         const response = await service.createRule(resolvedChain, nextNum, true, config);
         if (!response.success) {
-          setError(response.error || tc("operationFailed"));
+          setError(response.error || t("rulePanel.saveFailed"));
           return;
         }
       } else if (mode === "edit" && rule) {
         const response = await service.updateRule(resolvedChain, rule.rule_number, true, config, rule);
         if (!response.success) {
-          setError(response.error || tc("operationFailed"));
+          setError(response.error || t("rulePanel.saveFailed"));
           return;
         }
       }
@@ -1006,7 +1008,7 @@ export function ZoneRulePanel({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("rulePanel.saveFailed"));
+      setError((err as ApiError).message || t("rulePanel.saveFailed"));
     } finally {
       setLoading(false);
     }
@@ -1039,7 +1041,7 @@ export function ZoneRulePanel({
 
       const response = await service.reorderRules({ chain: resolvedChain, is_custom_chain: true, rules: reorderItems });
       if (!response.success) {
-        setError(response.error || tc("operationFailed"));
+        setError(response.error || t("rulePanel.deleteFailed"));
         return;
       }
 
@@ -1055,7 +1057,7 @@ export function ZoneRulePanel({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("rulePanel.deleteFailed"));
+      setError((err as ApiError).message || t("rulePanel.deleteFailed"));
     } finally {
       setDeleteLoading(false);
     }
@@ -1084,7 +1086,7 @@ export function ZoneRulePanel({
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
+    <Sheet open={open} onOpenChange={(next) => { if (!loading && !deleteLoading) onOpenChange(next); }}>
       <SheetContent side="right" className="w-[540px] p-0 flex flex-col overflow-hidden">
         {/* Sticky header */}
         <div className="px-6 py-4 border-b bg-background shrink-0">
@@ -1145,12 +1147,7 @@ export function ZoneRulePanel({
         {/* Scrollable body */}
         <ScrollArea className="flex-1 min-h-0">
           <div className="px-6 py-4 space-y-4">
-            {error && (
-              <div className="flex items-start gap-2 bg-destructive/10 border border-destructive/20 rounded-lg px-3 py-2">
-                <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-                <p className="text-xs text-destructive">{error}</p>
-              </div>
-            )}
+            <FormErrorLine message={error} />
 
             <div className="space-y-6">
               {/* ── BASIC ─────────────────────────────────────────────────── */}
@@ -2156,7 +2153,7 @@ export function ZoneRulePanel({
                 </Button>
               )}
               <div className="flex items-center gap-2 ml-auto">
-                <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)}>
+                <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)} disabled={loading}>
                   {canEdit ? tc("cancel") : tc("close")}
                 </Button>
                 {canEdit && (

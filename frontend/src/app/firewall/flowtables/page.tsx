@@ -174,7 +174,7 @@ export default function FlowtablesPage() {
             </div>
             {capabilities && (
               <div className="ml-auto flex items-center gap-2">
-                {capabilities.features.hardware_offload.supported && (
+                {capabilities.offload_types.includes("hardware") && (
                   <Badge variant="outline" className="gap-1 bg-purple-500/10 text-purple-500 border-purple-500/20">
                     <Cpu className="h-3 w-3" />
                     {t("page.hwOffload")}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -10,31 +10,33 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
-import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, CheckCircle2, Loader2, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { VrfMultiSelect } from "@/components/ui/vrf-multi-select";
+import { CheckCircle2, Loader2 } from "lucide-react";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
-import { showService } from "@/lib/api/show";
-import type { InterfaceName } from "@/lib/api/show";
+import { zoneDraft, zoneProblem, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
+import type { ApiError } from "@/lib/types/api";
+
+/** The name /provision gives the local zone when the device has none. */
+const NEW_LOCAL_ZONE = "LOCAL";
 
 interface CreateZoneModalProps {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: ZonesCapabilities | null;
   existingZones: FirewallZone[];
 }
 
-const ZONE_NAME_RE = /^[a-zA-Z0-9][\w\-.]*$/;
-
+/** Mount with a key per opening: the form is seeded once. */
 export function CreateZoneModal({
-  open,
   onOpenChange,
   onSuccess,
   capabilities,
@@ -45,110 +47,67 @@ export function CreateZoneModal({
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draft, setDraft] = useState<ZoneDraft>(() => zoneDraft(null));
 
-  // Available interfaces from show endpoint
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-  const [loadingInterfaces, setLoadingInterfaces] = useState(false);
-
-  // Form fields
-  const [zoneName, setZoneName] = useState("");
-  const [description, setDescription] = useState("");
-  const [defaultAction, setDefaultAction] = useState("drop");
-  const [defaultLog, setDefaultLog] = useState(false);
-  const [interfaces, setInterfaces] = useState<string[]>([]);
-  const [vrfs, setVrfs] = useState<string[]>([]);
+  const set = <K extends keyof ZoneDraft>(key: K) => (value: ZoneDraft[K]) =>
+    setDraft((prev) => ({ ...prev, [key]: value }));
 
   const nonLocalPeers = existingZones.filter((z) => !z.local_zone);
   const isFirstZone = nonLocalPeers.length === 0;
+  const deviceLocal = existingZones.find((z) => z.local_zone)?.name ?? null;
+  const localName = deviceLocal ?? NEW_LOCAL_ZONE;
+  const createsLocal = isFirstZone && !deviceLocal;
+  const zoneName = draft.name;
 
-  // Interfaces already assigned to an existing zone — exclude from selection
-  const usedInterfaces = new Set(existingZones.flatMap((z) => z.interfaces));
+  // Interfaces already assigned to another zone are not offered.
+  const usedMembers = new Set(existingZones.flatMap((z) => [...z.interfaces, ...z.vrfs]));
 
-  // Load interfaces when modal opens
-  useEffect(() => {
-    if (!open) return;
-    setLoadingInterfaces(true);
-    showService
-      .getAllInterfaces()
-      .then((res) => setAvailableInterfaces(res.interfaces))
-      .catch(() => setAvailableInterfaces([]))
-      .finally(() => setLoadingInterfaces(false));
-  }, [open]);
-
-  const reset = () => {
-    setZoneName("");
-    setDescription("");
-    setDefaultAction("drop");
-    setDefaultLog(false);
-    setInterfaces([]);
-    setVrfs([]);
-    setError(null);
-    setDone(false);
-    setAvailableInterfaces([]);
-  };
-
-  const handleClose = () => {
-    if (done) onSuccess();
-    reset();
-    onOpenChange(false);
-  };
-
-  const toggleInterface = (name: string) => {
-    setInterfaces((prev) =>
-      prev.includes(name) ? prev.filter((i) => i !== name) : [...prev, name]
-    );
+  const close = (open: boolean) => {
+    if (loading) return;
+    if (!open && done) onSuccess();
+    onOpenChange(open);
   };
 
   const handleSubmit = async () => {
-    if (!zoneName.trim()) {
-      setError(t("zoneForm.nameRequired"));
-      return;
-    }
-    if (!ZONE_NAME_RE.test(zoneName)) {
-      setError(
-        t("zoneForm.nameInvalid")
-      );
-      return;
-    }
-    if (interfaces.length === 0) {
-      setError(t("zoneForm.interfaceRequired"));
-      return;
-    }
-    if (existingZones.some((z) => z.name === zoneName)) {
-      setError(t("createZone.alreadyExists", { name: zoneName }));
-      return;
-    }
-
-    setLoading(true);
     setError(null);
-
+    const check = zoneProblem(null, draft, existingZones);
+    if (check) {
+      setError(t(`zoneForm.${check.problem}`, { name: check.name ?? draft.name }));
+      return;
+    }
+    setLoading(true);
     try {
-      await firewallZonesService.provisionZone(
-        zoneName,
-        {
-          description: description || null,
-          defaultAction,
-          defaultLog,
-          interfaces,
-          vrfs,
-        },
-        nonLocalPeers.map((z) => z.name),
-        isFirstZone
-      );
+      await firewallZonesService.provisionZone(draft, nonLocalPeers.map((z) => z.name), isFirstZone);
       setDone(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("createZone.createFailed"));
+      setError((err as ApiError).message || t("createZone.createFailed"));
     } finally {
       setLoading(false);
     }
   };
 
-  const supportsVrf = capabilities?.features.member_vrf.supported ?? false;
+  const chainBadges = (variant: "secondary" | "outline") => (
+    <div className="flex flex-wrap gap-1">
+      <Badge variant={variant} className="font-mono text-xs">{zoneName}-{zoneName}</Badge>
+      {nonLocalPeers.map((peer) => (
+        <Badge key={`a-${peer.name}`} variant={variant} className="font-mono text-xs">
+          {zoneName}-{peer.name}
+        </Badge>
+      ))}
+      {nonLocalPeers.map((peer) => (
+        <Badge key={`b-${peer.name}`} variant={variant} className="font-mono text-xs">
+          {peer.name}-{zoneName}
+        </Badge>
+      ))}
+      <Badge variant={variant} className="font-mono text-xs">{localName}-{zoneName}</Badge>
+      <Badge variant={variant} className="font-mono text-xs">{zoneName}-{localName}</Badge>
+    </div>
+  );
 
   // Success summary screen
   if (done) {
     return (
-      <Dialog open={open} onOpenChange={onOpenChange}>
+      <Dialog open onOpenChange={close}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
@@ -165,7 +124,7 @@ export function CreateZoneModal({
               })}
             </p>
 
-            {isFirstZone && (
+            {createsLocal && (
               <p className="text-sm text-muted-foreground">
                 {t.rich("createZone.localCreated", {
                   code: (chunks) => <span className="font-mono">{chunks}</span>,
@@ -173,53 +132,19 @@ export function CreateZoneModal({
               </p>
             )}
 
-            {nonLocalPeers.length > 0 && (
-              <div className="space-y-1">
-                <p className="text-sm font-medium">{t("createZone.autoChains")}</p>
-                <div className="flex flex-wrap gap-1">
-                  <Badge variant="secondary" className="font-mono text-xs">
-                    {zoneName}-{zoneName}
-                  </Badge>
-                  {nonLocalPeers.map((peer) => (
-                    <Badge key={`a4-${peer.name}`} variant="secondary" className="font-mono text-xs">
-                      {zoneName}-{peer.name}
-                    </Badge>
-                  ))}
-                  {nonLocalPeers.map((peer) => (
-                    <Badge key={`b4-${peer.name}`} variant="secondary" className="font-mono text-xs">
-                      {peer.name}-{zoneName}
-                    </Badge>
-                  ))}
-                  <Badge variant="secondary" className="font-mono text-xs">
-                    LOCAL-{zoneName}
-                  </Badge>
-                  <Badge variant="secondary" className="font-mono text-xs">
-                    {zoneName}-LOCAL
-                  </Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t("createZone.autoChainsHelp")}
-                </p>
-              </div>
-            )}
-
-            {isFirstZone && (
-              <div className="space-y-1">
-                <p className="text-sm font-medium">{t("createZone.provisionedChains")}</p>
-                <div className="flex flex-wrap gap-1">
-                  <Badge variant="secondary" className="font-mono text-xs">{zoneName}-{zoneName}</Badge>
-                  <Badge variant="secondary" className="font-mono text-xs">LOCAL-{zoneName}</Badge>
-                  <Badge variant="secondary" className="font-mono text-xs">{zoneName}-LOCAL</Badge>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  {t("createZone.provisionedChainsHelp")}
-                </p>
-              </div>
-            )}
+            <div className="space-y-1">
+              <p className="text-sm font-medium">
+                {isFirstZone ? t("createZone.provisionedChains") : t("createZone.autoChains")}
+              </p>
+              {chainBadges("secondary")}
+              <p className="text-xs text-muted-foreground">
+                {isFirstZone ? t("createZone.provisionedChainsHelp") : t("createZone.autoChainsHelp")}
+              </p>
+            </div>
           </div>
 
           <DialogFooter>
-            <Button onClick={handleClose}>{t("createZone.done")}</Button>
+            <Button onClick={() => close(false)}>{t("createZone.done")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -227,23 +152,18 @@ export function CreateZoneModal({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open onOpenChange={close}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("createZone.title")}</DialogTitle>
           <DialogDescription>
             {t("createZone.description")}
-            {isFirstZone && t("createZone.descriptionFirst")}
+            {createsLocal && t("createZone.descriptionFirst")}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-5 py-2">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-              <pre className="text-sm text-destructive whitespace-pre-wrap font-mono break-all">{error}</pre>
-            </div>
-          )}
+          <FormErrorLine message={error} />
 
           {/* Basic */}
           <div className="space-y-4">
@@ -255,8 +175,8 @@ export function CreateZoneModal({
               </Label>
               <Input
                 id="zone-name"
-                value={zoneName}
-                onChange={(e) => setZoneName(e.target.value)}
+                value={draft.name}
+                onChange={(e) => set("name")(e.target.value)}
                 placeholder={t("zoneForm.namePlaceholder")}
                 className="font-mono"
                 disabled={loading}
@@ -270,8 +190,8 @@ export function CreateZoneModal({
               <Label htmlFor="description">{tc("description")}</Label>
               <Input
                 id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
+                value={draft.description}
+                onChange={(e) => set("description")(e.target.value)}
                 placeholder={tc("optionalDescription")}
                 disabled={loading}
               />
@@ -280,15 +200,15 @@ export function CreateZoneModal({
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="default-action">{t("zoneForm.defaultAction")}</Label>
-                <Select value={defaultAction} onValueChange={setDefaultAction} disabled={loading}>
-                  <SelectTrigger id="default-action">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="drop">{t("zoneForm.drop")}</SelectItem>
-                    <SelectItem value="reject">{t("zoneForm.reject")}</SelectItem>
-                  </SelectContent>
-                </Select>
+                <NamedListSelect
+                  id="default-action"
+                  value={draft.defaultAction}
+                  names={capabilities?.values.default_action || []}
+                  onValueChange={set("defaultAction")}
+                  noneLabel={tc("default")}
+                  labels={{ drop: t("zoneForm.drop"), reject: t("zoneForm.reject") }}
+                  disabled={loading}
+                />
               </div>
 
               <div className="space-y-2">
@@ -296,8 +216,8 @@ export function CreateZoneModal({
                 <div className="flex items-center gap-2 h-10">
                   <Checkbox
                     id="default-log"
-                    checked={defaultLog}
-                    onCheckedChange={(v) => setDefaultLog(!!v)}
+                    checked={draft.defaultLog}
+                    onCheckedChange={(v) => set("defaultLog")(!!v)}
                     disabled={loading}
                   />
                   <label htmlFor="default-log" className="text-sm cursor-pointer">
@@ -308,114 +228,42 @@ export function CreateZoneModal({
             </div>
           </div>
 
-          {/* Interfaces */}
+          {/* Members */}
           <div className="space-y-3">
             <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.interfaces")}</p>
 
             <div className="space-y-2">
-              <Label>{t("zoneForm.memberInterfaces")}</Label>
-              {loadingInterfaces ? (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground py-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  {t("zoneForm.loadingInterfaces")}
-                </div>
-              ) : availableInterfaces.filter((i) => !usedInterfaces.has(i.name)).length > 0 ? (
-                <div className="border rounded-md max-h-44 overflow-y-auto p-2 space-y-1">
-                  {availableInterfaces.filter((i) => !usedInterfaces.has(i.name)).map((iface) => (
-                    <div key={iface.name} className="flex items-center gap-2 py-0.5">
-                      <Checkbox
-                        id={`iface-${iface.name}`}
-                        checked={interfaces.includes(iface.name)}
-                        onCheckedChange={() => toggleInterface(iface.name)}
-                        disabled={loading}
-                      />
-                      <label
-                        htmlFor={`iface-${iface.name}`}
-                        className="text-sm font-mono cursor-pointer flex-1"
-                      >
-                        {iface.name}
-                        {iface.description && (
-                          <span className="text-xs text-muted-foreground ml-2 font-sans">{iface.description}</span>
-                        )}
-                      </label>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {availableInterfaces.length > 0
-                    ? t("zoneForm.allAssigned")
-                    : t("zoneForm.noInterfaces")}
-                </p>
-              )}
-
-              {interfaces.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {interfaces.map((iface) => (
-                    <Badge key={iface} variant="secondary" className="font-mono gap-1">
-                      {iface}
-                      <X
-                        className="h-3 w-3 cursor-pointer hover:text-destructive"
-                        onClick={() => toggleInterface(iface)}
-                      />
-                    </Badge>
-                  ))}
-                </div>
-              )}
+              <Label htmlFor="zone-interfaces">{t("zoneForm.memberInterfaces")}</Label>
+              <InterfaceMultiSelect
+                id="zone-interfaces"
+                values={draft.interfaces}
+                onChange={set("interfaces")}
+                filter={(iface) => !usedMembers.has(iface.name)}
+                className="font-mono"
+                disabled={loading}
+              />
             </div>
 
-            {supportsVrf && (
-              <div className="space-y-2">
-                <Label>{t("zoneForm.memberVrfs")}</Label>
-                <VrfSelect
-                  value=""
-                  onValueChange={(v) => {
-                    if (v && !vrfs.includes(v)) setVrfs([...vrfs, v]);
-                  }}
-                  filter={(v) => !vrfs.includes(v.name)}
-                  includeNone={false}
-                  placeholder={t("zoneForm.addVrf")}
-                  className="font-mono"
-                  disabled={loading}
-                />
-                {vrfs.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {vrfs.map((vrf) => (
-                      <Badge key={vrf} variant="secondary" className="font-mono gap-1">
-                        {vrf}
-                        <X
-                          className="h-3 w-3 cursor-pointer hover:text-destructive"
-                          onClick={() => setVrfs(vrfs.filter((v) => v !== vrf))}
-                        />
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
+            <div className="space-y-2">
+              <Label htmlFor="zone-vrfs">{t("zoneForm.memberVrfs")}</Label>
+              <VrfMultiSelect
+                id="zone-vrfs"
+                values={draft.vrfs}
+                onChange={set("vrfs")}
+                placeholder={t("zoneForm.addVrf")}
+                className="font-mono"
+                disabled={loading}
+              />
+            </div>
           </div>
 
           {/* Chain preview */}
-          {(nonLocalPeers.length > 0 || isFirstZone) && zoneName && (
+          {zoneName && (
             <div className="rounded-lg border bg-muted/20 p-4 space-y-2">
               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">
                 {t("createZone.willProvision")}
               </p>
-              <div className="flex flex-wrap gap-1">
-                <Badge variant="outline" className="font-mono text-xs">{zoneName}-{zoneName}</Badge>
-                {nonLocalPeers.map((peer) => (
-                  <Badge key={`p-${peer.name}`} variant="outline" className="font-mono text-xs">
-                    {zoneName}-{peer.name}
-                  </Badge>
-                ))}
-                {nonLocalPeers.map((peer) => (
-                  <Badge key={`r-${peer.name}`} variant="outline" className="font-mono text-xs">
-                    {peer.name}-{zoneName}
-                  </Badge>
-                ))}
-                <Badge variant="outline" className="font-mono text-xs">LOCAL-{zoneName}</Badge>
-                <Badge variant="outline" className="font-mono text-xs">{zoneName}-LOCAL</Badge>
-              </div>
+              {chainBadges("outline")}
               <p className="text-xs text-muted-foreground">
                 {t("createZone.willProvisionHelp")}
               </p>
@@ -424,7 +272,7 @@ export function CreateZoneModal({
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={handleClose} disabled={loading}>
+          <Button variant="outline" onClick={() => close(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

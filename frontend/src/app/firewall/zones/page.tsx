@@ -19,7 +19,6 @@ import {
   Lock,
   Info,
   RefreshCw,
-  AlertCircle,
   Search,
   Filter,
   Shield,
@@ -28,6 +27,7 @@ import {
   ArrowUpDown,
   ArrowRight,
   Globe,
+  SlidersHorizontal,
 } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { useState, useEffect, useCallback, type CSSProperties, type ReactNode } from "react";
@@ -39,8 +39,12 @@ import { firewallIPv6Service } from "@/lib/api/firewall-ipv6";
 import { findFirewallCounter, showService, type FirewallRuleCounter } from "@/lib/api/show";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
 import type { FirewallConfigResponse, FirewallRule, FirewallCapabilitiesResponse } from "@/lib/api/firewall-ipv4";
+import type { ApiError } from "@/lib/types/api";
+import { failedSaveMessage } from "@/lib/failed-save-message";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { CreateZoneModal } from "@/components/firewall/zones/CreateZoneModal";
 import { EditZoneModal } from "@/components/firewall/zones/EditZoneModal";
+import { ZonePolicyModal } from "@/components/firewall/zones/ZonePolicyModal";
 import { ZoneRulePanel } from "@/components/firewall/zones/ZoneRulePanel";
 import { SeparatorBar, separatorDragId } from "@/components/firewall/SeparatorBar";
 import { SeparatorDivider } from "@/components/firewall/SeparatorDivider";
@@ -419,6 +423,10 @@ export default function FirewallZonesPage() {
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
   const canEdit = canWrite(FeatureGroup.FIREWALL_ZONES);
+  // Rules and their chains are firewall ipv4/ipv6 rulesets.
+  const canEditRules = canWrite(FeatureGroup.FIREWALL_POLICIES);
+  // Provision and deprovision write the zone and its chains.
+  const canProvision = canEdit && canEditRules;
 
   const [zones, setZones] = useState<FirewallZone[]>([]);
   const [capabilities, setCapabilities] = useState<ZonesCapabilities | null>(null);
@@ -441,6 +449,7 @@ export default function FirewallZonesPage() {
   // Modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [policyOpen, setPolicyOpen] = useState(false);
 
   // Rule panel state
   const [rulePanelOpen, setRulePanelOpen] = useState(false);
@@ -501,7 +510,7 @@ export default function FirewallZonesPage() {
         ...groupsData.remote_groups,
       ]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
+      setError((err as ApiError).message || t("page.loadFailed"));
     } finally {
       setLoading(false);
     }
@@ -519,6 +528,10 @@ export default function FirewallZonesPage() {
   };
 
   // ── Chain rules resolver (passed to ZoneRulePanel) ────────────────────────
+
+  const supportsDefaultFirewall = capabilities?.features.default_firewall.supported ?? false;
+  const ipv4Rulesets = ipv4Config?.custom_chains.map((c) => c.name) ?? [];
+  const ipv6Rulesets = ipv6Config?.custom_chains.map((c) => c.name) ?? [];
 
   const getChainRules = useCallback(
     (chainName: string, ver: "ipv4" | "ipv6"): FirewallRule[] => {
@@ -615,7 +628,7 @@ export default function FirewallZonesPage() {
   // On this page a separator's `chain` is the custom chain backing a zone-pair
   // and its `family` is the selected IP version. Editing is offered only in the
   // focused single-pair view; the "all" overview shows them read-only.
-  const canEditSeparators = canEdit;
+  const canEditSeparators = canEditRules;
   const currentFamily: SeparatorFamily = ipVersion;
   const focusedChain =
     selectedPair !== "all"
@@ -671,7 +684,7 @@ export default function FirewallZonesPage() {
     try {
       setSeparators(await firewallSeparatorsService.delete(id));
     } catch (err) {
-      console.error("Error deleting separator:", err);
+      setError((err as ApiError).message || tc("operationFailed"));
     }
   };
 
@@ -692,7 +705,7 @@ export default function FirewallZonesPage() {
         })
       );
     } catch (err) {
-      console.error("Error moving separator:", err);
+      setError((err as ApiError).message || tc("operationFailed"));
       setSeparators((prev) =>
         prev.map((s) => (s.id === sepId ? { ...s, position: sep.position } : s))
       );
@@ -780,7 +793,12 @@ export default function FirewallZonesPage() {
       rule_data: row.rule,
     }));
     try {
-      await service.reorderRules({ chain: chainName, is_custom_chain: true, rules: reorderItems });
+      const result = await service.reorderRules({ chain: chainName, is_custom_chain: true, rules: reorderItems });
+      const refused = failedSaveMessage(result, t("page.saveOrderFailed"));
+      if (refused) {
+        setError(refused);
+        return;
+      }
       // Re-anchor this chain's separators to follow their rules' new numbers.
       // loadData() below refetches separators, so persisting to the DB suffices.
       await firewallSeparatorsService.applyRenumber(
@@ -792,7 +810,7 @@ export default function FirewallZonesPage() {
       setReorderedRows([]);
       await loadData(true);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.saveOrderFailed"));
+      setError((err as ApiError).message || t("page.saveOrderFailed"));
     } finally {
       setSavingReorder(false);
     }
@@ -1025,12 +1043,7 @@ export default function FirewallZonesPage() {
           )}
 
           {/* Error */}
-          {error && (
-            <div className="flex items-start gap-2 bg-destructive/10 border border-destructive/20 rounded-lg px-4 py-3">
-              <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-              <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-            </div>
-          )}
+          <FormErrorLine message={error} />
 
           {/* ================================================================
               Zone Table
@@ -1042,12 +1055,13 @@ export default function FirewallZonesPage() {
                   <TableRow>
                     <TableHead className="w-48">{t("zoneTable.zoneName")}</TableHead>
                     <TableHead>{t("zoneTable.networks")}</TableHead>
+                    {supportsDefaultFirewall && <TableHead>{t("zoneTable.defaultFirewall")}</TableHead>}
                   </TableRow>
                 </TableHeader>
                 <TableBody>
                   {zones.length === 0 ? (
                     <TableRow>
-                      <TableCell colSpan={2} className="text-center py-8 text-muted-foreground">
+                      <TableCell colSpan={supportsDefaultFirewall ? 3 : 2} className="text-center py-8 text-muted-foreground">
                         {t("zoneTable.empty")}
                       </TableCell>
                     </TableRow>
@@ -1102,6 +1116,24 @@ export default function FirewallZonesPage() {
                             )}
                           </div>
                         </TableCell>
+                        {supportsDefaultFirewall && (
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              {zone.default_firewall?.name && (
+                                <Badge variant="outline" className="font-mono text-xs gap-1">
+                                  <span className="text-muted-foreground">IPv4</span>
+                                  {zone.default_firewall.name}
+                                </Badge>
+                              )}
+                              {zone.default_firewall?.ipv6_name && (
+                                <Badge variant="outline" className="font-mono text-xs gap-1">
+                                  <span className="text-muted-foreground">IPv6</span>
+                                  {zone.default_firewall.ipv6_name}
+                                </Badge>
+                              )}
+                            </div>
+                          </TableCell>
+                        )}
                       </TableRow>
                     ))
                   )}
@@ -1109,7 +1141,7 @@ export default function FirewallZonesPage() {
               </Table>
 
               <div className="flex items-center gap-3 px-4 py-3 border-t bg-muted/20">
-                {canEdit && (
+                {canProvision && (
                   <Button size="sm" onClick={() => setCreateOpen(true)}>{t("zoneTable.createZone")}</Button>
                 )}
                 {canEdit && selectedZone && (
@@ -1286,7 +1318,7 @@ export default function FirewallZonesPage() {
                 </div>
 
                 {/* New Rule button */}
-                {canEdit && !isReordering && (
+                {canEditRules && !isReordering && (
                   <Button size="sm" className="h-7 text-xs gap-1" onClick={openCreatePanel}>
                     <Plus className="h-3.5 w-3.5" />
                     {t("toolbar.newRule")}
@@ -1336,11 +1368,20 @@ export default function FirewallZonesPage() {
                     >
                       ×
                     </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setPolicyOpen(true)}
+                      className="h-7 text-xs gap-1"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      {t("toolbar.policy")}
+                    </Button>
                   </div>
                 )}
 
                 {/* Reorder button */}
-                {canEdit && !isReordering && (
+                {canEditRules && !isReordering && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <span className="ml-auto">
@@ -1476,13 +1517,29 @@ export default function FirewallZonesPage() {
         {/* ================================================================
             Modals & Panels
         ================================================================ */}
-        <CreateZoneModal
-          open={createOpen}
-          onOpenChange={setCreateOpen}
-          onSuccess={handleSuccess}
-          capabilities={capabilities}
-          existingZones={zones}
-        />
+        {createOpen && (
+          <CreateZoneModal
+            onOpenChange={setCreateOpen}
+            onSuccess={handleSuccess}
+            capabilities={capabilities}
+            existingZones={zones}
+          />
+        )}
+
+        {policyOpen && selectedPair !== "all" && (
+          <ZonePolicyModal
+            key={`${selectedPair.source}>${selectedPair.dest}`}
+            onOpenChange={setPolicyOpen}
+            onSuccess={handleSuccess}
+            sourceZone={selectedPair.source}
+            destZone={selectedPair.dest}
+            zones={zones}
+            capabilities={capabilities}
+            ipv4Rulesets={ipv4Rulesets}
+            ipv6Rulesets={ipv6Rulesets}
+            canEdit={canEdit}
+          />
+        )}
 
         {focusedChain && (
           <SeparatorModal
@@ -1496,25 +1553,22 @@ export default function FirewallZonesPage() {
           />
         )}
 
-        {selectedZone && (() => {
-          const nonLocalZones = zones.filter((z) => !z.local_zone);
-          const peerZones = nonLocalZones.filter((z) => z.name !== selectedZone.name).map((z) => z.name);
-          const isLastNonLocalZone = nonLocalZones.length === 1 && nonLocalZones[0]?.name === selectedZone.name;
-          return (
-            <EditZoneModal
-              open={editOpen}
-              onOpenChange={(open) => {
-                setEditOpen(open);
-                if (!open) setSelectedZone(null);
-              }}
-              onSuccess={handleSuccess}
-              zone={selectedZone}
-              capabilities={capabilities}
-              peerZones={peerZones}
-              isLastNonLocalZone={isLastNonLocalZone}
-            />
-          );
-        })()}
+        {editOpen && selectedZone && (
+          <EditZoneModal
+            key={selectedZone.name}
+            onOpenChange={(open) => {
+              setEditOpen(open);
+              if (!open) setSelectedZone(null);
+            }}
+            onSuccess={handleSuccess}
+            zone={selectedZone}
+            zones={zones}
+            capabilities={capabilities}
+            ipv4Rulesets={ipv4Rulesets}
+            ipv6Rulesets={ipv6Rulesets}
+            canDelete={canProvision}
+          />
+        )}
 
         <ZoneRulePanel
           open={rulePanelOpen}
@@ -1531,7 +1585,7 @@ export default function FirewallZonesPage() {
           existingRules={panelExistingRules}
           getChainRules={getChainRules}
           capabilities={firewallCaps}
-          canEdit={canEdit}
+          canEdit={canEditRules}
         />
 
       </TooltipProvider>
