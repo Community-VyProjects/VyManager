@@ -15,6 +15,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from routers.policy_list.policy_list import KIND_BUILDER
+from rbac_permissions import FeatureGroup
 from vyos_mappers.base import CommandMapperRegistry
 from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMapper
 
@@ -314,6 +315,51 @@ def test_session_lookup_400_is_not_turned_into_500(monkeypatch, kind, method, pa
 
     assert response.status_code == 400
     assert response.json()["detail"] == "No active session"
+
+
+FEATURE_FOR_KIND = {
+    "as-path-list": FeatureGroup.BGP_AS_PATH,
+    "community-list": FeatureGroup.BGP_COMMUNITY,
+    "extcommunity-list": FeatureGroup.BGP_EXTENDED_COMMUNITY,
+    "large-community-list": FeatureGroup.BGP_LARGE_COMMUNITY,
+}
+
+
+@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize(
+    "method,path,check",
+    [
+        ("get", "capabilities", "read"),
+        ("get", "config", "read"),
+        ("post", "batch", "write"),
+        ("post", "reorder", "write"),
+    ],
+)
+def test_each_route_checks_its_family_feature_group(monkeypatch, kind, method, path, check):
+    seen = []
+
+    def recorder(level):
+        async def record(_request, feature):
+            seen.append((level, feature))
+            raise HTTPException(status_code=403, detail="denied")
+
+        return record
+
+    client = _app(monkeypatch, kind, service=Service())
+    monkeypatch.setattr(f"{ROUTER}.require_read_permission", recorder("read"))
+    monkeypatch.setattr(f"{ROUTER}.require_write_permission", recorder("write"))
+    body = {
+        "batch": {"name": "L1", "operations": [{"op": "delete_rule"}], "rule_number": 1},
+        "reorder": {
+            KIND_SPEC[kind]["name_field"]: "L1",
+            "rules": [{"old_number": 1, "new_number": 2, "rule_data": {"rule_number": 1}}],
+        },
+    }.get(path)
+    url = f"/vyos/{kind}/{path}"
+    response = client.get(url) if method == "get" else client.post(url, json=body)
+
+    assert response.status_code == 403
+    assert seen == [(check, FEATURE_FOR_KIND[kind])]
 
 
 @pytest.mark.parametrize("kind", KINDS)

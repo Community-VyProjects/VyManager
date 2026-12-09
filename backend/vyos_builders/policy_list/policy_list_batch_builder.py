@@ -35,24 +35,31 @@ class PolicyListBatchBuilder(BatchBuilder):
         return self.add_delete(self.mapper.get_list_description_path(name))
 
     def set_rule(self, name: str, rule: str) -> Self:
+        """Create a rule."""
         return self.add_set(self.mapper.get_rule(name, rule))
 
     def delete_rule(self, name: str, rule: str) -> Self:
+        """Delete a rule."""
         return self.add_delete(self.mapper.get_rule_path(name, rule))
 
     def set_rule_action(self, name: str, rule: str, action: str) -> Self:
+        """Set the rule action (permit or deny)."""
         return self.add_set(self.mapper.get_rule_action(name, rule, action))
 
     def set_rule_description(self, name: str, rule: str, description: str) -> Self:
+        """Set the rule description."""
         return self.add_set(self.mapper.get_rule_description(name, rule, description))
 
     def delete_rule_description(self, name: str, rule: str) -> Self:
+        """Delete the rule description."""
         return self.add_delete(self.mapper.get_rule_description_path(name, rule))
 
     def set_rule_regex(self, name: str, rule: str, regex: str) -> Self:
+        """Set the rule regex."""
         return self.add_set(self.mapper.get_rule_regex(name, rule, regex))
 
     def delete_rule_regex(self, name: str, rule: str) -> Self:
+        """Delete the rule regex."""
         return self.add_delete(self.mapper.get_rule_regex_path(name, rule))
 
     def get_capabilities(self) -> Dict[str, Any]:
