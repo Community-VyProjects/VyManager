@@ -1,5 +1,4 @@
 import { apiClient } from "./client";
-import { ApiError } from "@/lib/types/api";
 import {
   flattenDestinationRule,
   flattenSourceRule,
@@ -200,14 +199,7 @@ class NATService {
    * Execute batch NAT operations
    */
   async batchConfigure(request: NATBatchRequest): Promise<VyOSResponse> {
-    try {
-      const response = await apiClient.post<VyOSResponse>("/vyos/nat/batch", request);
-      return response;
-    } catch (error) {
-      // Extract detailed error message from API response
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Unknown error";
-      throw new Error(errorMessage);
-    }
+    return apiClient.post<VyOSResponse>("/vyos/nat/batch", request);
   }
 
   /**
@@ -1328,19 +1320,14 @@ class NATService {
       rule_data: Record<string, unknown>;
     }>
   ): Promise<VyOSResponse> {
-    try {
-      const response = await apiClient.post<VyOSResponse>("/vyos/nat/reorder", {
-        nat_type: natType,
-        rules: rules
-      });
-      if (!response.success) {
-        throw new Error(response.error || "Failed to reorder NAT rules");
-      }
-      return response;
-    } catch (error) {
-      const errorMessage = ((error as ApiError).details as { detail?: string })?.detail || (error as ApiError).message || "Unknown error";
-      throw new Error(errorMessage);
+    const response = await apiClient.post<VyOSResponse>("/vyos/nat/reorder", {
+      nat_type: natType,
+      rules: rules
+    });
+    if (!response.success) {
+      throw new Error(response.error || "Failed to reorder NAT rules");
     }
+    return response;
   }
 
   // ==================== CGNAT Methods ====================

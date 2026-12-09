@@ -10,6 +10,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { TransceiverStatus } from "@/lib/api/types/ethernet";
 import { opticSeverity } from "@/lib/optic-status";
+import { answeredMessage } from "@/lib/api-error";
 
 const measurementKeys = ["temperature", "voltage", "laser_bias", "tx_power", "rx_power"] as const;
 type MeasurementKey = (typeof measurementKeys)[number];
@@ -38,7 +39,7 @@ export function TransceiverDiagnosticsDialog({
     try {
       setStatus(await ethernetService.getTransceiver(interfaceName));
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("transceiver.loadFailed"));
+      setError(answeredMessage(err, t("transceiver.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -63,7 +64,7 @@ export function TransceiverDiagnosticsDialog({
       .catch((err) => {
         if (!cancelled) {
           // "" = no backend message; the translated fallback is resolved at render time
-          setError(err instanceof Error ? err.message : "");
+          setError(answeredMessage(err, ""));
         }
       })
       .finally(() => {

@@ -25,6 +25,7 @@ import { ethernetService } from "@/lib/api/ethernet";
 import { showService } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { EthernetCapabilities } from "@/lib/api/types/ethernet";
+import { caughtMessage } from "@/lib/api-error";
 import { Loader2 } from "lucide-react";
 
 interface CreateEthernetModalProps {
@@ -128,7 +129,7 @@ export function CreateEthernetModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create interface");
+      setError(caughtMessage(err, "Failed to create interface"));
     } finally {
       setLoading(false);
     }

@@ -40,6 +40,7 @@ import {
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
 import {
   natService,
@@ -140,7 +141,7 @@ export function CGNATView({ config, onRefresh, canWrite, loading }: CGNATViewPro
       await fn();
       onRefresh();
     } catch (err) {
-      const message = err instanceof Error ? err.message : tc("operationFailed");
+      const message = caughtMessage(err, tc("operationFailed"));
       setError(message);
     } finally {
       setSaving(false);
