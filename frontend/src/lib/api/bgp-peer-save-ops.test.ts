@@ -102,14 +102,15 @@ describe("bgpNeighborInterface", () => {
 
   it("keeps route-reflector-client to iBGP sessions", () => {
     const rr = { ...CTX, routeReflectorClient: true };
-    for (const asn of ["external", "65001"]) {
+    // Lab: `auto` counts as external.
+    for (const asn of ["external", "65001", "auto"]) {
       assert.equal(
         bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, rr)?.key,
         "form.routeReflectorNeedsIbgp",
         asn,
       );
     }
-    for (const asn of ["internal", "65000", "auto"]) {
+    for (const asn of ["internal", "65000", "065000"]) {
       assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, rr), null, asn);
     }
   });
@@ -373,8 +374,10 @@ describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65100" }), null);
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { routeReflectorClient: true }), "form.routeReflectorNeedsIbgp");
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { routeReflectorClient: true }), null);
-    // `auto` is not known: neither rule applies.
-    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { routeReflectorClient: true, localAs: "65100" }), null);
+    // Lab: `auto` counts as external — route-reflector-client is refused, local-as is not.
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { routeReflectorClient: true }), "form.routeReflectorNeedsIbgp");
+    assert.equal(key({ mode: "v6only", remoteAs: "auto", peerGroup: "" }, { routeReflectorClient: true }), "form.routeReflectorNeedsIbgp");
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { localAs: "65100" }), null);
   });
 
   it("refuses a local-as equal to the remote-as the session inherits", () => {

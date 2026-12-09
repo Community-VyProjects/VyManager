@@ -222,16 +222,19 @@ export function peerGroupMembersOf(
 }
 
 /**
+ * A decimal number (an AS number, a distance) in one spelling ("065000" is
+ * "65000"); any other text (`internal`, `auto`) trimmed; "" when unset.
+ */
+export function asNumber(value: string | number | null | undefined): string {
+  const text = String(value ?? "").trim();
+  return /^\d+$/.test(text) ? String(Number(text)) : text;
+}
+
+/**
  * Lab verify rules across neighbor or peer-group leaves, as a `form.*` message key.
  * `neighbor` is set only for a neighbor (`memberRemoteAs`: the own remote-as of the
  * other neighbors in its peer group); `members` only for a peer group (its neighbors).
  */
-/** An AS number in one spelling ("065000" is "65000"); any other text trimmed. */
-function asNumber(value: string): string {
-  const text = value.trim();
-  return /^\d+$/.test(text) ? String(Number(text)) : text;
-}
-
 export function peerProblem(values: {
   localAs: string;
   systemAs: string | null | undefined;
@@ -253,14 +256,14 @@ export function peerProblem(values: {
 }): PeerProblem | null {
   // AS numbers compare as numbers ("065000" is 65000); words stay as typed.
   const localAs = asNumber(values.localAs);
-  const systemAs = asNumber(values.systemAs ?? "");
+  const systemAs = asNumber(values.systemAs);
   const own = asNumber(values.remoteAs);
   const neighbor = values.neighbor;
   // `auto` is eBGP here, as the lab's member mixing rule reads it.
   const isIbgp = (asn: string) => asn === "internal" || asNumber(asn) === systemAs;
   // The remote-as the session uses: its own, else its peer group's (VyOS
   // verify resolves it through the peer group).
-  const inherited = neighbor?.peerGroup ? asNumber(neighbor.peerGroupRemoteAs ?? "") : "";
+  const inherited = neighbor?.peerGroup ? asNumber(neighbor.peerGroupRemoteAs) : "";
   if (localAs && localAs === systemAs) return "localAsIsSystemAs";
   if (neighbor && localAs && localAs === (own || inherited)) return "localAsIsRemoteAs";
   if (values.ebgpMultihop.trim() && values.ttlSecurityHops.trim()) return "multihopWithTtl";

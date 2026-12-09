@@ -173,7 +173,9 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, remoteAs: "65000", localAs: "65009" }), "localAsNeedsEbgp");
     // Lab: only a numeric remote-as equal to the system AS is refused; `internal`, own or inherited, commits.
     assert.equal(peerProblem({ ...base, remoteAs: "065000", localAs: "65009", neighbor: peer }), "localAsNeedsEbgp");
-    assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009", neighbor: peer }), null);
+    // Lab: `auto` counts as external — local-as commits, route-reflector-client is refused.
+    assert.equal(peerProblem({ ...base, remoteAs: "auto", localAs: "65009", neighbor: peer }), null);
+    assert.equal(peerProblem({ ...base, remoteAs: "auto", routeReflectorClient: true, neighbor: peer }), "routeReflectorNeedsIbgp");
     assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...peer, peerGroup: "PG", peerGroupRemoteAs: "internal" } }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009" }), null);
     // Peer-group members must be all internal or all external.
@@ -190,8 +192,8 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, members: [{ address: "eth0", remoteAs: null, localAs: null }] }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "65000", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), "memberLocalAsNeedsEbgp");
     assert.equal(peerProblem({ ...base, remoteAs: "065000", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), "memberLocalAsNeedsEbgp");
-    // Lab: a member's local-as under a peer group remote-as `internal` commits.
-    assert.equal(peerProblem({ ...base, remoteAs: "internal", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
+    // A member's local-as under a peer group remote-as `auto` commits (lab: auto is external).
+    assert.equal(peerProblem({ ...base, remoteAs: "auto", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.equal(peerProblem({ ...n, members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "internal", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.deepEqual(
