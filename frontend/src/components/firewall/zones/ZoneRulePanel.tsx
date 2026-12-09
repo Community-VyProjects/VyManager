@@ -32,6 +32,7 @@ import {
 import { ArrowRight, ChevronDown, RefreshCw, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import type { ApiError } from "@/lib/types/api";
+import { isRefused } from "@/lib/refused-reads";
 import {
   firewallIPv4Service,
   type FirewallRule,
@@ -55,7 +56,8 @@ import { cn } from "@/lib/utils";
 interface ZoneRulePanelProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onSuccess: () => void;
+  /** After a committed save; `notice` is a follow-up failure for the page to show. */
+  onSuccess: (notice?: string) => void;
   mode: "create" | "edit";
   rule?: FirewallRule;
   cloneRule?: FirewallRule;
@@ -635,7 +637,10 @@ export function ZoneRulePanel({
       resetForm();
     }
 
-    // Load auxiliary data
+    // Load auxiliary data. A failed read is shown; a refused one (403) is not.
+    const listFailed = (err: unknown) => {
+      if (!isRefused(err)) setError((err as ApiError).message || t("rulePanel.listsLoadFailed"));
+    };
     const loadGroups = async () => {
       try {
         const cfg = await firewallGroupsService.getConfig(true);
@@ -650,20 +655,26 @@ export function ZoneRulePanel({
           ...cfg.remote_groups,
         ];
         setGroups(allGroups);
-      } catch { /* non-fatal */ }
+      } catch (err) {
+        listFailed(err);
+      }
     };
     const loadCustomChains = async () => {
       try {
         const svc = ipVersion === "ipv4" ? firewallIPv4Service : firewallIPv6Service;
         const cfg = await svc.getConfig();
         setCustomChains(cfg.custom_chains.map((c) => c.name));
-      } catch { /* non-fatal */ }
+      } catch (err) {
+        listFailed(err);
+      }
     };
     const loadFlowtables = async () => {
       try {
         const cfg = await flowtablesService.getConfig();
         setFlowtables(cfg.flowtables);
-      } catch { /* non-fatal */ }
+      } catch (err) {
+        listFailed(err);
+      }
     };
 
     loadGroups();
@@ -1046,16 +1057,22 @@ export function ZoneRulePanel({
       }
 
       // Deleting compacts the chain's rule numbers, so re-anchor its separators
-      // to the rules they sat above. The page reloads separators in onSuccess().
-      await firewallSeparatorsService.applyRenumber(
-        ipVersion,
-        resolvedChain,
-        reorderItems.map((it) => ({ old_number: it.old_number, new_number: it.new_number }))
-      );
+      // to the rules they sat above. The page reloads separators in onSuccess();
+      // the delete is already committed, so a failure here goes to the page.
+      let notice: string | undefined;
+      try {
+        await firewallSeparatorsService.applyRenumber(
+          ipVersion,
+          resolvedChain,
+          reorderItems.map((it) => ({ old_number: it.old_number, new_number: it.new_number }))
+        );
+      } catch (err) {
+        notice = t("page.renumberFailed", { error: (err as ApiError).message || tc("operationFailed") });
+      }
 
       setConfirmingDelete(false);
       onOpenChange(false);
-      onSuccess();
+      onSuccess(notice);
     } catch (err) {
       setError((err as ApiError).message || t("rulePanel.deleteFailed"));
     } finally {
@@ -1138,7 +1155,7 @@ export function ZoneRulePanel({
               <Badge variant="secondary" className="font-mono text-xs">{resolvedChain}</Badge>
             )}
             {selectedSrc && selectedDst && !resolvedChain && (
-              <p className="text-xs text-destructive">{t("rulePanel.noChain")}</p>
+              <FormErrorLine message={t("rulePanel.noChain")} />
             )}
 
           </div>
@@ -1293,7 +1310,7 @@ export function ZoneRulePanel({
                           {t("rulePanel.invert")}
                         </label>
                       </div>
-                      {srcAddressError && <p className="text-xs text-destructive">{srcAddressError}</p>}
+                      <FormErrorLine message={srcAddressError} />
                       <Input
                         value={srcAddressMask}
                         onChange={(e) => setSrcAddressMask(e.target.value)}
@@ -1374,7 +1391,7 @@ export function ZoneRulePanel({
                         className={cn("h-8 text-xs", srcMacError && "border-destructive")}
                         disabled={!canEdit}
                       />
-                      {srcMacError && <p className="text-xs text-destructive">{srcMacError}</p>}
+                      <FormErrorLine message={srcMacError} />
                     </div>
                   )}
                 </div>
@@ -1394,7 +1411,7 @@ export function ZoneRulePanel({
                   {srcPortMode === "port" && (
                     <div className="space-y-1">
                       <Input value={srcPort} onChange={(e) => setSrcPort(e.target.value)} placeholder="80, 443, 8080-8090" className={cn("h-8 text-xs", srcPortError && "border-destructive")} disabled={!canEdit} />
-                      {srcPortError && <p className="text-xs text-destructive">{srcPortError}</p>}
+                      <FormErrorLine message={srcPortError} />
                     </div>
                   )}
                   {srcPortMode === "group" && (
@@ -1450,7 +1467,7 @@ export function ZoneRulePanel({
                           {t("rulePanel.invert")}
                         </label>
                       </div>
-                      {dstAddressError && <p className="text-xs text-destructive">{dstAddressError}</p>}
+                      <FormErrorLine message={dstAddressError} />
                       <Input
                         value={dstAddressMask}
                         onChange={(e) => setDstAddressMask(e.target.value)}
@@ -1548,7 +1565,7 @@ export function ZoneRulePanel({
                   {dstPortMode === "port" && (
                     <div className="space-y-1">
                       <Input value={dstPort} onChange={(e) => setDstPort(e.target.value)} placeholder="80, 443, 8080-8090" className={cn("h-8 text-xs", dstPortError && "border-destructive")} disabled={!canEdit} />
-                      {dstPortError && <p className="text-xs text-destructive">{dstPortError}</p>}
+                      <FormErrorLine message={dstPortError} />
                     </div>
                   )}
                   {dstPortMode === "group" && (
@@ -1751,9 +1768,9 @@ export function ZoneRulePanel({
                       <div className="space-y-1">
                         <Label className="text-[11px] text-muted-foreground">{t("rulePanel.connStatusNat")}</Label>
                         <Select value={connectionStatusNat || "__none__"} onValueChange={(v) => setConnectionStatusNat(v === "__none__" ? "" : v)} disabled={!canEdit}>
-                          <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t("table.any")} /></SelectTrigger>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t("rulePanel.modes.any")} /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="__none__" className="text-xs">{t("table.any")}</SelectItem>
+                            <SelectItem value="__none__" className="text-xs">{t("rulePanel.modes.any")}</SelectItem>
                             <SelectItem value="destination" className="text-xs">{t("rulePanel.destinationNat")}</SelectItem>
                             <SelectItem value="source" className="text-xs">{t("rulePanel.sourceNat")}</SelectItem>
                           </SelectContent>
@@ -1814,9 +1831,9 @@ export function ZoneRulePanel({
                           <div className="space-y-1">
                             <Label className="text-[11px] text-muted-foreground">{t("rulePanel.greVersion")}</Label>
                             <Select value={greVersion || "__none__"} onValueChange={(v) => setGreVersion(v === "__none__" ? "" : v)} disabled={!canEdit}>
-                              <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t("table.any")} /></SelectTrigger>
+                              <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t("rulePanel.modes.any")} /></SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="__none__" className="text-xs">{t("table.any")}</SelectItem>
+                                <SelectItem value="__none__" className="text-xs">{t("rulePanel.modes.any")}</SelectItem>
                                 <SelectItem value="0" className="text-xs">GREv0</SelectItem>
                                 <SelectItem value="1" className="text-xs">GREv1</SelectItem>
                               </SelectContent>
@@ -1861,9 +1878,9 @@ export function ZoneRulePanel({
                       <div className="space-y-1">
                         <Label className="text-[11px] text-muted-foreground">{t("rulePanel.packetType")}</Label>
                         <Select value={packetType || "__none__"} onValueChange={(v) => setPacketType(v === "__none__" ? "" : v)} disabled={!canEdit}>
-                          <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t("table.any")} /></SelectTrigger>
+                          <SelectTrigger className="h-8 text-xs"><SelectValue placeholder={t("rulePanel.modes.any")} /></SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="__none__" className="text-xs">{t("table.any")}</SelectItem>
+                            <SelectItem value="__none__" className="text-xs">{t("rulePanel.modes.any")}</SelectItem>
                             <SelectItem value="broadcast" className="text-xs">{t("rulePanel.packetTypes.broadcast")}</SelectItem>
                             <SelectItem value="host" className="text-xs">{t("rulePanel.packetTypes.host")}</SelectItem>
                             <SelectItem value="multicast" className="text-xs">{t("rulePanel.packetTypes.multicast")}</SelectItem>
@@ -2148,12 +2165,13 @@ export function ZoneRulePanel({
                   size="sm"
                   className="h-8 text-destructive hover:text-destructive hover:bg-destructive/10"
                   onClick={() => setConfirmingDelete(true)}
+                  disabled={loading}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </Button>
               )}
               <div className="flex items-center gap-2 ml-auto">
-                <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)} disabled={loading}>
+                <Button variant="outline" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)} disabled={loading || deleteLoading}>
                   {canEdit ? tc("cancel") : tc("close")}
                 </Button>
                 {canEdit && (

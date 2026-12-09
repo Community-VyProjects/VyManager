@@ -7,7 +7,6 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -157,7 +156,7 @@ export function ZonePolicyModal({
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             {isIntraZone ? t("policy.intraTitle") : t("policy.title")}
@@ -169,9 +168,6 @@ export function ZonePolicyModal({
               </>
             )}
           </DialogTitle>
-          <DialogDescription>
-            {isIntraZone ? t("policy.intraDescription") : t("policy.description")}
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">

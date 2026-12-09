@@ -7,7 +7,15 @@ import type {
 } from "./types/firewall-zones";
 
 /** Lab zone and ruleset name syntax (VyOS 1.4 and 1.5), ASCII only. */
-export const ZONE_NAME_PATTERN = /^[a-zA-Z0-9][\w\-.]*$/;
+const ZONE_NAME_PATTERN = /^[a-zA-Z0-9][\w\-.]*$/;
+
+/** The local zone /provision creates with the first zone when the device has none. */
+export const NEW_LOCAL_ZONE = "LOCAL";
+
+/** Whether provisioning the next zone also creates the local zone `NEW_LOCAL_ZONE` (no zone yet). */
+export function provisionCreatesLocal(zones: FirewallZone[]): boolean {
+  return zones.length === 0;
+}
 
 // ============================================================================
 // Drafts
@@ -50,7 +58,7 @@ export type ZoneProblem =
   | "memberRequired"
   | "memberInUse";
 
-export type IntraZoneProblem = "actionRequired" | "rulesetRequired";
+export type IntraZoneProblem = "rulesetRequired";
 
 export function zoneDraft(zone: FirewallZone | null | undefined): ZoneDraft {
   return {
@@ -109,7 +117,7 @@ interface NormalizedZone {
   defaultFirewallIpv6Name: string;
 }
 
-export function normalizeZoneDraft(draft: ZoneDraft): NormalizedZone {
+function normalizeZoneDraft(draft: ZoneDraft): NormalizedZone {
   return {
     name: draft.name,
     description: text(draft.description),
@@ -157,24 +165,25 @@ export function zoneProblem(
     if (!next.name.trim()) return { problem: "nameRequired" };
     if (!ZONE_NAME_PATTERN.test(next.name)) return { problem: "nameInvalid" };
     if (zones.some((zone) => zone.name === next.name)) return { problem: "nameExists" };
+    if (provisionCreatesLocal(zones) && next.name === NEW_LOCAL_ZONE) return { problem: "nameExists" };
   }
   if (original?.local_zone) return null;
   if (next.interfaces.length + next.vrfs.length === 0) return { problem: "memberRequired" };
   const self = original?.name ?? next.name;
-  const loaded = new Set([...(original?.interfaces ?? []), ...(original?.vrfs ?? [])]);
-  for (const member of [...next.interfaces, ...next.vrfs]) {
-    if (loaded.has(member)) continue;
-    const owner = zones.find(
-      (zone) => zone.name !== self && (zone.interfaces.includes(member) || zone.vrfs.includes(member))
-    );
-    if (owner) return { problem: "memberInUse", name: member };
+  const others = zones.filter((zone) => zone.name !== self);
+  const addedInterfaces = next.interfaces.filter((name) => !original?.interfaces.includes(name));
+  const addedVrfs = next.vrfs.filter((name) => !original?.vrfs.includes(name));
+  for (const member of addedInterfaces) {
+    if (others.some((zone) => zone.interfaces.includes(member))) return { problem: "memberInUse", name: member };
+  }
+  for (const member of addedVrfs) {
+    if (others.some((zone) => zone.vrfs.includes(member))) return { problem: "memberInUse", name: member };
   }
   return null;
 }
 
 export function intraZoneProblem(draft: IntraZoneDraft): IntraZoneProblem | null {
   const next = normalizeIntra(draft);
-  if (draft.mode === "action" && !next.action) return "actionRequired";
   if (draft.mode === "rulesets" && !next.firewallName && !next.firewallIpv6Name) return "rulesetRequired";
   return null;
 }
@@ -296,9 +305,18 @@ export function intraZoneOps(original: ZoneIntraFiltering | null, draft: IntraZo
   return ops;
 }
 
-/** `/provision` body for a new zone; an unset default action takes the server default. */
-export function zoneProvisionRequest(draft: ZoneDraft, existingZones: string[], isFirstZone: boolean) {
+/**
+ * `/provision` body for a new zone. An unset default action stays unset on the
+ * device; the default-firewall rulesets go only where the device has them (1.5).
+ */
+export function zoneProvisionRequest(
+  draft: ZoneDraft,
+  existingZones: string[],
+  isFirstZone: boolean,
+  caps: ZonesCapabilities | null
+) {
   const next = normalizeZoneDraft(draft);
+  const defaultFirewall = caps?.features.default_firewall.supported ?? false;
   return {
     zone_name: next.name,
     description: next.description || null,
@@ -306,6 +324,10 @@ export function zoneProvisionRequest(draft: ZoneDraft, existingZones: string[], 
     default_log: next.defaultLog,
     interfaces: next.interfaces,
     vrfs: next.vrfs,
+    ...(defaultFirewall && next.defaultFirewallName ? { default_firewall_name: next.defaultFirewallName } : {}),
+    ...(defaultFirewall && next.defaultFirewallIpv6Name
+      ? { default_firewall_ipv6_name: next.defaultFirewallIpv6Name }
+      : {}),
     existing_zones: existingZones,
     is_first_zone: isFirstZone,
   };

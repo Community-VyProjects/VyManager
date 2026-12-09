@@ -127,7 +127,7 @@ describe("zoneUpdateOps", () => {
     assert.deepEqual(zoneUpdateOps(LAN, edit(LAN, { description: " inside " }), CAPS_15), []);
   });
 
-  it("diffs the member lists (L10)", () => {
+  it("diffs the member lists: interface and vrf are multi-value leaves", () => {
     const ops = zoneUpdateOps(LAN, edit(LAN, { interfaces: ["eth2", "eth5", "eth5"], vrfs: ["BLUE", "RED"] }), CAPS_15);
     assert.deepEqual(ops, [
       { op: "delete_zone_interface", value: "eth1" },
@@ -136,12 +136,12 @@ describe("zoneUpdateOps", () => {
     ]);
   });
 
-  it("drops the default-firewall node when both names are cleared (L3)", () => {
+  it("drops the default-firewall node when both names are cleared: a default-firewall with no name fails verify", () => {
     const ops = zoneUpdateOps(LAN, edit(LAN, { defaultFirewallName: "", defaultFirewallIpv6Name: " " }), CAPS_15);
     assert.deepEqual(ops, [{ op: "delete_zone_default_firewall" }]);
   });
 
-  it("deletes only the leaf when one of two names is cleared (L3)", () => {
+  it("deletes only the leaf when one of two default-firewall names is cleared", () => {
     assert.deepEqual(zoneUpdateOps(LAN, edit(LAN, { defaultFirewallIpv6Name: "" }), CAPS_15), [
       { op: "delete_zone_default_firewall_ipv6_name" },
     ]);
@@ -188,7 +188,7 @@ describe("fromPolicyOps", () => {
     ]);
   });
 
-  it("removes the entry when both rulesets are cleared (L4)", () => {
+  it("removes the from entry when both rulesets are cleared: deleting from <zone> commits", () => {
     assert.deepEqual(fromPolicyOps(original, { fromZone: "WAN", firewallName: "", firewallIpv6Name: " " }), [
       { op: "delete_zone_from", value: "WAN" },
     ]);
@@ -242,7 +242,7 @@ describe("intraZoneOps", () => {
     ]);
   });
 
-  it("removes the node when every leaf is cleared, only when it exists (L4)", () => {
+  it("removes intra-zone-filtering when every leaf is cleared, only when it exists: deleting it commits", () => {
     assert.deepEqual(intraZoneOps(rulesets, { ...intraZoneDraft(rulesets), mode: "none" }), [
       { op: "delete_zone_intra_zone_filtering" },
     ]);
@@ -253,7 +253,7 @@ describe("intraZoneOps", () => {
 describe("save checks", () => {
   const zones = [LAN, BARE, LOCAL];
 
-  it("checks a new zone name as typed (L8)", () => {
+  it("checks a new zone name as typed against the zone name syntax, untrimmed", () => {
     const base = { ...zoneDraft(null), interfaces: ["eth9"] };
     assert.deepEqual(zoneProblem(null, { ...base, name: "  " }, zones), { problem: "nameRequired" });
     assert.deepEqual(zoneProblem(null, { ...base, name: " DMZ2" }, zones), { problem: "nameInvalid" });
@@ -264,7 +264,15 @@ describe("save checks", () => {
     assert.equal(zoneProblem(null, { ...base, name: "GUEST_1.a-b" }, zones), null);
   });
 
-  it("requires an interface or VRF on a non-local zone (L5)", () => {
+  it("rejects LOCAL for the first zone, whose provision also creates the local zone LOCAL", () => {
+    const base = { ...zoneDraft(null), interfaces: ["eth9"] };
+    assert.deepEqual(zoneProblem(null, { ...base, name: "LOCAL" }, []), { problem: "nameExists" });
+    assert.equal(zoneProblem(null, { ...base, name: "LAN" }, []), null);
+    // With a local zone named ROUTER on the device, LOCAL is free.
+    assert.equal(zoneProblem(null, { ...base, name: "LOCAL" }, [LOCAL]), null);
+  });
+
+  it("requires an interface or VRF: a non-local zone without members fails verify", () => {
     assert.deepEqual(zoneProblem(null, { ...zoneDraft(null), name: "NEW", interfaces: [" "] }, zones), {
       problem: "memberRequired",
     });
@@ -273,7 +281,7 @@ describe("save checks", () => {
     assert.equal(zoneProblem(LOCAL, zoneDraft(LOCAL), zones), null);
   });
 
-  it("rejects an added member another zone holds", () => {
+  it("rejects an added member another zone holds: an interface or VRF in two zones fails", () => {
     assert.deepEqual(zoneProblem(BARE, edit(BARE, { interfaces: ["eth3", "eth1"] }), zones), {
       problem: "memberInUse",
       name: "eth1",
@@ -283,19 +291,20 @@ describe("save checks", () => {
       name: "BLUE",
     });
     assert.equal(zoneProblem(LAN, zoneDraft(LAN), zones), null);
+    // An interface and a VRF are separate lists: a VRF named like another zone's interface is free.
+    assert.equal(zoneProblem(BARE, edit(BARE, { vrfs: ["eth1"] }), zones), null);
   });
 
-  it("requires the value of the chosen intra-zone mode", () => {
-    assert.equal(intraZoneProblem({ mode: "action", action: "", firewallName: "A", firewallIpv6Name: "" }), "actionRequired");
+  it("requires a ruleset in the rulesets mode", () => {
     assert.equal(intraZoneProblem({ mode: "rulesets", action: "drop", firewallName: " ", firewallIpv6Name: "" }), "rulesetRequired");
     assert.equal(intraZoneProblem({ mode: "none", action: "", firewallName: "", firewallIpv6Name: "" }), null);
   });
 });
 
 describe("zoneProvisionRequest", () => {
-  it("trims and leaves an unset default action to the server", () => {
+  it("trims and leaves an unset default action unset", () => {
     const draft = { ...zoneDraft(null), name: "NEW", description: "  ", interfaces: [" eth9 "], vrfs: ["RED"] };
-    assert.deepEqual(zoneProvisionRequest(draft, ["LAN"], false), {
+    assert.deepEqual(zoneProvisionRequest(draft, ["LAN"], false, CAPS_15), {
       zone_name: "NEW",
       description: null,
       default_log: false,
@@ -304,7 +313,17 @@ describe("zoneProvisionRequest", () => {
       existing_zones: ["LAN"],
       is_first_zone: false,
     });
-    assert.equal(zoneProvisionRequest({ ...draft, defaultAction: "reject" }, [], true).default_action, "reject");
+    assert.equal(zoneProvisionRequest({ ...draft, defaultAction: "reject" }, [], true, CAPS_15).default_action, "reject");
+  });
+
+  it("sends the default-firewall rulesets only on 1.5 and only when set", () => {
+    const draft = { ...zoneDraft(null), name: "NEW", interfaces: ["eth9"], defaultFirewallName: " A ", defaultFirewallIpv6Name: "" };
+    const v15 = zoneProvisionRequest(draft, [], true, CAPS_15);
+    assert.equal(v15.default_firewall_name, "A");
+    assert.equal("default_firewall_ipv6_name" in v15, false);
+    const v14 = zoneProvisionRequest({ ...draft, defaultFirewallIpv6Name: "B" }, [], true, CAPS_14);
+    assert.equal("default_firewall_name" in v14, false);
+    assert.equal("default_firewall_ipv6_name" in v14, false);
   });
 });
 
@@ -368,7 +387,7 @@ describe("firewallZonesService", () => {
       );
       await assert.rejects(firewallZonesService.deprovisionZone("LAN", ["DMZ"], false), { message: "Commit failed\nverify" });
       await assert.rejects(
-        firewallZonesService.provisionZone({ ...zoneDraft(null), name: "NEW", interfaces: ["eth9"] }, [], true),
+        firewallZonesService.provisionZone({ ...zoneDraft(null), name: "NEW", interfaces: ["eth9"] }, [], true, CAPS_15),
         { message: "Commit failed\nverify" }
       );
       apiClient.post = (async () => ({ success: false, error: null })) as typeof apiClient.post;

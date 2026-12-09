@@ -4,25 +4,22 @@
     "subtitle": "Manage zone-based firewall policies",
     "readOnly": "You have read-only access to Firewall Zones. Contact an administrator to make changes.",
     "loadFailed": "Failed to load firewall zones",
-    "saveOrderFailed": "Failed to save rule order"
+    "saveOrderFailed": "Failed to save rule order",
+    "renumberFailed": "The rules were saved, but the separators could not be moved with them: {error}"
   },
   "zoneTable": {
     "zoneName": "Zone Name",
     "networks": "Networks / Interfaces",
-    "defaultFirewall": "Default Firewall",
     "empty": "No zones configured",
     "localZone": "Local Zone",
     "routerLocal": "Router (local)",
     "more": "+{count} more",
     "createZone": "Create Zone",
     "manage": "Manage: {name}",
-    "selectToManage": "Select a zone to manage it",
-    "clickToView": "Click a zone to view details"
+    "selectToManage": "Select a zone to manage it"
   },
   "matrix": {
     "title": "Zone Policy Matrix",
-    "source": "Source",
-    "destination": "Destination",
     "allPolicies": "All Policies ({count})",
     "intraZone": "Intra-zone",
     "defaultAction": "Default: {action}"
@@ -41,7 +38,6 @@
     "dragHint": "Drag rows to reorder — changes apply on save"
   },
   "table": {
-    "any": "Any",
     "notGroup": "NOT {name}",
     "noMembers": "No members",
     "noPorts": "No ports",
@@ -70,7 +66,6 @@
   "zoneForm": {
     "basic": "Basic",
     "namePlaceholder": "e.g., LAN, WAN, DMZ",
-    "nameHelp": "Letters, numbers, hyphens, underscores, dots. Must start with alphanumeric.",
     "nameRequired": "Zone name is required",
     "nameInvalid": "Zone name must start with alphanumeric and contain only letters, numbers, hyphens, underscores, or dots",
     "nameExists": "Zone \"{name}\" already exists",
@@ -81,7 +76,7 @@
     "reject": "Reject",
     "defaultLog": "Default Log",
     "logDefault": "Log default-action packets",
-    "interfaces": "Interfaces",
+    "members": "Members",
     "memberInterfaces": "Member Interfaces",
     "memberVrfs": "Member VRFs",
     "addVrf": "Add VRF",
@@ -95,18 +90,15 @@
     "createdTitle": "Zone Created",
     "createdMessage": "Zone <code>{name}</code> was provisioned successfully.",
     "localCreated": "A <code>LOCAL</code> zone was automatically created for the router's own traffic.",
-    "autoChains": "Auto-provisioned firewall chains:",
-    "autoChainsHelp": "IPv4 chains and -V6 IPv6 variants created for all pairs. Each chain has rule 10 accept-all — delete it to start restricting traffic.",
     "provisionedChains": "Provisioned chains:",
-    "provisionedChainsHelp": "Each chain has rule 10 accept-all. Delete rule 10 to restrict traffic.",
+    "chainsHelp": "IPv4 chains and their -V6 IPv6 variants. Each chain has rule 10 accept-all; delete it to start restricting traffic.",
     "done": "Done",
     "willProvision": "Will be provisioned",
-    "willProvisionHelp": "IPv4 chains and -V6 IPv6 variants · Rule 10 accept-all in each chain · Delete rule 10 to start restricting",
     "provisioning": "Provisioning…"
   },
   "editZone": {
     "title": "Edit Zone: {name}",
-    "descriptionLocal": "The local zone is managed automatically. You can update the description and default action.",
+    "descriptionLocal": "The local zone holds the router's own traffic and has no member interfaces or VRFs.",
     "description": "Modify firewall zone configuration. Zone name cannot be changed.",
     "updateFailed": "Failed to update zone",
     "deleteFailed": "Failed to delete zone",
@@ -119,15 +111,12 @@
   "policy": {
     "title": "Zone Policy",
     "intraTitle": "Intra-Zone Filtering",
-    "description": "Rulesets applied to traffic entering the destination zone from the source zone.",
-    "intraDescription": "Filtering applied to traffic between members of the same zone.",
     "ipv4Ruleset": "IPv4 Ruleset",
     "ipv6Ruleset": "IPv6 Ruleset",
     "mode": "Mode",
     "modeRulesets": "Firewall Rulesets",
     "accept": "Accept All",
     "drop": "Drop All",
-    "actionRequired": "Select an action",
     "rulesetRequired": "Select at least one ruleset",
     "save": "Save Policy",
     "remove": "Remove Policy",
@@ -144,6 +133,7 @@
     "selectZonesError": "Select source and destination zones to determine the firewall chain.",
     "saveFailed": "Failed to save rule",
     "deleteFailed": "Failed to delete rule",
+    "listsLoadFailed": "Failed to load firewall groups, rulesets or flowtables",
     "deleteConfirm": "Delete rule #{number}?",
     "createRule": "Create Rule",
     "jumpTarget": "Jump Target",

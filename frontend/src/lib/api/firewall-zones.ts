@@ -61,14 +61,19 @@ class FirewallZonesService {
    * - Creates an IPv4 + IPv6 chain (default drop, rule 10 accept) for the zone
    *   itself and for every pair with the other zones and the local zone, both
    *   directions, and wires them as from-zone and intra-zone rulesets
-   * - If isFirstZone and the device has no local zone, creates one named LOCAL;
+   * - If the device has no zone yet, also creates the local zone LOCAL;
    *   otherwise the device's local zone keeps its own name
    */
-  async provisionZone(draft: ZoneDraft, existingZones: string[], isFirstZone: boolean): Promise<VyOSResponse> {
+  async provisionZone(
+    draft: ZoneDraft,
+    existingZones: string[],
+    isFirstZone: boolean,
+    capabilities: ZonesCapabilities | null
+  ): Promise<VyOSResponse> {
     return checked(
       await apiClient.post<VyOSResponse>(
         "/vyos/firewall/zones/provision",
-        zoneProvisionRequest(draft, existingZones, isFirstZone)
+        zoneProvisionRequest(draft, existingZones, isFirstZone, capabilities)
       )
     );
   }
@@ -76,7 +81,8 @@ class FirewallZonesService {
   /**
    * Deprovision a zone in one atomic transaction:
    * - Deletes the zone
-   * - Deletes the IPv4 + IPv6 chains named for its pairs that exist
+   * - Deletes the IPv4 + IPv6 chains named for its pairs that exist and that no
+   *   remaining zone still references
    * - Removes the from-zone references other zones still hold to it
    * - If isLastZone: also deletes the device's local zone, under its own name
    */
@@ -122,7 +128,6 @@ class FirewallZonesService {
 }
 
 export const firewallZonesService = new FirewallZonesService();
-export type { FirewallZone, ZonesCapabilities, ZonesConfigResponse, VyOSResponse };
 
 // ---------------------------------------------------------------------------
 // Utility: resolve the VyOS chain name from a source→dest zone pair

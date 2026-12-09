@@ -4,25 +4,22 @@
     "subtitle": "管理基于区域的防火墙策略",
     "readOnly": "你对防火墙区域只有只读权限。如需更改，请联系管理员。",
     "loadFailed": "加载防火墙区域失败",
-    "saveOrderFailed": "保存规则顺序失败"
+    "saveOrderFailed": "保存规则顺序失败",
+    "renumberFailed": "规则已保存，但分隔条未能随之移动：{error}"
   },
   "zoneTable": {
     "zoneName": "区域名称",
     "networks": "网络 / 接口",
-    "defaultFirewall": "默认防火墙",
     "empty": "尚未配置区域",
     "localZone": "本地区域",
     "routerLocal": "路由器（本地）",
     "more": "另外 {count} 个",
     "createZone": "创建区域",
     "manage": "管理：{name}",
-    "selectToManage": "选择一个区域进行管理",
-    "clickToView": "点击区域查看详情"
+    "selectToManage": "选择一个区域进行管理"
   },
   "matrix": {
     "title": "区域策略矩阵",
-    "source": "源",
-    "destination": "目标",
     "allPolicies": "全部策略（{count}）",
     "intraZone": "区域内",
     "defaultAction": "默认：{action}"
@@ -41,7 +38,6 @@
     "dragHint": "拖动行进行排序，保存后生效"
   },
   "table": {
-    "any": "任意",
     "notGroup": "非 {name}",
     "noMembers": "无成员",
     "noPorts": "无端口",
@@ -70,7 +66,6 @@
   "zoneForm": {
     "basic": "基本",
     "namePlaceholder": "例如：LAN、WAN、DMZ",
-    "nameHelp": "可包含字母、数字、连字符、下划线和点，必须以字母或数字开头。",
     "nameRequired": "区域名称为必填项",
     "nameInvalid": "区域名称必须以字母或数字开头，且只能包含字母、数字、连字符、下划线或点",
     "nameExists": "区域“{name}”已存在",
@@ -81,7 +76,7 @@
     "reject": "拒绝",
     "defaultLog": "默认日志",
     "logDefault": "记录默认动作处理的数据包",
-    "interfaces": "接口",
+    "members": "成员",
     "memberInterfaces": "成员接口",
     "memberVrfs": "成员 VRF",
     "addVrf": "添加 VRF",
@@ -95,18 +90,15 @@
     "createdTitle": "区域已创建",
     "createdMessage": "区域 <code>{name}</code> 已成功创建。",
     "localCreated": "已自动为路由器自身的流量创建 <code>LOCAL</code> 区域。",
-    "autoChains": "自动创建的防火墙链：",
-    "autoChainsHelp": "已为所有区域对创建 IPv4 链及带 -V6 后缀的 IPv6 链。每条链都有允许全部流量的规则 10，删除它即可开始限制流量。",
     "provisionedChains": "已创建的链：",
-    "provisionedChainsHelp": "每条链都有允许全部流量的规则 10。删除规则 10 即可限制流量。",
+    "chainsHelp": "IPv4 链及带 -V6 后缀的 IPv6 链。每条链都有允许全部流量的规则 10，删除它即可开始限制流量。",
     "done": "完成",
     "willProvision": "将要创建",
-    "willProvisionHelp": "IPv4 链及带 -V6 后缀的 IPv6 链 · 每条链含允许全部流量的规则 10 · 删除规则 10 即可开始限制",
     "provisioning": "正在创建…"
   },
   "editZone": {
     "title": "编辑区域：{name}",
-    "descriptionLocal": "本地区域由系统自动管理。你可以修改描述和默认动作。",
+    "descriptionLocal": "本地区域承载路由器自身的流量，没有成员接口或 VRF。",
     "description": "修改防火墙区域配置。区域名称不可更改。",
     "updateFailed": "更新区域失败",
     "deleteFailed": "删除区域失败",
@@ -119,15 +111,12 @@
   "policy": {
     "title": "区域策略",
     "intraTitle": "区域内过滤",
-    "description": "应用于从源区域进入目标区域的流量的规则集。",
-    "intraDescription": "应用于同一区域成员之间流量的过滤。",
     "ipv4Ruleset": "IPv4 规则集",
     "ipv6Ruleset": "IPv6 规则集",
     "mode": "模式",
     "modeRulesets": "防火墙规则集",
     "accept": "全部接受",
     "drop": "全部丢弃",
-    "actionRequired": "请选择一个动作",
     "rulesetRequired": "至少需要选择一个规则集",
     "save": "保存策略",
     "remove": "移除策略",
@@ -144,6 +133,7 @@
     "selectZonesError": "请选择源区域和目标区域以确定防火墙链。",
     "saveFailed": "保存规则失败",
     "deleteFailed": "删除规则失败",
+    "listsLoadFailed": "加载防火墙组、规则集或流表失败",
     "deleteConfirm": "删除规则 #{number}？",
     "createRule": "创建规则",
     "jumpTarget": "跳转目标",

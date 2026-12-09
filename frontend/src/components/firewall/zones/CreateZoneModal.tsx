@@ -21,18 +21,18 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { VrfMultiSelect } from "@/components/ui/vrf-multi-select";
 import { CheckCircle2, Loader2 } from "lucide-react";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
-import { zoneDraft, zoneProblem, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
+import { zoneDraft, zoneProblem, NEW_LOCAL_ZONE, provisionCreatesLocal, type ZoneDraft } from "@/lib/api/firewall-zones-save-ops";
 import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
 import type { ApiError } from "@/lib/types/api";
-
-/** The name /provision gives the local zone when the device has none. */
-const NEW_LOCAL_ZONE = "LOCAL";
 
 interface CreateZoneModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: ZonesCapabilities | null;
   existingZones: FirewallZone[];
+  /** Custom `firewall ipv4 name` / `ipv6 name` rulesets for the default-firewall pickers. */
+  ipv4Rulesets: string[];
+  ipv6Rulesets: string[];
 }
 
 /** Mount with a key per opening: the form is seeded once. */
@@ -41,6 +41,8 @@ export function CreateZoneModal({
   onSuccess,
   capabilities,
   existingZones,
+  ipv4Rulesets,
+  ipv6Rulesets,
 }: CreateZoneModalProps) {
   const t = useTranslations("firewallZones");
   const tc = useTranslations("common");
@@ -54,13 +56,14 @@ export function CreateZoneModal({
 
   const nonLocalPeers = existingZones.filter((z) => !z.local_zone);
   const isFirstZone = nonLocalPeers.length === 0;
-  const deviceLocal = existingZones.find((z) => z.local_zone)?.name ?? null;
-  const localName = deviceLocal ?? NEW_LOCAL_ZONE;
-  const createsLocal = isFirstZone && !deviceLocal;
+  const createsLocal = provisionCreatesLocal(existingZones);
+  const localName = existingZones.find((z) => z.local_zone)?.name ?? NEW_LOCAL_ZONE;
+  const supportsDefaultFirewall = capabilities?.features.default_firewall.supported ?? false;
   const zoneName = draft.name;
 
-  // Interfaces already assigned to another zone are not offered.
-  const usedMembers = new Set(existingZones.flatMap((z) => [...z.interfaces, ...z.vrfs]));
+  // Members already assigned to another zone are not offered.
+  const usedInterfaces = new Set(existingZones.flatMap((z) => z.interfaces));
+  const usedVrfs = new Set(existingZones.flatMap((z) => z.vrfs));
 
   const close = (open: boolean) => {
     if (loading) return;
@@ -77,7 +80,12 @@ export function CreateZoneModal({
     }
     setLoading(true);
     try {
-      await firewallZonesService.provisionZone(draft, nonLocalPeers.map((z) => z.name), isFirstZone);
+      await firewallZonesService.provisionZone(
+        draft,
+        nonLocalPeers.map((z) => z.name),
+        isFirstZone,
+        capabilities
+      );
       setDone(true);
     } catch (err) {
       setError((err as ApiError).message || t("createZone.createFailed"));
@@ -133,13 +141,9 @@ export function CreateZoneModal({
             )}
 
             <div className="space-y-1">
-              <p className="text-sm font-medium">
-                {isFirstZone ? t("createZone.provisionedChains") : t("createZone.autoChains")}
-              </p>
+              <p className="text-sm font-medium">{t("createZone.provisionedChains")}</p>
               {chainBadges("secondary")}
-              <p className="text-xs text-muted-foreground">
-                {isFirstZone ? t("createZone.provisionedChainsHelp") : t("createZone.autoChainsHelp")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("createZone.chainsHelp")}</p>
             </div>
           </div>
 
@@ -181,9 +185,6 @@ export function CreateZoneModal({
                 className="font-mono"
                 disabled={loading}
               />
-              <p className="text-xs text-muted-foreground">
-                {t("zoneForm.nameHelp")}
-              </p>
             </div>
 
             <div className="space-y-2">
@@ -228,9 +229,38 @@ export function CreateZoneModal({
             </div>
           </div>
 
+          {/* Default firewall (VyOS 1.5) */}
+          {supportsDefaultFirewall && (
+            <div className="space-y-3">
+              <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.defaultFirewall")}</p>
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="default-firewall-v4">{t("policy.ipv4Ruleset")}</Label>
+                  <NamedListSelect
+                    id="default-firewall-v4"
+                    value={draft.defaultFirewallName}
+                    names={ipv4Rulesets}
+                    onValueChange={set("defaultFirewallName")}
+                    disabled={loading}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="default-firewall-v6">{t("policy.ipv6Ruleset")}</Label>
+                  <NamedListSelect
+                    id="default-firewall-v6"
+                    value={draft.defaultFirewallIpv6Name}
+                    names={ipv6Rulesets}
+                    onValueChange={set("defaultFirewallIpv6Name")}
+                    disabled={loading}
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Members */}
           <div className="space-y-3">
-            <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.interfaces")}</p>
+            <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.members")}</p>
 
             <div className="space-y-2">
               <Label htmlFor="zone-interfaces">{t("zoneForm.memberInterfaces")}</Label>
@@ -238,7 +268,7 @@ export function CreateZoneModal({
                 id="zone-interfaces"
                 values={draft.interfaces}
                 onChange={set("interfaces")}
-                filter={(iface) => !usedMembers.has(iface.name)}
+                filter={(iface) => !usedInterfaces.has(iface.name)}
                 className="font-mono"
                 disabled={loading}
               />
@@ -250,6 +280,7 @@ export function CreateZoneModal({
                 id="zone-vrfs"
                 values={draft.vrfs}
                 onChange={set("vrfs")}
+                filter={(vrf) => !usedVrfs.has(vrf.name)}
                 placeholder={t("zoneForm.addVrf")}
                 className="font-mono"
                 disabled={loading}
@@ -264,9 +295,7 @@ export function CreateZoneModal({
                 {t("createZone.willProvision")}
               </p>
               {chainBadges("outline")}
-              <p className="text-xs text-muted-foreground">
-                {t("createZone.willProvisionHelp")}
-              </p>
+              <p className="text-xs text-muted-foreground">{t("createZone.chainsHelp")}</p>
             </div>
           )}
         </div>

@@ -24,8 +24,6 @@ export interface FlowtablesConfigResponse {
 
 export interface FlowtablesCapabilities {
   offload_types: string[];
-  instance_name?: string;
-  instance_id?: string;
 }
 
 export interface FlowtableBatchOperation {

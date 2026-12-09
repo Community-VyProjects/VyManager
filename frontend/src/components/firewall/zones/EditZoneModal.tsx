@@ -67,10 +67,10 @@ export function EditZoneModal({
   const supportsDefaultFirewall = capabilities?.features.default_firewall.supported ?? false;
   const busy = loading || deleteLoading;
 
-  // Interfaces held by another zone are not offered.
-  const usedElsewhere = new Set(
-    zones.filter((z) => z.name !== zone.name).flatMap((z) => [...z.interfaces, ...z.vrfs])
-  );
+  // Members held by another zone are not offered.
+  const otherZones = zones.filter((z) => z.name !== zone.name);
+  const interfacesElsewhere = new Set(otherZones.flatMap((z) => z.interfaces));
+  const vrfsElsewhere = new Set(otherZones.flatMap((z) => z.vrfs));
 
   const close = (open: boolean) => {
     if (!busy) onOpenChange(open);
@@ -210,7 +210,7 @@ export function EditZoneModal({
           {/* Members (only for non-local zones) */}
           {!zone.local_zone && (
             <div className="space-y-3">
-              <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.interfaces")}</p>
+              <p className="text-sm font-semibold text-muted-foreground uppercase tracking-wide">{t("zoneForm.members")}</p>
 
               <div className="space-y-2">
                 <Label htmlFor="edit-interfaces">{t("zoneForm.memberInterfaces")}</Label>
@@ -218,7 +218,7 @@ export function EditZoneModal({
                   id="edit-interfaces"
                   values={draft.interfaces}
                   onChange={set("interfaces")}
-                  filter={(iface) => !usedElsewhere.has(iface.name)}
+                  filter={(iface) => !interfacesElsewhere.has(iface.name)}
                   className="font-mono"
                   disabled={busy}
                 />
@@ -230,6 +230,7 @@ export function EditZoneModal({
                   id="edit-vrfs"
                   values={draft.vrfs}
                   onChange={set("vrfs")}
+                  filter={(vrf) => !vrfsElsewhere.has(vrf.name)}
                   placeholder={t("zoneForm.addVrf")}
                   className="font-mono"
                   disabled={busy}
