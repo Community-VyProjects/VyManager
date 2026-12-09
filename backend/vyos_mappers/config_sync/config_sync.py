@@ -1,55 +1,113 @@
-"""Config-Sync Service Command Mapper."""
-from typing import FrozenSet, List
+"""Config-Sync Service Command Mapper.
+
+One class holds the commands both VyOS versions have. ``section system
+login`` exists only on 1.5; those path methods live on
+``config_sync_versions.v1_5.ConfigSyncMapperV1_5``.
+"""
+from typing import Any, Dict, FrozenSet, List, Tuple
+
 from ..base import BaseFeatureMapper
 
 BASE = ["service", "config-sync"]
 
-SECTION_SUBTYPES = {
-    "interfaces": {
+# Lab `allowed:` line of mode, the same on 1.4 and 1.5.
+MODE_VALUES = ["load", "set"]
+
+# Lab val_help ranges and help-text defaults of the secondary leaves.
+PORT_MIN = 1
+PORT_MAX = 65535
+PORT_DEFAULT = 443
+TIMEOUT_MIN = 1
+TIMEOUT_MAX = 3600
+TIMEOUT_DEFAULT = 60
+
+# `section <name>` nodes both versions have, each with the children that
+# narrow it. A section without children syncs the whole tree under it.
+SECTIONS: Dict[str, Tuple[str, ...]] = {
+    "firewall": (),
+    "interfaces": (
         "bonding", "bridge", "dummy", "ethernet", "geneve", "input", "l2tpv3",
         "loopback", "macsec", "openvpn", "pppoe", "pseudo-ethernet", "sstpc",
         "tunnel", "virtual-ethernet", "vti", "vxlan", "wireguard", "wireless", "wwan",
-    },
-    "protocols": {
+    ),
+    "nat": (),
+    "nat66": (),
+    "pki": (),
+    "policy": (),
+    "protocols": (
         "babel", "bfd", "bgp", "failover", "igmp-proxy", "isis", "mpls", "nhrp",
         "ospf", "ospfv3", "pim", "pim6", "rip", "ripng", "rpki", "segment-routing", "static",
-    },
-    "qos": {"interface", "policy"},
-    "service": {
+    ),
+    "qos": ("interface", "policy"),
+    "service": (
         "console-server", "dhcp-relay", "dhcp-server", "dhcpv6-relay", "dhcpv6-server",
         "dns", "lldp", "mdns", "monitoring", "ndp-proxy", "ntp", "snmp", "tftp-server", "webproxy",
-    },
-    "system": {
+    ),
+    "system": (
         "conntrack", "flow-accounting", "option", "sflow", "static-host-mapping", "sysctl", "time-zone",
-    },
+    ),
+    "vpn": (),
+    "vrf": (),
 }
 
 
 class ConfigSyncMapper(BaseFeatureMapper):
-    def __init__(self, version: str):
-        super().__init__(version)
+    # Version-only CLI node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "system_login": ("get_section_system_login", "get_section_system_login_delete"),
+    }
+
+    # ========================================================================
+    # Version allowlist
+    # ========================================================================
 
     def versioned_nodes(self) -> FrozenSet[str]:
-        """1.5-only config-sync leaves this device has.
+        """Config-sync nodes only some VyOS versions have.
 
-        Section system login lives on the 1.5 subclass as path methods.
-        Capabilities and builders read this set instead of the version string.
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
         """
-        nodes = []
-        if callable(getattr(self, "get_section_system_login", None)):
-            nodes.append("system_login")
-        return frozenset(nodes)
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
 
-    def _require_node(self, node: str) -> None:
+    def require_node(self, node: str) -> None:
         if node not in self.versioned_nodes():
             raise ValueError(f"config-sync {node} is not supported on this device")
+
+    # ========================================================================
+    # Value lists
+    # ========================================================================
+
+    def mode_values(self) -> List[str]:
+        return list(MODE_VALUES)
+
+    def section_tree(self) -> Dict[str, List[str]]:
+        """Every `section` node both versions have and the children that narrow it.
+
+        ``system login`` is not listed: it is the versioned ``system_login``
+        node, and capabilities add it where the allowlist has it.
+        """
+        return {name: list(children) for name, children in SECTIONS.items()}
+
+    # ========================================================================
+    # Config read
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_config_sync_config
+
+        return parse_config_sync_config(self, full_config)
 
     # ========================================================================
     # Service-level
     # ========================================================================
 
     def get_config_sync_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Mode
@@ -90,18 +148,15 @@ class ConfigSyncMapper(BaseFeatureMapper):
         return BASE + ["secondary", "timeout"]
 
     # ========================================================================
-    # Sections — top-level presence flags
+    # Sections
     # ========================================================================
 
     def get_section(self, section_name: str) -> List[str]:
+        if section_name not in SECTIONS:
+            raise ValueError(f"Unsupported config-sync section: {section_name}")
         return BASE + ["section", section_name]
 
-    # ========================================================================
-    # Sections — sub-level presence flags (interfaces, protocols, qos,
-    #            service, system)
-    # ========================================================================
-
     def get_section_sub(self, section_name: str, sub_name: str) -> List[str]:
-        if sub_name not in SECTION_SUBTYPES.get(section_name, set()):
+        if sub_name not in SECTIONS.get(section_name, ()):
             raise ValueError(f"Unsupported config-sync section subtype: {section_name},{sub_name}")
         return BASE + ["section", section_name, sub_name]
