@@ -23,24 +23,7 @@ export interface FlowtablesConfigResponse {
 }
 
 export interface FlowtablesCapabilities {
-  version: string;
-  features: {
-    flowtables: {
-      supported: boolean;
-      description: string;
-    };
-    hardware_offload: {
-      supported: boolean;
-      description: string;
-    };
-    software_offload: {
-      supported: boolean;
-      description: string;
-    };
-  };
   offload_types: string[];
-  instance_name?: string;
-  instance_id?: string;
 }
 
 export interface FlowtableBatchOperation {
@@ -64,9 +47,7 @@ export interface VyOSResponse {
 const NO_CHANGES: VyOSResponse = { success: true, data: { message: "No changes to apply" } };
 
 class FlowtablesService {
-  /**
-   * Get flowtables capabilities based on VyOS version
-   */
+  /** Offload values the device accepts (`offload_types`). */
   async getCapabilities(): Promise<FlowtablesCapabilities> {
     return apiClient.get<FlowtablesCapabilities>("/vyos/firewall/flowtables/capabilities");
   }

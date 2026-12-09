@@ -175,6 +175,10 @@ jobs:
         working-directory: frontend
         run: npm run test:flowtables-save
 
+      - name: Run firewall zones save op tests
+        working-directory: frontend
+        run: npm run test:firewall-zones-save
+
       - name: Run service monitoring save op tests
         working-directory: frontend
         run: npm run test:service-monitoring-save

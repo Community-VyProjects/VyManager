@@ -1,197 +1,222 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState } from "react";
+import { useTranslations } from "next-intl";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
-import { AlertCircle, X, ArrowRight } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ArrowRight } from "lucide-react";
 import { firewallZonesService } from "@/lib/api/firewall-zones";
-import type { FirewallZone } from "@/lib/api/types/firewall-zones";
+import {
+  fromPolicyDraft,
+  intraZoneDraft,
+  intraZoneProblem,
+  type IntraZoneDraft,
+  type ZoneFromDraft,
+} from "@/lib/api/firewall-zones-save-ops";
+import { NONE_SENTINEL, listedNames } from "@/lib/named-list-select-options";
+import type { FirewallZone, ZonesCapabilities } from "@/lib/api/types/firewall-zones";
+import type { ApiError } from "@/lib/types/api";
+
+/** Intra-zone mode item for the ruleset pickers (never a CLI action value). */
+const RULESETS_MODE = "__rulesets__";
 
 interface ZonePolicyModalProps {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   sourceZone: string;
   destZone: string;
   zones: FirewallZone[];
+  capabilities: ZonesCapabilities | null;
+  /** Custom `firewall ipv4 name` / `ipv6 name` rulesets. */
+  ipv4Rulesets: string[];
+  ipv6Rulesets: string[];
   canEdit: boolean;
 }
 
+/**
+ * The rulesets of one zone pair: `zone <dest> from <source>`, or the zone's
+ * intra-zone filtering when source and destination are the same zone.
+ * Mount with a key per pair: the form is seeded from props once.
+ */
 export function ZonePolicyModal({
-  open,
   onOpenChange,
   onSuccess,
   sourceZone,
   destZone,
   zones,
+  capabilities,
+  ipv4Rulesets,
+  ipv6Rulesets,
   canEdit,
 }: ZonePolicyModalProps) {
+  const t = useTranslations("firewallZones");
+  const tc = useTranslations("common");
+  const isIntraZone = sourceZone === destZone;
+  const dest = zones.find((z) => z.name === destZone);
+  const fromOriginal = dest?.from_zones.find((f) => f.from_zone === sourceZone) ?? null;
+  const intraOriginal = dest?.intra_zone_filtering ?? null;
+  const hasExisting = isIntraZone ? intraOriginal !== null : fromOriginal !== null;
+
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [ipv4Name, setIpv4Name] = useState("");
-  const [ipv6Name, setIpv6Name] = useState("");
+  const [fromDraft, setFromDraft] = useState<ZoneFromDraft>(() => fromPolicyDraft(sourceZone, fromOriginal));
+  const [intra, setIntra] = useState<IntraZoneDraft>(() => intraZoneDraft(intraOriginal));
 
-  const isIntraZone = sourceZone === destZone;
+  // Both pair kinds edit an IPv4 and an IPv6 ruleset.
+  const v4 = isIntraZone ? intra.firewallName : fromDraft.firewallName;
+  const v6 = isIntraZone ? intra.firewallIpv6Name : fromDraft.firewallIpv6Name;
+  const setV4 = (value: string) =>
+    isIntraZone
+      ? setIntra((prev) => ({ ...prev, firewallName: value }))
+      : setFromDraft((prev) => ({ ...prev, firewallName: value }));
+  const setV6 = (value: string) =>
+    isIntraZone
+      ? setIntra((prev) => ({ ...prev, firewallIpv6Name: value }))
+      : setFromDraft((prev) => ({ ...prev, firewallIpv6Name: value }));
+  const showRulesets = !isIntraZone || intra.mode === "rulesets";
 
-  // Load existing policy on open
-  useEffect(() => {
-    if (open) {
-      if (isIntraZone) {
-        const zone = zones.find((z) => z.name === sourceZone);
-        setIpv4Name(zone?.intra_zone_filtering?.firewall_name ?? "");
-        setIpv6Name(zone?.intra_zone_filtering?.firewall_ipv6_name ?? "");
-      } else {
-        const dest = zones.find((z) => z.name === destZone);
-        const fromEntry = dest?.from_zones.find((f) => f.from_zone === sourceZone);
-        setIpv4Name(fromEntry?.firewall_name ?? "");
-        setIpv6Name(fromEntry?.firewall_ipv6_name ?? "");
-      }
-      setError(null);
-    }
-  }, [open, sourceZone, destZone, zones, isIntraZone]);
+  const intraActions = listedNames(
+    capabilities?.values.intra_zone_action || [],
+    intra.mode === "action" ? intra.action : ""
+  );
+  const actionLabels: Record<string, string> = { accept: t("policy.accept"), drop: t("policy.drop") };
+  const modeValue =
+    intra.mode === "none" ? NONE_SENTINEL : intra.mode === "rulesets" ? RULESETS_MODE : intra.action || NONE_SENTINEL;
+  const setMode = (value: string) =>
+    setIntra((prev) =>
+      value === NONE_SENTINEL
+        ? { ...prev, mode: "none" }
+        : value === RULESETS_MODE
+          ? { ...prev, mode: "rulesets" }
+          : { ...prev, mode: "action", action: value }
+    );
 
-  const handleClose = () => {
-    setError(null);
-    onOpenChange(false);
+  const close = (open: boolean) => {
+    if (!loading) onOpenChange(open);
   };
 
-  const handleSave = async () => {
+  const run = async (save: () => Promise<unknown>, fallback: string) => {
     setLoading(true);
     setError(null);
     try {
-      const v4 = ipv4Name.trim() || null;
-      const v6 = ipv6Name.trim() || null;
-
-      if (isIntraZone) {
-        await firewallZonesService.setIntraZone(sourceZone, { firewallName: v4, firewallIpv6Name: v6 });
-      } else if (!v4 && !v6) {
-        await firewallZonesService.deleteFromPolicy(destZone, sourceZone);
-      } else {
-        await firewallZonesService.setFromPolicy(destZone, sourceZone, v4, v6);
-      }
-      handleClose();
+      await save();
       onSuccess();
+      onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to update zone policy");
+      setError((err as ApiError).message || fallback);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleDelete = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      if (isIntraZone) {
-        await firewallZonesService.setIntraZone(sourceZone, { firewallName: null, firewallIpv6Name: null });
-      } else {
-        await firewallZonesService.deleteFromPolicy(destZone, sourceZone);
+  const handleSave = () => {
+    if (isIntraZone) {
+      const problem = intraZoneProblem(intra);
+      if (problem) {
+        setError(t(`policy.${problem}`));
+        return;
       }
-      handleClose();
-      onSuccess();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to remove zone policy");
-    } finally {
-      setLoading(false);
+      void run(() => firewallZonesService.saveIntraZone(destZone, intraOriginal, intra), t("policy.saveFailed"));
+    } else {
+      void run(() => firewallZonesService.saveFromPolicy(destZone, fromOriginal, fromDraft), t("policy.saveFailed"));
     }
   };
 
-  const dest = zones.find((z) => z.name === destZone);
-  const fromEntry = isIntraZone
-    ? zones.find((z) => z.name === sourceZone)?.intra_zone_filtering
-    : dest?.from_zones.find((f) => f.from_zone === sourceZone);
-  const hasExisting = !!fromEntry?.firewall_name || !!fromEntry?.firewall_ipv6_name;
+  const handleRemove = () => {
+    if (isIntraZone) {
+      void run(
+        () => firewallZonesService.saveIntraZone(destZone, intraOriginal, { ...intra, mode: "none" }),
+        t("policy.removeFailed")
+      );
+    } else {
+      void run(
+        () =>
+          firewallZonesService.saveFromPolicy(destZone, fromOriginal, {
+            ...fromDraft,
+            firewallName: "",
+            firewallIpv6Name: "",
+          }),
+        t("policy.removeFailed")
+      );
+    }
+  };
+
+  const disabled = !canEdit || loading;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open onOpenChange={close}>
+      <DialogContent className="max-w-lg" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {isIntraZone ? (
+            {isIntraZone ? t("policy.intraTitle") : t("policy.title")}
+            <Badge variant="outline" className="font-mono text-sm">{sourceZone}</Badge>
+            {!isIntraZone && (
               <>
-                Intra-zone Policy:{" "}
-                <Badge variant="outline" className="font-mono text-sm">{sourceZone}</Badge>
-              </>
-            ) : (
-              <>
-                Policy:{" "}
-                <Badge variant="outline" className="font-mono text-sm">{sourceZone}</Badge>
                 <ArrowRight className="h-4 w-4 text-muted-foreground" />
                 <Badge variant="outline" className="font-mono text-sm">{destZone}</Badge>
               </>
             )}
           </DialogTitle>
-          <DialogDescription>
-            {isIntraZone
-              ? canEdit
-                ? "Assign firewall rulesets applied to traffic within the same zone. Clear both to remove the intra-zone policy."
-                : "Firewall rulesets applied to traffic within this zone."
-              : canEdit
-                ? "Assign firewall rulesets applied to traffic entering the destination zone from the source zone. Clear both to remove the policy."
-                : "Firewall rulesets applied to traffic entering the destination zone from the source zone."}
-          </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-lg p-3 flex gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-              <pre className="text-sm text-destructive whitespace-pre-wrap font-mono break-all">{error}</pre>
+          <FormErrorLine message={error} />
+
+          {isIntraZone && (
+            <div className="space-y-2">
+              <Label htmlFor="policy-mode">{t("policy.mode")}</Label>
+              <Select value={modeValue} onValueChange={setMode} disabled={disabled}>
+                <SelectTrigger id="policy-mode">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
+                  {intraActions.map((action) => (
+                    <SelectItem key={action} value={action}>
+                      {actionLabels[action] ?? action}
+                    </SelectItem>
+                  ))}
+                  <SelectItem value={RULESETS_MODE}>{t("policy.modeRulesets")}</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           )}
 
-          <div className="space-y-2">
-            <Label htmlFor="policy-ipv4">IPv4 Firewall Ruleset</Label>
-            <div className="flex gap-2">
-              <Input
-                id="policy-ipv4"
-                value={ipv4Name}
-                onChange={(e) => setIpv4Name(e.target.value)}
-                placeholder={isIntraZone ? `e.g., ${sourceZone}-${sourceZone}` : `e.g., ${sourceZone}_TO_${destZone}`}
-                className="font-mono"
-                disabled={!canEdit}
-              />
-              {canEdit && ipv4Name && (
-                <Button variant="ghost" size="sm" onClick={() => setIpv4Name("")} className="px-2">
-                  <X className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          </div>
+          {showRulesets && (
+            <>
+              <div className="space-y-2">
+                <Label htmlFor="policy-ipv4">{t("policy.ipv4Ruleset")}</Label>
+                <NamedListSelect
+                  id="policy-ipv4"
+                  value={v4}
+                  names={ipv4Rulesets}
+                  onValueChange={setV4}
+                  disabled={disabled}
+                />
+              </div>
 
-          <div className="space-y-2">
-            <Label htmlFor="policy-ipv6">IPv6 Firewall Ruleset</Label>
-            <div className="flex gap-2">
-              <Input
-                id="policy-ipv6"
-                value={ipv6Name}
-                onChange={(e) => setIpv6Name(e.target.value)}
-                placeholder={isIntraZone ? `e.g., ${sourceZone}-${sourceZone}-V6` : `e.g., ${sourceZone}_TO_${destZone}_V6`}
-                className="font-mono"
-                disabled={!canEdit}
-              />
-              {canEdit && ipv6Name && (
-                <Button variant="ghost" size="sm" onClick={() => setIpv6Name("")} className="px-2">
-                  <X className="h-4 w-4" />
-                </Button>
-              )}
-            </div>
-          </div>
-
-          {!canEdit && !hasExisting && (
-            <p className="text-sm text-muted-foreground text-center py-2">
-              {isIntraZone ? "No intra-zone policy configured." : "No policy configured for this zone pair."}
-            </p>
+              <div className="space-y-2">
+                <Label htmlFor="policy-ipv6">{t("policy.ipv6Ruleset")}</Label>
+                <NamedListSelect
+                  id="policy-ipv6"
+                  value={v6}
+                  names={ipv6Rulesets}
+                  onValueChange={setV6}
+                  disabled={disabled}
+                />
+              </div>
+            </>
           )}
         </div>
 
@@ -199,20 +224,20 @@ export function ZonePolicyModal({
           {canEdit && hasExisting && (
             <Button
               variant="outline"
-              onClick={handleDelete}
+              onClick={handleRemove}
               disabled={loading}
               className="mr-auto text-destructive border-destructive/30 hover:bg-destructive/10"
             >
-              Remove Policy
+              {t("policy.remove")}
             </Button>
           )}
           <div className="flex gap-2 ml-auto">
-            <Button variant="outline" onClick={handleClose} disabled={loading}>
-              {canEdit ? "Cancel" : "Close"}
+            <Button variant="outline" onClick={() => close(false)} disabled={loading}>
+              {canEdit ? tc("cancel") : tc("close")}
             </Button>
             {canEdit && (
               <Button onClick={handleSave} disabled={loading}>
-                {loading ? "Saving..." : "Save Policy"}
+                {loading ? tc("saving") : t("policy.save")}
               </Button>
             )}
           </div>

@@ -64,32 +64,26 @@ export default function FlowtablesPage() {
   const [editingFlowtable, setEditingFlowtable] = useState<Flowtable | null>(null);
   const [deletingFlowtable, setDeletingFlowtable] = useState<Flowtable | null>(null);
 
+  /** Config and offload values load together; either failing shows the error with Try again. */
   const fetchConfig = async (refresh: boolean = false) => {
     try {
       setLoading(true);
       setError(null);
-      const data = await flowtablesService.getConfig(refresh);
+      const [data, caps] = await Promise.all([
+        flowtablesService.getConfig(refresh),
+        flowtablesService.getCapabilities(),
+      ]);
       setConfig(data);
+      setCapabilities(caps);
     } catch (err) {
       setError((err as ApiError).message || t("page.loadFailed"));
-      console.error("Error fetching flowtables config:", err);
     } finally {
       setLoading(false);
     }
   };
 
-  const fetchCapabilities = async () => {
-    try {
-      const caps = await flowtablesService.getCapabilities();
-      setCapabilities(caps);
-    } catch (err) {
-      console.error("Error fetching flowtables capabilities:", err);
-    }
-  };
-
   useEffect(() => {
     fetchConfig();
-    fetchCapabilities();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
   }, []);
 
@@ -172,16 +166,6 @@ export default function FlowtablesPage() {
                 count: filteredFlowtables.length,
               })}
             </div>
-            {capabilities && (
-              <div className="ml-auto flex items-center gap-2">
-                {capabilities.features.hardware_offload.supported && (
-                  <Badge variant="outline" className="gap-1 bg-purple-500/10 text-purple-500 border-purple-500/20">
-                    <Cpu className="h-3 w-3" />
-                    {t("page.hwOffload")}
-                  </Badge>
-                )}
-              </div>
-            )}
           </div>
         </div>
 

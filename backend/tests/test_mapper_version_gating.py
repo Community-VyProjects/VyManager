@@ -254,10 +254,10 @@ def test_allowlist_rejects_unknown_bmp_monitor_policy(version):
 @pytest.mark.parametrize("version", ["1.4", "1.4.0", "1.4.4 sagitta"])
 def test_factories_substring_match_14(version):
     assert type(get_ethernet_mapper(version)).__name__ == "EthernetMapper_v1_4"
-    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapper_v1_4"
+    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapper"
 
 
 @pytest.mark.parametrize("version", ["1.5", "1.5.0", "2025.rolling"])
 def test_factories_default_to_15(version):
     assert type(get_ethernet_mapper(version)).__name__ == "EthernetMapper_v1_5"
-    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapper_v1_5"
+    assert type(get_firewall_zones_mapper(version)).__name__ == "FirewallZonesMapperV1_5"

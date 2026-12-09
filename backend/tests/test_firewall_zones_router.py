@@ -12,7 +12,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from vyos_builders.firewall.zones import FirewallZonesBatchBuilder
+from vyos_builders.firewall.zones_batch_builder import FirewallZonesBatchBuilder
 
 MODULE = "routers.firewall.zones"
 PREFIX = "/vyos/firewall/zones"
@@ -77,16 +77,18 @@ def _batch(test_client, operations, name="LAN"):
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("version, member", [("1.4", False), ("1.5", True)])
-def test_capabilities_follow_the_mapper(monkeypatch, version, member):
+@pytest.mark.parametrize("version, default_firewall", [("1.4", False), ("1.5", True)])
+def test_capabilities_follow_the_mapper(monkeypatch, version, default_firewall):
     test_client, _executed = zones_client(monkeypatch, version)
     resp = test_client.get(f"{PREFIX}/capabilities")
     assert resp.status_code == 200, resp.text
-    features = resp.json()["features"]
-    assert features["member_interface"]["supported"] is member
-    assert features["member_vrf"]["supported"] is member
-    assert features["default_firewall"]["supported"] is member
-    assert features["interface_direct"]["supported"] is not member
+    assert resp.json() == {
+        "features": {"default_firewall": {"supported": default_firewall}},
+        "values": {
+            "default_action": ["drop", "reject"],
+            "intra_zone_action": ["accept", "drop"],
+        },
+    }
 
 
 def test_config_returns_parsed_zones_on_1_5(monkeypatch):
@@ -155,10 +157,11 @@ def test_config_returns_parsed_zones_on_1_5(monkeypatch):
 
 def test_config_reads_zone_level_interfaces_on_1_4(monkeypatch):
     tree = {
+        "vrf": {"name": {"blue": {"table": "100"}}},
         "firewall": {
             "zone": {
                 "LAN": {
-                    "interface": "eth1",
+                    "interface": ["eth1", "blue"],
                     "member": {"interface": ["eth9"]},
                     "default-firewall": {"name": "RS4"},
                 }
@@ -170,7 +173,7 @@ def test_config_reads_zone_level_interfaces_on_1_4(monkeypatch):
     assert resp.status_code == 200, resp.text
     zone = resp.json()["zones"][0]
     assert zone["interfaces"] == ["eth1"]
-    assert zone["vrfs"] == []
+    assert zone["vrfs"] == ["blue"]
     assert zone["default_firewall"] is None
 
 
@@ -209,12 +212,11 @@ def test_batch_binds_the_zone_and_splits_the_value_on_colon(client):
         {"op": "set_zone"},
         {"op": "set_zone_description", "value": "edge: a, b|c"},
         {"op": "set_zone_interface", "value": "eth1"},
-        {"op": "delete_zone_member_vrf", "value": "blue"},
+        {"op": "delete_zone_vrf", "value": "blue"},
         {"op": "set_zone_from", "value": "WAN"},
         {"op": "delete_zone_from_firewall_name", "value": "WAN"},
         {"op": "set_zone_from_firewall_name", "value": "WAN:WAN-LAN"},
-        {"op": "set_zone_from_ipv4", "value": "WAN:WAN-LAN"},
-        {"op": "set_zone_from_ipv6", "value": "WAN:WAN-LAN-V6"},
+        {"op": "set_zone_from_firewall_ipv6_name", "value": "WAN:WAN-LAN-V6"},
         {"op": "set_zone_default_firewall_name", "value": "RS4"},
         {"op": "delete_zone_intra_zone_action"},
     ])
@@ -233,18 +235,23 @@ def test_batch_binds_the_zone_and_splits_the_value_on_colon(client):
         ("set", LAN + ["from", "WAN"]),
         ("delete", from_wan + ["name"]),
         ("set", from_wan + ["name", "WAN-LAN"]),
-        ("set", from_wan + ["name", "WAN-LAN"]),
         ("set", from_wan + ["ipv6-name", "WAN-LAN-V6"]),
         ("set", LAN + ["default-firewall", "name", "RS4"]),
         ("delete", LAN + ["intra-zone-filtering", "action"]),
     ]]
 
 
-def test_batch_interface_is_zone_level_on_1_4(client14):
+def test_batch_interface_and_vrf_are_zone_level_on_1_4(client14):
     test_client, executed = client14
-    resp = _batch(test_client, [{"op": "set_zone_interface", "value": "eth1"}])
+    resp = _batch(test_client, [
+        {"op": "set_zone_interface", "value": "eth1"},
+        {"op": "set_zone_vrf", "value": "blue"},
+    ])
     assert resp.status_code == 200, resp.text
-    assert executed == [[("set", LAN + ["interface", "eth1"])]]
+    assert executed == [[
+        ("set", LAN + ["interface", "eth1"]),
+        ("set", LAN + ["interface", "blue"]),
+    ]]
 
 
 def test_builder_ops_take_the_zone_first():
@@ -283,7 +290,7 @@ def test_batch_value_on_zone_only_op_is_400(client, op):
     {"op": "set_zone_interface"},
     {"op": "set_zone_description", "value": None},
     {"op": "delete_zone_from", "value": ""},
-    {"op": "set_zone_from_ipv4", "value": "  "},
+    {"op": "set_zone_from_firewall_ipv6_name", "value": "  "},
 ])
 def test_batch_missing_value_is_400(client, operation):
     """A delete_zone_from with no value is not a TypeError 500."""
@@ -303,27 +310,24 @@ def test_batch_short_multi_arg_value_is_400(client, value):
     assert executed == []
 
 
-@pytest.mark.parametrize("op", ["set_zone_from_ipv4", "set_zone_from_ipv6"])
-@pytest.mark.parametrize("value", ["WAN", "WAN:", ":WAN-LAN", " :X", "WAN :X", "WAN: X", "WAN:X ", "WAN:A:B"])
-def test_batch_bad_composite_value_is_400(client, op, value):
-    """The builder splits these itself; a half-empty or padded value is not sent."""
+@pytest.mark.parametrize("op, value, detail", [
+    ("set_zone_from", "W X", "Zone 'W X' is not a valid name"),
+    ("set_zone_from_firewall_name", "WAN :X", "Zone 'WAN ' is not a valid name"),
+    ("set_zone_from_firewall_name", "WAN: X", "Ruleset ' X' is not a valid name"),
+    ("set_zone_from_firewall_ipv6_name", "WAN:X ", "Ruleset 'X ' is not a valid name"),
+    ("set_zone_from_firewall_ipv6_name", "WAN:A:B", "Ruleset 'A:B' is not a valid name"),
+    ("set_zone_intra_zone_firewall_name", "-X", "Ruleset '-X' is not a valid name"),
+    ("set_zone_default_firewall_name", "X/Y", "Ruleset 'X/Y' is not a valid name"),
+    ("set_zone_default_action", "accept", "default-action must be one of: drop, reject"),
+    ("set_zone_intra_zone_action", "reject", "intra-zone-filtering action must be one of: accept, drop"),
+])
+def test_batch_value_the_lab_rejects_is_400(client, op, value, detail):
+    """The mapper checks names and actions against the lab validators."""
     test_client, executed = client
-    resp = _batch(test_client, [{"op": op, "value": value}])
+    resp = _batch(test_client, [{"op": "set_zone"}, {"op": op, "value": value}])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == f"Operation {op} has an invalid value"
+    assert resp.json()["detail"] == detail
     assert executed == []
-
-
-def test_composite_op_list_matches_the_builder_ops_that_split_on_colon():
-    from routers.firewall.zones import COMPOSITE_OPS
-
-    splitting = {
-        name
-        for name, method in inspect.getmembers(FirewallZonesBatchBuilder, inspect.isfunction)
-        if name.startswith(("set_", "delete_", "create_"))
-        and 'split(":"' in inspect.getsource(method)
-    }
-    assert set(COMPOSITE_OPS) == splitting
 
 
 def test_batch_unknown_op_is_400(client):
@@ -358,8 +362,8 @@ def test_batch_node_missing_on_1_4_is_400(client14, op, value):
     assert executed == []
 
 
-@pytest.mark.parametrize("name", ["", "  ", " LAN", "LAN "])
-def test_batch_rejects_blank_zone_name(client, name):
+@pytest.mark.parametrize("name", ["", "  ", " LAN", "LAN ", "a b", "W:X", "-LAN"])
+def test_batch_rejects_invalid_zone_name(client, name):
     test_client, executed = client
     resp = _batch(test_client, [{"op": "set_zone"}], name=name)
     assert resp.status_code == 422, resp.text
@@ -541,7 +545,53 @@ def test_provision_new_local_zone_name_is_400(monkeypatch):
 def test_provision_rejects_an_unknown_default_action(zoned):
     test_client, executed = zoned
     resp = _provision(test_client, default_action="accept")
-    assert resp.status_code == 422, resp.text
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "default-action must be one of: drop, reject"
+    assert executed == []
+
+
+def test_provision_without_default_action_leaves_it_unset(zoned):
+    test_client, executed = zoned
+    resp = _provision(test_client)
+    assert resp.status_code == 200, resp.text
+    assert not [path for _op, path in executed[0] if path[:3] == LAN and "default-action" in path]
+
+
+@pytest.mark.parametrize("version, vrf_path", [
+    ("1.4", ["interface", "blue"]),
+    ("1.5", ["member", "vrf", "blue"]),
+])
+def test_provision_assigns_vrfs_on_both_versions(monkeypatch, version, vrf_path):
+    tree = {"firewall": {"zone": {"ROUTER": {"local-zone": {}}}}}
+    test_client, executed = zones_client(monkeypatch, version, full_config=tree)
+    resp = _provision(test_client, interfaces=[], vrfs=["blue"], existing_zones=[], is_first_zone=True)
+    assert resp.status_code == 200, resp.text
+    assert ("set", LAN + vrf_path) in executed[0]
+
+
+def test_provision_sets_default_firewall_on_1_5(zoned):
+    test_client, executed = zoned
+    resp = _provision(test_client, default_firewall_name="D4", default_firewall_ipv6_name="D6")
+    assert resp.status_code == 200, resp.text
+    assert ("set", LAN + ["default-firewall", "name", "D4"]) in executed[0]
+    assert ("set", LAN + ["default-firewall", "ipv6-name", "D6"]) in executed[0]
+
+
+@pytest.mark.parametrize("field", ["default_firewall_name", "default_firewall_ipv6_name"])
+def test_provision_default_firewall_on_1_4_is_400(monkeypatch, field):
+    tree = {"firewall": {"zone": {"ROUTER": {"local-zone": {}}}}}
+    test_client, executed = zones_client(monkeypatch, "1.4", full_config=tree)
+    resp = _provision(test_client, existing_zones=[], is_first_zone=True, **{field: "D4"})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "firewall zone default-firewall is not supported on this device"
+    assert executed == []
+
+
+def test_provision_bad_default_firewall_name_is_400(zoned):
+    test_client, executed = zoned
+    resp = _provision(test_client, default_firewall_name="D 4")
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Ruleset 'D 4' is not a valid name"
     assert executed == []
 
 
@@ -561,6 +611,7 @@ def test_provision_skips_a_blank_description(zoned):
     {"existing_zones": [""]},
     {"existing_zones": ["WAN", "WAN"]},
     {"existing_zones": ["WAN", "WAN "]},
+    {"existing_zones": ["W X"]},
 ])
 def test_provision_rejects_bad_names(zoned, body):
     """Each name becomes a path node or a pair chain name."""
@@ -574,6 +625,7 @@ def test_provision_rejects_bad_names(zoned, body):
     {"peer_zones": [""]},
     {"peer_zones": ["DMZ", "DMZ"]},
     {"peer_zones": ["DMZ "]},
+    {"peer_zones": ["D:MZ"]},
 ])
 def test_deprovision_rejects_bad_names(zoned, body):
     test_client, executed = zoned
@@ -601,8 +653,8 @@ def test_provision_and_deprovision_need_policies_write(monkeypatch, call):
 
 
 @pytest.mark.parametrize("call", [_provision, _deprovision])
-@pytest.mark.parametrize("name", ["", "  ", " LAN", "LAN "])
-def test_provision_and_deprovision_reject_blank_zone_name(zoned, call, name):
+@pytest.mark.parametrize("name", ["", "  ", " LAN", "LAN ", "a b", "-LAN"])
+def test_provision_and_deprovision_reject_invalid_zone_name(zoned, call, name):
     test_client, executed = zoned
     resp = call(test_client, zone_name=name)
     assert resp.status_code == 422, resp.text
@@ -625,6 +677,26 @@ def test_deprovision_deletes_what_exists_through_the_device_local_zone(zoned):
         ("delete", ["firewall", "ipv6", "name", "WAN-DMZ-V6"]),
         ("delete", ["firewall", "ipv6", "name", "ROUTER-WAN-V6"]),
     ]]
+
+
+@pytest.mark.parametrize("where", ["from", "intra", "default"])
+def test_deprovision_keeps_a_pair_chain_a_remaining_zone_references(monkeypatch, where):
+    """VyOS refuses to delete a ruleset that a zone still uses."""
+    dmz = dict(TREE["firewall"]["zone"]["DMZ"])
+    if where == "from":
+        dmz["from"] = {**dmz["from"], "ROUTER": {"firewall": {"name": "WAN-DMZ"}}}
+    elif where == "intra":
+        dmz["intra-zone-filtering"] = {"firewall": {"ipv6-name": "ROUTER-WAN-V6"}}
+    else:
+        dmz["default-firewall"] = {"name": "WAN-WAN"}
+    tree = {"firewall": {**TREE["firewall"], "zone": {**TREE["firewall"]["zone"], "DMZ": dmz}}}
+    test_client, executed = zones_client(monkeypatch, "1.5", full_config=tree)
+    resp = _deprovision(test_client)
+    assert resp.status_code == 200, resp.text
+    deleted = [path[-1] for op, path in executed[0] if op == "delete" and path[1] in ("ipv4", "ipv6")]
+    kept = {"from": "WAN-DMZ", "intra": "ROUTER-WAN-V6", "default": "WAN-WAN"}[where]
+    assert kept not in deleted
+    assert len(deleted) == 5
 
 
 def test_deprovision_last_zone_deletes_the_local_zone(monkeypatch):

@@ -7,7 +7,6 @@
     "subtitle": "Manage fast-path packet offloading for established connections",
     "searchPlaceholder": "Search flowtables...",
     "count": "{count, plural, one {# flowtable} other {# flowtables}}",
-    "hwOffload": "HW Offload",
     "loading": "Loading flowtables configuration...",
     "loadFailed": "Failed to load flowtables configuration",
     "errorTitle": "Error Loading Configuration",

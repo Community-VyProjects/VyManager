@@ -4,13 +4,14 @@ Firewall Zones Router
 API endpoints for managing VyOS firewall zone configuration.
 Supports version-aware configuration for VyOS 1.4 and 1.5.
 
-VyOS 1.4 vs 1.5 differences:
-- Interfaces: 1.4 uses `interface` at zone level; 1.5 uses `member interface` / `member vrf`
+VyOS 1.4 vs 1.5 differences (the mapper owns both):
+- Members: 1.4 lists interfaces and VRFs in the zone's `interface` leaf; 1.5 uses
+  `member interface` / `member vrf`
 - Default firewall: 1.5 adds `default-firewall name/ipv6-name`
 """
 
 import logging
-from typing import Any, Dict, List, Literal, Optional, Set, Tuple, cast
+from typing import Any, Dict, List, Optional, Set, Tuple, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -23,6 +24,7 @@ from vyos_builders.firewall import (
 )
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall import FirewallFamilyMapper, FirewallZonesMapper
+from vyos_mappers.firewall.zones import checked_name
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from batch_dispatch import call_item_batch_op
@@ -31,17 +33,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/firewall/zones", tags=["firewall-zones"])
 
-# Builder ops that split "from_zone:chain_name" themselves.
-COMPOSITE_OPS = frozenset({"set_zone_from_ipv4", "set_zone_from_ipv6"})
-
 # The name /provision gives the local zone when the device has none yet.
 LOCAL_ZONE = "LOCAL"
 
 
-def _zone_name_not_blank(value: str) -> str:
-    if not value or value != value.strip():
-        raise ValueError("zone_name must not be blank or padded")
-    return value
+def _zone_name_valid(value: str) -> str:
+    return checked_name(value, "Zone")
+
+
+def _zone_names_valid(values: List[str]) -> List[str]:
+    for value in values:
+        checked_name(value, "Zone")
+    if len(set(values)) != len(values):
+        raise ValueError("names must not repeat")
+    return values
 
 
 def _names_not_blank_or_repeated(values: List[str]) -> List[str]:
@@ -69,19 +74,6 @@ def _reject_local_zone_name(local: str, zone_name: str) -> None:
         )
 
 
-def _composite_ok(value: str) -> bool:
-    """A "from_zone:chain_name" value with both names present and unpadded."""
-    from_zone, sep, chain = value.partition(":")
-    return bool(
-        sep
-        and from_zone
-        and chain
-        and from_zone == from_zone.strip()
-        and chain == chain.strip()
-        and ":" not in chain
-    )
-
-
 # ============================================================================
 # Request / Response Models
 # ============================================================================
@@ -99,7 +91,7 @@ class ZoneBatchRequest(BaseModel):
         ..., description="List of operations to perform atomically"
     )
 
-    _zone_name = field_validator("zone_name")(_zone_name_not_blank)
+    _zone_name = field_validator("zone_name")(_zone_name_valid)
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -128,10 +120,14 @@ class ZoneProvisionRequest(BaseModel):
     """Request to atomically provision a new zone with chains and policies."""
     zone_name: str = Field(..., description="New zone name")
     description: Optional[str] = Field(None)
-    default_action: Literal["drop", "reject"] = Field("drop")
+    default_action: Optional[str] = Field(
+        None, description="Left unset (device default) when omitted; checked by the mapper"
+    )
     default_log: bool = Field(False)
     interfaces: List[str] = Field(default_factory=list)
     vrfs: List[str] = Field(default_factory=list)
+    default_firewall_name: Optional[str] = Field(None, description="1.5 only")
+    default_firewall_ipv6_name: Optional[str] = Field(None, description="1.5 only")
     existing_zones: List[str] = Field(
         default_factory=list,
         description="Names of existing non-local zones to create chains with"
@@ -141,8 +137,9 @@ class ZoneProvisionRequest(BaseModel):
         description="When True and the device has no local zone, create one named LOCAL"
     )
 
-    _zone_name = field_validator("zone_name")(_zone_name_not_blank)
-    _names = field_validator("interfaces", "vrfs", "existing_zones")(_names_not_blank_or_repeated)
+    _zone_name = field_validator("zone_name")(_zone_name_valid)
+    _names = field_validator("interfaces", "vrfs")(_names_not_blank_or_repeated)
+    _zones = field_validator("existing_zones")(_zone_names_valid)
 
 
 class ZoneDeprovisionRequest(BaseModel):
@@ -157,8 +154,8 @@ class ZoneDeprovisionRequest(BaseModel):
         description="When True, also delete the device's local zone"
     )
 
-    _zone_name = field_validator("zone_name")(_zone_name_not_blank)
-    _names = field_validator("peer_zones")(_names_not_blank_or_repeated)
+    _zone_name = field_validator("zone_name")(_zone_name_valid)
+    _zones = field_validator("peer_zones")(_zone_names_valid)
 
 
 class ZoneFromPolicy(BaseModel):
@@ -274,23 +271,12 @@ async def batch_configure(http_request: Request, request: ZoneBatchRequest) -> V
 
         try:
             for operation in request.operations:
-                value = operation.value
-                # A missing value is left to call_item_batch_op ("requires a value").
-                if (
-                    operation.op in COMPOSITE_OPS
-                    and value
-                    and value.strip()
-                    and not _composite_ok(value)
-                ):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} has an invalid value",
-                    )
                 call_item_batch_op(
-                    batch, operation.op, request.zone_name, value, separator=":"
+                    batch, operation.op, request.zone_name, operation.value, separator=":"
                 )
         except ValueError as exc:
-            # The mapper rejects a zone node this device does not have.
+            # The mapper rejects a node this device does not have, or a value
+            # the lab validator would reject.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, batch)
@@ -319,6 +305,28 @@ def _ruleset_names(version: str, full_config: Dict[str, Any]) -> Dict[str, Set[s
     return names
 
 
+def _referenced_rulesets(zones: List[Dict[str, Any]], dropped_from: str) -> Dict[str, Set[str]]:
+    """IPv4 and IPv6 rulesets the given zones reference, except through their
+    `from <dropped_from>` entry (deleted in the same commit)."""
+    names: Dict[str, Set[str]] = {"ipv4": set(), "ipv6": set()}
+
+    def add(ipv4: Optional[str], ipv6: Optional[str]) -> None:
+        if ipv4:
+            names["ipv4"].add(ipv4)
+        if ipv6:
+            names["ipv6"].add(ipv6)
+
+    for zone in zones:
+        for policy in zone["from_zones"]:
+            if policy["from_zone"] != dropped_from:
+                add(policy["firewall_name"], policy["firewall_ipv6_name"])
+        intra = zone["intra_zone_filtering"] or {}
+        add(intra.get("firewall_name"), intra.get("firewall_ipv6_name"))
+        default_fw = zone["default_firewall"] or {}
+        add(default_fw.get("name"), default_fw.get("ipv6_name"))
+    return names
+
+
 def _pair_chains(src: str, dst: str) -> Tuple[str, str]:
     """IPv4 and IPv6 ruleset names for traffic from src arriving at dst."""
     return f"{src}-{dst}", f"{src}-{dst}-V6"
@@ -334,7 +342,8 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
     Atomically provision a new zone with all firewall chains and from-zone assignments.
 
     Creates in a single VyOS transaction:
-    - The zone with its configuration
+    - The zone with its configuration (an omitted default action stays unset;
+      default-firewall rulesets are 1.5 only and 400 on 1.4)
     - IPv4 + IPv6 chains (default drop + rule 10 accept) for the zone itself and for
       every pair with the other non-local zones and the local zone, both directions
     - From-zone assignments wired for each pair
@@ -397,15 +406,26 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
 
         # 1. Create the zone (and the local zone when the device has none)
         z_batch.set_zone(name)
-        if request.description and request.description.strip():
-            z_batch.set_zone_description(name, request.description)
-        z_batch.set_zone_default_action(name, request.default_action)
+        try:
+            if request.description and request.description.strip():
+                z_batch.set_zone_description(name, request.description)
+            if request.default_action:
+                z_batch.set_zone_default_action(name, request.default_action)
+            if request.default_firewall_name:
+                z_batch.set_zone_default_firewall_name(name, request.default_firewall_name)
+            if request.default_firewall_ipv6_name:
+                z_batch.set_zone_default_firewall_ipv6_name(
+                    name, request.default_firewall_ipv6_name
+                )
+        except ValueError as exc:
+            # The mapper rejects a value the lab would, or default-firewall on 1.4.
+            raise HTTPException(status_code=400, detail=str(exc))
         if request.default_log:
             z_batch.set_zone_default_log(name)
         for iface in request.interfaces:
             z_batch.set_zone_interface(name, iface)
         for vrf in request.vrfs:
-            z_batch.set_zone_member_vrf(name, vrf)
+            z_batch.set_zone_vrf(name, vrf)
         if create_local:
             z_batch.set_zone(local)
             z_batch.set_zone_local_zone(local)
@@ -458,7 +478,8 @@ async def deprovision_zone(http_request: Request, request: ZoneDeprovisionReques
       the local zone itself instead of its reference
 
     peer_zones and is_last_zone must match the device, and nothing absent is
-    deleted, so a zone built outside VyManager can still be removed.
+    deleted, so a zone built outside VyManager can still be removed. A pair
+    chain another remaining zone still references is kept.
 
     The chains are firewall ipv4/ipv6 rulesets, so policies write is required too.
     """
@@ -504,17 +525,23 @@ async def deprovision_zone(http_request: Request, request: ZoneDeprovisionReques
             if any(policy["from_zone"] == name for policy in zone["from_zones"]):
                 z_batch.delete_zone_from(zone["name"], name)
 
-        # 3. Delete the chains named for its pairs that exist
+        # 3. Delete the chains named for its pairs that exist and that no
+        #    remaining zone still references (VyOS refuses to delete those)
         others = sorted(peers) + ([local] if local is not None else [])
         pairs = [(name, name)]
         for other in others:
             pairs += [(name, other), (other, name)]
         rulesets = _ruleset_names(version, full_config)
+        kept = [
+            zone for zone in parsed["zones"]
+            if zone["name"] != name and not (request.is_last_zone and zone["name"] == local)
+        ]
+        in_use = _referenced_rulesets(kept, dropped_from=name)
         for src, dst in pairs:
             v4, v6 = _pair_chains(src, dst)
-            if v4 in rulesets["ipv4"]:
+            if v4 in rulesets["ipv4"] and v4 not in in_use["ipv4"]:
                 v4_batch.delete_custom_chain(v4)
-            if v6 in rulesets["ipv6"]:
+            if v6 in rulesets["ipv6"] and v6 not in in_use["ipv6"]:
                 v6_batch.delete_custom_chain(v6)
 
         merged = _MergedBatch()
