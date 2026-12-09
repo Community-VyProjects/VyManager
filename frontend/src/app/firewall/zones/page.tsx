@@ -88,6 +88,9 @@ interface PolicyRow {
   chainName: string;
 }
 
+/** Columns of the policy table (rule rows, separators and the empty row span them all). */
+const POLICY_COLUMNS = 13;
+
 /** The pair and chain a row belongs to (one ruleset can back several pairs). */
 const pairChainKey = (row: PolicyRow) => `${row.sourceZone}>${row.destZone}>${row.chainName}`;
 
@@ -476,6 +479,8 @@ export default function FirewallZonesPage() {
 
   // Rule panel state
   const [rulePanelOpen, setRulePanelOpen] = useState(false);
+  // Bumped on every opening: the panel is mounted with it as key and seeds its form once.
+  const [rulePanelKey, setRulePanelKey] = useState(0);
   const [rulePanelMode, setRulePanelMode] = useState<"create" | "edit">("create");
   const [selectedRow, setSelectedRow] = useState<PolicyRow | null>(null);
   const [cloningRow, setCloningRow] = useState<PolicyRow | null>(null);
@@ -868,6 +873,7 @@ export default function FirewallZonesPage() {
   const openCreatePanel = () => {
     setSelectedRow(null);
     setRulePanelMode("create");
+    setRulePanelKey((k) => k + 1);
     setRulePanelOpen(true);
   };
 
@@ -875,6 +881,7 @@ export default function FirewallZonesPage() {
     setSelectedRow(row);
     setCloningRow(null);
     setRulePanelMode("edit");
+    setRulePanelKey((k) => k + 1);
     setRulePanelOpen(true);
   };
 
@@ -882,6 +889,7 @@ export default function FirewallZonesPage() {
     setCloningRow(row);
     setSelectedRow(row);
     setRulePanelMode("create");
+    setRulePanelKey((k) => k + 1);
     setRulePanelOpen(true);
   };
 
@@ -891,7 +899,6 @@ export default function FirewallZonesPage() {
   const panelChainName = (panelSourceZone && panelDestZone)
     ? (resolveChainName(panelSourceZone, panelDestZone, ipVersion, zones) ?? undefined)
     : undefined;
-  const panelExistingRules = panelChainName ? getChainRules(panelChainName, ipVersion) : [];
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -917,7 +924,7 @@ export default function FirewallZonesPage() {
   // overview they are read-only colour dividers grouped per chain.
   const renderPolicyRows = (): ReactNode[] => {
     const out: ReactNode[] = [];
-    const colSpan = 13;
+    const colSpan = POLICY_COLUMNS;
 
     if (showFocusedSeparators) {
       let lastRuleNumber: number | null = null;
@@ -1490,7 +1497,7 @@ export default function FirewallZonesPage() {
                   <TableBody>
                     {displayRows.length === 0 ? (
                       <TableRow>
-                        <TableCell colSpan={12} className="text-center py-8 text-muted-foreground text-sm">
+                        <TableCell colSpan={POLICY_COLUMNS} className="text-center py-8 text-muted-foreground text-sm">
                           {selectedPair !== "all" ? (
                             <span className="inline-flex items-center gap-1">
                               {t.rich("table.emptyPair", {
@@ -1621,23 +1628,24 @@ export default function FirewallZonesPage() {
           />
         )}
 
-        <ZoneRulePanel
-          open={rulePanelOpen}
-          onOpenChange={(open) => { setRulePanelOpen(open); if (!open) setCloningRow(null); }}
-          onSuccess={(notice) => void handleSuccess(notice)}
-          mode={rulePanelMode}
-          rule={rulePanelMode === "edit" ? selectedRow?.rule : undefined}
-          cloneRule={cloningRow?.rule ?? undefined}
-          sourceZone={panelSourceZone}
-          destZone={panelDestZone}
-          chainName={panelChainName}
-          ipVersion={ipVersion}
-          zones={zones}
-          existingRules={panelExistingRules}
-          getChainRules={getChainRules}
-          capabilities={firewallCaps}
-          canEdit={canEditRules}
-        />
+        {rulePanelOpen && (
+          <ZoneRulePanel
+            key={rulePanelKey}
+            onOpenChange={(open) => { setRulePanelOpen(open); if (!open) setCloningRow(null); }}
+            onSuccess={(notice) => void handleSuccess(notice)}
+            mode={rulePanelMode}
+            rule={rulePanelMode === "edit" ? selectedRow?.rule : undefined}
+            cloneRule={cloningRow?.rule ?? undefined}
+            sourceZone={panelSourceZone}
+            destZone={panelDestZone}
+            chainName={panelChainName}
+            ipVersion={ipVersion}
+            zones={zones}
+            getChainRules={getChainRules}
+            capabilities={firewallCaps}
+            canEdit={canEditRules}
+          />
+        )}
 
       </TooltipProvider>
     </AppLayout>

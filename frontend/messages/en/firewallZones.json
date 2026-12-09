@@ -79,7 +79,6 @@
     "members": "Members",
     "memberInterfaces": "Member Interfaces",
     "memberVrfs": "Member VRFs",
-    "addVrf": "Add VRF",
     "defaultFirewall": "Default Firewall"
   },
   "createZone": {

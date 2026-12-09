@@ -281,7 +281,6 @@ export function CreateZoneModal({
                 values={draft.vrfs}
                 onChange={set("vrfs")}
                 filter={(vrf) => !usedVrfs.has(vrf.name)}
-                placeholder={t("zoneForm.addVrf")}
                 className="font-mono"
                 disabled={loading}
               />

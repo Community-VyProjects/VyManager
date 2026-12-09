@@ -79,7 +79,6 @@
     "members": "成员",
     "memberInterfaces": "成员接口",
     "memberVrfs": "成员 VRF",
-    "addVrf": "添加 VRF",
     "defaultFirewall": "默认防火墙"
   },
   "createZone": {

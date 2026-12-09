@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { useTranslations } from "next-intl";
 
 import {
@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/collapsible";
 import { ArrowRight, ChevronDown, RefreshCw, Trash2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import type { ApiError } from "@/lib/types/api";
 import { isRefused } from "@/lib/refused-reads";
 import {
@@ -54,7 +55,6 @@ import { cn } from "@/lib/utils";
 // ============================================================================
 
 interface ZoneRulePanelProps {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   /** After a committed save; `notice` is a follow-up failure for the page to show. */
   onSuccess: (notice?: string) => void;
@@ -67,9 +67,7 @@ interface ZoneRulePanelProps {
   chainName?: string;
   ipVersion: "ipv4" | "ipv6";
   zones: FirewallZone[];
-  /** Rules currently in the target chain (for next-rule-number calculation) */
-  existingRules: FirewallRule[];
-  /** Callback to get fresh chain rules (used after zone selection in create mode) */
+  /** Rules of a chain (the next rule number comes from the resolved chain's rules) */
   getChainRules: (chainName: string, ipVersion: "ipv4" | "ipv6") => FirewallRule[];
   capabilities?: FirewallCapabilitiesResponse | null;
   canEdit: boolean;
@@ -79,7 +77,6 @@ type SrcMode = "any" | "address" | "group" | "geoip" | "mac" | "fqdn";
 type DstMode = "any" | "address" | "group" | "geoip" | "fqdn" | "mac";
 type PortMode = "any" | "port" | "group";
 
-const TCP_FLAGS = ["syn", "ack", "fin", "rst", "psh", "urg", "ecn", "cwr"] as const;
 function icmpProtocolsFor(isV6: boolean): readonly string[] {
   return isV6 ? ["icmpv6", "ipv6-icmp"] : ["icmp"];
 }
@@ -103,12 +100,437 @@ function getNextRuleNumber(rules: FirewallRule[]): number {
   return Math.max(...rules.map((r) => r.rule_number)) + 1;
 }
 
+type IpsecMatch = "none" | "match-ipsec" | "match-none";
+type TcpFlagState = "enabled" | "not";
+
+/** Ports only exist for these protocols; a port forces tcp_udp otherwise. */
+const PORT_PROTOCOLS = ["tcp", "udp", "tcp_udp"];
+
+/** Capability values, plus any value the rule already carries that the list lacks. */
+function listedValues(values: string[], current: string[]): string[] {
+  return [...values, ...current.filter((v) => !values.includes(v))];
+}
+
+/** Every rule field the panel edits. */
+interface RuleForm {
+  action: string;
+  jumpTarget: string;
+  offloadTarget: string;
+  ruleProtocol: string;
+  protocolInvert: boolean;
+  description: string;
+  log: boolean;
+  disable: boolean;
+  srcMode: SrcMode;
+  srcAddress: string;
+  srcAddressInvert: boolean;
+  srcGroupType: string;
+  srcGroupName: string;
+  srcGroupInvert: boolean;
+  srcGeoip: string[];
+  srcGeoipInverse: boolean;
+  srcMac: string;
+  srcPortMode: PortMode;
+  srcPort: string;
+  srcPortGroup: string;
+  srcPortGroupInvert: boolean;
+  dstMode: DstMode;
+  dstAddress: string;
+  dstAddressInvert: boolean;
+  dstGroupType: string;
+  dstGroupName: string;
+  dstGroupInvert: boolean;
+  dstGeoip: string[];
+  dstGeoipInverse: boolean;
+  dstPortMode: PortMode;
+  dstPort: string;
+  dstPortGroup: string;
+  dstPortGroupInvert: boolean;
+  icmpTypeName: string;
+  dscp: string;
+  mark: string;
+  ttl: string;
+  srcFqdn: string;
+  srcAddressMask: string;
+  dstFqdn: string;
+  dstAddressMask: string;
+  dstMacAddress: string;
+  connectionMark: string;
+  connectionStatusNat: string;
+  conntrackHelper: string;
+  dscpMatch: string;
+  dscpExclude: string;
+  fragmentMatchFrag: boolean;
+  fragmentMatchNonFrag: boolean;
+  greKey: string;
+  greVersion: string;
+  greInnerProto: string;
+  greFlags: Record<string, boolean>;
+  ipsecMode: IpsecMatch;
+  ipsecInbound: IpsecMatch;
+  ipsecOutbound: IpsecMatch;
+  markMatch: string;
+  packetLength: string;
+  packetLengthExclude: string;
+  packetType: string;
+  tcpMssMatch: string;
+  ttlEq: string;
+  ttlGt: string;
+  ttlLt: string;
+  limitRate: string;
+  limitBurst: string;
+  recentCount: string;
+  recentTime: string;
+  timeStartdate: string;
+  timeStarttime: string;
+  timeStopdate: string;
+  timeStoptime: string;
+  timeWeekdays: string;
+  logOptionsGroup: string;
+  logOptionsLevel: string;
+  logOptionsQueueThreshold: string;
+  logOptionsSnapshotLength: string;
+  queueNumber: string;
+  queueOptions: string;
+  synproxyTcpMss: string;
+  synproxyTcpWindowScale: string;
+  modSetConnectionMark: string;
+  modSetTcpMss: string;
+  addAddrToGroupSrcGroup: string;
+  addAddrToGroupSrcTimeout: string;
+  addAddrToGroupDstGroup: string;
+  addAddrToGroupDstTimeout: string;
+  /** Connection states the rule matches. */
+  states: string[];
+  /** Flag name to "enabled" (set) or "not"; an absent flag is not matched. */
+  tcpFlags: Record<string, TcpFlagState>;
+}
+
+/** The form for a new rule (no seed) or for editing / cloning `r`; read once per opening. */
+function ruleFormInit(r: FirewallRule | undefined): RuleForm {
+  const f: RuleForm = {
+    action: "accept",
+    jumpTarget: "",
+    offloadTarget: "",
+    ruleProtocol: "all",
+    protocolInvert: false,
+    description: "",
+    log: false,
+    disable: false,
+    srcMode: "any",
+    srcAddress: "",
+    srcAddressInvert: false,
+    srcGroupType: "address-group",
+    srcGroupName: "",
+    srcGroupInvert: false,
+    srcGeoip: [],
+    srcGeoipInverse: false,
+    srcMac: "",
+    srcPortMode: "any",
+    srcPort: "",
+    srcPortGroup: "",
+    srcPortGroupInvert: false,
+    dstMode: "any",
+    dstAddress: "",
+    dstAddressInvert: false,
+    dstGroupType: "address-group",
+    dstGroupName: "",
+    dstGroupInvert: false,
+    dstGeoip: [],
+    dstGeoipInverse: false,
+    dstPortMode: "any",
+    dstPort: "",
+    dstPortGroup: "",
+    dstPortGroupInvert: false,
+    icmpTypeName: "",
+    dscp: "",
+    mark: "",
+    ttl: "",
+    srcFqdn: "",
+    srcAddressMask: "",
+    dstFqdn: "",
+    dstAddressMask: "",
+    dstMacAddress: "",
+    connectionMark: "",
+    connectionStatusNat: "",
+    conntrackHelper: "",
+    dscpMatch: "",
+    dscpExclude: "",
+    fragmentMatchFrag: false,
+    fragmentMatchNonFrag: false,
+    greKey: "",
+    greVersion: "",
+    greInnerProto: "",
+    greFlags: {},
+    ipsecMode: "none",
+    ipsecInbound: "none",
+    ipsecOutbound: "none",
+    markMatch: "",
+    packetLength: "",
+    packetLengthExclude: "",
+    packetType: "",
+    tcpMssMatch: "",
+    ttlEq: "",
+    ttlGt: "",
+    ttlLt: "",
+    limitRate: "",
+    limitBurst: "",
+    recentCount: "",
+    recentTime: "",
+    timeStartdate: "",
+    timeStarttime: "",
+    timeStopdate: "",
+    timeStoptime: "",
+    timeWeekdays: "",
+    logOptionsGroup: "",
+    logOptionsLevel: "",
+    logOptionsQueueThreshold: "",
+    logOptionsSnapshotLength: "",
+    queueNumber: "",
+    queueOptions: "",
+    synproxyTcpMss: "",
+    synproxyTcpWindowScale: "",
+    modSetConnectionMark: "",
+    modSetTcpMss: "",
+    addAddrToGroupSrcGroup: "",
+    addAddrToGroupSrcTimeout: "",
+    addAddrToGroupDstGroup: "",
+    addAddrToGroupDstTimeout: "",
+    states: [],
+    tcpFlags: {},
+  };
+  if (!r) return f;
+  // Basic
+  f.action = r.action ?? "accept";
+  f.jumpTarget = r.jump_target ?? "";
+  f.offloadTarget = r.offload_target ?? "";
+  const proto = r.protocol ?? "";
+  if (proto.startsWith("!")) {
+    f.ruleProtocol = proto.substring(1);
+    f.protocolInvert = true;
+  } else {
+    f.ruleProtocol = proto || "all";
+    f.protocolInvert = false;
+  }
+  f.description = r.description ?? "";
+  f.log = r.log;
+  f.disable = r.disable;
+
+  // Source
+  const src = r.source;
+  // Non-port group entries determine the source match mode
+  const srcNonPortGroup = src?.group
+    ? Object.entries(src.group).filter(([k]) => k !== "port-group")
+    : [];
+  if (r.source_fqdn) {
+    f.srcMode = "fqdn";
+    f.srcFqdn = r.source_fqdn;
+  } else if (!src || (!src.address && srcNonPortGroup.length === 0 && !src.geoip && !src.mac_address)) {
+    f.srcMode = "any";
+  } else if (src.mac_address) {
+    f.srcMode = "mac";
+    f.srcMac = src.mac_address;
+  } else if (src.geoip) {
+    f.srcMode = "geoip";
+    f.srcGeoip = src.geoip.country_code ?? [];
+    f.srcGeoipInverse = src.geoip.inverse_match ?? false;
+  } else if (srcNonPortGroup.length > 0) {
+    f.srcMode = "group";
+    const [groupType, rawGroupName] = srcNonPortGroup[0];
+    f.srcGroupType = groupType ?? "address-group";
+    if (rawGroupName?.startsWith("!")) {
+      f.srcGroupName = rawGroupName.substring(1);
+      f.srcGroupInvert = true;
+    } else {
+      f.srcGroupName = rawGroupName ?? "";
+      f.srcGroupInvert = false;
+    }
+  } else if (src.address) {
+    f.srcMode = "address";
+    const addr = src.address;
+    if (addr.startsWith("!")) {
+      f.srcAddress = addr.substring(1);
+      f.srcAddressInvert = true;
+    } else {
+      f.srcAddress = addr;
+      f.srcAddressInvert = false;
+    }
+  }
+  if (src?.port) {
+    f.srcPortMode = "port";
+    f.srcPort = src.port;
+  } else if (src?.group?.["port-group"]) {
+    f.srcPortMode = "group";
+    const rawPortGroup = src.group["port-group"];
+    if (rawPortGroup.startsWith("!")) {
+      f.srcPortGroup = rawPortGroup.substring(1);
+      f.srcPortGroupInvert = true;
+    } else {
+      f.srcPortGroup = rawPortGroup;
+      f.srcPortGroupInvert = false;
+    }
+  } else {
+    f.srcPortMode = "any";
+  }
+  if (r.source_address_mask) {
+    f.srcAddressMask = r.source_address_mask;
+  }
+
+  // Destination
+  const dst = r.destination;
+  // Non-port group entries determine the destination match mode
+  const dstNonPortGroup = dst?.group
+    ? Object.entries(dst.group).filter(([k]) => k !== "port-group")
+    : [];
+  if (r.destination_fqdn) {
+    f.dstMode = "fqdn";
+    f.dstFqdn = r.destination_fqdn;
+  } else if (r.destination_mac_address) {
+    f.dstMode = "mac";
+    f.dstMacAddress = r.destination_mac_address;
+  } else if (!dst || (!dst.address && dstNonPortGroup.length === 0 && !dst.geoip)) {
+    f.dstMode = "any";
+  } else if (dst.geoip) {
+    f.dstMode = "geoip";
+    f.dstGeoip = dst.geoip.country_code ?? [];
+    f.dstGeoipInverse = dst.geoip.inverse_match ?? false;
+  } else if (dstNonPortGroup.length > 0) {
+    f.dstMode = "group";
+    const [groupType, rawGroupName] = dstNonPortGroup[0];
+    f.dstGroupType = groupType ?? "address-group";
+    if (rawGroupName?.startsWith("!")) {
+      f.dstGroupName = rawGroupName.substring(1);
+      f.dstGroupInvert = true;
+    } else {
+      f.dstGroupName = rawGroupName ?? "";
+      f.dstGroupInvert = false;
+    }
+  } else if (dst.address) {
+    f.dstMode = "address";
+    const addr = dst.address;
+    if (addr.startsWith("!")) {
+      f.dstAddress = addr.substring(1);
+      f.dstAddressInvert = true;
+    } else {
+      f.dstAddress = addr;
+      f.dstAddressInvert = false;
+    }
+  }
+  if (dst?.port) {
+    f.dstPortMode = "port";
+    f.dstPort = dst.port;
+  } else if (dst?.group?.["port-group"]) {
+    f.dstPortMode = "group";
+    const rawPortGroup = dst.group["port-group"];
+    if (rawPortGroup.startsWith("!")) {
+      f.dstPortGroup = rawPortGroup.substring(1);
+      f.dstPortGroupInvert = true;
+    } else {
+      f.dstPortGroup = rawPortGroup;
+      f.dstPortGroupInvert = false;
+    }
+  } else {
+    f.dstPortMode = "any";
+  }
+  if (r.destination_address_mask) {
+    f.dstAddressMask = r.destination_address_mask;
+  }
+
+  // State: every state the rule sets.
+  f.states = Object.entries(r.state ?? {}).filter(([, on]) => on).map(([name]) => name);
+
+  // TCP flags. The backend returns them as ["syn", "not ack"]; an update sends an object.
+  if (Array.isArray(r.tcp_flags)) {
+    for (const flag of r.tcp_flags) {
+      if (flag.startsWith("not ")) f.tcpFlags[flag.slice(4)] = "not";
+      else f.tcpFlags[flag] = "enabled";
+    }
+  } else if (r.tcp_flags && typeof r.tcp_flags === "object") {
+    for (const [flag, state] of Object.entries(r.tcp_flags)) {
+      if (state !== "disabled") f.tcpFlags[flag] = state;
+    }
+  }
+  f.icmpTypeName = r.icmp_type_name ?? "";
+  f.dscp = r.packet_mods?.dscp ?? "";
+  f.mark = r.packet_mods?.mark ?? "";
+  f.ttl = r.packet_mods?.ttl ?? "";
+
+  // Matching
+  f.connectionMark = showMulti(r.connection_mark);
+  f.connectionStatusNat = r.connection_status?.nat || "";
+  f.conntrackHelper = showMulti(r.conntrack_helper);
+  f.dscpMatch = showMulti(r.dscp_match);
+  f.dscpExclude = showMulti(r.dscp_exclude);
+  f.fragmentMatchFrag = r.fragment?.match_frag || false;
+  f.fragmentMatchNonFrag = r.fragment?.match_non_frag || false;
+  f.greKey = r.gre?.key || "";
+  f.greVersion = r.gre?.version || "";
+  f.greInnerProto = r.gre?.inner_proto || "";
+  const newGreFlags: Record<string, boolean> = {};
+  if (r.gre?.flags_checksum) newGreFlags.checksum = true;
+  if (r.gre?.flags_checksum_unset) newGreFlags.checksum_unset = true;
+  if (r.gre?.flags_key) newGreFlags.key = true;
+  if (r.gre?.flags_key_unset) newGreFlags.key_unset = true;
+  if (r.gre?.flags_sequence) newGreFlags.sequence = true;
+  if (r.gre?.flags_sequence_unset) newGreFlags.sequence_unset = true;
+  f.greFlags = newGreFlags;
+  if (r.ipsec) {
+    if (r.ipsec.match_ipsec_in) f.ipsecInbound = "match-ipsec";
+    else if (r.ipsec.match_none_in) f.ipsecInbound = "match-none";
+    if (r.ipsec.match_ipsec_out) f.ipsecOutbound = "match-ipsec";
+    else if (r.ipsec.match_none_out) f.ipsecOutbound = "match-none";
+    if (r.ipsec.match_ipsec) f.ipsecMode = "match-ipsec";
+    else if (r.ipsec.match_none) f.ipsecMode = "match-none";
+  }
+  f.markMatch = r.mark_match || "";
+  f.packetLength = showMulti(r.packet_length);
+  f.packetLengthExclude = showMulti(r.packet_length_exclude);
+  f.packetType = r.packet_type || "";
+  f.tcpMssMatch = r.tcp_mss || "";
+  f.ttlEq = r.ttl_match?.eq || "";
+  f.ttlGt = r.ttl_match?.gt || "";
+  f.ttlLt = r.ttl_match?.lt || "";
+
+  // Limits & Time
+  f.limitRate = r.limit?.rate || "";
+  f.limitBurst = r.limit?.burst || "";
+  f.recentCount = r.recent?.count || "";
+  f.recentTime = r.recent?.time || "";
+  f.timeStartdate = r.time?.startdate || "";
+  f.timeStarttime = r.time?.starttime || "";
+  f.timeStopdate = r.time?.stopdate || "";
+  f.timeStoptime = r.time?.stoptime || "";
+  f.timeWeekdays = r.time?.weekdays || "";
+
+  // Actions
+  f.logOptionsGroup = r.log_options?.group || "";
+  f.logOptionsLevel = r.log_options?.level || "";
+  f.logOptionsQueueThreshold = r.log_options?.queue_threshold || "";
+  f.logOptionsSnapshotLength = r.log_options?.snapshot_length || "";
+  f.queueNumber = r.queue_number || "";
+  f.queueOptions = showMulti(r.queue_options);
+  f.synproxyTcpMss = r.synproxy_config?.tcp_mss || "";
+  f.synproxyTcpWindowScale = r.synproxy_config?.tcp_window_scale || "";
+  f.modSetConnectionMark = r.set_connection_mark || "";
+  f.modSetTcpMss = r.set_tcp_mss || "";
+  f.addAddrToGroupSrcGroup = r.add_address_to_group?.source_address_group || "";
+  f.addAddrToGroupSrcTimeout = r.add_address_to_group?.source_timeout || "";
+  f.addAddrToGroupDstGroup = r.add_address_to_group?.destination_address_group || "";
+  f.addAddrToGroupDstTimeout = r.add_address_to_group?.destination_timeout || "";
+
+  const hasPort = f.srcPort.trim() || f.dstPort.trim() || f.srcPortGroup.trim() || f.dstPortGroup.trim();
+  if (hasPort && !PORT_PROTOCOLS.includes(f.ruleProtocol)) f.ruleProtocol = "tcp_udp";
+  return f;
+}
+
 // ============================================================================
 // Component
 // ============================================================================
 
+/**
+ * Mount with a key per opening: the form is seeded from props once.
+ */
 export function ZoneRulePanel({
-  open,
   onOpenChange,
   onSuccess,
   mode,
@@ -119,7 +541,6 @@ export function ZoneRulePanel({
   chainName: chainNameProp,
   ipVersion,
   zones,
-  existingRules,
   getChainRules,
   capabilities,
   canEdit,
@@ -136,124 +557,124 @@ export function ZoneRulePanel({
     ?? resolveChainName(selectedSrc, selectedDst, ipVersion, zones);
 
   // Current rules in the target chain (for rule number calculation)
-  const [chainRules, setChainRules] = useState<FirewallRule[]>(existingRules);
+  const chainRules = useMemo(
+    () => (resolvedChain ? getChainRules(resolvedChain, ipVersion) : []),
+    [resolvedChain, ipVersion, getChainRules]
+  );
+
+  const [init] = useState(() => ruleFormInit(mode === "edit" ? rule : cloneRule));
 
   // ── Basic fields ──────────────────────────────────────────────────────────
-  const [action, setAction] = useState("accept");
-  const [jumpTarget, setJumpTarget] = useState("");
-  const [offloadTarget, setOffloadTarget] = useState("");
-  const [ruleProtocol, setRuleProtocol] = useState("all");
-  const [protocolInvert, setProtocolInvert] = useState(false);
-  const [description, setDescription] = useState("");
-  const [log, setLog] = useState(false);
-  const [disable, setDisable] = useState(false);
+  const [action, setAction] = useState(init.action);
+  const [jumpTarget, setJumpTarget] = useState(init.jumpTarget);
+  const [offloadTarget, setOffloadTarget] = useState(init.offloadTarget);
+  const [ruleProtocol, setRuleProtocol] = useState(init.ruleProtocol);
+  const [protocolInvert, setProtocolInvert] = useState(init.protocolInvert);
+  const [description, setDescription] = useState(init.description);
+  const [log, setLog] = useState(init.log);
+  const [disable, setDisable] = useState(init.disable);
 
   // ── Source ────────────────────────────────────────────────────────────────
-  const [srcMode, setSrcMode] = useState<SrcMode>("any");
-  const [srcAddress, setSrcAddress] = useState("");
-  const [srcAddressInvert, setSrcAddressInvert] = useState(false);
+  const [srcMode, setSrcMode] = useState<SrcMode>(init.srcMode);
+  const [srcAddress, setSrcAddress] = useState(init.srcAddress);
+  const [srcAddressInvert, setSrcAddressInvert] = useState(init.srcAddressInvert);
   const [srcAddressError, setSrcAddressError] = useState<string | null>(null);
-  const [srcGroupType, setSrcGroupType] = useState("address-group");
-  const [srcGroupName, setSrcGroupName] = useState("");
-  const [srcGroupInvert, setSrcGroupInvert] = useState(false);
-  const [srcGeoip, setSrcGeoip] = useState<string[]>([]);
-  const [srcGeoipInverse, setSrcGeoipInverse] = useState(false);
-  const [srcMac, setSrcMac] = useState("");
+  const [srcGroupType, setSrcGroupType] = useState(init.srcGroupType);
+  const [srcGroupName, setSrcGroupName] = useState(init.srcGroupName);
+  const [srcGroupInvert, setSrcGroupInvert] = useState(init.srcGroupInvert);
+  const [srcGeoip, setSrcGeoip] = useState<string[]>(init.srcGeoip);
+  const [srcGeoipInverse, setSrcGeoipInverse] = useState(init.srcGeoipInverse);
+  const [srcMac, setSrcMac] = useState(init.srcMac);
   const [srcMacError, setSrcMacError] = useState<string | null>(null);
-  const [srcPortMode, setSrcPortMode] = useState<PortMode>("any");
-  const [srcPort, setSrcPort] = useState("");
-  const [srcPortGroup, setSrcPortGroup] = useState("");
-  const [srcPortGroupInvert, setSrcPortGroupInvert] = useState(false);
+  const [srcPortMode, setSrcPortMode] = useState<PortMode>(init.srcPortMode);
+  const [srcPort, setSrcPort] = useState(init.srcPort);
+  const [srcPortGroup, setSrcPortGroup] = useState(init.srcPortGroup);
+  const [srcPortGroupInvert, setSrcPortGroupInvert] = useState(init.srcPortGroupInvert);
   const [srcPortError, setSrcPortError] = useState<string | null>(null);
 
   // ── Destination ───────────────────────────────────────────────────────────
-  const [dstMode, setDstMode] = useState<DstMode>("any");
-  const [dstAddress, setDstAddress] = useState("");
-  const [dstAddressInvert, setDstAddressInvert] = useState(false);
+  const [dstMode, setDstMode] = useState<DstMode>(init.dstMode);
+  const [dstAddress, setDstAddress] = useState(init.dstAddress);
+  const [dstAddressInvert, setDstAddressInvert] = useState(init.dstAddressInvert);
   const [dstAddressError, setDstAddressError] = useState<string | null>(null);
-  const [dstGroupType, setDstGroupType] = useState("address-group");
-  const [dstGroupName, setDstGroupName] = useState("");
-  const [dstGroupInvert, setDstGroupInvert] = useState(false);
-  const [dstGeoip, setDstGeoip] = useState<string[]>([]);
-  const [dstGeoipInverse, setDstGeoipInverse] = useState(false);
-  const [dstPortMode, setDstPortMode] = useState<PortMode>("any");
-  const [dstPort, setDstPort] = useState("");
-  const [dstPortGroup, setDstPortGroup] = useState("");
-  const [dstPortGroupInvert, setDstPortGroupInvert] = useState(false);
+  const [dstGroupType, setDstGroupType] = useState(init.dstGroupType);
+  const [dstGroupName, setDstGroupName] = useState(init.dstGroupName);
+  const [dstGroupInvert, setDstGroupInvert] = useState(init.dstGroupInvert);
+  const [dstGeoip, setDstGeoip] = useState<string[]>(init.dstGeoip);
+  const [dstGeoipInverse, setDstGeoipInverse] = useState(init.dstGeoipInverse);
+  const [dstPortMode, setDstPortMode] = useState<PortMode>(init.dstPortMode);
+  const [dstPort, setDstPort] = useState(init.dstPort);
+  const [dstPortGroup, setDstPortGroup] = useState(init.dstPortGroup);
+  const [dstPortGroupInvert, setDstPortGroupInvert] = useState(init.dstPortGroupInvert);
   const [dstPortError, setDstPortError] = useState<string | null>(null);
 
   // ── State matching ────────────────────────────────────────────────────────
-  const [stateEstablished, setStateEstablished] = useState(false);
-  const [stateNew, setStateNew] = useState(false);
-  const [stateRelated, setStateRelated] = useState(false);
-  const [stateInvalid, setStateInvalid] = useState(false);
+  const [states, setStates] = useState<string[]>(init.states);
 
   // ── Advanced ──────────────────────────────────────────────────────────────
-  const [tcpFlags, setTcpFlags] = useState<Record<string, "disabled" | "enabled" | "not">>(
-    Object.fromEntries(TCP_FLAGS.map((f) => [f, "disabled"]))
-  );
-  const [icmpTypeName, setIcmpTypeName] = useState("");
-  const [dscp, setDscp] = useState("");
-  const [mark, setMark] = useState("");
-  const [ttl, setTtl] = useState("");
+  const [tcpFlags, setTcpFlags] = useState<Record<string, TcpFlagState>>(init.tcpFlags);
+  const [icmpTypeName, setIcmpTypeName] = useState(init.icmpTypeName);
+  const [dscp, setDscp] = useState(init.dscp);
+  const [mark, setMark] = useState(init.mark);
+  const [ttl, setTtl] = useState(init.ttl);
 
   // ── Source/Dest extras ───────────────────────────────────────────────────
-  const [srcFqdn, setSrcFqdn] = useState("");
-  const [srcAddressMask, setSrcAddressMask] = useState("");
-  const [dstFqdn, setDstFqdn] = useState("");
-  const [dstAddressMask, setDstAddressMask] = useState("");
-  const [dstMacAddress, setDstMacAddress] = useState("");
+  const [srcFqdn, setSrcFqdn] = useState(init.srcFqdn);
+  const [srcAddressMask, setSrcAddressMask] = useState(init.srcAddressMask);
+  const [dstFqdn, setDstFqdn] = useState(init.dstFqdn);
+  const [dstAddressMask, setDstAddressMask] = useState(init.dstAddressMask);
+  const [dstMacAddress, setDstMacAddress] = useState(init.dstMacAddress);
 
   // ── Matching ─────────────────────────────────────────────────────────────
-  const [connectionMark, setConnectionMark] = useState("");
-  const [connectionStatusNat, setConnectionStatusNat] = useState("");
-  const [conntrackHelper, setConntrackHelper] = useState("");
-  const [dscpMatch, setDscpMatch] = useState("");
-  const [dscpExclude, setDscpExclude] = useState("");
-  const [fragmentMatchFrag, setFragmentMatchFrag] = useState(false);
-  const [fragmentMatchNonFrag, setFragmentMatchNonFrag] = useState(false);
-  const [greKey, setGreKey] = useState("");
-  const [greVersion, setGreVersion] = useState("");
-  const [greInnerProto, setGreInnerProto] = useState("");
-  const [greFlags, setGreFlags] = useState<Record<string, boolean>>({});
-  const [ipsecMode, setIpsecMode] = useState<"none" | "match-ipsec" | "match-none">("none");
-  const [ipsecInbound, setIpsecInbound] = useState<"none" | "match-ipsec" | "match-none">("none");
-  const [ipsecOutbound, setIpsecOutbound] = useState<"none" | "match-ipsec" | "match-none">("none");
-  const [markMatch, setMarkMatch] = useState("");
-  const [packetLength, setPacketLength] = useState("");
-  const [packetLengthExclude, setPacketLengthExclude] = useState("");
-  const [packetType, setPacketType] = useState("");
-  const [tcpMssMatch, setTcpMssMatch] = useState("");
-  const [ttlEq, setTtlEq] = useState("");
-  const [ttlGt, setTtlGt] = useState("");
-  const [ttlLt, setTtlLt] = useState("");
+  const [connectionMark, setConnectionMark] = useState(init.connectionMark);
+  const [connectionStatusNat, setConnectionStatusNat] = useState(init.connectionStatusNat);
+  const [conntrackHelper, setConntrackHelper] = useState(init.conntrackHelper);
+  const [dscpMatch, setDscpMatch] = useState(init.dscpMatch);
+  const [dscpExclude, setDscpExclude] = useState(init.dscpExclude);
+  const [fragmentMatchFrag, setFragmentMatchFrag] = useState(init.fragmentMatchFrag);
+  const [fragmentMatchNonFrag, setFragmentMatchNonFrag] = useState(init.fragmentMatchNonFrag);
+  const [greKey, setGreKey] = useState(init.greKey);
+  const [greVersion, setGreVersion] = useState(init.greVersion);
+  const [greInnerProto, setGreInnerProto] = useState(init.greInnerProto);
+  const [greFlags, setGreFlags] = useState<Record<string, boolean>>(init.greFlags);
+  const [ipsecMode, setIpsecMode] = useState<"none" | "match-ipsec" | "match-none">(init.ipsecMode);
+  const [ipsecInbound, setIpsecInbound] = useState<"none" | "match-ipsec" | "match-none">(init.ipsecInbound);
+  const [ipsecOutbound, setIpsecOutbound] = useState<"none" | "match-ipsec" | "match-none">(init.ipsecOutbound);
+  const [markMatch, setMarkMatch] = useState(init.markMatch);
+  const [packetLength, setPacketLength] = useState(init.packetLength);
+  const [packetLengthExclude, setPacketLengthExclude] = useState(init.packetLengthExclude);
+  const [packetType, setPacketType] = useState(init.packetType);
+  const [tcpMssMatch, setTcpMssMatch] = useState(init.tcpMssMatch);
+  const [ttlEq, setTtlEq] = useState(init.ttlEq);
+  const [ttlGt, setTtlGt] = useState(init.ttlGt);
+  const [ttlLt, setTtlLt] = useState(init.ttlLt);
 
   // ── Limits & Time ────────────────────────────────────────────────────────
-  const [limitRate, setLimitRate] = useState("");
-  const [limitBurst, setLimitBurst] = useState("");
-  const [recentCount, setRecentCount] = useState("");
-  const [recentTime, setRecentTime] = useState("");
-  const [timeStartdate, setTimeStartdate] = useState("");
-  const [timeStarttime, setTimeStarttime] = useState("");
-  const [timeStopdate, setTimeStopdate] = useState("");
-  const [timeStoptime, setTimeStoptime] = useState("");
-  const [timeWeekdays, setTimeWeekdays] = useState("");
+  const [limitRate, setLimitRate] = useState(init.limitRate);
+  const [limitBurst, setLimitBurst] = useState(init.limitBurst);
+  const [recentCount, setRecentCount] = useState(init.recentCount);
+  const [recentTime, setRecentTime] = useState(init.recentTime);
+  const [timeStartdate, setTimeStartdate] = useState(init.timeStartdate);
+  const [timeStarttime, setTimeStarttime] = useState(init.timeStarttime);
+  const [timeStopdate, setTimeStopdate] = useState(init.timeStopdate);
+  const [timeStoptime, setTimeStoptime] = useState(init.timeStoptime);
+  const [timeWeekdays, setTimeWeekdays] = useState(init.timeWeekdays);
 
   // ── Actions & Modifications ──────────────────────────────────────────────
-  const [logOptionsGroup, setLogOptionsGroup] = useState("");
-  const [logOptionsLevel, setLogOptionsLevel] = useState("");
-  const [logOptionsQueueThreshold, setLogOptionsQueueThreshold] = useState("");
-  const [logOptionsSnapshotLength, setLogOptionsSnapshotLength] = useState("");
-  const [queueNumber, setQueueNumber] = useState("");
-  const [queueOptions, setQueueOptions] = useState("");
-  const [synproxyTcpMss, setSynproxyTcpMss] = useState("");
-  const [synproxyTcpWindowScale, setSynproxyTcpWindowScale] = useState("");
-  const [modSetConnectionMark, setModSetConnectionMark] = useState("");
-  const [modSetTcpMss, setModSetTcpMss] = useState("");
-  const [addAddrToGroupSrcGroup, setAddAddrToGroupSrcGroup] = useState("");
-  const [addAddrToGroupSrcTimeout, setAddAddrToGroupSrcTimeout] = useState("");
-  const [addAddrToGroupDstGroup, setAddAddrToGroupDstGroup] = useState("");
-  const [addAddrToGroupDstTimeout, setAddAddrToGroupDstTimeout] = useState("");
+  const [logOptionsGroup, setLogOptionsGroup] = useState(init.logOptionsGroup);
+  const [logOptionsLevel, setLogOptionsLevel] = useState(init.logOptionsLevel);
+  const [logOptionsQueueThreshold, setLogOptionsQueueThreshold] = useState(init.logOptionsQueueThreshold);
+  const [logOptionsSnapshotLength, setLogOptionsSnapshotLength] = useState(init.logOptionsSnapshotLength);
+  const [queueNumber, setQueueNumber] = useState(init.queueNumber);
+  const [queueOptions, setQueueOptions] = useState(init.queueOptions);
+  const [synproxyTcpMss, setSynproxyTcpMss] = useState(init.synproxyTcpMss);
+  const [synproxyTcpWindowScale, setSynproxyTcpWindowScale] = useState(init.synproxyTcpWindowScale);
+  const [modSetConnectionMark, setModSetConnectionMark] = useState(init.modSetConnectionMark);
+  const [modSetTcpMss, setModSetTcpMss] = useState(init.modSetTcpMss);
+  const [addAddrToGroupSrcGroup, setAddAddrToGroupSrcGroup] = useState(init.addAddrToGroupSrcGroup);
+  const [addAddrToGroupSrcTimeout, setAddAddrToGroupSrcTimeout] = useState(init.addAddrToGroupSrcTimeout);
+  const [addAddrToGroupDstGroup, setAddAddrToGroupDstGroup] = useState(init.addAddrToGroupDstGroup);
+  const [addAddrToGroupDstTimeout, setAddAddrToGroupDstTimeout] = useState(init.addAddrToGroupDstTimeout);
 
   // ── Collapsible section state ────────────────────────────────────────────
   const [matchingOpen, setMatchingOpen] = useState(false);
@@ -271,372 +692,8 @@ export function ZoneRulePanel({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // ── Protocol auto-adjustment when ports are used ──────────────────────────
+  // ── Auxiliary lists (read once per opening; setState only after the reads) ──
   useEffect(() => {
-    const hasPort = srcPort.trim() || dstPort.trim() || srcPortGroup.trim() || dstPortGroup.trim();
-    const portOk = ["tcp", "udp", "tcp_udp"].includes(ruleProtocol);
-    if (hasPort && !portOk) setRuleProtocol("tcp_udp");
-  }, [srcPort, dstPort, srcPortGroup, dstPortGroup, ruleProtocol]);
-
-  // ── Load auxiliary data & rule data when panel opens ─────────────────────
-  const resetForm = useCallback(() => {
-    setAction("accept");
-    setJumpTarget("");
-    setOffloadTarget("");
-    setRuleProtocol("all");
-    setProtocolInvert(false);
-    setDescription("");
-    setLog(false);
-    setDisable(false);
-    setSrcMode("any");
-    setSrcAddress("");
-    setSrcAddressInvert(false);
-    setSrcAddressError(null);
-    setSrcGroupType("address-group");
-    setSrcGroupName("");
-    setSrcGroupInvert(false);
-    setSrcGeoip([]);
-    setSrcGeoipInverse(false);
-    setSrcMac("");
-    setSrcMacError(null);
-    setSrcPortMode("any");
-    setSrcPort("");
-    setSrcPortGroup("");
-    setSrcPortGroupInvert(false);
-    setSrcPortError(null);
-    setDstMode("any");
-    setDstAddress("");
-    setDstAddressInvert(false);
-    setDstAddressError(null);
-    setDstGroupType("address-group");
-    setDstGroupName("");
-    setDstGroupInvert(false);
-    setDstGeoip([]);
-    setDstGeoipInverse(false);
-    setDstPortMode("any");
-    setDstPort("");
-    setDstPortGroup("");
-    setDstPortGroupInvert(false);
-    setDstPortError(null);
-    setStateEstablished(false);
-    setStateNew(false);
-    setStateRelated(false);
-    setStateInvalid(false);
-    setTcpFlags(Object.fromEntries(TCP_FLAGS.map((f) => [f, "disabled"])));
-    setIcmpTypeName("");
-    setDscp("");
-    setMark("");
-    setTtl("");
-    // Source/Dest extras
-    setSrcFqdn("");
-    setSrcAddressMask("");
-    setDstFqdn("");
-    setDstAddressMask("");
-    setDstMacAddress("");
-    // Matching
-    setConnectionMark("");
-    setConnectionStatusNat("");
-    setConntrackHelper("");
-    setDscpMatch("");
-    setDscpExclude("");
-    setFragmentMatchFrag(false);
-    setFragmentMatchNonFrag(false);
-    setGreKey("");
-    setGreVersion("");
-    setGreInnerProto("");
-    setGreFlags({});
-    setIpsecMode("none");
-    setIpsecInbound("none");
-    setIpsecOutbound("none");
-    setMarkMatch("");
-    setPacketLength("");
-    setPacketLengthExclude("");
-    setPacketType("");
-    setTcpMssMatch("");
-    setTtlEq("");
-    setTtlGt("");
-    setTtlLt("");
-    // Limits & Time
-    setLimitRate("");
-    setLimitBurst("");
-    setRecentCount("");
-    setRecentTime("");
-    setTimeStartdate("");
-    setTimeStarttime("");
-    setTimeStopdate("");
-    setTimeStoptime("");
-    setTimeWeekdays("");
-    // Actions
-    setLogOptionsGroup("");
-    setLogOptionsLevel("");
-    setLogOptionsQueueThreshold("");
-    setLogOptionsSnapshotLength("");
-    setQueueNumber("");
-    setQueueOptions("");
-    setSynproxyTcpMss("");
-    setSynproxyTcpWindowScale("");
-    setModSetConnectionMark("");
-    setModSetTcpMss("");
-    setAddAddrToGroupSrcGroup("");
-    setAddAddrToGroupSrcTimeout("");
-    setAddAddrToGroupDstGroup("");
-    setAddAddrToGroupDstTimeout("");
-    // Collapsibles
-    setMatchingOpen(false);
-    setLimitsOpen(false);
-    setActionsOpen(false);
-    setError(null);
-    setConfirmingDelete(false);
-  }, []);
-
-  const loadRuleData = useCallback((r: FirewallRule) => {
-    // Basic
-    setAction(r.action ?? "accept");
-    setJumpTarget(r.jump_target ?? "");
-    setOffloadTarget(r.offload_target ?? "");
-    const proto = r.protocol ?? "";
-    if (proto.startsWith("!")) {
-      setRuleProtocol(proto.substring(1));
-      setProtocolInvert(true);
-    } else {
-      setRuleProtocol(proto || "all");
-      setProtocolInvert(false);
-    }
-    setDescription(r.description ?? "");
-    setLog(r.log);
-    setDisable(r.disable);
-
-    // Source
-    const src = r.source;
-    // Non-port group entries determine the source match mode
-    const srcNonPortGroup = src?.group
-      ? Object.entries(src.group).filter(([k]) => k !== "port-group")
-      : [];
-    if (r.source_fqdn) {
-      setSrcMode("fqdn");
-      setSrcFqdn(r.source_fqdn);
-    } else if (!src || (!src.address && srcNonPortGroup.length === 0 && !src.geoip && !src.mac_address)) {
-      setSrcMode("any");
-    } else if (src.mac_address) {
-      setSrcMode("mac");
-      setSrcMac(src.mac_address);
-    } else if (src.geoip) {
-      setSrcMode("geoip");
-      setSrcGeoip(src.geoip.country_code ?? []);
-      setSrcGeoipInverse(src.geoip.inverse_match ?? false);
-    } else if (srcNonPortGroup.length > 0) {
-      setSrcMode("group");
-      const [groupType, rawGroupName] = srcNonPortGroup[0];
-      setSrcGroupType(groupType ?? "address-group");
-      if (rawGroupName?.startsWith("!")) {
-        setSrcGroupName(rawGroupName.substring(1));
-        setSrcGroupInvert(true);
-      } else {
-        setSrcGroupName(rawGroupName ?? "");
-        setSrcGroupInvert(false);
-      }
-    } else if (src.address) {
-      setSrcMode("address");
-      const addr = src.address;
-      if (addr.startsWith("!")) {
-        setSrcAddress(addr.substring(1));
-        setSrcAddressInvert(true);
-      } else {
-        setSrcAddress(addr);
-        setSrcAddressInvert(false);
-      }
-    }
-    if (src?.port) {
-      setSrcPortMode("port");
-      setSrcPort(src.port);
-    } else if (src?.group?.["port-group"]) {
-      setSrcPortMode("group");
-      const rawPortGroup = src.group["port-group"];
-      if (rawPortGroup.startsWith("!")) {
-        setSrcPortGroup(rawPortGroup.substring(1));
-        setSrcPortGroupInvert(true);
-      } else {
-        setSrcPortGroup(rawPortGroup);
-        setSrcPortGroupInvert(false);
-      }
-    } else {
-      setSrcPortMode("any");
-    }
-    if (r.source_address_mask) {
-      setSrcAddressMask(r.source_address_mask);
-    }
-
-    // Destination
-    const dst = r.destination;
-    // Non-port group entries determine the destination match mode
-    const dstNonPortGroup = dst?.group
-      ? Object.entries(dst.group).filter(([k]) => k !== "port-group")
-      : [];
-    if (r.destination_fqdn) {
-      setDstMode("fqdn");
-      setDstFqdn(r.destination_fqdn);
-    } else if (r.destination_mac_address) {
-      setDstMode("mac");
-      setDstMacAddress(r.destination_mac_address);
-    } else if (!dst || (!dst.address && dstNonPortGroup.length === 0 && !dst.geoip)) {
-      setDstMode("any");
-    } else if (dst.geoip) {
-      setDstMode("geoip");
-      setDstGeoip(dst.geoip.country_code ?? []);
-      setDstGeoipInverse(dst.geoip.inverse_match ?? false);
-    } else if (dstNonPortGroup.length > 0) {
-      setDstMode("group");
-      const [groupType, rawGroupName] = dstNonPortGroup[0];
-      setDstGroupType(groupType ?? "address-group");
-      if (rawGroupName?.startsWith("!")) {
-        setDstGroupName(rawGroupName.substring(1));
-        setDstGroupInvert(true);
-      } else {
-        setDstGroupName(rawGroupName ?? "");
-        setDstGroupInvert(false);
-      }
-    } else if (dst.address) {
-      setDstMode("address");
-      const addr = dst.address;
-      if (addr.startsWith("!")) {
-        setDstAddress(addr.substring(1));
-        setDstAddressInvert(true);
-      } else {
-        setDstAddress(addr);
-        setDstAddressInvert(false);
-      }
-    }
-    if (dst?.port) {
-      setDstPortMode("port");
-      setDstPort(dst.port);
-    } else if (dst?.group?.["port-group"]) {
-      setDstPortMode("group");
-      const rawPortGroup = dst.group["port-group"];
-      if (rawPortGroup.startsWith("!")) {
-        setDstPortGroup(rawPortGroup.substring(1));
-        setDstPortGroupInvert(true);
-      } else {
-        setDstPortGroup(rawPortGroup);
-        setDstPortGroupInvert(false);
-      }
-    } else {
-      setDstPortMode("any");
-    }
-    if (r.destination_address_mask) {
-      setDstAddressMask(r.destination_address_mask);
-    }
-
-    // State
-    setStateEstablished(r.state?.established ?? false);
-    setStateNew(r.state?.new ?? false);
-    setStateRelated(r.state?.related ?? false);
-    setStateInvalid(r.state?.invalid ?? false);
-
-    // Advanced. The backend returns tcp flags as ["syn", "not ack"], not an object.
-    const newTcpFlags: Record<string, "disabled" | "enabled" | "not"> = Object.fromEntries(
-      TCP_FLAGS.map((f) => [f, "disabled"])
-    );
-    if (Array.isArray(r.tcp_flags)) {
-      for (const flag of r.tcp_flags) {
-        if (flag.startsWith("not ")) {
-          const name = flag.slice(4);
-          if (name in newTcpFlags) newTcpFlags[name] = "not";
-        } else if (flag in newTcpFlags) {
-          newTcpFlags[flag] = "enabled";
-        }
-      }
-    } else if (r.tcp_flags && typeof r.tcp_flags === "object") {
-      for (const [flag, state] of Object.entries(r.tcp_flags)) {
-        if (flag in newTcpFlags) newTcpFlags[flag] = state as "disabled" | "enabled" | "not";
-      }
-    }
-    setTcpFlags(newTcpFlags);
-    setIcmpTypeName(r.icmp_type_name ?? "");
-    setDscp(r.packet_mods?.dscp ?? "");
-    setMark(r.packet_mods?.mark ?? "");
-    setTtl(r.packet_mods?.ttl ?? "");
-
-    // Matching
-    setConnectionMark(showMulti(r.connection_mark));
-    setConnectionStatusNat(r.connection_status?.nat || "");
-    setConntrackHelper(showMulti(r.conntrack_helper));
-    setDscpMatch(showMulti(r.dscp_match));
-    setDscpExclude(showMulti(r.dscp_exclude));
-    setFragmentMatchFrag(r.fragment?.match_frag || false);
-    setFragmentMatchNonFrag(r.fragment?.match_non_frag || false);
-    setGreKey(r.gre?.key || "");
-    setGreVersion(r.gre?.version || "");
-    setGreInnerProto(r.gre?.inner_proto || "");
-    const newGreFlags: Record<string, boolean> = {};
-    if (r.gre?.flags_checksum) newGreFlags.checksum = true;
-    if (r.gre?.flags_checksum_unset) newGreFlags.checksum_unset = true;
-    if (r.gre?.flags_key) newGreFlags.key = true;
-    if (r.gre?.flags_key_unset) newGreFlags.key_unset = true;
-    if (r.gre?.flags_sequence) newGreFlags.sequence = true;
-    if (r.gre?.flags_sequence_unset) newGreFlags.sequence_unset = true;
-    setGreFlags(newGreFlags);
-    if (r.ipsec) {
-      if (r.ipsec.match_ipsec_in) setIpsecInbound("match-ipsec");
-      else if (r.ipsec.match_none_in) setIpsecInbound("match-none");
-      if (r.ipsec.match_ipsec_out) setIpsecOutbound("match-ipsec");
-      else if (r.ipsec.match_none_out) setIpsecOutbound("match-none");
-      if (r.ipsec.match_ipsec) setIpsecMode("match-ipsec");
-      else if (r.ipsec.match_none) setIpsecMode("match-none");
-    }
-    setMarkMatch(r.mark_match || "");
-    setPacketLength(showMulti(r.packet_length));
-    setPacketLengthExclude(showMulti(r.packet_length_exclude));
-    setPacketType(r.packet_type || "");
-    setTcpMssMatch(r.tcp_mss || "");
-    setTtlEq(r.ttl_match?.eq || "");
-    setTtlGt(r.ttl_match?.gt || "");
-    setTtlLt(r.ttl_match?.lt || "");
-
-    // Limits & Time
-    setLimitRate(r.limit?.rate || "");
-    setLimitBurst(r.limit?.burst || "");
-    setRecentCount(r.recent?.count || "");
-    setRecentTime(r.recent?.time || "");
-    setTimeStartdate(r.time?.startdate || "");
-    setTimeStarttime(r.time?.starttime || "");
-    setTimeStopdate(r.time?.stopdate || "");
-    setTimeStoptime(r.time?.stoptime || "");
-    setTimeWeekdays(r.time?.weekdays || "");
-
-    // Actions
-    setLogOptionsGroup(r.log_options?.group || "");
-    setLogOptionsLevel(r.log_options?.level || "");
-    setLogOptionsQueueThreshold(r.log_options?.queue_threshold || "");
-    setLogOptionsSnapshotLength(r.log_options?.snapshot_length || "");
-    setQueueNumber(r.queue_number || "");
-    setQueueOptions(showMulti(r.queue_options));
-    setSynproxyTcpMss(r.synproxy_config?.tcp_mss || "");
-    setSynproxyTcpWindowScale(r.synproxy_config?.tcp_window_scale || "");
-    setModSetConnectionMark(r.set_connection_mark || "");
-    setModSetTcpMss(r.set_tcp_mss || "");
-    setAddAddrToGroupSrcGroup(r.add_address_to_group?.source_address_group || "");
-    setAddAddrToGroupSrcTimeout(r.add_address_to_group?.source_timeout || "");
-    setAddAddrToGroupDstGroup(r.add_address_to_group?.destination_address_group || "");
-    setAddAddrToGroupDstTimeout(r.add_address_to_group?.destination_timeout || "");
-  }, []);
-
-  useEffect(() => {
-    if (!open) return;
-
-    // Sync zone selection with props each time the panel opens
-    setSelectedSrc(sourceZone ?? "");
-    setSelectedDst(destZone ?? "");
-
-    if (mode === "edit" && rule) {
-      resetForm();
-      loadRuleData(rule);
-    } else if (mode === "create" && cloneRule) {
-      resetForm();
-      loadRuleData(cloneRule);
-    } else {
-      resetForm();
-    }
-
     // Load auxiliary data. A failed read is shown; a refused one (403) is not.
     const listFailed = (err: unknown) => {
       if (!isRefused(err)) setError((err as ApiError).message || t("rulePanel.listsLoadFailed"));
@@ -680,15 +737,8 @@ export function ZoneRulePanel({
     loadGroups();
     loadCustomChains();
     loadFlowtables();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, mode, rule, cloneRule]);
-
-  // Update chainRules when resolved chain changes
-  useEffect(() => {
-    if (resolvedChain) {
-      setChainRules(getChainRules(resolvedChain, ipVersion));
-    }
-  }, [resolvedChain, ipVersion, getChainRules]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per mount
+  }, []);
 
   // ── Group filtering by protocol ───────────────────────────────────────────
   const isV6 = ipVersion === "ipv6";
@@ -711,8 +761,20 @@ export function ZoneRulePanel({
     }
   };
 
-  const nonLocalZones = zones.filter((z) => !z.local_zone);
+  // Every zone, the local zone included: provisioning wires LOCAL→X and X→LOCAL chains.
+  const zoneNames = zones.map((z) => z.name);
+
+  /** A port or port group needs tcp, udp or tcp_udp: switch to tcp_udp when it is set. */
+  const portNeedsProtocol = (value: string) => {
+    if (value.trim() && !PORT_PROTOCOLS.includes(ruleProtocol)) setRuleProtocol("tcp_udp");
+  };
   const protocols = isV6 ? IPV6_PROTOCOLS : IPV4_PROTOCOLS;
+
+  /** A capability state the catalog does not name shows as-is. */
+  const stateLabel = (state: string): string => {
+    const key = `rulePanel.states.${state}` as Parameters<typeof t>[0];
+    return t.has(key) ? t(key) : state;
+  };
   const icmpTypes = ["any", ...(isV6 ? ICMP_TYPE_NAMES_V6 : ICMP_TYPE_NAMES_V4)];
 
   // ── Save handler ──────────────────────────────────────────────────────────
@@ -842,13 +904,8 @@ export function ZoneRulePanel({
       }
 
       // State
-      if (stateEstablished || stateNew || stateRelated || stateInvalid) {
-        config.state = {
-          established: stateEstablished || undefined,
-          new: stateNew || undefined,
-          related: stateRelated || undefined,
-          invalid: stateInvalid || undefined,
-        };
+      if (states.length > 0) {
+        config.state = Object.fromEntries(states.map((s) => [s, true])) as FirewallRule["state"];
       } else if (mode === "edit" && rule?.state) {
         config.state = null;
       }
@@ -864,10 +921,7 @@ export function ZoneRulePanel({
       }
 
       // TCP flags
-      const activeTcpFlags = Object.fromEntries(
-        Object.entries(tcpFlags).filter(([, s]) => s !== "disabled")
-      );
-      if (Object.keys(activeTcpFlags).length > 0) config.tcp_flags = activeTcpFlags;
+      if (Object.keys(tcpFlags).length > 0) config.tcp_flags = { ...tcpFlags };
       else if (mode === "edit" && rule?.tcp_flags) config.tcp_flags = null;
 
       if (icmpProtocolsFor(isV6).includes(ruleProtocol) && icmpTypeName && icmpTypeName !== "any") {
@@ -1103,7 +1157,7 @@ export function ZoneRulePanel({
 
   // ── Render ────────────────────────────────────────────────────────────────
   return (
-    <Sheet open={open} onOpenChange={(next) => { if (!loading && !deleteLoading) onOpenChange(next); }}>
+    <Sheet open onOpenChange={(next) => { if (!loading && !deleteLoading) onOpenChange(next); }}>
       <SheetContent side="right" className="w-[540px] p-0 flex flex-col overflow-hidden">
         {/* Sticky header */}
         <div className="px-6 py-4 border-b bg-background shrink-0">
@@ -1127,27 +1181,23 @@ export function ZoneRulePanel({
             ) : (
               mode === "create" && (
                 <div className="flex items-center gap-2 w-full">
-                  <Select value={selectedSrc} onValueChange={setSelectedSrc}>
-                    <SelectTrigger className="h-7 text-xs flex-1">
-                      <SelectValue placeholder={t("rulePanel.sourceZone")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {nonLocalZones.map((z) => (
-                        <SelectItem key={z.name} value={z.name} className="text-xs font-mono">{z.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex-1">
+                    <NamedListSelect
+                      value={selectedSrc}
+                      names={zoneNames}
+                      onValueChange={setSelectedSrc}
+                      noneLabel={t("rulePanel.sourceZone")}
+                    />
+                  </div>
                   <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0" />
-                  <Select value={selectedDst} onValueChange={setSelectedDst}>
-                    <SelectTrigger className="h-7 text-xs flex-1">
-                      <SelectValue placeholder={t("rulePanel.destZone")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {nonLocalZones.map((z) => (
-                        <SelectItem key={z.name} value={z.name} className="text-xs font-mono">{z.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <div className="flex-1">
+                    <NamedListSelect
+                      value={selectedDst}
+                      names={zoneNames}
+                      onValueChange={setSelectedDst}
+                      noneLabel={t("rulePanel.destZone")}
+                    />
+                  </div>
                 </div>
               )
             )}
@@ -1192,16 +1242,13 @@ export function ZoneRulePanel({
                 {action === "jump" && (
                   <div className="space-y-1.5">
                     <Label className="text-xs">{t("rulePanel.jumpTarget")}</Label>
-                    <Select value={jumpTarget} onValueChange={setJumpTarget} disabled={!canEdit}>
-                      <SelectTrigger className="h-8 text-xs">
-                        <SelectValue placeholder={t("rulePanel.selectChain")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {customChains.map((c) => (
-                          <SelectItem key={c} value={c} className="text-xs font-mono">{c}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <NamedListSelect
+                      value={jumpTarget}
+                      names={customChains}
+                      onValueChange={setJumpTarget}
+                      noneLabel={t("rulePanel.selectChain")}
+                      disabled={!canEdit}
+                    />
                   </div>
                 )}
 
@@ -1209,16 +1256,13 @@ export function ZoneRulePanel({
                 {action === "offload" && (
                   <div className="space-y-1.5">
                     <Label className="text-xs">{t("rulePanel.offloadTarget")}</Label>
-                    <Select value={offloadTarget} onValueChange={setOffloadTarget} disabled={!canEdit}>
-                      <SelectTrigger className="h-8 text-xs">
-                        <SelectValue placeholder={t("rulePanel.selectFlowtable")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {flowtables.map((ft) => (
-                          <SelectItem key={ft.name} value={ft.name} className="text-xs font-mono">{ft.name}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                    <NamedListSelect
+                      value={offloadTarget}
+                      names={flowtables.map((ft) => ft.name)}
+                      onValueChange={setOffloadTarget}
+                      noneLabel={t("rulePanel.selectFlowtable")}
+                      disabled={!canEdit}
+                    />
                   </div>
                 )}
 
@@ -1353,16 +1397,15 @@ export function ZoneRulePanel({
                             disabled={!canEdit}
                           />
                         ) : (
-                          <Select value={srcGroupName} onValueChange={setSrcGroupName} disabled={!canEdit}>
-                            <SelectTrigger className="h-8 text-xs flex-1">
-                              <SelectValue placeholder={t("rulePanel.selectGroup")} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {groupsByType(srcGroupType).map((g) => (
-                                <SelectItem key={g.name} value={g.name} className="text-xs font-mono">{g.name}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <div className="flex-1">
+                            <NamedListSelect
+                              value={srcGroupName}
+                              names={groupsByType(srcGroupType).map((g) => g.name)}
+                              onValueChange={setSrcGroupName}
+                              noneLabel={t("rulePanel.selectGroup")}
+                              disabled={!canEdit}
+                            />
+                          </div>
                         )}
                       </div>
                       <label className="flex items-center gap-1 text-xs whitespace-nowrap cursor-pointer">
@@ -1410,22 +1453,19 @@ export function ZoneRulePanel({
                   </RadioGroup>
                   {srcPortMode === "port" && (
                     <div className="space-y-1">
-                      <Input value={srcPort} onChange={(e) => setSrcPort(e.target.value)} placeholder="80, 443, 8080-8090" className={cn("h-8 text-xs", srcPortError && "border-destructive")} disabled={!canEdit} />
+                      <Input value={srcPort} onChange={(e) => { setSrcPort(e.target.value); portNeedsProtocol(e.target.value); }} placeholder="80, 443, 8080-8090" className={cn("h-8 text-xs", srcPortError && "border-destructive")} disabled={!canEdit} />
                       <FormErrorLine message={srcPortError} />
                     </div>
                   )}
                   {srcPortMode === "group" && (
                     <div className="space-y-1">
-                      <Select value={srcPortGroup} onValueChange={setSrcPortGroup} disabled={!canEdit}>
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue placeholder={t("rulePanel.selectPortGroup")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {portGroups.map((g) => (
-                            <SelectItem key={g.name} value={g.name} className="text-xs font-mono">{g.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <NamedListSelect
+                        value={srcPortGroup}
+                        names={portGroups.map((g) => g.name)}
+                        onValueChange={(v) => { setSrcPortGroup(v); portNeedsProtocol(v); }}
+                        noneLabel={t("rulePanel.selectPortGroup")}
+                        disabled={!canEdit}
+                      />
                       <label className="flex items-center gap-1 text-xs whitespace-nowrap cursor-pointer">
                         <Checkbox checked={srcPortGroupInvert} onCheckedChange={(c) => setSrcPortGroupInvert(!!c)} disabled={!canEdit} className="h-3.5 w-3.5" />
                         {t("rulePanel.invertGroup")}
@@ -1520,16 +1560,15 @@ export function ZoneRulePanel({
                             disabled={!canEdit}
                           />
                         ) : (
-                          <Select value={dstGroupName} onValueChange={setDstGroupName} disabled={!canEdit}>
-                            <SelectTrigger className="h-8 text-xs flex-1">
-                              <SelectValue placeholder={t("rulePanel.selectGroup")} />
-                            </SelectTrigger>
-                            <SelectContent>
-                              {groupsByType(dstGroupType).map((g) => (
-                                <SelectItem key={g.name} value={g.name} className="text-xs font-mono">{g.name}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                          <div className="flex-1">
+                            <NamedListSelect
+                              value={dstGroupName}
+                              names={groupsByType(dstGroupType).map((g) => g.name)}
+                              onValueChange={setDstGroupName}
+                              noneLabel={t("rulePanel.selectGroup")}
+                              disabled={!canEdit}
+                            />
+                          </div>
                         )}
                       </div>
                       <label className="flex items-center gap-1 text-xs whitespace-nowrap cursor-pointer">
@@ -1564,22 +1603,19 @@ export function ZoneRulePanel({
                   </RadioGroup>
                   {dstPortMode === "port" && (
                     <div className="space-y-1">
-                      <Input value={dstPort} onChange={(e) => setDstPort(e.target.value)} placeholder="80, 443, 8080-8090" className={cn("h-8 text-xs", dstPortError && "border-destructive")} disabled={!canEdit} />
+                      <Input value={dstPort} onChange={(e) => { setDstPort(e.target.value); portNeedsProtocol(e.target.value); }} placeholder="80, 443, 8080-8090" className={cn("h-8 text-xs", dstPortError && "border-destructive")} disabled={!canEdit} />
                       <FormErrorLine message={dstPortError} />
                     </div>
                   )}
                   {dstPortMode === "group" && (
                     <div className="space-y-1">
-                      <Select value={dstPortGroup} onValueChange={setDstPortGroup} disabled={!canEdit}>
-                        <SelectTrigger className="h-8 text-xs">
-                          <SelectValue placeholder={t("rulePanel.selectPortGroup")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {portGroups.map((g) => (
-                            <SelectItem key={g.name} value={g.name} className="text-xs font-mono">{g.name}</SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      <NamedListSelect
+                        value={dstPortGroup}
+                        names={portGroups.map((g) => g.name)}
+                        onValueChange={(v) => { setDstPortGroup(v); portNeedsProtocol(v); }}
+                        noneLabel={t("rulePanel.selectPortGroup")}
+                        disabled={!canEdit}
+                      />
                       <label className="flex items-center gap-1 text-xs whitespace-nowrap cursor-pointer">
                         <Checkbox checked={dstPortGroupInvert} onCheckedChange={(c) => setDstPortGroupInvert(!!c)} disabled={!canEdit} className="h-3.5 w-3.5" />
                         {t("rulePanel.invertGroup")}
@@ -1598,15 +1634,17 @@ export function ZoneRulePanel({
                 <div className="space-y-2">
                   <Label className="text-xs">{t("rulePanel.connectionState")}</Label>
                   <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { id: "established", label: t("rulePanel.states.established"), val: stateEstablished, set: setStateEstablished },
-                      { id: "new", label: t("rulePanel.states.new"), val: stateNew, set: setStateNew },
-                      { id: "related", label: t("rulePanel.states.related"), val: stateRelated, set: setStateRelated },
-                      { id: "invalid", label: t("rulePanel.states.invalid"), val: stateInvalid, set: setStateInvalid },
-                    ].map(({ id, label, val, set }) => (
-                      <label key={id} className="flex items-center gap-2 text-xs cursor-pointer">
-                        <Checkbox checked={val} onCheckedChange={(c) => set(!!c)} disabled={!canEdit} className="h-3.5 w-3.5" />
-                        {label}
+                    {listedValues(capabilities?.states || [], states).map((state) => (
+                      <label key={state} className="flex items-center gap-2 text-xs cursor-pointer">
+                        <Checkbox
+                          checked={states.includes(state)}
+                          onCheckedChange={(c) =>
+                            setStates((prev) => (c ? [...prev, state] : prev.filter((s) => s !== state)))
+                          }
+                          disabled={!canEdit}
+                          className="h-3.5 w-3.5"
+                        />
+                        {stateLabel(state)}
                       </label>
                     ))}
                   </div>
@@ -1673,12 +1711,19 @@ export function ZoneRulePanel({
                     <p className="text-xs text-muted-foreground">{t("rulePanel.tcpFlagsHint")}</p>
                   )}
                   <div className="grid grid-cols-2 gap-2">
-                    {TCP_FLAGS.map((flag) => (
+                    {listedValues(capabilities?.tcp_flags || [], Object.keys(tcpFlags)).map((flag) => (
                       <div key={flag} className="flex items-center gap-2">
                         <span className="text-xs font-mono w-8 uppercase">{flag}</span>
                         <Select
-                          value={tcpFlags[flag]}
-                          onValueChange={(v) => setTcpFlags((prev) => ({ ...prev, [flag]: v as "disabled" | "enabled" | "not" }))}
+                          value={tcpFlags[flag] ?? "disabled"}
+                          onValueChange={(v) =>
+                            setTcpFlags((prev) => {
+                              const next = { ...prev };
+                              if (v === "disabled") delete next[flag];
+                              else next[flag] = v as TcpFlagState;
+                              return next;
+                            })
+                          }
                           disabled={!canEdit || (ruleProtocol !== "tcp" && ruleProtocol !== "tcp_udp")}
                         >
                           <SelectTrigger className="h-7 text-xs flex-1">

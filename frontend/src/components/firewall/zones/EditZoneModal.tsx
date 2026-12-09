@@ -231,7 +231,6 @@ export function EditZoneModal({
                   values={draft.vrfs}
                   onChange={set("vrfs")}
                   filter={(vrf) => !vrfsElsewhere.has(vrf.name)}
-                  placeholder={t("zoneForm.addVrf")}
                   className="font-mono"
                   disabled={busy}
                 />
