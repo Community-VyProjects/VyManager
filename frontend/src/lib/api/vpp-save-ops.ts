@@ -20,7 +20,7 @@ import type {
 } from "./vpp";
 import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { isHostAddress } from "./dummy-save-ops";
+import { isInterfaceAddress } from "../validators/interface-address";
 import { isValidMACAddress } from "../validators/firewall";
 import { inRange, type NumberRange } from "../validators/number-range";
 
@@ -539,22 +539,6 @@ const bounds = (range: NumberRange) => ({ min: range.min, max: range.max });
 
 /** Length in code points, as the lab's `.{0,255}` counts. */
 const length = (value: string) => [...value].length;
-
-/**
- * An `interface-address` value: an address with a prefix length whose host
- * part is usable. Below /31 the IPv4 network and broadcast addresses are
- * refused (`isHostAddress`, shared with the dummy screen); /31, /32 and IPv6
- * pass on format alone.
- */
-export function isInterfaceAddress(value: string): boolean {
-  const slash = value.lastIndexOf("/");
-  if (slash < 0) return false;
-  const ip = value.slice(0, slash);
-  const prefix = value.slice(slash + 1);
-  if (!/^(0|[1-9]\d{0,2})$/.test(prefix) || !isIPAddressLeaf(ip)) return false;
-  if (Number(prefix) > (ip.includes(":") ? 128 : 32)) return false;
-  return isHostAddress(value);
-}
 
 /** A unicast MAC: the group bit of the first octet is clear. */
 function isUnicastMac(value: string): boolean {

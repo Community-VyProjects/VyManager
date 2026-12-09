@@ -384,7 +384,7 @@ export function VppModal({
           id="vpp-member-add"
           values={draft.members}
           onChange={(members) => patch({ members })}
-          interfaces={asInterfaces([...new Set([...draft.members, ...options])])}
+          interfaces={asInterfaces(options)}
           placeholder={t("members.selectToAdd")}
         />
       </TabsContent>

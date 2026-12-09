@@ -10,7 +10,6 @@ import {
   VNI_RANGE,
   XCONNECT_MEMBER_COUNT,
   emptyVifForm,
-  isInterfaceAddress,
   vppDeleteOps,
   vppForm,
   vppMemberOptions,
@@ -23,6 +22,7 @@ import {
   type VppRows,
   type VppSaveContext,
 } from "./vpp-save-ops";
+import { isInterfaceAddress } from "../validators/interface-address";
 import {
   vppService,
   type VppAnyConfig,
@@ -562,7 +562,7 @@ describe("vppProblem", () => {
   it("interface addresses take only a usable host with a prefix length", () => {
     const good = ["10.0.0.1/24", "192.0.2.254/24", "10.0.0.0/31", "10.0.0.1/31", "192.0.2.0/32", "192.0.2.255/32", "2001:db8::1/128", "2001:db8::/64"];
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { addresses: good })), null);
-    for (const bad of ["10.0.0.1", "dhcp", "10.0.0.1/33", "2001:db8::1/129", "010.0.0.1/8", "10.0.0.1/08", "192.0.2.0/24", "192.0.2.255/24", "10.0.0.0/30", "10.0.0.3/30"]) {
+    for (const bad of ["10.0.0.1", "dhcp", "10.0.0.1/33", "2001:db8::1/129", "010.0.0.1/8", "10.0.0.1/08", "192.0.2.0/24", "192.0.2.255/24", "10.0.0.0/30", "10.0.0.3/30", "224.0.0.1/24", "0.0.0.1/8", "::1/128", "ff02::1/64", "::ffff:1.2.3.4/128"]) {
       assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { addresses: [bad] }), ctx()), {
         key: "addressInvalid", values: { value: bad },
       }, bad);
@@ -659,7 +659,7 @@ describe("vppProblem", () => {
       key: "vifMtuRange", values: { vlan: "1", ...MTU_RANGE },
     });
     assert.equal(problemKey("loopback", null, f([{ ...emptyVifForm("1"), addresses: ["dhcp", "dhcpv6", "10.0.0.1/24", "10.0.0.0/31", "2001:db8::/64"] }])), null);
-    for (const bad of ["192.0.2.0/24", "192.0.2.255/24"]) {
+    for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "239.1.1.1/32", "::/0"]) {
       assert.deepEqual(vppProblem("loopback", null, f([{ ...emptyVifForm("1"), addresses: [bad] }]), ctx()), {
         key: "vifAddressInvalid", values: { vlan: "1", value: bad },
       }, bad);

@@ -124,6 +124,7 @@ function InterfacesPageInner() {
   const t = useTranslations("interfaces");
   const tc = useTranslations("common");
   const tVpp = useTranslations("vpp");
+  const vppSubTypeLabel = (st: VppSubType) => tVpp(`subTypes.${st}.label`);
   const [interfaces, setInterfaces] = useState<EthernetInterface[]>([]);
   const [capabilities, setCapabilities] = useState<EthernetCapabilities | null>(null);
   const [wireGuardInterfaces, setWireGuardInterfaces] = useState<WireGuardInterface[]>([]);
@@ -405,7 +406,7 @@ function InterfacesPageInner() {
   };
   const openDeleteVpp = (target: { name: string; subType: VppSubType }) => {
     setDeleteVppAction({
-      title: tVpp("delete.title", { type: tVpp(`subTypes.${target.subType}.label`), name: target.name }),
+      title: tVpp("delete.title", { type: vppSubTypeLabel(target.subType), name: target.name }),
       description: tVpp("delete.confirm"),
       confirmLabel: tc("deleteInterface"),
       failedMessage: tVpp("delete.failed"),
@@ -680,7 +681,7 @@ function InterfacesPageInner() {
     bonding: vppBonding, bridge: vppBridge, gre: vppGre, ipip: vppIpip,
     loopback: vppLoopback, vxlan: vppVxlanIfaces, xconnect: vppXconnect,
   };
-  const totalVpp = vppBonding.length + vppBridge.length + vppGre.length + vppIpip.length + vppLoopback.length + vppVxlanIfaces.length + vppXconnect.length;
+  const totalVpp = ALL_VPP_SUB_TYPES.reduce((sum, st) => sum + vppRows[st].length, 0);
   const totalVti = vtiInterfaces.length;
   const totalWireless = wirelessInterfaces.length;
   const totalWwan = wwanInterfaces.length;
@@ -1143,16 +1144,9 @@ function InterfacesPageInner() {
     return items.filter((i) => i.name.toLowerCase().includes(q) || (i.description || "").toLowerCase().includes(q));
   };
 
-  const vppSubTypeLabel = (st: VppSubType) => tVpp(`subTypes.${st}.label`);
-  const vppSubTabData: Record<VppSubType, { items: VppAnyConfig[]; label: string }> = {
-    bonding: { items: filterVppIface(vppBonding), label: vppSubTypeLabel("bonding") },
-    bridge: { items: filterVppIface(vppBridge), label: vppSubTypeLabel("bridge") },
-    gre: { items: filterVppIface(vppGre), label: vppSubTypeLabel("gre") },
-    ipip: { items: filterVppIface(vppIpip), label: vppSubTypeLabel("ipip") },
-    loopback: { items: filterVppIface(vppLoopback), label: vppSubTypeLabel("loopback") },
-    vxlan: { items: filterVppIface(vppVxlanIfaces), label: vppSubTypeLabel("vxlan") },
-    xconnect: { items: filterVppIface(vppXconnect), label: vppSubTypeLabel("xconnect") },
-  };
+  const vppSubTabData = Object.fromEntries(
+    ALL_VPP_SUB_TYPES.map((st) => [st, { items: filterVppIface<VppAnyConfig>(vppRows[st]), label: vppSubTypeLabel(st) }]),
+  ) as Record<VppSubType, { items: VppAnyConfig[]; label: string }>;
 
   // A load failed: the lists, totals and capabilities in state are those of an earlier load (or
   // none), so nothing that shows or uses them is rendered until a load succeeds.

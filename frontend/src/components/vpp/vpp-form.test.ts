@@ -84,6 +84,10 @@ describe("VPP dialogs", () => {
   it("reads sub-type labels and the sub-type list from the VPP catalog and save ops", () => {
     const page = source("../../app/network/interfaces/page.tsx");
     assert.ok(page.includes("tVpp(`subTypes.${st}.label`)"));
+    assert.equal(page.match(/tVpp\(`subTypes\./g)?.length, 1);
+    assert.ok(page.includes("type: vppSubTypeLabel(target.subType)"));
+    assert.ok(page.includes("ALL_VPP_SUB_TYPES.map((st) => [st, { items: filterVppIface<VppAnyConfig>(vppRows[st]), label: vppSubTypeLabel(st) }])"));
+    assert.ok(page.includes("const totalVpp = ALL_VPP_SUB_TYPES.reduce((sum, st) => sum + vppRows[st].length, 0);"));
     assert.ok(page.includes("{ALL_VPP_SUB_TYPES.map((st) => {"));
     assert.ok(page.includes('t("vpp.bridgeMembers", { count: b.members.length, bvi: bviCount })'));
     for (const literal of ['label: "GRE"', 'label: "XConnect"', 'gre: "GRE"', '"vpp.memberCount"', '"vpp.bviCount"']) {
