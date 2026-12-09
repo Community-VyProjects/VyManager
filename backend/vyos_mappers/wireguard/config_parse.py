@@ -46,6 +46,7 @@ def _parse_interface(name: str, raw: Dict[str, Any]) -> Dict[str, Any]:
         "per_client_thread": "per-client-thread" in raw,
         "disabled": "disable" in raw,
         "mss_clamping": (raw.get("ip") or {}).get("adjust-mss") or None,
+        "max_dns_retry": raw.get("max-dns-retry"),
         "peers": peers,
         "peer_count": len(peers),
     }

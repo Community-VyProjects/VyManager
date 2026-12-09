@@ -1,5 +1,5 @@
 """WireGuard VPN builder package."""
 
-from .wireguard import WireGuardBatchBuilder
+from .wireguard_batch_builder import WireGuardBatchBuilder
 
 __all__ = ["WireGuardBatchBuilder"]

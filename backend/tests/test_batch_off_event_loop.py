@@ -16,8 +16,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 
 # handler, file, blocking attribute, expected offload count
 OFFLOADED = [
-    ("wireguard_interface_batch", "routers/wireguard/wireguard.py", "execute_batch", 1),
-    ("wireguard_peer_batch", "routers/wireguard/wireguard.py", "execute_batch", 1),
+    ("wireguard_batch", "routers/wireguard/wireguard.py", "execute_batch", 1),
     ("container_batch_configure", "routers/container/container.py", "execute_batch", 1),
     ("console_server_batch_configure", "routers/console_server/console_server.py", "execute_batch", 1),
     ("tftp_server_batch_configure", "routers/tftp_server/tftp_server.py", "execute_batch", 1),
