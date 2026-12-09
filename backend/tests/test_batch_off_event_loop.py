@@ -401,8 +401,6 @@ CONFIG_OFFLOADED = [
 
 # The last handlers that committed on the event loop.
 LAST_BATCH_OFFLOADED = [
-    ("as_path_list_batch_configure", "routers/as_path_list/as_path_list.py", "execute_batch", 1),
-    ("reorder_as_path_list_rules", "routers/as_path_list/as_path_list.py", "execute_batch", 1),
     ("dhcp_relay_batch_configure", "routers/dhcp_relay/dhcp_relay.py", "execute_batch", 1),
     ("dhcpv6_relay_batch_configure", "routers/dhcpv6_relay/dhcpv6_relay.py", "execute_batch", 1),
     ("dhcpv6_server_batch_configure", "routers/dhcpv6_server/dhcpv6_server.py", "execute_batch", 1),

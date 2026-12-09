@@ -1,16 +1,23 @@
-"""Policy list mapper parameterized by community-list family."""
+"""Policy list mapper parameterized by list family (as-path and community lists)."""
 
 from typing import Any, Dict, List, Tuple
 
 from ..base import BaseFeatureMapper
 
 POLICY_LIST_KINDS: Tuple[str, ...] = (
+    "as-path-list",
     "community-list",
     "extcommunity-list",
     "large-community-list",
 )
 
 KIND_SPEC = {
+    "as-path-list": {
+        "ident": "as_path_list",
+        "lists_field": "as_path_lists",
+        "name_field": "as_path_list_name",
+        "label": "AS path list",
+    },
     "community-list": {
         "ident": "community_list",
         "lists_field": "community_lists",
@@ -33,13 +40,17 @@ KIND_SPEC = {
 
 
 class PolicyListMapper(BaseFeatureMapper):
-    """Mapper for policy community-list families (identical on 1.4 and 1.5)."""
+    """Mapper for the policy list families (identical on 1.4 and 1.5).
 
-    def __init__(self, version: str, kind: str):
-        if kind not in POLICY_LIST_KINDS:
-            raise ValueError(f"unsupported policy list kind: {kind}")
+    Each family subclass sets ``kind`` to its ``policy`` node.
+    """
+
+    kind: str = ""
+
+    def __init__(self, version: str):
+        if self.kind not in POLICY_LIST_KINDS:
+            raise ValueError(f"unsupported policy list kind: {self.kind}")
         super().__init__(version)
-        self.kind = kind
 
     def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
         from .config_parse import parse_config as parse_policy_list_config

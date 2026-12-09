@@ -51,6 +51,9 @@ ROUTES = [
 ]
 IDS = [f"{module}:{path}" for module, path, _body in ROUTES]
 
+# Thin family routers whose handlers live in a shared module.
+PATCHED_IN = {"routers.as_path_list.as_path_list": "routers.policy_list.policy_list"}
+
 
 def client_for(monkeypatch, module, error):
     """A client for one router whose commit raises error."""
@@ -70,8 +73,8 @@ def client_for(monkeypatch, module, error):
             calls.append(batch)
             raise error
 
-    monkeypatch.setattr(f"{module}.require_write_permission", allow)
-    monkeypatch.setattr(f"{module}.get_session_vyos_service", lambda _req: Service())
+    monkeypatch.setattr(f"{PATCHED_IN.get(module, module)}.require_write_permission", allow)
+    monkeypatch.setattr(f"{PATCHED_IN.get(module, module)}.get_session_vyos_service", lambda _req: Service())
 
     app = FastAPI()
     app.include_router(__import__(module, fromlist=["router"]).router)
@@ -236,7 +239,7 @@ def test_no_router_catches_the_409_around_a_commit():
     assert {
         "mpls_batch_configure",
         "igmp_proxy_batch_configure",
-        "reorder_as_path_list_rules",
+        "reorder_rules",
         "system_batch_configure",
         "configure_interface_batch",
         "confirm_commit",
