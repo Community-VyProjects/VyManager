@@ -29,9 +29,11 @@ CASES = [
     ("set_area", ("1",), "set", A),
     ("delete_area", ("1",), "delete", A),
     ("set_area_type_stub", ("1",), "set", A + ["area-type", "stub"]),
+    ("delete_area_type_stub", ("1",), "delete", A + ["area-type", "stub"]),
     ("set_area_type_stub_no_summary", ("1",), "set", A + ["area-type", "stub", "no-summary"]),
     ("delete_area_type_stub_no_summary", ("1",), "delete", A + ["area-type", "stub", "no-summary"]),
     ("set_area_type_nssa", ("1",), "set", A + ["area-type", "nssa"]),
+    ("delete_area_type_nssa", ("1",), "delete", A + ["area-type", "nssa"]),
     ("set_area_type_nssa_no_summary", ("1",), "set", A + ["area-type", "nssa", "no-summary"]),
     ("delete_area_type_nssa_no_summary", ("1",), "delete", A + ["area-type", "nssa", "no-summary"]),
     ("set_area_type_nssa_default_information_originate", ("1",), "set",
@@ -246,6 +248,11 @@ def test_ranges_match_the_lab():
 def test_registry_returns_the_shared_mapper():
     assert type(CommandMapperRegistry.get_mapper("ospfv3", "1.4")) is Ospfv3Mapper
     assert type(CommandMapperRegistry.get_mapper("ospfv3", "1.5")) is Ospfv3Mapper
+
+
+def test_mapper_keeps_no_init_override():
+    assert "__init__" not in vars(Ospfv3Mapper)
+    assert CommandMapperRegistry.get_mapper("ospfv3", "1.4.3").version == "1.4.3"
 
 
 @pytest.mark.parametrize("prefix", ["2001:db8::/48", "::/0", "2001:db8:0:1::/64"])

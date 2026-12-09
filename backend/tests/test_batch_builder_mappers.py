@@ -10,7 +10,6 @@ from vyos_mappers.base import CommandMapperRegistry
 VRF_MAPPER_KEYS = (
     "vrf",
     "vrf_ospf",
-    "vrf_ospfv3",
     "vrf_bgp",
     "static_routes",
     "ospf",

@@ -64,7 +64,7 @@ from .ospf import OspfMapper
 from .ospf.ospf_versions import get_ospf_mapper
 from .ospfv3 import Ospfv3Mapper
 from .vrf import VrfMapper
-from .vrf import VrfOspfMapper, VrfOspfv3Mapper, VrfBgpMapper
+from .vrf import VrfOspfMapper, VrfBgpMapper
 from .vrf.vrf_versions import get_vrf_mapper
 from .vrf.vrf_bgp_versions import get_vrf_bgp_mapper
 from .system.system import SystemMapper
@@ -242,12 +242,10 @@ CommandMapperRegistry.register_feature("ospf", get_ospf_mapper)
 CommandMapperRegistry.register_feature("ospfv3", Ospfv3Mapper)
 # VRF uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("vrf", get_vrf_mapper)
-# VRF sub-mappers: the fallback paths the global OSPF and OSPFv3 builders have
-# no method for.
+# VRF sub-mapper: the fallback paths the global OSPF builder has no method for.
 CommandMapperRegistry.register_feature("vrf_ospf", VrfOspfMapper)
-CommandMapperRegistry.register_feature("vrf_ospfv3", VrfOspfv3Mapper)
-# VRF BGP uses a factory for version-specific mappers. VRF IS-IS has no
-# mapper: its ops run the global IS-IS builder.
+# VRF BGP uses a factory for version-specific mappers. VRF IS-IS and OSPFv3
+# have no mapper: their ops run the global IS-IS and OSPFv3 builders.
 CommandMapperRegistry.register_feature("vrf_bgp", get_vrf_bgp_mapper)
 # System general mapper (hostname, login, syslog, conntrack, etc.)
 CommandMapperRegistry.register_feature("system", get_system_mapper)
@@ -388,7 +386,6 @@ __all__ = [
     "Ospfv3Mapper",
     "VrfMapper",
     "VrfOspfMapper",
-    "VrfOspfv3Mapper",
     "VrfBgpMapper",
     "HighAvailabilityMapper",
     "IsisMapper",

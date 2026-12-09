@@ -137,6 +137,9 @@ class Ospfv3BatchBuilder(BatchBuilder):
     def set_area_type_stub(self, area_id: str) -> "Ospfv3BatchBuilder":
         return self.add_set(self.m.get_area_type_stub(_area_id(area_id)))
 
+    def delete_area_type_stub(self, area_id: str) -> "Ospfv3BatchBuilder":
+        return self.add_delete(self.m.get_area_type_stub_delete(_area_id(area_id)))
+
     def set_area_type_stub_no_summary(self, area_id: str) -> "Ospfv3BatchBuilder":
         return self.add_set(self.m.get_area_type_stub_no_summary(_area_id(area_id)))
 
@@ -145,6 +148,9 @@ class Ospfv3BatchBuilder(BatchBuilder):
 
     def set_area_type_nssa(self, area_id: str) -> "Ospfv3BatchBuilder":
         return self.add_set(self.m.get_area_type_nssa(_area_id(area_id)))
+
+    def delete_area_type_nssa(self, area_id: str) -> "Ospfv3BatchBuilder":
+        return self.add_delete(self.m.get_area_type_nssa_delete(_area_id(area_id)))
 
     def set_area_type_nssa_no_summary(self, area_id: str) -> "Ospfv3BatchBuilder":
         return self.add_set(self.m.get_area_type_nssa_no_summary(_area_id(area_id)))
