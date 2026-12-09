@@ -4,8 +4,7 @@ from vyos_builders.policy_list import PolicyListBatchBuilder
 
 
 class LargeCommunityListBatchBuilder(PolicyListBatchBuilder):
-    def __init__(self, version: str):
-        super().__init__(version, "large-community-list")
+    kind = "large-community-list"
 
     def set_large_community_list(self, name: str) -> Self:
         return self._set_list(name)

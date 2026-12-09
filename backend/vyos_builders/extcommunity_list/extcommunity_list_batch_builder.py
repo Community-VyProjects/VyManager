@@ -4,8 +4,7 @@ from vyos_builders.policy_list import PolicyListBatchBuilder
 
 
 class ExtCommunityListBatchBuilder(PolicyListBatchBuilder):
-    def __init__(self, version: str):
-        super().__init__(version, "extcommunity-list")
+    kind = "extcommunity-list"
 
     def set_extcommunity_list(self, name: str) -> Self:
         return self._set_list(name)

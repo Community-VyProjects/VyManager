@@ -1,4 +1,4 @@
-"""Policy list batch builder parameterized by community-list family."""
+"""Policy list batch builder parameterized by list family (as-path and community lists)."""
 
 from typing import Any, Dict, Self, cast
 
@@ -8,14 +8,18 @@ from vyos_mappers.policy_list import KIND_SPEC, POLICY_LIST_KINDS, PolicyListMap
 
 
 class PolicyListBatchBuilder(BatchBuilder):
-    """Batch builder for policy community-list families."""
+    """Batch builder for the policy list families.
 
-    def __init__(self, version: str, kind: str):
-        if kind not in POLICY_LIST_KINDS:
-            raise ValueError(f"unsupported policy list kind: {kind}")
+    Each family subclass sets ``kind`` and names its list ops after the family.
+    """
+
+    kind: str = ""
+
+    def __init__(self, version: str):
+        if self.kind not in POLICY_LIST_KINDS:
+            raise ValueError(f"unsupported policy list kind: {self.kind}")
         super().__init__(version)
-        self.kind = kind
-        self.ident = KIND_SPEC[kind]["ident"]
+        self.ident = KIND_SPEC[self.kind]["ident"]
         self.mapper = cast(PolicyListMapper, CommandMapperRegistry.get_mapper(self.ident, version))
 
     def _set_list(self, name: str) -> Self:

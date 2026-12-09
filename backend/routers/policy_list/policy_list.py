@@ -1,4 +1,4 @@
-"""Policy list router parameterized by community-list family."""
+"""Policy list router parameterized by list family (as-path and community lists)."""
 
 from typing import Annotated, Any, Dict, List, Literal, Optional, cast
 
@@ -10,6 +10,7 @@ from batch_dispatch import resolve_batch_method
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
+from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatchBuilder
 from vyos_builders.community_list.community_list_batch_builder import CommunityListBatchBuilder
 from vyos_builders.extcommunity_list.extcommunity_list_batch_builder import ExtCommunityListBatchBuilder
 from vyos_builders.large_community_list.large_community_list_batch_builder import LargeCommunityListBatchBuilder
@@ -21,12 +22,14 @@ import logging
 logger = logging.getLogger(__name__)
 
 KIND_FEATURE = {
+    "as-path-list": FeatureGroup.BGP_AS_PATH,
     "community-list": FeatureGroup.BGP_COMMUNITY,
     "extcommunity-list": FeatureGroup.BGP_EXTENDED_COMMUNITY,
     "large-community-list": FeatureGroup.BGP_LARGE_COMMUNITY,
 }
 
 KIND_BUILDER = {
+    "as-path-list": AsPathListBatchBuilder,
     "community-list": CommunityListBatchBuilder,
     "extcommunity-list": ExtCommunityListBatchBuilder,
     "large-community-list": LargeCommunityListBatchBuilder,

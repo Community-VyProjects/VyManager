@@ -3,9 +3,11 @@
 Paths checked with validateTmplPath on 1.4 (100.64.64.50) and 1.5 (100.64.64.5).
 """
 
+import inspect
+
 import pytest
 
-from vyos_builders.as_path_list.as_path_list import AsPathListBatchBuilder
+from vyos_builders.as_path_list.as_path_list_batch_builder import AsPathListBatchBuilder
 
 CASES = [
     (
@@ -84,3 +86,12 @@ def test_as_path_list_builder_paths(method, args, op, expected_path, version):
     getattr(builder, method)(*args)
     ops = builder.get_operations()
     assert [(item["op"], item["path"]) for item in ops] == [(op, expected_path)]
+
+
+def test_every_builder_op_has_a_golden_row():
+    ops = {
+        name
+        for name, _member in inspect.getmembers(AsPathListBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_", "create_"))
+    }
+    assert ops == {case[0] for case in CASES}
