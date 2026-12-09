@@ -71,7 +71,8 @@ import { virtualEthernetService, type VirtualEthernetInterface, type VirtualEthe
 import { CreateVirtualEthernetModal } from "@/components/interfaces/CreateVirtualEthernetModal";
 import { EditVirtualEthernetModal } from "@/components/interfaces/EditVirtualEthernetModal";
 import { DeleteVirtualEthernetModal } from "@/components/interfaces/DeleteVirtualEthernetModal";
-import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig, getVppSubType } from "@/lib/api/vpp";
+import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig } from "@/lib/api/vpp";
+import type { VppRows } from "@/lib/api/vpp-save-ops";
 import { VppModal } from "@/components/vpp/VppModal";
 import { DeleteVppModal } from "@/components/vpp/DeleteVppModal";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
@@ -387,9 +388,25 @@ function InterfacesPageInner() {
   const [vppXconnect, setVppXconnect] = useState<VppXconnectConfig[]>([]);
   const [vppCapabilities, setVppCapabilities] = useState<VppCapabilities | null>(null);
   const [vppSubTab, setVppSubTab] = useState<VppSubType>("bonding");
-  const [isCreateVppModalOpen, setIsCreateVppModalOpen] = useState(false);
+  const [vppSettingsInterfaces, setVppSettingsInterfaces] = useState<string[]>([]);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [vppModalOpen, setVppModalOpen] = useState(false);
+  const [vppModalKey, setVppModalKey] = useState(0);
   const [editingVpp, setEditingVpp] = useState<{ data: VppAnyConfig; subType: VppSubType } | null>(null);
+  const [deleteVppOpen, setDeleteVppOpen] = useState(false);
+  const [deleteVppKey, setDeleteVppKey] = useState(0);
   const [deletingVpp, setDeletingVpp] = useState<{ name: string; subType: VppSubType } | null>(null);
+  const openVppModal = (target: { data: VppAnyConfig; subType: VppSubType } | null) => {
+    setEditingVpp(target);
+    setVppModalKey((key) => key + 1);
+    setVppModalOpen(true);
+  };
+  const openDeleteVpp = (target: { name: string; subType: VppSubType }) => {
+    setDeletingVpp(target);
+    setDeleteVppKey((key) => key + 1);
+    setDeleteVppOpen(true);
+  };
 
   // Bridge state
   const [bridgeInterfaces, setBridgeInterfaces] = useState<BridgeInterface[]>([]);
@@ -447,6 +464,8 @@ function InterfacesPageInner() {
         return canWrite(FeatureGroup.LOOPBACK) || canWrite(FeatureGroup.INTERFACES);
       case "macsec":
         return canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES);
+      case "vpp":
+        return canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES);
       case "vlan":
         return canWriteVlanParentType;
       default:
@@ -545,6 +564,7 @@ function InterfacesPageInner() {
       setVppLoopback(vpp?.loopback ?? []);
       setVppVxlanIfaces(vpp?.vxlan ?? []);
       setVppXconnect(vpp?.xconnect ?? []);
+      setVppSettingsInterfaces(vpp?.settings_interfaces ?? []);
       setVtiInterfaces(vtiData?.interfaces ?? []);
       setVtiCapabilities(vtiCapData);
       setWirelessInterfaces(wirelessData?.interfaces ?? []);
@@ -648,6 +668,10 @@ function InterfacesPageInner() {
   const totalPseudoEthernet = countNestedVlanInterfaces(pseudoEthernetInterfaces);
   const totalSstpc = sstpcInterfaces.length;
   const totalVirtualEthernet = countNestedVlanInterfaces(virtualEthernetInterfaces);
+  const vppRows: VppRows = {
+    bonding: vppBonding, bridge: vppBridge, gre: vppGre, ipip: vppIpip,
+    loopback: vppLoopback, vxlan: vppVxlanIfaces, xconnect: vppXconnect,
+  };
   const totalVpp = vppBonding.length + vppBridge.length + vppGre.length + vppIpip.length + vppLoopback.length + vppVxlanIfaces.length + vppXconnect.length;
   const totalVti = vtiInterfaces.length;
   const totalWireless = wirelessInterfaces.length;
@@ -2070,7 +2094,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "virtual-ethernet") {
                     setIsCreateVirtualEthernetModalOpen(true);
                   } else if (selectedType === "vpp") {
-                    setIsCreateVppModalOpen(true);
+                    openVppModal(null);
                   } else if (selectedType === "vti") {
                     setIsCreateVtiModalOpen(true);
                   } else if (selectedType === "wireless") {
@@ -3436,7 +3460,7 @@ function InterfacesPageInner() {
                           </TableHeader>
                           <TableBody>
                             {items.map((iface) => {
-                              const subType = getVppSubType(iface.name);
+                              const subType = vppSubTab;
                               const hasDisabled = "disabled" in iface;
                               const isDisabled = hasDisabled && (iface as { disabled: boolean }).disabled;
                               const hasAddresses = "addresses" in iface;
@@ -3531,12 +3555,12 @@ function InterfacesPageInner() {
                                   )}
                                   <TableCell>
                                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                      {canWrite(FeatureGroup.INTERFACES) && (
+                                      {(canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES)) && (
                                         <>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVpp({ data: iface, subType })}>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVppModal({ data: iface, subType })} aria-label={tc("edit")}>
                                             <Pencil className="h-3.5 w-3.5" />
                                           </Button>
-                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVpp({ name: iface.name, subType })}>
+                                          <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVpp({ name: iface.name, subType })} aria-label={tc("delete")}>
                                             <Trash2 className="h-3.5 w-3.5" />
                                           </Button>
                                         </>
@@ -4621,23 +4645,21 @@ function InterfacesPageInner() {
       />
       {/* VPP Modals */}
       <VppModal
-        open={isCreateVppModalOpen || !!editingVpp}
-        onOpenChange={(o) => {
-          if (!o) {
-            setIsCreateVppModalOpen(false);
-            setEditingVpp(null);
-          }
-        }}
-        onSuccess={() => { setEditingVpp(null); loadData(); }}
+        key={vppModalKey}
+        open={vppModalOpen}
+        onOpenChange={setVppModalOpen}
+        onSuccess={loadData}
         capabilities={vppCapabilities}
-        existingNames={[...vppBonding, ...vppBridge, ...vppGre, ...vppIpip, ...vppLoopback, ...vppVxlanIfaces, ...vppXconnect].map((i) => i.name)}
+        rows={vppRows}
+        settingsInterfaces={vppSettingsInterfaces}
         existing={editingVpp?.data ?? null}
         existingSubType={editingVpp?.subType ?? null}
       />
       <DeleteVppModal
-        open={!!deletingVpp}
-        onOpenChange={(o) => !o && setDeletingVpp(null)}
-        onSuccess={() => { setDeletingVpp(null); loadData(); }}
+        key={deleteVppKey}
+        open={deleteVppOpen}
+        onOpenChange={setDeleteVppOpen}
+        onSuccess={loadData}
         interfaceData={deletingVpp ? { name: deletingVpp.name } : null}
         subType={deletingVpp?.subType ?? null}
       />

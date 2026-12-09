@@ -195,6 +195,10 @@ jobs:
         working-directory: frontend
         run: npm run test:dummy-save
 
+      - name: Run VPP interface save op tests
+        working-directory: frontend
+        run: npm run test:vpp-save
+
       - name: Run failover save op tests
         working-directory: frontend
         run: npm run test:failover-save
