@@ -231,6 +231,16 @@ export function asNumber(value: string | number | null | undefined): string {
 }
 
 /**
+ * A remote-as is iBGP: `internal`, or the number equal to the system AS.
+ * Anything else, `auto` included, is eBGP (lab: auto mixes with external
+ * members and is refused route-reflector-client).
+ */
+export function isIbgpRemoteAs(remoteAs: string, systemAs: string | null | undefined): boolean {
+  const asn = asNumber(remoteAs);
+  return asn === "internal" || (/^\d+$/.test(asn) && asn === asNumber(systemAs));
+}
+
+/**
  * Lab verify rules across neighbor or peer-group leaves, as a `form.*` message key.
  * `neighbor` is set only for a neighbor (`memberRemoteAs`: the own remote-as of the
  * other neighbors in its peer group); `members` only for a peer group (its neighbors).
@@ -260,7 +270,7 @@ export function peerProblem(values: {
   const own = asNumber(values.remoteAs);
   const neighbor = values.neighbor;
   // `auto` is eBGP here, as the lab's member mixing rule reads it.
-  const isIbgp = (asn: string) => asn === "internal" || asNumber(asn) === systemAs;
+  const isIbgp = (asn: string) => isIbgpRemoteAs(asn, systemAs);
   // The remote-as the session uses: its own, else its peer group's (VyOS
   // verify resolves it through the peer group).
   const inherited = neighbor?.peerGroup ? asNumber(neighbor.peerGroupRemoteAs) : "";

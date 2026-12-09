@@ -17,6 +17,7 @@ import {
   ASN_RANGE,
   canonicalPrefix,
   DISTANCE_RANGE,
+  isIbgpRemoteAs,
   isIPAddress,
   isNetworkPrefix,
   NEIGHBOR_AF_RANGES,
@@ -436,17 +437,17 @@ export function bgpNeighborInterfaceProblem(
   const systemAs = asNumber(context.systemAs);
   const localAs = asNumber(context.localAs);
   const effective = remoteAs || inherited;
-  const isNumber = (asn: string) => /^\d+$/.test(asn);
-  const isIbgp = (asn: string) => asn === "internal" || (isNumber(asn) && asNumber(asn) === systemAs);
+  const isIbgp = (asn: string) => isIbgpRemoteAs(asn, systemAs);
+  const numeric = /^\d+$/.test(effective);
   // Lab: members must be all internal or all external; `auto` counts as external.
   if (peerGroup && (context.memberRemoteAs ?? []).some((asn) => asn && isIbgp(asn) !== isIbgp(effective))) {
     return { key: "form.peerGroupMixed" };
   }
   if (localAs && localAs === systemAs) return { key: "form.localAsIsSystemAs" };
-  if (localAs && isNumber(effective) && asNumber(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
+  if (localAs && numeric && asNumber(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
   // Lab: local-as is refused only against a numeric remote-as equal to the
   // system AS; `internal` (own or inherited) commits.
-  if (localAs && isNumber(effective) && asNumber(effective) === systemAs) return { key: "form.localAsNeedsEbgp" };
+  if (localAs && numeric && asNumber(effective) === systemAs) return { key: "form.localAsNeedsEbgp" };
   // Lab: route-reflector-client only for iBGP peers; `auto` counts as external.
   if (context.routeReflectorClient && !isIbgp(effective)) return { key: "form.routeReflectorNeedsIbgp" };
   return null;

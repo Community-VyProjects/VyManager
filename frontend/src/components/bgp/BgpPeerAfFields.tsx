@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
+  afiFamily,
   ALLOWAS_IN_RANGE,
   MAXIMUM_PREFIX_RANGE,
   WEIGHT_RANGE,
@@ -60,7 +61,7 @@ export interface BgpPeerAfFieldsProps {
 export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: BgpPeerAfFieldsProps) {
   const t = useTranslations("bgp");
   const has = (leaf: string) => leaves.includes(leaf);
-  const family = afi.startsWith("ipv6") ? "ipv6" : "ipv4";
+  const family = afiFamily(afi);
   const id = (suffix: string) => `${idPrefix}-${afi}-${suffix}`;
 
   const pick = (field: TextField, labelKey: BgpKey, list: string[]) => (

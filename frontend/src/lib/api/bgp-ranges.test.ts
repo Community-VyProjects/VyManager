@@ -6,6 +6,7 @@ import {
   BMP_TARGET_RANGES,
   canonicalPrefix,
   firstRangeProblem,
+  isIbgpRemoteAs,
   isIPAddress,
   isNetworkPrefix,
   MAXIMUM_PATHS_RANGE,
@@ -261,5 +262,14 @@ describe("BGP ranges", () => {
     assert.equal(sameNeighborAddress("192.0.2.1", "192.0.2.2"), false);
     assert.equal(canonicalPrefix("2001:DB8:0::/32"), canonicalPrefix("2001:db8::/32"));
     assert.notEqual(canonicalPrefix("10.0.0.0/24"), canonicalPrefix("10.0.0.0/25"));
+  });
+});
+
+describe("isIbgpRemoteAs", () => {
+  it("is internal or the numeric system AS; auto and the rest are eBGP", () => {
+    for (const asn of ["internal", "65000", "065000", " 65000 "]) assert.equal(isIbgpRemoteAs(asn, "65000"), true, asn);
+    for (const asn of ["external", "auto", "65001", ""]) assert.equal(isIbgpRemoteAs(asn, "65000"), false, asn);
+    assert.equal(isIbgpRemoteAs("65000", null), false);
+    assert.equal(isIbgpRemoteAs("internal", null), true);
   });
 });

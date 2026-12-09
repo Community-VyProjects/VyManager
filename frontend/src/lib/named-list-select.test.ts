@@ -177,7 +177,7 @@ describe("named list select", () => {
     assert.match(page, /staticRoutesService\.getConfig\(\)/);
     assert.match(page, /names=\{staticTableIds\.filter\(/);
     assert.doesNotMatch(page, /<Input type="number" value=\{afRedistTable\}/);
-    assert.match(page, /setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);\n\s*\}, \[selectedAfi\]\);/);
+    assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
     assert.match(page, /content\.bmpTargetExists/);
     assert.match(page, /const bmpTargetOk = [^\n]*\n\s*if \(!isIPAddress\(address\)\) \{/);
     assert.equal(page.match(/isNetworkPrefix\(prefix, afiFamily\(selectedAfi\)\)/g)?.length, 2);

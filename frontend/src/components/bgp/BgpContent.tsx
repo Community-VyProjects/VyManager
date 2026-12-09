@@ -213,8 +213,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [afAggRouteMap, setAfAggRouteMap] = useState("");
   const [afSaving, setAfSaving] = useState(false);
   const [afError, setAfError] = useState<string | null>(null);
-  const [afMaxEbgp, setAfMaxEbgp] = useState("");
-  const [afMaxIbgp, setAfMaxIbgp] = useState("");
+  // The user's maximum-paths edit, for the AFI it was typed in (null: the loaded values show).
+  const [maxPathsEdit, setMaxPathsEdit] = useState<{ afi: string; ebgp: string; ibgp: string } | null>(null);
 
   // Route-map, BFD profile and static table names for dropdowns
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
@@ -234,7 +234,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [bmpPort, setBmpPort] = useState("");
   const [bmpMinRetry, setBmpMinRetry] = useState("");
   const [bmpMaxRetry, setBmpMaxRetry] = useState("");
-  const [bmpBuffer, setBmpBuffer] = useState("");
+  // The user's mirror buffer limit edit (null: the loaded value shows).
+  const [bmpBufferEdit, setBmpBufferEdit] = useState<string | null>(null);
   const [bmpEdits, setBmpEdits] = useState<Record<string, { address?: string; port?: string; min_retry?: string; max_retry?: string }>>({});
   // Page confirm. The action stays set after close so the dialog text does not change while it animates out.
   const [pageConfirm, setPageConfirm] = useState<PageConfirmAction | null>(null);
@@ -290,20 +291,16 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   /** Re-reads the device after a save: the host's own read in a host. */
   const reload = () => (scope ? scope.reload() : loadData(true));
 
-  useEffect(() => {
+  /** A new AFI pick drops the picks and edits made for the previous one. */
+  const handlePickAfi = (afi: string) => {
+    setPickedAfi(afi);
     setAfRedistProto("");
     setAfRedistTable("");
-  }, [selectedAfi]);
+    setMaxPathsEdit(null);
+  };
 
-  useEffect(() => {
-    const af = config?.address_families.find((item) => item.afi === selectedAfi);
-    setAfMaxEbgp(af?.maximum_paths_ebgp != null ? String(af.maximum_paths_ebgp) : "");
-    setAfMaxIbgp(af?.maximum_paths_ibgp != null ? String(af.maximum_paths_ibgp) : "");
-  }, [selectedAfi, config]);
-
-  useEffect(() => {
-    setBmpBuffer(config?.bmp?.mirror_buffer_limit != null ? String(config.bmp.mirror_buffer_limit) : "");
-  }, [config?.bmp?.mirror_buffer_limit]);
+  const loadedBmpBuffer = numberText(config?.bmp?.mirror_buffer_limit);
+  const bmpBuffer = bmpBufferEdit ?? loadedBmpBuffer;
 
   // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
@@ -462,6 +459,13 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const currentAf: BgpAddressFamily | undefined = config?.address_families.find(
     (af) => af.afi === selectedAfi
   );
+  const loadedMaxEbgp = numberText(currentAf?.maximum_paths_ebgp);
+  const loadedMaxIbgp = numberText(currentAf?.maximum_paths_ibgp);
+  const maxPathsEdited = maxPathsEdit?.afi === selectedAfi ? maxPathsEdit : null;
+  const afMaxEbgp = maxPathsEdited?.ebgp ?? loadedMaxEbgp;
+  const afMaxIbgp = maxPathsEdited?.ibgp ?? loadedMaxIbgp;
+  const editMaxPaths = (field: "ebgp" | "ibgp", value: string) =>
+    setMaxPathsEdit({ afi: selectedAfi, ebgp: afMaxEbgp, ibgp: afMaxIbgp, [field]: value });
   const isL2vpnEvpn = selectedAfi === "l2vpn-evpn";
   // advertise-all-vni has its own flag: it is refused below a VRF.
   const evpnFlags = (capabilities?.features.l2vpn_evpn_control_flags?.flags ?? []).filter(
@@ -610,6 +614,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
         setAfError(message);
         return;
       }
+      // Saved: the reloaded config shows.
+      setMaxPathsEdit(null);
       await reload();
     } catch (err) {
       setAfError(thrownMessage(err, t("content.saveFailed")));
@@ -1376,7 +1382,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   <p className="text-sm text-muted-foreground">
                     {scope ? scope.text.afDescription : t("content.af.description")}
                   </p>
-                  <Select value={selectedAfi} onValueChange={setPickedAfi}>
+                  <Select value={selectedAfi} onValueChange={handlePickAfi}>
                     <SelectTrigger className="w-[220px]">
                       <SelectValue placeholder={t("content.af.selectPlaceholder")} />
                     </SelectTrigger>
@@ -1830,7 +1836,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 type="text"
                                 inputMode="numeric"
                                 value={afMaxEbgp}
-                                onChange={(e) => setAfMaxEbgp(e.target.value)}
+                                onChange={(e) => editMaxPaths("ebgp", e.target.value)}
                                 className="h-9"
                                 disabled={afSaving || !hasWritePermission}
                               />
@@ -1841,7 +1847,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 type="text"
                                 inputMode="numeric"
                                 value={afMaxIbgp}
-                                onChange={(e) => setAfMaxIbgp(e.target.value)}
+                                onChange={(e) => editMaxPaths("ibgp", e.target.value)}
                                 className="h-9"
                                 disabled={afSaving || !hasWritePermission}
                               />
@@ -1851,8 +1857,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 size="sm"
                                 onClick={handleSaveMaximumPaths}
                                 disabled={afSaving || (
-                                  afMaxEbgp.trim() === (currentAf?.maximum_paths_ebgp != null ? String(currentAf.maximum_paths_ebgp) : "")
-                                  && afMaxIbgp.trim() === (currentAf?.maximum_paths_ibgp != null ? String(currentAf.maximum_paths_ibgp) : "")
+                                  afMaxEbgp.trim() === loadedMaxEbgp
+                                  && afMaxIbgp.trim() === loadedMaxIbgp
                                 )}
                               >
                                 {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4 mr-1" />}
@@ -2229,7 +2235,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       min={BMP_MIRROR_BUFFER_RANGE.min}
                       max={BMP_MIRROR_BUFFER_RANGE.max}
                       value={bmpBuffer}
-                      onChange={(e) => setBmpBuffer(e.target.value)}
+                      onChange={(e) => setBmpBufferEdit(e.target.value)}
                       className="h-9"
                       disabled={!hasWritePermission}
                     />
@@ -2239,8 +2245,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                       size="sm"
                       disabled={bmpSaving}
                       onClick={async () => {
-                        const loaded = config?.bmp?.mirror_buffer_limit != null ? String(config.bmp.mirror_buffer_limit) : "";
-                        if (bmpBuffer.trim() === loaded) return;
+                        if (bmpBuffer.trim() === loadedBmpBuffer) return;
                         if (!inRange(bmpBuffer, BMP_MIRROR_BUFFER_RANGE)) {
                           setBmpError(t("form.rangeInvalid", {
                             field: t("content.bmp.mirrorBufferLimit"),
@@ -2258,6 +2263,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                             setBmpError(message);
                             return;
                           }
+                          // Saved: the reloaded config shows.
+                          setBmpBufferEdit(null);
                           await reload();
                         } catch (err) {
                           setBmpError(thrownMessage(err, t("content.saveFailed")));

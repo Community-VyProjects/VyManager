@@ -87,7 +87,7 @@
     "test:bfd": "tsx --test src/lib/api/bfd-save-ops.test.ts src/components/bfd/*.test.ts",
     "test:vrf-schema-save": "tsx --test src/lib/api/vrf-schema-save-ops.test.ts",
     "test:vrf-isis": "tsx --test src/lib/api/vrf-isis.test.ts",
-    "test:vrf-bgp": "tsx --test src/lib/api/vrf-bgp.test.ts src/lib/api/bgp-save-ops.test.ts src/lib/api/bgp-peer-save-ops.test.ts src/lib/api/bgp-maximum-paths.test.ts src/lib/api/bgp-parameters.test.ts src/components/bgp/afi-name.test.ts src/lib/api/vrf-optional-tabs.test.ts",
+    "test:vrf-bgp": "tsx --test src/lib/api/vrf-bgp.test.ts src/lib/api/bgp-save-ops.test.ts src/lib/api/bgp-peer-save-ops.test.ts src/lib/api/bgp-maximum-paths.test.ts src/lib/api/bgp-parameters.test.ts src/components/bgp/afi-name.test.ts src/lib/api/vrf-optional-tabs.test.ts src/components/bgp/bgp-content-state.test.ts",
     "test:auth": "tsx --test src/lib/login-rate-limit.test.ts src/lib/client-peer.test.ts src/lib/credential-account.test.ts src/components/login/vortex-engine.test.ts src/lib/api/bug-report.test.ts && node --experimental-test-module-mocks --import tsx --test src/app/api/auth/login-rate-limit-route.test.ts src/app/api/internal/create-user/route.test.ts"
   },
   "prisma": {
