@@ -162,10 +162,11 @@ def test_bgp_l2vpn_evpn_toggle_still_takes_the_address_family():
     ("delete_vrf_ospf", "takes no value"),
     ("delete_vrf_ospfv3", "takes no value"),
     ("delete_vrf_bgp", "takes no value"),
+    # OSPFv3 has no VRF mapper; the global builder refuses the value.
+    ("delete_vrf_ospfv3_distance_ospfv3", "takes no value"),
     # A delete goes on to the VRF mapper, which has no path the value fits.
     ("delete_vrf_ospf_distance_ospf", "has the wrong number of comma-separated values"),
     ("delete_vrf_ospf_graceful_restart", "has the wrong number of comma-separated values"),
-    ("delete_vrf_ospfv3_distance_ospfv3", "has the wrong number of comma-separated values"),
     # Static and service features: the root, a builder op, and a leaf path.
     ("delete_vrf_static", "takes no value"),
     ("delete_vrf_dhcp", "takes no value"),

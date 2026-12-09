@@ -33,7 +33,6 @@ class VrfBatchBuilder(BatchBuilder):
             (
                 "vrf",
                 "vrf_ospf",
-                "vrf_ospfv3",
                 "vrf_bgp",
                 "static_routes",
                 "ospf",

@@ -11,16 +11,14 @@ class holds every command and the registry returns it for both.
 
 from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
-from .config_parse import parse_config as parse_ospfv3_config
 
 
 class Ospfv3Mapper(BaseFeatureMapper):
     """All OSPFv3 commands (identical on VyOS 1.4 and 1.5)."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_ospfv3_config
+
         return parse_ospfv3_config(self, full_config)
 
     # ========================================================================
@@ -55,6 +53,8 @@ class Ospfv3Mapper(BaseFeatureMapper):
         return ["protocols", "ospfv3", "interface", iface]
 
     def _redistribute(self, protocol: str) -> List[str]:
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported")
         return ["protocols", "ospfv3", "redistribute", protocol]
 
     # ========================================================================
@@ -91,6 +91,12 @@ class Ospfv3Mapper(BaseFeatureMapper):
 
     def get_area_type_nssa_default_information_originate(self, area_id: str) -> List[str]:
         return self._area(area_id) + ["area-type", "nssa", "default-information-originate"]
+
+    def get_area_type_stub_delete(self, area_id: str) -> List[str]:
+        return self._area(area_id) + ["area-type", "stub"]
+
+    def get_area_type_nssa_delete(self, area_id: str) -> List[str]:
+        return self._area(area_id) + ["area-type", "nssa"]
 
     def get_area_type_stub_no_summary_delete(self, area_id: str) -> List[str]:
         return self._area(area_id) + ["area-type", "stub", "no-summary"]
