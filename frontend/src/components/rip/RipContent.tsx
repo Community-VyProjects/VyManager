@@ -56,8 +56,8 @@ import { routeMapService } from "@/lib/api/route-map";
 import { accessListService } from "@/lib/api/access-list";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
-import { isIPv4Address } from "@/lib/api/bgp-ranges";
 import { RipInterfaceModal } from "./RipInterfaceModal";
 import { RipRedistributeModal } from "./RipRedistributeModal";
 import { RipNetworkDistanceModal } from "./RipNetworkDistanceModal";
@@ -65,6 +65,7 @@ import { RipDistributeListInterfaceModal } from "./RipDistributeListInterfaceMod
 import { DeleteRipModal, type RipDeleteKind } from "./DeleteRipModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+import { answeredMessage } from "@/lib/api-error";
 import type { ApiError } from "@/lib/types/api";
 import {
   DISTANCE_RANGE,
@@ -188,14 +189,14 @@ export function RipContent() {
 
   useEffect(() => {
     fetchData(false)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
+      .catch((err) => setError(answeredMessage(err, t("errors.loadFailed"))))
       .finally(() => setLoading(false));
   }, [fetchData, t]);
 
   const retry = () => {
     setLoading(true);
     fetchData(true)
-      .catch((err) => setError((err as ApiError).message || t("errors.loadFailed")))
+      .catch((err) => setError(answeredMessage(err, t("errors.loadFailed"))))
       .finally(() => setLoading(false));
   };
 
@@ -204,7 +205,7 @@ export function RipContent() {
     try {
       await fetchData(true);
     } catch (err) {
-      setError((err as ApiError).message || t("errors.loadFailed"));
+      setError(answeredMessage(err, t("errors.loadFailed")));
     } finally {
       setRefreshing(false);
     }

@@ -4,7 +4,7 @@ import type {
   TeInterface,
   TrafficEngineeringCapabilities,
 } from "./traffic-engineering";
-import { inRange } from "./rip-ranges";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -76,7 +76,7 @@ export function teInterfaceFields(iface: TeInterface | null | undefined): TeInte
 // Save checks: what the lab commit would reject (proven on 1.5)
 // ============================================================================
 
-export function teRange(caps: Caps, key: TeRangeKey): { min: number; max: number } | null {
+export function teRange(caps: Caps, key: TeRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }

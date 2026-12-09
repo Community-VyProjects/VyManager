@@ -1,7 +1,7 @@
 import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
-import { inRange, type NumberRange } from "./rip-ranges";
-
-export { inRange };
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
 export const EBGP_MULTIHOP_RANGE: NumberRange = { min: 1, max: 255 };
@@ -23,6 +23,7 @@ export const BMP_MIRROR_BUFFER_RANGE: NumberRange = { min: 0, max: 4294967294 };
 export const LOCAL_PREF_RANGE: NumberRange = { min: 0, max: 4294967295 };
 export const DISTANCE_RANGE: NumberRange = { min: 1, max: 255 };
 export const QUEUE_LIMIT_RANGE: NumberRange = { min: 1, max: 4294967295 };
+export const MAXIMUM_PATHS_RANGE: NumberRange = { min: 1, max: 256 };
 export const UPDATE_DELAY_ESTABLISH_WAIT_RANGE: NumberRange = { min: 1, max: 3600 };
 export const UPDATE_DELAY_MAX_DELAY_RANGE: NumberRange = { min: 0, max: 3600 };
 
@@ -248,14 +249,11 @@ export function afiFamily(afi: string): "ipv4" | "ipv6" {
 
 /** A network prefix as the lab's ipaddrcheck `--is-ipv4-net` / `--is-ipv6-net` accepts it (host bits zero). */
 export function isNetworkPrefix(value: string, family: "ipv4" | "ipv6"): boolean {
+  if (family === "ipv4") return isIPv4Prefix(value.trim());
   const parts = value.trim().split("/");
-  if (parts.length !== 2 || !/^\d{1,3}$/.test(parts[1])) return false;
+  if (parts.length !== 2 || !/^(0|[1-9]\d{0,2})$/.test(parts[1])) return false;
   const [address, lengthText] = parts;
   const length = Number(lengthText);
-  if (family === "ipv4") {
-    if (!address || length > 32 || !isIPv4Address(address)) return false;
-    return hostBitsZero(address.split(".").map((octet) => Number(octet).toString(2).padStart(8, "0")), length);
-  }
   if (!address || length > 128 || address.includes("%") || address.includes(".") || !isValidIPv6(address)) return false;
   return hostBitsZero(canonicalAddress(address).split(":").map((group) => parseInt(group, 16).toString(2).padStart(16, "0")), length);
 }
@@ -278,12 +276,6 @@ export function isIPAddress(value: string): boolean {
   if (text.includes("%")) return false;
   if (isValidIPv4(text)) return isIPv4Address(text);
   return isValidIPv6(text);
-}
-
-/** A single IPv4 address with no leading-zero octet (router-id, cluster-id). */
-export function isIPv4Address(value: string): boolean {
-  const text = value.trim();
-  return isValidIPv4(text) && text.split(".").every((octet) => octet === "0" || !octet.startsWith("0"));
 }
 
 /** One spelling per address: IPv6 lowercased and fully expanded without leading zeros. */

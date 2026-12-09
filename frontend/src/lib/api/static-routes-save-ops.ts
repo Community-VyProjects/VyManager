@@ -13,12 +13,13 @@
  */
 
 import {
-  isValidIPv4,
-  isValidIPv4CIDR,
   isValidIPv6,
   isValidIPv6CIDR,
   isValidMACAddress,
 } from "@/lib/validators/firewall";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
 import type {
   ArpEntry,
   MulticastRoute,
@@ -62,25 +63,16 @@ export function text(value: string | number | null | undefined): string {
   return value === null || value === undefined ? "" : String(value).trim();
 }
 
-function isIpv4(value: string): boolean {
-  return value !== "" && isValidIPv4(value);
-}
-
 function isIpv6(value: string): boolean {
   return value.includes(":") && isValidIPv6(value);
 }
 
 function isAddress(value: string, family: RouteFamily): boolean {
-  return family === "ipv4" ? isIpv4(value) : isIpv6(value);
+  return family === "ipv4" ? isIPv4Address(value) : isIpv6(value);
 }
 
-/** 32 or 128 address bits, most significant first. */
-function addressBits(address: string, family: RouteFamily): number[] | null {
-  if (family === "ipv4") {
-    return address.split(".").flatMap((octet) =>
-      Number(octet).toString(2).padStart(8, "0").split("").map(Number),
-    );
-  }
+/** 128 address bits, most significant first. */
+function ipv6Bits(address: string): number[] | null {
   if (address.includes(".")) return null;
   const [head, tail] = address.split("::");
   const left = head ? head.split(":") : [];
@@ -92,29 +84,23 @@ function addressBits(address: string, family: RouteFamily): number[] | null {
 
 /** A network in CIDR notation with no host bits (the lab `ipv4-prefix`/`ipv6-prefix` check). */
 function isPrefix(value: string, family: RouteFamily): boolean {
-  if (!value.includes("/")) return false;
-  if (!(family === "ipv4" ? isValidIPv4CIDR(value) : isValidIPv6CIDR(value))) return false;
+  if (family === "ipv4") return isIPv4Prefix(value);
+  if (!value.includes("/") || !isValidIPv6CIDR(value)) return false;
   const [address, length] = value.split("/");
-  if (!/^\d{1,3}$/.test(length)) return false;
-  const bits = addressBits(address, family);
+  if (!/^(0|[1-9]\d{0,2})$/.test(length)) return false;
+  const bits = ipv6Bits(address);
   return bits !== null && bits.slice(Number(length)).every((bit) => bit === 0);
-}
-
-function inRange(value: string, range: { min: number; max: number }): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
 }
 
 type RangeField = "distance" | "tag";
 
-const RANGES: Record<RangeField, { min: number; max: number }> = {
+const RANGES: Record<RangeField, NumberRange> = {
   distance: DISTANCE_RANGE,
   tag: TAG_RANGE,
 };
 
 function rangeProblem(value: string, field: RangeField, name?: string) {
-  if (!value || inRange(value, RANGES[field])) return null;
+  if (inRange(value, RANGES[field])) return null;
   return { key: "range" as const, field, ...RANGES[field], name };
 }
 
@@ -375,7 +361,7 @@ export function staticRouteProblem(
         if (!src.address) return { key: "sourceRequired", name: nh.address };
         // 1.4 `source` takes either family; 1.5 `source-address` the route's.
         const valid = features.bfdSourceProfile
-          ? isIpv4(src.address) || isIpv6(src.address)
+          ? isIPv4Address(src.address) || isIpv6(src.address)
           : isAddress(src.address, family);
         if (!valid) return { key: "sourceInvalid", name: nh.address };
         if (sources.has(src.address)) return { key: "sourceDuplicate", name: nh.address };
@@ -688,7 +674,7 @@ export function arpProblem(original: ArpFields | null, updated: ArpFields, confi
   if (!original) {
     if (!iface) return { key: "interfaceRequired" };
     if (!address) return { key: "ipAddressRequired" };
-    if (!isIpv4(address)) return { key: "invalidIpv4Address" };
+    if (!isIPv4Address(address)) return { key: "invalidIpv4Address" };
     if (configured.includes(`${iface}|${address}`)) return { key: "arpEntryExists", name: address };
   }
   if (!mac) return { key: "macAddressRequired" };
@@ -806,10 +792,10 @@ export function mrouteProblem(
   const seenHops = new Set<string>();
   for (const nh of hops) {
     if (!nh.name) return { key: "nextHopAddressRequired" };
-    if (!isIpv4(nh.name)) return { key: "nextHopAddressInvalid", name: nh.name };
+    if (!isIPv4Address(nh.name)) return { key: "nextHopAddressInvalid", name: nh.name };
     if (seenHops.has(nh.name)) return { key: "nextHopDuplicate", name: nh.name };
     seenHops.add(nh.name);
-    if (nh.distance && !inRange(nh.distance, DISTANCE_RANGE)) {
+    if (!inRange(nh.distance, DISTANCE_RANGE)) {
       return { key: "range", field: "distance", ...DISTANCE_RANGE, name: nh.name };
     }
   }
@@ -818,7 +804,7 @@ export function mrouteProblem(
     if (!iface.name) return { key: "interfaceRequired" };
     if (seenIfaces.has(iface.name)) return { key: "interfaceDuplicate", name: iface.name };
     seenIfaces.add(iface.name);
-    if (iface.distance && !inRange(iface.distance, DISTANCE_RANGE)) {
+    if (!inRange(iface.distance, DISTANCE_RANGE)) {
       return { key: "range", field: "distance", ...DISTANCE_RANGE, name: iface.name };
     }
   }
@@ -919,7 +905,7 @@ export function neighborProxyProblem(
   const address = text(updated.address);
   if (!original) {
     if (!address) return { key: "ipAddressRequired" };
-    if (updated.kind === "arp" && !isIpv4(address)) return { key: "invalidIpv4Address" };
+    if (updated.kind === "arp" && !isIPv4Address(address)) return { key: "invalidIpv4Address" };
     if (updated.kind === "nd" && !isIpv6(address)) return { key: "invalidIpv6Address" };
     if (configured.includes(`${updated.kind}|${address}`)) return { key: "neighborProxyExists", name: address };
   }

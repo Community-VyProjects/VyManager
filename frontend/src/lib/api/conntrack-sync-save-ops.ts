@@ -3,7 +3,7 @@ import type {
   ConntrackSyncConfig,
   ConntrackSyncFeatures,
 } from "./conntrack-sync";
-import { inRange } from "./rip-ranges";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 type Op = BatchOperation;
 type Scalar = string | number | null | undefined;
@@ -123,7 +123,7 @@ export function conntrackSyncProblem(
     if (seen.includes(name)) return { key: "duplicateInterface", values: { name } };
     seen.push(name);
     const port = conntrackSyncNumber(row.port);
-    if (port && !inRange(port, features.interface_port)) {
+    if (!inRange(port, features.interface_port)) {
       const { min, max } = features.interface_port;
       return { key: "portRange", values: { name, min, max } };
     }
@@ -146,14 +146,14 @@ export function conntrackSyncProblem(
   const expect = textList(draft.expect_sync);
   if (expect.length > 1 && expect.includes("all")) return { key: "expectSyncAll" };
 
-  const ranges: [Scalar, ConntrackSyncProblemKey, { min: number; max: number }, boolean][] = [
+  const ranges: [Scalar, ConntrackSyncProblemKey, NumberRange, boolean][] = [
     [draft.event_listen_queue_size, "eventQueueRange", features.event_listen_queue_size, true],
     [draft.sync_queue_size, "syncQueueRange", features.sync_queue_size, true],
     [draft.purge_timeout, "purgeTimeoutRange", features.purge_timeout, features.purge_timeout.supported],
   ];
   for (const [value, key, range, supported] of ranges) {
     const text = conntrackSyncNumber(value);
-    if (supported && text && !inRange(text, range)) {
+    if (supported && !inRange(text, range)) {
       return { key, values: { min: range.min, max: range.max } };
     }
   }

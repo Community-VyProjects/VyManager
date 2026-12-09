@@ -6,10 +6,9 @@ import {
   BMP_TARGET_RANGES,
   canonicalPrefix,
   firstRangeProblem,
-  inRange,
-  isIPv4Address,
   isIPAddress,
   isNetworkPrefix,
+  MAXIMUM_PATHS_RANGE,
   labeledUnicastConflict,
   NEIGHBOR_AF_RANGES,
   NEIGHBOR_RANGES,
@@ -24,6 +23,7 @@ import {
   remoteAsNumber,
   sameNeighborAddress,
 } from "./bgp-ranges.ts";
+import { inRange } from "../validators/number-range.ts";
 
 const EMPTY = {
   ebgpMultihop: "",
@@ -201,8 +201,11 @@ describe("BGP ranges", () => {
     assert.equal(isNetworkPrefix("010.0.0.0/24", "ipv4"), false);
     assert.equal(isNetworkPrefix("10.0.0.0", "ipv4"), false);
     assert.equal(isNetworkPrefix("10.0.0.0/33", "ipv4"), false);
+    assert.equal(isNetworkPrefix("10.0.0.0/08", "ipv4"), false);
+    assert.equal(isNetworkPrefix(" 10.0.0.0/8 ", "ipv4"), true);
     assert.equal(isNetworkPrefix("2001:db8::/32", "ipv4"), false);
     assert.equal(isNetworkPrefix("2001:db8::/32", "ipv6"), true);
+    assert.equal(isNetworkPrefix("2001:db8::/032", "ipv6"), false);
     assert.equal(isNetworkPrefix("::/0", "ipv6"), true);
     assert.equal(isNetworkPrefix("2001:db8::1/32", "ipv6"), false);
     assert.equal(isNetworkPrefix("2001:db8::/129", "ipv6"), false);
@@ -219,9 +222,15 @@ describe("BGP ranges", () => {
     assert.equal(isIPAddress("fe80::1%eth0"), false);
     assert.equal(isIPAddress("foo.bar"), false);
     assert.equal(isIPAddress("eth0"), false);
-    assert.equal(isIPv4Address("10.0.0.1"), true);
-    assert.equal(isIPv4Address("10.0.0.01"), false);
-    assert.equal(isIPv4Address("2001:db8::1"), false);
+    assert.equal(isIPAddress(""), false);
+    assert.equal(isIPAddress("  "), false);
+  });
+
+  it("bounds maximum-paths to the lab range", () => {
+    assert.equal(inRange("1", MAXIMUM_PATHS_RANGE), true);
+    assert.equal(inRange("256", MAXIMUM_PATHS_RANGE), true);
+    assert.equal(inRange("0", MAXIMUM_PATHS_RANGE), false);
+    assert.equal(inRange("257", MAXIMUM_PATHS_RANGE), false);
   });
 
   it("treats other spellings of one address or prefix as the same", () => {

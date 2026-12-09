@@ -1,6 +1,7 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
-import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { inRange } from "./rip-ranges";
+import { isIpv6Prefix } from "./ospfv3-save-ops";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through
@@ -80,7 +81,7 @@ export function rpkiTimerFields(config: RpkiConfig | null | undefined): RpkiTime
 // Save checks: what the lab commit would reject (proven on 1.4 and 1.5)
 // ============================================================================
 
-export function rpkiRange(caps: Caps, key: RpkiRangeKey): { min: number; max: number } | null {
+export function rpkiRange(caps: Caps, key: RpkiRangeKey): NumberRange | null {
   const range = caps?.ranges?.[key];
   return range && typeof range.min === "number" && typeof range.max === "number" ? range : null;
 }
@@ -127,7 +128,7 @@ export function rpkiCacheProblem(
   const self = original?.address ?? cache.address;
   const taken = servers.find((s) => s.address !== self && s.preference != null && Number(s.preference) === Number(cache.preference));
   if (taken) return { key: "preferenceTaken", name: taken.address };
-  if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIpv4(cache.sourceAddress)) {
+  if (caps?.features.cache_source_address.supported && cache.sourceAddress && !isIPv4Address(cache.sourceAddress)) {
     return { key: "sourceAddressInvalid" };
   }
   if (cache.sshEnabled) {

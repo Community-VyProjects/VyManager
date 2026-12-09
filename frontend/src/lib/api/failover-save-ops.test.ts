@@ -493,6 +493,7 @@ describe("failoverProblem", () => {
       [(f) => { dh(f).metric = "1.5"; }, "metricRange", 1, 255],
       [(f) => { nh(f).check.port = "65536"; }, "portRange", 1, 65535],
       [(f) => { nh(f).check.port = "1e1"; }, "portRange", 1, 65535],
+      [(f) => { nh(f).check.port = "12345678901"; }, "portRange", 1, 65535],
       [(f) => { nh(f).check.timeout = "300"; }, "timeoutRange", 1, 255],
       [(f) => { dh(f).check.timeout = "0"; }, "timeoutRange", 1, 255],
     ];

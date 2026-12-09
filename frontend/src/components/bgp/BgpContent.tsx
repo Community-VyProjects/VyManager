@@ -60,7 +60,7 @@ import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, thrownMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import {
@@ -73,12 +73,11 @@ import {
   DISTANCE_RANGE,
   firstRangeProblem,
   HOLDTIME_RANGE,
-  inRange,
   isIPAddress,
-  isIPv4Address,
   isNetworkPrefix,
   KEEPALIVE_RANGE,
   LOCAL_PREF_RANGE,
+  MAXIMUM_PATHS_RANGE,
   numberText,
   peerGroupMembersOf,
   OVERVIEW_RANGES,
@@ -93,6 +92,8 @@ import {
   type OverviewRangeField,
   type ParametersRangeField,
 } from "@/lib/api/bgp-ranges";
+import { isIPv4Address } from "@/lib/validators/ipv4-address";
+import { inRange } from "@/lib/validators/number-range";
 
 function failedSaveMessage(
   result: { success: boolean; error?: string | null } | null | undefined,
@@ -102,14 +103,11 @@ function failedSaveMessage(
   return result.error || fallback;
 }
 
-/** null clears the leaf. undefined is not an integer from 1 to 256. */
+/** null clears the leaf. undefined is not an integer inside MAXIMUM_PATHS_RANGE. */
 function maximumPathCount(raw: string): number | null | undefined {
   const text = raw.trim();
   if (!text) return null;
-  if (!/^\d+$/.test(text)) return undefined;
-  const n = Number(text);
-  if (n < 1 || n > 256) return undefined;
-  return n;
+  return inRange(text, MAXIMUM_PATHS_RANGE) ? Number(text) : undefined;
 }
 
 /** Label of each range-checked field, for the range error. */
@@ -236,7 +234,7 @@ export function BgpContent() {
       const firstAfi = capData.address_family_types.global[0];
       if (firstAfi) setSelectedAfi((prev) => prev || firstAfi);
     } catch (err) {
-      setError(thrownMessage(err, t("content.loadFailed")));
+      setError(answeredMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -531,7 +529,7 @@ export function BgpContent() {
     const ebgp = maximumPathCount(afMaxEbgp);
     const ibgp = maximumPathCount(afMaxIbgp);
     if (ebgp === undefined || ibgp === undefined) {
-      setAfError(t("content.af.maximumPathsRange"));
+      setAfError(t("content.af.maximumPathsRange", { ...MAXIMUM_PATHS_RANGE }));
       return;
     }
     const loaded = config?.address_families.find((item) => item.afi === selectedAfi);
