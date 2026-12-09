@@ -37,7 +37,6 @@ import {
   type PeerGroupMember,
   type PeerGroupRangeField,
 } from "@/lib/api/bgp-ranges";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   BgpPeerGroup,
@@ -470,7 +469,7 @@ export function BgpPeerGroupModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("peerGroupModal.editTitle") : t("peerGroupModal.addTitle")}
@@ -482,7 +481,6 @@ export function BgpPeerGroupModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
           <div className="space-y-6 pb-2">
             {/* ============================================================ */}
             {/* Section 1: Basic Settings */}
@@ -919,23 +917,17 @@ export function BgpPeerGroupModal({
                   <Label htmlFor="bgp-pg-graceful-restart">
                     {t("form.gracefulRestart")}
                   </Label>
-                  <Select
-                    value={gracefulRestart || NONE_SENTINEL}
-                    onValueChange={(v) => setGracefulRestart(v === NONE_SENTINEL ? "" : v)}
-                  >
-                    <SelectTrigger id="bgp-pg-graceful-restart">
-                      <SelectValue placeholder={t("form.gracefulRestartPlaceholder")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                      <SelectItem value="enable">{t("form.grEnable")}</SelectItem>
-                      <SelectItem value="disable">{t("form.grDisable")}</SelectItem>
-                      <SelectItem value="restart-helper">{t("form.grRestartHelper")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.gracefulRestartHelp")}
-                  </p>
+                  <NamedListSelect
+                    id="bgp-pg-graceful-restart"
+                    value={gracefulRestart}
+                    names={capabilities?.features.graceful_restart?.values || []}
+                    onValueChange={setGracefulRestart}
+                    labels={{
+                      enable: t("form.grEnable"),
+                      disable: t("form.grDisable"),
+                      "restart-helper": t("form.grRestartHelper"),
+                    }}
+                  />
                 </div>
 
                 {/* Local AS */}
@@ -1180,7 +1172,6 @@ export function BgpPeerGroupModal({
               </div>
             )}
           </div>
-        </ScrollArea>
 
         {/* Error Display */}
         {error && (

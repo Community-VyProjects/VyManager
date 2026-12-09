@@ -9,13 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   Table,
   TableBody,
@@ -51,9 +45,6 @@ import {
 } from "@/lib/api/isis";
 import {
   ISIS_GENERAL_FLAGS,
-  ISIS_LEVELS,
-  ISIS_METRIC_STYLES,
-  ISIS_TOPOLOGIES,
   isisGeneralForm,
   isisGeneralProblem,
   isisDeleteInterfaceProblem,
@@ -69,7 +60,6 @@ import {
   type IsisRedistributeForm,
 } from "@/lib/api/isis-save-ops";
 import { isisInterfaceFastRerouteSupported } from "@/lib/isis-feature-flags";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { routeMapService } from "@/lib/api/route-map";
 import { bfdService } from "@/lib/api/bfd";
 import { prefixListService } from "@/lib/api/prefix-list";
@@ -403,21 +393,13 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     <div className="grid grid-cols-2 gap-3">
       <div className="space-y-2">
         <Label htmlFor={`${id}-mode`} className="text-sm">{label}</Label>
-        <Select
-          value={draft.mode || NONE_SENTINEL}
+        <NamedListSelect
+          id={`${id}-mode`}
+          value={draft.mode}
+          names={isisPasswordModes(modes, md5, plain)}
           disabled={generalOff}
-          onValueChange={(v) => onChange(isisPasswordForMode(md5, plain, (v === NONE_SENTINEL ? "" : v) as IsisPasswordMode))}
-        >
-          <SelectTrigger id={`${id}-mode`}>
-            <SelectValue placeholder={tc("none")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-            {isisPasswordModes(modes, md5, plain).map((mode) => (
-              <SelectItem key={mode} value={mode}>{mode}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onValueChange={(v) => onChange(isisPasswordForMode(md5, plain, v as IsisPasswordMode))}
+        />
       </div>
       <div className="space-y-2">
         <Label htmlFor={`${id}-value`} className="text-sm">{t("password.value")}</Label>
@@ -430,30 +412,6 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           onChange={(e) => onChange({ ...draft, password: e.target.value })}
         />
       </div>
-    </div>
-  );
-
-  const optionalSelect = (
-    id: string,
-    label: string,
-    value: string,
-    options: readonly string[],
-    noneLabel: string,
-    onChange: (v: string) => void,
-  ) => (
-    <div className="space-y-2">
-      <Label htmlFor={id} className="text-sm">{label}</Label>
-      <Select value={value || NONE_SENTINEL} disabled={generalOff} onValueChange={(v) => onChange(v === NONE_SENTINEL ? "" : v)}>
-        <SelectTrigger id={id}>
-          <SelectValue placeholder={noneLabel} />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value={NONE_SENTINEL}>{noneLabel}</SelectItem>
-          {(value && !options.includes(value) ? [value, ...options] : options).map((o) => (
-            <SelectItem key={o} value={o}>{o}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
     </div>
   );
 
@@ -631,12 +589,38 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
                           />
                         </div>
 
-                        {optionalSelect("isis-level", t("fields.isisLevel"), shownGeneral.level, ISIS_LEVELS,
-                          t("overview.levelPlaceholder"), (v) => general.update({ level: v }))}
-                        {optionalSelect("isis-metric-style", t("overview.metricStyle"), shownGeneral.metric_style,
-                          ISIS_METRIC_STYLES, t("overview.metricStylePlaceholder"), (v) => general.update({ metric_style: v }))}
-                        {optionalSelect("isis-topology", t("overview.topology"), shownGeneral.topology, ISIS_TOPOLOGIES,
-                          tc("none"), (v) => general.update({ topology: v }))}
+                        <div className="space-y-2">
+                          <Label htmlFor="isis-level" className="text-sm">{t("fields.isisLevel")}</Label>
+                          <NamedListSelect
+                            id="isis-level"
+                            value={shownGeneral.level}
+                            names={capabilities?.level_values || []}
+                            onValueChange={(v) => general.update({ level: v })}
+                            disabled={generalOff}
+                            noneLabel={t("overview.levelPlaceholder")}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="isis-metric-style" className="text-sm">{t("overview.metricStyle")}</Label>
+                          <NamedListSelect
+                            id="isis-metric-style"
+                            value={shownGeneral.metric_style}
+                            names={capabilities?.metric_style_values || []}
+                            onValueChange={(v) => general.update({ metric_style: v })}
+                            disabled={generalOff}
+                            noneLabel={t("overview.metricStylePlaceholder")}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="isis-topology" className="text-sm">{t("overview.topology")}</Label>
+                          <NamedListSelect
+                            id="isis-topology"
+                            value={shownGeneral.topology}
+                            names={capabilities?.topology_values || []}
+                            onValueChange={(v) => general.update({ topology: v })}
+                            disabled={generalOff}
+                          />
+                        </div>
 
                         {passwordFields("isis-area-pw", t("password.area"), shownGeneral.area_password,
                           capabilities?.area_password_modes ?? [], g.area_password_md5, g.area_password_plaintext,

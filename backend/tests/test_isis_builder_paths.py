@@ -336,15 +336,25 @@ def test_isis_capabilities_read_mapper_allowlists():
     }
     assert v14["lsp_timer_checks"] is False
     assert v15["lsp_timer_checks"] is True
-    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync"}
+    assert set(v14["features"]) == {"interface_fast_reroute", "srv6", "te_export", "ldp_sync", "redistribute"}
     # The global tree commits router-level ldp-sync on both labs.
     assert v14["features"]["ldp_sync"]["supported"] is True
     assert v15["features"]["ldp_sync"]["supported"] is True
-    assert "babel" in v14["redistribute_protocols"]["ipv4"]
-    assert "nhrp" not in v14["redistribute_protocols"]["ipv4"]
-    assert "nhrp" in v15["redistribute_protocols"]["ipv4"]
-    assert "connected" in v14["redistribute_protocols"]["ipv6"]
-    assert "nhrp" not in v14["redistribute_protocols"]["ipv6"]
+    assert "redistribute_protocols" not in v14
+    for caps in (v14, v15):
+        assert caps["level_values"] == ["level-1", "level-1-2", "level-2"]
+        assert caps["circuit_type_values"] == ["level-1", "level-1-2", "level-2-only"]
+        assert caps["metric_style_values"] == ["narrow", "transition", "wide"]
+        assert caps["topology_values"] == [
+            "ipv4-multicast", "ipv4-mgmt", "ipv6-unicast", "ipv6-multicast", "ipv6-mgmt", "ipv6-dstsrc",
+        ]
+    redist_14 = v14["features"]["redistribute"]["protocols"]
+    redist_15 = v15["features"]["redistribute"]["protocols"]
+    assert "babel" in redist_14["ipv4"]
+    assert "nhrp" not in redist_14["ipv4"]
+    assert "nhrp" in redist_15["ipv4"]
+    assert "connected" in redist_14["ipv6"]
+    assert "nhrp" not in redist_14["ipv6"]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -356,6 +366,21 @@ def test_isis_capabilities_read_mapper_allowlists():
     ("delete_sr_srv6_node_msd", ("max-foo",)),
     ("delete_frr_lfa_priority_limit_all_levels", ("urgent",)),
     ("delete_frr_lfa_tiebreaker_index_all_levels", ("random", "1")),
+    # Level children are level-1 and level-2 only (level-1-2 is a global level value).
+    ("set_redistribute_ipv4", ("bgp", "level-1-2")),
+    ("delete_redistribute_ipv4", ("bgp", "level-3")),
+    ("set_redistribute_ipv6_metric", ("connected", "level-1-2", "5")),
+    ("delete_redistribute_ipv4_route_map", ("bgp", "x")),
+    ("set_default_info_ipv4", ("level-1-2",)),
+    ("delete_default_info_ipv6_metric", ("level-3",)),
+    ("set_frr_lfa_priority_limit", ("critical", "level-1-2")),
+    ("set_frr_lfa_tiebreaker_index", ("downstream", "1", "level-3")),
+    ("set_frr_lfa_remote_prefix_list", ("FOO", "level-1-2")),
+    ("delete_frr_lfa_remote_prefix_list", ("FOO", "level-3")),
+    ("set_level", ("level-2-only",)),
+    ("set_interface_circuit_type", ("eth0", "level-2")),
+    ("set_metric_style", ("medium",)),
+    ("set_topology", ("ipv4-unicast",)),
 ])
 def test_builder_rejects_values_the_lab_does_not_allow(version, method, args):
     builder = IsisBatchBuilder(version=version)

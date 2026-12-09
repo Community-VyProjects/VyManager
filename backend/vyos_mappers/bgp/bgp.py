@@ -210,6 +210,19 @@ class BgpMapper(BaseFeatureMapper):
     def bestpath_med_values(self) -> List[str]:
         return ["confed", "missing-as-worst"]
 
+    def graceful_restart_values(self) -> List[str]:
+        """Neighbor and peer-group ``graceful-restart`` values (both labs)."""
+        return ["enable", "disable", "restart-helper"]
+
+    def labeled_unicast_values(self) -> List[str]:
+        """``parameters labeled-unicast`` values (both labs)."""
+        return ["explicit-null", "ipv4-explicit-null", "ipv6-explicit-null"]
+
+    def _require_graceful_restart(self, value: str) -> None:
+        if value not in self.graceful_restart_values():
+            raise ValueError(
+                f"graceful-restart {value} is not supported on this device")
+
     def versioned_nodes(self) -> FrozenSet[str]:
         """Version-only leaves this device has.
 
@@ -324,6 +337,9 @@ class BgpMapper(BaseFeatureMapper):
         return self._bgp() + ["parameters", "minimum-holdtime"]
 
     def get_parameters_labeled_unicast(self, value: str) -> List[str]:
+        if value not in self.labeled_unicast_values():
+            raise ValueError(
+                f"labeled-unicast {value} is not supported on this device")
         return self._bgp() + ["parameters", "labeled-unicast", value]
 
     def get_parameters_labeled_unicast_delete(self) -> List[str]:
@@ -543,6 +559,7 @@ class BgpMapper(BaseFeatureMapper):
 
     # Neighbor graceful-restart
     def get_neighbor_graceful_restart(self, neighbor: str, value: str) -> List[str]:
+        self._require_graceful_restart(value)
         return self._neighbor(neighbor) + ["graceful-restart", value]
 
     def get_neighbor_graceful_restart_delete(self, neighbor: str) -> List[str]:
@@ -952,6 +969,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name) + ["capability", "software-version"]
 
     def get_peer_group_graceful_restart(self, name: str, value: str) -> List[str]:
+        self._require_graceful_restart(value)
         return self._peer_group(name) + ["graceful-restart", value]
 
     def get_peer_group_graceful_restart_delete(self, name: str) -> List[str]:

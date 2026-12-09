@@ -286,7 +286,11 @@ export interface BgpCapabilities {
     srv6: { supported: boolean; description: string };
     local_role: { supported: boolean; description: string };
     path_attribute: { supported: boolean; description: string };
-    redistribute_nhrp: { supported: boolean; description: string };
+    redistribute: {
+      supported: boolean;
+      description: string;
+      protocols: { "ipv4-unicast": string[]; "ipv6-unicast": string[] };
+    };
     l2vpn_evpn_control_flags: { supported: boolean; flags: string[]; description: string };
     neighbor_link_state: { supported: boolean };
     peer_group_link_state: { supported: boolean };
@@ -296,13 +300,11 @@ export interface BgpCapabilities {
     as_notation: { supported: boolean; values: string[] };
     bestpath_bandwidth: { supported: boolean; values: string[] };
     bestpath_med: { supported: boolean; values: string[] };
+    graceful_restart: { supported: boolean; values: string[] };
+    labeled_unicast: { supported: boolean; values: string[] };
     input_queue_limit: { supported: boolean };
     output_queue_limit: { supported: boolean };
     update_delay: { supported: boolean };
-  };
-  redistribute_protocols: {
-    "ipv4-unicast": string[];
-    "ipv6-unicast": string[];
   };
   redistribute_table_afis: string[];
   maximum_paths_afis: string[];

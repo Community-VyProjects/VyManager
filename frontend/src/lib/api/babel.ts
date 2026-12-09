@@ -63,15 +63,20 @@ export interface BabelConfig {
 export interface BabelCapabilities {
   version: string;
   features: {
-    interfaces: { supported: boolean; description: string };
+    interfaces: {
+      supported: boolean;
+      description: string;
+      type_values: string[];
+      split_horizon_values: string[];
+      channel_keywords: string[];
+    };
     parameters: { supported: boolean; description: string };
-    redistribute: { supported: boolean; description: string };
+    redistribute: {
+      supported: boolean;
+      description: string;
+      protocols: { ipv4: string[]; ipv6: string[] };
+    };
     distribute_list: { supported: boolean; description: string };
-    redistribute_nhrp: { supported: boolean; description: string };
-  };
-  redistribute_protocols: {
-    ipv4: string[];
-    ipv6: string[];
   };
   instance_name?: string;
   instance_id?: string;

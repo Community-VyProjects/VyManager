@@ -74,7 +74,7 @@ export function IsisRedistributeModal({
   const [family, setFamily] = useState<IsisFamily>(existing?.family ?? "ipv4");
   const [form, setForm] = useState<IsisRedistributeForm>(() => isisRedistributeForm(existing?.entry ?? null));
 
-  const protocols = capabilities?.redistribute_protocols[family] ?? [];
+  const protocols = capabilities?.features.redistribute.protocols[family] ?? [];
   // Add offers only combinations that are not configured yet and that the global level allows.
   const protocolOptions = isEdit
     ? [form.protocol]
