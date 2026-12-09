@@ -41,8 +41,7 @@
     "endpointRequired": "Public endpoint is required",
     "serverPortRequired": "Server port is required",
     "clientAddressRequired": "Client address is required",
-    "clientPrivateKeyRequired": "Client private key is required. Generate a keypair or enter one.",
-    "clientPrivateKeyInvalid": "Client private key must be Base64 of {size} bytes",
+    "clientPrivateKeyRequired": "Client private key is required. Generate a keypair.",
     "clientKeyRequired": "Client public key is required. Generate a keypair first."
   },
   "keyVisibility": {
@@ -213,7 +212,7 @@
     "clientName": "Client Name",
     "clientNameHint": "A name to identify this client (used as peer name).",
     "clientKeys": "Client Keys",
-    "privateKeyPlaceholder": "Generate or enter private key",
+    "privateKeyPlaceholder": "Generate a keypair",
     "generate": "Generate",
     "publicKeyLabel": "Public Key:",
     "serverEndpoint": "Server Endpoint",

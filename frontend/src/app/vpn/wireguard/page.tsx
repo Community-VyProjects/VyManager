@@ -174,10 +174,17 @@ export default function WireGuardPage() {
 
   // Fetch the public key of the selected interface, again after every reload
   // (an edit may have set a new private key). Only the latest request applies.
+  // A newly selected interface drops the previous one's key before its own
+  // request, so no dialog sees the wrong interface's key while it loads.
+  const publicKeyOwner = useRef<string | null>(null);
   useEffect(() => {
-    if (!selectedInterface) {
+    if (publicKeyOwner.current !== selectedInterface) {
+      publicKeyOwner.current = selectedInterface;
       setPublicKey(null);
+    }
+    if (!selectedInterface) {
       setPublicKeyError(null);
+      setLoadingPublicKey(false);
       return;
     }
     let cancelled = false;

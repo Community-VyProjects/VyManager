@@ -13,19 +13,23 @@ export async function copyText(text: string): Promise<boolean> {
     // Fall through to the textarea copy.
   }
   if (typeof document === "undefined") return false;
+  // Inside an open dialog the textarea must sit in the dialog: a modal focus
+  // trap pulls focus back from anything outside it before the copy runs.
+  const host = document.activeElement?.closest('[role="dialog"]') ?? document.body;
   const area = document.createElement("textarea");
   area.value = text;
   area.setAttribute("readonly", "");
   area.style.position = "fixed";
   area.style.left = "-999999px";
   area.style.top = "-999999px";
-  document.body.appendChild(area);
+  host.appendChild(area);
   try {
+    area.focus();
     area.select();
     return document.execCommand("copy");
   } catch {
     return false;
   } finally {
-    document.body.removeChild(area);
+    host.removeChild(area);
   }
 }

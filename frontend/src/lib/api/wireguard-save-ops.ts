@@ -661,7 +661,6 @@ export type WireGuardProblemKey =
   | "serverPortRequired"
   | "clientAddressRequired"
   | "clientPrivateKeyRequired"
-  | "clientPrivateKeyInvalid"
   | "clientKeyRequired";
 
 export interface WireGuardProblem {
@@ -902,9 +901,8 @@ export function clientConfigProblem(
     if (range) return problem("portRange", { ...range });
   }
   if (!text(input.address)) return problem("clientAddressRequired");
-  const privateKey = text(input.privateKey);
-  if (!privateKey) return problem("clientPrivateKeyRequired");
-  if (!keyOk(privateKey, caps)) return problem("clientPrivateKeyInvalid", { size: caps?.limits?.key_bytes ?? "" });
+  // The dialog fills both keys from one generated keypair.
+  if (!text(input.privateKey)) return problem("clientPrivateKeyRequired");
   if (!text(input.publicKey)) return problem("clientKeyRequired");
   return peerProblem(null, clientPeerForm(input.name, input.publicKey, input.address), caps, iface.peers, serverPublicKey);
 }
@@ -920,6 +918,13 @@ export interface ClientConfigParts {
   port: string;
 }
 
+/** `host:port`; a bare IPv6 literal gets the brackets wg-quick needs. */
+function endpointText(host: string, port: string): string {
+  const h = text(host);
+  const bracketed = h.includes(":") && !h.startsWith("[") ? `[${h}]` : h;
+  return `${bracketed}:${text(port)}`;
+}
+
 /** The wg-quick `.conf` for a generated client (all traffic through the tunnel). */
 export function clientConfigText(parts: ClientConfigParts): string {
   const lines = ["[Interface]", `PrivateKey = ${text(parts.privateKey)}`, `Address = ${text(parts.address)}`];
@@ -928,7 +933,7 @@ export function clientConfigText(parts: ClientConfigParts): string {
     "",
     "[Peer]",
     `PublicKey = ${text(parts.serverPublicKey)}`,
-    `Endpoint = ${text(parts.endpoint)}:${text(parts.port)}`,
+    `Endpoint = ${endpointText(parts.endpoint, parts.port)}`,
     "AllowedIPs = 0.0.0.0/0, ::/0",
     `PersistentKeepalive = ${CLIENT_KEEPALIVE}`,
   );

@@ -699,13 +699,8 @@ describe("client config and quick setup", () => {
     assert.equal(key(clientConfigProblem(iface(), { ...input, endpoint: " " }, CAPS15, SERVER)), "endpointRequired");
   });
 
-  it("checks the client private key and never pairs a typed one with a stale public key", () => {
+  it("needs both generated client keys", () => {
     assert.equal(key(clientConfigProblem(iface(), { ...input, privateKey: " " }, CAPS15, SERVER)), "clientPrivateKeyRequired");
-    assert.deepEqual(clientConfigProblem(iface(), { ...input, privateKey: "short=" }, CAPS15, SERVER), {
-      key: "clientPrivateKeyInvalid",
-      values: { size: 32 },
-    });
-    // The dialog clears the public key when the private key is typed over.
     assert.equal(key(clientConfigProblem(iface(), { ...input, publicKey: "" }, CAPS15, SERVER)), "clientKeyRequired");
   });
 
@@ -740,6 +735,17 @@ describe("client config and quick setup", () => {
       ].join("\n"),
     );
     assert.equal(clientConfigText({ ...parts, dns: "  " }).includes("DNS"), false);
+  });
+
+  it("brackets a bare IPv6 endpoint, leaves hosts, IPv4 and brackets alone", () => {
+    const endpoint = (host: string) =>
+      clientConfigText({ privateKey: K1, address: "10.0.0.9/32", serverPublicKey: SERVER, endpoint: host, port: "51820" })
+        .split("\n")
+        .find((line) => line.startsWith("Endpoint = "));
+    assert.equal(endpoint(" 2001:db8::1 "), "Endpoint = [2001:db8::1]:51820");
+    assert.equal(endpoint("[2001:db8::1]"), "Endpoint = [2001:db8::1]:51820");
+    assert.equal(endpoint("203.0.113.1"), "Endpoint = 203.0.113.1:51820");
+    assert.equal(endpoint("vpn.example.com"), "Endpoint = vpn.example.com:51820");
   });
 
   it("suggests the next client address no peer or interface address uses", () => {

@@ -254,12 +254,12 @@ export function GenerateClientConfigModal({
                       <Input
                         id="config-client-key"
                         type={showPrivateKey ? "text" : "password"}
-                        autoComplete="new-password"
+                        autoComplete="off"
                         value={input.privateKey}
-                        // A typed key no longer matches the generated public key.
-                        onChange={(e) => update({ privateKey: e.target.value, publicKey: "" })}
+                        // Generate-only: the public key the router gets is derived with it.
+                        readOnly
                         placeholder={t("generateClient.privateKeyPlaceholder")}
-                        className="pr-10 font-mono text-xs"
+                        className="pr-10 font-mono text-xs bg-muted"
                       />
                       <Button
                         type="button"

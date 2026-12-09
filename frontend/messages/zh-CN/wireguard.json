@@ -41,8 +41,7 @@
     "endpointRequired": "公网端点为必填项",
     "serverPortRequired": "服务器端口为必填项",
     "clientAddressRequired": "客户端地址为必填项",
-    "clientPrivateKeyRequired": "客户端私钥为必填项。请生成密钥对或输入私钥。",
-    "clientPrivateKeyInvalid": "客户端私钥必须是 {size} 字节数据的 Base64 编码",
+    "clientPrivateKeyRequired": "客户端私钥为必填项。请生成密钥对。",
     "clientKeyRequired": "客户端公钥为必填项。请先生成密钥对。"
   },
   "keyVisibility": {
@@ -213,7 +212,7 @@
     "clientName": "客户端名称",
     "clientNameHint": "用于识别此客户端的名称（用作对等体名称）。",
     "clientKeys": "客户端密钥",
-    "privateKeyPlaceholder": "生成或输入私钥",
+    "privateKeyPlaceholder": "请生成密钥对",
     "generate": "生成",
     "publicKeyLabel": "公钥：",
     "serverEndpoint": "服务器端点",
