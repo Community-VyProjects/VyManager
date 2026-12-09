@@ -13,7 +13,6 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
@@ -1889,26 +1888,19 @@ export function BgpContent() {
                           <div className="space-y-2">
                             <Label className="text-xs">{t("content.params.bestpath.bandwidth.label")}</Label>
                             {paramsEditing && editParams ? (
-                              <Select
-                                value={editParams.bestpath.bandwidth || NONE_SENTINEL}
+                              <NamedListSelect
+                                value={editParams.bestpath.bandwidth ?? ""}
+                                names={capabilities.features.bestpath_bandwidth.values || []}
                                 onValueChange={(v) => {
                                   setEditParams({
                                     ...editParams,
                                     bestpath: {
                                       ...editParams.bestpath,
-                                      bandwidth: v === NONE_SENTINEL ? null : v,
+                                      bandwidth: v || null,
                                     },
                                   });
                                 }}
-                              >
-                                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                                  {(capabilities.features.bestpath_bandwidth.values || []).map((value) => (
-                                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                              />
                             ) : (
                               <p className="text-sm font-mono p-2 bg-muted rounded-md">
                                 {config?.parameters.bestpath.bandwidth || <span className="text-muted-foreground">{tc("notSet")}</span>}
@@ -1966,18 +1958,11 @@ export function BgpContent() {
                           <div className="space-y-2">
                             <Label className="text-xs">{t("content.params.asNotation")}</Label>
                             {paramsEditing && editParams ? (
-                              <Select
-                                value={editParams.as_notation || NONE_SENTINEL}
-                                onValueChange={(v) => updateParam("as_notation", v === NONE_SENTINEL ? null : v)}
-                              >
-                                <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  <SelectItem value={NONE_SENTINEL}>{tc("none")}</SelectItem>
-                                  {(capabilities.features.as_notation.values || []).map((value) => (
-                                    <SelectItem key={value} value={value}>{value}</SelectItem>
-                                  ))}
-                                </SelectContent>
-                              </Select>
+                              <NamedListSelect
+                                value={editParams.as_notation ?? ""}
+                                names={capabilities.features.as_notation.values || []}
+                                onValueChange={(v) => updateParam("as_notation", v || null)}
+                              />
                             ) : (
                               <p className="text-sm font-mono p-2 bg-muted rounded-md">{config?.parameters.as_notation || tc("notSet")}</p>
                             )}

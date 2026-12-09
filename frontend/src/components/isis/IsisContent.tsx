@@ -415,7 +415,6 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
     </div>
   );
 
-
   return (
     <>
       <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
