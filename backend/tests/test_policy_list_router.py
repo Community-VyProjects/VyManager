@@ -2,7 +2,7 @@
 
 execute_batch and get_full_config run through run_in_threadpool (locked in
 test_batch_off_event_loop.py). These tests drive the shared handlers end to
-end with a stub service for every community-list family, so the emitted ops,
+end with a stub service for every policy list family (as-path and community lists), so the emitted ops,
 the 400 paths and the config response are checked.
 """
 

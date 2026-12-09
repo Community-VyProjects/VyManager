@@ -1,4 +1,4 @@
-"""Read-model for policy community-list families.
+"""Read-model for the policy list families (as-path and community lists).
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
 the tree.
