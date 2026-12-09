@@ -151,7 +151,13 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_redistribute", "value": "ospf"}, "redistribute"),
     ({"op": "set_area", "value": "4294967296"}, "area_id"),
     ({"op": "set_area_range", "value": "0,10.0.0.0/8"}, "IPv6"),
+    ({"op": "set_area_range", "value": "0,::ffff:10.0.0.0/104"}, "IPv6"),
     ({"op": "set_router_id", "value": "2001:db8::1"}, "router_id"),
+    ({"op": "set_redistribute_route_map", "value": "bgp,RM/1"}, "route_map"),
+    ({"op": "set_default_information_originate_route_map", "value": ".RM"}, "route_map"),
+    ({"op": "set_area_export_list", "value": "0,ACL 6"}, "access-list"),
+    ({"op": "set_area_import_list", "value": "0,a,b"}, "access-list"),
+    ({"op": "set_interface_bfd_profile", "value": "eth0,P.1"}, "bfd profile"),
 ])
 def test_out_of_range_value_is_400(client, operation, needle):
     test_client, service = client

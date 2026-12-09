@@ -123,10 +123,13 @@ def test_every_lab_redistribute_source_has_metric_and_route_map_deletes(protocol
     ("set_network", ("2001:db8::1/48",)),
     ("set_network", ("2001:db8::",)),
     ("set_network", ("10.0.0.0/8",)),
+    ("set_network", ("::ffff:10.0.0.0/104",)),
     ("delete_network", ("2001:db8::1/48",)),
     ("set_aggregate_address", ("2001:db8::1/48",)),
+    ("set_aggregate_address", ("::ffff:10.0.0.0/104",)),
     ("delete_aggregate_address", ("not-a-prefix",)),
     ("set_route", ("2001:db8::1/64",)),
+    ("set_route", ("64:ff9b::192.0.2.0/120",)),
     ("delete_route", ("192.0.2.0/24",)),
     ("set_route_map", (".RM",)),
     ("set_route_map", ("RM 1",)),
@@ -147,6 +150,20 @@ def test_bad_value_raises_before_any_op(method, args):
     with pytest.raises(ValueError):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
+
+
+def test_mapper_redistribute_getters_check_the_protocol():
+    """The mapper refuses a protocol the lab has no redistribute node for, in
+    the set and the delete getters, so the check does not depend on the caller."""
+    mapper = RipNgMapper("1.5")
+    getters = [name for name in dir(mapper) if name.startswith("get_redistribute")]
+    assert getters
+    for name in getters:
+        method = getattr(mapper, name)
+        extra = ["1"] * (len(inspect.signature(method).parameters) - 1)
+        with pytest.raises(ValueError, match="^redistribute ripng is not supported$"):
+            method("ripng", *extra)
+        assert method("bgp", *extra)[:4] == BASE + ["redistribute", "bgp"]
 
 
 @pytest.mark.parametrize("method,args", [

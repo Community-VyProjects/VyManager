@@ -53,6 +53,8 @@ class Ospfv3Mapper(BaseFeatureMapper):
         return ["protocols", "ospfv3", "interface", iface]
 
     def _redistribute(self, protocol: str) -> List[str]:
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported")
         return ["protocols", "ospfv3", "redistribute", protocol]
 
     # ========================================================================

@@ -7,13 +7,14 @@ holds every command and the registry returns it for both.
 from typing import Any, Dict, List
 
 from ..base import BaseFeatureMapper
-from .config_parse import parse_config as parse_ripng_config
 
 
 class RipNgMapper(BaseFeatureMapper):
     """All RIPng commands (identical on VyOS 1.4 and 1.5)."""
 
     def parse_config(self, full_config: Any) -> Dict[str, Any]:
+        from .config_parse import parse_config as parse_ripng_config
+
         return parse_ripng_config(self, full_config)
 
     def redistribute_protocol_list(self) -> List[str]:
@@ -22,6 +23,11 @@ class RipNgMapper(BaseFeatureMapper):
 
     def _ripng(self) -> List[str]:
         return ["protocols", "ripng"]
+
+    def _redistribute(self, protocol: str) -> List[str]:
+        if protocol not in self.redistribute_protocol_list():
+            raise ValueError(f"redistribute {protocol} is not supported")
+        return self._ripng() + ["redistribute", protocol]
 
     # ========================================================================
     # Global settings
@@ -168,22 +174,22 @@ class RipNgMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_redistribute(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol]
+        return self._redistribute(protocol)
 
     def get_redistribute_metric(self, protocol: str, value: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "metric", value]
+        return self._redistribute(protocol) + ["metric", value]
 
     def get_redistribute_metric_delete(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "metric"]
+        return self._redistribute(protocol) + ["metric"]
 
     def get_redistribute_route_map(self, protocol: str, value: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "route-map", value]
+        return self._redistribute(protocol) + ["route-map", value]
 
     def get_redistribute_route_map_delete(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol, "route-map"]
+        return self._redistribute(protocol) + ["route-map"]
 
     def get_redistribute_delete(self, protocol: str) -> List[str]:
-        return self._ripng() + ["redistribute", protocol]
+        return self._redistribute(protocol)
 
     # ========================================================================
     # Timers

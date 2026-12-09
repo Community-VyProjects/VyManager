@@ -207,12 +207,49 @@ def test_paths_the_labs_lack_have_no_op(method):
     ("set_redistribute_metric", ("bgp", "16777215")),
     ("set_redistribute_metric_type", ("bgp", "0")),
     ("delete_redistribute", ("rip",)),
+    ("set_area_range", ("1", "::ffff:10.0.0.0/104")),
+    ("delete_area_range", ("1", "64:ff9b::192.0.2.0/120")),
+    ("set_redistribute_route_map", ("bgp", "RM/1")),
+    ("set_redistribute_route_map", ("bgp", "")),
+    ("set_default_information_originate_route_map", (".RM",)),
+    ("set_default_information_originate_route_map", ("RM 1",)),
+    ("set_area_export_list", ("1", "ACL 6")),
+    ("set_area_export_list", ("1", "")),
+    ("set_area_import_list", ("1", "a,b")),
+    ("set_interface_bfd_profile", ("eth0", "P.1")),
+    ("set_interface_bfd_profile", ("eth0", "P" * 33)),
+    ("set_interface_bfd_profile", ("eth0", "")),
 ])
 def test_bad_value_raises_before_any_op(method, args):
     builder = Ospfv3BatchBuilder("1.5")
     with pytest.raises(ValueError):
         getattr(builder, method)(*args)
     assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("method,args,path", [
+    ("set_redistribute_route_map", ("bgp", "RM_1.a+b"), ["redistribute", "bgp", "route-map", "RM_1.a+b"]),
+    ("set_area_export_list", ("1", "ACL6.x"), A + ["export-list", "ACL6.x"]),
+    ("set_interface_bfd_profile", ("eth0", "P" * 32), I + ["bfd", "profile", "P" * 32]),
+])
+def test_names_the_lab_takes_are_queued(method, args, path):
+    builder = Ospfv3BatchBuilder("1.4")
+    getattr(builder, method)(*args)
+    assert builder.get_operations() == [{"op": "set", "path": BASE + path}]
+
+
+def test_mapper_redistribute_getters_check_the_protocol():
+    """The mapper refuses a protocol the lab has no redistribute node for, in
+    the set and the delete getters, so the check does not depend on the caller."""
+    mapper = Ospfv3Mapper("1.5")
+    getters = [name for name in dir(mapper) if name.startswith("get_redistribute")]
+    assert getters
+    for name in getters:
+        method = getattr(mapper, name)
+        extra = ["1"] * (len(inspect.signature(method).parameters) - 1)
+        with pytest.raises(ValueError, match="^redistribute ospf is not supported$"):
+            method("ospf", *extra)
+        assert method("bgp", *extra)[:4] == BASE + ["redistribute", "bgp"]
 
 
 def test_capabilities_do_not_branch_on_version():
