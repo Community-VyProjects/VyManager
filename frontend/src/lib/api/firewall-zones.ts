@@ -57,7 +57,8 @@ class FirewallZonesService {
 
   /**
    * Provision a zone in one atomic transaction:
-   * - Creates the zone with its description, default action, log flag and members
+   * - Creates the zone with its description, default action (left unset when
+   *   omitted), log flag, members and, on 1.5, its default-firewall rulesets
    * - Creates an IPv4 + IPv6 chain (default drop, rule 10 accept) for the zone
    *   itself and for every pair with the other zones and the local zone, both
    *   directions, and wires them as from-zone and intra-zone rulesets

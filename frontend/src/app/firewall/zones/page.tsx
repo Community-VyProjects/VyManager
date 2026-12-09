@@ -463,7 +463,7 @@ export default function FirewallZonesPage() {
   // Zone selection (by name: the zone object is read from the latest `zones`)
   const [selectedZoneName, setSelectedZoneName] = useState<string | null>(null);
   const selectedZone = zones.find((z) => z.name === selectedZoneName) ?? null;
-  const [pickedPair, setSelectedPair] = useState<MatrixPair | "all">("all");
+  const [pickedPair, setPickedPair] = useState<MatrixPair | "all">("all");
 
   // Filter state — exclusive IPv4/IPv6
   const [ipVersion, setIpVersion] = useState<"ipv4" | "ipv6">("ipv4");
@@ -1029,7 +1029,7 @@ export default function FirewallZonesPage() {
       if (allViewDividers) {
         while (csi < chainSeps.length && chainSeps[csi].position <= row.rule.rule_number) {
           out.push(
-            <SeparatorDivider key={`div-${chainSeps[csi].id}`} separator={chainSeps[csi]} colSpan={colSpan} />
+            <SeparatorDivider key={`div-${currentGroup ?? ""}-${chainSeps[csi].id}`} separator={chainSeps[csi]} colSpan={colSpan} />
           );
           csi++;
         }
@@ -1056,7 +1056,7 @@ export default function FirewallZonesPage() {
       if (allViewDividers && (!next || pairChainKey(next) !== currentGroup)) {
         while (csi < chainSeps.length) {
           out.push(
-            <SeparatorDivider key={`div-${chainSeps[csi].id}`} separator={chainSeps[csi]} colSpan={colSpan} />
+            <SeparatorDivider key={`div-${currentGroup ?? ""}-${chainSeps[csi].id}`} separator={chainSeps[csi]} colSpan={colSpan} />
           );
           csi++;
         }
@@ -1231,7 +1231,7 @@ export default function FirewallZonesPage() {
                           <tr>
                             <th rowSpan={2} className="p-0" style={{ minWidth: "7rem" }}>
                               <button
-                                onClick={() => setSelectedPair("all")}
+                                onClick={() => setPickedPair("all")}
                                 className={cn(
                                   "w-full h-full flex items-center justify-center px-3 py-2 text-xs font-semibold border border-border transition-colors",
                                   selectedPair === "all"
@@ -1286,7 +1286,7 @@ export default function FirewallZonesPage() {
                                     onClick={() => {
                                       if (isLocalSelf) return;
                                       const pair = { source: srcZone.name, dest: dstZone.name };
-                                      setSelectedPair(isSelected ? "all" : pair);
+                                      setPickedPair(isSelected ? "all" : pair);
                                       // Cancel reorder when changing pair
                                       if (isReordering) handleCancelReorder();
                                     }}
@@ -1412,7 +1412,7 @@ export default function FirewallZonesPage() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={() => setSelectedPair("all")}
+                      onClick={() => setPickedPair("all")}
                       className="h-6 px-1 text-xs"
                     >
                       ×
