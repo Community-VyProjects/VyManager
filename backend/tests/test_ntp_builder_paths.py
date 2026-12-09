@@ -1,11 +1,13 @@
-"""NTP timestamp receive-filter reads the mapper allowlist.
+"""NTP paths, and timestamp receive-filter reads the mapper allowlist.
 
 validateTmplPath: ``service ntp timestamp`` is absent on VyOS 1.4
 (100.64.64.4) and present on 1.5 (100.64.64.5). Path methods live on the
-1.5 subclass. Capabilities and builder ops read that set.
+1.5 subclass; the factory returns the shared class on 1.4. Capabilities
+and builder ops read that set.
 """
 
 import ast
+import inspect
 from pathlib import Path
 
 import pytest
@@ -13,14 +15,40 @@ import pytest
 from vyos_builders.ntp import NTPBatchBuilder
 from vyos_mappers.ntp.ntp import NTPMapper
 from vyos_mappers.ntp.ntp_versions import get_ntp_mapper
-from vyos_mappers.ntp.ntp_versions.v1_4 import NTPMapperV1_4
 from vyos_mappers.ntp.ntp_versions.v1_5 import NTPMapperV1_5
 
 REPO = Path(__file__).resolve().parents[2]
 MODAL = REPO / "frontend/src/components/service/ntp/NTPGlobalSettingsModal.tsx"
 ROUTER = Path(__file__).resolve().parents[1] / "routers" / "ntp" / "ntp.py"
+VERSIONS = Path(__file__).resolve().parents[1] / "vyos_mappers" / "ntp" / "ntp_versions"
 
 BASE = ["service", "ntp"]
+CASES = [
+    ("delete_ntp", (), "delete", BASE),
+    ("set_allow_client", ("192.0.2.0/24",), "set", BASE + ["allow-client", "address", "192.0.2.0/24"]),
+    ("delete_allow_client", ("192.0.2.0/24",), "delete", BASE + ["allow-client", "address", "192.0.2.0/24"]),
+    ("delete_all_allow_clients", (), "delete", BASE + ["allow-client"]),
+    ("set_interface", ("eth0",), "set", BASE + ["interface", "eth0"]),
+    ("delete_interface", ("eth0",), "delete", BASE + ["interface", "eth0"]),
+    ("delete_all_interfaces", (), "delete", BASE + ["interface"]),
+    ("set_leap_second", ("smear",), "set", BASE + ["leap-second", "smear"]),
+    ("delete_leap_second", (), "delete", BASE + ["leap-second"]),
+    ("set_listen_address", ("192.0.2.1",), "set", BASE + ["listen-address", "192.0.2.1"]),
+    ("delete_listen_address", ("192.0.2.1",), "delete", BASE + ["listen-address", "192.0.2.1"]),
+    ("delete_all_listen_addresses", (), "delete", BASE + ["listen-address"]),
+    ("set_server", ("time.example",), "set", BASE + ["server", "time.example"]),
+    ("delete_server", ("time.example",), "delete", BASE + ["server", "time.example"]),
+    ("set_server_noselect", ("time.example",), "set", BASE + ["server", "time.example", "noselect"]),
+    ("delete_server_noselect", ("time.example",), "delete", BASE + ["server", "time.example", "noselect"]),
+    ("set_server_nts", ("time.example",), "set", BASE + ["server", "time.example", "nts"]),
+    ("delete_server_nts", ("time.example",), "delete", BASE + ["server", "time.example", "nts"]),
+    ("set_server_pool", ("time.example",), "set", BASE + ["server", "time.example", "pool"]),
+    ("delete_server_pool", ("time.example",), "delete", BASE + ["server", "time.example", "pool"]),
+    ("set_server_prefer", ("time.example",), "set", BASE + ["server", "time.example", "prefer"]),
+    ("delete_server_prefer", ("time.example",), "delete", BASE + ["server", "time.example", "prefer"]),
+    ("set_vrf", ("mgmt",), "set", BASE + ["vrf", "mgmt"]),
+    ("delete_vrf", (), "delete", BASE + ["vrf"]),
+]
 V15_CASES = [
     (
         "set_timestamp_interface_receive_filter",
@@ -41,12 +69,41 @@ def _ops(builder):
     return [(item["op"], item["path"]) for item in builder.get_operations()]
 
 
-def test_v14_mapper_has_no_timestamp_paths():
+@pytest.mark.parametrize("method, args, op, expected_path", CASES)
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_builder_paths(method, args, op, expected_path, version):
+    builder = NTPBatchBuilder(version=version)
+    getattr(builder, method)(*args)
+    assert _ops(builder) == [(op, expected_path)]
+
+
+def test_every_builder_op_has_a_golden_row():
+    ops = {
+        name
+        for name, _ in inspect.getmembers(NTPBatchBuilder, inspect.isfunction)
+        if name.startswith(("set_", "delete_", "create_"))
+    }
+    covered = {row[0] for row in CASES + V15_CASES}
+    assert ops == covered
+
+
+def test_v14_mapper_is_the_shared_class():
     mapper = get_ntp_mapper("1.4")
-    assert isinstance(mapper, NTPMapperV1_4)
+    assert type(mapper) is NTPMapper
     assert mapper.versioned_nodes() == frozenset()
+    assert mapper.receive_filter_values() == []
     assert not hasattr(mapper, "get_timestamp_interface_receive_filter")
     assert not hasattr(mapper, "get_timestamp_interface_receive_filter_delete")
+
+
+def test_no_empty_v14_version_file():
+    names = {path.name for path in VERSIONS.glob("*.py")}
+    assert names == {"__init__.py", "v1_5.py"}
+
+
+def test_mappers_keep_no_init_override():
+    for cls in (NTPMapper, NTPMapperV1_5):
+        assert "__init__" not in vars(cls)
 
 
 def test_v15_mapper_emits_timestamp_paths():
@@ -61,9 +118,18 @@ def test_v15_mapper_emits_timestamp_paths():
     )
 
 
+def test_versioned_node_needs_every_path_method(monkeypatch):
+    """A mapper missing the delete path does not report the node."""
+    monkeypatch.delattr(NTPMapperV1_5, "get_timestamp_interface_receive_filter_delete")
+    mapper = get_ntp_mapper("1.5")
+    assert mapper.versioned_nodes() == frozenset()
+    with pytest.raises(ValueError, match="not supported on this device"):
+        mapper.require_node("timestamp_receive_filter")
+
+
 def test_factory_defaults_rolling_to_v1_5():
     assert isinstance(get_ntp_mapper("2025.rolling"), NTPMapperV1_5)
-    assert isinstance(get_ntp_mapper("1.4.2"), NTPMapperV1_4)
+    assert type(get_ntp_mapper("1.4.2")) is NTPMapper
 
 
 @pytest.mark.parametrize("method, args, op, expected_path", V15_CASES)
@@ -84,8 +150,15 @@ def test_v14_builder_ops_rejected(method, args, op, expected_path):
 def test_v14_capabilities_hide_timestamp_filter():
     caps = NTPBatchBuilder(version="1.4").get_capabilities()
     assert caps["features"]["timestamp_receive_filter"]["supported"] is False
+    assert caps["features"]["timestamp_receive_filter"]["values"] == []
     assert caps["features"]["server"]["supported"] is True
     assert "version_info" not in caps
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_leap_second_values_come_from_the_mapper(version):
+    caps = NTPBatchBuilder(version=version).get_capabilities()
+    assert caps["features"]["leap_second"]["values"] == ["ignore", "smear", "system", "timezone"]
 
 
 def test_v15_capabilities_advertise_timestamp_filter():

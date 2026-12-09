@@ -57,7 +57,7 @@ class NTPBatchBuilder(BatchBuilder):
                 "leap_second": {
                     "supported": True,
                     "description": "Leap second handling behavior",
-                    "values": ["ignore", "smear", "system", "timezone"],
+                    "values": self.m.leap_second_values(),
                     "default": "timezone",
                 },
                 "listen_address": {
@@ -82,7 +82,7 @@ class NTPBatchBuilder(BatchBuilder):
                 "timestamp_receive_filter": {
                     "supported": "timestamp_receive_filter" in nodes,
                     "description": "Per-interface NIC receive timestamp filter",
-                    "values": ["all", "ntp", "ptp", "none"],
+                    "values": self.m.receive_filter_values(),
                 },
             },
         }
@@ -217,12 +217,12 @@ class NTPBatchBuilder(BatchBuilder):
 
     def set_timestamp_interface_receive_filter(self, iface: str, value: str) -> "NTPBatchBuilder":
         """Set the NIC receive timestamp filter on an interface (all|ntp|ptp|none)."""
-        self.m._require_node("timestamp_receive_filter")
+        self.m.require_node("timestamp_receive_filter")
         path = getattr(self.m, "get_timestamp_interface_receive_filter")(iface, value)
         return self.add_set(path)
 
     def delete_timestamp_interface_receive_filter(self, iface: str) -> "NTPBatchBuilder":
         """Remove the receive timestamp filter from an interface."""
-        self.m._require_node("timestamp_receive_filter")
+        self.m.require_node("timestamp_receive_filter")
         path = getattr(self.m, "get_timestamp_interface_receive_filter_delete")(iface)
         return self.add_delete(path)

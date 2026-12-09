@@ -1,16 +1,19 @@
-"""Factory for version-specific NTP mappers."""
+"""Factory for NTP mappers.
+
+The shared class is returned directly on 1.4. ``timestamp interface
+receive-filter`` exists only on 1.5, so that version gets the subclass.
+There is no merge proxy and no empty 1.4 file.
+"""
 
 from ..ntp import NTPMapper
-from .v1_4 import NTPMapperV1_4
 from .v1_5 import NTPMapperV1_5
 
 
 def get_ntp_mapper(version: str) -> NTPMapper:
-    """Return the NTP mapper for this device.
+    """Return the shared mapper, or the 1.5 subclass.
 
-    Substring match like the other factories: a rolling string such as
-    ``2025.rolling`` is 1.5. Only a string that contains ``1.4`` is 1.4.
+    A rolling string is 1.5. Only a string that contains ``1.4`` is 1.4.
     """
     if "1.4" in version:
-        return NTPMapperV1_4(version)
+        return NTPMapper(version)
     return NTPMapperV1_5(version)

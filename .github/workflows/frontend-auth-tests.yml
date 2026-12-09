@@ -330,3 +330,7 @@ jobs:
       - name: Run DHCPv6 server save-op tests
         working-directory: frontend
         run: npm run test:dhcpv6-server-save
+
+      - name: Run config-sync save-op tests
+        working-directory: frontend
+        run: npm run test:config-sync-save
