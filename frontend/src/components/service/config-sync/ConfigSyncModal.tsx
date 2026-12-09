@@ -28,6 +28,8 @@ import {
 import {
   configSyncProblem,
   draftFromConfig,
+  withSectionChild,
+  withWholeSection,
   type ConfigSyncDraft,
   type ConfigSyncRanges,
 } from "@/lib/api/config-sync-save-ops";
@@ -62,30 +64,16 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
     setError(null);
   };
 
-  const setSections = (change: (sections: Record<string, string[]>) => void) => {
-    setDraft((prev) => {
-      const sections = { ...prev.sections };
-      change(sections);
-      return { ...prev, sections };
-    });
+  const setSections = (next: (sections: Record<string, string[]>) => Record<string, string[]>) => {
+    setDraft((prev) => ({ ...prev, sections: next(prev.sections) }));
     setError(null);
   };
 
-  /** A whole section, or "all" of a section with children: on syncs every child. */
   const toggleWhole = (name: string, on: boolean) =>
-    setSections((sections) => {
-      if (on) sections[name] = [];
-      else delete sections[name];
-    });
+    setSections((sections) => withWholeSection(sections, name, on));
 
-  /** One child narrows its section; unticking the last child stops syncing the section. */
   const toggleChild = (name: string, child: string, on: boolean) =>
-    setSections((sections) => {
-      const children = (sections[name] ?? []).filter((c) => c !== child);
-      if (on) sections[name] = [...children, child];
-      else if (children.length > 0) sections[name] = children;
-      else delete sections[name];
-    });
+    setSections((sections) => withSectionChild(sections, name, child, on));
 
   const handleOpenChange = (next: boolean) => {
     if (!next && saving) return;
@@ -125,8 +113,8 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
           className="flex-1 flex flex-col min-h-0"
         >
           <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="connection">{t("modal.tabConnection")}</TabsTrigger>
-            <TabsTrigger value="sections">{t("modal.tabSections")}</TabsTrigger>
+            <TabsTrigger value="connection">{t("content.connection")}</TabsTrigger>
+            <TabsTrigger value="sections">{t("content.syncSections")}</TabsTrigger>
           </TabsList>
 
           <TabsContent value="connection" className="flex-1 overflow-auto mt-4 space-y-5">
@@ -153,7 +141,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5 col-span-2">
-                  <Label htmlFor="address" className="text-xs text-muted-foreground">{t("modal.address")}</Label>
+                  <Label htmlFor="address" className="text-xs text-muted-foreground">{t("content.address")}</Label>
                   <Input
                     id="address"
                     value={draft.address}
@@ -163,7 +151,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                 </div>
 
                 <div className="space-y-1.5 col-span-2">
-                  <Label htmlFor="apiKey" className="text-xs text-muted-foreground">{t("modal.apiKey")}</Label>
+                  <Label htmlFor="apiKey" className="text-xs text-muted-foreground">{t("content.apiKey")}</Label>
                   <div className="relative">
                     <Input
                       id="apiKey"
@@ -187,7 +175,7 @@ export function ConfigSyncModal({ open, onOpenChange, config, capabilities, rang
                 </div>
 
                 <div className="space-y-1.5">
-                  <Label htmlFor="port" className="text-xs text-muted-foreground">{t("modal.port")}</Label>
+                  <Label htmlFor="port" className="text-xs text-muted-foreground">{tc("port")}</Label>
                   <Input
                     id="port"
                     type="number"

@@ -136,8 +136,8 @@ async def config_sync_batch_configure(
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as exc:
-            # The mapper raises ValueError for an unknown section and for
-            # section system login on 1.4.
+            # The builder raises ValueError for an unknown section, for
+            # section system login on 1.4, and for the masked key.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, builder)

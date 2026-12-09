@@ -7,6 +7,8 @@ import {
   configSyncRanges,
   draftFromConfig,
   normalizeDraft,
+  withSectionChild,
+  withWholeSection,
   type ConfigSyncDraft,
 } from "./config-sync-save-ops";
 import { configSyncService, type BatchOperation, type ConfigSyncConfig } from "./config-sync";
@@ -142,6 +144,37 @@ describe("configSyncProblem", () => {
   });
 });
 
+describe("section toggles", () => {
+  it("ticks a whole section or all of one, and unticks it", () => {
+    assert.deepEqual(withWholeSection({ interfaces: ["vti"] }, "interfaces", true), { interfaces: [] });
+    assert.deepEqual(withWholeSection({ firewall: [], vrf: [] }, "vrf", false), { firewall: [] });
+  });
+
+  it("narrows a section to the ticked child, also from all", () => {
+    assert.deepEqual(withSectionChild({}, "interfaces", "vti", true), { interfaces: ["vti"] });
+    assert.deepEqual(withSectionChild({ interfaces: [] }, "interfaces", "vti", true), { interfaces: ["vti"] });
+    assert.deepEqual(withSectionChild({ interfaces: ["bonding"] }, "interfaces", "vti", true), {
+      interfaces: ["bonding", "vti"],
+    });
+  });
+
+  it("unticking the last child stops syncing the section instead of syncing all of it", () => {
+    assert.deepEqual(withSectionChild({ interfaces: ["vti", "bonding"] }, "interfaces", "vti", false), {
+      interfaces: ["bonding"],
+    });
+    assert.deepEqual(withSectionChild({ interfaces: ["vti"], firewall: [] }, "interfaces", "vti", false), {
+      firewall: [],
+    });
+  });
+
+  it("does not change the sections it was given", () => {
+    const before = { interfaces: ["vti"] };
+    withSectionChild(before, "interfaces", "bonding", true);
+    withWholeSection(before, "interfaces", false);
+    assert.deepEqual(before, { interfaces: ["vti"] });
+  });
+});
+
 describe("configSyncOps", () => {
   it("emits nothing for an untouched edit; a blank key keeps the stored one", () => {
     assert.deepEqual(configSyncOps(STORED, draft()), []);
@@ -183,6 +216,20 @@ describe("configSyncOps", () => {
       { op: "delete_section", value: "interfaces" },
       { op: "set_section", value: "vrf" },
     ]);
+  });
+
+  it("unticks a section with children that synced all of it, and adds one that syncs all", () => {
+    assert.deepEqual(
+      configSyncOps(STORED, draft({ sections: sections({ protocols: undefined, service: [] }) })),
+      [
+        { op: "delete_section", value: "protocols" },
+        { op: "set_section", value: "service" },
+      ],
+    );
+  });
+
+  it("never emits the mask as the key", () => {
+    assert.deepEqual(configSyncOps(STORED, draft({ key: " *** " })), []);
   });
 
   it("narrows an all-section and widens a narrowed one back to all", () => {

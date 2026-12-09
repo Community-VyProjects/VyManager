@@ -68,7 +68,7 @@ class NTPMapper(BaseFeatureMapper):
     # ========================================================================
 
     def get_ntp_delete(self) -> List[str]:
-        return BASE
+        return list(BASE)
 
     # ========================================================================
     # Allow-client address (multi-value)

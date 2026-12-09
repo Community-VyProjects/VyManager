@@ -32,7 +32,6 @@ export function ConfigSyncContent() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [modalOpen, setModalOpen] = useState(false);
-  const [modalKey, setModalKey] = useState(0);
   const [removeOpen, setRemoveOpen] = useState(false);
 
   // Every state update comes after the request, so the mount effect sets no state synchronously.
@@ -77,7 +76,6 @@ export function ConfigSyncContent() {
   };
 
   const openModal = () => {
-    setModalKey((key) => key + 1);
     setModalOpen(true);
   };
 
@@ -142,7 +140,7 @@ export function ConfigSyncContent() {
                   disabled={refreshing}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
-                  {t("content.removeService")}
+                  {tc("delete")}
                 </Button>
               )}
             </div>
@@ -196,7 +194,7 @@ export function ConfigSyncContent() {
                       )}
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-muted-foreground w-20 shrink-0">{t("content.port")}</span>
+                      <span className="text-muted-foreground w-20 shrink-0">{tc("port")}</span>
                       <span className="font-mono">
                         {secondary.port ?? capabilities.features.secondary.port.default}
                       </span>
@@ -273,7 +271,6 @@ export function ConfigSyncContent() {
 
       {hasWritePermission && modalOpen && (
         <ConfigSyncModal
-          key={modalKey}
           open={modalOpen}
           onOpenChange={setModalOpen}
           config={config}
@@ -289,7 +286,7 @@ export function ConfigSyncContent() {
         action={{
           title: t("remove.title"),
           description: t("remove.description"),
-          confirmLabel: t("remove.apply"),
+          confirmLabel: tc("delete"),
           failedMessage: t("remove.failed"),
           destructive: true,
           run: () => configSyncService.deleteConfigSync(),

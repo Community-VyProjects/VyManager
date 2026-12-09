@@ -25,6 +25,7 @@ The section names and their children are the mapper's ``section_tree()``.
 from typing import Any, Dict, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
+from vyos_mappers.config_sync.config_parse import MASKED_SECRET
 from vyos_mappers.config_sync.config_sync import (
     PORT_DEFAULT,
     PORT_MAX,
@@ -109,6 +110,8 @@ class ConfigSyncBatchBuilder(BatchBuilder):
         return self.add_delete(self.m.get_secondary_address_delete())
 
     def set_secondary_key(self, key: str) -> "ConfigSyncBatchBuilder":
+        if key == MASKED_SECRET:
+            raise ValueError("Secondary key must be the real key, not the masked one")
         return self.add_set(self.m.get_secondary_key(key))
 
     def delete_secondary_key(self) -> "ConfigSyncBatchBuilder":

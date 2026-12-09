@@ -120,6 +120,15 @@ def test_section_sub_outside_the_tree_is_rejected(version, op, parent, child):
     assert builder.get_operations() == []
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_masked_key_is_rejected(version):
+    """GET /config returns "***" for the key; writing it back would replace the real key."""
+    builder = ConfigSyncBatchBuilder(version=version)
+    with pytest.raises(ValueError, match="not the masked one"):
+        builder.set_secondary_key("***")
+    assert builder.get_operations() == []
+
+
 def test_v14_mapper_is_the_shared_class():
     mapper = get_config_sync_mapper("1.4.3")
     assert type(mapper) is ConfigSyncMapper

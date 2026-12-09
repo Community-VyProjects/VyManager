@@ -165,8 +165,9 @@ def test_batch_unknown_op_is_400(client):
 @pytest.mark.parametrize("operation, detail", [
     ({"op": "set_section", "value": "nope"}, "Unsupported config-sync section: nope"),
     ({"op": "set_section_sub", "value": "system,login"}, "Unsupported config-sync section subtype: system,login"),
+    ({"op": "set_secondary_key", "value": "***"}, "Secondary key must be the real key, not the masked one"),
 ])
-def test_batch_value_the_mapper_rejects_is_400(client, operation, detail):
+def test_batch_value_the_builder_rejects_is_400(client, operation, detail):
     resp = _post(client, [{"op": "set_mode", "value": "set"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == detail

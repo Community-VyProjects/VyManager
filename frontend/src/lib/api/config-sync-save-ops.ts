@@ -1,19 +1,15 @@
 import type { BatchOperation, ConfigSyncCapabilities, ConfigSyncConfig } from "./config-sync";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** What the config response returns for a stored secondary key. */
 export const MASKED_SECRET = "***";
 
-export type ConfigSyncRange = {
-  min: number;
-  max: number;
-};
-
 export interface ConfigSyncRanges {
-  port: ConfigSyncRange;
-  timeout: ConfigSyncRange;
+  port: NumberRange;
+  timeout: NumberRange;
 }
 
-function range(value: { min?: unknown; max?: unknown } | undefined): ConfigSyncRange | null {
+function range(value: { min?: unknown; max?: unknown } | undefined): NumberRange | null {
   return typeof value?.min === "number" && typeof value?.max === "number"
     ? { min: value.min, max: value.max }
     : null;
@@ -55,6 +51,40 @@ export function draftFromConfig(config: ConfigSyncConfig): ConfigSyncDraft {
   };
 }
 
+/**
+ * The sections after ticking or unticking a whole section, or "all" of a
+ * section with children: on syncs every child.
+ */
+export function withWholeSection(
+  sections: Record<string, string[]>,
+  name: string,
+  on: boolean,
+): Record<string, string[]> {
+  const next = { ...sections };
+  if (on) next[name] = [];
+  else delete next[name];
+  return next;
+}
+
+/**
+ * The sections after ticking or unticking one child. A child narrows its
+ * section (ticking one while the section syncs all of it leaves only that
+ * child); unticking the last child stops syncing the section.
+ */
+export function withSectionChild(
+  sections: Record<string, string[]>,
+  name: string,
+  child: string,
+  on: boolean,
+): Record<string, string[]> {
+  const next = { ...sections };
+  const children = (next[name] ?? []).filter((c) => c !== child);
+  if (on) next[name] = [...children, child];
+  else if (children.length > 0) next[name] = children;
+  else delete next[name];
+  return next;
+}
+
 function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
@@ -78,19 +108,14 @@ export type ConfigSyncProblem =
   | { key: "addressRequired" }
   | { key: "keyRequired" }
   | { key: "keyIsMask" }
-  | { key: "portRange"; values: ConfigSyncRange }
-  | { key: "timeoutRange"; values: ConfigSyncRange }
+  | { key: "portRange"; values: { min: number; max: number } }
+  | { key: "timeoutRange"; values: { min: number; max: number } }
   | { key: "sectionRequired" };
-
-function inRange(value: string, bounds: ConfigSyncRange): boolean {
-  if (!/^\d{1,9}$/.test(value)) return false;
-  const number = Number(value);
-  return number >= bounds.min && number <= bounds.max;
-}
 
 /**
  * Blocks a save the lab would reject: mode, secondary address and key are
  * mandatory, and a service with no section is refused when it is created.
+ * A typed key equal to the mask is refused because the emit skips the mask.
  */
 export function configSyncProblem(
   original: ConfigSyncConfig,
@@ -102,11 +127,11 @@ export function configSyncProblem(
   if (!updated.address) return { key: "addressRequired" };
   if (updated.key === MASKED_SECRET) return { key: "keyIsMask" };
   if (!updated.key && original.secondary.key === null) return { key: "keyRequired" };
-  if (updated.port && !inRange(updated.port, ranges.port)) {
-    return { key: "portRange", values: ranges.port };
+  if (!inRange(updated.port, ranges.port)) {
+    return { key: "portRange", values: { ...ranges.port } };
   }
-  if (updated.timeout && !inRange(updated.timeout, ranges.timeout)) {
-    return { key: "timeoutRange", values: ranges.timeout };
+  if (!inRange(updated.timeout, ranges.timeout)) {
+    return { key: "timeoutRange", values: { ...ranges.timeout } };
   }
   if (Object.keys(updated.sections).length === 0) return { key: "sectionRequired" };
   return null;
@@ -136,9 +161,9 @@ function childOp(action: "set" | "delete", section: string, child: string): Batc
 
 /**
  * The ops that turn `original` into `draft`, in one batch. A typed key is set;
- * a blank key keeps the stored one. A section the user removed is deleted
- * with its children. Dropping every child of a kept section leaves the bare
- * section node, which syncs all of it.
+ * a blank key or the mask keeps the stored one. A section the user removed is
+ * deleted with its children. Dropping every child of a kept section leaves the
+ * bare section node, which syncs all of it.
  */
 export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft): BatchOperation[] {
   const updated = normalizeDraft(draft);
@@ -146,7 +171,9 @@ export function configSyncOps(original: ConfigSyncConfig, draft: ConfigSyncDraft
 
   leaf(ops, "set_mode", "delete_mode", original.mode, updated.mode);
   leaf(ops, "set_secondary_address", "delete_secondary_address", original.secondary.address, updated.address);
-  if (updated.key) ops.push({ op: "set_secondary_key", value: updated.key });
+  if (updated.key && updated.key !== MASKED_SECRET) {
+    ops.push({ op: "set_secondary_key", value: updated.key });
+  }
   leaf(
     ops,
     "set_secondary_port",
