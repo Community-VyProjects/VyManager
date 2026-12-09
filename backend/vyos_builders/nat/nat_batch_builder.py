@@ -1,11 +1,16 @@
 """
 NAT Batch Builder
 
-Provides all NAT batch operations following the standard pattern.
+Provides all NAT batch operations following the standard pattern. ``nat cgnat``
+and the rule ``fqdn`` matches exist only on VyOS 1.5: those ops read their path
+through ``_versioned_path``, which calls ``require_node`` on the mapper first,
+so 1.4 gets a ``ValueError`` and nothing is queued.
 """
 
-from typing import Dict, Any
+from typing import Any, Dict, List, cast
+
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.nat.nat import CGNAT_NODE, FQDN_NODE, NATMapper
 from vyos_builders.base import BatchBuilder
 
 
@@ -19,17 +24,14 @@ class NATBatchBuilder(BatchBuilder):
         self.mapper_key = "nat"
         self.mappers = {self.mapper_key: CommandMapperRegistry.get_mapper(self.mapper_key, version)}
 
-    # ========================================================================
-    # Core Batch Operations
-    # ========================================================================
+    def _mapper(self) -> NATMapper:
+        return cast(NATMapper, self.mappers[self.mapper_key])
 
-    def clear(self) -> None:
-        """Clear all operations from the batch."""
-        self._operations = []
-
-    def operation_count(self) -> int:
-        """Get the number of operations in the batch."""
-        return len(self._operations)
+    def _versioned_path(self, node: str, method: str, *args: Any) -> List[str]:
+        """Path under a 1.5-only node; ValueError where the node does not exist."""
+        mapper = self._mapper()
+        mapper.require_node(node)
+        return getattr(mapper, method)(*args)
 
     # ========================================================================
     # Source NAT Rule Operations
@@ -37,47 +39,47 @@ class NATBatchBuilder(BatchBuilder):
 
     def set_source_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Create source NAT rule."""
-        path = self.mappers[self.mapper_key].get_source_rule(rule_number)
+        path = self._mapper().get_source_rule(rule_number)
         return self.add_set(path)
 
     def delete_source_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source NAT rule."""
-        path = self.mappers[self.mapper_key].get_source_rule(rule_number)
+        path = self._mapper().get_source_rule(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_packet_type(
         self, rule_number: int, packet_type: str
     ) -> "NATBatchBuilder":
         """Set source rule packet-type."""
-        path = self.mappers[self.mapper_key].get_source_rule_packet_type(
+        path = self._mapper().get_source_rule_packet_type(
             rule_number, packet_type
         )
         return self.add_set(path)
 
     def delete_source_rule_packet_type(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule packet-type."""
-        path = self.mappers[self.mapper_key].get_source_rule_packet_type_path(rule_number)
+        path = self._mapper().get_source_rule_packet_type_path(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_description(
         self, rule_number: int, description: str
     ) -> "NATBatchBuilder":
         """Set source rule description."""
-        path = self.mappers[self.mapper_key].get_source_rule_description(
+        path = self._mapper().get_source_rule_description(
             rule_number, description
         )
         return self.add_set(path)
 
     def delete_source_rule_description(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule description."""
-        path = self.mappers[self.mapper_key].get_source_rule_description_path(rule_number)
+        path = self._mapper().get_source_rule_description_path(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_destination_address(
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set source rule destination address."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_address(
+        path = self._mapper().get_source_rule_destination_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -86,7 +88,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete source rule destination address."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_address_path(
+        path = self._mapper().get_source_rule_destination_address_path(
             rule_number
         )
         return self.add_delete(path)
@@ -95,7 +97,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set source rule destination group."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_group(
+        path = self._mapper().get_source_rule_destination_group(
             rule_number, group_type, group_name
         )
         return self.add_set(path)
@@ -104,7 +106,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete source rule destination group."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_group_path(
+        path = self._mapper().get_source_rule_destination_group_path(
             rule_number, group_type
         )
         return self.add_delete(path)
@@ -113,50 +115,50 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set source rule destination port."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_port(
+        path = self._mapper().get_source_rule_destination_port(
             rule_number, port
         )
         return self.add_set(path)
 
     def delete_source_rule_destination_port(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule destination port."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_port_path(
+        path = self._mapper().get_source_rule_destination_port_path(
             rule_number
         )
         return self.add_delete(path)
 
     def set_source_rule_disable(self, rule_number: int) -> "NATBatchBuilder":
         """Set source rule disable flag."""
-        path = self.mappers[self.mapper_key].get_source_rule_disable(rule_number)
+        path = self._mapper().get_source_rule_disable(rule_number)
         return self.add_set(path)
 
     def delete_source_rule_disable(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule disable flag (enable the rule)."""
-        path = self.mappers[self.mapper_key].get_source_rule_disable(rule_number)
+        path = self._mapper().get_source_rule_disable(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_exclude(self, rule_number: int) -> "NATBatchBuilder":
         """Set source rule exclude flag."""
-        path = self.mappers[self.mapper_key].get_source_rule_exclude(rule_number)
+        path = self._mapper().get_source_rule_exclude(rule_number)
         return self.add_set(path)
 
     def delete_source_rule_exclude(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule exclude flag."""
-        path = self.mappers[self.mapper_key].get_source_rule_exclude(rule_number)
+        path = self._mapper().get_source_rule_exclude(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_load_balance_hash(
         self, rule_number: int, hash_type: str
     ) -> "NATBatchBuilder":
         """Set source rule load-balance hash."""
-        path = self.mappers[self.mapper_key].get_source_rule_load_balance_hash(
+        path = self._mapper().get_source_rule_load_balance_hash(
             rule_number, hash_type
         )
         return self.add_set(path)
 
     def delete_source_rule_load_balance_hash(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule load-balance hash."""
-        path = self.mappers[self.mapper_key].get_source_rule_load_balance_hash_path(
+        path = self._mapper().get_source_rule_load_balance_hash_path(
             rule_number
         )
         return self.add_delete(path)
@@ -165,7 +167,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
         """Set source rule load-balance backend."""
-        path = self.mappers[self.mapper_key].get_source_rule_load_balance_backend(
+        path = self._mapper().get_source_rule_load_balance_backend(
             rule_number, backend
         )
         return self.add_set(path)
@@ -174,26 +176,26 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
         """Delete source rule load-balance backend."""
-        path = self.mappers[self.mapper_key].get_source_rule_load_balance_backend_path(
+        path = self._mapper().get_source_rule_load_balance_backend_path(
             rule_number, backend
         )
         return self.add_delete(path)
 
     def set_source_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Set source rule log flag."""
-        path = self.mappers[self.mapper_key].get_source_rule_log(rule_number)
+        path = self._mapper().get_source_rule_log(rule_number)
         return self.add_set(path)
 
     def delete_source_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule log flag."""
-        path = self.mappers[self.mapper_key].get_source_rule_log(rule_number)
+        path = self._mapper().get_source_rule_log(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_outbound_interface_name(
         self, rule_number: int, interface: str
     ) -> "NATBatchBuilder":
         """Set source rule outbound-interface name."""
-        path = self.mappers[self.mapper_key].get_source_rule_outbound_interface_name(
+        path = self._mapper().get_source_rule_outbound_interface_name(
             rule_number, interface
         )
         return self.add_set(path)
@@ -202,7 +204,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete source rule outbound-interface name."""
-        path = self.mappers[self.mapper_key].get_source_rule_outbound_interface_name_path(
+        path = self._mapper().get_source_rule_outbound_interface_name_path(
             rule_number
         )
         return self.add_delete(path)
@@ -211,7 +213,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group: str
     ) -> "NATBatchBuilder":
         """Set source rule outbound-interface group."""
-        path = self.mappers[self.mapper_key].get_source_rule_outbound_interface_group(
+        path = self._mapper().get_source_rule_outbound_interface_group(
             rule_number, group
         )
         return self.add_set(path)
@@ -220,7 +222,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete source rule outbound-interface group."""
-        path = self.mappers[self.mapper_key].get_source_rule_outbound_interface_group_path(
+        path = self._mapper().get_source_rule_outbound_interface_group_path(
             rule_number
         )
         return self.add_delete(path)
@@ -229,33 +231,33 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, protocol: str
     ) -> "NATBatchBuilder":
         """Set source rule protocol."""
-        path = self.mappers[self.mapper_key].get_source_rule_protocol(rule_number, protocol)
+        path = self._mapper().get_source_rule_protocol(rule_number, protocol)
         return self.add_set(path)
 
     def delete_source_rule_protocol(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule protocol."""
-        path = self.mappers[self.mapper_key].get_source_rule_protocol_path(rule_number)
+        path = self._mapper().get_source_rule_protocol_path(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_source_address(
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set source rule source address."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_address(
+        path = self._mapper().get_source_rule_source_address(
             rule_number, address
         )
         return self.add_set(path)
 
     def delete_source_rule_source_address(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule source address."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_address_path(rule_number)
+        path = self._mapper().get_source_rule_source_address_path(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_source_group(
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set source rule source group."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_group(
+        path = self._mapper().get_source_rule_source_group(
             rule_number, group_type, group_name
         )
         return self.add_set(path)
@@ -264,7 +266,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete source rule source group."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_group_path(
+        path = self._mapper().get_source_rule_source_group_path(
             rule_number, group_type
         )
         return self.add_delete(path)
@@ -273,19 +275,19 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set source rule source port."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_port(rule_number, port)
+        path = self._mapper().get_source_rule_source_port(rule_number, port)
         return self.add_set(path)
 
     def delete_source_rule_source_port(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule source port."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_port_path(rule_number)
+        path = self._mapper().get_source_rule_source_port_path(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_translation_address(
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set source rule translation address."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_address(
+        path = self._mapper().get_source_rule_translation_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -294,7 +296,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete source rule translation address."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_address_path(
+        path = self._mapper().get_source_rule_translation_address_path(
             rule_number
         )
         return self.add_delete(path)
@@ -303,45 +305,45 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set source rule translation port."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_port(
+        path = self._mapper().get_source_rule_translation_port(
             rule_number, port
         )
         return self.add_set(path)
 
     def delete_source_rule_translation_port(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule translation port."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_port_path(rule_number)
+        path = self._mapper().get_source_rule_translation_port_path(rule_number)
         return self.add_delete(path)
 
     def set_source_rule_source_fqdn(
         self, rule_number: int, fqdn: str
     ) -> "NATBatchBuilder":
         """Set source rule source FQDN."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_fqdn(rule_number, fqdn)
+        path = self._versioned_path(FQDN_NODE, "get_source_rule_source_fqdn", rule_number, fqdn)
         return self.add_set(path)
 
     def delete_source_rule_source_fqdn(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule source FQDN."""
-        path = self.mappers[self.mapper_key].get_source_rule_source_fqdn_path(rule_number)
+        path = self._versioned_path(FQDN_NODE, "get_source_rule_source_fqdn_path", rule_number)
         return self.add_delete(path)
 
     def set_source_rule_destination_fqdn(
         self, rule_number: int, fqdn: str
     ) -> "NATBatchBuilder":
         """Set source rule destination FQDN."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_fqdn(rule_number, fqdn)
+        path = self._versioned_path(FQDN_NODE, "get_source_rule_destination_fqdn", rule_number, fqdn)
         return self.add_set(path)
 
     def delete_source_rule_destination_fqdn(self, rule_number: int) -> "NATBatchBuilder":
         """Delete source rule destination FQDN."""
-        path = self.mappers[self.mapper_key].get_source_rule_destination_fqdn_path(rule_number)
+        path = self._versioned_path(FQDN_NODE, "get_source_rule_destination_fqdn_path", rule_number)
         return self.add_delete(path)
 
     def set_source_rule_translation_options_address_mapping(
         self, rule_number: int, value: str
     ) -> "NATBatchBuilder":
         """Set source rule translation options address-mapping."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_options_address_mapping(
+        path = self._mapper().get_source_rule_translation_options_address_mapping(
             rule_number, value
         )
         return self.add_set(path)
@@ -350,7 +352,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete source rule translation options address-mapping."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_options_address_mapping_path(
+        path = self._mapper().get_source_rule_translation_options_address_mapping_path(
             rule_number
         )
         return self.add_delete(path)
@@ -359,7 +361,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, value: str
     ) -> "NATBatchBuilder":
         """Set source rule translation options port-mapping."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_options_port_mapping(
+        path = self._mapper().get_source_rule_translation_options_port_mapping(
             rule_number, value
         )
         return self.add_set(path)
@@ -368,7 +370,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete source rule translation options port-mapping."""
-        path = self.mappers[self.mapper_key].get_source_rule_translation_options_port_mapping_path(
+        path = self._mapper().get_source_rule_translation_options_port_mapping_path(
             rule_number
         )
         return self.add_delete(path)
@@ -377,7 +379,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str, weight: str
     ) -> "NATBatchBuilder":
         """Set source rule load-balance backend weight."""
-        path = self.mappers[self.mapper_key].get_source_rule_load_balance_backend_weight(
+        path = self._mapper().get_source_rule_load_balance_backend_weight(
             rule_number, backend, weight
         )
         return self.add_set(path)
@@ -386,7 +388,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
         """Delete source rule load-balance backend weight."""
-        path = self.mappers[self.mapper_key].get_source_rule_load_balance_backend_weight_path(
+        path = self._mapper().get_source_rule_load_balance_backend_weight_path(
             rule_number, backend
         )
         return self.add_delete(path)
@@ -397,26 +399,26 @@ class NATBatchBuilder(BatchBuilder):
 
     def set_destination_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Create destination NAT rule."""
-        path = self.mappers[self.mapper_key].get_destination_rule(rule_number)
+        path = self._mapper().get_destination_rule(rule_number)
         return self.add_set(path)
 
     def delete_destination_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination NAT rule."""
-        path = self.mappers[self.mapper_key].get_destination_rule(rule_number)
+        path = self._mapper().get_destination_rule(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_packet_type(
         self, rule_number: int, packet_type: str
     ) -> "NATBatchBuilder":
         """Set destination rule packet-type."""
-        path = self.mappers[self.mapper_key].get_destination_rule_packet_type(
+        path = self._mapper().get_destination_rule_packet_type(
             rule_number, packet_type
         )
         return self.add_set(path)
 
     def delete_destination_rule_packet_type(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule packet-type."""
-        path = self.mappers[self.mapper_key].get_destination_rule_packet_type_path(
+        path = self._mapper().get_destination_rule_packet_type_path(
             rule_number
         )
         return self.add_delete(path)
@@ -425,14 +427,14 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, description: str
     ) -> "NATBatchBuilder":
         """Set destination rule description."""
-        path = self.mappers[self.mapper_key].get_destination_rule_description(
+        path = self._mapper().get_destination_rule_description(
             rule_number, description
         )
         return self.add_set(path)
 
     def delete_destination_rule_description(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule description."""
-        path = self.mappers[self.mapper_key].get_destination_rule_description_path(
+        path = self._mapper().get_destination_rule_description_path(
             rule_number
         )
         return self.add_delete(path)
@@ -441,7 +443,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set destination rule destination address."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_address(
+        path = self._mapper().get_destination_rule_destination_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -450,7 +452,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule destination address."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_address_path(
+        path = self._mapper().get_destination_rule_destination_address_path(
             rule_number
         )
         return self.add_delete(path)
@@ -459,7 +461,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set destination rule destination group."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_group(
+        path = self._mapper().get_destination_rule_destination_group(
             rule_number, group_type, group_name
         )
         return self.add_set(path)
@@ -468,7 +470,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete destination rule destination group."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_group_path(
+        path = self._mapper().get_destination_rule_destination_group_path(
             rule_number, group_type
         )
         return self.add_delete(path)
@@ -477,7 +479,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set destination rule destination port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_port(
+        path = self._mapper().get_destination_rule_destination_port(
             rule_number, port
         )
         return self.add_set(path)
@@ -486,36 +488,36 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule destination port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_port_path(
+        path = self._mapper().get_destination_rule_destination_port_path(
             rule_number
         )
         return self.add_delete(path)
 
     def set_destination_rule_disable(self, rule_number: int) -> "NATBatchBuilder":
         """Set destination rule disable flag."""
-        path = self.mappers[self.mapper_key].get_destination_rule_disable(rule_number)
+        path = self._mapper().get_destination_rule_disable(rule_number)
         return self.add_set(path)
 
     def delete_destination_rule_disable(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule disable flag (enable the rule)."""
-        path = self.mappers[self.mapper_key].get_destination_rule_disable(rule_number)
+        path = self._mapper().get_destination_rule_disable(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_exclude(self, rule_number: int) -> "NATBatchBuilder":
         """Set destination rule exclude flag."""
-        path = self.mappers[self.mapper_key].get_destination_rule_exclude(rule_number)
+        path = self._mapper().get_destination_rule_exclude(rule_number)
         return self.add_set(path)
 
     def delete_destination_rule_exclude(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule exclude flag."""
-        path = self.mappers[self.mapper_key].get_destination_rule_exclude(rule_number)
+        path = self._mapper().get_destination_rule_exclude(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_load_balance_hash(
         self, rule_number: int, hash_type: str
     ) -> "NATBatchBuilder":
         """Set destination rule load-balance hash."""
-        path = self.mappers[self.mapper_key].get_destination_rule_load_balance_hash(
+        path = self._mapper().get_destination_rule_load_balance_hash(
             rule_number, hash_type
         )
         return self.add_set(path)
@@ -524,7 +526,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule load-balance hash."""
-        path = self.mappers[self.mapper_key].get_destination_rule_load_balance_hash_path(
+        path = self._mapper().get_destination_rule_load_balance_hash_path(
             rule_number
         )
         return self.add_delete(path)
@@ -533,7 +535,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
         """Set destination rule load-balance backend."""
-        path = self.mappers[self.mapper_key].get_destination_rule_load_balance_backend(
+        path = self._mapper().get_destination_rule_load_balance_backend(
             rule_number, backend
         )
         return self.add_set(path)
@@ -542,26 +544,26 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
         """Delete destination rule load-balance backend."""
-        path = self.mappers[self.mapper_key].get_destination_rule_load_balance_backend_path(
+        path = self._mapper().get_destination_rule_load_balance_backend_path(
             rule_number, backend
         )
         return self.add_delete(path)
 
     def set_destination_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Set destination rule log flag."""
-        path = self.mappers[self.mapper_key].get_destination_rule_log(rule_number)
+        path = self._mapper().get_destination_rule_log(rule_number)
         return self.add_set(path)
 
     def delete_destination_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule log flag."""
-        path = self.mappers[self.mapper_key].get_destination_rule_log(rule_number)
+        path = self._mapper().get_destination_rule_log(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_inbound_interface_name(
         self, rule_number: int, interface: str
     ) -> "NATBatchBuilder":
         """Set destination rule inbound-interface name."""
-        path = self.mappers[self.mapper_key].get_destination_rule_inbound_interface_name(
+        path = self._mapper().get_destination_rule_inbound_interface_name(
             rule_number, interface
         )
         return self.add_set(path)
@@ -570,7 +572,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule inbound-interface name."""
-        path = self.mappers[self.mapper_key].get_destination_rule_inbound_interface_name_path(
+        path = self._mapper().get_destination_rule_inbound_interface_name_path(
             rule_number
         )
         return self.add_delete(path)
@@ -579,7 +581,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group: str
     ) -> "NATBatchBuilder":
         """Set destination rule inbound-interface group."""
-        path = self.mappers[self.mapper_key].get_destination_rule_inbound_interface_group(
+        path = self._mapper().get_destination_rule_inbound_interface_group(
             rule_number, group
         )
         return self.add_set(path)
@@ -588,7 +590,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule inbound-interface group."""
-        path = self.mappers[self.mapper_key].get_destination_rule_inbound_interface_group_path(
+        path = self._mapper().get_destination_rule_inbound_interface_group_path(
             rule_number
         )
         return self.add_delete(path)
@@ -597,21 +599,21 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, protocol: str
     ) -> "NATBatchBuilder":
         """Set destination rule protocol."""
-        path = self.mappers[self.mapper_key].get_destination_rule_protocol(
+        path = self._mapper().get_destination_rule_protocol(
             rule_number, protocol
         )
         return self.add_set(path)
 
     def delete_destination_rule_protocol(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule protocol."""
-        path = self.mappers[self.mapper_key].get_destination_rule_protocol_path(rule_number)
+        path = self._mapper().get_destination_rule_protocol_path(rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_source_address(
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set destination rule source address."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_address(
+        path = self._mapper().get_destination_rule_source_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -620,7 +622,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule source address."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_address_path(
+        path = self._mapper().get_destination_rule_source_address_path(
             rule_number
         )
         return self.add_delete(path)
@@ -629,7 +631,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str, group_name: str
     ) -> "NATBatchBuilder":
         """Set destination rule source group."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_group(
+        path = self._mapper().get_destination_rule_source_group(
             rule_number, group_type, group_name
         )
         return self.add_set(path)
@@ -638,7 +640,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, group_type: str
     ) -> "NATBatchBuilder":
         """Delete destination rule source group."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_group_path(
+        path = self._mapper().get_destination_rule_source_group_path(
             rule_number, group_type
         )
         return self.add_delete(path)
@@ -647,14 +649,14 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set destination rule source port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_port(
+        path = self._mapper().get_destination_rule_source_port(
             rule_number, port
         )
         return self.add_set(path)
 
     def delete_destination_rule_source_port(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule source port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_port_path(
+        path = self._mapper().get_destination_rule_source_port_path(
             rule_number
         )
         return self.add_delete(path)
@@ -663,7 +665,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set destination rule translation address."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_address(
+        path = self._mapper().get_destination_rule_translation_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -672,7 +674,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule translation address."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_address_path(
+        path = self._mapper().get_destination_rule_translation_address_path(
             rule_number
         )
         return self.add_delete(path)
@@ -681,7 +683,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set destination rule translation port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_port(
+        path = self._mapper().get_destination_rule_translation_port(
             rule_number, port
         )
         return self.add_set(path)
@@ -690,7 +692,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule translation port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_port_path(
+        path = self._mapper().get_destination_rule_translation_port_path(
             rule_number
         )
         return self.add_delete(path)
@@ -699,31 +701,31 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, fqdn: str
     ) -> "NATBatchBuilder":
         """Set destination rule source FQDN."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_fqdn(rule_number, fqdn)
+        path = self._versioned_path(FQDN_NODE, "get_destination_rule_source_fqdn", rule_number, fqdn)
         return self.add_set(path)
 
     def delete_destination_rule_source_fqdn(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule source FQDN."""
-        path = self.mappers[self.mapper_key].get_destination_rule_source_fqdn_path(rule_number)
+        path = self._versioned_path(FQDN_NODE, "get_destination_rule_source_fqdn_path", rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_destination_fqdn(
         self, rule_number: int, fqdn: str
     ) -> "NATBatchBuilder":
         """Set destination rule destination FQDN."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_fqdn(rule_number, fqdn)
+        path = self._versioned_path(FQDN_NODE, "get_destination_rule_destination_fqdn", rule_number, fqdn)
         return self.add_set(path)
 
     def delete_destination_rule_destination_fqdn(self, rule_number: int) -> "NATBatchBuilder":
         """Delete destination rule destination FQDN."""
-        path = self.mappers[self.mapper_key].get_destination_rule_destination_fqdn_path(rule_number)
+        path = self._versioned_path(FQDN_NODE, "get_destination_rule_destination_fqdn_path", rule_number)
         return self.add_delete(path)
 
     def set_destination_rule_translation_options_address_mapping(
         self, rule_number: int, value: str
     ) -> "NATBatchBuilder":
         """Set destination rule translation options address-mapping."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_options_address_mapping(
+        path = self._mapper().get_destination_rule_translation_options_address_mapping(
             rule_number, value
         )
         return self.add_set(path)
@@ -732,7 +734,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule translation options address-mapping."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_options_address_mapping_path(
+        path = self._mapper().get_destination_rule_translation_options_address_mapping_path(
             rule_number
         )
         return self.add_delete(path)
@@ -741,7 +743,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, value: str
     ) -> "NATBatchBuilder":
         """Set destination rule translation options port-mapping."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_options_port_mapping(
+        path = self._mapper().get_destination_rule_translation_options_port_mapping(
             rule_number, value
         )
         return self.add_set(path)
@@ -750,7 +752,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule translation options port-mapping."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_options_port_mapping_path(
+        path = self._mapper().get_destination_rule_translation_options_port_mapping_path(
             rule_number
         )
         return self.add_delete(path)
@@ -759,7 +761,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, port: str
     ) -> "NATBatchBuilder":
         """Set destination rule translation redirect port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_redirect_port(
+        path = self._mapper().get_destination_rule_translation_redirect_port(
             rule_number, port
         )
         return self.add_set(path)
@@ -768,7 +770,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete destination rule translation redirect port."""
-        path = self.mappers[self.mapper_key].get_destination_rule_translation_redirect_port_path(
+        path = self._mapper().get_destination_rule_translation_redirect_port_path(
             rule_number
         )
         return self.add_delete(path)
@@ -777,7 +779,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str, weight: str
     ) -> "NATBatchBuilder":
         """Set destination rule load-balance backend weight."""
-        path = self.mappers[self.mapper_key].get_destination_rule_load_balance_backend_weight(
+        path = self._mapper().get_destination_rule_load_balance_backend_weight(
             rule_number, backend, weight
         )
         return self.add_set(path)
@@ -786,7 +788,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, backend: str
     ) -> "NATBatchBuilder":
         """Delete destination rule load-balance backend weight."""
-        path = self.mappers[self.mapper_key].get_destination_rule_load_balance_backend_weight_path(
+        path = self._mapper().get_destination_rule_load_balance_backend_weight_path(
             rule_number, backend
         )
         return self.add_delete(path)
@@ -797,43 +799,43 @@ class NATBatchBuilder(BatchBuilder):
 
     def set_static_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Create static NAT rule."""
-        path = self.mappers[self.mapper_key].get_static_rule(rule_number)
+        path = self._mapper().get_static_rule(rule_number)
         return self.add_set(path)
 
     def delete_static_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Delete static NAT rule."""
-        path = self.mappers[self.mapper_key].get_static_rule(rule_number)
+        path = self._mapper().get_static_rule(rule_number)
         return self.add_delete(path)
 
     def set_static_rule_description(
         self, rule_number: int, description: str
     ) -> "NATBatchBuilder":
         """Set static rule description."""
-        path = self.mappers[self.mapper_key].get_static_rule_description(
+        path = self._mapper().get_static_rule_description(
             rule_number, description
         )
         return self.add_set(path)
 
     def delete_static_rule_description(self, rule_number: int) -> "NATBatchBuilder":
         """Delete static rule description."""
-        path = self.mappers[self.mapper_key].get_static_rule_description_path(rule_number)
+        path = self._mapper().get_static_rule_description_path(rule_number)
         return self.add_delete(path)
 
     def set_static_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Set static rule log flag."""
-        path = self.mappers[self.mapper_key].get_static_rule_log(rule_number)
+        path = self._mapper().get_static_rule_log(rule_number)
         return self.add_set(path)
 
     def delete_static_rule_log(self, rule_number: int) -> "NATBatchBuilder":
         """Delete static rule log flag."""
-        path = self.mappers[self.mapper_key].get_static_rule_log(rule_number)
+        path = self._mapper().get_static_rule_log(rule_number)
         return self.add_delete(path)
 
     def set_static_rule_destination_address(
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set static rule destination address."""
-        path = self.mappers[self.mapper_key].get_static_rule_destination_address(
+        path = self._mapper().get_static_rule_destination_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -842,7 +844,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete static rule destination address."""
-        path = self.mappers[self.mapper_key].get_static_rule_destination_address_path(
+        path = self._mapper().get_static_rule_destination_address_path(
             rule_number
         )
         return self.add_delete(path)
@@ -851,14 +853,14 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, interface: str
     ) -> "NATBatchBuilder":
         """Set static rule inbound-interface."""
-        path = self.mappers[self.mapper_key].get_static_rule_inbound_interface(
+        path = self._mapper().get_static_rule_inbound_interface(
             rule_number, interface
         )
         return self.add_set(path)
 
     def delete_static_rule_inbound_interface(self, rule_number: int) -> "NATBatchBuilder":
         """Delete static rule inbound-interface."""
-        path = self.mappers[self.mapper_key].get_static_rule_inbound_interface_path(
+        path = self._mapper().get_static_rule_inbound_interface_path(
             rule_number
         )
         return self.add_delete(path)
@@ -867,7 +869,7 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int, address: str
     ) -> "NATBatchBuilder":
         """Set static rule translation address."""
-        path = self.mappers[self.mapper_key].get_static_rule_translation_address(
+        path = self._mapper().get_static_rule_translation_address(
             rule_number, address
         )
         return self.add_set(path)
@@ -876,149 +878,161 @@ class NATBatchBuilder(BatchBuilder):
         self, rule_number: int
     ) -> "NATBatchBuilder":
         """Delete static rule translation address."""
-        path = self.mappers[self.mapper_key].get_static_rule_translation_address_path(
+        path = self._mapper().get_static_rule_translation_address_path(
             rule_number
         )
         return self.add_delete(path)
 
     # ========================================================================
-    # CGNAT Operations (VyOS 1.5+)
+    # CGNAT Operations (1.5 only)
     # ========================================================================
+
+    def delete_cgnat(self) -> "NATBatchBuilder":
+        """Delete the whole CGNAT tree (pools and rules depend on each other)."""
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat")
+        return self.add_delete(path)
 
     def set_cgnat_log_allocation(self) -> "NATBatchBuilder":
         """Enable CGNAT log-allocation."""
-        path = self.mappers[self.mapper_key].get_cgnat_log_allocation()
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_log_allocation")
         return self.add_set(path)
 
     def delete_cgnat_log_allocation(self) -> "NATBatchBuilder":
         """Disable CGNAT log-allocation."""
-        path = self.mappers[self.mapper_key].get_cgnat_log_allocation()
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_log_allocation")
         return self.add_delete(path)
 
     # -- External Pool --
 
     def set_cgnat_pool_external(self, pool_name: str) -> "NATBatchBuilder":
         """Create CGNAT external pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external(pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external", pool_name)
         return self.add_set(path)
 
     def delete_cgnat_pool_external(self, pool_name: str) -> "NATBatchBuilder":
         """Delete CGNAT external pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external(pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external", pool_name)
         return self.add_delete(path)
 
     def set_cgnat_pool_external_port_range(
         self, pool_name: str, port_range: str
     ) -> "NATBatchBuilder":
         """Set CGNAT external pool external-port-range."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_port_range(pool_name, port_range)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_port_range", pool_name, port_range)
         return self.add_set(path)
 
     def delete_cgnat_pool_external_port_range(self, pool_name: str) -> "NATBatchBuilder":
         """Delete CGNAT external pool external-port-range."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_port_range_path(pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_port_range_path", pool_name)
         return self.add_delete(path)
 
     def set_cgnat_pool_external_per_user_limit_port(
         self, pool_name: str, port: str
     ) -> "NATBatchBuilder":
         """Set CGNAT external pool per-user-limit port."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_per_user_limit_port(pool_name, port)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_per_user_limit_port", pool_name, port)
         return self.add_set(path)
 
     def delete_cgnat_pool_external_per_user_limit_port(self, pool_name: str) -> "NATBatchBuilder":
         """Delete CGNAT external pool per-user-limit port."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_per_user_limit_port_path(pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_per_user_limit_port_path", pool_name)
+        return self.add_delete(path)
+
+    def delete_cgnat_pool_external_per_user_limit(self, pool_name: str) -> "NATBatchBuilder":
+        """Delete CGNAT external pool per-user-limit (the port delete leaves the empty node)."""
+        path = self._versioned_path(
+            CGNAT_NODE, "get_cgnat_pool_external_per_user_limit_path", pool_name
+        )
         return self.add_delete(path)
 
     def set_cgnat_pool_external_range(
         self, pool_name: str, ip_range: str
     ) -> "NATBatchBuilder":
         """Add CGNAT external pool range."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_range(pool_name, ip_range)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_range", pool_name, ip_range)
         return self.add_set(path)
 
     def delete_cgnat_pool_external_range(
         self, pool_name: str, ip_range: str
     ) -> "NATBatchBuilder":
         """Delete CGNAT external pool range."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_range(pool_name, ip_range)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_range", pool_name, ip_range)
         return self.add_delete(path)
 
     def set_cgnat_pool_external_range_seq(
         self, pool_name: str, ip_range: str, seq: str
     ) -> "NATBatchBuilder":
         """Set CGNAT external pool range sequence."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_range_seq(pool_name, ip_range, seq)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_range_seq", pool_name, ip_range, seq)
         return self.add_set(path)
 
     def delete_cgnat_pool_external_range_seq(
         self, pool_name: str, ip_range: str
     ) -> "NATBatchBuilder":
         """Delete CGNAT external pool range sequence."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_external_range_seq_path(pool_name, ip_range)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_external_range_seq_path", pool_name, ip_range)
         return self.add_delete(path)
 
     # -- Internal Pool --
 
     def set_cgnat_pool_internal(self, pool_name: str) -> "NATBatchBuilder":
         """Create CGNAT internal pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_internal(pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_internal", pool_name)
         return self.add_set(path)
 
     def delete_cgnat_pool_internal(self, pool_name: str) -> "NATBatchBuilder":
         """Delete CGNAT internal pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_internal(pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_internal", pool_name)
         return self.add_delete(path)
 
     def set_cgnat_pool_internal_range(
         self, pool_name: str, ip_range: str
     ) -> "NATBatchBuilder":
         """Add CGNAT internal pool range."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_internal_range(pool_name, ip_range)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_internal_range", pool_name, ip_range)
         return self.add_set(path)
 
     def delete_cgnat_pool_internal_range(
         self, pool_name: str, ip_range: str
     ) -> "NATBatchBuilder":
         """Delete CGNAT internal pool range."""
-        path = self.mappers[self.mapper_key].get_cgnat_pool_internal_range(pool_name, ip_range)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_pool_internal_range", pool_name, ip_range)
         return self.add_delete(path)
 
     # -- CGNAT Rules --
 
     def set_cgnat_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Create CGNAT rule."""
-        path = self.mappers[self.mapper_key].get_cgnat_rule(rule_number)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_rule", rule_number)
         return self.add_set(path)
 
     def delete_cgnat_rule(self, rule_number: int) -> "NATBatchBuilder":
         """Delete CGNAT rule."""
-        path = self.mappers[self.mapper_key].get_cgnat_rule(rule_number)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_rule", rule_number)
         return self.add_delete(path)
 
     def set_cgnat_rule_source_pool(
         self, rule_number: int, pool_name: str
     ) -> "NATBatchBuilder":
         """Set CGNAT rule source pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_rule_source_pool(rule_number, pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_rule_source_pool", rule_number, pool_name)
         return self.add_set(path)
 
     def delete_cgnat_rule_source_pool(self, rule_number: int) -> "NATBatchBuilder":
         """Delete CGNAT rule source pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_rule_source_pool_path(rule_number)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_rule_source_pool_path", rule_number)
         return self.add_delete(path)
 
     def set_cgnat_rule_translation_pool(
         self, rule_number: int, pool_name: str
     ) -> "NATBatchBuilder":
         """Set CGNAT rule translation pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_rule_translation_pool(rule_number, pool_name)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_rule_translation_pool", rule_number, pool_name)
         return self.add_set(path)
 
     def delete_cgnat_rule_translation_pool(self, rule_number: int) -> "NATBatchBuilder":
         """Delete CGNAT rule translation pool."""
-        path = self.mappers[self.mapper_key].get_cgnat_rule_translation_pool_path(rule_number)
+        path = self._versioned_path(CGNAT_NODE, "get_cgnat_rule_translation_pool_path", rule_number)
         return self.add_delete(path)
 
     # ========================================================================
@@ -1027,15 +1041,12 @@ class NATBatchBuilder(BatchBuilder):
 
     def get_capabilities(self) -> Dict[str, Any]:
         """Get capabilities for the current VyOS version."""
-        is_v15 = "1.5" in self.version
-        fqdn_supported = "fqdn" in self.mappers[self.mapper_key].versioned_rule_match_nodes()
+        versioned = self._mapper().versioned_nodes()
+        cgnat_supported = CGNAT_NODE in versioned
+        fqdn_supported = FQDN_NODE in versioned
 
         capabilities = {
             "version": self.version,
-            "version_info": {
-                "is_1_4": "1.4" in self.version,
-                "is_1_5": is_v15,
-            },
             "nat_types": {
                 "source": {
                     "supported": True,
@@ -1050,13 +1061,12 @@ class NATBatchBuilder(BatchBuilder):
                     "description": "Static 1:1 NAT mapping"
                 },
                 "cgnat": {
-                    "supported": is_v15,
-                    "description": "Carrier-grade NAT (CGNAT) - VyOS 1.5+ only"
+                    "supported": cgnat_supported,
+                    "description": "Carrier-grade NAT (CGNAT) with internal/external pools"
                 }
             },
             "features": {
                 "fqdn": {"supported": fqdn_supported, "description": "FQDN-based matching for source/destination"},
-                "cgnat": {"supported": is_v15, "description": "Carrier-grade NAT with internal/external pools"},
                 "translation_options": {"supported": True, "description": "Translation address-mapping and port-mapping options"},
                 "translation_redirect": {"supported": True, "description": "Destination NAT redirect port"},
                 "load_balance_weight": {"supported": True, "description": "Backend weight for load balancing"},
@@ -1180,6 +1190,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_static_rule_translation_address",
                 ],
                 "cgnat": [
+                    "delete_cgnat",
                     "set_cgnat_log_allocation",
                     "delete_cgnat_log_allocation",
                     "set_cgnat_pool_external",
@@ -1188,6 +1199,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_cgnat_pool_external_port_range",
                     "set_cgnat_pool_external_per_user_limit_port",
                     "delete_cgnat_pool_external_per_user_limit_port",
+                    "delete_cgnat_pool_external_per_user_limit",
                     "set_cgnat_pool_external_range",
                     "delete_cgnat_pool_external_range",
                     "set_cgnat_pool_external_range_seq",
@@ -1202,7 +1214,7 @@ class NATBatchBuilder(BatchBuilder):
                     "delete_cgnat_rule_source_pool",
                     "set_cgnat_rule_translation_pool",
                     "delete_cgnat_rule_translation_pool",
-                ] if is_v15 else []
+                ] if cgnat_supported else []
             }
         }
         if not fqdn_supported:

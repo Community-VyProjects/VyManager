@@ -1,9 +1,22 @@
 import { apiClient } from "./client";
+import type { ApiError } from "../types/api";
 import {
   flattenDestinationRule,
   flattenSourceRule,
   flattenStaticRule,
 } from "./nat-reorder";
+import {
+  externalPoolOps,
+  internalPoolOps,
+  logAllocationOps,
+  poolDeleteOps,
+  removeCGNATOps,
+  ruleOps,
+  type CGNATExternalPoolFields,
+  type CGNATInternalPoolFields,
+  type CGNATPoolKind,
+  type CGNATRuleFields,
+} from "./cgnat-save-ops";
 
 // ==================== Type Definitions ====================
 
@@ -150,11 +163,12 @@ export interface NATCapabilities {
     };
   };
   features: Record<string, { supported: boolean; description: string }>;
-  version_info: Record<string, boolean>;
   operations: {
     source_nat: string[];
     destination_nat: string[];
     static_nat: string[];
+    /** Empty on a version without `nat cgnat`. */
+    cgnat: string[];
   };
   device_name: string;
 }
@@ -175,6 +189,20 @@ export interface VyOSResponse {
   success: boolean;
   data?: Record<string, unknown> | null;
   error?: string | null;
+}
+
+const NO_CHANGES: VyOSResponse = { success: true, data: null };
+
+/**
+ * A rejected commit comes back as HTTP 200 with `success: false`; throw an ApiError carrying the
+ * device error so the dialog stays open and shows it. Used by the CGNAT methods.
+ */
+function throwIfFailed(result: VyOSResponse): VyOSResponse {
+  if (!result.success) {
+    const error: ApiError = { message: result.error || "" };
+    throw error;
+  }
+  return result;
 }
 
 // ==================== NAT Service ====================
@@ -1230,13 +1258,6 @@ class NATService {
     return apiClient.post<{ success: boolean }>("/vyos/config/refresh", {});
   }
 
-  private flattenCGNATRule(rule: CGNATRule): Record<string, unknown> {
-    const data: Record<string, unknown> = {};
-    if (rule.source_pool) data.source_pool = rule.source_pool;
-    if (rule.translation_pool) data.translation_pool = rule.translation_pool;
-    return data;
-  }
-
   /**
    * Delete a rule and compact remaining rules to fill gaps.
    * After deletion, renumbers all rules sequentially starting from 100.
@@ -1285,6 +1306,7 @@ class NATService {
 
   /**
    * Delete a CGNAT rule and compact remaining CGNAT rules sequentially from 100.
+   * A rejected commit throws an ApiError carrying the device error.
    */
   async deleteAndCompactCGNATRules(ruleNumber: number): Promise<VyOSResponse> {
     // Fetch config BEFORE deleting so the delete + compaction happen in ONE commit
@@ -1294,26 +1316,26 @@ class NATService {
 
     const remainingRules = (config.cgnat?.rules ?? [])
       .filter(r => r.rule_number !== ruleNumber)
-      .sort((a, b) => a.rule_number - b.rule_number)
-      .map(r => ({ rule_number: r.rule_number, data: this.flattenCGNATRule(r) }));
+      .sort((a, b) => a.rule_number - b.rule_number);
 
-    const reorderItems = [
+    const rules = [
       { old_number: ruleNumber, new_number: null, rule_data: {} as Record<string, unknown> },
       ...remainingRules.map((r, idx) => ({
         old_number: r.rule_number,
         new_number: 100 + idx,
-        rule_data: r.data,
+        rule_data: { source_pool: r.source_pool, translation_pool: r.translation_pool } as Record<string, unknown>,
       })),
     ];
 
-    return this.reorderRules("cgnat", reorderItems);
+    const result = await apiClient.post<VyOSResponse>("/vyos/nat/reorder", { nat_type: "cgnat", rules });
+    return throwIfFailed(result);
   }
 
   /**
    * Reorder NAT rules in a single batch operation
    */
   async reorderRules(
-    natType: "source" | "destination" | "static" | "cgnat",
+    natType: "source" | "destination" | "static",
     rules: Array<{
       old_number: number;
       new_number: number | null;
@@ -1333,330 +1355,55 @@ class NATService {
   // ==================== CGNAT Methods ====================
 
   /**
-   * Create a CGNAT external pool
+   * POST one CGNAT batch; an empty one is not sent. A rejected commit (HTTP 200 with
+   * `success: false`) throws an ApiError carrying the device error, so the dialog stays open.
    */
-  async createExternalPool(
-    poolName: string,
-    config: {
-      external_port_range?: string;
-      per_user_limit_port?: string;
-      ranges?: Array<{ range: string; seq?: string }>;
-    }
+  private async cgnatBatch(
+    target: { item_name?: string; rule_number?: number },
+    operations: NATBatchOperation[]
   ): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    // Create the pool
-    operations.push({ op: "set_cgnat_external_pool" });
-
-    // External port range
-    if (config.external_port_range) {
-      operations.push({ op: "set_cgnat_external_pool_port_range", value: config.external_port_range });
-    }
-
-    // Per-user limit port
-    if (config.per_user_limit_port) {
-      operations.push({ op: "set_cgnat_external_pool_per_user_limit_port", value: config.per_user_limit_port });
-    }
-
-    // Ranges
-    if (config.ranges) {
-      for (const r of config.ranges) {
-        const rangeValue = r.seq
-          ? JSON.stringify({ range: r.range, seq: r.seq })
-          : JSON.stringify({ range: r.range });
-        operations.push({ op: "set_cgnat_external_pool_range", value: rangeValue });
-      }
-    }
-
-    const result = await this.batchConfigure({
-      item_name: poolName,
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create CGNAT external pool");
-    }
-
-    return result;
+    if (operations.length === 0) return NO_CHANGES;
+    return throwIfFailed(await this.batchConfigure({ ...target, nat_type: "cgnat", operations }));
   }
 
-  /**
-   * Update a CGNAT external pool
-   */
-  async updateExternalPool(
-    poolName: string,
-    config: {
-      external_port_range?: string;
-      per_user_limit_port?: string;
-      ranges?: Array<{ range: string; seq?: string }>;
-      delete_external_port_range?: boolean;
-      delete_per_user_limit_port?: boolean;
-      delete_ranges?: string[];
-    }
+  /** Create (`original` null) or edit a CGNAT external pool. */
+  async saveCGNATExternalPool(
+    original: CGNATExternalPool | null,
+    updated: CGNATExternalPoolFields
   ): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    // Handle deletions
-    if (config.delete_external_port_range) {
-      operations.push({ op: "delete_cgnat_external_pool_port_range" });
-    } else if (config.external_port_range) {
-      operations.push({ op: "set_cgnat_external_pool_port_range", value: config.external_port_range });
-    }
-
-    if (config.delete_per_user_limit_port) {
-      operations.push({ op: "delete_cgnat_external_pool_per_user_limit_port" });
-    } else if (config.per_user_limit_port) {
-      operations.push({ op: "set_cgnat_external_pool_per_user_limit_port", value: config.per_user_limit_port });
-    }
-
-    // Delete old ranges
-    if (config.delete_ranges) {
-      for (const r of config.delete_ranges) {
-        operations.push({ op: "delete_cgnat_external_pool_range", value: r });
-      }
-    }
-
-    // Set new ranges
-    if (config.ranges) {
-      for (const r of config.ranges) {
-        const rangeValue = r.seq
-          ? JSON.stringify({ range: r.range, seq: r.seq })
-          : JSON.stringify({ range: r.range });
-        operations.push({ op: "set_cgnat_external_pool_range", value: rangeValue });
-      }
-    }
-
-    const result = await this.batchConfigure({
-      item_name: poolName,
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update CGNAT external pool");
-    }
-
-    return result;
+    const name = original ? original.name : updated.name.trim();
+    return this.cgnatBatch({ item_name: name }, externalPoolOps(original, updated));
   }
 
-  /**
-   * Delete a CGNAT external pool
-   */
-  async deleteExternalPool(poolName: string): Promise<VyOSResponse> {
-    const result = await this.batchConfigure({
-      item_name: poolName,
-      nat_type: "cgnat",
-      operations: [{ op: "delete_cgnat_external_pool" }]
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete CGNAT external pool");
-    }
-
-    return result;
-  }
-
-  /**
-   * Create a CGNAT internal pool
-   */
-  async createInternalPool(
-    poolName: string,
-    config: {
-      ranges: string[];
-    }
+  /** Create (`original` null) or edit a CGNAT internal pool. */
+  async saveCGNATInternalPool(
+    original: CGNATInternalPool | null,
+    updated: CGNATInternalPoolFields
   ): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    // Create the pool
-    operations.push({ op: "set_cgnat_internal_pool" });
-
-    // Ranges
-    for (const r of config.ranges) {
-      operations.push({ op: "set_cgnat_internal_pool_range", value: r });
-    }
-
-    const result = await this.batchConfigure({
-      item_name: poolName,
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create CGNAT internal pool");
-    }
-
-    return result;
+    const name = original ? original.name : updated.name.trim();
+    return this.cgnatBatch({ item_name: name }, internalPoolOps(original, updated));
   }
 
-  /**
-   * Update a CGNAT internal pool
-   */
-  async updateInternalPool(
-    poolName: string,
-    config: {
-      ranges?: string[];
-      delete_ranges?: string[];
-    }
-  ): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    // Delete old ranges
-    if (config.delete_ranges) {
-      for (const r of config.delete_ranges) {
-        operations.push({ op: "delete_cgnat_internal_pool_range", value: r });
-      }
-    }
-
-    // Set new ranges
-    if (config.ranges) {
-      for (const r of config.ranges) {
-        operations.push({ op: "set_cgnat_internal_pool_range", value: r });
-      }
-    }
-
-    const result = await this.batchConfigure({
-      item_name: poolName,
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update CGNAT internal pool");
-    }
-
-    return result;
+  async deleteCGNATPool(kind: CGNATPoolKind, name: string): Promise<VyOSResponse> {
+    return this.cgnatBatch({ item_name: name }, poolDeleteOps(kind));
   }
 
-  /**
-   * Delete a CGNAT internal pool
-   */
-  async deleteInternalPool(poolName: string): Promise<VyOSResponse> {
-    const result = await this.batchConfigure({
-      item_name: poolName,
-      nat_type: "cgnat",
-      operations: [{ op: "delete_cgnat_internal_pool" }]
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete CGNAT internal pool");
-    }
-
-    return result;
-  }
-
-  /**
-   * Create a CGNAT rule
-   */
-  async createCGNATRule(
+  /** Create (`original` null, number from `nextCGNATRuleNumber`) or re-point a CGNAT rule. */
+  async saveCGNATRule(
+    original: CGNATRule | null,
     ruleNumber: number,
-    config: {
-      source_pool?: string;
-      translation_pool?: string;
-    }
+    updated: CGNATRuleFields
   ): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    // Create the rule
-    operations.push({ op: "set_cgnat_rule" });
-
-    // Source pool
-    if (config.source_pool) {
-      operations.push({ op: "set_cgnat_rule_source_pool", value: config.source_pool });
-    }
-
-    // Translation pool
-    if (config.translation_pool) {
-      operations.push({ op: "set_cgnat_rule_translation_pool", value: config.translation_pool });
-    }
-
-    const result = await this.batchConfigure({
-      rule_number: ruleNumber,
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create CGNAT rule");
-    }
-
-    return result;
+    return this.cgnatBatch({ rule_number: original ? original.rule_number : ruleNumber }, ruleOps(original, updated));
   }
 
-  /**
-   * Update a CGNAT rule
-   */
-  async updateCGNATRule(
-    ruleNumber: number,
-    config: {
-      source_pool?: string;
-      translation_pool?: string;
-    }
-  ): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    // Source pool
-    if (config.source_pool) {
-      operations.push({ op: "set_cgnat_rule_source_pool", value: config.source_pool });
-    }
-
-    // Translation pool
-    if (config.translation_pool) {
-      operations.push({ op: "set_cgnat_rule_translation_pool", value: config.translation_pool });
-    }
-
-    const result = await this.batchConfigure({
-      rule_number: ruleNumber,
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update CGNAT rule");
-    }
-
-    return result;
+  async setCGNATLogAllocation(original: boolean, updated: boolean): Promise<VyOSResponse> {
+    return this.cgnatBatch({}, logAllocationOps(original, updated));
   }
 
-  /**
-   * Delete a CGNAT rule
-   */
-  async deleteCGNATRule(ruleNumber: number): Promise<VyOSResponse> {
-    const result = await this.batchConfigure({
-      rule_number: ruleNumber,
-      nat_type: "cgnat",
-      operations: [{ op: "delete_cgnat_rule" }]
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete CGNAT rule");
-    }
-
-    return result;
-  }
-
-  /**
-   * Toggle CGNAT log-allocation setting
-   */
-  async setCGNATLogAllocation(enable: boolean): Promise<VyOSResponse> {
-    const operations: NATBatchOperation[] = [];
-
-    if (enable) {
-      operations.push({ op: "set_cgnat_log_allocation" });
-    } else {
-      operations.push({ op: "delete_cgnat_log_allocation" });
-    }
-
-    const result = await this.batchConfigure({
-      nat_type: "cgnat",
-      operations
-    });
-
-    if (!result.success) {
-      throw new Error(result.error || "Failed to set CGNAT log allocation");
-    }
-
-    return result;
+  /** `delete nat cgnat`: the only way to drop the last rule while pools exist. */
+  async removeCGNAT(): Promise<VyOSResponse> {
+    return this.cgnatBatch({}, removeCGNATOps());
   }
 }
 

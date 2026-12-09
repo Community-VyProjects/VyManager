@@ -1,0 +1,205 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { useTranslations } from "next-intl";
+import { Plus, Trash2 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { natService, type CGNATExternalPool } from "@/lib/api/nat";
+import {
+  externalPoolProblem,
+  type CGNATExternalPoolFields,
+  type CGNATExternalRangeRow,
+} from "@/lib/api/cgnat-save-ops";
+import type { ApiError } from "@/lib/types/api";
+
+interface CGNATExternalPoolDialogProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** The edited pool, null to create one. */
+  pool: CGNATExternalPool | null;
+  /** Configured external pool names, for the create name check. */
+  existingNames: string[];
+  onSuccess: () => void;
+}
+
+const BLANK_ROW: CGNATExternalRangeRow = { range: "", seq: "" };
+
+function initialFields(pool: CGNATExternalPool | null): CGNATExternalPoolFields {
+  return {
+    name: pool?.name ?? "",
+    portRange: pool?.external_port_range ?? "",
+    perUserLimitPort: pool?.per_user_limit_port ?? "",
+    ranges: pool && pool.ranges.length > 0
+      ? pool.ranges.map((row) => ({ range: row.range, seq: row.seq ?? "" }))
+      : [BLANK_ROW],
+  };
+}
+
+/** Create or edit `nat cgnat pool external <name>`. The page remounts it (key) on every open. */
+export function CGNATExternalPoolDialog({
+  open,
+  onOpenChange,
+  pool,
+  existingNames,
+  onSuccess,
+}: CGNATExternalPoolDialogProps) {
+  const t = useTranslations("nat");
+  const tc = useTranslations("common");
+  const [fields, setFields] = useState<CGNATExternalPoolFields>(() => initialFields(pool));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const setRow = (index: number, patch: Partial<CGNATExternalRangeRow>) =>
+    setFields((f) => ({ ...f, ranges: f.ranges.map((row, i) => (i === index ? { ...row, ...patch } : row)) }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && saving) return;
+    onOpenChange(next);
+  };
+
+  const handleSave = async (event: FormEvent) => {
+    event.preventDefault();
+    const problem = externalPoolProblem(fields, pool ? null : existingNames);
+    if (problem) {
+      setError(t(`cgnat.problems.${problem.key}`, problem.values));
+      return;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      await natService.saveCGNATExternalPool(pool, fields);
+    } catch (err) {
+      setError((err as ApiError).message || tc("operationFailed"));
+      return;
+    } finally {
+      setSaving(false);
+    }
+    onOpenChange(false);
+    onSuccess();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+        <form onSubmit={handleSave} noValidate className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{pool ? t("cgnat.editExternalPool") : t("cgnat.createExternalPool")}</DialogTitle>
+            <DialogDescription>{t("cgnat.externalPoolDescription")}</DialogDescription>
+          </DialogHeader>
+
+          <FormErrorLine message={error} />
+
+          <div className="space-y-2">
+            <Label htmlFor="cgnat-ext-name">{t("cgnat.poolName")}</Label>
+            <Input
+              id="cgnat-ext-name"
+              value={fields.name}
+              onChange={(e) => setFields((f) => ({ ...f, name: e.target.value }))}
+              placeholder={t("form.example", { value: "CGN-EXT" })}
+              disabled={!!pool || saving}
+              className="font-mono"
+            />
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="cgnat-ext-port-range">{t("cgnat.externalPortRange")}</Label>
+              <Input
+                id="cgnat-ext-port-range"
+                value={fields.portRange}
+                onChange={(e) => setFields((f) => ({ ...f, portRange: e.target.value }))}
+                placeholder="1024-65535"
+                disabled={saving}
+                className="font-mono"
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="cgnat-ext-per-user">{t("cgnat.perUserPortLimit")}</Label>
+              <Input
+                id="cgnat-ext-per-user"
+                inputMode="numeric"
+                value={fields.perUserLimitPort}
+                onChange={(e) => setFields((f) => ({ ...f, perUserLimitPort: e.target.value }))}
+                placeholder="2000"
+                disabled={saving}
+                className="font-mono"
+              />
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            <div className="flex items-center justify-between">
+              <Label>{t("cgnat.ipRanges")}</Label>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                disabled={saving}
+                onClick={() => setFields((f) => ({ ...f, ranges: [...f.ranges, BLANK_ROW] }))}
+              >
+                <Plus className="h-3.5 w-3.5 mr-1" />
+                {t("cgnat.addRange")}
+              </Button>
+            </div>
+            <div className="space-y-2">
+              {fields.ranges.map((row, index) => (
+                <div key={index} className="flex items-center gap-2">
+                  <Input
+                    value={row.range}
+                    onChange={(e) => setRow(index, { range: e.target.value })}
+                    placeholder={t("cgnat.externalRangePlaceholder")}
+                    aria-label={t("cgnat.rangeLabel", { number: index + 1 })}
+                    disabled={saving}
+                    className="font-mono text-sm"
+                  />
+                  <Input
+                    value={row.seq}
+                    inputMode="numeric"
+                    onChange={(e) => setRow(index, { seq: e.target.value })}
+                    placeholder={t("cgnat.seq")}
+                    aria-label={t("cgnat.seqLabel", { number: index + 1 })}
+                    disabled={saving}
+                    className="w-24 font-mono text-sm"
+                  />
+                  {fields.ranges.length > 1 && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      aria-label={t("cgnat.removeRangeRow", { number: index + 1 })}
+                      disabled={saving}
+                      onClick={() => setFields((f) => ({ ...f, ranges: f.ranges.filter((_, i) => i !== index) }))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={saving}>
+              {saving ? tc("saving") : tc("save")}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}

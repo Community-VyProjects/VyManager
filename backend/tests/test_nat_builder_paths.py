@@ -14,7 +14,7 @@ import pytest
 from tests.dispatchable_ops import dispatchable_ops
 from tests.test_nat_dnat_port_mapping import CASES as DNAT_PORT_MAPPING_CASES
 from tests.test_nat_fqdn_version_gate import BUILDER_CASES as FQDN_CASES
-from vyos_builders.nat.nat import NATBatchBuilder
+from vyos_builders.nat import NATBatchBuilder
 
 
 def _run(version, method, args, op, expected_path):
@@ -135,8 +135,10 @@ def test_nat_common_paths(method, args, op, expected_path, version):
 
 
 V15_ONLY_CASES = [
+    ('delete_cgnat', (), 'delete', ['nat', 'cgnat']),
     ('delete_cgnat_log_allocation', (), 'delete', ['nat', 'cgnat', 'log-allocation']),
     ('delete_cgnat_pool_external', ('POOL1',), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1']),
+    ('delete_cgnat_pool_external_per_user_limit', ('POOL1',), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1', 'per-user-limit']),
     ('delete_cgnat_pool_external_per_user_limit_port', ('POOL1',), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1', 'per-user-limit', 'port']),
     ('delete_cgnat_pool_external_port_range', ('POOL1',), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1', 'external-port-range']),
     ('delete_cgnat_pool_external_range', ('POOL1', '192.0.2.0/24'), 'delete', ['nat', 'cgnat', 'pool', 'external', 'POOL1', 'range', '192.0.2.0/24']),

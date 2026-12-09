@@ -107,6 +107,10 @@ jobs:
         working-directory: frontend
         run: npm run test:nat66-save
 
+      - name: Run CGNAT save op tests
+        working-directory: frontend
+        run: npm run test:cgnat-save
+
       - name: Run bridge firewall save op tests
         working-directory: frontend
         run: npm run test:firewall-bridge-save
