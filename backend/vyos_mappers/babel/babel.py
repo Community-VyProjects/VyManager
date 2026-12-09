@@ -55,7 +55,7 @@ class BabelMapper(BaseFeatureMapper):
     def _require_channel(self, channel: str) -> None:
         if channel in self.channel_keywords():
             return
-        if not (channel.isdigit() and 1 <= int(channel) <= 254):
+        if not (channel.isascii() and channel.isdigit() and 1 <= int(channel) <= 254):
             raise ValueError(f"channel {channel} is not supported on this device")
 
     # ========================================================================
