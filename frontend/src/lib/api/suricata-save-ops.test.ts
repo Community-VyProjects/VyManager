@@ -142,6 +142,17 @@ describe("suricata review", () => {
     );
   });
 
+  it("refuses the log file names the mapper refuses", () => {
+    for (const filename of ["a,b.json", "eve\n.json", "eve\u007f.json", "eve\u0085.json", "eve\u2028.json", "eve\u2029.json"]) {
+      const config = setup();
+      config.log = { ...config.log, filename };
+      assert.deepEqual(blockers(config, EVE).map((issue) => issue.key), ["badFilename"], JSON.stringify(filename));
+    }
+    const config = setup();
+    config.log = { ...config.log, filename: "/var/log/alerts.json" };
+    assert.deepEqual(blockers(config, EVE), []);
+  });
+
   it("names a group cycle", () => {
     const cycle = findCycle([
       { name: "a", members: [], groups: [{ value: "b", exclude: false }] },

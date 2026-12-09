@@ -99,6 +99,8 @@ const GROUP_NAME = /^[a-z0-9-]+$/;
 // non-numeric value is an /etc/services name.
 const PORT_RANGE = /^[0-9]{1,5}-[0-9]{1,5}$/;
 const SERVICE_NAME = /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/;
+// Control characters and line separators the mapper refuses in a log file name.
+const LOG_FILENAME_CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;
 
 function portNumber(text: string): number | null {
   // The device takes leading zeros (080 is port 80).
@@ -373,7 +375,7 @@ export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIs
     const filetype = logFiletype(config.log);
     if (filetype && !eve.filetypes.includes(filetype)) block("badFiletype");
     const filename = logFilename(config.log);
-    if (filename && (filename.includes(",") || /[\x00-\x1f]/.test(filename))) block("badFilename");
+    if (filename && (filename.includes(",") || LOG_FILENAME_CONTROL.test(filename))) block("badFilename");
     const selected = effectiveTypes(config.log);
     for (const eventType of selected) {
       if (!eve.types.includes(eventType)) block("badLogType", { type: eventType });

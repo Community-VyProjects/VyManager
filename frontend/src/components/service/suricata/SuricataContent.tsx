@@ -59,6 +59,7 @@ export function SuricataContent() {
     setDraft(cloneConfig(cfg));
     setInterfaces(ifaces.interfaces);
     setInterfacesError(ifaces.error);
+    setError(null);
   }, [t]);
 
   const load = useCallback(async (refresh = false) => {

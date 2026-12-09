@@ -33,7 +33,7 @@ BASE = ["service", "suricata"]
 # printable ASCII without a comma or a quote. \Z so a trailing newline cannot pass.
 _INTERFACE = re.compile(r"(?:(?![,'\"])[\x21-\x7e])+\Z")
 _GROUP_NAME = re.compile(r"^[a-z0-9-]+\Z")
-_FILENAME = re.compile(r"^[^\x00-\x1f,]+\Z")
+_FILENAME = re.compile(r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029,]+\Z")
 # Lab port-range validator: a range is ^[0-9]{1,5}-[0-9]{1,5}$; any other
 # non-numeric value is an /etc/services name (all of them match this shape
 # and hold a letter, so a malformed digit-and-hyphen range is rejected).
