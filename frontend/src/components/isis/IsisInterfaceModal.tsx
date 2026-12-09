@@ -15,17 +15,9 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { Loader2, AlertCircle } from "lucide-react";
 import type { IsisCapabilities, IsisInterface } from "@/lib/api/isis";
 import type { InterfaceName } from "@/lib/api/show";
@@ -200,20 +192,13 @@ export function IsisInterfaceModal({
 
             <div className="space-y-2">
               <Label htmlFor="isis-iface-circuit">{t("fields.circuitType")}</Label>
-              <Select
-                value={form.circuit_type || NONE_SENTINEL}
-                onValueChange={(v) => set("circuit_type", v === NONE_SENTINEL ? "" : v)}
-              >
-                <SelectTrigger id="isis-iface-circuit">
-                  <SelectValue placeholder={t("interfaceModal.circuitTypePlaceholder")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NONE_SENTINEL}>{t("interfaceModal.circuitTypePlaceholder")}</SelectItem>
-                  {(capabilities?.circuit_type_values ?? []).map((ct) => (
-                    <SelectItem key={ct} value={ct}>{ct}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <NamedListSelect
+                id="isis-iface-circuit"
+                value={form.circuit_type}
+                names={capabilities?.circuit_type_values || []}
+                onValueChange={(v) => set("circuit_type", v)}
+                noneLabel={t("interfaceModal.circuitTypePlaceholder")}
+              />
             </div>
 
             <div className="grid grid-cols-2 gap-4">
