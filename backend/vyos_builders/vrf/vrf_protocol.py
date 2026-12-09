@@ -69,7 +69,28 @@ NOT_IN_VRF_TREE: Dict[str, Dict[str, Tuple[str, ...]]] = {
         "output_queue_limit": ("parameters_output_queue_limit",),
     },
 }
+# Global builder sets one VyOS version refuses below a VRF only: per
+# protocol and version, the capability list emptied below a VRF and the set
+# op suffixes it covers. The deletes stay. BGP on 1.4: `redistribute table`
+# under `vrf name <v> protocols bgp` fails the commit while the same leaf
+# under `protocols bgp` commits (1.5 takes both).
+DEFAULT_VRF_ONLY_BY_VERSION: Dict[str, Dict[str, Dict[str, Tuple[str, ...]]]] = {
+    "bgp": {
+        "1.4": {
+            "redistribute_table_afis": (
+                "af_redistribute_table",
+                "af_redistribute_table_metric",
+                "af_redistribute_table_route_map",
+            ),
+        },
+    },
+}
 _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
+
+
+def _version_key(version: str) -> str:
+    """'1.4.3' -> '1.4' (the key DEFAULT_VRF_ONLY_BY_VERSION uses)."""
+    return ".".join(str(version).split(".")[:2])
 
 
 def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
@@ -77,16 +98,19 @@ def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     capabilities = PROTOCOL_BUILDERS[proto](version).get_capabilities()
     for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
+    for key in DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).get(_version_key(version), {}):
+        capabilities[key] = []
     return capabilities
 
 
-def _require_vrf_support(verb: str, proto: str, suffix: str) -> None:
+def _require_vrf_support(verb: str, proto: str, suffix: str, version: str) -> None:
     refused = {**NOT_IN_VRF_TREE.get(proto, {})}
     if verb == "set":
         refused.update(DEFAULT_VRF_ONLY.get(proto, {}))
+        refused.update(DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).get(_version_key(version), {}))
     for flag, suffixes in refused.items():
         if suffix in suffixes:
-            raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
+            raise ValueError(f"{proto} {flag.removesuffix('_afis').replace('_', '-')} is not supported in a VRF")
 
 
 def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:
@@ -442,7 +466,7 @@ def run_vrf_protocol_op(
         path = prefix + ["protocols", proto]
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)
 
-    _require_vrf_support(verb, proto, suffix)
+    _require_vrf_support(verb, proto, suffix, owner.version)
     inner = PROTOCOL_BUILDERS[proto](owner.version)
     inner_name = f"{verb}_{suffix}"
     method = getattr(inner, inner_name, None)

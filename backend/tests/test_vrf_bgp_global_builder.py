@@ -47,6 +47,12 @@ NOT_IN_VRF_TREE = [
 ]
 #: Sets FRR refuses below a VRF on both labs; the delete stays shared.
 DEFAULT_VRF_ONLY = ["set_af_l2vpn_evpn_advertise_all_vni"]
+#: Sets 1.4 refuses below a VRF only (the global leaf commits; 1.5 takes both).
+DEFAULT_VRF_ONLY_1_4 = [
+    "set_af_redistribute_table",
+    "set_af_redistribute_table_metric",
+    "set_af_redistribute_table_route_map",
+]
 
 
 def _ops():
@@ -91,6 +97,8 @@ def test_the_global_builder_has_ops():
 @pytest.mark.parametrize("name, args", SHARED_OPS, ids=[name for name, _ in SHARED_OPS])
 def test_every_other_global_op_runs_under_the_vrf(version, name, args):
     """Same paths with ``vrf name <vrf>`` in front; the same rejection otherwise."""
+    if version == "1.4" and name in DEFAULT_VRF_ONLY_1_4:
+        pytest.skip("refused below a VRF on 1.4: test_redistribute_table_is_refused_below_a_vrf_on_1_4")
     reference = BgpBatchBuilder(version)
     try:
         getattr(reference, name)(*args)
@@ -219,6 +227,8 @@ def test_capabilities_carry_the_global_bgp_capabilities(version):
     # The differences below a VRF.
     for flag in ("input_queue_limit", "output_queue_limit", "l2vpn_evpn_advertise_all_vni"):
         expected["features"][flag]["supported"] = False
+    if version == "1.4":
+        expected["redistribute_table_afis"] = []
     assert capabilities["bgp"] == expected
     # One flag per leaf: the VRF tab reads the BGP section, not a second copy.
     assert not [key for key in capabilities["features"] if key.startswith(("bgp_", "l2vpn_"))]
@@ -312,3 +322,34 @@ def test_bare_node_is_configured(bare):
     assert bgp["raw_config"] == {}
     assert bgp["config"]["configured"] is True
     assert bgp["config"]["neighbors"] == []
+
+
+@pytest.mark.parametrize("name", DEFAULT_VRF_ONLY_1_4)
+def test_redistribute_table_is_refused_below_a_vrf_on_1_4(name):
+    args = ["ipv4-unicast", "10"] + (["T-RM" if name.endswith("route_map") else "5"] if name != "set_af_redistribute_table" else [])
+    getattr(BgpBatchBuilder("1.4"), name)(*args)  # the global leaf is fine on 1.4
+    with pytest.raises(ValueError, match=r"^bgp redistribute-table is not supported in a VRF$") as error:
+        _run_vrf("1.4", name, args)
+    assert not isinstance(error.value, ArityError)
+
+
+@pytest.mark.parametrize("version", ["1.5", "2026.09.23-0027-rolling"])
+@pytest.mark.parametrize("name", DEFAULT_VRF_ONLY_1_4)
+def test_redistribute_table_runs_below_a_vrf_after_1_4(version, name):
+    args = ["ipv4-unicast", "10"] + (["T-RM" if name.endswith("route_map") else "5"] if name != "set_af_redistribute_table" else [])
+    assert _run_vrf(version, name, args)
+
+
+def test_redistribute_table_delete_stays_below_a_vrf_on_1_4():
+    assert _run_vrf("1.4", "delete_af_redistribute_table", ["ipv4-unicast", "10"]) == [
+        {"op": "delete", "path": PREFIX + ["protocols", "bgp", "address-family", "ipv4-unicast",
+                                           "redistribute", "table", "10"]},
+    ]
+
+
+def test_vrf_capabilities_drop_redistribute_table_on_1_4_only():
+    from vyos_builders.vrf.vrf_protocol import vrf_protocol_capabilities
+
+    assert BgpBatchBuilder("1.4").get_capabilities()["redistribute_table_afis"] == ["ipv4-unicast"]
+    assert vrf_protocol_capabilities("bgp", "1.4")["redistribute_table_afis"] == []
+    assert vrf_protocol_capabilities("bgp", "1.5")["redistribute_table_afis"] == ["ipv4-unicast", "ipv6-unicast"]
