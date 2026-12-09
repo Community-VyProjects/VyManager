@@ -250,14 +250,16 @@ export function peerProblem(values: {
   const own = values.remoteAs.trim();
   const neighbor = values.neighbor;
   const isIbgp = (asn: string) => asn === "internal" || asn === systemAs;
+  // The remote-as the session uses: its own, else its peer group's (VyOS
+  // verify resolves it through the peer group).
+  const inherited = neighbor?.peerGroup ? (neighbor.peerGroupRemoteAs ?? "").trim() : "";
   if (localAs && localAs === systemAs) return "localAsIsSystemAs";
-  if (neighbor && localAs && localAs === own) return "localAsIsRemoteAs";
+  if (neighbor && localAs && localAs === (own || inherited)) return "localAsIsRemoteAs";
   if (values.ebgpMultihop.trim() && values.ttlSecurityHops.trim()) return "multihopWithTtl";
   if (values.overrideCapability && values.strictCapabilityMatch) return "overrideWithStrict";
   if (values.password.trim().includes(" ")) return "passwordWhitespace";
   let effective = own;
   if (neighbor) {
-    const inherited = neighbor.peerGroup ? (neighbor.peerGroupRemoteAs ?? "") : "";
     if (!isIPAddress(neighbor.address)) {
       if (own || neighbor.peerGroup) return "interfaceRemoteAs";
       if (values.ebgpMultihop.trim()) return "interfaceMultihop";

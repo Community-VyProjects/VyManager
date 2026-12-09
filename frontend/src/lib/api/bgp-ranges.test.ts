@@ -136,6 +136,11 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem(base), null);
     assert.equal(peerProblem({ ...base, localAs: "65000" }), "localAsIsSystemAs");
     assert.equal(peerProblem({ ...n, localAs: "65001", neighbor: peer }), "localAsIsRemoteAs");
+    // The remote-as the neighbor inherits from its peer group counts as well.
+    const inheriting = { ...peer, peerGroup: "PG", peerGroupRemoteAs: "65001" };
+    assert.equal(peerProblem({ ...base, localAs: "65001", neighbor: inheriting }), "localAsIsRemoteAs");
+    assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: inheriting }), null);
+    assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...inheriting, peerGroupRemoteAs: "auto" } }), null);
     assert.equal(peerProblem({ ...base, localAs: "65001" }), null);
     assert.equal(peerProblem({ ...base, ebgpMultihop: "2", ttlSecurityHops: "1" }), "multihopWithTtl");
     assert.equal(peerProblem({ ...base, overrideCapability: true, strictCapabilityMatch: true }), "overrideWithStrict");

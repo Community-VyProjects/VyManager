@@ -331,7 +331,51 @@ describe("bgpNeighborInterfaceProblem local-as", () => {
     for (const asn of ["external", "65001", "auto"]) {
       assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx), null, asn);
     }
-    assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "", peerGroup: "PG" }, ctx), null);
+    const ebgpGroup = { ...ctx, peerGroupRemoteAs: { PG: "65001" } };
+    assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "", peerGroup: "PG" }, ebgpGroup), null);
+  });
+});
+
+describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
+  const groups = { PG: "65001", IBGP: "internal", BARE: null, AUTO: "auto" };
+  const ctx = { ...CTX, peerGroupRemoteAs: groups };
+  const key = (form: BgpNeighborInterfaceForm, extra: Partial<typeof ctx & { memberRemoteAs: (string | null)[]; localAs: string }> = {}) =>
+    bgpNeighborInterfaceProblem(form, { ...ctx, ...extra })?.key ?? null;
+
+  it("refuses an own remote-as on top of the peer group's (lab: cannot override remote-as of peer-group)", () => {
+    assert.equal(key({ mode: "standard", remoteAs: "65002", peerGroup: "PG" }), "form.remoteAsOverridesPeerGroup");
+    assert.equal(key({ mode: "v6only", remoteAs: "external", peerGroup: "IBGP" }), "form.remoteAsOverridesPeerGroup");
+    assert.equal(key({ mode: "v6only", remoteAs: "external", peerGroup: "BARE" }), null);
+  });
+
+  it("needs a remote-as from the session or its peer group", () => {
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "BARE" }), "form.remoteAsRequired");
+    assert.equal(key({ mode: "v6only", remoteAs: "", peerGroup: "UNKNOWN" }), "form.remoteAsRequired");
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }), null);
+  });
+
+  it("reads local-as and route-reflector-client against the inherited remote-as", () => {
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { localAs: "65100" }), "form.localAsNeedsEbgp");
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65100" }), null);
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { routeReflectorClient: true }), "form.routeReflectorNeedsIbgp");
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { routeReflectorClient: true }), null);
+    // `auto` is not known: neither rule applies.
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { routeReflectorClient: true, localAs: "65100" }), null);
+  });
+
+  it("refuses a local-as equal to the remote-as the session inherits", () => {
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65001" }), "form.localAsIsRemoteAs");
+    assert.equal(key({ mode: "v6only", remoteAs: "", peerGroup: "PG" }, { localAs: "065001" }), "form.localAsIsRemoteAs");
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65100" }), null);
+    // `auto` is not known.
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { localAs: "65100" }), null);
+  });
+
+  it("keeps the peer group all internal or all external", () => {
+    assert.equal(key({ mode: "standard", remoteAs: "external", peerGroup: "BARE" }, { memberRemoteAs: ["internal"] }), "form.peerGroupMixed");
+    assert.equal(key({ mode: "standard", remoteAs: "65000", peerGroup: "BARE" }, { memberRemoteAs: ["65002"] }), "form.peerGroupMixed");
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { memberRemoteAs: ["external"] }), "form.peerGroupMixed");
+    assert.equal(key({ mode: "standard", remoteAs: "external", peerGroup: "BARE" }, { memberRemoteAs: ["65009", null] }), null);
   });
 });
 

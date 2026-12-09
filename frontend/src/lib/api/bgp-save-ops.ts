@@ -392,7 +392,10 @@ export type BgpNeighborInterfaceProblemKey =
   | "neighborModal.interfaceRemoteAsInvalidNoAuto"
   | "form.routeReflectorNeedsIbgp"
   | "form.localAsIsRemoteAs"
-  | "form.localAsNeedsEbgp";
+  | "form.localAsNeedsEbgp"
+  | "form.remoteAsRequired"
+  | "form.remoteAsOverridesPeerGroup"
+  | "form.peerGroupMixed";
 
 export interface BgpNeighborInterfaceContext {
   /** The device takes `auto` as the interface remote-as. */
@@ -402,6 +405,10 @@ export interface BgpNeighborInterfaceContext {
   systemAs: string | null | undefined;
   /** The neighbor's local-as (blank when none). */
   localAs?: string;
+  /** Remote-as each configured peer group sets, by name (null when it sets none). */
+  peerGroupRemoteAs?: Record<string, string | null>;
+  /** Own remote-as of the other members of the session's peer group. */
+  memberRemoteAs?: (string | null)[];
 }
 
 export function bgpNeighborInterfaceProblem(
@@ -421,15 +428,28 @@ export function bgpNeighborInterfaceProblem(
       values: { ...ASN_RANGE },
     };
   }
-  // The session's remote-as against route-reflector-client and local-as, as
-  // for an address neighbor; `auto` and a peer-group session are not known here.
+  // The session against its peer group and the local-as / route-reflector
+  // rules, as peerProblem reads an address neighbor: the effective remote-as
+  // is the session's own, else its peer group's. `auto` is not known here.
+  const peerGroup = text(form.peerGroup);
+  const inherited = peerGroup ? text(context.peerGroupRemoteAs?.[peerGroup]) : "";
+  if (!remoteAs && !inherited) return { key: "form.remoteAsRequired" };
+  // Lab: 'Peer-group member "<if>" cannot override remote-as of peer-group "<pg>"!'
+  if (remoteAs && inherited) return { key: "form.remoteAsOverridesPeerGroup" };
   const systemAs = numberValue(context.systemAs);
   const localAs = numberValue(context.localAs);
-  const known = remoteAs && remoteAs !== "auto";
-  const ibgp = remoteAs === "internal" || (/^\d+$/.test(remoteAs) && numberValue(remoteAs) === systemAs);
-  if (localAs && /^\d+$/.test(remoteAs) && numberValue(remoteAs) === localAs) return { key: "form.localAsIsRemoteAs" };
-  if (localAs && known && ibgp) return { key: "form.localAsNeedsEbgp" };
-  if (context.routeReflectorClient && known && !ibgp) return { key: "form.routeReflectorNeedsIbgp" };
+  const effective = remoteAs || inherited;
+  const isIbgp = (asn: string) => asn === "internal" || (/^\d+$/.test(asn) && numberValue(asn) === systemAs);
+  const known = effective !== "auto";
+  if (
+    peerGroup && known
+    && (context.memberRemoteAs ?? []).some((asn) => asn && asn !== "auto" && isIbgp(asn) !== isIbgp(effective))
+  ) {
+    return { key: "form.peerGroupMixed" };
+  }
+  if (localAs && /^\d+$/.test(effective) && numberValue(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
+  if (localAs && known && isIbgp(effective)) return { key: "form.localAsNeedsEbgp" };
+  if (context.routeReflectorClient && known && !isIbgp(effective)) return { key: "form.routeReflectorNeedsIbgp" };
   return null;
 }
 

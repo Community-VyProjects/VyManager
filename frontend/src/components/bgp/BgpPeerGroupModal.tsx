@@ -473,7 +473,7 @@ export function BgpPeerGroupModal({
                     id="bgp-pg-remote-as"
                     value={remoteAs}
                     onChange={(e) => setRemoteAs(e.target.value)}
-                    placeholder={t(remoteAsAuto ? "neighborModal.interfaceRemoteAsPlaceholder" : "peerGroupModal.remoteAsPlaceholder")}
+                    placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "form.remoteAsPlaceholder")}
                   />
                   <p className="text-xs text-muted-foreground">
                     {t("peerGroupModal.remoteAsHelp", { auto: String(remoteAsAuto) })}

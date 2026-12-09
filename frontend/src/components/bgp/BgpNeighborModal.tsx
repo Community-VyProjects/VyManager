@@ -487,6 +487,10 @@ export function BgpNeighborModal({
         routeReflectorClient: Object.values(addressFamilies).some((af) => af.route_reflector_client),
         systemAs,
         localAs: localAsAsn,
+        peerGroupRemoteAs,
+        memberRemoteAs: (peerGroupMembers[ifacePeerGroup.trim()] ?? [])
+          .filter((m) => !sameNeighborAddress(m.address, trimmed))
+          .map((m) => m.remoteAs),
       });
       if (ifaceProblem) return t(ifaceProblem.key, ifaceProblem.values);
     }
@@ -688,7 +692,7 @@ export function BgpNeighborModal({
                             id="bgp-neighbor-iface-remote-as"
                             value={ifaceRemoteAs}
                             onChange={(e) => setIfaceRemoteAs(e.target.value)}
-                            placeholder={t(remoteAsAuto ? "neighborModal.interfaceRemoteAsPlaceholder" : "neighborModal.interfaceRemoteAsPlaceholderNoAuto")}
+                            placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "form.remoteAsPlaceholder")}
                           />
                         </div>
                         <div className="space-y-2">
@@ -713,7 +717,7 @@ export function BgpNeighborModal({
                     id="bgp-neighbor-remote-as"
                     value={remoteAs}
                     onChange={(e) => setRemoteAs(e.target.value)}
-                    placeholder={t(remoteAsAuto ? "neighborModal.interfaceRemoteAsPlaceholder" : "neighborModal.remoteAsPlaceholder")}
+                    placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "form.remoteAsPlaceholder")}
                   />
                   <p className="text-xs text-muted-foreground">
                     {t("neighborModal.remoteAsHelp", { auto: String(remoteAsAuto) })}
