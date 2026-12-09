@@ -9,7 +9,7 @@
  */
 
 import type { WireGuardInterface, WireGuardPeer } from "@/lib/api/wireguard";
-import { inRange, type NumberRange } from "@/lib/api/rip-ranges";
+import { inRange, type NumberRange } from "@/lib/validators/number-range";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";

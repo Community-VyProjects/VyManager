@@ -1,7 +1,7 @@
 import type { BfdBatchOperation, BfdPeer, BfdProfile } from "./bfd";
 import { canonicalAddress } from "./bgp-ranges";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { inRange, type NumberRange } from "./rip-ranges";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Lab bounds (protocols bfd is the same on VyOS 1.4 and 1.5)

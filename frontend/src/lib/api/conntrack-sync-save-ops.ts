@@ -3,7 +3,7 @@ import type {
   ConntrackSyncConfig,
   ConntrackSyncFeatures,
 } from "./conntrack-sync";
-import { inRange } from "./rip-ranges";
+import { inRange } from "../validators/number-range";
 
 type Op = BatchOperation;
 type Scalar = string | number | null | undefined;

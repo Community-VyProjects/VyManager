@@ -73,9 +73,7 @@ import {
   DISTANCE_RANGE,
   firstRangeProblem,
   HOLDTIME_RANGE,
-  inRange,
   isIPAddress,
-  isIPv4Address,
   isNetworkPrefix,
   KEEPALIVE_RANGE,
   LOCAL_PREF_RANGE,
@@ -93,6 +91,8 @@ import {
   type OverviewRangeField,
   type ParametersRangeField,
 } from "@/lib/api/bgp-ranges";
+import { isIPv4Address } from "@/lib/validators/ipv4-prefix";
+import { inRange } from "@/lib/validators/number-range";
 
 function failedSaveMessage(
   result: { success: boolean; error?: string | null } | null | undefined,

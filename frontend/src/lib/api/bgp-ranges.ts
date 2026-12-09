@@ -1,7 +1,6 @@
 import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
-import { inRange, type NumberRange } from "./rip-ranges";
-
-export { inRange };
+import { isIPv4Address } from "../validators/ipv4-prefix";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
 export const EBGP_MULTIHOP_RANGE: NumberRange = { min: 1, max: 255 };
@@ -278,12 +277,6 @@ export function isIPAddress(value: string): boolean {
   if (text.includes("%")) return false;
   if (isValidIPv4(text)) return isIPv4Address(text);
   return isValidIPv6(text);
-}
-
-/** A single IPv4 address with no leading-zero octet (router-id, cluster-id). */
-export function isIPv4Address(value: string): boolean {
-  const text = value.trim();
-  return isValidIPv4(text) && text.split(".").every((octet) => octet === "0" || !octet.startsWith("0"));
 }
 
 /** One spelling per address: IPv6 lowercased and fully expanded without leading zeros. */

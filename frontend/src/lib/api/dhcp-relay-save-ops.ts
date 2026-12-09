@@ -6,7 +6,7 @@ import type {
   DHCPRelaySettings,
   NumericRange,
 } from "./dhcp-relay";
-import { isIPv4Address } from "./bgp-ranges";
+import { isIPv4Address } from "../validators/ipv4-prefix";
 import { outOfRange, parseWhole } from "./ndp-proxy-save-ops";
 
 /** The lab rejects `interface lo` ("does not support the loopback interface"). */

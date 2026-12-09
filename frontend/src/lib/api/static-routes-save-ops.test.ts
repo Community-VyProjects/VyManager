@@ -249,9 +249,12 @@ describe("static route save ops", () => {
     f.nextHops = [{ ...emptyNextHop(), distance: "4" }];
     assert.equal(staticRouteProblem(null, f, "ipv4", [], V15)?.key, "nextHopAddressRequired");
     f.nextHops = [];
-    for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"]] as const) {
+    for (const [family, destination] of [["ipv4", "198.51.100.1/24"], ["ipv6", "2001:db8:100::1/48"], ["ipv4", "010.0.0.0/8"], ["ipv4", "10.0.0.0/08"]] as const) {
       assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15)?.key, "destinationInvalid");
     }
+    f.nextHops = [{ ...emptyNextHop(), address: "192.0.2.01" }];
+    assert.equal(staticRouteProblem(null, { ...f, destination: "198.51.100.0/24" }, "ipv4", [], V15)?.key, "nextHopAddressInvalid");
+    f.nextHops = [];
     for (const [family, destination] of [["ipv4", "198.51.100.0/24"], ["ipv6", "2001:db8:100::/48"], ["ipv6", "::/0"]] as const) {
       assert.equal(staticRouteProblem(null, { ...f, destination }, family, [], V15), null);
     }

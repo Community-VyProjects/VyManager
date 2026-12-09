@@ -8,6 +8,8 @@
  * and $EXTERNAL_NET. This module keeps those facts out of the components.
  */
 
+import { isIPv4Address, isIPv4Prefix } from "./validators/ipv4-prefix";
+
 export interface SuricataMember {
   value: string;
   exclude: boolean;
@@ -255,7 +257,7 @@ export function isGroupName(name: string): boolean {
 export function isAddress(value: string): boolean {
   if (!value || value.includes(",") || value.includes("%") || /\s/.test(value)) return false;
   if (value.includes(":")) return isIPv6(value);
-  return isIPv4(value);
+  return value.includes("/") ? isIPv4Prefix(value) : isIPv4Address(value);
 }
 
 export function isPort(value: string): boolean {
@@ -266,25 +268,6 @@ export function isPort(value: string): boolean {
   if (parts.length === 1) return true;
   const end = portNumber(parts[1]);
   return end !== null && start <= end;
-}
-
-function isIPv4(value: string): boolean {
-  const [addr, prefix, extra] = value.split("/");
-  if (extra !== undefined || !addr) return false;
-  const parts = addr.split(".");
-  if (parts.length !== 4) return false;
-  if (!parts.every((part) => /^\d{1,3}$/.test(part) && Number(part) <= 255 && !(part.length > 1 && part.startsWith("0")))) {
-    return false;
-  }
-  const octets = parts.map(Number);
-  if (prefix === undefined) return true;
-  if (!/^\d{1,2}$/.test(prefix) || (prefix.length > 1 && prefix.startsWith("0"))) return false;
-  const bits = Number(prefix);
-  if (bits > 32) return false;
-  const ip = octets.reduce((acc, octet) => ((acc << 8) + octet) >>> 0, 0);
-  const hostBits = 32 - bits;
-  const hostMask = hostBits === 0 ? 0 : hostBits >= 32 ? 0xffffffff : (2 ** hostBits - 1) >>> 0;
-  return (ip & hostMask) === 0;
 }
 
 function isIPv6(value: string): boolean {

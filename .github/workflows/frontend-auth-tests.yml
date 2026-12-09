@@ -59,6 +59,10 @@ jobs:
         working-directory: frontend
         run: npm run test:static-routes-save
 
+      - name: Run Suricata model tests
+        working-directory: frontend
+        run: npm run test:suricata
+
       - name: Run OSPF save op tests
         working-directory: frontend
         run: npm run test:ospf-save

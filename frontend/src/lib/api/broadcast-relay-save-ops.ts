@@ -4,7 +4,7 @@ import type {
   BroadcastRelayConfig,
   BroadcastRelayInstance,
 } from "./broadcast-relay";
-import { isIPv4Address } from "./bgp-ranges";
+import { isIPv4Address } from "../validators/ipv4-prefix";
 
 /** Lab `description` syntax is `.{0,255}` on both versions. */
 export const BROADCAST_RELAY_DESCRIPTION_MAX = 255;

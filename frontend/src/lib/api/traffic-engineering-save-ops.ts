@@ -4,7 +4,7 @@ import type {
   TeInterface,
   TrafficEngineeringCapabilities,
 } from "./traffic-engineering";
-import { inRange } from "./rip-ranges";
+import { inRange } from "../validators/number-range";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through

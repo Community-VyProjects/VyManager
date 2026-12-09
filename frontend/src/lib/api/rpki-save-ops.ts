@@ -1,6 +1,6 @@
 import type { RpkiBatchOperation, RpkiCacheServer, RpkiCapabilities, RpkiConfig } from "./rpki";
 import { isIpv4, isIpv6Prefix } from "./ospfv3-save-ops";
-import { inRange } from "./rip-ranges";
+import { inRange } from "../validators/number-range";
 
 // ============================================================================
 // Form fields. Every value the save check and the emit read goes through

@@ -1,4 +1,13 @@
 /**
+ * One IPv4 address the VyOS `ipv4-address` validator accepts: four decimal octets (0-255, no
+ * leading zeros). Surrounding spaces are ignored; an empty value is not an address.
+ */
+export function isIPv4Address(value: string): boolean {
+  const octets = value.trim().split(".");
+  return octets.length === 4 && octets.every((octet) => /^(0|[1-9]\d{0,2})$/.test(octet) && Number(octet) <= 255);
+}
+
+/**
  * An `ipv4net` value the VyOS `ipv4-prefix` validator accepts: four decimal octets
  * (0-255, no leading zeros), a length of 0-32 with no leading zero, and no host bits set.
  */

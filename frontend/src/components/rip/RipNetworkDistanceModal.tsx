@@ -17,7 +17,8 @@ import { useTranslations } from "next-intl";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { RipNetworkDistance } from "@/lib/api/rip";
 import type { ApiError } from "@/lib/types/api";
-import { DISTANCE_RANGE, inRange } from "@/lib/api/rip-ranges";
+import { DISTANCE_RANGE } from "@/lib/api/rip-ranges";
+import { inRange } from "@/lib/validators/number-range";
 import { isIPv4Prefix } from "@/lib/validators/ipv4-prefix";
 
 interface RipNetworkDistanceModalProps {

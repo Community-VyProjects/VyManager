@@ -24,7 +24,8 @@ import { useTranslations } from "next-intl";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { RipRedistribute } from "@/lib/api/rip";
 import type { ApiError } from "@/lib/types/api";
-import { METRIC_RANGE, inRange } from "@/lib/api/rip-ranges";
+import { METRIC_RANGE } from "@/lib/api/rip-ranges";
+import { inRange } from "@/lib/validators/number-range";
 
 interface RipRedistributeModalProps {
   open: boolean;

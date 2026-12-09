@@ -6,8 +6,6 @@ import {
   BMP_TARGET_RANGES,
   canonicalPrefix,
   firstRangeProblem,
-  inRange,
-  isIPv4Address,
   isIPAddress,
   isNetworkPrefix,
   labeledUnicastConflict,
@@ -24,6 +22,7 @@ import {
   remoteAsNumber,
   sameNeighborAddress,
 } from "./bgp-ranges.ts";
+import { inRange } from "../validators/number-range.ts";
 
 const EMPTY = {
   ebgpMultihop: "",
@@ -219,9 +218,6 @@ describe("BGP ranges", () => {
     assert.equal(isIPAddress("fe80::1%eth0"), false);
     assert.equal(isIPAddress("foo.bar"), false);
     assert.equal(isIPAddress("eth0"), false);
-    assert.equal(isIPv4Address("10.0.0.1"), true);
-    assert.equal(isIPv4Address("10.0.0.01"), false);
-    assert.equal(isIPv4Address("2001:db8::1"), false);
   });
 
   it("treats other spellings of one address or prefix as the same", () => {
