@@ -1335,7 +1335,7 @@ class NATService {
    * Reorder NAT rules in a single batch operation
    */
   async reorderRules(
-    natType: "source" | "destination" | "static" | "cgnat",
+    natType: "source" | "destination" | "static",
     rules: Array<{
       old_number: number;
       new_number: number | null;

@@ -89,20 +89,22 @@ function leaf(
   ops.push(value ? { op: setOp, value } : { op: deleteOp });
 }
 
-/** A value the `ipv4-host`, `ipv4-prefix` or `ipv4-range` validator accepts. */
+/**
+ * A pool `range` the lab accepts: an IPv4 prefix `a.b.c.d/len` (length 0-32, no leading zero) or an
+ * address range `a.b.c.d-e.f.g.h` with start not above end. A bare address and any space inside
+ * the trimmed value are rejected.
+ */
 export function isCGNATRange(value: string): boolean {
   const v = text(value);
+  if (/\s/.test(v)) return false;
   const slash = v.split("/");
   if (slash.length === 2) {
     return isIPv4Address(slash[0]) && /^(0|[1-9]\d?)$/.test(slash[1]) && Number(slash[1]) <= 32;
   }
   if (slash.length !== 1) return false;
   const dash = v.split("-");
-  if (dash.length === 2) {
-    if (!isIPv4Address(dash[0]) || !isIPv4Address(dash[1])) return false;
-    return ipNumber(dash[0]) <= ipNumber(dash[1]);
-  }
-  return dash.length === 1 && isIPv4Address(v);
+  if (dash.length !== 2 || !isIPv4Address(dash[0]) || !isIPv4Address(dash[1])) return false;
+  return ipNumber(dash[0]) <= ipNumber(dash[1]);
 }
 
 function ipNumber(address: string): number {

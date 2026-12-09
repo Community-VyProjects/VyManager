@@ -143,7 +143,7 @@
       "portRangeInvalid": "External port range must be start-end, both from {min} to {max}, with start not above end",
       "perUserLimitInvalid": "Per-user port limit must be a number from {min} to {max}",
       "rangesRequired": "Add at least one IP range",
-      "rangeInvalid": "{range} is not an IPv4 address, prefix or address range",
+      "rangeInvalid": "{range} is not an IPv4 prefix or address range",
       "rangeDuplicate": "Range {range} is listed twice",
       "seqInvalid": "Seq of range {range} must be a number from {min} to {max}",
       "seqWithoutRange": "The row with seq {seq} has no range",

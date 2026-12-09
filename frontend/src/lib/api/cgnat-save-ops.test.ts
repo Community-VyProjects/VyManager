@@ -34,7 +34,7 @@ const EXTERNAL: CGNATExternalPool = {
   per_user_limit_port: "2000",
   ranges: [
     { range: "192.0.2.0/24", seq: "10" },
-    { range: "198.51.100.1", seq: null },
+    { range: "198.51.100.1/32", seq: null },
   ],
 };
 
@@ -44,7 +44,7 @@ const RULE: CGNATRule = { rule_number: 100, source_pool: "T-INT", translation_po
 
 const CONFIG: CGNATConfig = {
   log_allocation: false,
-  external_pools: [EXTERNAL, { name: "T-EXT2", ranges: [{ range: "203.0.113.1" }] }],
+  external_pools: [EXTERNAL, { name: "T-EXT2", ranges: [{ range: "203.0.113.1/32" }] }],
   internal_pools: [INTERNAL, { name: "T-INT2", ranges: ["100.65.0.0/24"] }],
   rules: [RULE, { rule_number: 101, source_pool: "T-INT2", translation_pool: "T-EXT2" }],
 };
@@ -73,11 +73,11 @@ function stubbed(): { service: typeof natService; sent: NATBatchRequest[] } {
 }
 
 describe("ranges", () => {
-  it("accepts hosts, prefixes with any host bits, and ordered address ranges", () => {
-    for (const value of ["192.0.2.1", "192.0.2.0/24", "192.0.2.1/24", "0.0.0.0/0", "10.0.0.1-10.0.0.9", " 10.0.0.1 "]) {
+  it("accepts prefixes with any host bits and ordered address ranges", () => {
+    for (const value of ["192.0.2.1/32", "192.0.2.0/24", "192.0.2.1/24", "0.0.0.0/0", "10.0.0.1-10.0.0.9", " 10.0.0.1/32 "]) {
       assert.equal(isCGNATRange(value), true, value);
     }
-    for (const value of ["", "192.0.2", "192.0.2.01", "192.0.2.0/33", "192.0.2.0/08", "10.0.0.9-10.0.0.1", "10.0.0.1-", "a.b.c.d", "1.1.1.1/24/1", "1.1.1.1-1.1.1.2-1.1.1.3", "2001:db8::/64"]) {
+    for (const value of ["", "192.0.2.1", " 100.64.0.1 ", "10.0.0.1 - 10.0.0.9", "192.0.2.0 /24", "192.0.2.0/ 24", "192.0.2", "192.0.2.01/32", "192.0.2.0/33", "192.0.2.0/08", "10.0.0.9-10.0.0.1", "10.0.0.1-", "a.b.c.d", "1.1.1.1/24/1", "1.1.1.1-1.1.1.2-1.1.1.3", "2001:db8::/64"]) {
       assert.equal(isCGNATRange(value), false, value);
     }
   });
@@ -128,8 +128,8 @@ describe("external pool problems", () => {
     );
     for (const seq of ["0", "1000000", "x"]) {
       assert.deepEqual(
-        externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.1", seq }] }, null),
-        { key: "seqInvalid", values: { range: "192.0.2.1", min: 1, max: 999999 } },
+        externalPoolProblem({ ...fields, ranges: [{ range: "192.0.2.1/32", seq }] }, null),
+        { key: "seqInvalid", values: { range: "192.0.2.1/32", min: 1, max: 999999 } },
         seq,
       );
     }
@@ -147,8 +147,8 @@ describe("internal pool problems", () => {
     assert.deepEqual(internalPoolProblem({ ...fields, ranges: [" "] }, null), { key: "rangesRequired" });
     assert.deepEqual(internalPoolProblem({ ...fields, ranges: ["100.64.0.0/40"] }, null), { key: "rangeInvalid", values: { range: "100.64.0.0/40" } });
     assert.deepEqual(
-      internalPoolProblem({ ...fields, ranges: ["100.64.0.1", " 100.64.0.1"] }, null),
-      { key: "rangeDuplicate", values: { range: "100.64.0.1" } },
+      internalPoolProblem({ ...fields, ranges: ["100.64.0.1/32", " 100.64.0.1/32"] }, null),
+      { key: "rangeDuplicate", values: { range: "100.64.0.1/32" } },
     );
   });
 });
@@ -183,7 +183,7 @@ describe("rule problems and helpers", () => {
   it("blocks deleting a pool a rule uses and the last rule while pools exist", () => {
     assert.deepEqual(poolDeleteProblem(CONFIG, "external", "T-EXT2"), { key: "poolInUse", values: { name: "T-EXT2", rule: 101 } });
     assert.deepEqual(poolDeleteProblem(CONFIG, "internal", "T-INT"), { key: "poolInUse", values: { name: "T-INT", rule: 100 } });
-    const spare = { ...CONFIG, internal_pools: [...CONFIG.internal_pools, { name: "T-SPARE", ranges: ["10.0.0.1"] }] };
+    const spare = { ...CONFIG, internal_pools: [...CONFIG.internal_pools, { name: "T-SPARE", ranges: ["10.0.0.0/24"] }] };
     assert.equal(poolDeleteProblem(spare, "internal", "T-SPARE"), null);
     assert.equal(ruleDeleteProblem(CONFIG, 101), null);
     const one = { ...CONFIG, rules: [RULE] };
@@ -198,7 +198,7 @@ describe("external pool ops", () => {
       name: " T-NEW ",
       portRange: " 2000-3000 ",
       perUserLimitPort: " 500 ",
-      ranges: [{ range: " 192.0.2.0/24 ", seq: " 3 " }, { range: "198.51.100.1", seq: "" }, { range: "", seq: "" }],
+      ranges: [{ range: " 192.0.2.0/24 ", seq: " 3 " }, { range: "198.51.100.1/32", seq: "" }, { range: "", seq: "" }],
     };
     assert.deepEqual(externalPoolOps(null, fields), [
       { op: "set_cgnat_pool_external" },
@@ -206,11 +206,11 @@ describe("external pool ops", () => {
       { op: "set_cgnat_pool_external_per_user_limit_port", value: "500" },
       { op: "set_cgnat_pool_external_range", value: "192.0.2.0/24" },
       { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "192.0.2.0/24", seq: "3" }) },
-      { op: "set_cgnat_pool_external_range", value: "198.51.100.1" },
+      { op: "set_cgnat_pool_external_range", value: "198.51.100.1/32" },
     ]);
     assert.deepEqual(
-      externalPoolOps(null, { name: "T", portRange: "", perUserLimitPort: "", ranges: [{ range: "192.0.2.1", seq: "" }] }),
-      [{ op: "set_cgnat_pool_external" }, { op: "set_cgnat_pool_external_range", value: "192.0.2.1" }],
+      externalPoolOps(null, { name: "T", portRange: "", perUserLimitPort: "", ranges: [{ range: "192.0.2.1/32", seq: "" }] }),
+      [{ op: "set_cgnat_pool_external" }, { op: "set_cgnat_pool_external_range", value: "192.0.2.1/32" }],
     );
   });
 
@@ -219,7 +219,7 @@ describe("external pool ops", () => {
     const padded = externalFields(EXTERNAL);
     padded.portRange = " 1024-65535 ";
     padded.perUserLimitPort = "2000 ";
-    padded.ranges = [{ range: " 192.0.2.0/24", seq: "10 " }, { range: "198.51.100.1 ", seq: " " }, { range: "", seq: "" }];
+    padded.ranges = [{ range: " 192.0.2.0/24", seq: "10 " }, { range: "198.51.100.1/32 ", seq: " " }, { range: "", seq: "" }];
     assert.deepEqual(externalPoolOps(EXTERNAL, padded), []);
   });
 
@@ -240,18 +240,18 @@ describe("external pool ops", () => {
     const fields = externalFields(EXTERNAL);
     fields.ranges = [
       { range: "192.0.2.0/24", seq: "" },
-      { range: "198.51.100.1", seq: "7" },
+      { range: "198.51.100.1/32", seq: "7" },
       { range: "203.0.113.1-203.0.113.9", seq: "" },
     ];
     assert.deepEqual(externalPoolOps(EXTERNAL, fields), [
       { op: "delete_cgnat_pool_external_range_seq", value: "192.0.2.0/24" },
-      { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "198.51.100.1", seq: "7" }) },
+      { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "198.51.100.1/32", seq: "7" }) },
       { op: "set_cgnat_pool_external_range", value: "203.0.113.1-203.0.113.9" },
     ]);
     const changedSeq = externalFields(EXTERNAL);
     changedSeq.ranges = [{ range: "192.0.2.0/24", seq: "11" }];
     assert.deepEqual(externalPoolOps(EXTERNAL, changedSeq), [
-      { op: "delete_cgnat_pool_external_range", value: "198.51.100.1" },
+      { op: "delete_cgnat_pool_external_range", value: "198.51.100.1/32" },
       { op: "set_cgnat_pool_external_range_seq", value: JSON.stringify({ range: "192.0.2.0/24", seq: "11" }) },
     ]);
   });
@@ -329,9 +329,9 @@ describe("op coverage", () => {
     const ops: NATBatchOperation[] = [];
     const full = externalFields(EXTERNAL);
     const emptied: CGNATExternalPoolFields = { name: "T-EXT", portRange: "", perUserLimitPort: "", ranges: [{ range: "192.0.2.0/24", seq: "" }] };
-    const added: CGNATExternalPoolFields = { ...full, ranges: [...full.ranges, { range: "203.0.113.5", seq: "4" }] };
+    const added: CGNATExternalPoolFields = { ...full, ranges: [...full.ranges, { range: "203.0.113.5/32", seq: "4" }] };
     ops.push(...externalPoolOps(null, full), ...externalPoolOps(EXTERNAL, emptied), ...externalPoolOps(EXTERNAL, added));
-    ops.push(...internalPoolOps(null, internalFields(INTERNAL)), ...internalPoolOps(INTERNAL, { name: "T-INT", ranges: ["10.0.0.1"] }));
+    ops.push(...internalPoolOps(null, internalFields(INTERNAL)), ...internalPoolOps(INTERNAL, { name: "T-INT", ranges: ["10.0.0.0/24"] }));
     ops.push(...ruleOps(null, { sourcePool: "T-INT", translationPool: "T-EXT" }));
     ops.push(...logAllocationOps(false, true), ...logAllocationOps(true, false), ...removeCGNATOps());
     ops.push(...poolDeleteOps("external"), ...poolDeleteOps("internal"));
@@ -342,8 +342,15 @@ describe("op coverage", () => {
       source_rules: [], destination_rules: [], static_rules: [], total: 1, by_type: {}, cgnat: CONFIG,
     });
     const reorderOps: string[] = [];
-    apiClient.post = (async (endpoint: string) => {
-      if (endpoint === "/vyos/nat/reorder") reorderOps.push("delete_cgnat_rule");
+    apiClient.post = (async (endpoint: string, body: unknown) => {
+      const items = (body as { nat_type?: string; rules?: { new_number: number | null }[] }).rules ?? [];
+      if (
+        endpoint === "/vyos/nat/reorder" &&
+        (body as { nat_type?: string }).nat_type === "cgnat" &&
+        items.some((item) => item.new_number === null)
+      ) {
+        reorderOps.push("delete_cgnat_rule");
+      }
       return { success: true };
     }) as typeof apiClient.post;
     try {
@@ -360,7 +367,7 @@ describe("op coverage", () => {
 describe("service", () => {
   it("posts each save with its pool name or rule number and skips an empty diff", async () => {
     const { service, sent } = stubbed();
-    await service.saveCGNATExternalPool(null, { name: " T-NEW ", portRange: "", perUserLimitPort: "", ranges: [{ range: " 192.0.2.1 ", seq: "" }] });
+    await service.saveCGNATExternalPool(null, { name: " T-NEW ", portRange: "", perUserLimitPort: "", ranges: [{ range: " 192.0.2.1/32 ", seq: "" }] });
     await service.saveCGNATExternalPool(EXTERNAL, externalFields(EXTERNAL));
     await service.saveCGNATExternalPool(EXTERNAL, { ...externalFields(EXTERNAL), perUserLimitPort: " " });
     await service.saveCGNATInternalPool(INTERNAL, { name: "T-INT", ranges: ["100.64.0.0/24"] });
@@ -375,7 +382,7 @@ describe("service", () => {
       {
         item_name: "T-NEW",
         nat_type: "cgnat",
-        operations: [{ op: "set_cgnat_pool_external" }, { op: "set_cgnat_pool_external_range", value: "192.0.2.1" }],
+        operations: [{ op: "set_cgnat_pool_external" }, { op: "set_cgnat_pool_external_range", value: "192.0.2.1/32" }],
       },
       { item_name: "T-EXT", nat_type: "cgnat", operations: [{ op: "delete_cgnat_pool_external_per_user_limit" }] },
       {
