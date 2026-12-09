@@ -19,6 +19,8 @@ import { Progress } from "@/components/ui/progress";
 import { AlertCircle, Wand2, Loader2, Check, Copy, ArrowRight, ArrowLeft, Server, Users, Sparkles, ShieldCheck, Download } from "lucide-react";
 import { wireguardService, WireGuardCapabilities } from "@/lib/api/wireguard";
 import { ApiError } from "@/lib/types/api";
+import { inRange } from "@/lib/validators/number-range";
+import { INTERFACE_RANGES } from "./wireguard-form";
 
 interface QuickSetupWizardProps {
   open: boolean;
@@ -52,6 +54,7 @@ export function QuickSetupWizard({
 }: QuickSetupWizardProps) {
   const t = useTranslations("wireguardTools");
   const tc = useTranslations("common");
+  const tw = useTranslations("wireguard");
   // Wizard state
   const [step, setStep] = useState<WizardStep>("welcome");
   const [loading, setLoading] = useState(false);
@@ -131,6 +134,8 @@ export function QuickSetupWizard({
 
   // Initialize when opening
   const handleOpen = (newOpen: boolean) => {
+    // Esc or an overlay click mid-save would drop a failed save's error.
+    if (!newOpen && loading) return;
     if (newOpen) {
       // Reset everything first
       resetForm();
@@ -171,6 +176,9 @@ export function QuickSetupWizard({
     }
     if (!listenPort.trim()) {
       return t("quickSetup.validation.listenPortRequired");
+    }
+    if (!inRange(listenPort, INTERFACE_RANGES.portRange)) {
+      return tw("validation.portRange", { ...INTERFACE_RANGES.portRange });
     }
     // Check if port is already in use
     if (existingPorts.includes(listenPort.trim())) {
@@ -462,6 +470,8 @@ PersistentKeepalive = 25`;
               <Input
                 id="wizard-port"
                 type="number"
+                min={INTERFACE_RANGES.portRange.min}
+                max={INTERFACE_RANGES.portRange.max}
                 value={listenPort}
                 onChange={(e) => setListenPort(e.target.value)}
                 placeholder="51820"

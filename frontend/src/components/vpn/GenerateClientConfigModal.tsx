@@ -137,6 +137,12 @@ export function GenerateClientConfigModal({
     setShowPrivateKey(false);
   };
 
+  // Esc or an overlay click mid-save would drop a failed save's error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   // Handle close
   const handleClose = () => {
     resetForm();
@@ -275,7 +281,7 @@ PersistentKeepalive = 25`;
   if (!interfaceData) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">

@@ -20,6 +20,11 @@ const splitList = (value: string): string[] =>
     .map((entry) => entry.trim())
     .filter(Boolean);
 
+/** Narrows a validation key to one of the range keys of `ranges`. */
+function isKeyOf<T extends object>(ranges: T, key: string): key is Extract<keyof T, string> {
+  return Object.hasOwn(ranges, key);
+}
+
 // ============================================================================
 // Interface
 // ============================================================================
@@ -63,8 +68,15 @@ export interface InterfaceUpdateConfig {
   disabled?: boolean;
 }
 
-/** Lab node.def range of ``interfaces wireguard <if> fwmark`` on 1.4 and 1.5. */
-export const FWMARK_RANGE: NumberRange = { min: 0, max: 4294967295 };
+/** Lab node.def ranges of the numeric interface leaves (the same on 1.4 and 1.5). */
+export const INTERFACE_RANGES = {
+  portRange: { min: 1, max: 65535 },
+  mtuRange: { min: 68, max: 16000 },
+  fwmarkRange: { min: 0, max: 4294967295 },
+  mssRange: { min: 536, max: 65535 },
+} as const satisfies Record<string, NumberRange>;
+
+export type InterfaceRangeError = keyof typeof INTERFACE_RANGES;
 
 const mssValue = (draft: InterfaceDraft): string | null => {
   if (draft.mssClamping === "auto") return "clamp-mss-to-pmtu";
@@ -76,18 +88,32 @@ const mssValue = (draft: InterfaceDraft): string | null => {
  * Validation failures are message keys. interfaceNameRequired is shared chrome
  * (common.interfaceNameRequired). The other keys live under wireguard.validation;
  * the modal passes the draft name (the "already exists" message) and
- * FWMARK_RANGE (fwmarkRange's {min}/{max}).
+ * interfaceErrorValues (a range key's {min}/{max}).
  */
 export type InterfaceValidationError =
   | "interfaceNameRequired"
   | "interfaceNameFormat"
   | "interfaceExists"
   | "privateKeyRequired"
-  | "fwmarkRange";
+  | InterfaceRangeError;
 
-/** Field checks that apply on create and on edit. */
-export function validateInterfaceFields(draft: InterfaceDraft): "fwmarkRange" | null {
-  return inRange(draft.fwmark, FWMARK_RANGE) ? null : "fwmarkRange";
+/** The {min}/{max} of a range error; no values for the other keys. */
+export function interfaceErrorValues(error: InterfaceValidationError): Partial<NumberRange> {
+  return isKeyOf(INTERFACE_RANGES, error) ? { ...INTERFACE_RANGES[error] } : {};
+}
+
+/** Field checks that apply on create and on edit: a filled number outside its lab range. */
+export function validateInterfaceFields(draft: InterfaceDraft): InterfaceRangeError | null {
+  const fields: [string, InterfaceRangeError][] = [
+    [draft.port, "portRange"],
+    [draft.mtu, "mtuRange"],
+    [draft.fwmark, "fwmarkRange"],
+    [draft.mssClamping === "custom" ? draft.mssCustomValue : "", "mssRange"],
+  ];
+  for (const [value, key] of fields) {
+    if (!inRange(value, INTERFACE_RANGES[key])) return key;
+  }
+  return null;
 }
 
 /**
@@ -253,14 +279,29 @@ export interface PeerUpdateConfig {
 /**
  * Public key and allowed IPs are required in both modes. The name rules are
  * create-only: on edit the name is locked to the stored peer, so checking it
- * against the interface's peers would reject the peer for being itself.
+ * against the interface's peers would reject the peer for being itself. The
+ * range keys take {min}/{max} from peerErrorValues.
  */
 export type PeerValidationError =
   | "peerNameRequired"
   | "peerNameSpaces"
   | "publicKeyRequired"
   | "allowedIpsRequired"
-  | "peerExists";
+  | "peerExists"
+  | PeerRangeError;
+
+/** Lab node.def ranges of the numeric peer leaves (the same on 1.4 and 1.5). */
+export const PEER_RANGES = {
+  portRange: { min: 1, max: 65535 },
+  persistentKeepaliveRange: { min: 1, max: 65535 },
+} as const satisfies Record<string, NumberRange>;
+
+export type PeerRangeError = keyof typeof PEER_RANGES;
+
+/** The {min}/{max} of a range error; no values for the other keys. */
+export function peerErrorValues(error: PeerValidationError): Partial<NumberRange> {
+  return isKeyOf(PEER_RANGES, error) ? { ...PEER_RANGES[error] } : {};
+}
 
 export function validatePeer(
   draft: PeerDraft,
@@ -283,6 +324,12 @@ export function validatePeer(
   }
   if (options.isCreate && options.existingPeerNames.includes(name)) {
     return "peerExists";
+  }
+  if (!inRange(draft.port, PEER_RANGES.portRange)) {
+    return "portRange";
+  }
+  if (!inRange(draft.persistentKeepalive, PEER_RANGES.persistentKeepaliveRange)) {
+    return "persistentKeepaliveRange";
   }
   return null;
 }
