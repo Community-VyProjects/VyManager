@@ -160,7 +160,16 @@ export function SuricataContent() {
               </Button>
             ) : null}
             {supported && original?.configured && hasWrite && dirty ? (
-              <Button size="sm" variant="outline" disabled={saving} onClick={() => original && setDraft(cloneConfig(original))}>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={saving}
+                onClick={() => {
+                  if (!original) return;
+                  setDraft(cloneConfig(original));
+                  setError(null);
+                }}
+              >
                 {t("discard")}
               </Button>
             ) : null}
