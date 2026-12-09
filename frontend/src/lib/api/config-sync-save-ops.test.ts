@@ -273,8 +273,14 @@ describe("service", () => {
 
   it("posts the normalized emit, never the mask or padding", async () => {
     const { service, sent } = stubbed();
-    await service.saveConfig(STORED, draft({ address: " 192.0.2.7 ", key: "  ", port: " 8443 " }));
+    await service.saveConfig(STORED, draft({ address: " 192.0.2.7 ", key: " *** ", port: " 8443 " }));
     assert.deepEqual(sent, [[{ op: "set_secondary_address", value: "192.0.2.7" }]]);
+  });
+
+  it("keeps the stored key when the key field is blank", async () => {
+    const { service, sent } = stubbed();
+    await service.saveConfig(STORED, draft({ key: "  ", timeout: "6" }));
+    assert.deepEqual(sent, [[{ op: "set_secondary_timeout", value: "6" }]]);
   });
 
   it("posts the delete", async () => {
