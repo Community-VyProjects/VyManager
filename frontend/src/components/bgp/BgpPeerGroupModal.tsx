@@ -37,7 +37,6 @@ import {
   type PeerGroupMember,
   type PeerGroupRangeField,
 } from "@/lib/api/bgp-ranges";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   BgpPeerGroup,
@@ -470,7 +469,7 @@ export function BgpPeerGroupModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("peerGroupModal.editTitle") : t("peerGroupModal.addTitle")}
@@ -482,7 +481,7 @@ export function BgpPeerGroupModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div>
           <div className="space-y-6 pb-2">
             {/* ============================================================ */}
             {/* Section 1: Basic Settings */}
@@ -1174,7 +1173,7 @@ export function BgpPeerGroupModal({
               </div>
             )}
           </div>
-        </ScrollArea>
+        </div>
 
         {/* Error Display */}
         {error && (

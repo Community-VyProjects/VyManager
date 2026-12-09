@@ -13,7 +13,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { BabelInterface, BabelCapabilities } from "@/lib/api/babel";
 import { showService, InterfaceName } from "@/lib/api/show";
@@ -256,7 +255,7 @@ export function BabelInterfaceModal({
         if (!next && !loading) handleClose();
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("interfaceModal.titleEdit") : t("interfaceModal.titleAdd")}
@@ -268,7 +267,7 @@ export function BabelInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div>
           <div className="space-y-6 pb-2">
             {/* Basic Settings */}
             <div className="space-y-4">
@@ -468,7 +467,7 @@ export function BabelInterfaceModal({
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {/* Error Display */}
         {error && (

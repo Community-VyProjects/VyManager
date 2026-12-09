@@ -49,7 +49,6 @@ import {
   type NeighborRangeField,
   type PeerGroupMember,
 } from "@/lib/api/bgp-ranges";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type {
   BgpNeighbor,
@@ -591,7 +590,7 @@ export function BgpNeighborModal({
   // --------------------------------------------------------------------------
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("neighborModal.editTitle") : t("neighborModal.addTitle")}
@@ -603,7 +602,7 @@ export function BgpNeighborModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div>
           <div className="space-y-6 pb-2">
             {/* ============================================================ */}
             {/* SECTION 1 - BASIC SETTINGS                                   */}
@@ -1634,7 +1633,7 @@ export function BgpNeighborModal({
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {/* Error Display */}
         {error && (
