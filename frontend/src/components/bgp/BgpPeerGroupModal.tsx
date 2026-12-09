@@ -481,7 +481,6 @@ export function BgpPeerGroupModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div>
           <div className="space-y-6 pb-2">
             {/* ============================================================ */}
             {/* Section 1: Basic Settings */}
@@ -1173,7 +1172,6 @@ export function BgpPeerGroupModal({
               </div>
             )}
           </div>
-        </div>
 
         {/* Error Display */}
         {error && (

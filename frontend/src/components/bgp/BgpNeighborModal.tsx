@@ -602,7 +602,6 @@ export function BgpNeighborModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div>
           <div className="space-y-6 pb-2">
             {/* ============================================================ */}
             {/* SECTION 1 - BASIC SETTINGS                                   */}
@@ -1633,7 +1632,6 @@ export function BgpNeighborModal({
               </div>
             </div>
           </div>
-        </div>
 
         {/* Error Display */}
         {error && (

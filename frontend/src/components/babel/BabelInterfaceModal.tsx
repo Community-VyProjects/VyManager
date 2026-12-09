@@ -267,7 +267,6 @@ export function BabelInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <div>
           <div className="space-y-6 pb-2">
             {/* Basic Settings */}
             <div className="space-y-4">
@@ -467,7 +466,6 @@ export function BabelInterfaceModal({
               </div>
             </div>
           </div>
-        </div>
 
         {/* Error Display */}
         {error && (
