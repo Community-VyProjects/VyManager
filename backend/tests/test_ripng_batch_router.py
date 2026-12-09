@@ -104,7 +104,7 @@ def test_batch_ops_are_exact(monkeypatch, version):
     ("not_an_op", "Unknown operation: not_an_op"),
     ("set_neighbor", "Unknown operation: set_neighbor"),
     ("set_version", "Unknown operation: set_version"),
-    ("_protocol", "Invalid operation: _protocol"),
+    ("add_set", "Invalid operation: add_set"),
     ("get_capabilities", "Invalid operation: get_capabilities"),
 ])
 def test_bad_op_is_400(client, op, detail):
