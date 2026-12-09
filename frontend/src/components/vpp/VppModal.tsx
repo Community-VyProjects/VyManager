@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   Select,
@@ -23,203 +22,235 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, ArrowLeft, ChevronRight, Loader2, Plus, Trash2, X } from "lucide-react";
-import type { VppAnyConfig, VppCapabilities, VppSubType } from "@/lib/api/vpp";
-import { showService } from "@/lib/api/show";
-import { ApiError } from "@/lib/types/api";
-import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import type { InterfaceName } from "@/lib/api/show";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
+import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } from "@/lib/api/vpp";
 import {
   ALL_VPP_SUB_TYPES,
+  DESCRIPTION_MAX,
+  GRE_KEY_RANGE,
+  MTU_RANGE,
+  NO_DRAFTS,
+  VLAN_ID_RANGE,
+  VNI_RANGE,
   VPP_NAME_EXAMPLES,
-  emptyVppDraft,
-  emptyVppVifDraft,
-  submitVppCreate,
-  submitVppUpdate,
-  validateVppCreate,
-  validateVppEdit,
-  vppDraftFrom,
-  vppTabs,
-  type VppDraft,
-  type VppValidationError,
-  type VppVifDraft,
-} from "./vpp-form";
+  emptyVifForm,
+  vppForm,
+  vppHas,
+  vppMemberOptions,
+  vppMtuRange,
+  vppProblem,
+  withDrafts,
+  type VppDrafts,
+  type VppForm,
+  type VppProblem,
+  type VppRows,
+  type VppSaveContext,
+  type VppVifForm,
+} from "@/lib/api/vpp-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { VPP_PROBLEM_TAB, nextVppName, vppTabs, type VppTab } from "./vpp-form";
 
 interface VppModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: VppCapabilities | null;
-  existingNames: string[];
+  /** Every configured VPP interface, per sub-type. */
+  rows: VppRows;
+  /** Names under `vpp settings interface`. */
+  settingsInterfaces: string[];
+  /** Interfaces a VPP feature already holds. */
+  featureInterfaces: string[];
+  /** Names under `service pppoe-server interface`. */
+  pppoeServerInterfaces: string[];
+  /** Static addresses on the VPP ethernets and their vifs, offered as tunnel sources. */
+  tunnelSourceAddresses: string[];
   /** The interface being edited, or null when creating. */
   existing?: VppAnyConfig | null;
   /** Sub-type of `existing`. Ignored on create, where the operator picks one. */
   existingSubType?: VppSubType | null;
 }
 
+/** Plain member names as the shared interface pickers' option shape. */
+const asInterfaces = (names: string[]): InterfaceName[] => names.map((name) => ({ name, type: "", description: null }));
+
+type TextField = "mtu" | "mac" | "remote" | "source_address" | "key" | "vni";
+
+/** The page passes a `key` that changes per open, so the form is seeded from props here. */
 export function VppModal({
   open,
   onOpenChange,
   onSuccess,
   capabilities,
-  existingNames,
+  rows,
+  settingsInterfaces,
+  featureInterfaces,
+  pppoeServerInterfaces,
+  tunnelSourceAddresses,
   existing,
   existingSubType,
 }: VppModalProps) {
   const t = useTranslations("vpp");
   const tc = useTranslations("common");
   const isEdit = modalIsEdit(existing);
+  const original = existing ?? null;
   const subTypeLabel = (st: VppSubType) => t(`subTypes.${st}.label`);
-  const validationText = (e: VppValidationError) => {
-    switch (e.key) {
-      case "remoteRequired":
-        return t("validation.remoteRequired", e.values);
-      case "sourceRequired":
-        return t("validation.sourceRequired", e.values);
-      case "namePattern":
-        return t("validation.namePattern", e.values);
-      case "nameExists":
-        return t("validation.nameExists", e.values);
-      default:
-        return t(`validation.${e.key}`);
-    }
-  };
 
-  const [selectedSubType, setSelectedSubType] = useState<VppSubType | null>(null);
-  const [allIfaces, setAllIfaces] = useState<{ name: string; type: string }[]>([]);
-  const [draft, setDraft] = useState<VppDraft>(emptyVppDraft());
-
-  const [editingVifIdx, setEditingVifIdx] = useState<number | null>(null);
-  const [vifDraft, setVifDraft] = useState<VppVifDraft>(emptyVppVifDraft());
-  const [addressInput, setAddressInput] = useState("");
-
+  const [selectedSubType, setSelectedSubType] = useState<VppSubType | null>(
+    isEdit && existingSubType ? existingSubType : null,
+  );
+  const [draft, setDraft] = useState<VppForm>(() =>
+    vppForm(existingSubType ?? "bonding", original),
+  );
+  const [drafts, setDrafts] = useState<VppDrafts>(() => ({
+    addresses: "",
+    vifAddresses: draft.vifs.map(() => ""),
+  }));
+  /** Per vif row: true for a row loaded from the device, whose VLAN id is locked. */
+  const [vifLocked, setVifLocked] = useState<boolean[]>(() => draft.vifs.map(() => true));
+  const [tab, setTab] = useState<VppTab>("basic");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!open) return;
-    showService.getAllInterfaces().then((res) => setAllIfaces(res.interfaces)).catch(() => {});
-  }, [open]);
+  const values = capabilities?.values;
+  const ctx: VppSaveContext = {
+    rows,
+    settingsInterfaces,
+    vifAddressKeywords: values?.vif_address_keywords || [],
+    featureInterfaces,
+    pppoeServerInterfaces,
+  };
 
-  // Reset to the record being edited, or to an empty create form.
-  useEffect(() => {
-    if (!open) return;
-    if (existing && existingSubType) {
-      setSelectedSubType(existingSubType);
-      setDraft(vppDraftFrom(existing, existingSubType));
-    } else {
-      setSelectedSubType(null);
-      setDraft(emptyVppDraft());
-    }
-    setEditingVifIdx(null);
-    setVifDraft(emptyVppVifDraft());
-    setAddressInput("");
-    setError(null);
-  }, [open, existing, existingSubType]);
-
-  const patch = (fields: Partial<VppDraft>) => setDraft((d) => ({ ...d, ...fields }));
+  const patch = (fields: Partial<VppForm>) => setDraft((d) => ({ ...d, ...fields }));
+  const patchVif = (index: number, fields: Partial<VppVifForm>) =>
+    setDraft((d) => ({ ...d, vifs: d.vifs.map((v, i) => (i === index ? { ...v, ...fields } : v)) }));
 
   const lockedName = lockedIdentity(existing, (i) => i.name, draft.name);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
+  const pickSubType = (st: VppSubType) => {
+    setSelectedSubType(st);
+    setDraft(vppForm(st, null, nextVppName(st, rows)));
+    setDrafts(NO_DRAFTS);
+    setVifLocked([]);
+    setTab("basic");
+    setError(null);
+  };
+
+  const problemText = (p: VppProblem): string => {
+    switch (p.key) {
+      case "nameRequired":
+        return tc("interfaceNameRequired");
+      case "nameExists":
+        return tc("alreadyConfigured", p.values);
+      case "mtuRange":
+        return tc("rangeError", { field: t("form.mtu"), ...p.values });
+      case "keyRange":
+        return tc("rangeError", { field: t("form.key"), ...p.values });
+      case "vniRange":
+        return tc("rangeError", { field: t("form.vni"), ...p.values });
+      default:
+        return t(`validation.${p.key}`, p.values);
+    }
+  };
+
   const handleSubmit = async () => {
-    const subType = isEdit ? existingSubType : selectedSubType;
-    if (!subType) {
-      setError(t("validation.selectType"));
+    const subType = selectedSubType;
+    if (!subType) return;
+    const saved = withDrafts(draft, drafts);
+    const issue = vppProblem(subType, original, saved, ctx);
+    if (issue) {
+      setTab(VPP_PROBLEM_TAB[issue.key]);
+      setError(problemText(issue));
       return;
     }
-
-    const validationError = isEdit
-      ? validateVppEdit(draft, subType)
-      : validateVppCreate(draft, subType, existingNames);
-    if (validationError) {
-      setError(validationText(validationError));
-      return;
-    }
-
     const write = modalWriteKind(existing);
     setLoading(true);
     setError(null);
-
     try {
-      const result =
-        write.kind === "update" && existing
-          ? await submitVppUpdate(subType, write.name, existing, draft)
-          : await submitVppCreate(subType, draft);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || tc("operationFailed"));
-      }
+      if (write.kind === "update" && original) await vppService.updateInterface(subType, original, saved);
+      else await vppService.createInterface(subType, saved);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError(
-        (err as ApiError).message ||
-          (isEdit ? t("modal.updateFailed") : t("modal.createFailed")),
-      );
+      setError(thrownMessage(err, isEdit ? t("modal.updateFailed") : t("modal.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const addAddress = () => {
-    const v = addressInput.trim();
-    if (v && !draft.addresses.includes(v)) patch({ addresses: [...draft.addresses, v] });
-    setAddressInput("");
+  const addVif = () => {
+    patch({ vifs: [...draft.vifs, emptyVifForm()] });
+    setDrafts((d) => ({ ...d, vifAddresses: [...d.vifAddresses, ""] }));
+    setVifLocked((l) => [...l, false]);
   };
 
-  const toggleBvi = (iface: string) => {
-    patch({
-      bridgeMembers: draft.bridgeMembers.map((m) =>
-        m.interface === iface ? { ...m, bvi: !m.bvi } : m,
-      ),
-    });
+  const removeVif = (index: number) => {
+    patch({ vifs: draft.vifs.filter((_, i) => i !== index) });
+    setDrafts((d) => ({ ...d, vifAddresses: d.vifAddresses.filter((_, i) => i !== index) }));
+    setVifLocked((l) => l.filter((_, i) => i !== index));
   };
 
-  const saveVif = () => {
-    if (!vifDraft.vlan_id.trim()) return;
-    if (editingVifIdx !== null) {
-      patch({ vifs: draft.vifs.map((v, i) => (i === editingVifIdx ? { ...vifDraft } : v)) });
-      setEditingVifIdx(null);
-    } else if (!draft.vifs.some((v) => v.vlan_id === vifDraft.vlan_id.trim())) {
-      patch({ vifs: [...draft.vifs, { ...vifDraft }] });
-    }
-    setVifDraft(emptyVppVifDraft());
-  };
+  const example = (value: string) => t("form.examplePlaceholder", { value });
+  const range = (r: { min: number; max: number }) => tc("rangePlaceholder", r);
 
-  const addVifAddress = () => {
-    const v = vifDraft.addressInput.trim();
-    if (v && !vifDraft.addresses.includes(v)) {
-      setVifDraft((d) => ({ ...d, addresses: [...d.addresses, v], addressInput: "" }));
-    } else {
-      setVifDraft((d) => ({ ...d, addressInput: "" }));
-    }
-  };
-
-  // Bonding takes ethernet members; bridge and xconnect also take bonds.
-  const memberOptions =
-    selectedSubType === "bonding"
-      ? allIfaces.filter((i) => i.type === "ethernet").map((i) => i.name)
-      : allIfaces.filter((i) => i.type === "ethernet" || i.type === "bonding").map((i) => i.name);
-
-  const tabs = selectedSubType ? vppTabs(selectedSubType) : null;
+  const textField = (
+    st: VppSubType,
+    field: TextField,
+    label: string,
+    placeholder: string,
+    numeric = false,
+    suggestions: string[] = [],
+  ) =>
+    vppHas(st, field) ? (
+      <div className="space-y-2">
+        <Label htmlFor={`vpp-${field}`}>{label}</Label>
+        <Input
+          id={`vpp-${field}`}
+          value={draft[field]}
+          onChange={(e) => {
+            const value = e.target.value;
+            setDraft((d) => ({ ...d, [field]: value }));
+          }}
+          placeholder={placeholder}
+          inputMode={numeric ? "numeric" : undefined}
+          className={field === "mac" ? "font-mono" : undefined}
+          list={suggestions.length > 0 ? `vpp-${field}-options` : undefined}
+        />
+        {suggestions.length > 0 && (
+          <datalist id={`vpp-${field}-options`}>
+            {suggestions.map((value) => (
+              <option key={value} value={value} />
+            ))}
+          </datalist>
+        )}
+      </div>
+    ) : null;
 
   const renderTypePicker = () => (
     <div className="grid grid-cols-2 gap-3 py-2">
       {ALL_VPP_SUB_TYPES.map((st) => {
-        const supported = capabilities?.features?.[st]?.supported ?? false;
-        if (!supported) return null;
+        if (!capabilities?.features?.[st]?.supported) return null;
         return (
           <button
             key={st}
-            onClick={() => {
-              setSelectedSubType(st);
-              patch({ name: VPP_NAME_EXAMPLES[st] });
-            }}
+            type="button"
+            onClick={() => pickSubType(st)}
             className="flex items-start gap-3 rounded-lg border p-3 text-left hover:bg-accent transition-colors"
           >
             <div className="flex-1 min-w-0">
               <div className="font-medium text-sm">{subTypeLabel(st)}</div>
-              <div className="text-xs text-muted-foreground mt-0.5">{t(`subTypes.${st}.description`)}</div>
               <code className="text-xs text-muted-foreground mt-1 block">{VPP_NAME_EXAMPLES[st]}</code>
             </div>
             <ChevronRight className="h-4 w-4 text-muted-foreground flex-shrink-0 mt-0.5" />
@@ -229,396 +260,285 @@ export function VppModal({
     </div>
   );
 
-  const renderVifForm = () => (
-    <div className="space-y-3 border rounded-lg p-3 bg-muted/30">
-      <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
-        {editingVifIdx !== null ? t("vif.edit") : t("vif.add")}
-      </p>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1">
-          <Label className="text-xs">VLAN ID *</Label>
+  const renderBasic = (st: VppSubType) => {
+    const tunnelTypes = values?.gre_tunnel_types || [];
+    // A loaded tunnel type the capability list lacks stays shown.
+    const tunnelItems = draft.tunnel_type && !tunnelTypes.includes(draft.tunnel_type)
+      ? [draft.tunnel_type, ...tunnelTypes]
+      : tunnelTypes;
+    return (
+      <TabsContent value="basic" className="space-y-4 mt-4">
+        <div className="space-y-2">
+          <Label htmlFor="vpp-iface-name">
+            {t("form.interfaceName")} {!lockedName.disabled && <span className="text-destructive">*</span>}
+          </Label>
           <Input
-            value={vifDraft.vlan_id}
-            onChange={(e) => setVifDraft((d) => ({ ...d, vlan_id: e.target.value }))}
-            placeholder="100"
-            type="number"
-            min={1}
-            max={4094}
-            disabled={editingVifIdx !== null}
+            id="vpp-iface-name"
+            value={lockedName.value}
+            onChange={(e) => patch({ name: e.target.value })}
+            placeholder={example(VPP_NAME_EXAMPLES[st])}
+            disabled={lockedName.disabled}
+            className={lockedName.disabled ? "bg-muted font-mono" : "font-mono"}
           />
         </div>
-        <div className="space-y-1">
-          <Label className="text-xs">MTU</Label>
-          <Input value={vifDraft.mtu} onChange={(e) => setVifDraft((d) => ({ ...d, mtu: e.target.value }))} placeholder="68-16000" type="number" min={68} max={16000} />
-        </div>
-      </div>
-      <div className="space-y-1">
-        <Label className="text-xs">{tc("description")}</Label>
-        <Input value={vifDraft.description} onChange={(e) => setVifDraft((d) => ({ ...d, description: e.target.value }))} />
-      </div>
-      <div className="flex items-center gap-2">
-        <Checkbox id="vpp-vif-disabled" checked={vifDraft.disabled} onCheckedChange={(c) => setVifDraft((d) => ({ ...d, disabled: !!c }))} />
-        <Label htmlFor="vpp-vif-disabled" className="text-xs font-normal">{tc("disabled")}</Label>
-      </div>
-      <div className="space-y-1">
-        <Label className="text-xs">{t("vif.addresses")}</Label>
-        <div className="flex gap-2">
-          <Input
-            value={vifDraft.addressInput}
-            onChange={(e) => setVifDraft((d) => ({ ...d, addressInput: e.target.value }))}
-            onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addVifAddress())}
-            placeholder="192.168.1.1/24"
-            className="text-xs"
-          />
-          <Button type="button" variant="outline" size="sm" onClick={addVifAddress}><Plus className="h-3 w-3" /></Button>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {vifDraft.addresses.map((a) => (
-            <Badge key={a} variant="secondary" className="gap-1 pr-1 text-xs">
-              {a}
-              <button onClick={() => setVifDraft((d) => ({ ...d, addresses: d.addresses.filter((x) => x !== a) }))}>
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <Button type="button" size="sm" onClick={saveVif} disabled={!vifDraft.vlan_id.trim()}>
-          {editingVifIdx !== null ? t("vif.update") : t("vif.add")}
-        </Button>
-        {editingVifIdx !== null && (
-          <Button type="button" variant="outline" size="sm" onClick={() => { setEditingVifIdx(null); setVifDraft(emptyVppVifDraft()); }}>
-            {tc("cancel")}
-          </Button>
+
+        {vppHas(st, "mode") && (
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="vpp-mode">{t("form.mode")}</Label>
+              <NamedListSelect
+                id="vpp-mode"
+                value={draft.mode}
+                names={values?.bonding_modes || []}
+                onValueChange={(mode) => patch({ mode })}
+                noneLabel={tc("default")}
+              />
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="vpp-hash-policy">{t("form.hashPolicy")}</Label>
+              <NamedListSelect
+                id="vpp-hash-policy"
+                value={draft.hash_policy}
+                names={values?.bonding_hash_policies || []}
+                onValueChange={(hash_policy) => patch({ hash_policy })}
+                noneLabel={tc("default")}
+              />
+            </div>
+          </div>
         )}
+
+        {(vppHas(st, "remote") || vppHas(st, "source_address")) && (
+          <div className="grid grid-cols-2 gap-4">
+            {textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), false, tunnelSourceAddresses)}
+            {textField(st, "remote", t("form.remoteIp"), example("192.0.2.2"))}
+          </div>
+        )}
+
+        {vppHas(st, "tunnel_type") && (
+          <div className="space-y-2">
+            <Label htmlFor="vpp-tunnel-type">{t("form.tunnelType")}</Label>
+            <Select value={draft.tunnel_type} onValueChange={(tunnel_type) => patch({ tunnel_type })}>
+              <SelectTrigger id="vpp-tunnel-type">
+                <SelectValue placeholder={t("form.selectTunnelType")} />
+              </SelectTrigger>
+              <SelectContent>
+                {tunnelItems.map((v) => (
+                  <SelectItem key={v} value={v} className="font-mono">{v}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
+        <div className="grid grid-cols-2 gap-4">
+          {textField(st, "key", t("form.key"), range(GRE_KEY_RANGE), true)}
+          {textField(st, "vni", t("form.vni"), range(VNI_RANGE), true)}
+          {textField(st, "mac", t("form.macAddress"), example("02:00:00:00:00:01"))}
+          {textField(st, "mtu", t("form.mtu"), range(vppMtuRange(st)), true)}
+        </div>
+
+        <div className="space-y-2">
+          <Label htmlFor="vpp-description">{tc("description")}</Label>
+          <Input
+            id="vpp-description"
+            value={draft.description}
+            onChange={(e) => patch({ description: e.target.value })}
+            placeholder={tc("optionalDescription")}
+            maxLength={DESCRIPTION_MAX}
+          />
+        </div>
+
+        {vppHas(st, "disable") && (
+          <div className="flex items-center gap-2">
+            <Checkbox id="vpp-disabled" checked={draft.disable} onCheckedChange={(c) => patch({ disable: c === true })} />
+            <Label htmlFor="vpp-disabled" className="font-normal">{tc("disabled")}</Label>
+          </div>
+        )}
+      </TabsContent>
+    );
+  };
+
+  const renderMembers = (st: VppSubType) => {
+    const self = lockedName.value.trim();
+    const options = vppMemberOptions(st, self, ctx);
+    if (st === "bridge") {
+      const free = options.filter((i) => !draft.bridge_members.some((m) => m.interface === i));
+      return (
+        <TabsContent value="members" className="space-y-3 mt-4">
+          <Label htmlFor="vpp-member-add">{t("members.bridgeMembers")}</Label>
+          <InterfaceSelect
+            id="vpp-member-add"
+            value=""
+            onValueChange={(v) => v && patch({ bridge_members: [...draft.bridge_members, { interface: v, bvi: false }] })}
+            interfaces={asInterfaces(free)}
+            placeholder={t("members.selectToAdd")}
+          />
+          <div className="space-y-2">
+            {draft.bridge_members.map((m, i) => (
+              <div key={m.interface} className="flex items-center gap-3 rounded-md border px-3 py-2">
+                <code className="flex-1 text-sm font-mono">{m.interface}</code>
+                <div className="flex items-center gap-1.5">
+                  <Checkbox
+                    id={`vpp-bvi-${i}`}
+                    checked={m.bvi}
+                    onCheckedChange={(c) =>
+                      patch({
+                        bridge_members: draft.bridge_members.map((x, j) => (j === i ? { ...x, bvi: c === true } : x)),
+                      })
+                    }
+                  />
+                  <Label htmlFor={`vpp-bvi-${i}`} className="text-xs font-normal cursor-pointer">{t("members.bvi")}</Label>
+                </div>
+                <Button
+                  type="button" variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive"
+                  aria-label={tc("removeValue", { value: m.interface })}
+                  onClick={() => patch({ bridge_members: draft.bridge_members.filter((_, j) => j !== i) })}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              </div>
+            ))}
+          </div>
+        </TabsContent>
+      );
+    }
+    return (
+      <TabsContent value="members" className="space-y-3 mt-4">
+        <Label htmlFor="vpp-member-add">
+          {st === "xconnect" ? t("members.xconnectMembers") : t("members.bondMembers")}
+        </Label>
+        <InterfaceMultiSelect
+          id="vpp-member-add"
+          values={draft.members}
+          onChange={(members) => patch({ members })}
+          interfaces={asInterfaces(options)}
+          placeholder={t("members.selectToAdd")}
+        />
+      </TabsContent>
+    );
+  };
+
+  const renderVifs = () => (
+    <TabsContent value="vif" className="space-y-4 mt-4">
+      <div className="flex justify-end">
+        <Button type="button" variant="outline" size="sm" onClick={addVif}>
+          <Plus className="h-3.5 w-3.5 mr-1" /> {t("vif.add")}
+        </Button>
       </div>
-    </div>
+      {draft.vifs.map((v, i) => (
+        // Keyed by index: a new row's VLAN id is still being typed.
+        <div key={i} className="space-y-3 rounded-lg border p-3 bg-muted/30">
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <Label htmlFor={`vpp-vif-${i}-vlan`} className="text-xs">{t("vif.vlanId")}</Label>
+              <Input
+                id={`vpp-vif-${i}-vlan`}
+                value={v.vlan_id}
+                onChange={(e) => patchVif(i, { vlan_id: e.target.value })}
+                placeholder={range(VLAN_ID_RANGE)}
+                inputMode="numeric"
+                disabled={vifLocked[i]}
+                className={vifLocked[i] ? "bg-muted font-mono" : "font-mono"}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor={`vpp-vif-${i}-mtu`} className="text-xs">{t("form.mtu")}</Label>
+              <Input
+                id={`vpp-vif-${i}-mtu`}
+                value={v.mtu}
+                onChange={(e) => patchVif(i, { mtu: e.target.value })}
+                placeholder={range(MTU_RANGE)}
+                inputMode="numeric"
+              />
+            </div>
+          </div>
+          <div className="space-y-1">
+            <Label htmlFor={`vpp-vif-${i}-description`} className="text-xs">{tc("description")}</Label>
+            <Input
+              id={`vpp-vif-${i}-description`}
+              value={v.description}
+              onChange={(e) => patchVif(i, { description: e.target.value })}
+              placeholder={tc("optionalDescription")}
+              maxLength={DESCRIPTION_MAX}
+            />
+          </div>
+          <MultiValueInput
+            id={`vpp-vif-${i}-addresses`}
+            label={t("vif.addresses")}
+            values={v.addresses}
+            onChange={(addresses) => patchVif(i, { addresses })}
+            draft={drafts.vifAddresses[i] ?? ""}
+            onDraftChange={(text) =>
+              setDrafts((d) => ({ ...d, vifAddresses: d.vifAddresses.map((x, j) => (j === i ? text : x)) }))
+            }
+            suggestions={ctx.vifAddressKeywords}
+            placeholder={example("192.0.2.1/24")}
+            addLabel={tc("add")}
+            removeLabel={(value) => tc("removeValue", { value })}
+          />
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id={`vpp-vif-${i}-disabled`}
+                checked={v.disable}
+                onCheckedChange={(c) => patchVif(i, { disable: c === true })}
+              />
+              <Label htmlFor={`vpp-vif-${i}-disabled`} className="text-xs font-normal">{tc("disabled")}</Label>
+            </div>
+            <Button
+              type="button" variant="ghost" size="sm" className="text-destructive"
+              onClick={() => removeVif(i)}
+            >
+              <Trash2 className="h-3.5 w-3.5 mr-1" /> {t("vif.remove")}
+            </Button>
+          </div>
+        </div>
+      ))}
+    </TabsContent>
   );
 
-  const renderForm = () => {
-    if (!selectedSubType || !tabs) return null;
-
+  const renderForm = (st: VppSubType) => {
+    const tabs = vppTabs(st);
     return (
-      <Tabs defaultValue="basic" className="w-full">
-        <TabsList className="w-full flex">
-          <TabsTrigger value="basic" className="flex-1">{t("tabs.basic")}</TabsTrigger>
-          {tabs.addresses && <TabsTrigger value="addresses" className="flex-1">{t("tabs.addresses")}</TabsTrigger>}
-          {(tabs.members || tabs.bridgeMembers) && <TabsTrigger value="members" className="flex-1">{t("tabs.members")}</TabsTrigger>}
-          {tabs.vif && <TabsTrigger value="vif" className="flex-1">{t("tabs.vif")}</TabsTrigger>}
-        </TabsList>
+      <form
+        id="vpp-form"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void handleSubmit();
+        }}
+      >
+        <FormErrorLine message={error} />
+        <Tabs value={tab} onValueChange={(v) => setTab(v as VppTab)} className="w-full mt-2">
+          <TabsList className="w-full flex">
+            <TabsTrigger value="basic" className="flex-1">{t("tabs.basic")}</TabsTrigger>
+            {tabs.addresses && <TabsTrigger value="addresses" className="flex-1">{t("tabs.addresses")}</TabsTrigger>}
+            {tabs.members && <TabsTrigger value="members" className="flex-1">{t("tabs.members")}</TabsTrigger>}
+            {tabs.vif && <TabsTrigger value="vif" className="flex-1">{t("tabs.vif")}</TabsTrigger>}
+          </TabsList>
 
-        <TabsContent value="basic" className="space-y-4 mt-4">
-          <div className="space-y-2">
-            <Label htmlFor="vpp-iface-name">
-              {t("form.interfaceName")} {!lockedName.disabled && <span className="text-destructive">*</span>}
-            </Label>
-            <Input
-              id="vpp-iface-name"
-              value={lockedName.value}
-              onChange={(e) => patch({ name: e.target.value })}
-              placeholder={VPP_NAME_EXAMPLES[selectedSubType]}
-              disabled={lockedName.disabled}
-              className={lockedName.disabled ? "bg-muted font-mono" : undefined}
-            />
-            {lockedName.disabled && (
-              <p className="text-xs text-muted-foreground">{t("form.nameLocked")}</p>
-            )}
-          </div>
+          {renderBasic(st)}
 
-          {selectedSubType === "bonding" && (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("form.mode")}</Label>
-                  <Select value={draft.bondMode} onValueChange={(v) => patch({ bondMode: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {["802.3ad", "active-backup", "broadcast", "round-robin", "xor-hash"].map((m) => (
-                        <SelectItem key={m} value={m}>{m}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("form.hashPolicy")}</Label>
-                  <Select value={draft.bondHashPolicy} onValueChange={(v) => patch({ bondHashPolicy: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {["layer2", "layer2+3", "layer3+4"].map((h) => (
-                        <SelectItem key={h} value={h}>{h}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("form.macAddress")}</Label>
-                  <Input value={draft.bondMac} onChange={(e) => patch({ bondMac: e.target.value })} placeholder="aa:bb:cc:dd:ee:ff" />
-                </div>
-                <div className="space-y-2">
-                  <Label>MTU</Label>
-                  <Input type="number" value={draft.mtu} onChange={(e) => patch({ mtu: e.target.value })} placeholder="68-16000" min={68} max={16000} />
-                </div>
-              </div>
-            </>
+          {tabs.addresses && (
+            <TabsContent value="addresses" className="space-y-4 mt-4">
+              <MultiValueInput
+                id="vpp-addresses"
+                label={t("form.ipAddresses")}
+                values={draft.addresses}
+                onChange={(addresses) => patch({ addresses })}
+                draft={drafts.addresses}
+                onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
+                placeholder={example("192.0.2.1/24")}
+                addLabel={tc("add")}
+                removeLabel={(value) => tc("removeValue", { value })}
+              />
+            </TabsContent>
           )}
 
-          {selectedSubType === "gre" && (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("form.remoteIp")} {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input value={draft.greRemote} onChange={(e) => patch({ greRemote: e.target.value })} placeholder="10.0.0.1" />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("form.sourceAddress")} {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input value={draft.greSource} onChange={(e) => patch({ greSource: e.target.value })} placeholder="10.0.0.2" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("form.tunnelType")}</Label>
-                  <Select value={draft.greTunnelType} onValueChange={(v) => patch({ greTunnelType: v })}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {["l3", "teb", "erspan"].map((t) => (
-                        <SelectItem key={t} value={t}>{t}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("form.key")}</Label>
-                  <Input type="number" value={draft.greKey} onChange={(e) => patch({ greKey: e.target.value })} placeholder={tc("optional")} min={0} max={4294967295} />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>MTU</Label>
-                <Input type="number" value={draft.mtu} onChange={(e) => patch({ mtu: e.target.value })} placeholder="68-16000" min={68} max={16000} />
-              </div>
-            </>
-          )}
-
-          {selectedSubType === "ipip" && (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("form.remoteIp")} {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input value={draft.ipipRemote} onChange={(e) => patch({ ipipRemote: e.target.value })} placeholder="10.0.0.1" />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("form.sourceAddress")} {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input value={draft.ipipSource} onChange={(e) => patch({ ipipSource: e.target.value })} placeholder="10.0.0.2" />
-                </div>
-              </div>
-              <div className="space-y-2">
-                <Label>MTU</Label>
-                <Input type="number" value={draft.mtu} onChange={(e) => patch({ mtu: e.target.value })} placeholder="68-16000" min={68} max={16000} />
-              </div>
-            </>
-          )}
-
-          {selectedSubType === "loopback" && (
-            <div className="space-y-2">
-              <Label>MTU</Label>
-              <Input type="number" value={draft.mtu} onChange={(e) => patch({ mtu: e.target.value })} placeholder="68-16000" min={68} max={16000} />
-            </div>
-          )}
-
-          {selectedSubType === "vxlan" && (
-            <>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>{t("form.remoteIp")} {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input value={draft.vxlanRemote} onChange={(e) => patch({ vxlanRemote: e.target.value })} placeholder="10.0.0.1" />
-                </div>
-                <div className="space-y-2">
-                  <Label>{t("form.sourceAddress")} {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input value={draft.vxlanSource} onChange={(e) => patch({ vxlanSource: e.target.value })} placeholder="10.0.0.2" />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label>VNI (0-16777214) {!isEdit && <span className="text-destructive">*</span>}</Label>
-                  <Input type="number" value={draft.vxlanVni} onChange={(e) => patch({ vxlanVni: e.target.value })} placeholder="100" min={0} max={16777214} />
-                </div>
-                <div className="space-y-2">
-                  <Label>MTU</Label>
-                  <Input type="number" value={draft.mtu} onChange={(e) => patch({ mtu: e.target.value })} placeholder="68-16000" min={68} max={16000} />
-                </div>
-              </div>
-            </>
-          )}
-
-          <div className="space-y-2">
-            <Label>{tc("description")}</Label>
-            <Input value={draft.description} onChange={(e) => patch({ description: e.target.value })} placeholder={tc("optionalDescription")} />
-          </div>
-
-          {selectedSubType !== "bridge" && (
-            <div className="flex items-center gap-2">
-              <Checkbox id="vpp-disabled" checked={draft.disabled} onCheckedChange={(c) => patch({ disabled: !!c })} />
-              <Label htmlFor="vpp-disabled">{tc("disabled")}</Label>
-            </div>
-          )}
-        </TabsContent>
-
-        {tabs.addresses && (
-          <TabsContent value="addresses" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("form.ipAddresses")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={addressInput}
-                  onChange={(e) => setAddressInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addAddress())}
-                  placeholder={t("form.examplePlaceholder", { value: "192.168.1.1/24" })}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={addAddress}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {draft.addresses.map((addr) => (
-                  <Badge key={addr} variant="secondary" className="gap-1 pr-1">
-                    {addr}
-                    <button onClick={() => patch({ addresses: draft.addresses.filter((a) => a !== addr) })}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            </div>
-          </TabsContent>
-        )}
-
-        {(tabs.members || tabs.bridgeMembers) && (
-          <TabsContent value="members" className="space-y-4 mt-4">
-            {tabs.bridgeMembers ? (
-              <div className="space-y-3">
-                <Label>{t("members.bridgeMembers")}</Label>
-                <Select
-                  value=""
-                  onValueChange={(v) => {
-                    if (v && !draft.bridgeMembers.some((m) => m.interface === v)) {
-                      patch({ bridgeMembers: [...draft.bridgeMembers, { interface: v, bvi: false }] });
-                    }
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("members.selectToAdd")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {memberOptions
-                      .filter((i) => !draft.bridgeMembers.some((m) => m.interface === i))
-                      .map((i) => <SelectItem key={i} value={i}>{i}</SelectItem>)}
-                    {memberOptions.filter((i) => !draft.bridgeMembers.some((m) => m.interface === i)).length === 0 && (
-                      <div className="px-3 py-2 text-xs text-muted-foreground">{t("members.allAdded")}</div>
-                    )}
-                  </SelectContent>
-                </Select>
-                <div className="space-y-2">
-                  {draft.bridgeMembers.map((m) => (
-                    <div key={m.interface} className="flex items-center gap-3 rounded-md border px-3 py-2">
-                      <code className="flex-1 text-sm font-mono">{m.interface}</code>
-                      <div className="flex items-center gap-1.5">
-                        <Checkbox
-                          id={`vpp-bvi-${m.interface}`}
-                          checked={m.bvi}
-                          onCheckedChange={() => toggleBvi(m.interface)}
-                        />
-                        <Label htmlFor={`vpp-bvi-${m.interface}`} className="text-xs font-normal cursor-pointer">BVI</Label>
-                      </div>
-                      <Button
-                        type="button" variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive"
-                        onClick={() => patch({ bridgeMembers: draft.bridgeMembers.filter((x) => x.interface !== m.interface) })}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <Label>{selectedSubType === "xconnect" ? t("members.xconnectMembers") : t("members.bondMembers")}</Label>
-                <Select
-                  value=""
-                  onValueChange={(v) => {
-                    if (v && !draft.members.includes(v)) patch({ members: [...draft.members, v] });
-                  }}
-                >
-                  <SelectTrigger>
-                    <SelectValue placeholder={t("members.selectToAdd")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {memberOptions
-                      .filter((i) => !draft.members.includes(i))
-                      .map((i) => <SelectItem key={i} value={i}>{i}</SelectItem>)}
-                    {memberOptions.filter((i) => !draft.members.includes(i)).length === 0 && (
-                      <div className="px-3 py-2 text-xs text-muted-foreground">{t("members.allAdded")}</div>
-                    )}
-                  </SelectContent>
-                </Select>
-                <div className="flex flex-wrap gap-1">
-                  {draft.members.map((m) => (
-                    <Badge key={m} variant="secondary" className="gap-1 pr-1">
-                      <code className="font-mono">{m}</code>
-                      <button onClick={() => patch({ members: draft.members.filter((x) => x !== m) })}>
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-          </TabsContent>
-        )}
-
-        {tabs.vif && (
-          <TabsContent value="vif" className="space-y-4 mt-4">
-            <div className="flex items-center justify-between">
-              <Label>{t("vif.title")}</Label>
-              {editingVifIdx === null && (
-                <Button type="button" variant="outline" size="sm" onClick={() => setVifDraft(emptyVppVifDraft())}>
-                  <Plus className="h-3.5 w-3.5 mr-1" /> {t("vif.add")}
-                </Button>
-              )}
-            </div>
-
-            {draft.vifs.length > 0 && (
-              <div className="space-y-2">
-                {draft.vifs.map((v, i) => (
-                  <div key={v.vlan_id} className="flex items-center gap-3 rounded-md border px-3 py-2">
-                    <Badge variant="secondary" className="text-xs font-mono">VLAN {v.vlan_id}</Badge>
-                    <span className="flex-1 text-xs text-muted-foreground truncate">
-                      {v.addresses.length > 0 ? v.addresses.join(", ") : t("vif.noAddresses")}
-                      {v.description ? ` - ${v.description}` : ""}
-                    </span>
-                    {v.disabled && <Badge variant="outline" className="text-xs bg-red-500/10 text-red-500 border-red-500/20">{tc("disabled")}</Badge>}
-                    <Button
-                      type="button" variant="ghost" size="sm" className="h-7 w-7 p-0"
-                      onClick={() => { setEditingVifIdx(i); setVifDraft({ ...v }); }}
-                    >
-                      <span className="text-xs">{tc("edit")}</span>
-                    </Button>
-                    <Button
-                      type="button" variant="ghost" size="sm" className="h-7 w-7 p-0 text-destructive"
-                      onClick={() => patch({ vifs: draft.vifs.filter((_, j) => j !== i) })}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {renderVifForm()}
-          </TabsContent>
-        )}
-      </Tabs>
+          {tabs.members && renderMembers(st)}
+          {tabs.vif && renderVifs()}
+        </Tabs>
+      </form>
     );
   };
 
@@ -634,11 +554,13 @@ export function VppModal({
     if (selectedSubType) {
       return (
         <button
+          type="button"
           className="flex items-center gap-2 text-muted-foreground hover:text-foreground transition-colors"
           onClick={() => setSelectedSubType(null)}
+          disabled={loading}
         >
           <ArrowLeft className="h-4 w-4" />
-          <span className="text-sm font-normal">VPP</span>
+          <span className="text-sm font-normal">{t("modal.typeRoot")}</span>
           <span className="text-sm text-muted-foreground mx-1">/</span>
           <span className="font-semibold text-foreground">{subTypeLabel(selectedSubType)}</span>
         </button>
@@ -656,28 +578,21 @@ export function VppModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title()}</DialogTitle>
           <DialogDescription>{description()}</DialogDescription>
         </DialogHeader>
 
-        {selectedSubType ? renderForm() : renderTypePicker()}
-
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        {selectedSubType ? renderForm(selectedSubType) : renderTypePicker()}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           {selectedSubType && (
-            <Button onClick={handleSubmit} disabled={loading}>
+            <Button type="submit" form="vpp-form" disabled={loading}>
               {loading ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

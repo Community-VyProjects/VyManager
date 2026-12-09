@@ -1,490 +1,146 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { VppService, type VppBatchOperation, type VyOSResponse } from "@/lib/api/vpp";
-import type {
-  VppBondingConfig,
-  VppBridgeConfig,
-  VppGreConfig,
-  VppLoopbackConfig,
-  VppVxlanConfig,
-  VppXconnectConfig,
-} from "@/lib/api/vpp";
-import {
-  emptyVppDraft,
-  submitVppCreate,
-  submitVppUpdate,
-  validateVppCreate,
-  validateVppEdit,
-  vppDraftFrom,
-  vppTabs,
-  type VppDraft,
-} from "./vpp-form";
-
-/** Captures the batch the builders would send instead of reaching the API. */
-class RecordingVppService extends VppService {
-  calls: { interface: string; operations: VppBatchOperation[] }[] = [];
-
-  async batchConfigure(
-    interfaceName: string,
-    operations: VppBatchOperation[],
-  ): Promise<VyOSResponse> {
-    this.calls.push({ interface: interfaceName, operations });
-    return { success: true };
-  }
-
-  get only() {
-    assert.equal(this.calls.length, 1, "expected exactly one batch call");
-    return this.calls[0];
-  }
-}
-
-const storedBonding: VppBondingConfig = {
-  name: "vppbond0",
-  description: "Uplink bond",
-  disabled: false,
-  mode: "802.3ad",
-  hash_policy: "layer2",
-  mac: null,
-  mtu: "1500",
-  addresses: ["10.0.0.1/24"],
-  members: ["eth1"],
-  vif: [
-    { vlan_id: "100", description: "mgmt", disabled: false, addresses: ["10.1.0.1/24"], mtu: null },
-  ],
-};
-
-const storedBridge: VppBridgeConfig = {
-  name: "vppbr1",
-  description: "L2 domain",
-  members: [{ interface: "eth2", bvi: true }],
-};
-
-const storedGre: VppGreConfig = {
-  name: "vppgre0",
-  description: null,
-  disabled: false,
-  addresses: [],
-  mtu: null,
-  remote: "203.0.113.1",
-  source_address: "203.0.113.2",
-  tunnel_type: "l3",
-  key: null,
-};
-
-const storedLoopback: VppLoopbackConfig = {
-  name: "vpplo0",
-  description: null,
-  disabled: true,
-  addresses: ["10.9.9.9/32"],
-  mtu: null,
-  vif: [],
-};
-
-const storedVxlan: VppVxlanConfig = {
-  name: "vppvxlan0",
-  description: null,
-  disabled: false,
-  addresses: [],
-  mtu: null,
-  remote: "198.51.100.1",
-  source_address: "198.51.100.2",
-  vni: "100",
-};
-
-const storedXconnect: VppXconnectConfig = {
-  name: "vppxcon0",
-  description: null,
-  disabled: false,
-  members: ["eth3", "eth4"],
-};
-
-describe("vppDraftFrom", () => {
-  it("reads every bonding field off the stored record", () => {
-    const draft = vppDraftFrom(storedBonding, "bonding");
-    assert.equal(draft.name, "vppbond0");
-    assert.equal(draft.description, "Uplink bond");
-    assert.equal(draft.mtu, "1500");
-    assert.deepEqual(draft.addresses, ["10.0.0.1/24"]);
-    assert.deepEqual(draft.members, ["eth1"]);
-    assert.equal(draft.vifs.length, 1);
-    assert.equal(draft.vifs[0].vlan_id, "100");
-    assert.equal(draft.vifs[0].description, "mgmt");
-  });
-
-  it("copies arrays so editing the draft cannot mutate the stored record", () => {
-    const draft = vppDraftFrom(storedBonding, "bonding");
-    draft.addresses.push("192.0.2.1/32");
-    draft.members.push("eth9");
-    draft.vifs[0].addresses.push("192.0.2.2/32");
-    assert.deepEqual(storedBonding.addresses, ["10.0.0.1/24"]);
-    assert.deepEqual(storedBonding.members, ["eth1"]);
-    assert.deepEqual(storedBonding.vif[0].addresses, ["10.1.0.1/24"]);
-  });
-
-  it("leaves fields another sub-type owns at their empty default", () => {
-    const draft = vppDraftFrom(storedGre, "gre");
-    assert.equal(draft.greRemote, "203.0.113.1");
-    assert.equal(draft.vxlanVni, "");
-    assert.deepEqual(draft.members, []);
-    assert.deepEqual(draft.vifs, []);
-  });
-
-  it("carries the bridge members and their BVI flags", () => {
-    const draft = vppDraftFrom(storedBridge, "bridge");
-    assert.deepEqual(draft.bridgeMembers, [{ interface: "eth2", bvi: true }]);
-  });
-
-  it("keeps a disabled interface disabled", () => {
-    assert.equal(vppDraftFrom(storedLoopback, "loopback").disabled, true);
-  });
-});
-
-describe("validateVppCreate", () => {
-  it("requires a sub-type", () => {
-    assert.deepEqual(
-      validateVppCreate(emptyVppDraft("vppbond0"), null, []),
-      { key: "selectType" },
-    );
-  });
-
-  it("rejects a name that does not match the sub-type pattern", () => {
-    const err = validateVppCreate(emptyVppDraft("eth0"), "bonding", []);
-    assert.deepEqual(err, {
-      key: "namePattern",
-      values: { pattern: "/^vppbond\\d+$/", example: "vppbond0" },
-    });
-  });
-
-  it("rejects the reserved vppbr0 bridge name", () => {
-    const err = validateVppCreate(emptyVppDraft("vppbr0"), "bridge", []);
-    assert.equal(err?.key, "namePattern");
-    assert.equal(validateVppCreate(emptyVppDraft("vppbr1"), "bridge", []), null);
-  });
-
-  it("rejects a name already in use", () => {
-    assert.deepEqual(
-      validateVppCreate(emptyVppDraft("vpplo0"), "loopback", ["vpplo0"]),
-      { key: "nameExists", values: { name: "vpplo0" } },
-    );
-  });
-
-  it("rejects an out-of-range MTU", () => {
-    const draft = { ...emptyVppDraft("vpplo0"), mtu: "20" };
-    assert.deepEqual(validateVppCreate(draft, "loopback", []), { key: "mtuRange" });
-  });
-
-  it("requires both tunnel endpoints for GRE", () => {
-    const draft = emptyVppDraft("vppgre0");
-    assert.deepEqual(validateVppCreate(draft, "gre", []), {
-      key: "remoteRequired",
-      values: { type: "GRE" },
-    });
-    assert.deepEqual(
-      validateVppCreate({ ...draft, greRemote: "10.0.0.1" }, "gre", []),
-      { key: "sourceRequired", values: { type: "GRE" } },
-    );
-  });
-
-  it("requires a VNI in range for VXLAN", () => {
-    const draft = {
-      ...emptyVppDraft("vppvxlan0"),
-      vxlanRemote: "10.0.0.1",
-      vxlanSource: "10.0.0.2",
-    };
-    assert.deepEqual(validateVppCreate(draft, "vxlan", []), { key: "vniRequired" });
-    assert.deepEqual(
-      validateVppCreate({ ...draft, vxlanVni: "16777215" }, "vxlan", []),
-      { key: "vniRange" },
-    );
-    assert.equal(validateVppCreate({ ...draft, vxlanVni: "100" }, "vxlan", []), null);
-  });
-});
-
-describe("validateVppEdit", () => {
-  it("does not re-run the create-only name rules", () => {
-    // The stored name is locked in edit mode, so it is never re-validated and
-    // never rejected for colliding with itself.
-    const draft = vppDraftFrom(storedBonding, "bonding");
-    assert.equal(validateVppEdit(draft, "bonding"), null);
-  });
-
-  it("still rejects an out-of-range MTU", () => {
-    const draft = { ...vppDraftFrom(storedBonding, "bonding"), mtu: "99999" };
-    assert.deepEqual(validateVppEdit(draft, "bonding"), { key: "mtuRange" });
-  });
-
-  it("still rejects an out-of-range VXLAN VNI", () => {
-    const draft = { ...vppDraftFrom(storedVxlan, "vxlan"), vxlanVni: "-1" };
-    assert.deepEqual(validateVppEdit(draft, "vxlan"), { key: "vniRange" });
-  });
-
-  it("saves an existing tunnel only once its endpoints are set", () => {
-    const bare: VppGreConfig = { ...storedGre, remote: null, source_address: null };
-    const draft = { ...vppDraftFrom(bare, "gre"), description: "renamed" };
-    assert.deepEqual(validateVppEdit(draft, "gre"), {
-      key: "remoteRequired",
-      values: { type: "GRE" },
-    });
-
-    const filled = { ...draft, greRemote: "10.0.0.1", greSource: "10.0.0.2" };
-    assert.equal(validateVppEdit(filled, "gre"), null);
-  });
-
-  it("refuses to clear a required endpoint instead of dropping the change", () => {
-    const draft = { ...vppDraftFrom(storedVxlan, "vxlan"), vxlanRemote: "" };
-    assert.deepEqual(validateVppEdit(draft, "vxlan"), {
-      key: "remoteRequired",
-      values: { type: "VXLAN" },
-    });
-  });
-});
-
-describe("submitVppCreate", () => {
-  it("sends the bonding fields the operator filled in", async () => {
-    const service = new RecordingVppService();
-    const draft: VppDraft = {
-      ...emptyVppDraft("vppbond0"),
-      description: "Uplink",
-      mtu: "9000",
-      addresses: ["10.0.0.1/24"],
-      members: ["eth1", "eth2"],
-      vifs: [
-        { vlan_id: "10", description: "mgmt", disabled: true, addresses: ["10.1.0.1/24"], addressInput: "", mtu: "1400" },
-      ],
-    };
-
-    await submitVppCreate("bonding", draft, service);
-
-    assert.equal(service.only.interface, "vppbond0");
-    assert.deepEqual(service.only.operations, [
-      { op: "set_bonding_description", value: "Uplink" },
-      { op: "set_bonding_mode", value: "802.3ad" },
-      { op: "set_bonding_hash_policy", value: "layer2" },
-      { op: "set_bonding_mtu", value: "9000" },
-      { op: "set_bonding_address", value: "10.0.0.1/24" },
-      { op: "set_bonding_member", value: "eth1" },
-      { op: "set_bonding_member", value: "eth2" },
-      { op: "set_bonding_vif_description", value: "10:mgmt" },
-      { op: "set_bonding_vif_disable", value: "10" },
-      { op: "set_bonding_vif_address", value: "10:10.1.0.1/24" },
-      { op: "set_bonding_vif_mtu", value: "10:1400" },
-    ]);
-  });
-
-  it("trims the name and the tunnel endpoints", async () => {
-    const service = new RecordingVppService();
-    const draft: VppDraft = {
-      ...emptyVppDraft("  vppgre0  "),
-      greRemote: " 10.0.0.1 ",
-      greSource: " 10.0.0.2 ",
-    };
-
-    await submitVppCreate("gre", draft, service);
-
-    assert.equal(service.only.interface, "vppgre0");
-    assert.deepEqual(service.only.operations, [
-      { op: "set_gre_remote", value: "10.0.0.1" },
-      { op: "set_gre_source_address", value: "10.0.0.2" },
-      { op: "set_gre_tunnel_type", value: "l3" },
-    ]);
-  });
-
-  it("sends a bridge member with its BVI flag", async () => {
-    const service = new RecordingVppService();
-    const draft: VppDraft = {
-      ...emptyVppDraft("vppbr1"),
-      bridgeMembers: [{ interface: "eth2", bvi: true }],
-    };
-
-    await submitVppCreate("bridge", draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "set_bridge_member", value: "eth2" },
-      { op: "set_bridge_member_bvi", value: "eth2" },
-    ]);
-  });
-
-  it("sends the disable op only when the operator asked for it", async () => {
-    const enabled = new RecordingVppService();
-    await submitVppCreate("xconnect", emptyVppDraft("vppxcon0"), enabled);
-    assert.deepEqual(enabled.only.operations, []);
-
-    const disabled = new RecordingVppService();
-    await submitVppCreate("xconnect", { ...emptyVppDraft("vppxcon0"), disabled: true }, disabled);
-    assert.deepEqual(disabled.only.operations, [{ op: "set_xconnect_disable" }]);
-  });
-});
-
-describe("submitVppUpdate", () => {
-  it("writes to the stored name, not the draft name", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedLoopback, "loopback"), name: "vpplo9", mtu: "9000" };
-
-    await submitVppUpdate("loopback", storedLoopback.name, storedLoopback, draft, service);
-
-    assert.equal(service.only.interface, "vpplo0");
-  });
-
-  it("sends nothing when the operator changed nothing", async () => {
-    const service = new RecordingVppService();
-    const draft = vppDraftFrom(storedBonding, "bonding");
-
-    await submitVppUpdate("bonding", storedBonding.name, storedBonding, draft, service);
-
-    assert.deepEqual(service.calls, []);
-  });
-
-  it("does not delete a leaf the stored record never had", async () => {
-    // A delete for a node the router does not have is noise at best, so an
-    // already-empty field must produce no operation.
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedBonding, "bonding"), description: "changed" };
-
-    await submitVppUpdate("bonding", storedBonding.name, storedBonding, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "set_bonding_description", value: "changed" },
-    ]);
-  });
-
-  it("clears a field the operator emptied", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedBonding, "bonding"), description: "", mtu: "" };
-
-    await submitVppUpdate("bonding", storedBonding.name, storedBonding, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "delete_bonding_description" },
-      { op: "delete_bonding_mtu" },
-    ]);
-  });
-
-  it("replaces the stored addresses and members as whole lists", async () => {
-    const service = new RecordingVppService();
-    const draft = {
-      ...vppDraftFrom(storedBonding, "bonding"),
-      addresses: ["10.0.0.2/24"],
-      members: ["eth5"],
-    };
-
-    await submitVppUpdate("bonding", storedBonding.name, storedBonding, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "delete_bonding_address", value: "10.0.0.1/24" },
-      { op: "set_bonding_address", value: "10.0.0.2/24" },
-      { op: "delete_bonding_member", value: "eth1" },
-      { op: "set_bonding_member", value: "eth5" },
-    ]);
-  });
-
-  it("removes a VIF the operator deleted", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedBonding, "bonding"), vifs: [] };
-
-    await submitVppUpdate("bonding", storedBonding.name, storedBonding, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "delete_bonding_vif", value: "100" },
-    ]);
-  });
-
-  it("rewrites a VIF whose address changed", async () => {
-    const service = new RecordingVppService();
-    const draft = vppDraftFrom(storedBonding, "bonding");
-    draft.vifs[0].addresses = ["10.2.0.1/24"];
-
-    await submitVppUpdate("bonding", storedBonding.name, storedBonding, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "delete_bonding_vif", value: "100" },
-      { op: "set_bonding_vif_description", value: "100:mgmt" },
-      { op: "set_bonding_vif_address", value: "100:10.2.0.1/24" },
-    ]);
-  });
-
-  it("turns the disabled checkbox back off with a delete", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedLoopback, "loopback"), disabled: false };
-
-    await submitVppUpdate("loopback", storedLoopback.name, storedLoopback, draft, service);
-
-    assert.deepEqual(service.only.operations, [{ op: "delete_loopback_disable" }]);
-  });
-
-  it("drops a bridge member and its BVI flag", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedBridge, "bridge"), bridgeMembers: [] };
-
-    await submitVppUpdate("bridge", storedBridge.name, storedBridge, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "delete_bridge_member", value: "eth2" },
-    ]);
-  });
-
-  it("re-sends a bridge member whose BVI flag was toggled", async () => {
-    const service = new RecordingVppService();
-    const draft = {
-      ...vppDraftFrom(storedBridge, "bridge"),
-      bridgeMembers: [{ interface: "eth2", bvi: false }],
-    };
-
-    await submitVppUpdate("bridge", storedBridge.name, storedBridge, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "delete_bridge_member", value: "eth2" },
-      { op: "set_bridge_member", value: "eth2" },
-    ]);
-  });
-
-  it("leaves untouched xconnect members alone", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedXconnect, "xconnect"), description: "renamed" };
-
-    await submitVppUpdate("xconnect", storedXconnect.name, storedXconnect, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "set_xconnect_description", value: "renamed" },
-    ]);
-  });
-
-  it("does not rewrite the VNI of an otherwise-edited VXLAN", async () => {
-    const service = new RecordingVppService();
-    const draft = { ...vppDraftFrom(storedVxlan, "vxlan"), mtu: "1400" };
-
-    await submitVppUpdate("vxlan", storedVxlan.name, storedVxlan, draft, service);
-
-    assert.deepEqual(service.only.operations, [
-      { op: "set_vxlan_mtu", value: "1400" },
-    ]);
-  });
-});
+import { NO_VPP_ROWS, VPP_NAME_EXAMPLES, VPP_NAME_PATTERNS, ALL_VPP_SUB_TYPES, type VppRows } from "@/lib/api/vpp-save-ops";
+import type { VppLoopbackConfig } from "@/lib/api/vpp";
+import { VPP_PROBLEM_TAB, nextVppName, vppTabs } from "./vpp-form";
 
 describe("vppTabs", () => {
   it("gives bonding addresses, members and VIFs", () => {
-    assert.deepEqual(vppTabs("bonding"), {
-      addresses: true,
-      members: true,
-      bridgeMembers: false,
-      vif: true,
-    });
+    assert.deepEqual(vppTabs("bonding"), { addresses: true, members: true, vif: true });
+  });
+  it("gives bridge only its member list", () => {
+    assert.deepEqual(vppTabs("bridge"), { addresses: false, members: true, vif: false });
+  });
+  it("gives a tunnel addresses only, loopback addresses and VIFs, xconnect members only", () => {
+    for (const t of ["gre", "ipip", "vxlan"] as const) assert.deepEqual(vppTabs(t), { addresses: true, members: false, vif: false });
+    assert.deepEqual(vppTabs("loopback"), { addresses: true, members: false, vif: true });
+    assert.deepEqual(vppTabs("xconnect"), { addresses: false, members: true, vif: false });
+  });
+});
+
+describe("nextVppName", () => {
+  it("starts at the example and skips names any sub-type uses", () => {
+    const lo = (name: string) => ({ name }) as VppLoopbackConfig;
+    const rows: VppRows = { ...NO_VPP_ROWS, loopback: [lo("vpplo0"), lo("vpplo1")] };
+    assert.equal(nextVppName("loopback", rows), "vpplo2");
+    assert.equal(nextVppName("bridge", NO_VPP_ROWS), "vppbr1");
+    for (const t of ALL_VPP_SUB_TYPES) assert.ok(VPP_NAME_PATTERNS[t].test(nextVppName(t, NO_VPP_ROWS)), t);
+    for (const t of ALL_VPP_SUB_TYPES) assert.ok(VPP_NAME_PATTERNS[t].test(VPP_NAME_EXAMPLES[t]), t);
+  });
+});
+
+describe("VPP problem keys", () => {
+  const catalog = (locale: string) =>
+    JSON.parse(readFileSync(new URL(`../../../messages/${locale}/vpp.json`, import.meta.url), "utf8")) as {
+      validation: Record<string, string>;
+    };
+  // Shown through common.json keys instead of vpp.validation.
+  const SHARED = new Set(["nameRequired", "nameExists", "mtuRange", "keyRange", "vniRange"]);
+
+  it("every problem key has a message in both locales and a tab", () => {
+    for (const locale of ["en", "zh-CN"]) {
+      const { validation } = catalog(locale);
+      for (const key of Object.keys(VPP_PROBLEM_TAB)) {
+        if (SHARED.has(key)) assert.equal(validation[key], undefined, `${locale} ${key}`);
+        else assert.equal(typeof validation[key], "string", `${locale} ${key}`);
+      }
+      assert.deepEqual(Object.keys(validation).filter((k) => !(k in VPP_PROBLEM_TAB)), [], locale);
+    }
+  });
+});
+
+describe("VPP dialogs", () => {
+  const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
+
+  it("guard close while saving, show errors with FormErrorLine and thrownMessage, cap the height", () => {
+    const s = source("./VppModal.tsx");
+    assert.ok(s.includes("if (!next && loading) return;"));
+    assert.ok(s.includes("onOpenChange={handleOpenChange}"));
+    assert.ok(s.includes("<FormErrorLine message={error} />"));
+    assert.ok(s.includes("thrownMessage(err,"));
+    assert.ok(s.includes("max-h-[85vh] overflow-y-auto"));
+    assert.ok(!s.includes("instanceof Error"));
+    assert.ok(!s.includes("useEffect"));
   });
 
-  it("gives bridge only its own member list", () => {
-    assert.deepEqual(vppTabs("bridge"), {
-      addresses: false,
-      members: false,
-      bridgeMembers: true,
-      vif: false,
-    });
+  it("deletes through the shared page confirm dialog", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.ok(page.includes("<PageConfirmDialog open={deleteVppOpen} onOpenChange={setDeleteVppOpen} action={deleteVppAction} />"));
+    assert.ok(page.includes("return vppService.deleteInterface(target.subType, target.name);"));
+    assert.ok(!page.includes("DeleteVppModal"));
   });
 
-  it("gives a tunnel addresses and nothing else", () => {
-    assert.deepEqual(vppTabs("gre"), {
-      addresses: true,
-      members: false,
-      bridgeMembers: false,
-      vif: false,
-    });
+  it("refuses to delete a bond, bridge or xconnect member without posting", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.match(
+      page,
+      /run: async \(\) => \{[\s\S]{0,120}?const hold = vppRemovalHold\(target\.subType, target\.name, \{\s*rows: vppRows,\s*featureInterfaces: vppFeatureInterfaces,\s*pppoeServerInterfaces: vppPppoeServerInterfaces,\s*\}\);\s*if \(hold\) \{[\s\S]{0,500}?throw refused;\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
+    );
+    for (const key of ['tVpp("delete.inUse", { name, owner: hold.owner })', 'tVpp("delete.inFeature", { name, held: hold.held })', 'tVpp("delete.inPppoe", { name, held: hold.held })']) {
+      assert.ok(page.includes(key), key);
+    }
+    assert.ok(page.includes("setVppPppoeServerInterfaces(vpp?.pppoe_server_interfaces ?? []);"));
+    assert.ok(page.includes("pppoeServerInterfaces={vppPppoeServerInterfaces}"));
+    // Tunnel sources: loaded on the page, offered by the modal's source address box.
+    assert.ok(page.includes("setVppTunnelSourceAddresses(vpp?.tunnel_source_addresses ?? []);"));
+    assert.ok(page.includes("tunnelSourceAddresses={vppTunnelSourceAddresses}"));
+    const modal = source("./VppModal.tsx");
+    assert.ok(modal.includes('textField(st, "source_address", tc("sourceAddress"), example("192.0.2.1"), false, tunnelSourceAddresses)'));
+    assert.ok(modal.includes("<datalist id={`vpp-${field}-options`}>"));
+    // The hold logic lives in vpp-save-ops, not inline in the page.
+    assert.ok(!page.includes("vppMemberOwner("));
+    assert.ok(!page.includes(".startsWith(`${target.name}.`)"));
+  });
+
+  it("passes feature interfaces to the modal and counts the footer per tab", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.ok(page.includes("setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);"));
+    assert.ok(page.includes("featureInterfaces={vppFeatureInterfaces}"));
+    assert.ok(page.includes('t("table.showingVpp", { shown: items.length, total: vppRows[vppSubTab].length })'));
+    assert.ok(source("./VppModal.tsx").includes("range(vppMtuRange(st))"));
+  });
+
+  it("gates VPP writes on the VPP or Interfaces feature group", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.match(page, /case "vpp":\s*return canWrite\(FeatureGroup\.VPP\) \|\| canWrite\(FeatureGroup\.INTERFACES\);/);
+    // The row's edit and delete buttons sit under the same gate.
+    const rowGate = /\{\(canWrite\(FeatureGroup\.VPP\) \|\| canWrite\(FeatureGroup\.INTERFACES\)\) && \(\s*<>[\s\S]{0,400}?openVppModal\(\{ data: iface, subType \}\)[\s\S]{0,400}?openDeleteVpp\(\{ name: iface\.name, subType \}\)/;
+    assert.match(page, rowGate);
+    assert.equal(page.match(/openVppModal\(\{ data: iface, subType \}\)/g)?.length, 1);
+    assert.equal(page.match(/openDeleteVpp\(\{ name: iface\.name, subType \}\)/g)?.length, 1);
+  });
+
+  it("reads sub-type labels and the sub-type list from the VPP catalog and save ops", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.ok(page.includes("tVpp(`subTypes.${st}.label`)"));
+    assert.equal(page.match(/tVpp\(`subTypes\./g)?.length, 1);
+    assert.ok(page.includes("type: vppSubTypeLabel(target.subType)"));
+    assert.ok(page.includes("ALL_VPP_SUB_TYPES.map((st) => [st, { items: filterVppIface<VppAnyConfig>(vppRows[st]), label: vppSubTypeLabel(st) }])"));
+    assert.ok(page.includes("const totalVpp = ALL_VPP_SUB_TYPES.reduce((sum, st) => sum + vppRows[st].length, 0);"));
+    assert.ok(page.includes("{ALL_VPP_SUB_TYPES.map((st) => {"));
+    assert.ok(page.includes('t("vpp.bridgeMembers", { count: b.members.length, bvi: bviCount })'));
+    for (const literal of ['label: "GRE"', 'label: "XConnect"', 'gre: "GRE"', '"vpp.memberCount"', '"vpp.bviCount"']) {
+      assert.ok(!page.includes(literal), literal);
+    }
+  });
+
+  it("uses the shared interface pickers and keeps the tunnel type controlled", () => {
+    const s = source("./VppModal.tsx");
+    assert.ok(s.includes("<InterfaceMultiSelect"));
+    assert.ok(s.includes("<InterfaceSelect"));
+    assert.ok(!s.includes("<Badge"));
+    assert.ok(s.includes("<Select value={draft.tunnel_type} onValueChange="));
+    assert.ok(!s.includes("|| undefined"));
+    // Each vif row's add box has its own id, so its datalist id is unique too.
+    assert.ok(s.includes("id={`vpp-vif-${i}-addresses`}"));
+    assert.ok(source("../service/webproxy/MultiValueInput.tsx").includes("id ? `${id}-options`"));
+  });
+
+  it("reads value lists only from capabilities", () => {
+    const s = source("./VppModal.tsx");
+    for (const literal of ["802.3ad", "layer2", "\"teb\"", "\"erspan\"", "showService"]) assert.ok(!s.includes(literal), literal);
+    assert.ok(s.includes("values?.bonding_modes || []"));
+    assert.ok(s.includes("values?.gre_tunnel_types || []"));
   });
 });

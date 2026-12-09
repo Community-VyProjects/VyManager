@@ -1,8 +1,9 @@
 """
 VPP Interface Configuration Endpoints
 
-All VPP (Vector Packet Processing) interface endpoints for VyOS 1.5+.
-VPP supports seven interface types under `interfaces vpp`:
+All VPP (Vector Packet Processing) interface endpoints. ``interfaces vpp``
+exists only on VyOS 1.5; on 1.4 capabilities report it unsupported and every
+batch op is a 400. VPP has seven interface types:
   bonding (vppbondN), bridge (vppbrN), gre (vppgreN), ipip (vppipipN),
   loopback (vpploN), vxlan (vppvxlanN), xconnect (vppxconN)
 
@@ -11,7 +12,7 @@ values in the `value` field, e.g. "vlan_id:address" for vif address ops.
 """
 
 import logging
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
@@ -20,6 +21,9 @@ from starlette.concurrency import run_in_threadpool
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
+from vyos_builders.interfaces.vpp import VppInterfaceBuilderMixin
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.vpp import VppInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -98,6 +102,7 @@ class LoopbackConfig(BaseModel):
     description: Optional[str] = None
     disabled: bool = False
     addresses: List[str] = Field(default_factory=list)
+    mac: Optional[str] = None
     mtu: Optional[str] = None
     vif: List[VifConfig] = Field(default_factory=list)
 
@@ -129,6 +134,10 @@ class VppConfigResponse(BaseModel):
     vxlan: List[VxlanConfig] = Field(default_factory=list)
     xconnect: List[XconnectConfig] = Field(default_factory=list)
     total: int = 0
+    settings_interfaces: List[str] = Field(default_factory=list)
+    feature_interfaces: List[str] = Field(default_factory=list)
+    pppoe_server_interfaces: List[str] = Field(default_factory=list)
+    tunnel_source_addresses: List[str] = Field(default_factory=list)
 
 
 # =============================================================================
@@ -138,10 +147,9 @@ class VppConfigResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_capabilities(request: Request) -> Dict[str, Any]:
-    """Return version-aware feature capabilities for VPP interfaces."""
+    """Return feature capabilities for VPP interfaces, read from the mapper."""
     await require_read_permission(request, FeatureGroup.VPP)
     service = get_session_vyos_service(request)
-    from vyos_builders.interfaces.vpp import VppInterfaceBuilderMixin
     builder = VppInterfaceBuilderMixin(version=service.get_version())
     return builder.get_capabilities()
 
@@ -153,12 +161,13 @@ async def get_config(http_request: Request, refresh: bool = False) -> VppConfigR
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("vpp", {})
-
-        from vyos_mappers.interfaces.vpp_versions import get_vpp_mapper
-        mapper = get_vpp_mapper(service.get_version())
-        parsed = mapper.parse_all_vpp_interfaces(raw_config)
-        return VppConfigResponse(**parsed)
+        mapper = cast(
+            VppInterfaceMapper,
+            CommandMapperRegistry.get_mapper("interface_vpp", service.get_version()),
+        )
+        return VppConfigResponse(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_config")
         raise HTTPException(status_code=500, detail="Internal server error")

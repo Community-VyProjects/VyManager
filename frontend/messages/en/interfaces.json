@@ -251,7 +251,7 @@
       "vifS": "{count, plural, one {Showing # VIF-S} other {Showing # VIF-S}}",
       "vifC": "{count, plural, one {Showing # VIF-C} other {Showing # VIF-C}}"
     },
-    "showingVpp": "{shown, plural, one {Showing # of {total} interface} other {Showing # of {total} interfaces}}"
+    "showingVpp": "Showing {shown} of {total, plural, one {# interface} other {# interfaces}}"
   },
   "optic": {
     "alarm": "Alarm",
@@ -273,8 +273,7 @@
     "static": "Static"
   },
   "vpp": {
-    "memberCount": "{count, plural, one {# member} other {# members}}",
-    "bviCount": " ({count} BVI)"
+    "bridgeMembers": "{count, plural, one {# member} other {# members}}{bvi, plural, =0 {} other { (# BVI)}}"
   },
   "bridge": {
     "vifCount": "{count, plural, one {# VIF} other {# VIFs}}",

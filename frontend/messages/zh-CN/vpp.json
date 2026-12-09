@@ -1,39 +1,33 @@
 {
   "subTypes": {
     "bonding": {
-      "label": "绑定",
-      "description": "用于链路聚合的 Bond/LAG 接口"
+      "label": "链路聚合"
     },
     "bridge": {
-      "label": "网桥",
-      "description": "网桥域接口（vppbr0 为保留名称）"
+      "label": "网桥"
     },
     "gre": {
-      "label": "GRE",
-      "description": "GRE 隧道接口"
+      "label": "GRE"
     },
     "ipip": {
-      "label": "IPIP",
-      "description": "IP-in-IP 隧道接口"
+      "label": "IPIP"
     },
     "loopback": {
-      "label": "环回",
-      "description": "环回接口"
+      "label": "环回"
     },
     "vxlan": {
-      "label": "VXLAN",
-      "description": "VXLAN 隧道接口"
+      "label": "VXLAN"
     },
     "xconnect": {
-      "label": "XConnect",
-      "description": "二层交叉连接接口"
+      "label": "XConnect"
     }
   },
   "delete": {
     "title": "删除 VPP {type}：{name}",
-    "confirm": "确定要删除此 VPP 接口吗？此操作无法撤销。",
-    "type": "类型：",
-    "name": "名称：",
+    "confirm": "这将从路由器中移除该配置。",
+    "inUse": "{name} 是 {owner} 的成员。请先从 {owner} 中移除。",
+    "inFeature": "{held} 正被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用。删除 {name} 之前请先从中移除。",
+    "inPppoe": "{held} 正被 PPPoE 服务器使用。删除 {name} 之前请先从中移除。",
     "failed": "删除 VPP 接口失败"
   },
   "modal": {
@@ -44,18 +38,38 @@
     "createDescription": "配置新的 VPP {type} 接口。",
     "updateFailed": "更新 VPP 接口失败",
     "createFailed": "创建 VPP 接口失败",
-    "createSubType": "创建 {type}"
+    "createSubType": "创建 {type}",
+    "typeRoot": "VPP"
   },
   "validation": {
-    "selectType": "请选择接口类型。",
-    "nameRequired": "接口名称为必填项。",
-    "namePattern": "接口名称必须符合格式 {pattern}（例如 {example}）。",
-    "nameExists": "接口 ''{name}'' 已存在。",
-    "mtuRange": "MTU 必须在 68 到 16000 之间。",
-    "vniRange": "VNI 必须在 0 到 16777214 之间。",
-    "vniRequired": "VXLAN 必须填写 VNI。",
-    "remoteRequired": "{type} 必须填写远端 IP。",
-    "sourceRequired": "{type} 必须填写源地址。"
+    "namePattern": "接口名称应形如 {example}。",
+    "descriptionTooLong": "描述最多 {max} 个字符。",
+    "macInvalid": "MAC 地址无效。",
+    "macMulticast": "链路聚合的 MAC 地址必须是单播地址。",
+    "remoteRequired": "必须填写远端 IP。",
+    "remoteInvalid": "远端 IP {value} 不是有效的 IP 地址。",
+    "sourceRequired": "必须填写源地址。",
+    "sourceInvalid": "源地址 {value} 不是有效的 IP 地址。",
+    "remoteEqualsSource": "远端 IP 必须与源地址不同。",
+    "tunnelTypeRequired": "必须选择隧道类型。",
+    "vniRequired": "必须填写 VNI。",
+    "addressInvalid": "{value} 不是带前缀长度的 IP 地址。",
+    "memberInvalid": "{name} 不能作为此类接口的成员。",
+    "memberInFeature": "{name} 已被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用，不能作为成员。",
+    "greInBridgeNotTeb": "此 GRE 是网桥 {bridge} 的成员，隧道类型必须保持为 teb。",
+    "memberInUse": "{name} 已是 {owner} 的成员。",
+    "xconnectMemberCount": "XConnect 必须正好有 {count} 个成员。",
+    "bviNotLoopback": "{name}：只有 VPP 环回成员可以设为 BVI。",
+    "bviMultiple": "网桥中只能有一个成员设为 BVI。",
+    "greMemberNotTeb": "GRE 成员 {name} 的隧道类型必须为 teb。",
+    "vifIdRequired": "每个 VIF 都需要 VLAN ID。",
+    "vifIdRange": "VIF {vlan}：VLAN ID 必须是 {min} 到 {max} 之间的整数。",
+    "vifIdDuplicate": "VLAN ID {vlan} 被多个 VIF 使用。",
+    "vifDescriptionTooLong": "VIF {vlan}：描述最多 {max} 个字符。",
+    "vifMtuRange": "VIF {vlan}：MTU 必须是 {min} 到 {max} 之间的整数。",
+    "vifAddressInvalid": "VIF {vlan}：{value} 既不是带前缀长度的 IP 地址，也不是允许的关键字。",
+    "vifInFeature": "VIF {vlan}（{held}）正被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用，不能删除。",
+    "vifInPppoe": "VIF {vlan}（{held}）正被 PPPoE 服务器使用，不能删除。"
   },
   "tabs": {
     "basic": "基本",
@@ -65,30 +79,29 @@
   },
   "form": {
     "interfaceName": "接口名称",
-    "nameLocked": "接口名称不可更改。",
     "mode": "模式",
     "hashPolicy": "哈希策略",
     "macAddress": "MAC 地址",
     "remoteIp": "远端 IP",
-    "sourceAddress": "源地址",
     "tunnelType": "隧道类型",
-    "key": "密钥（0-4294967295）",
+    "selectTunnelType": "选择隧道类型",
+    "key": "密钥",
+    "vni": "VNI",
+    "mtu": "MTU",
     "ipAddresses": "IP 地址",
     "examplePlaceholder": "例如 {value}"
   },
   "members": {
     "bridgeMembers": "网桥成员",
     "xconnectMembers": "XConnect 成员",
-    "bondMembers": "绑定成员",
+    "bondMembers": "链路聚合成员",
     "selectToAdd": "选择要添加的接口...",
-    "allAdded": "已添加所有接口"
+    "bvi": "BVI"
   },
   "vif": {
-    "title": "VIF 子接口",
     "add": "添加 VIF",
-    "edit": "编辑 VIF",
-    "update": "更新 VIF",
-    "addresses": "地址",
-    "noAddresses": "无地址"
+    "remove": "移除 VIF",
+    "vlanId": "VLAN ID",
+    "addresses": "地址"
   }
 }
