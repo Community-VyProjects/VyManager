@@ -541,9 +541,7 @@ export class BgpService {
       }
     }
 
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -758,7 +756,7 @@ export class BgpService {
       }
     }
 
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -900,7 +898,7 @@ export class BgpService {
       }
     }
 
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1019,7 +1017,7 @@ export class BgpService {
       if (dg.local != null) operations.push({ op: "set_parameters_distance_global_local", value: String(dg.local) });
     }
 
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1118,7 +1116,7 @@ export class BgpService {
           : { op: "delete_af_maximum_paths_ibgp", value: afi });
       }
     }
-    if (operations.length === 0) return { success: true };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1164,7 +1162,7 @@ export class BgpService {
     if ((original?.mirror ?? false) !== updated.mirror) {
       operations.push({ op: updated.mirror ? "set_bmp_target_mirror" : "delete_bmp_target_mirror", value: name });
     }
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 

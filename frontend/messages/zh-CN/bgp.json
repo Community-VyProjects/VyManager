@@ -80,7 +80,7 @@
       "memberCount": "{count} 个邻居"
     },
     "af": {
-      "description": "全局地址族设置，包括网络、重分发、聚合、管理距离、VPN 泄露和 EVPN",
+      "description": "全局地址族设置，包括网络、重分发、聚合、管理距离、VPN 泄漏和 EVPN",
       "selectPlaceholder": "选择地址族",
       "evpnTitle": "EVPN 控制标志",
       "evpnDescription": "L2VPN EVPN 的地址族标志",

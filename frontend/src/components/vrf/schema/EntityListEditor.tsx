@@ -26,6 +26,7 @@ import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
 import { useSchemaText } from "./useSchemaText";
+import { caughtMessage } from "@/lib/api-error";
 
 type Raw = Record<string, unknown> | null | undefined;
 
@@ -86,7 +87,7 @@ export function EntityListEditor({
       if (!result.success) setError(result.error || t("entityList.deleteFailed"));
       else onRefresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("entityList.deleteFailed"));
+      setError(caughtMessage(e, t("entityList.deleteFailed")));
     } finally {
       setBusy(false);
     }
@@ -107,7 +108,7 @@ export function EntityListEditor({
         setEditId(id);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("entityList.createFailed"));
+      setError(caughtMessage(e, t("entityList.createFailed")));
     } finally {
       setBusy(false);
     }
