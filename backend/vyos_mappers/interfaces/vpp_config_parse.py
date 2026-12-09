@@ -1,0 +1,157 @@
+"""Config walk for ``interfaces vpp``.
+
+Returns plain dicts in the shape the VPP client type declares; the router
+builds its response models from them. ``settings_interfaces`` lists the
+``vpp settings interface`` names: the lab only takes those (and VPP's own
+interfaces) as bond, bridge and cross-connect members.
+"""
+
+from typing import TYPE_CHECKING, Any, Dict, List
+
+if TYPE_CHECKING:
+    from .vpp import VppInterfaceMapper
+
+SUB_TYPES = ("bonding", "bridge", "gre", "ipip", "loopback", "vxlan", "xconnect")
+
+
+def _as_list(value: Any) -> List[str]:
+    """A ``multi:`` leaf: one value comes back as a string, several as a list."""
+    if isinstance(value, list):
+        return [str(v) for v in value]
+    if isinstance(value, str):
+        return [value]
+    return []
+
+
+def _section(config: Dict[str, Any], key: str) -> Dict[str, Any]:
+    value = config.get(key)
+    return value if isinstance(value, dict) else {}
+
+
+def _tags(config: Dict[str, Any], key: str) -> Dict[str, Dict[str, Any]]:
+    """A tag node: name -> child dict (a bare tag comes back as ``{}``)."""
+    return {name: data if isinstance(data, dict) else {} for name, data in _section(config, key).items()}
+
+
+def _vif(vlan_id: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "vlan_id": vlan_id,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "addresses": _as_list(data.get("address")),
+        "mtu": data.get("mtu"),
+    }
+
+
+def _vifs(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    return [_vif(vid, vd) for vid, vd in _tags(data, "vif").items()]
+
+
+def _bonding(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "mode": data.get("mode"),
+        "hash_policy": data.get("hash-policy"),
+        "mac": data.get("mac"),
+        "mtu": data.get("mtu"),
+        "addresses": _as_list(data.get("address")),
+        "members": _as_list(_section(data, "member").get("interface")),
+        "vif": _vifs(data),
+    }
+
+
+def _bridge(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    members = [
+        {"interface": iface, "bvi": "bvi" in member}
+        for iface, member in _tags(_section(data, "member"), "interface").items()
+    ]
+    return {"name": name, "description": data.get("description"), "members": members}
+
+
+def _gre(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "addresses": _as_list(data.get("address")),
+        "mtu": data.get("mtu"),
+        "remote": data.get("remote"),
+        "source_address": data.get("source-address"),
+        "tunnel_type": data.get("tunnel-type"),
+        "key": data.get("key"),
+    }
+
+
+def _ipip(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "addresses": _as_list(data.get("address")),
+        "mtu": data.get("mtu"),
+        "remote": data.get("remote"),
+        "source_address": data.get("source-address"),
+    }
+
+
+def _loopback(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "addresses": _as_list(data.get("address")),
+        "mac": data.get("mac"),
+        "mtu": data.get("mtu"),
+        "vif": _vifs(data),
+    }
+
+
+def _vxlan(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "addresses": _as_list(data.get("address")),
+        "mtu": data.get("mtu"),
+        "remote": data.get("remote"),
+        "source_address": data.get("source-address"),
+        "vni": data.get("vni"),
+    }
+
+
+def _xconnect(name: str, data: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": name,
+        "description": data.get("description"),
+        "disabled": "disable" in data,
+        "members": _as_list(_section(data, "member").get("interface")),
+    }
+
+
+_PARSERS = {
+    "bonding": _bonding,
+    "bridge": _bridge,
+    "gre": _gre,
+    "ipip": _ipip,
+    "loopback": _loopback,
+    "vxlan": _vxlan,
+    "xconnect": _xconnect,
+}
+
+
+def parse_config(_mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Every VPP interface by sub-type, plus the VPP settings interface names.
+
+    An unconfigured device returns the same keys with empty lists.
+    """
+    vpp = _section(_section(full_config, "interfaces"), "vpp")
+    result: Dict[str, Any] = {
+        sub_type: [_PARSERS[sub_type](name, data) for name, data in _tags(vpp, sub_type).items()]
+        for sub_type in SUB_TYPES
+    }
+    result["total"] = sum(len(result[sub_type]) for sub_type in SUB_TYPES)
+    settings = _section(_section(full_config, "vpp"), "settings")
+    result["settings_interfaces"] = sorted(_tags(settings, "interface"))
+    return result
