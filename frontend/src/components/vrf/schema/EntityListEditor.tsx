@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -40,6 +40,8 @@ interface EntityListEditorProps {
   capabilities: VrfCapabilities;
   canWrite: boolean;
   onRefresh: () => void;
+  /** Told while this list (or a list nested in it) deletes or creates, so a host dialog stays open. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 function entityMap(rawParent: Raw, key: string | string[]): Record<string, Raw> {
@@ -60,6 +62,7 @@ export function EntityListEditor({
   capabilities,
   canWrite,
   onRefresh,
+  onBusyChange,
 }: EntityListEditorProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
@@ -72,7 +75,19 @@ export function EntityListEditor({
   const [childCtx, setChildCtx] = useState<{ id: string; index: number } | null>(null);
   const [newId, setNewId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [childBusy, setChildBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const anyBusy = busy || childBusy;
+  useEffect(() => {
+    onBusyChange?.(anyBusy);
+  }, [anyBusy, onBusyChange]);
+
+  // The nested list's dialog stays open while it deletes or creates, so its error is not lost.
+  const closeChild = (open: boolean) => {
+    if (open || childBusy) return;
+    setChildCtx(null);
+  };
 
   const prefix = [vrfName, ...contextArgs];
   const pluralLabel = `${group.label}s`;
@@ -230,7 +245,7 @@ export function EntityListEditor({
 
       {/* Nested child entity manager */}
       {childCtx !== null && group.children && group.children[childCtx.index] && (
-        <Dialog open onOpenChange={(o) => !o && setChildCtx(null)}>
+        <Dialog open onOpenChange={closeChild}>
           <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
@@ -253,6 +268,7 @@ export function EntityListEditor({
               capabilities={capabilities}
               canWrite={canWrite}
               onRefresh={onRefresh}
+              onBusyChange={setChildBusy}
             />
           </DialogContent>
         </Dialog>
