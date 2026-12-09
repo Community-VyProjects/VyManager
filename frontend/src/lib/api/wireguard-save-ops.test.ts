@@ -1,0 +1,802 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  MASKED_SECRET,
+  MSS_CUSTOM,
+  MSS_NONE,
+  clientConfigProblem,
+  clientPeerForm,
+  createProblem,
+  importForms,
+  interfaceCreateBatch,
+  interfaceDeleteBatch,
+  interfaceForm,
+  interfaceProblem,
+  interfaceUpdateBatch,
+  isWireGuardKey,
+  mssMode,
+  nextInterfaceName,
+  parseWireGuardConfig,
+  peerCreateBatch,
+  peerDeleteBatch,
+  peerDeleteProblem,
+  peerForm,
+  peerProblem,
+  peerUpdateBatch,
+  quickSetupClientProblem,
+  quickSetupForms,
+  quickSetupServerProblem,
+  type InterfaceForm,
+  type PeerForm,
+  type QuickSetupInput,
+  type WireGuardProblemKey,
+} from "./wireguard-save-ops";
+import {
+  wireguardService,
+  type PeerBatchGroup,
+  type WireGuardBatchOperation,
+  type WireGuardCapabilities,
+  type WireGuardInterface,
+  type WireGuardPeer,
+} from "./wireguard";
+import { apiClient } from "./client";
+
+// Capabilities as the backend returns them on each lab.
+function caps(v15: boolean): WireGuardCapabilities {
+  const f = (supported: boolean) => ({ supported, description: "" });
+  const range = (min: number, max: number) => ({ min, max });
+  return {
+    version: v15 ? "1.5" : "1.4",
+    features: {
+      peer_host_name: f(v15),
+      max_dns_retry: f(v15),
+      peer_required_on_create: f(!v15),
+    },
+    values: { adjust_mss: ["clamp-mss-to-pmtu"] },
+    ranges: {
+      port: range(1, 65535),
+      mtu: range(68, 16000),
+      fwmark: range(0, 4294967295),
+      adjust_mss: range(536, 65535),
+      peer_port: range(1, 65535),
+      persistent_keepalive: range(1, 65535),
+      ...(v15 ? { max_dns_retry: range(1, 15) } : {}),
+    },
+    limits: { description_max: 255, peer_name_max: 100, ipv6_min_mtu: 1280, key_bytes: 32 },
+  };
+}
+const CAPS14 = caps(false);
+const CAPS15 = caps(true);
+
+const K1 = "MhOQQw6DYRPAgoQ3m1vCq27EsyXi1/m0W/rfa9jAYEU=";
+const K2 = `${"A".repeat(43)}=`;
+const K3 = `${"B".repeat(43)}=`;
+const K4 = `${"C".repeat(43)}=`;
+
+function peer(over: Partial<WireGuardPeer> = {}): WireGuardPeer {
+  return {
+    name: "phone",
+    public_key: K2,
+    preshared_key: null,
+    allowed_ips: ["10.0.0.2/32"],
+    address: null,
+    port: null,
+    persistent_keepalive: null,
+    description: null,
+    disabled: false,
+    host_name: null,
+    ...over,
+  };
+}
+
+function iface(over: Partial<WireGuardInterface> = {}): WireGuardInterface {
+  return {
+    name: "wg0",
+    description: null,
+    addresses: ["10.0.0.1/24"],
+    port: "51820",
+    private_key: MASKED_SECRET,
+    mtu: null,
+    fwmark: null,
+    per_client_thread: false,
+    mss_clamping: null,
+    max_dns_retry: null,
+    disabled: false,
+    peers: [peer()],
+    peer_count: 1,
+    ...over,
+  };
+}
+
+function editInterface(loaded: WireGuardInterface | null, c: WireGuardCapabilities, change: (f: InterfaceForm) => void) {
+  const f = interfaceForm(loaded, c);
+  change(f);
+  return f;
+}
+
+function editPeer(loaded: WireGuardPeer | null, change: (f: PeerForm) => void) {
+  const f = peerForm(loaded);
+  change(f);
+  return f;
+}
+
+const key = (p: { key: WireGuardProblemKey } | null) => p?.key ?? null;
+
+describe("forms", () => {
+  it("names a new interface after the first free wgN", () => {
+    assert.equal(nextInterfaceName([]), "wg0");
+    assert.equal(nextInterfaceName(["wg0", "wg2"]), "wg1");
+    assert.equal(interfaceForm(null, CAPS15, ["wg0"]).name, "wg1");
+  });
+
+  it("starts a new interface with no listen port", () => {
+    assert.equal(interfaceForm(null, CAPS15).port, "");
+  });
+
+  it("reads the adjust-mss mode from the capability keywords", () => {
+    assert.deepEqual(mssMode(null, CAPS15), { mode: MSS_NONE, custom: "" });
+    assert.deepEqual(mssMode("clamp-mss-to-pmtu", CAPS15), { mode: "clamp-mss-to-pmtu", custom: "" });
+    assert.deepEqual(mssMode("1400", CAPS15), { mode: MSS_CUSTOM, custom: "1400" });
+  });
+});
+
+describe("interfaceCreateBatch", () => {
+  it("emits every filled leaf, trimmed, with the peers in the same batch", () => {
+    const form = editInterface(null, CAPS15, (f) => {
+      f.name = " wg3 ";
+      f.description = "  office ";
+      f.addresses = " 10.0.0.1/24 , fd00::1/64, 10.0.0.1/24, ";
+      f.port = " 51821 ";
+      f.privateKey = ` ${K1} `;
+      f.mtu = "1420";
+      f.fwmark = "7";
+      f.perClientThread = true;
+      f.mssMode = "clamp-mss-to-pmtu";
+      f.maxDnsRetry = " 5 ";
+    });
+    const p = editPeer(null, (f) => {
+      f.name = " laptop ";
+      f.publicKey = ` ${K2}`;
+      f.allowedIps = "10.0.0.2/32, fd00::2/128";
+      f.presharedKey = K3;
+      f.hostName = " vpn.example.com ";
+      f.port = "51820";
+      f.persistentKeepalive = "25";
+      f.description = " road ";
+      f.disabled = true;
+    });
+    assert.deepEqual(interfaceCreateBatch(form, CAPS15, [p]), {
+      interface: "wg3",
+      operations: [
+        { op: "create_interface" },
+        { op: "set_interface_description", value: "office" },
+        { op: "set_interface_address", value: "10.0.0.1/24" },
+        { op: "set_interface_address", value: "fd00::1/64" },
+        { op: "set_interface_port", value: "51821" },
+        { op: "set_interface_private_key", value: K1 },
+        { op: "set_interface_mtu", value: "1420" },
+        { op: "set_interface_fwmark", value: "7" },
+        { op: "set_interface_mss_clamping", value: "clamp-mss-to-pmtu" },
+        { op: "set_interface_max_dns_retry", value: "5" },
+        { op: "set_interface_per_client_thread" },
+      ],
+      peers: [
+        {
+          peer: "laptop",
+          operations: [
+            { op: "create_peer" },
+            { op: "set_peer_public_key", value: K2 },
+            { op: "set_peer_allowed_ips", value: "10.0.0.2/32" },
+            { op: "set_peer_allowed_ips", value: "fd00::2/128" },
+            { op: "set_peer_preshared_key", value: K3 },
+            { op: "set_peer_host_name", value: "vpn.example.com" },
+            { op: "set_peer_port", value: "51820" },
+            { op: "set_peer_persistent_keepalive", value: "25" },
+            { op: "set_peer_description", value: "road" },
+            { op: "set_peer_disable" },
+          ],
+        },
+      ],
+    });
+  });
+
+  it("never sends the 1.5-only leaves to 1.4", () => {
+    const form = editInterface(null, CAPS14, (f) => {
+      f.privateKey = K1;
+      f.maxDnsRetry = "5";
+    });
+    const p = editPeer(null, (f) => {
+      f.name = "a";
+      f.publicKey = K2;
+      f.allowedIps = "10.0.0.2/32";
+      f.hostName = "vpn.example.com";
+    });
+    const batch = interfaceCreateBatch(form, CAPS14, [p]);
+    assert.deepEqual(batch.operations.map((o) => o.op), ["create_interface", "set_interface_private_key"]);
+    assert.deepEqual(batch.peers[0].operations.map((o) => o.op), ["create_peer", "set_peer_public_key", "set_peer_allowed_ips"]);
+  });
+});
+
+describe("interfaceUpdateBatch", () => {
+  const full = () =>
+    iface({
+      description: "office",
+      addresses: ["10.0.0.1/24", "fd00::1/64"],
+      mtu: "1420",
+      fwmark: "7",
+      per_client_thread: true,
+      mss_clamping: "clamp-mss-to-pmtu",
+      max_dns_retry: "5",
+      disabled: true,
+    });
+
+  it("emits nothing for an untouched form on either version", () => {
+    assert.deepEqual(interfaceUpdateBatch(full(), interfaceForm(full(), CAPS15), CAPS15).operations, []);
+    assert.deepEqual(interfaceUpdateBatch(full(), interfaceForm(full(), CAPS14), CAPS14).operations, []);
+  });
+
+  it("keeps the private key for the mask or a blank field and never deletes it", () => {
+    for (const typed of [MASKED_SECRET, "", "   ", ` ${MASKED_SECRET} `]) {
+      const form = editInterface(full(), CAPS15, (f) => {
+        f.privateKey = typed;
+      });
+      assert.deepEqual(interfaceUpdateBatch(full(), form, CAPS15).operations, []);
+    }
+    const form = editInterface(full(), CAPS15, (f) => {
+      f.privateKey = ` ${K3} `;
+    });
+    assert.deepEqual(interfaceUpdateBatch(full(), form, CAPS15).operations, [
+      { op: "set_interface_private_key", value: K3 },
+    ]);
+  });
+
+  it("diffs addresses by value and sets a changed leaf without deleting it", () => {
+    const form = editInterface(full(), CAPS15, (f) => {
+      f.addresses = "fd00::1/64, 10.0.1.1/24";
+      f.mtu = " 1400 ";
+      f.mssMode = MSS_CUSTOM;
+      f.mssCustom = " 1360 ";
+      f.maxDnsRetry = "3";
+    });
+    assert.deepEqual(interfaceUpdateBatch(full(), form, CAPS15).operations, [
+      { op: "delete_interface_address", value: "10.0.0.1/24" },
+      { op: "set_interface_address", value: "10.0.1.1/24" },
+      { op: "set_interface_mtu", value: "1400" },
+      { op: "set_interface_mss_clamping", value: "1360" },
+      { op: "set_interface_max_dns_retry", value: "3" },
+    ]);
+  });
+
+  it("deletes every cleared leaf", () => {
+    const form = editInterface(full(), CAPS15, (f) => {
+      f.description = "  ";
+      f.addresses = "";
+      f.port = "";
+      f.mtu = "";
+      f.fwmark = "";
+      f.mssMode = MSS_NONE;
+      f.maxDnsRetry = "";
+      f.perClientThread = false;
+      f.disabled = false;
+    });
+    assert.deepEqual(interfaceUpdateBatch(full(), form, CAPS15), {
+      interface: "wg0",
+      operations: [
+        { op: "delete_interface_description" },
+        { op: "delete_interface_address", value: "10.0.0.1/24" },
+        { op: "delete_interface_address", value: "fd00::1/64" },
+        { op: "delete_interface_port" },
+        { op: "delete_interface_mtu" },
+        { op: "delete_interface_fwmark" },
+        { op: "delete_interface_mss_clamping" },
+        { op: "delete_interface_max_dns_retry" },
+        { op: "delete_interface_per_client_thread" },
+        { op: "delete_interface_disable" },
+      ],
+      peers: [],
+    });
+  });
+
+  it("turns the flags on", () => {
+    const loaded = iface();
+    const form = editInterface(loaded, CAPS14, (f) => {
+      f.perClientThread = true;
+      f.disabled = true;
+    });
+    assert.deepEqual(interfaceUpdateBatch(loaded, form, CAPS14).operations, [
+      { op: "set_interface_per_client_thread" },
+      { op: "set_interface_disable" },
+    ]);
+  });
+
+  it("deletes the interface with a name-only op", () => {
+    assert.deepEqual(interfaceDeleteBatch("wg0"), { interface: "wg0", operations: [{ op: "delete_interface" }], peers: [] });
+  });
+});
+
+describe("peer batches", () => {
+  it("emits nothing for an untouched peer, masked preshared key included", () => {
+    const loaded = peer({ preshared_key: MASKED_SECRET, address: "203.0.113.1", port: "51820" });
+    assert.deepEqual(peerUpdateBatch("wg0", loaded, peerForm(loaded), CAPS15).peers, [{ peer: "phone", operations: [] }]);
+  });
+
+  it("diffs allowed-ips by value in one batch and never deletes them all", () => {
+    const loaded = peer({ allowed_ips: ["10.0.0.2/32", "10.0.0.3/32"] });
+    const form = editPeer(loaded, (f) => {
+      f.allowedIps = " 10.0.0.3/32 , 10.0.0.4/32 ";
+    });
+    assert.deepEqual(peerUpdateBatch("wg0", loaded, form, CAPS14).peers[0].operations, [
+      { op: "delete_peer_allowed_ips", value: "10.0.0.2/32" },
+      { op: "set_peer_allowed_ips", value: "10.0.0.4/32" },
+    ]);
+  });
+
+  it("replaces the public key with a set", () => {
+    const loaded = peer();
+    const form = editPeer(loaded, (f) => {
+      f.publicKey = ` ${K3} `;
+    });
+    assert.deepEqual(peerUpdateBatch("wg0", loaded, form, CAPS14).peers[0].operations, [
+      { op: "set_peer_public_key", value: K3 },
+    ]);
+  });
+
+  it("keeps the masked preshared key, deletes a cleared one, sets a new one", () => {
+    const loaded = peer({ preshared_key: MASKED_SECRET });
+    const ops = (typed: string) =>
+      peerUpdateBatch("wg0", loaded, editPeer(loaded, (f) => (f.presharedKey = typed)), CAPS15).peers[0].operations;
+    assert.deepEqual(ops(` ${MASKED_SECRET} `), []);
+    assert.deepEqual(ops("  "), [{ op: "delete_peer_preshared_key" }]);
+    assert.deepEqual(ops(K4), [{ op: "set_peer_preshared_key", value: K4 }]);
+    const unset = peer();
+    assert.deepEqual(peerUpdateBatch("wg0", unset, editPeer(unset, (f) => (f.presharedKey = "")), CAPS15).peers[0].operations, []);
+  });
+
+  it("deletes the address when the endpoint switches to a host name (1.5)", () => {
+    const loaded = peer({ address: "203.0.113.1", port: "51820" });
+    const form = editPeer(loaded, (f) => {
+      f.address = "";
+      f.hostName = "vpn.example.com";
+    });
+    assert.deepEqual(peerUpdateBatch("wg0", loaded, form, CAPS15).peers[0].operations, [
+      { op: "delete_peer_address" },
+      { op: "set_peer_host_name", value: "vpn.example.com" },
+    ]);
+  });
+
+  it("deletes every cleared optional leaf and the disable flag", () => {
+    const loaded = peer({
+      address: "203.0.113.1",
+      port: "51820",
+      persistent_keepalive: "25",
+      description: "road",
+      disabled: true,
+    });
+    const form = editPeer(loaded, (f) => {
+      f.address = "";
+      f.port = "";
+      f.persistentKeepalive = "";
+      f.description = "";
+      f.disabled = false;
+    });
+    assert.deepEqual(peerUpdateBatch("wg0", loaded, form, CAPS14).peers[0].operations, [
+      { op: "delete_peer_address" },
+      { op: "delete_peer_port" },
+      { op: "delete_peer_persistent_keepalive" },
+      { op: "delete_peer_description" },
+      { op: "delete_peer_disable" },
+    ]);
+    const named = peer({ host_name: "vpn.example.com", port: "51820" });
+    const cleared = editPeer(named, (f) => {
+      f.hostName = "";
+      f.port = "";
+    });
+    assert.deepEqual(peerUpdateBatch("wg0", named, cleared, CAPS15).peers[0].operations, [
+      { op: "delete_peer_host_name" },
+      { op: "delete_peer_port" },
+    ]);
+  });
+
+  it("adds and deletes a peer in a peer group", () => {
+    const form = editPeer(null, (f) => {
+      f.name = "tab";
+      f.publicKey = K3;
+      f.allowedIps = "10.0.0.9/32";
+    });
+    assert.deepEqual(peerCreateBatch("wg1", form, CAPS14), {
+      interface: "wg1",
+      operations: [],
+      peers: [{ peer: "tab", operations: [
+        { op: "create_peer" },
+        { op: "set_peer_public_key", value: K3 },
+        { op: "set_peer_allowed_ips", value: "10.0.0.9/32" },
+      ] }],
+    });
+    assert.deepEqual(peerDeleteBatch("wg1", "tab"), {
+      interface: "wg1",
+      operations: [],
+      peers: [{ peer: "tab", operations: [{ op: "delete_peer" }] }],
+    });
+  });
+});
+
+describe("interfaceProblem", () => {
+  const others = [iface(), iface({ name: "wg1", port: "51821" })];
+
+  it("checks the name, the private key and the peer rule on create", () => {
+    const base = (change: (f: InterfaceForm) => void, c = CAPS15) => {
+      const f = editInterface(null, c, (g) => {
+        g.name = "wg5";
+        g.privateKey = K1;
+      });
+      change(f);
+      return key(interfaceProblem(null, f, c, others));
+    };
+    assert.equal(base(() => undefined), null);
+    assert.equal(base((f) => (f.name = " ")), "interfaceNameRequired");
+    assert.equal(base((f) => (f.name = "wg-a")), "interfaceNameFormat");
+    assert.equal(base((f) => (f.name = " wg1 ")), "interfaceExists");
+    assert.equal(base((f) => (f.privateKey = "")), "privateKeyRequired");
+    assert.equal(base((f) => (f.privateKey = "abc=")), "privateKeyInvalid");
+    assert.equal(base(() => undefined, CAPS14), "peerRequired");
+    assert.equal(key(interfaceProblem(null, editInterface(null, CAPS14, (g) => {
+      g.name = "wg5";
+      g.privateKey = K1;
+    }), CAPS14, others, 1)), null);
+  });
+
+  it("rejects a listen port another interface uses, with its name", () => {
+    const f = editInterface(null, CAPS15, (g) => {
+      g.name = "wg5";
+      g.privateKey = K1;
+      g.port = " 51821 ";
+    });
+    assert.deepEqual(interfaceProblem(null, f, CAPS15, others), { key: "portInUse", values: { port: "51821", name: "wg1" } });
+    // Its own stored port is not "another interface".
+    assert.equal(interfaceProblem(others[0], interfaceForm(others[0], CAPS15), CAPS15, others), null);
+  });
+
+  it("takes every range from capabilities", () => {
+    const check = (change: (f: InterfaceForm) => void, c = CAPS15) =>
+      interfaceProblem(iface(), editInterface(iface(), c, change), c, others);
+    assert.deepEqual(check((f) => (f.port = "70000")), { key: "portRange", values: { min: 1, max: 65535 } });
+    assert.deepEqual(check((f) => (f.mtu = "1e3")), { key: "mtuRange", values: { min: 68, max: 16000 } });
+    assert.deepEqual(check((f) => (f.fwmark = "4294967296")), { key: "fwmarkRange", values: { min: 0, max: 4294967295 } });
+    assert.deepEqual(check((f) => (f.maxDnsRetry = "16")), { key: "maxDnsRetryRange", values: { min: 1, max: 15 } });
+    assert.equal(check((f) => (f.maxDnsRetry = "16"), CAPS14), null);
+    assert.deepEqual(check((f) => {
+      f.mssMode = MSS_CUSTOM;
+      f.mssCustom = "500";
+    }), { key: "mssRange", values: { min: 536, max: 65535 } });
+    assert.deepEqual(check((f) => {
+      f.mssMode = MSS_CUSTOM;
+      f.mssCustom = "  ";
+    }), { key: "mssCustomRequired" });
+    assert.deepEqual(check((f) => (f.description = "x".repeat(256))), { key: "descriptionTooLong", values: { max: 255 } });
+    assert.equal(check((f) => (f.description = "\u4e2d".repeat(255))), null);
+  });
+
+  it("blocks an MTU the user lowered under the IPv6 floor, never a stored one", () => {
+    const changed = editInterface(iface(), CAPS15, (f) => (f.mtu = "1200"));
+    assert.deepEqual(interfaceProblem(iface(), changed, CAPS15, others), { key: "mtuBelowIpv6Min", values: { min: 1280 } });
+    const stored = iface({ mtu: "1200" });
+    assert.equal(interfaceProblem(stored, interfaceForm(stored, CAPS15), CAPS15, others), null);
+    const addedV6 = editInterface(stored, CAPS15, (f) => (f.addresses = "10.0.0.1/24, fd00::1/64"));
+    assert.deepEqual(interfaceProblem(stored, addedV6, CAPS15, others), { key: "mtuIpv6Address", values: { min: 1280 } });
+  });
+});
+
+describe("peerProblem", () => {
+  const peers = [peer(), peer({ name: "tab", public_key: K3 })];
+  const fresh = (change: (f: PeerForm) => void, c = CAPS15) => {
+    const f = editPeer(null, (g) => {
+      g.name = "laptop";
+      g.publicKey = K4;
+      g.allowedIps = "10.0.0.5/32";
+    });
+    change(f);
+    return peerProblem(null, f, c, peers);
+  };
+
+  it("checks the lab name, key and allowed-ips rules", () => {
+    assert.equal(fresh(() => undefined), null);
+    assert.equal(key(fresh((f) => (f.name = "  "))), "peerNameRequired");
+    assert.equal(key(fresh((f) => (f.name = "my laptop"))), "peerNameSpaces");
+    assert.equal(fresh((f) => (f.name = "a\tb")), null);
+    assert.deepEqual(fresh((f) => (f.name = "x".repeat(101))), { key: "peerNameTooLong", values: { name: "x".repeat(101), max: 100 } });
+    assert.deepEqual(fresh((f) => (f.name = " tab ")), { key: "peerExists", values: { name: "tab" } });
+    assert.equal(key(fresh((f) => (f.publicKey = ""))), "publicKeyRequired");
+    assert.equal(key(fresh((f) => (f.publicKey = "AAAA"))), "publicKeyInvalid");
+    assert.deepEqual(fresh((f) => (f.publicKey = ` ${K3} `)), { key: "publicKeyDuplicate", values: { name: "laptop", other: "tab" } });
+    assert.equal(key(fresh((f) => (f.allowedIps = " , "))), "allowedIpsRequired");
+    assert.equal(key(fresh((f) => (f.presharedKey = MASKED_SECRET))), "presharedKeyMask");
+    assert.equal(key(fresh((f) => (f.presharedKey = "short"))), "presharedKeyInvalid");
+  });
+
+  it("checks the endpoint pairing and ranges", () => {
+    assert.equal(key(fresh((f) => (f.port = "70000"))), "peerPortRange");
+    assert.equal(key(fresh((f) => (f.persistentKeepalive = "0"))), "keepaliveRange");
+    assert.equal(key(fresh((f) => (f.port = "51820"))), "endpointIncomplete");
+    assert.equal(key(fresh((f) => (f.address = "203.0.113.1"))), "endpointIncomplete");
+    assert.equal(fresh((f) => {
+      f.address = "203.0.113.1";
+      f.port = "51820";
+    }), null);
+    assert.equal(fresh((f) => {
+      f.hostName = "vpn.example.com";
+      f.port = "51820";
+    }), null);
+    assert.equal(key(fresh((f) => {
+      f.address = "203.0.113.1";
+      f.hostName = "vpn.example.com";
+      f.port = "51820";
+    })), "endpointAddressAndHostName");
+    // 1.4 has no host-name: the hidden field never pairs with a port.
+    assert.equal(key(fresh((f) => {
+      f.hostName = "vpn.example.com";
+      f.port = "51820";
+    }, CAPS14)), "endpointIncomplete");
+  });
+
+  it("lets an edited peer keep its own key and mask", () => {
+    const loaded = peer({ preshared_key: MASKED_SECRET });
+    assert.equal(peerProblem(loaded, peerForm(loaded), CAPS15, [loaded, peers[1]]), null);
+    const emptied = editPeer(loaded, (f) => (f.allowedIps = ""));
+    assert.deepEqual(peerProblem(loaded, emptied, CAPS15, [loaded]), { key: "allowedIpsRequired", values: { name: "phone" } });
+  });
+
+  it("blocks deleting the last peer only where the device needs one", () => {
+    assert.deepEqual(peerDeleteProblem(iface(), CAPS14), { key: "lastPeer", values: { name: "wg0" } });
+    assert.equal(peerDeleteProblem(iface(), CAPS15), null);
+    assert.equal(peerDeleteProblem(iface({ peers: [peer(), peer({ name: "b" })] }), CAPS14), null);
+  });
+});
+
+describe("isWireGuardKey", () => {
+  it("accepts exactly Base64 of 32 bytes", () => {
+    assert.equal(isWireGuardKey(K1, 32), true);
+    assert.equal(isWireGuardKey(K1.slice(0, -1), 32), false);
+    assert.equal(isWireGuardKey(`${K1}=`, 32), false);
+    assert.equal(isWireGuardKey(K1.replace("/", "_"), 32), false);
+    assert.equal(isWireGuardKey("AAAA", 3), true);
+  });
+});
+
+describe("import", () => {
+  const conf = `[Interface]
+PrivateKey = ${K1}
+Address = 10.0.0.2/32, fd00::2/128
+ListenPort = 51820
+FwMark = 51820
+DNS = 1.1.1.1
+
+[Peer]
+PublicKey = ${K2}
+PresharedKey = ${K3}
+AllowedIPs = 0.0.0.0/0
+Endpoint = vpn.example.com:51820
+PersistentKeepalive = 25`;
+
+  it("parses FwMark and emits it with the rest of the file", () => {
+    const parsed = parseWireGuardConfig(conf);
+    assert.equal(parsed.interface.fwmark, "51820");
+    const { iface: form, peers } = importForms(parsed, "wg2", ["vpn"], CAPS15);
+    assert.equal(createProblem(form, peers, CAPS15, [iface({ port: "51821" })]), null);
+    const batch = interfaceCreateBatch(form, CAPS15, peers);
+    assert.deepEqual(batch.operations, [
+      { op: "create_interface" },
+      { op: "set_interface_address", value: "10.0.0.2/32" },
+      { op: "set_interface_address", value: "fd00::2/128" },
+      { op: "set_interface_port", value: "51820" },
+      { op: "set_interface_private_key", value: K1 },
+      { op: "set_interface_fwmark", value: "51820" },
+    ]);
+    assert.deepEqual(batch.peers[0].operations.map((o) => o.op), [
+      "create_peer",
+      "set_peer_public_key",
+      "set_peer_allowed_ips",
+      "set_peer_preshared_key",
+      "set_peer_host_name",
+      "set_peer_port",
+      "set_peer_persistent_keepalive",
+    ]);
+  });
+
+  it("rejects a host-name endpoint on 1.4, a used port, and duplicate peers in the file", () => {
+    const parsed = parseWireGuardConfig(conf);
+    const on14 = importForms(parsed, "wg2", ["vpn"], CAPS14);
+    assert.equal(key(createProblem(on14.iface, on14.peers, CAPS14, [])), "endpointIncomplete");
+    assert.equal(key(createProblem(on14.iface, on14.peers, CAPS15, [iface({ port: "51820" })])), "portInUse");
+    const twice = parseWireGuardConfig(`${conf}\n\n[Peer]\nPublicKey = ${K2}\nAllowedIPs = 10.9.0.0/24`);
+    const forms = importForms(twice, "wg2", ["a", "b"], CAPS15);
+    assert.deepEqual(createProblem(forms.iface, forms.peers, CAPS15, []), {
+      key: "publicKeyDuplicate",
+      values: { name: "b", other: "a" },
+    });
+  });
+});
+
+describe("client config and quick setup", () => {
+  const input = { name: "phone2", publicKey: K4, address: "10.0.0.9/32", endpoint: "vpn.example.com", endpointPort: "" };
+
+  it("needs an endpoint port when the interface has none, and a new peer name", () => {
+    assert.equal(clientConfigProblem(iface(), input, CAPS15, true), null);
+    assert.equal(key(clientConfigProblem(iface({ port: null }), input, CAPS15, true)), "portRequired");
+    assert.equal(key(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "0" }, CAPS15, true)), "portRange");
+    assert.equal(clientConfigProblem(iface({ port: null }), { ...input, endpointPort: "443" }, CAPS15, true), null);
+    assert.deepEqual(clientConfigProblem(iface(), { ...input, name: "phone" }, CAPS15, true), {
+      key: "peerExists",
+      values: { name: "phone" },
+    });
+    assert.equal(key(clientConfigProblem(iface(), input, CAPS15, false)), "serverKeyUnavailable");
+    assert.equal(key(clientConfigProblem(iface(), { ...input, endpoint: " " }, CAPS15, true)), "endpointRequired");
+  });
+
+  it("adds the client as a peer with a keepalive", () => {
+    assert.deepEqual(peerCreateBatch("wg0", clientPeerForm(" phone2 ", K4, " 10.0.0.9/32 "), CAPS15).peers[0].operations, [
+      { op: "create_peer" },
+      { op: "set_peer_public_key", value: K4 },
+      { op: "set_peer_allowed_ips", value: "10.0.0.9/32" },
+      { op: "set_peer_persistent_keepalive", value: "25" },
+    ]);
+  });
+
+  it("checks the wizard steps and builds one batch", () => {
+    const setup: QuickSetupInput = {
+      interfaceName: "wg1",
+      serverAddress: "10.10.0.1/24",
+      listenPort: "51821",
+      publicEndpoint: "vpn.example.com",
+      createClient: true,
+      clientName: "my-device",
+      clientAddress: "10.10.0.2/32",
+    };
+    assert.equal(quickSetupServerProblem(setup, CAPS14, [iface()]), null);
+    assert.equal(key(quickSetupServerProblem({ ...setup, listenPort: "51820" }, CAPS14, [iface()])), "portInUse");
+    assert.equal(key(quickSetupServerProblem({ ...setup, createClient: false }, CAPS14, [])), "peerRequired");
+    assert.equal(quickSetupServerProblem({ ...setup, createClient: false }, CAPS15, []), null);
+    assert.equal(key(quickSetupClientProblem({ ...setup, clientName: "my device" }, CAPS15)), "peerNameSpaces");
+    const { iface: form, peers } = quickSetupForms(setup, K1, K2, CAPS14);
+    assert.equal(createProblem(form, peers, CAPS14, [iface()]), null);
+    const batch = interfaceCreateBatch(form, CAPS14, peers);
+    assert.equal(batch.interface, "wg1");
+    assert.deepEqual(batch.peers.map((g) => g.peer), ["my-device"]);
+  });
+});
+
+describe("service", () => {
+  function stub() {
+    const sent: [string, WireGuardBatchOperation[], PeerBatchGroup[]][] = [];
+    const service = Object.create(wireguardService) as typeof wireguardService;
+    service.batchConfigure = async (name: string, operations: WireGuardBatchOperation[], peers: PeerBatchGroup[] = []) => {
+      sent.push([name, operations, peers]);
+      return { success: true };
+    };
+    return { service, sent };
+  }
+
+  it("sends the exact normalized diff for every action", async () => {
+    const { service, sent } = stub();
+    const loaded = iface({ description: "office" });
+    await service.updateInterface(loaded, interfaceForm(loaded, CAPS15), CAPS15);
+    await service.updateInterface(
+      loaded,
+      editInterface(loaded, CAPS15, (f) => {
+        f.description = "  ";
+        f.privateKey = ` ${MASKED_SECRET} `;
+        f.addresses = " 10.0.0.1/24 , 10.0.0.9/24 ";
+      }),
+      CAPS15,
+    );
+    await service.createInterface(
+      editInterface(null, CAPS14, (f) => {
+        f.name = " wg4 ";
+        f.privateKey = K1;
+      }),
+      CAPS14,
+      [editPeer(null, (f) => {
+        f.name = "a";
+        f.publicKey = K2;
+        f.allowedIps = "10.0.0.2/32";
+      })],
+    );
+    await service.deleteInterface("wg0");
+    const p = peer({ preshared_key: MASKED_SECRET });
+    await service.updatePeer("wg0", p, editPeer(p, (f) => (f.presharedKey = "")), CAPS15);
+    await service.createPeer("wg0", editPeer(null, (f) => {
+      f.name = " b ";
+      f.publicKey = K3;
+      f.allowedIps = "10.0.0.3/32";
+    }), CAPS15);
+    await service.deletePeer("wg0", "phone");
+    assert.deepEqual(sent, [
+      ["wg0", [], []],
+      [
+        "wg0",
+        [
+          { op: "delete_interface_description" },
+          { op: "set_interface_address", value: "10.0.0.9/24" },
+        ],
+        [],
+      ],
+      [
+        "wg4",
+        [{ op: "create_interface" }, { op: "set_interface_private_key", value: K1 }],
+        [{ peer: "a", operations: [
+          { op: "create_peer" },
+          { op: "set_peer_public_key", value: K2 },
+          { op: "set_peer_allowed_ips", value: "10.0.0.2/32" },
+        ] }],
+      ],
+      ["wg0", [{ op: "delete_interface" }], []],
+      ["wg0", [], [{ peer: "phone", operations: [{ op: "delete_peer_preshared_key" }] }]],
+      ["wg0", [], [{ peer: "b", operations: [
+        { op: "create_peer" },
+        { op: "set_peer_public_key", value: K3 },
+        { op: "set_peer_allowed_ips", value: "10.0.0.3/32" },
+      ] }]],
+      ["wg0", [], [{ peer: "phone", operations: [{ op: "delete_peer" }] }]],
+    ]);
+  });
+});
+
+describe("batchConfigure", () => {
+  async function withPost(
+    reply: (endpoint: string) => Promise<unknown>,
+    run: (posts: unknown[]) => Promise<void>,
+  ) {
+    const posts: unknown[] = [];
+    const originalPost = apiClient.post;
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      posts.push([endpoint, body]);
+      return reply(endpoint);
+    }) as typeof apiClient.post;
+    try {
+      await run(posts);
+    } finally {
+      apiClient.post = originalPost;
+    }
+  }
+
+  it("makes no POST when no group has ops", async () => {
+    await withPost(async () => ({ success: true }), async (posts) => {
+      assert.deepEqual(await wireguardService.batchConfigure("wg0", [], [{ peer: "a", operations: [] }]), { success: true });
+      assert.deepEqual(posts, []);
+    });
+  });
+
+  it("posts one batch without empty peer groups, then refreshes", async () => {
+    await withPost(async () => ({ success: true }), async (posts) => {
+      await wireguardService.batchConfigure("wg0", [], [
+        { peer: "a", operations: [{ op: "delete_peer" }] },
+        { peer: "b", operations: [] },
+      ]);
+      assert.deepEqual(posts, [
+        ["/vyos/vpn/wireguard/batch", { interface: "wg0", operations: [], peers: [{ peer: "a", operations: [{ op: "delete_peer" }] }] }],
+        ["/vyos/config/refresh", undefined],
+      ]);
+    });
+  });
+
+  it("keeps the commit result when the refresh fails", async () => {
+    await withPost(
+      async (endpoint) => {
+        if (endpoint === "/vyos/config/refresh") throw { message: "refresh down" };
+        return { success: true, data: { message: "ok" } };
+      },
+      async () => {
+        assert.deepEqual(await wireguardService.batchConfigure("wg0", [{ op: "delete_interface" }]), {
+          success: true,
+          data: { message: "ok" },
+        });
+      },
+    );
+  });
+
+  it("throws the device error on a rejected commit", async () => {
+    await withPost(async () => ({ success: false, error: "Commit failed" }), async (posts) => {
+      await assert.rejects(wireguardService.batchConfigure("wg0", [{ op: "delete_interface" }]), { message: "Commit failed" });
+      assert.equal(posts.length, 1);
+    });
+  });
+});

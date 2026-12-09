@@ -55,14 +55,16 @@ def test_modals_use_shared_mode_helpers():
 
 
 def test_create_and_update_behaviour_is_covered_by_the_tsx_test():
-    """The submit builders and validators live in a module with its own tests.
+    """Every emit and save check lives in one save-ops module with its own tests.
 
-    Run them with: npx tsx --test src/components/vpn/wireguard-form.test.ts
-    (node --test cannot resolve the extensionless .ts import).
+    Run them with: npm run test:wireguard-save
+    (tsx --test src/lib/api/wireguard-save-ops.test.ts).
     """
-    assert (COMP / "wireguard-form.ts").exists()
-    assert (COMP / "wireguard-form.test.ts").exists()
+    save_ops = REPO / "frontend/src/lib/api/wireguard-save-ops.ts"
+    assert save_ops.exists()
+    assert save_ops.with_name("wireguard-save-ops.test.ts").exists()
+    assert not (COMP / "wireguard-form.ts").exists()
 
     for modal in ("InterfaceModal.tsx", "PeerModal.tsx"):
         source = (COMP / modal).read_text()
-        assert 'from "./wireguard-form"' in source
+        assert 'from "@/lib/api/wireguard-save-ops"' in source

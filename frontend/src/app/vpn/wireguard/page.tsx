@@ -74,7 +74,10 @@ function formatHandshakeTime(
 }
 
 // Import modals
-import type { ApiError } from "@/lib/types/api";
+import { thrownMessage } from "@/lib/api-error";
+import { usePermissions } from "@/hooks/usePermissions";
+import { FeatureGroup } from "@/lib/api/user-management";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { InterfaceModal } from "@/components/vpn/InterfaceModal";
 import { DeleteInterfaceModal } from "@/components/vpn/DeleteInterfaceModal";
 import { PeerModal } from "@/components/vpn/PeerModal";
@@ -86,6 +89,8 @@ import { ImportConfigModal } from "@/components/vpn/ImportConfigModal";
 export default function WireGuardPage() {
   const t = useTranslations("wireguard");
   const tc = useTranslations("common");
+  const { canWrite } = usePermissions();
+  const hasWrite = canWrite(FeatureGroup.WIREGUARD);
   // State
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -106,17 +111,35 @@ export default function WireGuardPage() {
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [statusError, setStatusError] = useState<string | null>(null);
 
-  // Modal states
-  const [showCreateInterface, setShowCreateInterface] = useState(false);
+  // Modal states. The edited subject stays set after close, so an Edit dialog
+  // does not turn into Add while it animates out; every open bumps `modalKey`,
+  // which remounts the dialog with a fresh form.
+  const [modalKey, setModalKey] = useState(0);
+  const [interfaceModalOpen, setInterfaceModalOpen] = useState(false);
   const [editingInterface, setEditingInterface] = useState<WireGuardInterface | null>(null);
   const [deletingInterface, setDeletingInterface] = useState<WireGuardInterface | null>(null);
-  const [showCreatePeer, setShowCreatePeer] = useState(false);
+  const [peerModalOpen, setPeerModalOpen] = useState(false);
   const [editingPeer, setEditingPeer] = useState<WireGuardPeer | null>(null);
   const [deletingPeer, setDeletingPeer] = useState<WireGuardPeer | null>(null);
   const [showClientConfig, setShowClientConfig] = useState(false);
   const [showQuickSetup, setShowQuickSetup] = useState(false);
 
   const [showImportConfig, setShowImportConfig] = useState(false);
+
+  const openInterfaceModal = (existing: WireGuardInterface | null) => {
+    setModalKey((k) => k + 1);
+    setEditingInterface(existing);
+    setInterfaceModalOpen(true);
+  };
+  const openPeerModal = (existing: WireGuardPeer | null) => {
+    setModalKey((k) => k + 1);
+    setEditingPeer(existing);
+    setPeerModalOpen(true);
+  };
+  const openTool = (open: (value: boolean) => void) => {
+    setModalKey((k) => k + 1);
+    open(true);
+  };
 
   // Copy state
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -138,7 +161,7 @@ export default function WireGuardPage() {
         setSelectedInterface((prev) => prev ?? configData.interfaces[0].name);
       }
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(thrownMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -164,7 +187,7 @@ export default function WireGuardPage() {
         setPublicKey(result?.public_key || null);
       } catch (err) {
         setPublicKey(null);
-        setPublicKeyError((err as ApiError).message || t("page.unableToRetrievePublicKey"));
+        setPublicKeyError(thrownMessage(err, t("page.unableToRetrievePublicKey")));
       } finally {
         setLoadingPublicKey(false);
       }
@@ -189,7 +212,7 @@ export default function WireGuardPage() {
       setInterfaceStatus(result);
     } catch (err) {
       setInterfaceStatus(null);
-      setStatusError((err as ApiError).message || t("page.statusLoadFailed"));
+      setStatusError(thrownMessage(err, t("page.statusLoadFailed")));
     } finally {
       setLoadingStatus(false);
     }
@@ -295,36 +318,44 @@ export default function WireGuardPage() {
                 size="icon"
                 onClick={() => fetchConfig(true)}
                 disabled={loading}
+                aria-label={tc("refresh")}
               >
                 <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
               </Button>
             </div>
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                className="flex-1"
-                onClick={() => setShowCreateInterface(true)}
-              >
-                <Plus className="h-4 w-4 mr-1" />
-                {t("page.newTunnel")}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowImportConfig(true)}
-                title={t("page.importConfFile")}
-              >
-                <Upload className="h-4 w-4" />
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowQuickSetup(true)}
-                title={t("page.quickSetupWizard")}
-              >
-                <Wand2 className="h-4 w-4" />
-              </Button>
-            </div>
+            {hasWrite && (
+              <div className="flex gap-2">
+                <Button
+                  size="sm"
+                  className="flex-1"
+                  onClick={() => openInterfaceModal(null)}
+                  disabled={loading}
+                >
+                  <Plus className="h-4 w-4 mr-1" />
+                  {t("page.newTunnel")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openTool(setShowImportConfig)}
+                  disabled={loading}
+                  title={t("page.importConfFile")}
+                  aria-label={t("page.importConfFile")}
+                >
+                  <Upload className="h-4 w-4" />
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => openTool(setShowQuickSetup)}
+                  disabled={loading}
+                  title={t("page.quickSetupWizard")}
+                  aria-label={t("page.quickSetupWizard")}
+                >
+                  <Wand2 className="h-4 w-4" />
+                </Button>
+              </div>
+            )}
           </div>
 
           {/* Interface List */}
@@ -337,14 +368,17 @@ export default function WireGuardPage() {
                   <p className="text-xs text-muted-foreground mb-4">
                     {t("page.createFirstTunnel")}
                   </p>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowQuickSetup(true)}
-                  >
-                    <Wand2 className="h-4 w-4 mr-2" />
-                    {t("page.quickSetup")}
-                  </Button>
+                  {hasWrite && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => openTool(setShowQuickSetup)}
+                      disabled={loading}
+                    >
+                      <Wand2 className="h-4 w-4 mr-2" />
+                      {t("page.quickSetup")}
+                    </Button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-1">
@@ -386,16 +420,20 @@ export default function WireGuardPage() {
                             {iface.port && ` | ${t("page.port", { port: String(iface.port) })}`}
                           </div>
                         </div>
-                        <button
-                          className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/10 transition-opacity"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setDeletingInterface(iface);
-                          }}
-                          title={t("page.deleteTunnel")}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </button>
+                        {hasWrite && (
+                          <button
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-destructive/10 transition-opacity"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDeletingInterface(iface);
+                            }}
+                            disabled={loading}
+                            title={t("page.deleteTunnel")}
+                            aria-label={t("page.deleteTunnel")}
+                          >
+                            <Trash2 className="h-4 w-4 text-destructive" />
+                          </button>
+                        )}
                       </div>
                     );
                   })}
@@ -425,6 +463,11 @@ export default function WireGuardPage() {
 
         {/* Main Content Area */}
         <div className="flex-1 flex flex-col overflow-hidden">
+          {error && (
+            <div className="p-4 pb-0">
+              <FormErrorLine message={error} />
+            </div>
+          )}
           {!currentInterface ? (
             <div className="flex-1 flex items-center justify-center">
               <div className="text-center">
@@ -439,8 +482,8 @@ export default function WireGuardPage() {
                     ? t("page.chooseTunnel")
                     : t("page.createFirstVpnTunnel")}
                 </p>
-                {!config?.interfaces.length && (
-                  <Button onClick={() => setShowQuickSetup(true)}>
+                {!config?.interfaces.length && hasWrite && (
+                  <Button onClick={() => openTool(setShowQuickSetup)} disabled={loading}>
                     <Wand2 className="h-4 w-4 mr-2" />
                     {t("page.quickSetupWizard")}
                   </Button>
@@ -479,24 +522,28 @@ export default function WireGuardPage() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setShowClientConfig(true)}
-                    >
-                      <QrCode className="h-4 w-4 mr-2" />
-                      {t("page.generateClient")}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => setEditingInterface(currentInterface)}
-                    >
-                      <Pencil className="h-4 w-4 mr-2" />
-                      {tc("edit")}
-                    </Button>
-                  </div>
+                  {hasWrite && (
+                    <div className="flex items-center gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openTool(setShowClientConfig)}
+                        disabled={loading}
+                      >
+                        <QrCode className="h-4 w-4 mr-2" />
+                        {t("page.generateClient")}
+                      </Button>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => openInterfaceModal(currentInterface)}
+                        disabled={loading}
+                      >
+                        <Pencil className="h-4 w-4 mr-2" />
+                        {tc("edit")}
+                      </Button>
+                    </div>
+                  )}
                 </div>
 
                 {/* Interface Info Cards */}
@@ -592,6 +639,7 @@ export default function WireGuardPage() {
                                 onClick={() => copyToClipboard(publicKey, "interface-pk")}
                                 className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted transition-colors"
                                 title={t("page.copyPublicKey")}
+                                aria-label={t("page.copyPublicKey")}
                               >
                                 {copiedKey === "interface-pk" ? (
                                   <Check className="h-4 w-4 text-green-500" />
@@ -629,14 +677,17 @@ export default function WireGuardPage() {
                       onClick={() => fetchStatus()}
                       disabled={loadingStatus}
                       title={t("page.refreshPeerStatus")}
+                      aria-label={t("page.refreshPeerStatus")}
                     >
                       <RefreshCw className={cn("h-4 w-4", loadingStatus && "animate-spin")} />
                     </Button>
                   </div>
-                  <Button size="sm" onClick={() => setShowCreatePeer(true)}>
-                    <Plus className="h-4 w-4 mr-2" />
-                    {t("page.addPeer")}
-                  </Button>
+                  {hasWrite && (
+                    <Button size="sm" onClick={() => openPeerModal(null)} disabled={loading}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      {t("page.addPeer")}
+                    </Button>
+                  )}
                 </div>
 
                 <ScrollArea className="flex-1 min-h-0">
@@ -654,10 +705,12 @@ export default function WireGuardPage() {
                         <p className="text-sm text-muted-foreground mb-4">
                           {t("page.noPeersHint")}
                         </p>
-                        <Button onClick={() => setShowCreatePeer(true)}>
-                          <Plus className="h-4 w-4 mr-2" />
-                          {t("page.addFirstPeer")}
-                        </Button>
+                        {hasWrite && (
+                          <Button onClick={() => openPeerModal(null)} disabled={loading}>
+                            <Plus className="h-4 w-4 mr-2" />
+                            {t("page.addFirstPeer")}
+                          </Button>
+                        )}
                       </div>
                     ) : (
                       <Table>
@@ -766,6 +819,8 @@ export default function WireGuardPage() {
                                       <button
                                         onClick={() => copyToClipboard(peer.public_key!, `pk-${peer.name}`)}
                                         className="text-muted-foreground hover:text-foreground"
+                                        title={t("page.copyPublicKey")}
+                                        aria-label={t("page.copyPublicKey")}
                                       >
                                         {copiedKey === `pk-${peer.name}` ? (
                                           <Check className="h-4 w-4 text-green-500" />
@@ -809,24 +864,30 @@ export default function WireGuardPage() {
 
                                 {/* Actions */}
                                 <TableCell className="text-right">
-                                  <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8"
-                                      onClick={() => setEditingPeer(peer)}
-                                    >
-                                      <Pencil className="h-4 w-4" />
-                                    </Button>
-                                    <Button
-                                      variant="ghost"
-                                      size="icon"
-                                      className="h-8 w-8 hover:bg-destructive/10"
-                                      onClick={() => setDeletingPeer(peer)}
-                                    >
-                                      <Trash2 className="h-4 w-4 text-destructive" />
-                                    </Button>
-                                  </div>
+                                  {hasWrite && (
+                                    <div className="flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8"
+                                        onClick={() => openPeerModal(peer)}
+                                        disabled={loading}
+                                        aria-label={tc("edit")}
+                                      >
+                                        <Pencil className="h-4 w-4" />
+                                      </Button>
+                                      <Button
+                                        variant="ghost"
+                                        size="icon"
+                                        className="h-8 w-8 hover:bg-destructive/10"
+                                        onClick={() => setDeletingPeer(peer)}
+                                        disabled={loading}
+                                        aria-label={tc("delete")}
+                                      >
+                                        <Trash2 className="h-4 w-4 text-destructive" />
+                                      </Button>
+                                    </div>
+                                  )}
                                 </TableCell>
                               </TableRow>
                             );
@@ -843,94 +904,85 @@ export default function WireGuardPage() {
       </div>
 
       {/* Modals */}
-      <InterfaceModal
-        open={showCreateInterface || !!editingInterface}
-        onOpenChange={(open) => {
-          if (!open) {
-            setShowCreateInterface(false);
-            setEditingInterface(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingInterface(null);
-          fetchConfig(true);
-        }}
-        capabilities={capabilities}
-        existingInterfaces={config?.interfaces.map((i) => i.name) || []}
-        existing={editingInterface}
-      />
-
-      {deletingInterface && (
-        <DeleteInterfaceModal
-          open={!!deletingInterface}
-          onOpenChange={(open) => !open && setDeletingInterface(null)}
-          interfaceData={deletingInterface}
-          onSuccess={() => {
-            if (selectedInterface === deletingInterface.name) {
-              setSelectedInterface(null);
-            }
-            fetchConfig(true);
-          }}
-        />
-      )}
-
-      {currentInterface && (
+      {hasWrite && (
         <>
-          <PeerModal
-            open={showCreatePeer || !!editingPeer}
-            onOpenChange={(open) => {
-              if (!open) {
-                setShowCreatePeer(false);
-                setEditingPeer(null);
-              }
-            }}
-            interfaceData={currentInterface}
-            existing={editingPeer}
-            hostNameSupported={capabilities?.features.peer_host_name.supported ?? false}
-            onSuccess={() => {
-              setEditingPeer(null);
-              fetchConfig(true);
-            }}
+          <InterfaceModal
+            key={`interface-${modalKey}`}
+            open={interfaceModalOpen}
+            onOpenChange={setInterfaceModalOpen}
+            onSuccess={() => fetchConfig(true)}
+            capabilities={capabilities}
+            interfaces={config?.interfaces ?? []}
+            existing={editingInterface}
           />
 
-          {deletingPeer && (
-            <DeletePeerModal
-              open={!!deletingPeer}
-              onOpenChange={(open) => !open && setDeletingPeer(null)}
-              interfaceName={currentInterface.name}
-              peerData={deletingPeer}
-              onSuccess={() => fetchConfig(true)}
+          {deletingInterface && (
+            <DeleteInterfaceModal
+              open={!!deletingInterface}
+              onOpenChange={(open) => !open && setDeletingInterface(null)}
+              interfaceData={deletingInterface}
+              onSuccess={() => {
+                if (selectedInterface === deletingInterface.name) {
+                  setSelectedInterface(null);
+                }
+                fetchConfig(true);
+              }}
             />
           )}
 
-          <GenerateClientConfigModal
-            open={showClientConfig}
-            onOpenChange={setShowClientConfig}
-            interfaceData={currentInterface}
+          {currentInterface && (
+            <>
+              <PeerModal
+                key={`peer-${modalKey}`}
+                open={peerModalOpen}
+                onOpenChange={setPeerModalOpen}
+                interfaceData={currentInterface}
+                capabilities={capabilities}
+                existing={editingPeer}
+                onSuccess={() => fetchConfig(true)}
+              />
+
+              {deletingPeer && (
+                <DeletePeerModal
+                  open={!!deletingPeer}
+                  onOpenChange={(open) => !open && setDeletingPeer(null)}
+                  interfaceData={currentInterface}
+                  capabilities={capabilities}
+                  peerData={deletingPeer}
+                  onSuccess={() => fetchConfig(true)}
+                />
+              )}
+
+              <GenerateClientConfigModal
+                key={`client-${modalKey}`}
+                open={showClientConfig}
+                onOpenChange={setShowClientConfig}
+                interfaceData={currentInterface}
+                capabilities={capabilities}
+                onSuccess={() => fetchConfig(true)}
+              />
+            </>
+          )}
+
+          <QuickSetupWizard
+            key={`setup-${modalKey}`}
+            open={showQuickSetup}
+            onOpenChange={setShowQuickSetup}
             onSuccess={() => fetchConfig(true)}
+            capabilities={capabilities}
+            interfaces={config?.interfaces ?? []}
+          />
+
+          <ImportConfigModal
+            key={`import-${modalKey}`}
+            open={showImportConfig}
+            onOpenChange={setShowImportConfig}
+            onSuccess={() => fetchConfig(true)}
+            interfaces={config?.interfaces ?? []}
+            capabilities={capabilities}
           />
         </>
       )}
-
-      <QuickSetupWizard
-        open={showQuickSetup}
-        onOpenChange={setShowQuickSetup}
-        onSuccess={() => fetchConfig(true)}
-        capabilities={capabilities}
-        existingInterfaces={config?.interfaces.map((i) => i.name) || []}
-        existingPorts={config?.interfaces.map((i) => i.port).filter((p): p is string => !!p) || []}
-      />
-
-      <ImportConfigModal
-        open={showImportConfig}
-        onOpenChange={setShowImportConfig}
-        onSuccess={() => {
-          fetchConfig(true);
-          setShowImportConfig(false);
-        }}
-        existingInterfaces={config?.interfaces.map((i) => i.name) || []}
-        capabilities={capabilities}
-      />
     </AppLayout>
   );
 }

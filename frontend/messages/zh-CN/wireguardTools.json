@@ -1,16 +1,7 @@
 {
   "generateClient": {
     "generateKeypairFailed": "生成密钥对失败",
-    "validation": {
-      "clientNameRequired": "客户端名称为必填项",
-      "clientNameNoSpaces": "客户端名称不能包含空格",
-      "serverEndpointRequired": "服务器端点为必填项",
-      "clientAddressRequired": "客户端地址为必填项",
-      "clientPublicKeyRequired": "客户端公钥为必填项。请先生成密钥对。",
-      "serverPublicKeyUnavailable": "服务器公钥不可用。请确保该接口已配置私钥。"
-    },
     "createPeerFailed": "在服务器上创建对等体失败",
-    "createConfigFailed": "创建客户端配置失败",
     "title": "向 {interface} 添加客户端",
     "inputDescription": "生成密钥并向此接口添加新的客户端对等体。",
     "resultDescription": "客户端已添加！请复制下方的配置。",
@@ -23,6 +14,7 @@
     "serverEndpoint": "服务器端点",
     "serverEndpointPlaceholder": "vpn.example.com 或公网 IP",
     "serverEndpointHint": "客户端将连接的公网 IP 或主机名。",
+    "serverPort": "服务器端口",
     "clientAddress": "客户端 IP 地址",
     "clientAddressHint": "在 VPN 中分配给客户端的 IP 地址。",
     "dnsServers": "DNS 服务器（可选）",
@@ -45,19 +37,19 @@
   "importConfig": {
     "validation": {
       "noPeerSection": "未找到 [Peer] 段 — 至少需要一个对等体",
-      "privateKeyMissing": "未提供 — 可在导入后手动设置",
-      "invalidKeyFormat": "格式无效（应为 44 字符的 base64）",
+      "privateKeyMissing": "必填 — 缺少私钥的接口无法创建",
+      "invalidKeyFormat": "格式无效（应为 {size} 字节数据的 Base64 编码）",
       "valid": "有效",
       "noAddress": "未指定地址 — 可在导入后添加",
       "invalidCidr": "“{value}”不是有效的 CIDR/IP 表示法",
-      "invalidPort": "“{value}”不是有效的端口号",
+      "invalidPort": "端口“{value}”不是 {min} 到 {max} 之间的数字",
+      "invalidFwmark": "防火墙标记“{value}”不是 {min} 到 {max} 之间的数字",
       "dnsIgnored": "DNS 不会应用到 VyOS WireGuard — 请单独配置系统 DNS",
       "scriptsIgnored": "VyOS 不支持脚本钩子，将被忽略",
       "unknownIgnored": "{keys} 将被忽略",
       "publicKeyRequired": "必填 — 缺少公钥的对等体无法导入",
-      "noAllowedIps": "未指定允许的 IP",
-      "missingPort": "“{value}” — 缺少端口",
-      "portOutOfRange": "端口“{value}”超出范围 1–65535"
+      "noAllowedIps": "必填 — 缺少允许 IP 的对等体无法导入",
+      "missingPort": "“{value}” — 缺少端口"
     },
     "fields": {
       "config": "配置",
@@ -83,6 +75,7 @@
     "configured": "已配置",
     "address": "地址",
     "listenPort": "监听端口",
+    "fwmark": "防火墙标记",
     "peerCount": "{count} 个对等体",
     "peerName": "对等体名称",
     "keepalive": "保活：{seconds} 秒",
@@ -93,20 +86,8 @@
     "importConfig": "导入配置"
   },
   "quickSetup": {
-    "validation": {
-      "interfaceNameFormat": "接口名称格式必须为 wg0、wg1 等",
-      "interfaceExists": "接口 {name} 已存在",
-      "serverAddressRequired": "服务器地址为必填项",
-      "listenPortRequired": "监听端口为必填项",
-      "portInUse": "端口 {port} 已被另一个 WireGuard 接口使用",
-      "publicEndpointRequired": "生成客户端配置需要填写公网端点",
-      "clientNameRequired": "客户端名称为必填项",
-      "clientNameNoSpaces": "客户端名称不能包含空格",
-      "clientAddressRequired": "客户端地址为必填项"
-    },
     "serverKeypairFailed": "生成服务器密钥对失败",
     "clientKeypairFailed": "生成客户端密钥对失败",
-    "createInterfaceFailed": "创建接口失败",
     "setupFailed": "设置失败",
     "title": "快速设置向导",
     "welcomeDescription": "几分钟内搭建 WireGuard VPN 服务器。",

@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Textarea } from "@/components/ui/textarea";
 import { Separator } from "@/components/ui/separator";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   AlertCircle,
   CheckCircle2,
@@ -30,133 +31,27 @@ import {
   Users,
   FileText,
 } from "lucide-react";
-import { wireguardService, type WireGuardCapabilities } from "@/lib/api/wireguard";
+import {
+  wireguardService,
+  type WireGuardCapabilities,
+  type WireGuardInterface,
+} from "@/lib/api/wireguard";
+import {
+  createProblem,
+  importForms,
+  isWireGuardKey,
+  nextInterfaceName,
+  parseWireGuardConfig,
+  suggestedPeerName,
+  wireguardRange,
+  type ParsedConfig,
+} from "@/lib/api/wireguard-save-ops";
+import { inRange } from "@/lib/validators/number-range";
+import { thrownMessage } from "@/lib/api-error";
+import { useWireGuardProblemText } from "./wireguard-problem";
 
 // ============================================================================
-// Parser types and logic
-// ============================================================================
-
-interface ParsedPeer {
-  public_key?: string;
-  preshared_key?: string;
-  allowed_ips: string[];
-  endpoint_address?: string;   // IPv4 or IPv6 literal
-  endpoint_hostname?: string;  // FQDN
-  endpoint_port?: string;
-  persistent_keepalive?: string;
-  raw_endpoint?: string;
-}
-
-interface ParsedConfig {
-  interface: {
-    private_key?: string;
-    addresses: string[];
-    listen_port?: string;
-    mtu?: string;
-    has_dns: boolean;
-    has_scripts: boolean;
-    unknown_keys: string[];
-  };
-  peers: ParsedPeer[];
-}
-
-function parseWireGuardConfig(text: string): ParsedConfig {
-  const result: ParsedConfig = {
-    interface: { addresses: [], has_dns: false, has_scripts: false, unknown_keys: [] },
-    peers: [],
-  };
-
-  // Split into named sections
-  const lines = text.split("\n");
-  let currentSection: "Interface" | "Peer" | null = null;
-  let currentPeer: ParsedPeer | null = null;
-
-  for (const raw of lines) {
-    const line = raw.trim();
-    if (!line || line.startsWith("#")) continue;
-
-    // Section header
-    if (/^\[Interface\]/i.test(line)) {
-      currentSection = "Interface";
-      currentPeer = null;
-      continue;
-    }
-    if (/^\[Peer\]/i.test(line)) {
-      if (currentPeer) result.peers.push(currentPeer);
-      currentPeer = { allowed_ips: [] };
-      currentSection = "Peer";
-      continue;
-    }
-    if (/^\[/.test(line)) {
-      // Unknown section — skip
-      currentSection = null;
-      continue;
-    }
-
-    const eqIdx = line.indexOf("=");
-    if (eqIdx < 0) continue;
-    const key = line.slice(0, eqIdx).trim().toLowerCase();
-    const value = line.slice(eqIdx + 1).trim();
-
-    if (currentSection === "Interface") {
-      if (key === "privatekey") result.interface.private_key = value;
-      else if (key === "address") {
-        result.interface.addresses.push(
-          ...value.split(",").map((s) => s.trim()).filter(Boolean)
-        );
-      } else if (key === "listenport") result.interface.listen_port = value;
-      else if (key === "mtu") result.interface.mtu = value;
-      else if (key === "dns") result.interface.has_dns = true;
-      else if (key === "postup" || key === "postdown" || key === "preup" || key === "predown") {
-        result.interface.has_scripts = true;
-      } else {
-        result.interface.unknown_keys.push(line.slice(0, eqIdx).trim());
-      }
-    } else if (currentSection === "Peer" && currentPeer) {
-      if (key === "publickey") currentPeer.public_key = value;
-      else if (key === "presharedkey") currentPeer.preshared_key = value;
-      else if (key === "allowedips") {
-        currentPeer.allowed_ips.push(
-          ...value.split(",").map((s) => s.trim()).filter(Boolean)
-        );
-      } else if (key === "endpoint") {
-        currentPeer.raw_endpoint = value;
-        parseEndpoint(currentPeer, value);
-      } else if (key === "persistentkeepalive") currentPeer.persistent_keepalive = value;
-    }
-  }
-
-  // Push last peer
-  if (currentPeer) result.peers.push(currentPeer);
-
-  return result;
-}
-
-function parseEndpoint(peer: ParsedPeer, endpoint: string) {
-  // IPv6 format: [::1]:51820
-  if (endpoint.startsWith("[")) {
-    const closeIdx = endpoint.indexOf("]");
-    if (closeIdx >= 0 && endpoint[closeIdx + 1] === ":") {
-      peer.endpoint_address = endpoint.slice(1, closeIdx);
-      peer.endpoint_port = endpoint.slice(closeIdx + 2);
-    }
-    return;
-  }
-  // hostname:port or IPv4:port — split by last ":"
-  const lastColon = endpoint.lastIndexOf(":");
-  if (lastColon < 0) return;
-  const host = endpoint.slice(0, lastColon);
-  const port = endpoint.slice(lastColon + 1);
-  peer.endpoint_port = port;
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
-    peer.endpoint_address = host;
-  } else {
-    peer.endpoint_hostname = host;
-  }
-}
-
-// ============================================================================
-// Validation
+// Config check (shown while pasting; the save check runs on import)
 // ============================================================================
 
 type ValidationMessageKey =
@@ -167,13 +62,13 @@ type ValidationMessageKey =
   | "noAddress"
   | "invalidCidr"
   | "invalidPort"
+  | "invalidFwmark"
   | "dnsIgnored"
   | "scriptsIgnored"
   | "unknownIgnored"
   | "publicKeyRequired"
   | "noAllowedIps"
-  | "missingPort"
-  | "portOutOfRange";
+  | "missingPort";
 
 interface ValidationItem {
   // Config identifiers ("[Interface] Address") are shown as-is; fieldKey marks
@@ -181,92 +76,63 @@ interface ValidationItem {
   field: string;
   fieldKey?: "config" | "unknownFields";
   // Either a message key (translated in ValidationPanel) or a raw value from the config.
-  message: { key: ValidationMessageKey; values?: Record<string, string> } | { text: string };
+  message: { key: ValidationMessageKey; values?: Record<string, string | number> } | { text: string };
   severity: "error" | "warning" | "ok";
 }
 
-function validateConfig(config: ParsedConfig): ValidationItem[] {
+function validateConfig(config: ParsedConfig, caps: WireGuardCapabilities | null): ValidationItem[] {
   const items: ValidationItem[] = [];
+  const keyBytes = caps?.limits.key_bytes;
+  const keyOk = (key: string) => keyBytes === undefined || isWireGuardKey(key, keyBytes);
+  const keyItem = (field: string, key: string): ValidationItem =>
+    keyOk(key)
+      ? { field, message: { key: "valid" }, severity: "ok" }
+      : { field, message: { key: "invalidKeyFormat", values: { size: keyBytes ?? "" } }, severity: "error" };
+  const numberItem = (
+    field: string,
+    value: string,
+    range: { min: number; max: number } | undefined,
+    key: "invalidPort" | "invalidFwmark",
+  ): ValidationItem =>
+    range && !inRange(value, range)
+      ? { field, message: { key, values: { value, ...range } }, severity: "error" }
+      : { field, message: { text: value }, severity: "ok" };
+  const isCidrOrIp = (value: string) =>
+    /^[0-9a-fA-F.:]+\/\d+$/.test(value) || /^\d{1,3}(\.\d{1,3}){3}$/.test(value) || /^[0-9a-fA-F:]+$/.test(value);
 
   if (config.peers.length === 0) {
-    items.push({
-      field: "Config",
-      fieldKey: "config",
-      message: { key: "noPeerSection" },
-      severity: "error",
-    });
+    items.push({ field: "Config", fieldKey: "config", message: { key: "noPeerSection" }, severity: "error" });
   }
 
-  // Interface fields
   if (!config.interface.private_key) {
-    items.push({
-      field: "[Interface] PrivateKey",
-      message: { key: "privateKeyMissing" },
-      severity: "warning",
-    });
-  } else if (!isValidBase64Key(config.interface.private_key)) {
-    items.push({
-      field: "[Interface] PrivateKey",
-      message: { key: "invalidKeyFormat" },
-      severity: "error",
-    });
+    items.push({ field: "[Interface] PrivateKey", message: { key: "privateKeyMissing" }, severity: "error" });
   } else {
-    items.push({ field: "[Interface] PrivateKey", message: { key: "valid" }, severity: "ok" });
+    items.push(keyItem("[Interface] PrivateKey", config.interface.private_key));
   }
 
   if (config.interface.addresses.length === 0) {
-    items.push({
-      field: "[Interface] Address",
-      message: { key: "noAddress" },
-      severity: "warning",
-    });
-  } else {
-    for (const addr of config.interface.addresses) {
-      if (!isValidCIDR(addr) && !isValidIP(addr)) {
-        items.push({
-          field: "[Interface] Address",
-          message: { key: "invalidCidr", values: { value: addr } },
-          severity: "error",
-        });
-      } else {
-        items.push({ field: "[Interface] Address", message: { text: addr }, severity: "ok" });
-      }
-    }
+    items.push({ field: "[Interface] Address", message: { key: "noAddress" }, severity: "warning" });
+  }
+  for (const addr of config.interface.addresses) {
+    items.push(
+      isCidrOrIp(addr)
+        ? { field: "[Interface] Address", message: { text: addr }, severity: "ok" }
+        : { field: "[Interface] Address", message: { key: "invalidCidr", values: { value: addr } }, severity: "error" },
+    );
   }
 
   if (config.interface.listen_port) {
-    const port = parseInt(config.interface.listen_port, 10);
-    if (isNaN(port) || port < 1 || port > 65535) {
-      items.push({
-        field: "[Interface] ListenPort",
-        message: { key: "invalidPort", values: { value: config.interface.listen_port } },
-        severity: "error",
-      });
-    } else {
-      items.push({
-        field: "[Interface] ListenPort",
-        message: { text: config.interface.listen_port },
-        severity: "ok",
-      });
-    }
+    items.push(numberItem("[Interface] ListenPort", config.interface.listen_port, wireguardRange(caps, "port"), "invalidPort"));
   }
-
+  if (config.interface.fwmark) {
+    items.push(numberItem("[Interface] FwMark", config.interface.fwmark, wireguardRange(caps, "fwmark"), "invalidFwmark"));
+  }
   if (config.interface.has_dns) {
-    items.push({
-      field: "[Interface] DNS",
-      message: { key: "dnsIgnored" },
-      severity: "warning",
-    });
+    items.push({ field: "[Interface] DNS", message: { key: "dnsIgnored" }, severity: "warning" });
   }
-
   if (config.interface.has_scripts) {
-    items.push({
-      field: "PostUp / PostDown",
-      message: { key: "scriptsIgnored" },
-      severity: "warning",
-    });
+    items.push({ field: "PostUp / PostDown", message: { key: "scriptsIgnored" }, severity: "warning" });
   }
-
   if (config.interface.unknown_keys.length > 0) {
     items.push({
       field: "Unknown interface fields",
@@ -276,56 +142,27 @@ function validateConfig(config: ParsedConfig): ValidationItem[] {
     });
   }
 
-  // Peer fields
   config.peers.forEach((peer, idx) => {
     const label = config.peers.length > 1 ? `[Peer ${idx + 1}]` : "[Peer]";
 
     if (!peer.public_key) {
-      items.push({
-        field: `${label} PublicKey`,
-        message: { key: "publicKeyRequired" },
-        severity: "error",
-      });
-    } else if (!isValidBase64Key(peer.public_key)) {
-      items.push({
-        field: `${label} PublicKey`,
-        message: { key: "invalidKeyFormat" },
-        severity: "error",
-      });
+      items.push({ field: `${label} PublicKey`, message: { key: "publicKeyRequired" }, severity: "error" });
     } else {
-      items.push({ field: `${label} PublicKey`, message: { key: "valid" }, severity: "ok" });
+      items.push(keyItem(`${label} PublicKey`, peer.public_key));
     }
-
     if (peer.preshared_key) {
-      if (!isValidBase64Key(peer.preshared_key)) {
-        items.push({
-          field: `${label} PresharedKey`,
-          message: { key: "invalidKeyFormat" },
-          severity: "error",
-        });
-      } else {
-        items.push({ field: `${label} PresharedKey`, message: { key: "valid" }, severity: "ok" });
-      }
+      items.push(keyItem(`${label} PresharedKey`, peer.preshared_key));
     }
 
     if (peer.allowed_ips.length === 0) {
-      items.push({
-        field: `${label} AllowedIPs`,
-        message: { key: "noAllowedIps" },
-        severity: "warning",
-      });
-    } else {
-      for (const ip of peer.allowed_ips) {
-        if (!isValidCIDR(ip) && !isValidIP(ip)) {
-          items.push({
-            field: `${label} AllowedIPs`,
-            message: { key: "invalidCidr", values: { value: ip } },
-            severity: "error",
-          });
-        } else {
-          items.push({ field: `${label} AllowedIPs`, message: { text: ip }, severity: "ok" });
-        }
-      }
+      items.push({ field: `${label} AllowedIPs`, message: { key: "noAllowedIps" }, severity: "error" });
+    }
+    for (const ip of peer.allowed_ips) {
+      items.push(
+        isCidrOrIp(ip)
+          ? { field: `${label} AllowedIPs`, message: { text: ip }, severity: "ok" }
+          : { field: `${label} AllowedIPs`, message: { key: "invalidCidr", values: { value: ip } }, severity: "error" },
+      );
     }
 
     if (peer.raw_endpoint) {
@@ -336,50 +173,21 @@ function validateConfig(config: ParsedConfig): ValidationItem[] {
           severity: "error",
         });
       } else {
-        const port = parseInt(peer.endpoint_port, 10);
-        if (isNaN(port) || port < 1 || port > 65535) {
-          items.push({
-            field: `${label} Endpoint`,
-            message: { key: "portOutOfRange", values: { value: peer.endpoint_port } },
-            severity: "error",
-          });
-        } else {
-          items.push({
-            field: `${label} Endpoint`,
-            message: { text: peer.raw_endpoint },
-            severity: "ok",
-          });
-        }
+        const range = wireguardRange(caps, "peer_port");
+        items.push(
+          range && !inRange(peer.endpoint_port, range)
+            ? {
+                field: `${label} Endpoint`,
+                message: { key: "invalidPort", values: { value: peer.endpoint_port, ...range } },
+                severity: "error",
+              }
+            : { field: `${label} Endpoint`, message: { text: peer.raw_endpoint }, severity: "ok" },
+        );
       }
     }
   });
 
   return items;
-}
-
-function isValidBase64Key(key: string): boolean {
-  return /^[A-Za-z0-9+/]{43}=$/.test(key) || /^[A-Za-z0-9\-_]{43}=$/.test(key);
-}
-
-function isValidCIDR(value: string): boolean {
-  return /^[0-9a-fA-F.:]+\/\d+$/.test(value);
-}
-
-function isValidIP(value: string): boolean {
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(value) || /^[0-9a-fA-F:]+$/.test(value);
-}
-
-function getSuggestedPeerName(peer: ParsedPeer, idx: number): string {
-  if (peer.endpoint_hostname) {
-    const sanitized = peer.endpoint_hostname
-      .toLowerCase()
-      .replace(/[^a-z0-9-]/g, "-")
-      .replace(/-+/g, "-")
-      .replace(/^-|-$/g, "")
-      .slice(0, 24);
-    if (sanitized) return sanitized;
-  }
-  return `imported-peer-${idx + 1}`;
 }
 
 // ============================================================================
@@ -413,26 +221,24 @@ function ValidationPanel({ items }: { items: ValidationItem[] }) {
           <span className="text-green-600 font-medium">{t("importConfig.validCount", { count: oks.length })}</span>
         )}
       </div>
-      <ScrollArea className="max-h-48">
-        <div className="space-y-1 pr-2">
-          {[...errors, ...warnings, ...oks].map((item, idx) => (
-            <div
-              key={idx}
-              className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50"
-            >
-              <ValidationIcon severity={item.severity} />
-              <div className="min-w-0 flex-1">
-                <span className="font-medium text-xs text-muted-foreground">{item.fieldKey ? t(`importConfig.fields.${item.fieldKey}`) : item.field}: </span>
-                <span className="text-xs">
-                  {"key" in item.message
-                    ? t(`importConfig.validation.${item.message.key}`, item.message.values)
-                    : item.message.text}
-                </span>
-              </div>
+      <div className="space-y-1 pr-2">
+        {[...errors, ...warnings, ...oks].map((item, idx) => (
+          <div
+            key={idx}
+            className="flex items-start gap-2 py-1 px-2 rounded-md bg-muted/50"
+          >
+            <ValidationIcon severity={item.severity} />
+            <div className="min-w-0 flex-1">
+              <span className="font-medium text-xs text-muted-foreground">{item.fieldKey ? t(`importConfig.fields.${item.fieldKey}`) : item.field}: </span>
+              <span className="text-xs">
+                {"key" in item.message
+                  ? t(`importConfig.validation.${item.message.key}`, item.message.values)
+                  : item.message.text}
+              </span>
             </div>
-          ))}
-        </div>
-      </ScrollArea>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -445,19 +251,22 @@ interface ImportConfigModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
-  existingInterfaces: string[];
+  /** Every configured WireGuard interface (names and listen ports in use). */
+  interfaces: WireGuardInterface[];
   capabilities: WireGuardCapabilities | null;
 }
 
+/** Seeded from props on mount; the page remounts it (a new `key`) on every open. */
 export function ImportConfigModal({
   open,
   onOpenChange,
   onSuccess,
-  existingInterfaces,
+  interfaces,
   capabilities,
 }: ImportConfigModalProps) {
   const t = useTranslations("wireguardTools");
   const tc = useTranslations("common");
+  const problemText = useWireGuardProblemText();
   const [step, setStep] = useState<1 | 2>(1);
   const [configText, setConfigText] = useState("");
   const [parsedConfig, setParsedConfig] = useState<ParsedConfig | null>(null);
@@ -467,28 +276,20 @@ export function ImportConfigModal({
   const [loading, setLoading] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const existingNames = interfaces.map((i) => i.name);
 
-  const resetState = () => {
-    setStep(1);
-    setConfigText("");
-    setParsedConfig(null);
-    setValidationItems([]);
-    setInterfaceName("");
-    setPeerNames([]);
-    setImportError(null);
+  // A close while the import runs would drop a failed import's error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
-  const handleOpenChange = (open: boolean) => {
-    if (!open) resetState();
-    onOpenChange(open);
-  };
-
-  const handleConfigChange = (text: string) => {
-    setConfigText(text);
-    if (text.trim()) {
-      const parsed = parseWireGuardConfig(text);
+  const handleConfigChange = (source: string) => {
+    setConfigText(source);
+    if (source.trim()) {
+      const parsed = parseWireGuardConfig(source);
       setParsedConfig(parsed);
-      setValidationItems(validateConfig(parsed));
+      setValidationItems(validateConfig(parsed, capabilities));
     } else {
       setParsedConfig(null);
       setValidationItems([]);
@@ -504,53 +305,35 @@ export function ImportConfigModal({
     e.target.value = "";
   };
 
-  const getNextInterfaceName = (): string => {
-    let i = 0;
-    while (existingInterfaces.includes(`wg${i}`)) i++;
-    return `wg${i}`;
-  };
-
   const handleNextStep = () => {
     if (!parsedConfig) return;
-    setInterfaceName(getNextInterfaceName());
-    setPeerNames(parsedConfig.peers.map((p, idx) => getSuggestedPeerName(p, idx)));
+    setInterfaceName(nextInterfaceName(existingNames));
+    setPeerNames(parsedConfig.peers.map((p, idx) => suggestedPeerName(p, idx)));
     setImportError(null);
     setStep(2);
   };
 
   const handleImport = async () => {
     if (!parsedConfig) return;
+    const { iface, peers } = importForms(parsedConfig, interfaceName, peerNames, capabilities);
+    const issue = createProblem(iface, peers, capabilities, interfaces);
+    if (issue) {
+      setImportError(problemText(issue));
+      return;
+    }
+
     setLoading(true);
     setImportError(null);
     try {
-      await wireguardService.createInterface({
-        name: interfaceName.trim(),
-        addresses: parsedConfig.interface.addresses,
-        port: parsedConfig.interface.listen_port,
-        private_key: parsedConfig.interface.private_key,
-        mtu: parsedConfig.interface.mtu,
-        initial_peers: parsedConfig.peers
-          .filter((p) => !!p.public_key)
-          .map((peer, idx) => ({
-            name: peerNames[idx].trim(),
-            public_key: peer.public_key!,
-            allowed_ips: peer.allowed_ips,
-            preshared_key: peer.preshared_key,
-            persistent_keepalive: peer.persistent_keepalive,
-            address: peer.endpoint_address,
-            port: peer.endpoint_port,
-            ...(capabilities?.features.peer_host_name.supported
-              ? { host_name: peer.endpoint_hostname }
-              : {}),
-          })),
-      });
-      onSuccess();
-      handleOpenChange(false);
+      await wireguardService.createInterface(iface, capabilities, peers);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : t("importConfig.importFailed"));
+      setImportError(thrownMessage(err, t("importConfig.importFailed")));
+      return;
     } finally {
       setLoading(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   const hasErrors = validationItems.some((v) => v.severity === "error");
@@ -572,7 +355,6 @@ export function ImportConfigModal({
             </DialogDescription>
           </DialogHeader>
 
-          {/* Step indicator */}
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className={step === 1 ? "text-primary font-semibold" : ""}>{t("importConfig.stepUpload")}</span>
             <ArrowRight className="h-3 w-3" />
@@ -582,13 +364,11 @@ export function ImportConfigModal({
           <Separator />
         </div>
 
-        {/* Scrollable body */}
-        <div className="flex-1 min-h-0 overflow-y-auto">
+        <ScrollArea className="flex-1 min-h-0">
           <div className="px-6 pb-2">
 
         {step === 1 && (
           <div className="space-y-4">
-            {/* Upload controls */}
             <div className="flex items-center gap-2">
               <input
                 ref={fileInputRef}
@@ -608,9 +388,9 @@ export function ImportConfigModal({
               <span className="text-xs text-muted-foreground">{t("importConfig.orPasteBelow")}</span>
             </div>
 
-            {/* Config textarea */}
             <div className="space-y-1">
               <Textarea
+                aria-label={t("importConfig.title")}
                 placeholder={"[Interface]\nPrivateKey = ...\nAddress = 10.0.0.2/32\n\n[Peer]\nPublicKey = ...\nAllowedIPs = 0.0.0.0/0\nEndpoint = vpn.example.com:51820"}
                 value={configText}
                 onChange={(e) => handleConfigChange(e.target.value)}
@@ -618,7 +398,6 @@ export function ImportConfigModal({
               />
             </div>
 
-            {/* Validation results */}
             {validationItems.length > 0 && (
               <div className="space-y-2">
                 <Label className="text-xs font-medium">{t("importConfig.configCheck")}</Label>
@@ -626,7 +405,6 @@ export function ImportConfigModal({
               </div>
             )}
 
-            {/* Empty state */}
             {configText.trim() === "" && (
               <p className="text-xs text-muted-foreground text-center py-2">
                 {t("importConfig.emptyHint")}
@@ -637,7 +415,6 @@ export function ImportConfigModal({
 
         {step === 2 && parsedConfig && (
           <div className="space-y-5">
-              {/* Interface */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Network className="h-4 w-4 text-primary" />
@@ -655,9 +432,9 @@ export function ImportConfigModal({
                     placeholder="wg0"
                     className="font-mono"
                   />
-                  {existingInterfaces.includes(interfaceName) && (
+                  {existingNames.includes(interfaceName.trim()) && (
                     <p className="text-xs text-destructive">
-                      {t("importConfig.interfaceExists", { name: interfaceName })}
+                      {t("importConfig.interfaceExists", { name: interfaceName.trim() })}
                     </p>
                   )}
                 </div>
@@ -696,12 +473,17 @@ export function ImportConfigModal({
                       <span className="font-mono">{parsedConfig.interface.mtu}</span>
                     </div>
                   )}
+                  {parsedConfig.interface.fwmark && (
+                    <div className="flex items-center gap-2 py-1">
+                      <span className="text-muted-foreground">{t("importConfig.fwmark")}</span>
+                      <span className="font-mono">{parsedConfig.interface.fwmark}</span>
+                    </div>
+                  )}
                 </div>
               </div>
 
               <Separator />
 
-              {/* Peers */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2 text-sm font-semibold">
                   <Users className="h-4 w-4 text-purple-500" />
@@ -724,6 +506,7 @@ export function ImportConfigModal({
                         }}
                         placeholder={`imported-peer-${idx + 1}`}
                         className="font-mono text-sm"
+                        maxLength={capabilities?.limits.peer_name_max}
                       />
                     </div>
 
@@ -762,18 +545,12 @@ export function ImportConfigModal({
                 ))}
               </div>
 
-              {/* Import error */}
-              {importError && (
-                <div className="flex items-start gap-2 p-3 rounded-lg bg-destructive/10 text-destructive text-sm">
-                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                  {importError}
-                </div>
-              )}
+              <FormErrorLine message={importError} />
           </div>
         )}
 
           </div>
-        </div>
+        </ScrollArea>
 
         <DialogFooter className="flex-shrink-0 px-6 py-4 border-t border-border">
           {step === 1 ? (
@@ -793,12 +570,7 @@ export function ImportConfigModal({
               </Button>
               <Button
                 onClick={handleImport}
-                disabled={
-                  loading ||
-                  !interfaceName.trim() ||
-                  existingInterfaces.includes(interfaceName.trim()) ||
-                  peerNames.some((n) => !n.trim())
-                }
+                disabled={loading || !interfaceName.trim() || peerNames.some((n) => !n.trim())}
               >
                 {loading ? (
                   <>

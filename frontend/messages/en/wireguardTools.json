@@ -1,16 +1,7 @@
 {
   "generateClient": {
     "generateKeypairFailed": "Failed to generate keypair",
-    "validation": {
-      "clientNameRequired": "Client name is required",
-      "clientNameNoSpaces": "Client name cannot contain spaces",
-      "serverEndpointRequired": "Server endpoint is required",
-      "clientAddressRequired": "Client address is required",
-      "clientPublicKeyRequired": "Client public key is required. Generate a keypair first.",
-      "serverPublicKeyUnavailable": "Server public key not available. Ensure the interface has a private key configured."
-    },
     "createPeerFailed": "Failed to create peer on server",
-    "createConfigFailed": "Failed to create client configuration",
     "title": "Add Client to {interface}",
     "inputDescription": "Generate keys and add a new client peer to this interface.",
     "resultDescription": "Your client has been added! Copy the configuration below.",
@@ -23,6 +14,7 @@
     "serverEndpoint": "Server Endpoint",
     "serverEndpointPlaceholder": "vpn.example.com or public IP",
     "serverEndpointHint": "The public IP or hostname clients will connect to.",
+    "serverPort": "Server Port",
     "clientAddress": "Client IP Address",
     "clientAddressHint": "The IP address to assign to the client on the VPN.",
     "dnsServers": "DNS Servers (Optional)",
@@ -45,19 +37,19 @@
   "importConfig": {
     "validation": {
       "noPeerSection": "No [Peer] section found — at least one peer is required",
-      "privateKeyMissing": "Not present — you can set it manually after import",
-      "invalidKeyFormat": "Invalid format (expected 44-char base64)",
+      "privateKeyMissing": "Required — the interface cannot be created without a private key",
+      "invalidKeyFormat": "Invalid format (expected Base64 of {size} bytes)",
       "valid": "Valid",
       "noAddress": "No address specified — you can add one after import",
       "invalidCidr": "\"{value}\" is not valid CIDR/IP notation",
-      "invalidPort": "\"{value}\" is not a valid port number",
+      "invalidPort": "Port \"{value}\" is not a number from {min} to {max}",
+      "invalidFwmark": "Firewall mark \"{value}\" is not a number from {min} to {max}",
       "dnsIgnored": "DNS is not applied to VyOS WireGuard — configure system DNS separately",
       "scriptsIgnored": "Script hooks are not supported in VyOS and will be ignored",
       "unknownIgnored": "{keys} will be ignored",
       "publicKeyRequired": "Required — peer cannot be imported without a public key",
-      "noAllowedIps": "No allowed IPs specified",
-      "missingPort": "\"{value}\" — missing port",
-      "portOutOfRange": "Port \"{value}\" is out of range 1–65535"
+      "noAllowedIps": "Required — peer cannot be imported without allowed IPs",
+      "missingPort": "\"{value}\" — missing port"
     },
     "fields": {
       "config": "Config",
@@ -83,6 +75,7 @@
     "configured": "Configured",
     "address": "Address",
     "listenPort": "Listen Port",
+    "fwmark": "Firewall mark",
     "peerCount": "{count, plural, one {# Peer} other {# Peers}}",
     "peerName": "Peer Name",
     "keepalive": "Keepalive: {seconds}s",
@@ -93,20 +86,8 @@
     "importConfig": "Import Config"
   },
   "quickSetup": {
-    "validation": {
-      "interfaceNameFormat": "Interface name must be in format 'wg0', 'wg1', etc.",
-      "interfaceExists": "Interface {name} already exists",
-      "serverAddressRequired": "Server address is required",
-      "listenPortRequired": "Listen port is required",
-      "portInUse": "Port {port} is already in use by another WireGuard interface",
-      "publicEndpointRequired": "Public endpoint is required for client configuration",
-      "clientNameRequired": "Client name is required",
-      "clientNameNoSpaces": "Client name cannot contain spaces",
-      "clientAddressRequired": "Client address is required"
-    },
     "serverKeypairFailed": "Failed to generate server keypair",
     "clientKeypairFailed": "Failed to generate client keypair",
-    "createInterfaceFailed": "Failed to create interface",
     "setupFailed": "Setup failed",
     "title": "Quick Setup Wizard",
     "welcomeDescription": "Set up a WireGuard VPN server in minutes.",

@@ -11,9 +11,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { wireguardService, WireGuardInterface } from "@/lib/api/wireguard";
-import { ApiError } from "@/lib/types/api";
+import { thrownMessage } from "@/lib/api-error";
 
 interface DeleteInterfaceModalProps {
   open: boolean;
@@ -33,65 +34,62 @@ export function DeleteInterfaceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // A close while the delete runs would drop a failed delete's error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const handleDelete = async () => {
     if (!interfaceData) return;
 
     setLoading(true);
     setError(null);
-
     try {
-      const result = await wireguardService.deleteInterface(interfaceData.name);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("deleteInterface.failed"));
-      }
+      await wireguardService.deleteInterface(interfaceData.name);
     } catch (err) {
-      setError((err as ApiError).message || t("deleteInterface.failed"));
+      setError(thrownMessage(err, t("deleteInterface.failed")));
+      return;
     } finally {
       setLoading(false);
     }
+    onOpenChange(false);
+    onSuccess();
   };
 
   if (!interfaceData) return null;
 
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-h-[90vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-destructive" />
             {t("deleteInterface.title", { name: interfaceData.name })}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
-            <p>
+            <span className="block">
               {t("deleteInterface.confirm")}
-            </p>
+            </span>
             {interfaceData.peer_count > 0 && (
-              <div className="rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 mt-2">
-                <p className="text-sm text-amber-600 font-medium">
+              <span className="block rounded-lg bg-amber-500/10 border border-amber-500/20 p-3 mt-2">
+                <span className="block text-sm text-amber-600 font-medium">
                   {t("deleteInterface.peerWarning", { count: interfaceData.peer_count })}
-                </p>
-                <p className="text-xs text-amber-600/80 mt-1">
+                </span>
+                <span className="block text-xs text-amber-600/80 mt-1">
                   {t("deleteInterface.peerWarningHint")}
-                </p>
-              </div>
+                </span>
+              </span>
             )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <p className="text-sm text-destructive">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
           <Button
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             disabled={loading}
           >
             {tc("cancel")}
