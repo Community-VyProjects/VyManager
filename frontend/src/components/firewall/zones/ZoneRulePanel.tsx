@@ -766,8 +766,46 @@ export function ZoneRulePanel({
 
   /** A port or port group needs tcp, udp or tcp_udp: switch to tcp_udp when it is set. */
   const portNeedsProtocol = (value: string) => {
-    if (value.trim() && !PORT_PROTOCOLS.includes(ruleProtocol)) setRuleProtocol("tcp_udp");
+    if (value.trim() && !PORT_PROTOCOLS.includes(ruleProtocol)) changeProtocol("tcp_udp");
   };
+
+  /** TCP flags commit only with protocol exactly tcp, not inverted. */
+  const tcpFlagsAllowed = ruleProtocol === "tcp" && !protocolInvert;
+
+  /**
+   * A protocol without ports drops the port modes back to any, and any
+   * protocol but plain tcp drops the TCP flags: the device refuses either pair.
+   */
+  const changeProtocol = (next: string) => {
+    setRuleProtocol(next);
+    if (!PORT_PROTOCOLS.includes(next)) {
+      setSrcPortMode("any");
+      setDstPortMode("any");
+    }
+    if (next !== "tcp") setTcpFlags({});
+  };
+
+  const changeProtocolInvert = (invert: boolean) => {
+    setProtocolInvert(invert);
+    if (invert) setTcpFlags({});
+  };
+
+  /** Switching back to a port mode that still holds a value needs a port protocol too. */
+  const changePortMode = (side: "src" | "dst", next: PortMode) => {
+    if (side === "src") setSrcPortMode(next);
+    else setDstPortMode(next);
+    const port = side === "src" ? srcPort : dstPort;
+    const group = side === "src" ? srcPortGroup : dstPortGroup;
+    if (next === "port") portNeedsProtocol(port);
+    if (next === "group") portNeedsProtocol(group);
+  };
+
+  /** Whether the save would emit a port or a port group. */
+  const portsSet =
+    (srcPortMode === "port" && !!srcPort.trim()) ||
+    (srcPortMode === "group" && !!srcPortGroup) ||
+    (dstPortMode === "port" && !!dstPort.trim()) ||
+    (dstPortMode === "group" && !!dstPortGroup);
   const protocols = isV6 ? IPV6_PROTOCOLS : IPV4_PROTOCOLS;
 
   /** A capability state the catalog does not name shows as-is. */
@@ -813,6 +851,11 @@ export function ZoneRulePanel({
       if (e) { setDstPortError(e); hasError = true; }
     }
     if (hasError) return;
+    // The device refuses a port or port group unless the protocol is tcp, udp or tcp_udp.
+    if (portsSet && (!PORT_PROTOCOLS.includes(ruleProtocol) || protocolInvert)) {
+      setError(t("rulePanel.portNeedsProtocol"));
+      return;
+    }
 
     setLoading(true);
     setError(null);
@@ -920,8 +963,8 @@ export function ZoneRulePanel({
         config.packet_mods = null;
       }
 
-      // TCP flags
-      if (Object.keys(tcpFlags).length > 0) config.tcp_flags = { ...tcpFlags };
+      // TCP flags: only with protocol tcp (not inverted); otherwise a loaded rule's flags are cleared.
+      if (tcpFlagsAllowed && Object.keys(tcpFlags).length > 0) config.tcp_flags = { ...tcpFlags };
       else if (mode === "edit" && rule?.tcp_flags) config.tcp_flags = null;
 
       if (icmpProtocolsFor(isV6).includes(ruleProtocol) && icmpTypeName && icmpTypeName !== "any") {
@@ -1270,7 +1313,7 @@ export function ZoneRulePanel({
                 <div className="space-y-1.5">
                   <Label className="text-xs">{t("table.protocol")}</Label>
                   <div className="flex items-center gap-2">
-                    <Select value={ruleProtocol} onValueChange={setRuleProtocol} disabled={!canEdit}>
+                    <Select value={ruleProtocol} onValueChange={changeProtocol} disabled={!canEdit}>
                       <SelectTrigger className="h-8 text-xs flex-1">
                         <SelectValue />
                       </SelectTrigger>
@@ -1283,7 +1326,7 @@ export function ZoneRulePanel({
                     <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
                       <Checkbox
                         checked={protocolInvert}
-                        onCheckedChange={(c) => setProtocolInvert(!!c)}
+                        onCheckedChange={(c) => changeProtocolInvert(!!c)}
                         disabled={!canEdit}
                         className="h-3.5 w-3.5"
                       />
@@ -1443,7 +1486,7 @@ export function ZoneRulePanel({
 
                 <div className="space-y-2">
                   <Label className="text-xs">{t("rulePanel.sourcePort")}</Label>
-                  <RadioGroup value={srcPortMode} onValueChange={(v) => setSrcPortMode(v as PortMode)} className="flex gap-4" disabled={!canEdit}>
+                  <RadioGroup value={srcPortMode} onValueChange={(v) => changePortMode("src", v as PortMode)} className="flex gap-4" disabled={!canEdit}>
                     {(["any", "port", "group"] as PortMode[]).map((m) => (
                       <label key={m} className="flex items-center gap-1.5 text-xs cursor-pointer">
                         <RadioGroupItem value={m} className="h-3.5 w-3.5" />
@@ -1593,7 +1636,7 @@ export function ZoneRulePanel({
 
                 <div className="space-y-2">
                   <Label className="text-xs">{t("rulePanel.destinationPort")}</Label>
-                  <RadioGroup value={dstPortMode} onValueChange={(v) => setDstPortMode(v as PortMode)} className="flex gap-4" disabled={!canEdit}>
+                  <RadioGroup value={dstPortMode} onValueChange={(v) => changePortMode("dst", v as PortMode)} className="flex gap-4" disabled={!canEdit}>
                     {(["any", "port", "group"] as PortMode[]).map((m) => (
                       <label key={m} className="flex items-center gap-1.5 text-xs cursor-pointer">
                         <RadioGroupItem value={m} className="h-3.5 w-3.5" />
@@ -1707,7 +1750,7 @@ export function ZoneRulePanel({
                 {/* TCP Flags */}
                 <div className="space-y-2">
                   <Label className="text-xs">{t("rulePanel.tcpFlags")}</Label>
-                  {ruleProtocol !== "tcp" && ruleProtocol !== "tcp_udp" && (
+                  {!tcpFlagsAllowed && (
                     <p className="text-xs text-muted-foreground">{t("rulePanel.tcpFlagsHint")}</p>
                   )}
                   <div className="grid grid-cols-2 gap-2">
@@ -1724,7 +1767,7 @@ export function ZoneRulePanel({
                               return next;
                             })
                           }
-                          disabled={!canEdit || (ruleProtocol !== "tcp" && ruleProtocol !== "tcp_udp")}
+                          disabled={!canEdit || !tcpFlagsAllowed}
                         >
                           <SelectTrigger className="h-7 text-xs flex-1">
                             <SelectValue />

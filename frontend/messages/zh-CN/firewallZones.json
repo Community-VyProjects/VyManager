@@ -133,6 +133,7 @@
     "saveFailed": "保存规则失败",
     "deleteFailed": "删除规则失败",
     "listsLoadFailed": "加载防火墙组、规则集或流表失败",
+    "portNeedsProtocol": "端口或端口组要求协议为 tcp、udp 或 tcp_udp，且不能取反",
     "deleteConfirm": "删除规则 #{number}？",
     "createRule": "创建规则",
     "jumpTarget": "跳转目标",

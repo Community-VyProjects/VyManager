@@ -133,6 +133,7 @@
     "saveFailed": "Failed to save rule",
     "deleteFailed": "Failed to delete rule",
     "listsLoadFailed": "Failed to load firewall groups, rulesets or flowtables",
+    "portNeedsProtocol": "A port or port group needs protocol tcp, udp or tcp_udp, not inverted",
     "deleteConfirm": "Delete rule #{number}?",
     "createRule": "Create Rule",
     "jumpTarget": "Jump Target",
