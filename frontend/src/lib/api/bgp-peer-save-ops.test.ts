@@ -322,13 +322,22 @@ describe("bgpNeighborInterfaceProblem local-as", () => {
   it("refuses a local-as equal to the interface remote-as", () => {
     assert.equal(bgpNeighborInterfaceProblem({ mode: "v6only", remoteAs: "65100", peerGroup: "" }, ctx)?.key, "form.localAsIsRemoteAs");
   });
-  it("refuses local-as on an iBGP interface session", () => {
-    for (const asn of ["internal", "65000"]) {
+  it("refuses local-as only against a numeric remote-as equal to the system AS (lab)", () => {
+    for (const asn of ["65000", "065000"]) {
       assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx)?.key, "form.localAsNeedsEbgp", asn);
     }
   });
-  it("allows local-as on an eBGP or unknown session", () => {
-    for (const asn of ["external", "65001", "auto"]) {
+  it("refuses a local-as equal to the system AS (lab: Cannot have local-as same as system-as number)", () => {
+    for (const localAs of ["65000", "065000"]) {
+      assert.equal(
+        bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "external", peerGroup: "" }, { ...ctx, localAs })?.key,
+        "form.localAsIsSystemAs",
+        localAs,
+      );
+    }
+  });
+  it("allows local-as on an internal, eBGP or unknown session (lab: internal commits)", () => {
+    for (const asn of ["internal", "external", "65001", "auto"]) {
       assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx), null, asn);
     }
     const ebgpGroup = { ...ctx, peerGroupRemoteAs: { PG: "65001" } };
@@ -355,7 +364,12 @@ describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
   });
 
   it("reads local-as and route-reflector-client against the inherited remote-as", () => {
-    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { localAs: "65100" }), "form.localAsNeedsEbgp");
+    // Lab: local-as with an inherited `internal` commits; a numeric system AS does not.
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { localAs: "65100" }), null);
+    assert.equal(
+      bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "", peerGroup: "SYS" }, { ...ctx, peerGroupRemoteAs: { SYS: "65000" }, localAs: "65100" })?.key,
+      "form.localAsNeedsEbgp",
+    );
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65100" }), null);
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { routeReflectorClient: true }), "form.routeReflectorNeedsIbgp");
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { routeReflectorClient: true }), null);
@@ -375,6 +389,11 @@ describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
     assert.equal(key({ mode: "standard", remoteAs: "external", peerGroup: "BARE" }, { memberRemoteAs: ["internal"] }), "form.peerGroupMixed");
     assert.equal(key({ mode: "standard", remoteAs: "65000", peerGroup: "BARE" }, { memberRemoteAs: ["65002"] }), "form.peerGroupMixed");
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "IBGP" }, { memberRemoteAs: ["external"] }), "form.peerGroupMixed");
+    // Lab: `auto` counts as external — internal + auto is refused, external + auto commits.
+    assert.equal(key({ mode: "standard", remoteAs: "internal", peerGroup: "BARE" }, { memberRemoteAs: ["auto"] }), "form.peerGroupMixed");
+    assert.equal(key({ mode: "standard", remoteAs: "auto", peerGroup: "BARE" }, { memberRemoteAs: ["internal"] }), "form.peerGroupMixed");
+    assert.equal(key({ mode: "standard", remoteAs: "external", peerGroup: "BARE" }, { memberRemoteAs: ["auto"] }), null);
+    assert.equal(key({ mode: "standard", remoteAs: "auto", peerGroup: "BARE" }, { memberRemoteAs: ["65009"] }), null);
     assert.equal(key({ mode: "standard", remoteAs: "external", peerGroup: "BARE" }, { memberRemoteAs: ["65009", null] }), null);
   });
 });

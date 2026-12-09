@@ -391,6 +391,7 @@ export type BgpNeighborInterfaceProblemKey =
   | "neighborModal.interfaceRemoteAsInvalid"
   | "neighborModal.interfaceRemoteAsInvalidNoAuto"
   | "form.routeReflectorNeedsIbgp"
+  | "form.localAsIsSystemAs"
   | "form.localAsIsRemoteAs"
   | "form.localAsNeedsEbgp"
   | "form.remoteAsRequired"
@@ -430,7 +431,7 @@ export function bgpNeighborInterfaceProblem(
   }
   // The session against its peer group and the local-as / route-reflector
   // rules, as peerProblem reads an address neighbor: the effective remote-as
-  // is the session's own, else its peer group's. `auto` is not known here.
+  // is the session's own, else its peer group's.
   const peerGroup = text(form.peerGroup);
   const inherited = peerGroup ? text(context.peerGroupRemoteAs?.[peerGroup]) : "";
   if (!remoteAs && !inherited) return { key: "form.remoteAsRequired" };
@@ -439,17 +440,19 @@ export function bgpNeighborInterfaceProblem(
   const systemAs = numberValue(context.systemAs);
   const localAs = numberValue(context.localAs);
   const effective = remoteAs || inherited;
-  const isIbgp = (asn: string) => asn === "internal" || (/^\d+$/.test(asn) && numberValue(asn) === systemAs);
-  const known = effective !== "auto";
-  if (
-    peerGroup && known
-    && (context.memberRemoteAs ?? []).some((asn) => asn && asn !== "auto" && isIbgp(asn) !== isIbgp(effective))
-  ) {
+  const isNumber = (asn: string) => /^\d+$/.test(asn);
+  const isIbgp = (asn: string) => asn === "internal" || (isNumber(asn) && numberValue(asn) === systemAs);
+  // Lab: members must be all internal or all external; `auto` counts as external.
+  if (peerGroup && (context.memberRemoteAs ?? []).some((asn) => asn && isIbgp(asn) !== isIbgp(effective))) {
     return { key: "form.peerGroupMixed" };
   }
-  if (localAs && /^\d+$/.test(effective) && numberValue(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
-  if (localAs && known && isIbgp(effective)) return { key: "form.localAsNeedsEbgp" };
-  if (context.routeReflectorClient && known && !isIbgp(effective)) return { key: "form.routeReflectorNeedsIbgp" };
+  if (localAs && localAs === systemAs) return { key: "form.localAsIsSystemAs" };
+  if (localAs && isNumber(effective) && numberValue(effective) === localAs) return { key: "form.localAsIsRemoteAs" };
+  // Lab: local-as is refused only against a numeric remote-as equal to the
+  // system AS; `internal` (own or inherited) commits.
+  if (localAs && isNumber(effective) && numberValue(effective) === systemAs) return { key: "form.localAsNeedsEbgp" };
+  // Route-reflector-client needs iBGP (`internal` is); `auto` is not known.
+  if (context.routeReflectorClient && effective !== "auto" && !isIbgp(effective)) return { key: "form.routeReflectorNeedsIbgp" };
   return null;
 }
 

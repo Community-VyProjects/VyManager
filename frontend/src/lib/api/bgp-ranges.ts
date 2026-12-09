@@ -226,6 +226,12 @@ export function peerGroupMembersOf(
  * `neighbor` is set only for a neighbor (`memberRemoteAs`: the own remote-as of the
  * other neighbors in its peer group); `members` only for a peer group (its neighbors).
  */
+/** An AS number in one spelling ("065000" is "65000"); any other text trimmed. */
+function asNumber(value: string): string {
+  const text = value.trim();
+  return /^\d+$/.test(text) ? String(Number(text)) : text;
+}
+
 export function peerProblem(values: {
   localAs: string;
   systemAs: string | null | undefined;
@@ -245,14 +251,16 @@ export function peerProblem(values: {
   };
   members?: PeerGroupMember[];
 }): PeerProblem | null {
-  const localAs = values.localAs.trim();
-  const systemAs = (values.systemAs ?? "").trim();
-  const own = values.remoteAs.trim();
+  // AS numbers compare as numbers ("065000" is 65000); words stay as typed.
+  const localAs = asNumber(values.localAs);
+  const systemAs = asNumber(values.systemAs ?? "");
+  const own = asNumber(values.remoteAs);
   const neighbor = values.neighbor;
-  const isIbgp = (asn: string) => asn === "internal" || asn === systemAs;
+  // `auto` is eBGP here, as the lab's member mixing rule reads it.
+  const isIbgp = (asn: string) => asn === "internal" || asNumber(asn) === systemAs;
   // The remote-as the session uses: its own, else its peer group's (VyOS
   // verify resolves it through the peer group).
-  const inherited = neighbor?.peerGroup ? (neighbor.peerGroupRemoteAs ?? "").trim() : "";
+  const inherited = neighbor?.peerGroup ? asNumber(neighbor.peerGroupRemoteAs ?? "") : "";
   if (localAs && localAs === systemAs) return "localAsIsSystemAs";
   if (neighbor && localAs && localAs === (own || inherited)) return "localAsIsRemoteAs";
   if (values.ebgpMultihop.trim() && values.ttlSecurityHops.trim()) return "multihopWithTtl";
@@ -272,6 +280,8 @@ export function peerProblem(values: {
     }
     effective = own || inherited;
   }
+  // Lab: local-as is refused only against a numeric remote-as equal to the
+  // system AS; `internal` (own or inherited) commits.
   if (localAs && effective && effective === systemAs) return "localAsNeedsEbgp";
   if (values.routeReflectorClient && effective && !isIbgp(effective)) return "routeReflectorNeedsIbgp";
   if (values.members) {

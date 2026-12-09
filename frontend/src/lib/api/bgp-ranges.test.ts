@@ -135,6 +135,11 @@ describe("BGP ranges", () => {
     const n = { ...base, remoteAs: "65001" };
     assert.equal(peerProblem(base), null);
     assert.equal(peerProblem({ ...base, localAs: "65000" }), "localAsIsSystemAs");
+    // Numerically, on a neighbor and a peer group alike.
+    assert.equal(peerProblem({ ...base, localAs: "065000" }), "localAsIsSystemAs");
+    assert.equal(peerProblem({ ...base, localAs: "65000", systemAs: "065000", members: [] }), "localAsIsSystemAs");
+    // localAsIsRemoteAs compares numerically too.
+    assert.equal(peerProblem({ ...base, remoteAs: "065001", localAs: "65001", neighbor: peer }), "localAsIsRemoteAs");
     assert.equal(peerProblem({ ...n, localAs: "65001", neighbor: peer }), "localAsIsRemoteAs");
     // The remote-as the neighbor inherits from its peer group counts as well.
     const inheriting = { ...peer, peerGroup: "PG", peerGroupRemoteAs: "65001" };
@@ -166,6 +171,11 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...peer, peerGroup: "PG", peerGroupRemoteAs: "65000" } }), "localAsNeedsEbgp");
     assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009", neighbor: peer }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "65000", localAs: "65009" }), "localAsNeedsEbgp");
+    // Lab: only a numeric remote-as equal to the system AS is refused; `internal`, own or inherited, commits.
+    assert.equal(peerProblem({ ...base, remoteAs: "065000", localAs: "65009", neighbor: peer }), "localAsNeedsEbgp");
+    assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009", neighbor: peer }), null);
+    assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...peer, peerGroup: "PG", peerGroupRemoteAs: "internal" } }), null);
+    assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009" }), null);
     // Peer-group members must be all internal or all external.
     const member = { ...peer, peerGroup: "PG" };
     assert.equal(peerProblem({ ...n, neighbor: { ...member, memberRemoteAs: ["65002", null] } }), null);
@@ -179,6 +189,9 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, members: [{ address: "192.0.2.1", remoteAs: "65003", localAs: null }] }), null);
     assert.equal(peerProblem({ ...base, members: [{ address: "eth0", remoteAs: null, localAs: null }] }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "65000", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), "memberLocalAsNeedsEbgp");
+    assert.equal(peerProblem({ ...base, remoteAs: "065000", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), "memberLocalAsNeedsEbgp");
+    // Lab: a member's local-as under a peer group remote-as `internal` commits.
+    assert.equal(peerProblem({ ...base, remoteAs: "internal", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.equal(peerProblem({ ...n, members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "internal", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.deepEqual(
