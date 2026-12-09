@@ -55,21 +55,33 @@ _ALL_BUILDERS = {**FEATURE_BUILDERS, **PROTOCOL_BUILDERS}
 DEFAULT_VRF_ONLY: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "isis": {"ldp_sync": ("ldp_sync", "ldp_sync_holddown")},
 }
+# Global builder leaves the VRF template tree does not have: per protocol,
+# the capability flag that hides them and their op suffixes. Sets and
+# deletes are both refused. BGP on 1.5: the global tree has parameters
+# input-queue-limit and output-queue-limit, `vrf name <v> protocols bgp`
+# has neither (1.4 has them in neither tree).
+NOT_IN_VRF_TREE: Dict[str, Dict[str, Tuple[str, ...]]] = {
+    "bgp": {
+        "input_queue_limit": ("parameters_input_queue_limit",),
+        "output_queue_limit": ("parameters_output_queue_limit",),
+    },
+}
 _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
 
 
 def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     """The global builder's capabilities as they hold below a VRF."""
     capabilities = PROTOCOL_BUILDERS[proto](version).get_capabilities()
-    for flag in DEFAULT_VRF_ONLY.get(proto, {}):
+    for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
     return capabilities
 
 
 def _require_vrf_support(verb: str, proto: str, suffix: str) -> None:
-    if verb != "set":
-        return
-    for flag, suffixes in DEFAULT_VRF_ONLY.get(proto, {}).items():
+    refused = {**NOT_IN_VRF_TREE.get(proto, {})}
+    if verb == "set":
+        refused.update(DEFAULT_VRF_ONLY.get(proto, {}))
+    for flag, suffixes in refused.items():
         if suffix in suffixes:
             raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
 
@@ -89,29 +101,16 @@ def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[s
         # Exists so dispatch reaches require_node and a version without the
         # node gets its ValueError, not an unknown-op error.
         return True
-    return any(
-        hasattr(mapper, candidate)
-        for candidate in (
-            f"get_{proto}_{suffix}",
-            f"get_{suffix}",
-            f"get_{proto}_{suffix}_delete",
-        )
-    )
+    return any(hasattr(mapper, candidate) for candidate in _mapper_getter_names(proto, suffix))
 
 
-def _mapper_getter_names(verb: str, proto: str, suffix: str) -> Tuple[str, ...]:
+def _mapper_getter_names(proto: str, suffix: str) -> Tuple[str, ...]:
     """VRF mapper path methods an op may resolve to, in lookup order.
 
-    A delete also takes the set path (its value dropped); a set never takes
-    a delete path.
+    Both verbs take the set path. A delete that omits the leaf value falls
+    back to ``_parent_node_delete_path``; there are no separate delete
+    getters, so no op name resolves to one.
     """
-    if verb == "delete":
-        return (
-            f"get_{proto}_{suffix}_delete",
-            f"get_{suffix}_delete",
-            f"get_{proto}_{suffix}",
-            f"get_{suffix}",
-        )
     return (f"get_{proto}_{suffix}", f"get_{suffix}")
 
 
@@ -163,10 +162,10 @@ def _split_value(value: Optional[str], count: int) -> List[str]:
     return parts
 
 
-def _call_with_packed_value(method: Callable[..., Any], value: Optional[str], strict: bool = False) -> None:
+def _call_with_packed_value(method: Callable[..., Any], value: Optional[str]) -> None:
     params = [p for p in inspect.signature(method).parameters if p != "self"]
     if not params:
-        if strict and value is not None:
+        if value is not None:
             # Dropping it would run a wider op than the one asked for.
             raise ArityError("takes no value")
         method()
@@ -182,7 +181,7 @@ def _mapper_path(
     value: Optional[str],
     verb: str,
 ) -> Optional[List[str]]:
-    for candidate in _mapper_getter_names(verb, proto, suffix):
+    for candidate in _mapper_getter_names(proto, suffix):
         getter = getattr(mapper, candidate, None)
         if getter is None:
             continue
@@ -340,7 +339,7 @@ def _queue(owner: Any, inner: Any) -> Any:
 
 def _call_aliased(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
     method = getattr(inner, f"{verb}_{_alias(proto, suffix)}")
-    _call_with_packed_value(method, value, strict=True)
+    _call_with_packed_value(method, value)
 
 
 def _emit_leaf(
@@ -409,7 +408,7 @@ def _run_feature_op(
     if suffix:
         method = getattr(inner, f"{verb}_{_alias(proto, suffix)}", None)
         if method is not None:
-            _call_with_packed_value(method, value, strict=True)
+            _call_with_packed_value(method, value)
             return _queue(owner, inner)
     if not _emit_leaf(inner, proto, verb, suffix, vrf_name, value):
         raise AttributeError(f"{verb}_vrf_{proto}" + (f"_{suffix}" if suffix else ""))
@@ -434,11 +433,6 @@ def run_vrf_protocol_op(
 
     prefix = ["vrf", "name", vrf_name]
     mapper = owner.mappers.get(f"vrf_{proto}")
-    # A value on a global op that takes none is refused, as on the global
-    # batch routes: dropping it would run a wider op than the one asked for.
-    # The VRF BGP screen still sends the address family to the l2vpn-evpn
-    # toggles, whose global ops fix it (#1507).
-    strict = proto != "bgp"
     if suffix is None:
         if value is not None:
             raise ArityError("takes no value")
@@ -453,7 +447,7 @@ def run_vrf_protocol_op(
     misfit = False
     if method is not None:
         try:
-            _call_with_packed_value(method, value, strict)
+            _call_with_packed_value(method, value)
         except (TypeError, ArityError):
             if verb != "delete" or mapper is None:
                 raise
@@ -473,7 +467,7 @@ def run_vrf_protocol_op(
         path = _mapper_path(mapper, proto, suffix, vrf_name, value, verb)
         if path is not None:
             return owner.add_set(path) if verb == "set" else owner.add_delete(path)
-        if any(hasattr(mapper, candidate) for candidate in _mapper_getter_names(verb, proto, suffix)):
+        if any(hasattr(mapper, candidate) for candidate in _mapper_getter_names(proto, suffix)):
             misfit = True
 
     if misfit:

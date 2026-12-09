@@ -213,6 +213,7 @@ class BgpPeerGroup(BaseModel):
     description: Optional[str] = None
     update_source: Optional[str] = None
     password: Optional[str] = None
+    port: Optional[int] = None
     shutdown: bool = False
     passive: bool = False
     solo: bool = False
@@ -257,6 +258,30 @@ class BgpRedistribute(BaseModel):
     table: Optional[str] = None
 
 
+class BgpDistancePrefix(BaseModel):
+    """Administrative distance for one prefix of an address-family."""
+    prefix: str
+    distance: Optional[int] = None
+
+
+class BgpAddressFamilyVpn(BaseModel):
+    """VPN export/import leaves of a unicast address-family."""
+    export_vpn: bool = False
+    import_vpn: bool = False
+    import_vrfs: List[str] = []
+    label_vpn_export: Optional[str] = None
+    label_vpn_per_nexthop: bool = False
+    nexthop_vpn_export: Optional[str] = None
+    rd_vpn_export: Optional[str] = None
+    route_target_vpn_both: Optional[str] = None
+    route_target_vpn_import: Optional[str] = None
+    route_target_vpn_export: Optional[str] = None
+    route_map_vpn_import: Optional[str] = None
+    route_map_vpn_export: Optional[str] = None
+    route_map_vrf_import: Optional[str] = None
+    sid_vpn_export: Optional[str] = None
+
+
 class BgpAddressFamily(BaseModel):
     """Global address-family configuration."""
     afi: str
@@ -266,6 +291,11 @@ class BgpAddressFamily(BaseModel):
     maximum_paths_ebgp: Optional[int] = None
     maximum_paths_ibgp: Optional[int] = None
     evpn_flags: List[str] = []
+    distance_external: Optional[int] = None
+    distance_internal: Optional[int] = None
+    distance_local: Optional[int] = None
+    distance_prefixes: List[BgpDistancePrefix] = []
+    vpn: BgpAddressFamilyVpn = BgpAddressFamilyVpn()
 
 
 class BgpListenRange(BaseModel):
@@ -306,6 +336,7 @@ class BgpListen(BaseModel):
 
 class BgpConfig(BaseModel):
     """Complete BGP configuration."""
+    configured: bool = False
     system_as: Optional[str] = None
     timers: BgpTimers = BgpTimers()
     parameters: BgpParameters = BgpParameters()

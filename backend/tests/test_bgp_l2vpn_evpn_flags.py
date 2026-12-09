@@ -9,7 +9,6 @@ from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
 from vyos_mappers.bgp.bgp import BgpMapper
 from vyos_mappers.bgp.bgp_versions import get_bgp_mapper
-from vyos_mappers.vrf.vrf_bgp import VrfBgpMapper
 
 
 def _method(flag: str, verb: str) -> str:
@@ -40,9 +39,6 @@ def test_unknown_flag_rejected(version):
     mapper = BgpMapper(version)
     with pytest.raises(ValueError):
         mapper.get_af_l2vpn_evpn_flag("not-a-real-flag")
-    vrf = VrfBgpMapper(version)
-    with pytest.raises(ValueError):
-        vrf.get_bgp_af_l2vpn_evpn_flag("blue", "not-a-real-flag")
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
@@ -53,7 +49,7 @@ def test_capability_reads_mapper_allowlist(version):
     assert feature["supported"] is True
     assert set(feature["flags"]) == set(mapper_flags)
     vrf_caps = VrfBatchBuilder(version=version).get_capabilities()
-    assert vrf_caps["features"]["l2vpn_evpn_control_flags"]["supported"] is True
+    assert vrf_caps["bgp"]["features"]["l2vpn_evpn_control_flags"] == feature
 
 
 def test_vrf_reuses_global_builder_with_prefix():

@@ -1,5 +1,6 @@
 """BGP GET /config parse lives on the mapper (issue #966)."""
 
+from routers.bgp.bgp import BgpConfig
 from vyos_mappers.bgp.bgp_versions import get_bgp_mapper
 
 
@@ -38,7 +39,7 @@ def _tree():
                         "ttl-security": {"hops": "2"},
                     }
                 },
-                "peer-group": {"PG": {"remote-as": "65003", "shutdown": {}}},
+                "peer-group": {"PG": {"remote-as": "65003", "shutdown": {}, "port": "1791"}},
                 "address-family": {
                     "ipv4-unicast": {
                         "network": {"192.0.2.0/24": {"route-map": "NET", "backdoor": {}}},
@@ -50,7 +51,20 @@ def _tree():
                             "table": {"100": {"route-map": "T"}},
                         },
                         "maximum-paths": {"ebgp": "4", "ibgp": "8"},
+                        "distance": {
+                            "external": "20", "internal": "200", "local": "150",
+                            "prefix": {"198.18.0.0/16": {"distance": "100"}},
+                        },
+                        "export": {"vpn": {}},
+                        "import": {"vpn": {}, "vrf": ["RED", "BLUE"]},
+                        "label": {"vpn": {"export": "auto", "allocation-mode": {"per-nexthop": {}}}},
+                        "nexthop": {"vpn": {"export": "192.0.2.7"}},
+                        "rd": {"vpn": {"export": "65001:10"}},
+                        "route-target": {"vpn": {"import": "65001:1 65001:2", "export": "65001:3"}},
+                        "route-map": {"vpn": {"import": "VIN", "export": "VOUT"}, "vrf": {"import": "VRFIN"}},
+                        "sid": {"vpn": {"export": "auto"}},
                     },
+                    "ipv6-unicast": {"import": {"vrf": "RED"}},
                     "l2vpn-evpn": {"advertise-all-vni": {}, "rd": "1:1"},
                 },
                 "listen": {
@@ -64,9 +78,21 @@ def _tree():
     }
 
 
-def test_empty_tree():
-    assert get_bgp_mapper("1.5").parse_config({}) == {}
-    assert get_bgp_mapper("1.4").parse_config({"protocols": {}}) == {}
+def test_empty_tree_has_the_configured_shape():
+    """Absent, bare and None ``protocols bgp`` parse to one empty shape."""
+    configured = get_bgp_mapper("1.5").parse_config(_tree())
+    for version in ("1.4", "1.5"):
+        mapper = get_bgp_mapper(version)
+        for tree in ({}, {"protocols": {}}, {"protocols": {"bgp": {}}}, {"protocols": {"bgp": None}}):
+            parsed = mapper.parse_config(tree)
+            assert parsed.keys() == configured.keys(), tree
+            for key in ("timers", "parameters", "listen", "bmp"):
+                assert parsed[key].keys() == configured[key].keys(), (tree, key)
+            assert parsed["neighbors"] == parsed["peer_groups"] == parsed["address_families"] == []
+            # Key membership: a bare node still exists and can be deleted.
+            assert parsed["configured"] is ("bgp" in tree.get("protocols", {})), tree
+            BgpConfig(**parsed)
+    assert configured["configured"] is True
 
 
 def test_parse_nested_bgp_config():
@@ -174,3 +200,33 @@ def test_bestpath_bandwidth_and_med_parse_into_the_router_model():
         "protocols": {"bgp": {"parameters": {"bestpath": {"med": "confed"}}}},
     })
     assert string_med["parameters"]["bestpath"]["med"] == ["confed"]
+
+
+def test_address_family_distance_vpn_and_peer_group_port_parse():
+    parsed = get_bgp_mapper("1.5").parse_config(_tree())
+    model = BgpConfig(**parsed)
+    assert model.peer_groups[0].port == 1791
+    by_afi = {af.afi: af for af in model.address_families}
+    v4 = by_afi["ipv4-unicast"]
+    assert (v4.distance_external, v4.distance_internal, v4.distance_local) == (20, 200, 150)
+    assert [(p.prefix, p.distance) for p in v4.distance_prefixes] == [("198.18.0.0/16", 100)]
+    assert v4.vpn.model_dump() == {
+        "export_vpn": True,
+        "import_vpn": True,
+        "import_vrfs": ["RED", "BLUE"],
+        "label_vpn_export": "auto",
+        "label_vpn_per_nexthop": True,
+        "nexthop_vpn_export": "192.0.2.7",
+        "rd_vpn_export": "65001:10",
+        "route_target_vpn_both": None,
+        "route_target_vpn_import": "65001:1 65001:2",
+        "route_target_vpn_export": "65001:3",
+        "route_map_vpn_import": "VIN",
+        "route_map_vpn_export": "VOUT",
+        "route_map_vrf_import": "VRFIN",
+        "sid_vpn_export": "auto",
+    }
+    # A multi leaf with one value may come back as a plain string.
+    assert by_afi["ipv6-unicast"].vpn.import_vrfs == ["RED"]
+    assert by_afi["ipv6-unicast"].vpn.export_vpn is False
+    assert by_afi["l2vpn-evpn"].distance_prefixes == []

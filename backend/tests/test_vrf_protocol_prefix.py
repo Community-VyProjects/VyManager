@@ -68,7 +68,7 @@ def test_ui_schema_protocol_ops_resolve():
         text = path.read_text()
         # A delOp is only ever sent as delete_<op>; every other op name is
         # sent as set_ and (clearing the field or entity) delete_.
-        for del_prefix, op in re.findall(r"(delOp:\s*\")?(vrf_(?:bgp|ospf|ospfv3)[a-z0-9_]*)", text):
+        for del_prefix, op in re.findall(r"(delOp:\s*\")?(vrf_(?:ospf|ospfv3)[a-z0-9_]*)", text):
             (del_ops if del_prefix else ops).add(op)
     builder = VrfBatchBuilder("1.5")
     missing = []
@@ -124,11 +124,6 @@ def test_parent_node_delete_when_leaf_omitted():
             "192.0.2.1",
             ["vrf", "name", "blue", "protocols", "ospf", "neighbor", "192.0.2.1", "priority"],
         ),
-        (
-            "delete_vrf_bgp_neighbor_timers_keepalive",
-            "192.0.2.1",
-            ["vrf", "name", "blue", "protocols", "bgp", "neighbor", "192.0.2.1", "timers", "keepalive"],
-        ),
     ]
     for method, entity, path in cases:
         vrf = VrfBatchBuilder("1.5")
@@ -136,20 +131,17 @@ def test_parent_node_delete_when_leaf_omitted():
         assert vrf.get_operations() == [{"op": "delete", "path": path}], method
 
 
-def test_set_op_with_only_a_delete_getter_is_not_an_arity_error():
-    """No value can fit a set whose only VRF path is a delete path."""
+@pytest.mark.parametrize("name", [
+    "set_vrf_bgp_system_as_delete",
+    "set_vrf_bgp_timers_keepalive_delete",
+    "delete_vrf_bgp_system_as_delete",
+    "set_vrf_ospf_area_delete",
+])
+def test_delete_getter_names_are_not_ops(name):
+    """A ``_delete`` path is never an op name, and a set never takes one (#1876)."""
     with pytest.raises(AttributeError) as err:
-        VrfBatchBuilder("2026.09.23-0027-rolling").set_vrf_bgp_af_distance("blue", "x")
+        getattr(VrfBatchBuilder("2026.09.23-0027-rolling"), name)
     assert not isinstance(err.value, ArityError)
-
-
-def test_bgp_l2vpn_evpn_toggle_still_takes_the_address_family():
-    """The VRF BGP screen sends the address family to global ops that fix it (#1507)."""
-    vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni("blue", "l2vpn-evpn")
-    assert vrf.get_operations() == [{"op": "set", "path": [
-        "vrf", "name", "blue", "protocols", "bgp", "address-family", "l2vpn-evpn", "advertise-all-vni",
-    ]}]
 
 
 @pytest.mark.parametrize("name, message", [
@@ -162,6 +154,11 @@ def test_bgp_l2vpn_evpn_toggle_still_takes_the_address_family():
     ("delete_vrf_ospf", "takes no value"),
     ("delete_vrf_ospfv3", "takes no value"),
     ("delete_vrf_bgp", "takes no value"),
+    # BGP has no VRF mapper either: its valueless ops refuse a value too,
+    # the address family the old VRF BGP screen sent included.
+    ("set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni", "takes no value"),
+    ("set_vrf_bgp_parameters_log_neighbor_changes", "takes no value"),
+    ("delete_vrf_bgp_parameters_bestpath", "takes no value"),
     # OSPFv3 has no VRF mapper; the global builder refuses the value.
     ("delete_vrf_ospfv3_distance_ospfv3", "takes no value"),
     # A delete goes on to the VRF mapper, which has no path the value fits.

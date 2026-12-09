@@ -1,0 +1,305 @@
+"""VRF BGP runs the global BGP builder and read model; no VRF BGP mapper.
+
+``vrf name <vrf> protocols bgp`` is the global ``protocols bgp`` tree on both
+labs (the same node.def list and type/multi/allowed lines), except that the
+1.5 VRF tree has no ``parameters input-queue-limit`` / ``output-queue-limit``.
+Every VRF BGP op is the global builder's op of the same name behind
+``vrf_bgp_``, so the global mapper and its 1.5 subclass own every path, the
+version-only nodes and the allowlists.
+"""
+
+import inspect
+from pathlib import Path
+from typing import cast
+
+import pytest
+
+from routers.bgp.bgp import BgpConfig
+from routers.vrf.vrf import VrfConfig
+from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
+from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
+from vyos_builders.vrf.vrf_protocol import ArityError
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.bgp.bgp import BgpMapper
+from vyos_mappers.bgp.bgp_versions.v1_5 import BgpMapperV1_5
+from vyos_mappers.vrf.vrf import VrfMapper
+
+VRF = "T-V"
+PREFIX = ["vrf", "name", VRF]
+VERSIONS = ["1.4", "1.5", "2026.09.23-0027-rolling"]
+
+#: Lab values for the parameters the global mapper checks against a list.
+SAMPLES = {
+    "afi": "ipv4-unicast",
+    "protocol": "connected",
+    "policy": "pre-policy",
+    "role": "customer",
+    "neighbor": "192.0.2.1",
+    "name": "T-PG",
+    "prefix": "198.18.0.0/16",
+}
+#: Leaves the 1.5 VRF tree lacks: sets and deletes are refused below a VRF.
+NOT_IN_VRF_TREE = [
+    "set_parameters_input_queue_limit",
+    "delete_parameters_input_queue_limit",
+    "set_parameters_output_queue_limit",
+    "delete_parameters_output_queue_limit",
+]
+
+
+def _ops():
+    """(name, sample args) of every set/delete op the global builder has."""
+    rows = []
+    for name, method in inspect.getmembers(BgpBatchBuilder, inspect.isfunction):
+        if name.split("_", 1)[0] not in ("set", "delete"):
+            continue
+        params = [p for p in inspect.signature(method).parameters if p != "self"]
+        rows.append((name, [SAMPLES.get(p, f"A{i}") for i, p in enumerate(params)]))
+    return rows
+
+
+OPS = _ops()
+SHARED_OPS = [(name, args) for name, args in OPS if name not in NOT_IN_VRF_TREE]
+
+
+def _vrf_name(name: str) -> str:
+    verb, suffix = name.split("_", 1)
+    # ``delete_bgp`` removes the protocol: the VRF op has no suffix.
+    return f"{verb}_vrf_bgp" if suffix == "bgp" else f"{verb}_vrf_bgp_{suffix}"
+
+
+def _run_vrf(version: str, name: str, args):
+    builder = VrfBatchBuilder(version)
+    method = getattr(builder, _vrf_name(name))
+    method(VRF, ",".join(args)) if args else method(VRF)
+    return builder.get_operations()
+
+
+def test_the_global_builder_has_ops():
+    # The parametrized cases below are not vacuous.
+    assert len(OPS) > 400
+    assert len(SHARED_OPS) == len(OPS) - len(NOT_IN_VRF_TREE)
+    assert {
+        "set_system_as", "delete_bgp", "set_af_rd_vpn_export", "delete_af_rd_vpn_export",
+        "set_af_distance_external", "set_peer_group_port",
+    } <= {name for name, _ in OPS}
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name, args", SHARED_OPS, ids=[name for name, _ in SHARED_OPS])
+def test_every_other_global_op_runs_under_the_vrf(version, name, args):
+    """Same paths with ``vrf name <vrf>`` in front; the same rejection otherwise."""
+    reference = BgpBatchBuilder(version)
+    try:
+        getattr(reference, name)(*args)
+    except ValueError as global_error:
+        with pytest.raises(ValueError) as vrf_error:
+            _run_vrf(version, name, args)
+        assert str(vrf_error.value) == str(global_error)
+        assert not isinstance(vrf_error.value, ArityError)
+        return
+    assert _run_vrf(version, name, args) == [
+        {"op": op["op"], "path": PREFIX + op["path"]} for op in reference.get_operations()
+    ]
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+@pytest.mark.parametrize("name", NOT_IN_VRF_TREE)
+def test_queue_limits_are_refused_below_a_vrf(version, name):
+    args = ["100"] if name.startswith("set_") else []
+    with pytest.raises(ValueError, match=r"^bgp (input|output)-queue-limit is not supported in a VRF$") as error:
+        _run_vrf(version, name, args)
+    assert not isinstance(error.value, ArityError)
+
+
+def test_queue_limits_still_build_on_the_1_5_global_tree():
+    builder = BgpBatchBuilder("1.5")
+    builder.set_parameters_input_queue_limit("100").delete_parameters_output_queue_limit()
+    assert [op["path"][-2:] for op in builder.get_operations()] == [
+        ["input-queue-limit", "100"], ["parameters", "output-queue-limit"],
+    ]
+
+
+def test_delete_bgp_is_the_vrf_protocol_root():
+    assert _run_vrf("1.5", "delete_bgp", []) == [{"op": "delete", "path": PREFIX + ["protocols", "bgp"]}]
+    assert BgpBatchBuilder("1.5").delete_bgp().get_operations() == [
+        {"op": "delete", "path": ["protocols", "bgp"]},
+    ]
+
+
+def test_gate_reads_the_global_mapper_not_the_version(monkeypatch):
+    """The 1.5 subclass without its path methods and allowlists rejects on a
+    1.5 string; the shared class given them allows on a 1.4 string."""
+    moved = {
+        name: member for name, member in vars(BgpMapperV1_5).items()
+        if callable(member) and name.startswith("get_")
+    }
+    assert len(moved) > 10
+    for name in moved:
+        monkeypatch.delattr(BgpMapperV1_5, name)
+    monkeypatch.delattr(BgpMapperV1_5, "redistribute_ipv4_protocols")
+    with pytest.raises(ValueError, match="peer-group solo is not supported on this device"):
+        _run_vrf("1.5", "set_peer_group_solo", ["T-PG"])
+    with pytest.raises(ValueError, match="redistribute nhrp is not supported on this device"):
+        _run_vrf("1.5", "set_af_redistribute", ["ipv4-unicast", "nhrp"])
+    capabilities = VrfBatchBuilder("1.5").get_capabilities()["bgp"]
+    assert capabilities["features"]["peer_group_solo"]["supported"] is False
+    assert "nhrp" not in capabilities["features"]["redistribute"]["protocols"]["ipv4-unicast"]
+
+    for name, member in moved.items():
+        monkeypatch.setattr(BgpMapper, name, member, raising=False)
+    monkeypatch.setattr(
+        BgpMapper, "redistribute_ipv4_protocols",
+        lambda self: frozenset(BgpMapper._REDIST_IPV4) | {"nhrp"},
+    )
+    assert _run_vrf("1.4", "set_peer_group_solo", ["T-PG"]) == [
+        {"op": "set", "path": PREFIX + ["protocols", "bgp", "peer-group", "T-PG", "solo"]},
+    ]
+    assert _run_vrf("1.4", "set_af_redistribute", ["ipv4-unicast", "nhrp"])[0]["path"][-1] == "nhrp"
+    capabilities = VrfBatchBuilder("1.4").get_capabilities()["bgp"]
+    assert capabilities["features"]["peer_group_solo"]["supported"] is True
+    assert "nhrp" in capabilities["features"]["redistribute"]["protocols"]["ipv4-unicast"]
+
+
+@pytest.mark.parametrize("name, value", [
+    ("set_vrf_bgp_system_as", None),
+    ("set_vrf_bgp_neighbor_remote_as", "192.0.2.1"),
+    ("set_vrf_bgp_af_rd_vpn_export", "ipv4-unicast"),
+    ("set_vrf_bgp_af_distance_prefix", "ipv4-unicast,198.18.0.0/16"),
+    ("set_vrf_bgp_af_distance_prefix", "ipv4-unicast,,100"),
+    # A value on an op that takes none would widen it: the whole node goes.
+    ("set_vrf_bgp_parameters_log_neighbor_changes", "x"),
+    ("set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni", "l2vpn-evpn"),
+    ("delete_vrf_bgp_parameters_bestpath", "med"),
+    ("delete_vrf_bgp_listen_limit", "10"),
+    ("delete_vrf_bgp", "system-as"),
+    ("set_vrf_bgp", "system-as"),
+])
+def test_wrong_arity_is_an_arity_error_that_names_the_op(name, value):
+    builder = VrfBatchBuilder("1.5")
+    with pytest.raises(ArityError, match=f"^Operation {name} "):
+        getattr(builder, name)(VRF, value) if value else getattr(builder, name)(VRF)
+    assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("name", [
+    # Op names of the removed VRF BGP mapper with no global builder op.
+    "delete_vrf_bgp_neighbor_timers_keepalive",
+    "delete_vrf_bgp_af_route_map_vpn",
+    "set_vrf_bgp_af",
+    "set_vrf_bgp_system_as_delete",
+])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_ops_the_global_builder_lacks_do_not_exist(version, name):
+    with pytest.raises(AttributeError):
+        getattr(VrfBatchBuilder(version), name)
+
+
+def test_there_is_no_vrf_bgp_mapper():
+    assert "vrf_bgp" not in CommandMapperRegistry.get_all_mappers("1.5")
+    assert "vrf_bgp" not in VrfBatchBuilder("1.5").mappers
+    package = Path(__file__).resolve().parents[1] / "vyos_mappers" / "vrf"
+    for source in ("vrf_bgp.py", "vrf_bgp_versions/__init__.py", "vrf_bgp_versions/v1_5.py"):
+        assert not (package / source).exists(), source
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_capabilities_carry_the_global_bgp_capabilities(version):
+    capabilities = VrfBatchBuilder(version).get_capabilities()
+    expected = BgpBatchBuilder(version).get_capabilities()
+    # The differences below a VRF.
+    for flag in ("input_queue_limit", "output_queue_limit"):
+        expected["features"][flag]["supported"] = False
+    assert capabilities["bgp"] == expected
+    # One flag per leaf: the VRF tab reads the BGP section, not a second copy.
+    assert not [key for key in capabilities["features"] if key.startswith(("bgp_", "l2vpn_"))]
+    assert capabilities["features"]["bgp"]["supported"] is True
+
+
+# ---------------------------------------------------------------------------
+# Read model
+# ---------------------------------------------------------------------------
+
+BGP_TREE = {
+    "system-as": "65010",
+    "parameters": {"router-id": "192.0.2.10"},
+    "neighbor": {
+        "192.0.2.1": {"remote-as": "65020", "password": "T-NEIGHBOR-SECRET"},
+    },
+    "peer-group": {"T-PG": {"remote-as": "65030", "password": "T-PG-SECRET", "port": "1791"}},
+    "address-family": {
+        "ipv4-unicast": {
+            "network": {"203.0.113.0/24": {"backdoor": {}}},
+            "rd": {"vpn": {"export": "65010:1"}},
+            "route-target": {"vpn": {"both": "65010:1"}},
+            "import": {"vrf": ["T-W"]},
+            "distance": {"external": "20"},
+        },
+    },
+}
+
+
+def _full_config(vrf_protocols):
+    return {
+        # The global BGP tree is not the VRF's.
+        "protocols": {"bgp": {"system-as": "65000", "neighbor": {"192.0.2.9": {"remote-as": "65009"}}}},
+        "vrf": {"name": {VRF: {"table": "1099", "protocols": vrf_protocols}}},
+    }
+
+
+def _vrf_bgp(version: str, vrf_protocols):
+    mapper = cast(VrfMapper, CommandMapperRegistry.get_mapper("vrf", version))
+    parsed = mapper.parse_config(_full_config(vrf_protocols))
+    # Through the router model, so parse and response agree on every leaf.
+    return VrfConfig(**parsed).model_dump()["instances"][0]["bgp"]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_config_is_the_global_read_model_of_the_vrf_tree(version):
+    bgp = _vrf_bgp(version, {"bgp": BGP_TREE})
+    global_mapper = cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", version))
+    expected = global_mapper.parse_config({"protocols": {"bgp": BGP_TREE}})
+    assert bgp["configured"] is True
+    assert bgp["config"] == BgpConfig(**expected).model_dump()
+    config = bgp["config"]
+    assert config["configured"] is True
+    assert config["system_as"] == "65010"
+    assert [n["address"] for n in config["neighbors"]] == ["192.0.2.1"]
+    assert config["peer_groups"][0]["port"] == 1791
+    af = config["address_families"][0]
+    assert af["networks"][0]["backdoor"] is True
+    assert af["vpn"]["rd_vpn_export"] == "65010:1"
+    assert af["vpn"]["import_vrfs"] == ["T-W"]
+    assert af["distance_external"] == 20
+
+
+def test_config_and_raw_config_mask_every_password():
+    bgp = _vrf_bgp("1.5", {"bgp": BGP_TREE})
+    text = repr(bgp)
+    for secret in ("T-NEIGHBOR-SECRET", "T-PG-SECRET"):
+        assert secret not in text, secret
+    assert bgp["config"]["neighbors"][0]["password"] == "***"
+    assert bgp["config"]["peer_groups"][0]["password"] == "***"
+    assert bgp["raw_config"]["neighbor"]["192.0.2.1"]["password"] == "***"
+
+
+@pytest.mark.parametrize("vrf_protocols", [{}, {"ospf": {}}, None], ids=["empty", "other-protocol", "none"])
+def test_unconfigured_vrf_returns_the_same_shape(vrf_protocols):
+    bgp = _vrf_bgp("1.5", vrf_protocols)
+    assert bgp["configured"] is False
+    assert bgp["raw_config"] is None
+    config = bgp["config"]
+    assert config["configured"] is False
+    assert config["neighbors"] == []
+    assert config["system_as"] is None
+    assert set(config) == set(_vrf_bgp("1.5", {"bgp": BGP_TREE})["config"])
+
+
+@pytest.mark.parametrize("bare", [{}, None], ids=["empty-dict", "none"])
+def test_bare_node_is_configured(bare):
+    # ``protocols bgp {}`` still exists on the device and can be deleted.
+    bgp = _vrf_bgp("1.5", {"bgp": bare})
+    assert bgp["configured"] is True
+    assert bgp["raw_config"] == {}
+    assert bgp["config"]["configured"] is True
+    assert bgp["config"]["neighbors"] == []

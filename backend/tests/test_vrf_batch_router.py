@@ -276,12 +276,27 @@ def test_value_on_a_valueless_op_is_400(client, commit, op, value):
 
 @pytest.mark.parametrize("operation, detail", [
     ({"op": "set_vrf_bgp_peer_group_solo", "value": "T-V,PG"}, "peer-group solo is not supported on this device"),
-    ({"op": "delete_vrf_bgp_af_redistribute_metric", "value": "T-V,ipv4-unicast,nhrp"},
+    ({"op": "delete_vrf_bgp_af_redistribute", "value": "T-V,ipv4-unicast,nhrp"},
      "redistribute nhrp is not supported on this device"),
-    ({"op": "delete_vrf_bgp_af_redistribute_table_metric", "value": "T-V,ipv6-unicast,10"},
+    ({"op": "delete_vrf_bgp_af_redistribute_table", "value": "T-V,ipv6-unicast,10"},
      "redistribute table is not supported for ipv6-unicast on this device"),
 ])
 def test_1_5_bgp_leaf_on_1_4_is_400(client, operation, detail):
+    resp = _post(client, [{"op": "set_vrf_bgp_system_as", "value": "T-V,65001"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation, detail", [
+    ({"op": "set_vrf_bgp_parameters_input_queue_limit", "value": "T-V,100"},
+     "bgp input-queue-limit is not supported in a VRF"),
+    ({"op": "delete_vrf_bgp_parameters_output_queue_limit", "value": "T-V"},
+     "bgp output-queue-limit is not supported in a VRF"),
+])
+def test_global_bgp_leaf_the_vrf_tree_lacks_is_400(client, commit, operation, detail):
+    """1.5 has the queue limits on the global tree only."""
+    commit["version"] = "1.5"
     resp = _post(client, [{"op": "set_vrf_bgp_system_as", "value": "T-V,65001"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == detail

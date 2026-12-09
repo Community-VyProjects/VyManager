@@ -40,13 +40,17 @@ def _to_list(value) -> List[str]:
 
 
 def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/bgp/config payload."""
-    bgp_config = full_config.get("protocols", {}).get("bgp", {})
-    if not bgp_config:
-        return {}
+    """Normalise full VyOS config into the GET /vyos/bgp/config payload.
+
+    An absent or bare ``protocols bgp`` returns the same shape, empty;
+    ``configured`` is key membership, so a bare node still reads as present.
+    """
+    protocols = full_config.get("protocols") or {}
+    bgp_config = protocols.get("bgp") or {}
 
     srv6 = bgp_config.get("srv6")
     return {
+        "configured": "bgp" in protocols,
         "system_as": bgp_config.get("system-as"),
         "timers": parse_timers(bgp_config.get("timers", {})),
         "parameters": parse_parameters(bgp_config.get("parameters", {})),
@@ -65,8 +69,7 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def parse_timers(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {}
+    raw = raw or {}
     return {
         "keepalive": _safe_int(raw.get("keepalive")),
         "holdtime": _safe_int(raw.get("holdtime")),
@@ -74,9 +77,7 @@ def parse_timers(raw: dict) -> Dict[str, Any]:
 
 
 def parse_parameters(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {}
-
+    raw = raw or {}
     bestpath_raw = raw.get("bestpath", {}) or {}
     as_path_raw = bestpath_raw.get("as-path", {}) or {}
     # as-path can be a dict of flags or a list
@@ -427,6 +428,7 @@ def parse_peer_groups(raw: dict) -> List[Dict[str, Any]]:
                 "description": config.get("description"),
                 "update_source": config.get("update-source"),
                 "password": "***" if config.get("password") else None,
+                "port": _safe_int(config.get("port")),
                 "shutdown": "shutdown" in config,
                 "passive": "passive" in config,
                 "solo": "solo" in config,
@@ -544,6 +546,12 @@ def parse_address_families(raw: dict, mapper) -> List[Dict[str, Any]]:
         if afi == "l2vpn-evpn":
             evpn_flags = [flag for flag in evpn_flag_names if flag in afi_config]
 
+        distance = afi_config.get("distance", {}) or {}
+        distance_prefixes = [
+            {"prefix": prefix, "distance": _safe_int((prefix_config or {}).get("distance"))}
+            for prefix, prefix_config in (distance.get("prefix", {}) or {}).items()
+        ]
+
         families.append(
             {
                 "afi": afi,
@@ -553,16 +561,45 @@ def parse_address_families(raw: dict, mapper) -> List[Dict[str, Any]]:
                 "maximum_paths_ebgp": _safe_int(max_paths.get("ebgp")),
                 "maximum_paths_ibgp": _safe_int(max_paths.get("ibgp")),
                 "evpn_flags": evpn_flags,
+                "distance_external": _safe_int(distance.get("external")),
+                "distance_internal": _safe_int(distance.get("internal")),
+                "distance_local": _safe_int(distance.get("local")),
+                "distance_prefixes": distance_prefixes,
+                "vpn": _parse_af_vpn(afi_config),
             }
         )
 
     return families
 
 
+def _parse_af_vpn(afi_config: dict) -> Dict[str, Any]:
+    """The VPN export/import leaves of one global address-family."""
+    import_raw = afi_config.get("import", {}) or {}
+    import_vrfs = import_raw.get("vrf") or []
+    label_vpn = _deep_get(afi_config, "label", "vpn") or {}
+    route_target_vpn = _deep_get(afi_config, "route-target", "vpn") or {}
+    route_map = afi_config.get("route-map", {}) or {}
+    return {
+        "export_vpn": "vpn" in (afi_config.get("export", {}) or {}),
+        "import_vpn": "vpn" in import_raw,
+        "import_vrfs": [import_vrfs] if isinstance(import_vrfs, str) else list(import_vrfs),
+        "label_vpn_export": label_vpn.get("export"),
+        "label_vpn_per_nexthop": "per-nexthop" in (label_vpn.get("allocation-mode", {}) or {}),
+        "nexthop_vpn_export": _deep_get(afi_config, "nexthop", "vpn", "export"),
+        "rd_vpn_export": _deep_get(afi_config, "rd", "vpn", "export"),
+        "route_target_vpn_both": route_target_vpn.get("both"),
+        "route_target_vpn_import": route_target_vpn.get("import"),
+        "route_target_vpn_export": route_target_vpn.get("export"),
+        "route_map_vpn_import": _deep_get(route_map, "vpn", "import"),
+        "route_map_vpn_export": _deep_get(route_map, "vpn", "export"),
+        "route_map_vrf_import": _deep_get(route_map, "vrf", "import"),
+        "sid_vpn_export": _deep_get(afi_config, "sid", "vpn", "export"),
+    }
+
+
 def parse_listen(raw: dict) -> Dict[str, Any]:
     """Parse BGP listen (dynamic neighbors) configuration."""
-    if not raw:
-        return {}
+    raw = raw or {}
 
     ranges = []
     for prefix, range_config in (raw.get("range", {}) or {}).items():

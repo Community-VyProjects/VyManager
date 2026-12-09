@@ -292,6 +292,10 @@ class BgpMapper(BaseFeatureMapper):
     def get_system_as_delete(self) -> List[str]:
         return self._bgp() + ["system-as"]
 
+    def get_bgp_delete(self) -> List[str]:
+        """The whole protocol node."""
+        return self._bgp()
+
     # ========================================================================
     # Timers
     # ========================================================================
@@ -1299,9 +1303,25 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "distance")
         return self._af(afi) + ["distance", "local", value]
 
+    def get_af_distance_external_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "external"]
+
+    def get_af_distance_internal_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "internal"]
+
+    def get_af_distance_local_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "local"]
+
     def get_af_distance_prefix(self, afi: str, prefix: str, distance: str) -> List[str]:
         self._require_af_leaf(afi, "distance")
         return self._af(afi) + ["distance", "prefix", prefix, "distance", distance]
+
+    def get_af_distance_prefix_delete(self, afi: str, prefix: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "prefix", prefix]
 
     def get_af_distance_delete(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "distance")
@@ -1324,14 +1344,26 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "import")
         return self._af(afi) + ["import"]
 
+    def get_af_import_vrf_delete(self, afi: str, value: str) -> List[str]:
+        """One VRF of the ``multi:`` import list; the others stay."""
+        return self.get_af_import_vrf(afi, value)
+
     # Label VPN
     def get_af_label_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "label")
         return self._af(afi) + ["label", "vpn", "export", value]
 
+    def get_af_label_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "label")
+        return self._af(afi) + ["label", "vpn", "export"]
+
     def get_af_label_vpn_allocation_mode_per_nexthop(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "label")
         return self._af(afi) + ["label", "vpn", "allocation-mode", "per-nexthop"]
+
+    def get_af_label_vpn_allocation_mode_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "label")
+        return self._af(afi) + ["label", "vpn", "allocation-mode"]
 
     def get_af_label_vpn_delete(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "label")
@@ -1342,21 +1374,41 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "nexthop")
         return self._af(afi) + ["nexthop", "vpn", "export", value]
 
+    def get_af_nexthop_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "nexthop")
+        return self._af(afi) + ["nexthop", "vpn", "export"]
+
     def get_af_rd_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "rd")
         return self._af(afi) + ["rd", "vpn", "export", value]
+
+    def get_af_rd_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "rd")
+        return self._af(afi) + ["rd", "vpn", "export"]
 
     def get_af_route_target_vpn_both(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
         return self._af(afi) + ["route-target", "vpn", "both", value]
 
+    def get_af_route_target_vpn_both_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-target")
+        return self._af(afi) + ["route-target", "vpn", "both"]
+
     def get_af_route_target_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
         return self._af(afi) + ["route-target", "vpn", "export", value]
 
+    def get_af_route_target_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-target")
+        return self._af(afi) + ["route-target", "vpn", "export"]
+
     def get_af_route_target_vpn_import(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
         return self._af(afi) + ["route-target", "vpn", "import", value]
+
+    def get_af_route_target_vpn_import_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-target")
+        return self._af(afi) + ["route-target", "vpn", "import"]
 
     def get_af_route_target_vpn_delete(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
@@ -1367,18 +1419,34 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "route-map")
         return self._af(afi) + ["route-map", "vpn", "export", value]
 
+    def get_af_route_map_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-map")
+        return self._af(afi) + ["route-map", "vpn", "export"]
+
     def get_af_route_map_vpn_import(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-map")
         return self._af(afi) + ["route-map", "vpn", "import", value]
+
+    def get_af_route_map_vpn_import_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-map")
+        return self._af(afi) + ["route-map", "vpn", "import"]
 
     def get_af_route_map_vrf_import(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-map")
         return self._af(afi) + ["route-map", "vrf", "import", value]
 
+    def get_af_route_map_vrf_import_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-map")
+        return self._af(afi) + ["route-map", "vrf", "import"]
+
     # SID VPN
     def get_af_sid_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "sid")
         return self._af(afi) + ["sid", "vpn", "export", value]
+
+    def get_af_sid_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "sid")
+        return self._af(afi) + ["sid", "vpn", "export"]
 
     # Flowspec
     def get_af_local_install_interface(self, afi: str, value: str) -> List[str]:
