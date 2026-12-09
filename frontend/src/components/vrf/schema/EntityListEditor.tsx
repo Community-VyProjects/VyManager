@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -78,10 +78,20 @@ export function EntityListEditor({
   const [childBusy, setChildBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const anyBusy = busy || childBusy;
-  useEffect(() => {
-    onBusyChange?.(anyBusy);
-  }, [anyBusy, onBusyChange]);
+  // The host hears this list's busy state combined with its nested list's,
+  // told where either changes (refs: the other half is current in async handlers).
+  const busyRef = useRef(false);
+  const childBusyRef = useRef(false);
+  const markBusy = (next: boolean) => {
+    busyRef.current = next;
+    setBusy(next);
+    onBusyChange?.(next || childBusyRef.current);
+  };
+  const handleChildBusy = (next: boolean) => {
+    childBusyRef.current = next;
+    setChildBusy(next);
+    onBusyChange?.(busyRef.current || next);
+  };
 
   // The nested list's dialog stays open while it deletes or creates, so its error is not lost.
   const closeChild = (open: boolean) => {
@@ -93,7 +103,7 @@ export function EntityListEditor({
   const pluralLabel = `${group.label}s`;
 
   const handleDelete = async (id: string) => {
-    setBusy(true);
+    markBusy(true);
     setError(null);
     try {
       const result = await vrfService.batchConfigure([
@@ -104,13 +114,13 @@ export function EntityListEditor({
     } catch (e) {
       setError(caughtMessage(e, t("entityList.deleteFailed")));
     } finally {
-      setBusy(false);
+      markBusy(false);
     }
   };
 
   const handleAddFixed = async (id: string) => {
     if (!id) return;
-    setBusy(true);
+    markBusy(true);
     setError(null);
     try {
       const result = await vrfService.batchConfigure([
@@ -125,7 +135,7 @@ export function EntityListEditor({
     } catch (e) {
       setError(caughtMessage(e, t("entityList.createFailed")));
     } finally {
-      setBusy(false);
+      markBusy(false);
     }
   };
 
@@ -268,7 +278,7 @@ export function EntityListEditor({
               capabilities={capabilities}
               canWrite={canWrite}
               onRefresh={onRefresh}
-              onBusyChange={setChildBusy}
+              onBusyChange={handleChildBusy}
             />
           </DialogContent>
         </Dialog>

@@ -29,15 +29,43 @@ const BUSY = /\b(saving|deleting|busy|childBusy|loading|applying|clearing)\b/;
 /** A read-only raw-config viewer: nothing to lose on close. */
 const VIEWER_SETTER = /^setRaw\w*Open$/;
 
+/**
+ * The `onOpenChange={...}` of the JSX tag opening at `start`: its value, or
+ * null when the tag has none. `>` inside a `{...}` attribute (a comparison, an
+ * arrow) or a string does not end the tag.
+ */
+function tagOnOpenChange(source: string, start: number): string | null {
+  let i = start + 1;
+  while (i < source.length) {
+    const ch = source[i];
+    if (ch === "{") {
+      const value = braced(source, i);
+      if (source.slice(Math.max(start, i - "onOpenChange=".length), i) === "onOpenChange=") return value.trim();
+      i += value.length + 2;
+    } else if (ch === "\"" || ch === "'") {
+      const close = source.indexOf(ch, i + 1);
+      if (close < 0) throw new Error(`unclosed string at ${i}`);
+      i = close + 1;
+    } else if (ch === ">") {
+      return null;
+    } else {
+      i += 1;
+    }
+  }
+  throw new Error(`unclosed tag at ${start}`);
+}
+
 /** `onOpenChange` handlers of every `<Dialog>` in `source` that may close it mid-save. */
 function unguardedDialogCloses(path: string, source: string): string[] {
   const found: string[] = [];
   for (const match of source.matchAll(/<Dialog\b/g)) {
-    const tagEnd = source.indexOf(">", match.index);
-    const handlerAt = source.indexOf("onOpenChange={", match.index);
-    if (handlerAt < 0 || handlerAt > tagEnd) continue;
-    const handler = braced(source, handlerAt + "onOpenChange=".length).trim();
-    const where = `${path}:${source.slice(0, match.index).split("\n").length} ${handler}`;
+    const line = `${path}:${source.slice(0, match.index).split("\n").length}`;
+    const handler = tagOnOpenChange(source, match.index);
+    if (handler === null) {
+      found.push(`${line} (no onOpenChange found)`);
+      continue;
+    }
+    const where = `${line} ${handler}`;
     if (/^[A-Za-z_$][\w$]*$/.test(handler)) {
       if (VIEWER_SETTER.test(handler)) continue;
       const definition = new RegExp(`const ${handler} = \\([^)]*\\) => \\{`).exec(source);
@@ -83,6 +111,12 @@ describe("the VRF and BGP dialogs", () => {
     assert.equal(check("const close = (o: boolean) => {\n  if (!o) setX(null);\n};\n<Dialog\n  open\n  onOpenChange={close}\n>").length, 1);
     assert.deepEqual(check("const close = (o: boolean) => {\n  if (o || saving) return;\n  setX(null);\n};\n<Dialog open onOpenChange={close}>"), []);
     assert.deepEqual(check("<Dialog open={rawOpen} onOpenChange={setRawOpen}>"), []);
+    // A `>` inside an attribute does not end the tag.
+    assert.equal(check("<Dialog open={n > 0} onOpenChange={(o) => !o && setX(null)}>").length, 1);
+    assert.deepEqual(check("<Dialog open={n > 0} onOpenChange={(o) => { if (!o && !saving) setX(null); }}>"), []);
+    assert.equal(check('<Dialog open={list.some((x) => x > 1)} title="a > b" onOpenChange={onOpenChange}>').length, 1);
+    // A Dialog whose onOpenChange cannot be found fails instead of passing.
+    assert.deepEqual(check("<Dialog open={open}>"), ["x.tsx:1 (no onOpenChange found)"]);
   });
 
   it("keep the VRF dialogs open while they save or delete", () => {
@@ -98,7 +132,11 @@ describe("the VRF and BGP dialogs", () => {
     const source = readFileSync("src/components/vrf/schema/EntityListEditor.tsx", "utf8");
     assert.match(source, /<Dialog open onOpenChange=\{closeChild\}>/);
     assert.match(source, /const closeChild = \(open: boolean\) => \{\n\s*if \(open \|\| childBusy\) return;/);
-    assert.match(source, /onBusyChange=\{setChildBusy\}/);
-    assert.match(source, /onBusyChange\?\.\(anyBusy\)/);
+    assert.match(source, /onBusyChange=\{handleChildBusy\}/);
+    // Told where busy changes, not from an effect.
+    assert.doesNotMatch(source, /useEffect/);
+    assert.match(source, /onBusyChange\?\.\(next \|\| childBusyRef\.current\)/);
+    assert.match(source, /onBusyChange\?\.\(busyRef\.current \|\| next\)/);
+    assert.equal(source.match(/markBusy\((true|false)\)/g)?.length, 4);
   });
 });
