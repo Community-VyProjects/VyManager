@@ -118,6 +118,7 @@ class BgpMapper(BaseFeatureMapper):
         "update-delay establish-wait": "get_parameters_update_delay_establish_wait",
         "update-delay max-delay": "get_parameters_update_delay_max_delay",
         "bmp source-interface": "get_bmp_target_source_interface",
+        "remote-as auto": "get_neighbor_interface_remote_as_auto",
     }
 
     # Valueless control leaves under address-family l2vpn-evpn. Present on
@@ -610,7 +611,13 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["ttl-security"]
 
     # Neighbor interface
+    def _require_interface_remote_as(self, value: str) -> None:
+        # 1.4 interface remote-as takes external, internal or a number.
+        if value == "auto":
+            self.require_node("remote-as auto")
+
     def get_neighbor_interface_remote_as(self, neighbor: str, value: str) -> List[str]:
+        self._require_interface_remote_as(value)
         return self._neighbor(neighbor) + ["interface", "remote-as", value]
 
     def get_neighbor_interface_peer_group(self, neighbor: str, value: str) -> List[str]:
@@ -620,6 +627,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["interface", "source-interface"]
 
     def get_neighbor_interface_v6only_remote_as(self, neighbor: str, value: str) -> List[str]:
+        self._require_interface_remote_as(value)
         return self._neighbor(neighbor) + ["interface", "v6only", "remote-as", value]
 
     def get_neighbor_interface_v6only_peer_group(self, neighbor: str, value: str) -> List[str]:
@@ -627,6 +635,21 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_neighbor_interface_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["interface"]
+
+    def get_neighbor_interface_remote_as_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "remote-as"]
+
+    def get_neighbor_interface_peer_group_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "peer-group"]
+
+    def get_neighbor_interface_v6only_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "v6only"]
+
+    def get_neighbor_interface_v6only_remote_as_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "v6only", "remote-as"]
+
+    def get_neighbor_interface_v6only_peer_group_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "v6only", "peer-group"]
 
     # Neighbor path-attribute
     def get_neighbor_path_attribute_discard(self, neighbor: str, value: str) -> List[str]:
@@ -1181,6 +1204,103 @@ class BgpMapper(BaseFeatureMapper):
     def get_peer_group_af_unsuppress_map_delete(self, name: str, afi: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "unsuppress-map")
         return self._peer_group_af(name, afi) + ["unsuppress-map"]
+
+    # Peer-group AF leaves with the same node as the neighbor AF leaf above.
+    def get_peer_group_af_prefix_list_import_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "prefix-list")
+        return self._peer_group_af(name, afi) + ["prefix-list", "import"]
+
+    def get_peer_group_af_prefix_list_export_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "prefix-list")
+        return self._peer_group_af(name, afi) + ["prefix-list", "export"]
+
+    def get_peer_group_af_filter_list_import_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "filter-list")
+        return self._peer_group_af(name, afi) + ["filter-list", "import"]
+
+    def get_peer_group_af_filter_list_export_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "filter-list")
+        return self._peer_group_af(name, afi) + ["filter-list", "export"]
+
+    def get_peer_group_af_distribute_list_export(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "export", value]
+
+    def get_peer_group_af_distribute_list_import(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "import", value]
+
+    def get_peer_group_af_distribute_list_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list"]
+
+    def get_peer_group_af_distribute_list_import_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "import"]
+
+    def get_peer_group_af_distribute_list_export_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "export"]
+
+    def get_peer_group_af_default_originate_route_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "default-originate")
+        return self._peer_group_af(name, afi) + ["default-originate", "route-map"]
+
+    def get_peer_group_af_maximum_prefix_out(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "maximum-prefix-out")
+        return self._peer_group_af(name, afi) + ["maximum-prefix-out", value]
+
+    def get_peer_group_af_maximum_prefix_out_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "maximum-prefix-out")
+        return self._peer_group_af(name, afi) + ["maximum-prefix-out"]
+
+    def get_peer_group_af_conditionally_advertise_advertise_map(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "advertise-map", value]
+
+    def get_peer_group_af_conditionally_advertise_exist_map(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "exist-map", value]
+
+    def get_peer_group_af_conditionally_advertise_non_exist_map(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "non-exist-map", value]
+
+    def get_peer_group_af_conditionally_advertise_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise"]
+
+    def get_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "nexthop-local")
+        return self._peer_group_af(name, afi) + ["nexthop-local", "unchanged"]
+
+    def get_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf", "prefix-list", "receive"]
+
+    def get_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf", "prefix-list", "send"]
+
+    def get_peer_group_af_capability_orf_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf"]
+
+    def get_neighbor_af_conditionally_advertise_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
+        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "exist-map"]
+
+    def get_neighbor_af_conditionally_advertise_non_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
+        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "non-exist-map"]
+
+    def get_peer_group_af_conditionally_advertise_exist_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "exist-map"]
+
+    def get_peer_group_af_conditionally_advertise_non_exist_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "non-exist-map"]
 
     # ========================================================================
     # Global Address-Family paths

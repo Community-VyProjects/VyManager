@@ -181,6 +181,27 @@ def parse_parameters(raw: dict) -> Dict[str, Any]:
     }
 
 
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def parse_neighbor_interface(config: dict) -> Optional[Dict[str, Any]]:
+    """``neighbor <if> interface``: the unnumbered session of an interface
+    neighbor. None when the neighbor has no interface node."""
+    if "interface" not in config:
+        return None
+    raw = _dict(config.get("interface"))
+    v6only_present = "v6only" in raw
+    v6only = _dict(raw.get("v6only"))
+    return {
+        "remote_as": raw.get("remote-as"),
+        "peer_group": raw.get("peer-group"),
+        "v6only": v6only_present,
+        "v6only_remote_as": v6only.get("remote-as"),
+        "v6only_peer_group": v6only.get("peer-group"),
+    }
+
+
 def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
     """Parse per-AFI neighbor/peer-group address-family config."""
     if not af_raw:
@@ -195,6 +216,9 @@ def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
     do = af_raw.get("default-originate", {}) or {}
     rpa = af_raw.get("remove-private-as", {}) or {}
     ns = af_raw.get("nexthop-self", {}) or {}
+    orf = _dict(_deep_get(af_raw, "capability", "orf", "prefix-list"))
+    ca = _dict(af_raw.get("conditionally-advertise"))
+    nhl = _dict(af_raw.get("nexthop-local"))
 
     # default-originate is either a flag (empty dict) or has route-map
     do_enabled = "default-originate" in af_raw
@@ -246,6 +270,12 @@ def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
         ),
         "weight": _safe_int(af_raw.get("weight")),
         "unsuppress_map": af_raw.get("unsuppress-map"),
+        "capability_orf_prefix_list_receive": "receive" in orf,
+        "capability_orf_prefix_list_send": "send" in orf,
+        "conditionally_advertise_advertise_map": ca.get("advertise-map"),
+        "conditionally_advertise_exist_map": ca.get("exist-map"),
+        "conditionally_advertise_non_exist_map": ca.get("non-exist-map"),
+        "nexthop_local_unchanged": "unchanged" in nhl,
     }
 
 
@@ -379,6 +409,7 @@ def parse_neighbors(raw: dict) -> List[Dict[str, Any]]:
                     "holdtime": _safe_int(timers_raw.get("holdtime")),
                 },
                 "ttl_security_hops": _safe_int(_deep_get(config, "ttl-security", "hops")),
+                "interface": parse_neighbor_interface(config),
                 "address_families": parse_neighbor_address_families(config),
             }
         )

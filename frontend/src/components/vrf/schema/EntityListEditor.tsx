@@ -74,7 +74,7 @@ export function EntityListEditor({
   const [error, setError] = useState<string | null>(null);
 
   const prefix = [vrfName, ...contextArgs];
-  const pluralLabel = group.pluralLabel ?? `${group.label}s`;
+  const pluralLabel = `${group.label}s`;
 
   const handleDelete = async (id: string) => {
     setBusy(true);
@@ -195,7 +195,7 @@ export function EntityListEditor({
                   {(group.children || []).map((cg, idx) => (
                     <Button key={cg.label + idx} size="sm" variant="ghost" onClick={() => setChildCtx({ id, index: idx })} disabled={busy}>
                       <Layers className="h-3.5 w-3.5 mr-1" />
-                      {st.group(cg, "plural", cg.pluralLabel ?? `${cg.label}s`)}
+                      {st.group(cg, "plural", `${cg.label}s`)}
                     </Button>
                   ))}
                   {canWrite && (
@@ -237,7 +237,7 @@ export function EntityListEditor({
                   plural: st.group(
                     group.children[childCtx.index],
                     "plural",
-                    group.children[childCtx.index].pluralLabel ?? `${group.children[childCtx.index].label}s`
+                    `${group.children[childCtx.index].label}s`
                   ),
                   label: groupLabel,
                   id: childCtx.id,

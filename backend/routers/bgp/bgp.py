@@ -173,6 +173,21 @@ class BgpNeighborAddressFamilyConfig(BaseModel):
     disable_send_community_standard: bool = False
     weight: Optional[int] = None
     unsuppress_map: Optional[str] = None
+    capability_orf_prefix_list_receive: bool = False
+    capability_orf_prefix_list_send: bool = False
+    conditionally_advertise_advertise_map: Optional[str] = None
+    conditionally_advertise_exist_map: Optional[str] = None
+    conditionally_advertise_non_exist_map: Optional[str] = None
+    nexthop_local_unchanged: bool = False
+
+
+class BgpNeighborInterface(BaseModel):
+    """``neighbor <if> interface``: the session of an interface neighbor."""
+    remote_as: Optional[str] = None
+    peer_group: Optional[str] = None
+    v6only: bool = False
+    v6only_remote_as: Optional[str] = None
+    v6only_peer_group: Optional[str] = None
 
 
 class BgpNeighbor(BaseModel):
@@ -203,6 +218,7 @@ class BgpNeighbor(BaseModel):
     capability: BgpNeighborCapability = BgpNeighborCapability()
     timers: BgpNeighborTimers = BgpNeighborTimers()
     ttl_security_hops: Optional[int] = None
+    interface: Optional[BgpNeighborInterface] = None
     address_families: Dict[str, BgpNeighborAddressFamilyConfig] = {}
 
 

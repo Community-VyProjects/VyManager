@@ -55,15 +55,32 @@ def test_capability_reads_mapper_allowlist(version):
 def test_vrf_reuses_global_builder_with_prefix():
     global_ops = (
         BgpBatchBuilder("1.5")
-        .set_af_l2vpn_evpn_advertise_all_vni()
+        .set_af_l2vpn_evpn_advertise_default_gw()
         .get_operations()
     )
     vrf = VrfBatchBuilder("1.5")
-    vrf.set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni("blue")
+    vrf.set_vrf_bgp_af_l2vpn_evpn_advertise_default_gw("blue")
     assert vrf.get_operations() == [
         {"op": op["op"], "path": ["vrf", "name", "blue"] + op["path"]}
         for op in global_ops
     ]
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_advertise_all_vni_is_global_only(version):
+    """Both labs refuse advertise-all-vni below a VRF; the delete stays."""
+    caps = BgpBatchBuilder(version=version).get_capabilities()
+    assert caps["features"]["l2vpn_evpn_advertise_all_vni"] == {"supported": True}
+    vrf_caps = VrfBatchBuilder(version=version).get_capabilities()
+    assert vrf_caps["bgp"]["features"]["l2vpn_evpn_advertise_all_vni"] == {"supported": False}
+    vrf = VrfBatchBuilder(version)
+    with pytest.raises(ValueError, match="advertise-all-vni is not supported in a VRF"):
+        vrf.set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni("blue")
+    vrf.delete_vrf_bgp_af_l2vpn_evpn_advertise_all_vni("blue")
+    assert vrf.get_operations() == [{
+        "op": "delete",
+        "path": ["vrf", "name", "blue", "protocols", "bgp", "address-family", "l2vpn-evpn", "advertise-all-vni"],
+    }]
 
 
 def test_parse_l2vpn_evpn_flags():

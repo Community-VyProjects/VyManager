@@ -68,38 +68,6 @@ export const OSPFV3_SCHEMA: SectionSpec[] = [
   },
 ];
 
-export const BGP_SCHEMA: SectionSpec[] = [
-  {
-    title: "General",
-    fields: [
-      { op: "vrf_bgp_system_as", label: "System AS", type: "text", path: ["system-as"] },
-      { op: "vrf_bgp_parameters_router_id", label: "Router ID", type: "text", path: ["parameters", "router-id"] },
-      { op: "vrf_bgp_parameters_cluster_id", label: "Cluster ID", type: "text", path: ["parameters", "cluster-id"] },
-      { op: "vrf_bgp_parameters_default_local_pref", label: "Default local pref", type: "number", path: ["parameters", "default", "local-pref"] },
-      { op: "vrf_bgp_timers_keepalive", label: "Keepalive timer", type: "number", path: ["timers", "keepalive"] },
-      { op: "vrf_bgp_timers_holdtime", label: "Hold timer", type: "number", path: ["timers", "holdtime"] },
-    ],
-  },
-  {
-    title: "Best path & behaviour",
-    fields: [
-      { op: "vrf_bgp_parameters_deterministic_med", label: "Deterministic MED", type: "toggle", path: ["parameters", "deterministic-med"] },
-      { op: "vrf_bgp_parameters_bestpath_compare_routerid", label: "Bestpath compare router-id", type: "toggle", path: ["parameters", "bestpath", "compare-routerid"] },
-      { op: "vrf_bgp_parameters_bestpath_as_path_confed", label: "Bestpath as-path confed", type: "toggle", path: ["parameters", "bestpath", "as-path", "confed"] },
-      { op: "vrf_bgp_parameters_bestpath_as_path_ignore", label: "Bestpath as-path ignore", type: "toggle", path: ["parameters", "bestpath", "as-path", "ignore"] },
-      { op: "vrf_bgp_parameters_bestpath_as_path_multipath_relax", label: "Bestpath as-path multipath-relax", type: "toggle", path: ["parameters", "bestpath", "as-path", "multipath-relax"] },
-      { op: "vrf_bgp_parameters_ebgp_requires_policy", label: "eBGP requires policy", type: "toggle", path: ["parameters", "ebgp-requires-policy"] },
-      { op: "vrf_bgp_parameters_fast_convergence", label: "Fast convergence", type: "toggle", path: ["parameters", "fast-convergence"] },
-      { op: "vrf_bgp_parameters_graceful_shutdown", label: "Graceful shutdown", type: "toggle", path: ["parameters", "graceful-shutdown"] },
-      { op: "vrf_bgp_parameters_network_import_check", label: "Network import check", type: "toggle", path: ["parameters", "network-import-check"] },
-      { op: "vrf_bgp_parameters_no_client_to_client_reflection", label: "No client-to-client reflection", type: "toggle", path: ["parameters", "no-client-to-client-reflection"] },
-      { op: "vrf_bgp_parameters_no_fast_external_failover", label: "No fast external failover", type: "toggle", path: ["parameters", "no-fast-external-failover"] },
-      { op: "vrf_bgp_parameters_shutdown", label: "Shutdown", type: "toggle", path: ["parameters", "shutdown"] },
-      { op: "vrf_bgp_parameters_suppress_fib_pending", label: "Suppress FIB pending", type: "toggle", path: ["parameters", "suppress-fib-pending"] },
-    ],
-  },
-];
-
 export const DHCP_SCHEMA: SectionSpec[] = [
   {
     title: "Server",

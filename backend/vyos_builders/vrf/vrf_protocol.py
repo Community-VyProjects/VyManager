@@ -52,8 +52,11 @@ _ALL_BUILDERS = {**FEATURE_BUILDERS, **PROTOCOL_BUILDERS}
 # flag that hides them and their op suffixes. IS-IS on both labs: "LDP-Sync
 # only runs on Default VRF" (the interface ldp-sync leaves do commit). The
 # deletes stay, since the node is in the VRF template tree.
+# BGP on both labs: advertise-all-vni below a VRF is refused ("Please
+# unconfigure EVPN in VRF default" on 1.5, the commit fails on 1.4).
 DEFAULT_VRF_ONLY: Dict[str, Dict[str, Tuple[str, ...]]] = {
     "isis": {"ldp_sync": ("ldp_sync", "ldp_sync_holddown")},
+    "bgp": {"l2vpn_evpn_advertise_all_vni": ("af_l2vpn_evpn_advertise_all_vni",)},
 }
 # Global builder leaves the VRF template tree does not have: per protocol,
 # the capability flag that hides them and their op suffixes. Sets and

@@ -27,6 +27,9 @@ class BgpMapperV1_5(BgpMapper):
     def as_notation_values(self) -> List[str]:
         return ["asdot", "asdot+"]
 
+    def get_neighbor_interface_remote_as_auto(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "remote-as", "auto"]
+
     def get_neighbor_link_state(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["address-family", "link-state"]
 

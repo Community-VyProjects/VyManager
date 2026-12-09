@@ -14,14 +14,10 @@
     "staticMappings": "静态映射"
   },
   "bgp": {
-    "settingsTitle": "BGP 设置 — {vrf}",
     "rawTitle": "BGP 原始配置 — {vrf}",
-    "configure": "配置 BGP",
-    "systemAs": "系统 AS",
-    "neighbors": "邻居",
-    "peerGroups": "对等体组",
-    "addressFamilies": "地址族",
-    "networks": "网络"
+    "overviewDescription": "VRF {vrf} 的 BGP 设置",
+    "afDescription": "VRF {vrf} 的地址族设置：网络、重分发、聚合、距离和 VPN",
+    "deleteDescription": "删除 VRF {vrf} 的全部 BGP 配置？"
   },
   "ospf": {
     "settingsTitle": "OSPF 设置 — {vrf}",
@@ -100,35 +96,11 @@
   },
   "schema": {
     "fields": {
-      "addpathTxAll": {
-        "label": "Addpath 发送全部"
-      },
-      "addpathTxPerAs": {
-        "label": "Addpath 按 AS 发送"
-      },
       "advertise": {
         "label": "通告"
       },
-      "advertiseAllVni": {
-        "label": "通告所有 VNI"
-      },
-      "advertiseDefaultGw": {
-        "label": "通告默认网关"
-      },
-      "advertisePip": {
-        "label": "通告 PIP"
-      },
-      "advertiseSviIp": {
-        "label": "通告 SVI IP"
-      },
-      "advertisementInterval": {
-        "label": "通告间隔"
-      },
       "aggregationTimer": {
         "label": "聚合定时器"
-      },
-      "allowasInNumber": {
-        "label": "Allowas-in 次数"
       },
       "area": {
         "label": "区域"
@@ -160,18 +132,6 @@
       "areaTypeStubNoSummary": {
         "label": "Stub no-summary"
       },
-      "asOverride": {
-        "label": "AS 覆盖"
-      },
-      "attributeUnchangedAsPath": {
-        "label": "属性不变 as-path"
-      },
-      "attributeUnchangedMed": {
-        "label": "属性不变 med"
-      },
-      "attributeUnchangedNextHop": {
-        "label": "属性不变 next-hop"
-      },
       "authentication": {
         "label": "认证"
       },
@@ -187,50 +147,20 @@
       "autoCostReferenceBandwidth": {
         "label": "自动开销参考带宽"
       },
-      "backdoor": {
-        "label": "Backdoor"
-      },
       "bandwidth": {
         "label": "带宽"
       },
       "bfd": {
         "label": "BFD"
       },
-      "bfdCheckControlPlaneFailure": {
-        "label": "BFD 检查控制平面故障"
-      },
       "bfdProfile": {
         "label": "BFD 配置文件"
-      },
-      "capabilityDynamic": {
-        "label": "能力 dynamic"
-      },
-      "capabilityExtendedNexthop": {
-        "label": "能力 extended-nexthop"
       },
       "capabilityOpaque": {
         "label": "能力 opaque"
       },
-      "capabilityOrfPrefixListReceive": {
-        "label": "能力 ORF prefix-list 接收"
-      },
-      "capabilityOrfPrefixListSend": {
-        "label": "能力 ORF prefix-list 发送"
-      },
-      "capabilitySoftwareVersion": {
-        "label": "能力 software-version"
-      },
       "clientClass": {
         "label": "客户端类"
-      },
-      "conditionallyAdvertiseAdvertiseMap": {
-        "label": "条件通告 advertise-map"
-      },
-      "conditionallyAdvertiseExistMap": {
-        "label": "条件通告 exist-map"
-      },
-      "conditionallyAdvertiseNonExistMap": {
-        "label": "条件通告 non-exist-map"
       },
       "cost": {
         "label": "开销"
@@ -241,12 +171,6 @@
       "defaultMetric": {
         "label": "默认度量值"
       },
-      "defaultOriginate": {
-        "label": "默认路由发布"
-      },
-      "defaultOriginateRouteMap": {
-        "label": "默认路由发布 route-map"
-      },
       "delegatedLength": {
         "label": "委派长度"
       },
@@ -256,41 +180,8 @@
       "disable": {
         "label": "禁用"
       },
-      "disableCapabilityNegotiation": {
-        "label": "禁用能力协商"
-      },
-      "disableConnectedCheck": {
-        "label": "禁用直连检查"
-      },
-      "disableEadEviRx": {
-        "label": "禁用 EAD EVI RX"
-      },
-      "disableEadEviTx": {
-        "label": "禁用 EAD EVI TX"
-      },
       "disableRouteAutoinstall": {
         "label": "禁用路由自动安装"
-      },
-      "disableSendCommunityExtended": {
-        "label": "禁用发送扩展团体属性"
-      },
-      "disableSendCommunityStandard": {
-        "label": "禁用发送标准团体属性"
-      },
-      "distanceExternal": {
-        "label": "外部距离"
-      },
-      "distanceInternal": {
-        "label": "内部距离"
-      },
-      "distanceLocal": {
-        "label": "本地距离"
-      },
-      "distributeListExport": {
-        "label": "Distribute-list 导出"
-      },
-      "distributeListImport": {
-        "label": "Distribute-list 导入"
       },
       "duid": {
         "label": "DUID"
@@ -328,12 +219,6 @@
       "dynamicDnsUpdateUpdateOnRenew": {
         "label": "update-on-renew"
       },
-      "ebgpMultihop": {
-        "label": "eBGP 多跳"
-      },
-      "enforceFirstAs": {
-        "label": "强制首个 AS"
-      },
       "excludedPrefix": {
         "label": "排除的前缀"
       },
@@ -342,15 +227,6 @@
       },
       "exportList": {
         "label": "导出列表"
-      },
-      "exportVpn": {
-        "label": "导出 VPN"
-      },
-      "filterListExport": {
-        "label": "Filter-list 导出"
-      },
-      "filterListImport": {
-        "label": "Filter-list 导入"
       },
       "gracefulRestart": {
         "label": "平滑重启"
@@ -412,12 +288,6 @@
       "importList": {
         "label": "导入列表"
       },
-      "importVpn": {
-        "label": "导入 VPN"
-      },
-      "importVrf": {
-        "label": "导入 VRF"
-      },
       "instanceId": {
         "label": "实例 ID"
       },
@@ -432,9 +302,6 @@
       },
       "ipv6Prefix": {
         "label": "IPv6 前缀"
-      },
-      "labelVpnExport": {
-        "label": "标签 VPN 导出"
       },
       "ldpSync": {
         "label": "LDP 同步"
@@ -457,12 +324,6 @@
       "leaseTimeMinimum": {
         "label": "最小值"
       },
-      "localAs": {
-        "label": "本地 AS"
-      },
-      "localRole": {
-        "label": "本地角色"
-      },
       "logAdjacencyChanges": {
         "label": "记录邻接关系变化"
       },
@@ -471,18 +332,6 @@
       },
       "maximumPaths": {
         "label": "最大路径数"
-      },
-      "maximumPathsEbgp": {
-        "label": "最大路径数 eBGP"
-      },
-      "maximumPathsIbgp": {
-        "label": "最大路径数 iBGP"
-      },
-      "maximumPrefix": {
-        "label": "最大前缀数"
-      },
-      "maximumPrefixOut": {
-        "label": "最大出站前缀数"
       },
       "md5Key": {
         "label": "MD5 密钥"
@@ -498,15 +347,6 @@
       },
       "network": {
         "label": "网络"
-      },
-      "nexthopLocalUnchanged": {
-        "label": "下一跳本地地址不变"
-      },
-      "nexthopSelf": {
-        "label": "下一跳为自身"
-      },
-      "nexthopSelfForce": {
-        "label": "强制下一跳为自身"
       },
       "noAdvertise": {
         "label": "不通告"
@@ -607,50 +447,8 @@
       "optionWpadUrl": {
         "label": "wpad-url"
       },
-      "overrideCapability": {
-        "label": "覆盖能力协商"
-      },
       "parametersAbrType": {
         "label": "ABR 类型"
-      },
-      "parametersBestpathAsPathConfed": {
-        "label": "最佳路径 as-path confed"
-      },
-      "parametersBestpathAsPathIgnore": {
-        "label": "最佳路径 as-path ignore"
-      },
-      "parametersBestpathAsPathMultipathRelax": {
-        "label": "最佳路径 as-path multipath-relax"
-      },
-      "parametersBestpathCompareRouterid": {
-        "label": "最佳路径比较 router-id"
-      },
-      "parametersClusterId": {
-        "label": "集群 ID"
-      },
-      "parametersDefaultLocalPref": {
-        "label": "默认本地优先级"
-      },
-      "parametersDeterministicMed": {
-        "label": "确定性 MED"
-      },
-      "parametersEbgpRequiresPolicy": {
-        "label": "eBGP 需要策略"
-      },
-      "parametersFastConvergence": {
-        "label": "快速收敛"
-      },
-      "parametersGracefulShutdown": {
-        "label": "平滑关闭"
-      },
-      "parametersNetworkImportCheck": {
-        "label": "网络导入检查"
-      },
-      "parametersNoClientToClientReflection": {
-        "label": "禁用客户端间反射"
-      },
-      "parametersNoFastExternalFailover": {
-        "label": "禁用快速外部故障切换"
       },
       "parametersOpaqueLsa": {
         "label": "Opaque LSA"
@@ -661,32 +459,17 @@
       "parametersRouterId": {
         "label": "路由器 ID"
       },
-      "parametersShutdown": {
-        "label": "关闭"
-      },
-      "parametersSuppressFibPending": {
-        "label": "抑制 FIB 待定路由"
-      },
       "passive": {
         "label": "被动"
       },
       "passiveInterface": {
         "label": "默认被动"
       },
-      "password": {
-        "label": "密码"
-      },
-      "peerGroup": {
-        "label": "对等体组"
-      },
       "pingCheck": {
         "label": "Ping 检查"
       },
       "pollInterval": {
         "label": "轮询间隔"
-      },
-      "port": {
-        "label": "端口"
       },
       "preference": {
         "label": "优先级"
@@ -697,32 +480,14 @@
       "prefixLength": {
         "label": "前缀长度"
       },
-      "prefixListExport": {
-        "label": "Prefix-list 导出"
-      },
-      "prefixListImport": {
-        "label": "Prefix-list 导入"
-      },
       "priority": {
         "label": "优先级"
-      },
-      "rdVpnExport": {
-        "label": "RD VPN 导出"
       },
       "relayAgentInformationCircuitId": {
         "label": "中继 circuit-id"
       },
       "relayAgentInformationRemoteId": {
         "label": "中继 remote-id"
-      },
-      "remoteAs": {
-        "label": "远端 AS"
-      },
-      "removePrivateAs": {
-        "label": "移除私有 AS"
-      },
-      "removePrivateAsAll": {
-        "label": "移除私有 AS（全部）"
       },
       "retransmitInterval": {
         "label": "重传间隔"
@@ -732,36 +497,6 @@
       },
       "routeMap": {
         "label": "路由映射"
-      },
-      "routeMapExport": {
-        "label": "路由映射导出"
-      },
-      "routeMapImport": {
-        "label": "路由映射导入"
-      },
-      "routeMapVpnExport": {
-        "label": "路由映射 VPN 导出"
-      },
-      "routeMapVpnImport": {
-        "label": "路由映射 VPN 导入"
-      },
-      "routeReflectorClient": {
-        "label": "路由反射器客户端"
-      },
-      "routeServerClient": {
-        "label": "路由服务器客户端"
-      },
-      "routeTargetVpnBoth": {
-        "label": "路由目标 (RT) VPN 导入/导出"
-      },
-      "routeTargetVpnExport": {
-        "label": "路由目标 (RT) VPN 导出"
-      },
-      "routeTargetVpnImport": {
-        "label": "路由目标 (RT) VPN 导入"
-      },
-      "rtAutoDerive": {
-        "label": "RT 自动派生"
       },
       "segmentRoutingGlobalBlockHighLabelValue": {
         "label": "全局块上限"
@@ -778,23 +513,11 @@
       "shortcut": {
         "label": "Shortcut"
       },
-      "shutdown": {
-        "label": "关闭"
-      },
-      "softReconfigurationInbound": {
-        "label": "入站软重配置"
-      },
-      "solo": {
-        "label": "Solo"
-      },
       "start": {
         "label": "起始"
       },
       "stop": {
         "label": "结束"
-      },
-      "strictCapabilityMatch": {
-        "label": "严格能力匹配"
       },
       "subnetId": {
         "label": "子网 ID"
@@ -802,51 +525,22 @@
       "substitute": {
         "label": "替代前缀"
       },
-      "systemAs": {
-        "label": "系统 AS"
-      },
       "tag": {
         "label": "标记"
       },
-      "timersConnect": {
-        "label": "连接定时器"
-      },
-      "timersHoldtime": {
-        "label": "保持时间"
-      },
-      "timersKeepalive": {
-        "label": "Keepalive 定时器"
-      },
       "transmitDelay": {
         "label": "发送延迟"
-      },
-      "ttlSecurityHops": {
-        "label": "TTL 安全跳数"
-      },
-      "unsuppressMap": {
-        "label": "Unsuppress map"
-      },
-      "updateSource": {
-        "label": "更新源"
-      },
-      "weight": {
-        "label": "权重"
       }
     },
     "sections": {
       "area": "区域",
       "authentication": "认证",
-      "behaviour": "行为",
-      "bestPathBehaviour": "最佳路径与行为",
-      "capabilitiesFlags": "能力与标志",
       "clientClass": "客户端类",
       "dynamicDnsUpdate": "动态 DNS 更新",
       "flagsBfd": "标志与 BFD",
-      "general": "常规",
       "gracefulRestart": "平滑重启",
       "gracefulRestartLdpSync": "平滑重启与 LDP 同步",
       "highAvailability": "高可用",
-      "l2vpnEvpn": "L2VPN EVPN",
       "lease": "租期",
       "leaseTime": "租期",
       "mapping": "映射",
@@ -857,22 +551,16 @@
       "nssaStub": "NSSA / Stub",
       "options": "选项",
       "parameters": "参数",
-      "pathsDistance": "路径与距离",
-      "policy": "策略",
       "prefixDelegation": "前缀委派",
       "range": "范围",
       "redistribute": "重分发",
-      "redistributeTable": "重分发路由表",
       "segmentRouting": "段路由",
       "server": "服务器",
-      "session": "会话",
       "settings": "设置",
       "stub": "Stub",
       "subnet": "子网",
       "summaryAddress": "汇总地址",
-      "timers": "定时器",
-      "timersBfd": "定时器与 BFD",
-      "vpn": "VPN"
+      "timers": "定时器"
     },
     "options": {
       "activeActive": "主-主",
@@ -884,24 +572,12 @@
       "candidate": "候选",
       "cisco": "Cisco",
       "connected": "直连",
-      "customer": "客户",
       "default": "默认",
       "disable": "禁用",
       "enable": "启用",
       "ibm": "IBM",
-      "ipv4Flowspec": "IPv4 flowspec",
-      "ipv4LabeledUnicast": "IPv4 labeled-unicast",
-      "ipv4Multicast": "IPv4 组播",
-      "ipv4Unicast": "IPv4 单播",
-      "ipv4Vpn": "IPv4 VPN",
-      "ipv6Flowspec": "IPv6 flowspec",
-      "ipv6LabeledUnicast": "IPv6 labeled-unicast",
-      "ipv6Multicast": "IPv6 组播",
-      "ipv6Unicast": "IPv6 单播",
-      "ipv6Vpn": "IPv6 VPN",
       "isis": "IS-IS",
       "kernel": "内核",
-      "l2vpnEvpn": "L2VPN EVPN",
       "md5": "MD5",
       "n1": "类型 1",
       "n2": "类型 2",
@@ -910,89 +586,17 @@
       "nonBroadcast": "非广播",
       "normal": "普通",
       "nssa": "NSSA",
-      "ospf": "OSPF",
-      "peer": "对等体",
       "plaintextPassword": "明文密码",
       "pointToMultipoint": "点到多点",
       "pointToPoint": "点到点",
       "primary": "主",
-      "provider": "提供商",
-      "restartHelper": "重启 Helper",
       "rip": "RIP",
       "ripng": "RIPng",
-      "rsClient": "RS 客户端",
-      "rsServer": "RS 服务器",
       "secondary": "备",
       "shortcut": "Shortcut",
       "standard": "标准",
       "static": "静态",
       "stub": "Stub"
-    },
-    "bgpAf": {
-      "group": {
-        "label": "地址族",
-        "plural": "地址族",
-        "empty": "未配置地址族。",
-        "add": "添加地址族…"
-      }
-    },
-    "bgpAfNetwork": {
-      "group": {
-        "label": "网络",
-        "plural": "网络",
-        "empty": "未配置网络。"
-      }
-    },
-    "bgpAfRedistribute": {
-      "group": {
-        "label": "重分发",
-        "plural": "重分发",
-        "empty": "未配置重分发。",
-        "add": "添加重分发…"
-      }
-    },
-    "bgpAfRedistributeTable": {
-      "group": {
-        "label": "重分发路由表",
-        "plural": "重分发路由表",
-        "empty": "未配置重分发路由表。"
-      }
-    },
-    "bgpNeighbor": {
-      "timersHoldtime": {
-        "label": "保持时间"
-      },
-      "timersKeepalive": {
-        "label": "Keepalive 定时器"
-      },
-      "group": {
-        "label": "邻居",
-        "plural": "邻居",
-        "empty": "未配置邻居。"
-      }
-    },
-    "bgpNeighborAf": {
-      "group": {
-        "label": "地址族",
-        "plural": "地址族",
-        "empty": "未配置地址族。",
-        "add": "添加地址族…"
-      }
-    },
-    "bgpPeerGroup": {
-      "group": {
-        "label": "对等体组",
-        "plural": "对等体组",
-        "empty": "未配置对等体组。"
-      }
-    },
-    "bgpPeerGroupAf": {
-      "group": {
-        "label": "地址族",
-        "plural": "地址族",
-        "empty": "未配置地址族。",
-        "add": "添加地址族…"
-      }
     },
     "dhcpClientClass": {
       "group": {

@@ -24,10 +24,10 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
   ADVERTISEMENT_INTERVAL_RANGE,
-  ALLOWAS_IN_RANGE,
   BFD_HOLD_TIME_RANGE,
   CONNECT_TIMER_RANGE,
   EBGP_MULTIHOP_RANGE,
@@ -36,16 +36,12 @@ import {
   isIPAddress,
   KEEPALIVE_RANGE,
   labeledUnicastConflict,
-  MAXIMUM_PREFIX_RANGE,
-  NEIGHBOR_AF_RANGES,
   NEIGHBOR_RANGES,
   peerProblem,
   PORT_RANGE,
   remoteAsNumber,
   sameNeighborAddress,
   TTL_SECURITY_RANGE,
-  WEIGHT_RANGE,
-  type NeighborAfRangeField,
   type NeighborRangeField,
   type PeerGroupMember,
 } from "@/lib/api/bgp-ranges";
@@ -55,6 +51,16 @@ import type {
   BgpNeighborAddressFamilyConfig,
   BgpCapabilities,
 } from "@/lib/api/bgp";
+import {
+  bgpNeighborInterfaceForm,
+  bgpNeighborInterfaceFromForm,
+  bgpNeighborInterfaceProblem,
+  bgpPeerAfProblem,
+  blankPeerAf,
+  type BgpNeighborInterfaceForm,
+  type BgpNeighborInterfaceMode,
+} from "@/lib/api/bgp-save-ops";
+import { BgpPeerAfFields, type BgpPolicyNames } from "./BgpPeerAfFields";
 
 // ============================================================================
 // Types
@@ -72,7 +78,9 @@ interface BgpNeighborModalProps {
   peerGroupMembers: Record<string, PeerGroupMember[]>;
   systemAs: string | null;
   configuredAddresses: string[];
-  routeMapNames: string[];
+  policyNames: BgpPolicyNames;
+  /** `parameters deterministic-med` is set (addpath-tx-per-as needs it). */
+  deterministicMed: boolean;
   bfdProfileNames: string[];
   capabilities?: BgpCapabilities | null;
 }
@@ -95,44 +103,15 @@ const RANGE_LABEL_KEYS = {
   remoteAs: "form.remoteAs",
 } as const satisfies Record<NeighborRangeField, string>;
 
-const AF_RANGE_LABEL_KEYS = {
-  maximumPrefix: "neighborModal.maximumPrefix",
-  allowasIn: "neighborModal.allowasIn",
-  weight: "neighborModal.weight",
-} as const satisfies Record<NeighborAfRangeField, string>;
+/** Interface-node modes offered on create (the node is required) and on edit. */
+const CREATE_INTERFACE_MODES: BgpNeighborInterfaceMode[] = ["standard", "v6only"];
+const EDIT_INTERFACE_MODES: BgpNeighborInterfaceMode[] = ["none", "standard", "v6only"];
 
-const emptyAfConfig = (): BgpNeighborAddressFamilyConfig => ({
-  route_map_export: null,
-  route_map_import: null,
-  prefix_list_export: null,
-  prefix_list_import: null,
-  filter_list_export: null,
-  filter_list_import: null,
-  distribute_list_export: null,
-  distribute_list_import: null,
-  soft_reconfiguration_inbound: false,
-  route_reflector_client: false,
-  route_server_client: false,
-  nexthop_self: false,
-  nexthop_self_force: false,
-  addpath_tx_all: false,
-  addpath_tx_per_as: false,
-  allowas_in_number: null,
-  as_override: false,
-  attribute_unchanged_as_path: false,
-  attribute_unchanged_med: false,
-  attribute_unchanged_next_hop: false,
-  default_originate: false,
-  default_originate_route_map: null,
-  maximum_prefix: null,
-  maximum_prefix_out: null,
-  remove_private_as: false,
-  remove_private_as_all: false,
-  disable_send_community_extended: false,
-  disable_send_community_standard: false,
-  weight: null,
-  unsuppress_map: null,
-});
+const INTERFACE_MODE_LABEL_KEYS = {
+  none: "neighborModal.interfaceModeNone",
+  standard: "neighborModal.interfaceModeStandard",
+  v6only: "neighborModal.interfaceModeV6only",
+} as const satisfies Record<BgpNeighborInterfaceMode, string>;
 
 // ============================================================================
 // Component
@@ -148,7 +127,8 @@ export function BgpNeighborModal({
   peerGroupMembers,
   systemAs,
   configuredAddresses,
-  routeMapNames,
+  policyNames,
+  deterministicMed,
   bfdProfileNames,
   capabilities,
 }: BgpNeighborModalProps) {
@@ -160,6 +140,11 @@ export function BgpNeighborModal({
   // Basic fields
   // --------------------------------------------------------------------------
   const [address, setAddress] = useState("");
+  /** The neighbor id is an interface name (unnumbered peering), not an address. */
+  const [byInterface, setByInterface] = useState(false);
+  const [ifaceMode, setIfaceMode] = useState<BgpNeighborInterfaceMode>("standard");
+  const [ifaceRemoteAs, setIfaceRemoteAs] = useState("");
+  const [ifacePeerGroup, setIfacePeerGroup] = useState("");
   const [remoteAs, setRemoteAs] = useState("");
   const [description, setDescription] = useState("");
   const [peerGroup, setPeerGroup] = useState("");
@@ -235,8 +220,7 @@ export function BgpNeighborModal({
   // --------------------------------------------------------------------------
   const availableAFIs: string[] =
     capabilities?.address_family_types?.neighbor ?? [];
-  const afHasLeaf = (afi: string, leaf: string): boolean =>
-    (capabilities?.address_family_leaves?.neighbor?.[afi] ?? []).includes(leaf);
+  const remoteAsAuto = Boolean(capabilities?.features.remote_as_auto?.supported);
 
   // --------------------------------------------------------------------------
   // Populate / reset form
@@ -245,6 +229,11 @@ export function BgpNeighborModal({
     if (open) {
       if (existingNeighbor) {
         setAddress(existingNeighbor.address);
+        setByInterface(!isIPAddress(existingNeighbor.address));
+        const loadedIface = bgpNeighborInterfaceForm(existingNeighbor.interface);
+        setIfaceMode(loadedIface.mode);
+        setIfaceRemoteAs(loadedIface.remoteAs);
+        setIfacePeerGroup(loadedIface.peerGroup);
         setRemoteAs(existingNeighbor.remote_as || "");
         setDescription(existingNeighbor.description || "");
         setPeerGroup(existingNeighbor.peer_group || "");
@@ -331,6 +320,10 @@ export function BgpNeighborModal({
 
   const resetForm = () => {
     setAddress("");
+    setByInterface(false);
+    setIfaceMode("standard");
+    setIfaceRemoteAs("");
+    setIfacePeerGroup("");
     setRemoteAs("");
     setDescription("");
     setPeerGroup("");
@@ -396,7 +389,7 @@ export function BgpNeighborModal({
         // Re-enabling a loaded family keeps the leaves this modal does not show.
         next[afi] = existingNeighbor?.address_families[afi]
           ? { ...existingNeighbor.address_families[afi] }
-          : emptyAfConfig();
+          : blankPeerAf();
       }
       return next;
     });
@@ -410,7 +403,7 @@ export function BgpNeighborModal({
     setAddressFamilies((prev) => ({
       ...prev,
       [afi]: {
-        ...(prev[afi] || emptyAfConfig()),
+        ...(prev[afi] || blankPeerAf()),
         [field]: value,
       },
     }));
@@ -419,12 +412,18 @@ export function BgpNeighborModal({
   // --------------------------------------------------------------------------
   // Validation
   // --------------------------------------------------------------------------
+  const interfaceForm = (): BgpNeighborInterfaceForm => ({
+    mode: ifaceMode,
+    remoteAs: ifaceRemoteAs,
+    peerGroup: ifacePeerGroup,
+  });
+
   const validateForm = (): string | null => {
     const trimmed = address.trim();
     if (!trimmed) {
-      return t("neighborModal.addressRequired");
+      return t(byInterface ? "neighborModal.interfaceRequired" : "neighborModal.addressRequired");
     }
-    if (!isEditMode && !isIPAddress(trimmed)) {
+    if (!isEditMode && !byInterface && !isIPAddress(trimmed)) {
       return t("neighborModal.addressInvalid");
     }
     if (!isEditMode && configuredAddresses.some((a) => sameNeighborAddress(a, trimmed))) {
@@ -474,27 +473,24 @@ export function BgpNeighborModal({
     if (problem) {
       return t(`form.${problem}`);
     }
+    if (byInterface) {
+      const ifaceProblem = bgpNeighborInterfaceProblem(interfaceForm(), {
+        remoteAsAuto: remoteAsAuto,
+        routeReflectorClient: Object.values(addressFamilies).some((af) => af.route_reflector_client),
+        systemAs,
+      });
+      if (ifaceProblem) return t(ifaceProblem.key, ifaceProblem.values);
+    }
     const labeledConflict = labeledUnicastConflict(Object.keys(addressFamilies));
     if (labeledConflict) {
       return t("form.unicastWithLabeled", { family: labeledConflict });
     }
-    for (const [afi, af] of Object.entries(addressFamilies)) {
-      const afRange = firstRangeProblem(
-        {
-          maximumPrefix: af.maximum_prefix != null ? String(af.maximum_prefix) : "",
-          allowasIn: af.allowas_in_number != null ? String(af.allowas_in_number) : "",
-          weight: af.weight != null ? String(af.weight) : "",
-        },
-        NEIGHBOR_AF_RANGES,
-      );
-      if (afRange) {
-        return t("form.afRangeInvalid", {
-          afi,
-          field: t(AF_RANGE_LABEL_KEYS[afRange.field]),
-          min: afRange.range.min,
-          max: afRange.range.max,
-        });
-      }
+    const afProblem = bgpPeerAfProblem(addressFamilies, { deterministicMed });
+    if (afProblem) {
+      return t(afProblem.key, {
+        ...afProblem.values,
+        ...(afProblem.fieldKey ? { field: t(afProblem.fieldKey) } : {}),
+      });
     }
     return null;
   };
@@ -572,6 +568,7 @@ export function BgpNeighborModal({
         ttl_security_hops: ttlSecurityHops.trim()
           ? parseInt(ttlSecurityHops.trim(), 10)
           : null,
+        interface: byInterface ? bgpNeighborInterfaceFromForm(interfaceForm()) : null,
         address_families: addressFamilies,
       };
 
@@ -609,23 +606,98 @@ export function BgpNeighborModal({
             <div className="space-y-3">
               <h4 className="text-sm font-medium">{t("form.basicSettings")}</h4>
               <div className="space-y-4 rounded-lg border p-3">
+                {/* Neighbor kind: an address, or an interface (unnumbered) */}
+                {!isEditMode && (
+                  <div className="space-y-2">
+                    <Label htmlFor="bgp-neighbor-kind">{t("neighborModal.kind")}</Label>
+                    <Select
+                      value={byInterface ? "interface" : "address"}
+                      onValueChange={(v) => {
+                        setByInterface(v === "interface");
+                        setAddress("");
+                      }}
+                    >
+                      <SelectTrigger id="bgp-neighbor-kind">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="address">{t("neighborModal.kindAddress")}</SelectItem>
+                        <SelectItem value="interface">{t("neighborModal.kindInterface")}</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                )}
+
                 {/* Address */}
                 <div className="space-y-2">
-                  <Label htmlFor="bgp-neighbor-address">{t("neighborModal.address")}</Label>
-                  <Input
-                    id="bgp-neighbor-address"
-                    value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder={t("neighborModal.addressPlaceholder")}
-                    disabled={isEditMode}
-                    className={isEditMode ? "bg-muted" : ""}
-                  />
+                  <Label htmlFor="bgp-neighbor-address">
+                    {byInterface ? t("neighborModal.interface") : t("neighborModal.address")}
+                  </Label>
+                  {byInterface && !isEditMode ? (
+                    <InterfaceSelect
+                      id="bgp-neighbor-address"
+                      value={address}
+                      onValueChange={setAddress}
+                      filter={(iface) => !configuredAddresses.includes(iface.name)}
+                    />
+                  ) : (
+                    <Input
+                      id="bgp-neighbor-address"
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder={t("neighborModal.addressPlaceholder")}
+                      disabled={isEditMode}
+                      className={isEditMode ? "bg-muted" : ""}
+                    />
+                  )}
                   <p className="text-xs text-muted-foreground">
-                    {t("neighborModal.addressHelp")}
+                    {byInterface ? t("neighborModal.interfaceHelp") : t("neighborModal.addressHelp")}
                   </p>
                 </div>
 
-                {/* Remote AS */}
+                {/* Interface node: the session of an unnumbered neighbor */}
+                {byInterface && (
+                  <div className="space-y-3 rounded-md border p-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="bgp-neighbor-iface-mode">{t("neighborModal.interfaceMode")}</Label>
+                      <Select value={ifaceMode} onValueChange={(v) => setIfaceMode(v as BgpNeighborInterfaceMode)}>
+                        <SelectTrigger id="bgp-neighbor-iface-mode">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(isEditMode ? EDIT_INTERFACE_MODES : CREATE_INTERFACE_MODES).map((mode) => (
+                            <SelectItem key={mode} value={mode}>{t(INTERFACE_MODE_LABEL_KEYS[mode])}</SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    {(ifaceMode === "standard" || ifaceMode === "v6only") && (
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="space-y-2">
+                          <Label htmlFor="bgp-neighbor-iface-remote-as">{t("form.remoteAs")}</Label>
+                          <Input
+                            id="bgp-neighbor-iface-remote-as"
+                            value={ifaceRemoteAs}
+                            onChange={(e) => setIfaceRemoteAs(e.target.value)}
+                            placeholder={t(remoteAsAuto ? "neighborModal.interfaceRemoteAsPlaceholder" : "neighborModal.interfaceRemoteAsPlaceholderNoAuto")}
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="bgp-neighbor-iface-peer-group">{t("form.peerGroup")}</Label>
+                          <NamedListSelect
+                            id="bgp-neighbor-iface-peer-group"
+                            value={ifacePeerGroup}
+                            names={peerGroups}
+                            onValueChange={setIfacePeerGroup}
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Remote AS: an interface neighbor sets it under the interface node */}
+                {(!byInterface || remoteAs) && (
                 <div className="space-y-2">
                   <Label htmlFor="bgp-neighbor-remote-as">{t("form.remoteAs")}</Label>
                   <Input
@@ -638,6 +710,7 @@ export function BgpNeighborModal({
                     {t("neighborModal.remoteAsHelp")}
                   </p>
                 </div>
+                )}
 
                 {/* Description */}
                 <div className="space-y-2">
@@ -650,11 +723,13 @@ export function BgpNeighborModal({
                   />
                 </div>
 
-                {/* Peer Group */}
+                {/* Peer Group: an interface neighbor sets it under the interface node */}
+                {(!byInterface || peerGroup) && (
                 <div className="space-y-2">
                   <Label htmlFor="bgp-neighbor-peer-group">{t("form.peerGroup")}</Label>
                   <NamedListSelect id="bgp-neighbor-peer-group" value={peerGroup} names={peerGroups} onValueChange={setPeerGroup} />
                 </div>
+                )}
 
                 {/* Update Source */}
                 <div className="space-y-2">
@@ -1279,7 +1354,7 @@ export function BgpNeighborModal({
 
                 {availableAFIs.map((afi) => {
                   const isEnabled = !!addressFamilies[afi];
-                  const afConfig = addressFamilies[afi] || emptyAfConfig();
+                  const afConfig = addressFamilies[afi] || blankPeerAf();
                   return (
                     <div key={afi} className="space-y-3">
                       {/* AFI toggle */}
@@ -1299,331 +1374,15 @@ export function BgpNeighborModal({
 
                       {/* Per-AFI settings */}
                       {isEnabled && (
-                        <div className="ml-7 space-y-4 rounded-lg border p-3">
-                          {/* Route Maps */}
-                          <div className="grid grid-cols-2 gap-4">
-                            <div className="space-y-2">
-                              <Label htmlFor={`bgp-af-${afi}-rm-import`}>
-                                {t("form.routeMapImport")}
-                              </Label>
-                              <NamedListSelect
-                                id={`bgp-af-${afi}-rm-import`}
-                                value={afConfig.route_map_import ?? ""}
-                                names={routeMapNames}
-                                onValueChange={(v) =>
-                                  updateAfField(afi, "route_map_import", v || null)
-                                }
-                              />
-                            </div>
-                            <div className="space-y-2">
-                              <Label htmlFor={`bgp-af-${afi}-rm-export`}>
-                                {t("form.routeMapExport")}
-                              </Label>
-                              <NamedListSelect
-                                id={`bgp-af-${afi}-rm-export`}
-                                value={afConfig.route_map_export ?? ""}
-                                names={routeMapNames}
-                                onValueChange={(v) =>
-                                  updateAfField(afi, "route_map_export", v || null)
-                                }
-                              />
-                            </div>
-                          </div>
-
-                          {/* Boolean options */}
-                          <div className="space-y-3">
-                            {/* Soft Reconfiguration Inbound */}
-                            <div className="flex items-center space-x-3">
-                              <Checkbox
-                                id={`bgp-af-${afi}-soft-reconfig`}
-                                checked={afConfig.soft_reconfiguration_inbound}
-                                onCheckedChange={(checked) =>
-                                  updateAfField(
-                                    afi,
-                                    "soft_reconfiguration_inbound",
-                                    checked === true
-                                  )
-                                }
-                              />
-                              <Label
-                                htmlFor={`bgp-af-${afi}-soft-reconfig`}
-                                className="cursor-pointer"
-                              >
-                                {t("form.softReconfig")}
-                              </Label>
-                            </div>
-
-                            {/* Next-Hop Self */}
-                            {afHasLeaf(afi, "nexthop-self") && (
-                              <div className="flex items-center space-x-3">
-                                <Checkbox
-                                  id={`bgp-af-${afi}-nexthop-self`}
-                                  checked={afConfig.nexthop_self}
-                                  onCheckedChange={(checked) =>
-                                    updateAfField(
-                                      afi,
-                                      "nexthop_self",
-                                      checked === true
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-nexthop-self`}
-                                  className="cursor-pointer"
-                                >
-                                  {t("neighborModal.nexthopSelf")}
-                                </Label>
-                              </div>
-                            )}
-
-                            {/* Next-Hop Self Force (sub-option) */}
-                            {afConfig.nexthop_self && (
-                              <div className="flex items-center space-x-3 pl-6">
-                                <Checkbox
-                                  id={`bgp-af-${afi}-nexthop-self-force`}
-                                  checked={afConfig.nexthop_self_force}
-                                  onCheckedChange={(checked) =>
-                                    updateAfField(
-                                      afi,
-                                      "nexthop_self_force",
-                                      checked === true
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-nexthop-self-force`}
-                                  className="cursor-pointer"
-                                >
-                                  {t("neighborModal.force")}
-                                </Label>
-                              </div>
-                            )}
-
-                            {/* Route Reflector Client */}
-                            <div className="flex items-center space-x-3">
-                              <Checkbox
-                                id={`bgp-af-${afi}-rr-client`}
-                                checked={afConfig.route_reflector_client}
-                                onCheckedChange={(checked) =>
-                                  updateAfField(
-                                    afi,
-                                    "route_reflector_client",
-                                    checked === true
-                                  )
-                                }
-                              />
-                              <Label
-                                htmlFor={`bgp-af-${afi}-rr-client`}
-                                className="cursor-pointer"
-                              >
-                                {t("form.routeReflectorClient")}
-                              </Label>
-                            </div>
-
-                            {/* Default Originate */}
-                            {afHasLeaf(afi, "default-originate") && (
-                              <div className="flex items-center space-x-3">
-                                <Checkbox
-                                  id={`bgp-af-${afi}-default-originate`}
-                                  checked={afConfig.default_originate}
-                                  onCheckedChange={(checked) =>
-                                    updateAfField(
-                                      afi,
-                                      "default_originate",
-                                      checked === true
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-default-originate`}
-                                  className="cursor-pointer"
-                                >
-                                  {t("neighborModal.defaultOriginate")}
-                                </Label>
-                              </div>
-                            )}
-
-                            {/* Default Originate Route Map (sub-option) */}
-                            {afConfig.default_originate && (
-                              <div className="space-y-2 pl-6">
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-default-originate-rm`}
-                                >
-                                  {t("neighborModal.defaultOriginateRouteMap")}
-                                </Label>
-                                <NamedListSelect
-                                  id={`bgp-af-${afi}-default-originate-rm`}
-                                  value={afConfig.default_originate_route_map ?? ""}
-                                  names={routeMapNames}
-                                  onValueChange={(v) =>
-                                    updateAfField(afi, "default_originate_route_map", v || null)
-                                  }
-                                />
-                              </div>
-                            )}
-
-                            {/* AS Override */}
-                            {afHasLeaf(afi, "as-override") && (
-                              <div className="flex items-center space-x-3">
-                                <Checkbox
-                                  id={`bgp-af-${afi}-as-override`}
-                                  checked={afConfig.as_override}
-                                  onCheckedChange={(checked) =>
-                                    updateAfField(
-                                      afi,
-                                      "as_override",
-                                      checked === true
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-as-override`}
-                                  className="cursor-pointer"
-                                >
-                                  {t("neighborModal.asOverride")}
-                                </Label>
-                              </div>
-                            )}
-
-                            {/* Remove Private AS */}
-                            {afHasLeaf(afi, "remove-private-as") && (
-                              <div className="flex items-center space-x-3">
-                                <Checkbox
-                                  id={`bgp-af-${afi}-remove-private-as`}
-                                  checked={afConfig.remove_private_as}
-                                  onCheckedChange={(checked) =>
-                                    updateAfField(
-                                      afi,
-                                      "remove_private_as",
-                                      checked === true
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-remove-private-as`}
-                                  className="cursor-pointer"
-                                >
-                                  {t("neighborModal.removePrivateAs")}
-                                </Label>
-                              </div>
-                            )}
-
-                            {/* Remove Private AS All (sub-option) */}
-                            {afConfig.remove_private_as && (
-                              <div className="flex items-center space-x-3 pl-6">
-                                <Checkbox
-                                  id={`bgp-af-${afi}-remove-private-as-all`}
-                                  checked={afConfig.remove_private_as_all}
-                                  onCheckedChange={(checked) =>
-                                    updateAfField(
-                                      afi,
-                                      "remove_private_as_all",
-                                      checked === true
-                                    )
-                                  }
-                                />
-                                <Label
-                                  htmlFor={`bgp-af-${afi}-remove-private-as-all`}
-                                  className="cursor-pointer"
-                                >
-                                  {t("neighborModal.all")}
-                                </Label>
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Numeric fields */}
-                          <div className="grid grid-cols-3 gap-4">
-                            {/* Maximum Prefix */}
-                            {afHasLeaf(afi, "maximum-prefix") && (
-                              <div className="space-y-2">
-                                <Label htmlFor={`bgp-af-${afi}-max-prefix`}>
-                                  {t("neighborModal.maximumPrefix")}
-                                </Label>
-                                <Input
-                                  id={`bgp-af-${afi}-max-prefix`}
-                                  type="number"
-                                  value={
-                                    afConfig.maximum_prefix != null
-                                      ? String(afConfig.maximum_prefix)
-                                      : ""
-                                  }
-                                  onChange={(e) =>
-                                    updateAfField(
-                                      afi,
-                                      "maximum_prefix",
-                                      e.target.value
-                                        ? Number(e.target.value)
-                                        : null
-                                    )
-                                  }
-                                  placeholder={t("neighborModal.maxPrefixesPlaceholder")}
-                                  min={MAXIMUM_PREFIX_RANGE.min}
-                                  max={MAXIMUM_PREFIX_RANGE.max}
-                                />
-                              </div>
-                            )}
-
-                            {/* Allowas-In Number */}
-                            {afHasLeaf(afi, "allowas-in") && (
-                              <div className="space-y-2">
-                                <Label htmlFor={`bgp-af-${afi}-allowas-in`}>
-                                  {t("neighborModal.allowasIn")}
-                                </Label>
-                                <Input
-                                  id={`bgp-af-${afi}-allowas-in`}
-                                  type="number"
-                                  value={
-                                    afConfig.allowas_in_number != null
-                                      ? String(afConfig.allowas_in_number)
-                                      : ""
-                                  }
-                                  onChange={(e) =>
-                                    updateAfField(
-                                      afi,
-                                      "allowas_in_number",
-                                      e.target.value
-                                        ? Number(e.target.value)
-                                        : null
-                                    )
-                                  }
-                                  placeholder={t("neighborModal.count")}
-                                  min={ALLOWAS_IN_RANGE.min}
-                                  max={ALLOWAS_IN_RANGE.max}
-                                />
-                              </div>
-                            )}
-
-                            {/* Weight */}
-                            {afHasLeaf(afi, "weight") && (
-                              <div className="space-y-2">
-                                <Label htmlFor={`bgp-af-${afi}-weight`}>
-                                  {t("neighborModal.weight")}
-                                </Label>
-                                <Input
-                                  id={`bgp-af-${afi}-weight`}
-                                  type="number"
-                                  value={
-                                    afConfig.weight != null
-                                      ? String(afConfig.weight)
-                                      : ""
-                                  }
-                                  onChange={(e) =>
-                                    updateAfField(
-                                      afi,
-                                      "weight",
-                                      e.target.value
-                                        ? Number(e.target.value)
-                                        : null
-                                    )
-                                  }
-                                  placeholder={t("neighborModal.weight")}
-                                  min={WEIGHT_RANGE.min}
-                                  max={WEIGHT_RANGE.max}
-                                />
-                              </div>
-                            )}
-                          </div>
+                        <div className="ml-7 rounded-lg border p-3">
+                          <BgpPeerAfFields
+                            idPrefix="bgp-af"
+                            afi={afi}
+                            af={afConfig}
+                            leaves={capabilities?.address_family_leaves?.neighbor?.[afi] ?? []}
+                            names={policyNames}
+                            onChange={(field, value) => updateAfField(afi, field, value)}
+                          />
                         </div>
                       )}
                     </div>

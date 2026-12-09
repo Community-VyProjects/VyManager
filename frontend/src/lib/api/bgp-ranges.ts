@@ -65,10 +65,11 @@ export const NEIGHBOR_RANGES: Record<NeighborRangeField, NumberRange> = {
   remoteAs: ASN_RANGE,
 };
 
-export type PeerGroupRangeField = "ebgpMultihop" | "ttlSecurityHops" | "bfdHoldTime" | "localAs" | "remoteAs";
+export type PeerGroupRangeField = "ebgpMultihop" | "port" | "ttlSecurityHops" | "bfdHoldTime" | "localAs" | "remoteAs";
 
 export const PEER_GROUP_RANGES: Record<PeerGroupRangeField, NumberRange> = {
   ebgpMultihop: EBGP_MULTIHOP_RANGE,
+  port: PORT_RANGE,
   ttlSecurityHops: TTL_SECURITY_RANGE,
   bfdHoldTime: BFD_HOLD_TIME_RANGE,
   localAs: ASN_RANGE,
@@ -262,10 +263,11 @@ function hostBitsZero(groups: string[], length: number): boolean {
   return !groups.join("").slice(length).includes("1");
 }
 
-export type NeighborAfRangeField = "maximumPrefix" | "allowasIn" | "weight";
+export type NeighborAfRangeField = "maximumPrefix" | "maximumPrefixOut" | "allowasIn" | "weight";
 
 export const NEIGHBOR_AF_RANGES: Record<NeighborAfRangeField, NumberRange> = {
   maximumPrefix: MAXIMUM_PREFIX_RANGE,
+  maximumPrefixOut: MAXIMUM_PREFIX_RANGE,
   allowasIn: ALLOWAS_IN_RANGE,
   weight: WEIGHT_RANGE,
 };

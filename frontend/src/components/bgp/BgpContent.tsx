@@ -51,13 +51,21 @@ import {
   BgpAddressFamily,
   BgpParameters,
   BgpBmpTarget,
+  type BgpWriteService,
   type VyOSResponse,
 } from "@/lib/api/bgp";
+import { EMPTY_POLICY_NAMES, type BgpPolicyNames } from "./BgpPeerAfFields";
+import { vrfService, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
+import { prefixListService } from "@/lib/api/prefix-list";
+import { accessListService } from "@/lib/api/access-list";
+import { asPathListService } from "@/lib/api/as-path-list";
 import { bfdService } from "@/lib/api/bfd";
 import { staticRoutesService } from "@/lib/api/static-routes";
 import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
+import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
+import { failedSaveMessage } from "./bgp-save-result";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
 import { answeredMessage, thrownMessage } from "@/lib/api-error";
@@ -95,14 +103,6 @@ import {
 import { isIPv4Address } from "@/lib/validators/ipv4-address";
 import { inRange } from "@/lib/validators/number-range";
 
-function failedSaveMessage(
-  result: { success: boolean; error?: string | null } | null | undefined,
-  fallback: string,
-): string | null {
-  if (!result || result.success !== false) return null;
-  return result.error || fallback;
-}
-
 /** null clears the leaf. undefined is not an integer inside MAXIMUM_PATHS_RANGE. */
 function maximumPathCount(raw: string): number | null | undefined {
   const text = raw.trim();
@@ -134,18 +134,42 @@ const PARAMETERS_RANGE_LABEL_KEYS = {
   distanceLocal: "content.params.distance.local",
 } as const satisfies Record<ParametersRangeField, string>;
 
+/** Address-family leaves the VPN card shows a control for. */
+const VPN_LEAVES = ["export", "import", "label", "nexthop", "rd", "route-map", "route-target"];
+
 /** A number input's text as a number, or null when empty. */
 function optionalNumber(raw: string): number | null {
   return raw.trim() ? Number(raw.trim()) : null;
 }
 
-export function BgpContent() {
+/**
+ * A host that shows this screen for its own copy of the BGP tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+export interface BgpScope {
+  /** Sends the saves below the host's node. */
+  service: BgpWriteService;
+  config: BgpConfig;
+  capabilities: BgpCapabilities;
+  canWrite: boolean;
+  /** The host's words where the page's own text speaks of the router-wide BGP instance. */
+  text: { overviewDescription: string; afDescription: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
+export function BgpContent({ scope }: { scope?: BgpScope }) {
   const t = useTranslations("bgp");
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.BGP);
-  const [config, setConfig] = useState<BgpConfig | null>(null);
-  const [capabilities, setCapabilities] = useState<BgpCapabilities | null>(null);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.BGP);
+  const service: BgpWriteService = scope?.service ?? bgpService;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
+  const [loadedConfig, setConfig] = useState<BgpConfig | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<BgpCapabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("overview");
@@ -172,6 +196,7 @@ export function BgpContent() {
   const [selectedAfi, setSelectedAfi] = useState<string>("");
   const [afNetworkPrefix, setAfNetworkPrefix] = useState("");
   const [afNetworkRouteMap, setAfNetworkRouteMap] = useState("");
+  const [afNetworkBackdoor, setAfNetworkBackdoor] = useState(false);
   const [afRedistProto, setAfRedistProto] = useState("");
   const [afRedistRouteMap, setAfRedistRouteMap] = useState("");
   const [afRedistMetric, setAfRedistMetric] = useState("");
@@ -187,8 +212,10 @@ export function BgpContent() {
 
   // Route-map, BFD profile and static table names for dropdowns
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
+  const [policyNames, setPolicyNames] = useState<BgpPolicyNames>(EMPTY_POLICY_NAMES);
   const [bfdProfileNames, setBfdProfileNames] = useState<string[]>([]);
   const [staticTableIds, setStaticTableIds] = useState<string[]>([]);
+  const [vrfInstances, setVrfInstances] = useState<VrfInstance[]>([]);
 
   // Parameters state
   const [paramsEditing, setParamsEditing] = useState(false);
@@ -212,33 +239,53 @@ export function BgpContent() {
     try {
       setLoading(true);
       setError(null);
-      const [configData, capData] = await Promise.all([
-        bgpService.getConfig(refresh),
-        bgpService.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capData);
+      // A host passes its own config and capabilities; only the pick lists load here.
+      if (!scoped) {
+        const [configData, capData] = await Promise.all([
+          bgpService.getConfig(refresh),
+          bgpService.getCapabilities(),
+        ]);
+        setConfig(configData);
+        setCapabilities(capData);
+      }
 
       // Load auxiliary data for dropdowns - these require separate permissions
       // so we catch errors silently and default to empty arrays
-      const [rmNames, bfdNames, tableIds] = await Promise.all([
+      const [rmNames, bfdNames, tableIds, vrfs, prefixLists, accessLists, asPathLists] = await Promise.all([
         routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => []),
         bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)).catch(() => []),
         staticRoutesService.getConfig().then((c) => c.routing_tables.map((rt) => String(rt.table_id))).catch(() => []),
+        vrfService.getConfig().then((c) => c.instances).catch((): VrfInstance[] => []),
+        prefixListService.getConfig().then((c) => ({
+          ipv4: c.ipv4_lists.map((pl) => pl.name),
+          ipv6: c.ipv6_lists.map((pl) => pl.name),
+        })).catch(() => EMPTY_POLICY_NAMES.prefixLists),
+        accessListService.getConfig().then((c) => ({
+          ipv4: c.ipv4_lists.map((al) => al.number),
+          ipv6: c.ipv6_lists.map((al) => al.number),
+        })).catch(() => EMPTY_POLICY_NAMES.accessLists),
+        asPathListService.getConfig().then((c) => c.as_path_lists.map((l) => l.name)).catch((): string[] => []),
       ]);
       setRouteMapNames(rmNames);
+      setPolicyNames({ routeMaps: rmNames, prefixLists, accessLists, asPathLists });
       setBfdProfileNames(bfdNames);
       setStaticTableIds(tableIds);
-
-      // Initialize selected AFI
-      const firstAfi = capData.address_family_types.global[0];
-      if (firstAfi) setSelectedAfi((prev) => prev || firstAfi);
+      setVrfInstances(vrfs);
     } catch (err) {
       setError(answeredMessage(err, t("content.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, scoped]);
+
+  // Initialize the selected AFI once the capabilities are known.
+  const firstAfi = capabilities?.address_family_types.global[0];
+  useEffect(() => {
+    if (firstAfi) setSelectedAfi((prev) => prev || firstAfi);
+  }, [firstAfi]);
+
+  /** Re-reads the device after a save: the host's own read in a host. */
+  const reload = () => (scope ? scope.reload() : loadData(true));
 
   useEffect(() => {
     setAfRedistProto("");
@@ -255,16 +302,19 @@ export function BgpContent() {
     setBmpBuffer(config?.bmp?.mirror_buffer_limit != null ? String(config.bmp.mirror_buffer_limit) : "");
   }, [config?.bmp?.mirror_buffer_limit]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [loadData, scopeConfig]);
 
   useEffect(() => {
+    // The tab query parameter belongs to the BGP page, not to a host's URL.
+    if (scoped) return;
     const tab = bgpTabFromSearch((key) => searchParams.get(key));
     if (tab) {
       setActiveTab(tab);
     }
-  }, [searchParams]);
+  }, [searchParams, scoped]);
 
   // Stats
   const neighborCount = config?.neighbors.length ?? 0;
@@ -298,13 +348,13 @@ export function BgpContent() {
     setOverviewSaving(true);
     setOverviewError(null);
     try {
-      const result = await bgpService.saveOverview(config, systemAs.trim(), routerId.trim(), keepalive.trim(), holdtime.trim());
+      const result = await service.saveOverview(config, systemAs.trim(), routerId.trim(), keepalive.trim(), holdtime.trim());
       const message = failedSaveMessage(result, t("content.saveOverviewFailed"));
       if (message) {
         setOverviewError(message);
         return;
       }
-      await loadData(true);
+      await reload();
       setOverviewEditing(false);
     } catch (err) {
       setOverviewError(thrownMessage(err, t("content.saveOverviewFailed")));
@@ -349,7 +399,7 @@ export function BgpContent() {
         clearError?.();
         const message = failedSaveMessage(await commit(), action.failedMessage);
         if (message) throw new Error(message);
-        await loadData(true);
+        await reload();
       },
     });
     setPageConfirmOpen(true);
@@ -369,18 +419,18 @@ export function BgpContent() {
   // ==========================================================================
 
   const handleCreateNeighbor = async (neighbor: BgpNeighbor) => {
-    const result = await bgpService.createNeighbor(neighbor);
+    const result = await service.createNeighbor(neighbor);
     const message = failedSaveMessage(result, t("content.saveFailed"));
     if (message) throw new Error(message);
-    await loadData(true);
+    await reload();
   };
 
   const handleUpdateNeighbor = async (neighbor: BgpNeighbor) => {
     if (!editingNeighbor) return;
-    const result = await bgpService.updateNeighbor(editingNeighbor, neighbor);
+    const result = await service.updateNeighbor(editingNeighbor, neighbor);
     const message = failedSaveMessage(result, t("content.saveFailed"));
     if (message) throw new Error(message);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -388,18 +438,18 @@ export function BgpContent() {
   // ==========================================================================
 
   const handleCreatePeerGroup = async (pg: BgpPeerGroup) => {
-    const result = await bgpService.createPeerGroup(pg);
+    const result = await service.createPeerGroup(pg);
     const message = failedSaveMessage(result, t("content.saveFailed"));
     if (message) throw new Error(message);
-    await loadData(true);
+    await reload();
   };
 
   const handleUpdatePeerGroup = async (pg: BgpPeerGroup) => {
     if (!editingPeerGroup) return;
-    const result = await bgpService.updatePeerGroup(editingPeerGroup, pg);
+    const result = await service.updatePeerGroup(editingPeerGroup, pg);
     const message = failedSaveMessage(result, t("content.saveFailed"));
     if (message) throw new Error(message);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -410,7 +460,10 @@ export function BgpContent() {
     (af) => af.afi === selectedAfi
   );
   const isL2vpnEvpn = selectedAfi === "l2vpn-evpn";
-  const evpnFlags = capabilities?.features.l2vpn_evpn_control_flags?.flags ?? [];
+  // advertise-all-vni has its own flag: it is refused below a VRF.
+  const evpnFlags = (capabilities?.features.l2vpn_evpn_control_flags?.flags ?? []).filter(
+    (flag) => flag !== "advertise-all-vni" || Boolean(capabilities?.features.l2vpn_evpn_advertise_all_vni?.supported),
+  );
   const evpnFlagsSupported = Boolean(capabilities?.features.l2vpn_evpn_control_flags?.supported);
 
   const handleAddNetwork = async () => {
@@ -427,7 +480,12 @@ export function BgpContent() {
     setAfSaving(true);
     setAfError(null);
     try {
-      const result = await bgpService.addNetwork(selectedAfi, prefix, afNetworkRouteMap.trim() || undefined);
+      const result = await service.addNetwork(
+        selectedAfi,
+        prefix,
+        afNetworkRouteMap.trim() || undefined,
+        afLeaves.includes("network backdoor") && afNetworkBackdoor,
+      );
       const message = failedSaveMessage(result, t("content.addNetworkFailed"));
       if (message) {
         setAfError(message);
@@ -435,7 +493,8 @@ export function BgpContent() {
       }
       setAfNetworkPrefix("");
       setAfNetworkRouteMap("");
-      await loadData(true);
+      setAfNetworkBackdoor(false);
+      await reload();
     } catch (err) {
       setAfError(thrownMessage(err, t("content.addNetworkFailed")));
     } finally {
@@ -476,7 +535,7 @@ export function BgpContent() {
     setAfSaving(true);
     setAfError(null);
     try {
-      const result = await bgpService.addRedistribute(selectedAfi, afRedistProto, afRedistRouteMap.trim() || undefined, afRedistMetric.trim() || undefined);
+      const result = await service.addRedistribute(selectedAfi, afRedistProto, afRedistRouteMap.trim() || undefined, afRedistMetric.trim() || undefined);
       const message = failedSaveMessage(result, t("content.addRedistributeFailed"));
       if (message) {
         setAfError(message);
@@ -485,7 +544,7 @@ export function BgpContent() {
       setAfRedistProto("");
       setAfRedistRouteMap("");
       setAfRedistMetric("");
-      await loadData(true);
+      await reload();
     } catch (err) {
       setAfError(thrownMessage(err, t("content.addRedistributeFailed")));
     } finally {
@@ -507,7 +566,7 @@ export function BgpContent() {
     setAfSaving(true);
     setAfError(null);
     try {
-      const result = await bgpService.addAggregateAddress(selectedAfi, prefix, afAggAsSet, afAggSummaryOnly, afAggRouteMap.trim() || undefined);
+      const result = await service.addAggregateAddress(selectedAfi, prefix, afAggAsSet, afAggSummaryOnly, afAggRouteMap.trim() || undefined);
       const message = failedSaveMessage(result, t("content.addAggregateFailed"));
       if (message) {
         setAfError(message);
@@ -517,7 +576,7 @@ export function BgpContent() {
       setAfAggAsSet(false);
       setAfAggSummaryOnly(false);
       setAfAggRouteMap("");
-      await loadData(true);
+      await reload();
     } catch (err) {
       setAfError(thrownMessage(err, t("content.addAggregateFailed")));
     } finally {
@@ -536,7 +595,7 @@ export function BgpContent() {
     setAfSaving(true);
     setAfError(null);
     try {
-      const result = await bgpService.saveMaximumPaths(
+      const result = await service.saveMaximumPaths(
         selectedAfi,
         loaded?.maximum_paths_ebgp ?? null,
         loaded?.maximum_paths_ibgp ?? null,
@@ -548,7 +607,7 @@ export function BgpContent() {
         setAfError(message);
         return;
       }
-      await loadData(true);
+      await reload();
     } catch (err) {
       setAfError(thrownMessage(err, t("content.saveFailed")));
     } finally {
@@ -609,7 +668,7 @@ export function BgpContent() {
     setParamsSaving(true);
     setParamsError(null);
     try {
-      const result = await bgpService.saveParameters(config.parameters, {
+      const result = await service.saveParameters(config.parameters, {
         ...editParams,
         cluster_id: editParams.cluster_id?.trim() || null,
       });
@@ -618,7 +677,7 @@ export function BgpContent() {
         setParamsError(message);
         return;
       }
-      await loadData(true);
+      await reload();
       setParamsEditing(false);
     } catch (err) {
       setParamsError(thrownMessage(err, t("content.saveParamsFailed")));
@@ -649,6 +708,7 @@ export function BgpContent() {
   };
 
   const afLeaves = capabilities?.address_family_leaves?.global?.[selectedAfi] ?? [];
+  const networkBackdoor = afLeaves.includes("network backdoor");
   const peerGroupMembers = peerGroupMembersOf(config?.neighbors ?? []);
   const afRedistributeAll = (selectedAfi === "ipv6-unicast"
     ? capabilities?.features.redistribute.protocols["ipv6-unicast"]
@@ -682,32 +742,58 @@ export function BgpContent() {
 
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">BGP</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("content.subtitle")}
-                {config?.system_as && (
-                  <span className="ml-2 font-mono text-foreground">AS {config.system_as}</span>
-                )}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {/* A host has its own title and refresh. */}
+            {!scoped && (
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">BGP</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("content.subtitle")}
+                  {config?.system_as && (
+                    <span className="ml-2 font-mono text-foreground">AS {config.system_as}</span>
+                  )}
+                </p>
+              </div>
+            )}
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => loadData(true)}
-                disabled={loading}
-              >
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {tc("refresh")}
-              </Button>
+              {hasWritePermission && config?.configured && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="text-destructive hover:text-destructive"
+                  onClick={() =>
+                    confirmChange({
+                      title: t("content.deleteBgp.title"),
+                      description: scope ? scope.text.deleteDescription : t("content.deleteBgp.description"),
+                      confirmLabel: t("content.deleteBgp.confirm"),
+                      failedMessage: t("content.saveFailed"),
+                      destructive: true,
+                      commit: () => service.deleteBgp(),
+                    })
+                  }
+                >
+                  <Trash2 className="h-4 w-4 mr-2" />
+                  {t("content.deleteBgp.title")}
+                </Button>
+              )}
+              {!scoped && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => loadData(true)}
+                  disabled={loading}
+                >
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
@@ -775,7 +861,7 @@ export function BgpContent() {
         </div>
 
         {/* Tabs Content */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("content.overviewTab")}</TabsTrigger>
@@ -808,7 +894,7 @@ export function BgpContent() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-muted-foreground">
-                    {t("content.overview.description")}
+                    {scope ? scope.text.overviewDescription : t("content.overview.description")}
                   </p>
                   {!hasWritePermission ? null : !overviewEditing ? (
                     <Button size="sm" variant="outline" onClick={handleOverviewEdit}>
@@ -836,6 +922,12 @@ export function BgpContent() {
                 {overviewError && (
                   <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm">
                     {overviewError}
+                  </div>
+                )}
+
+                {config && !config.configured && (
+                  <div className="p-3 rounded-md bg-muted text-muted-foreground text-sm">
+                    {t("content.overview.notConfiguredHint")}
                   </div>
                 )}
 
@@ -1086,7 +1178,7 @@ export function BgpContent() {
                                         confirmLabel: t("deleteNeighbor.confirm"),
                                         failedMessage: t("content.saveFailed"),
                                         destructive: true,
-                                        commit: () => bgpService.deleteNeighbor(neighbor.address),
+                                        commit: () => service.deleteNeighbor(neighbor.address),
                                       })
                                     }
                                   >
@@ -1247,7 +1339,7 @@ export function BgpContent() {
                                           confirmLabel: t("deletePeerGroup.confirm"),
                                           failedMessage: t("content.saveFailed"),
                                           destructive: true,
-                                          commit: () => bgpService.deletePeerGroup(pg.name),
+                                          commit: () => service.deletePeerGroup(pg.name),
                                         })
                                       }
                                     >
@@ -1273,7 +1365,7 @@ export function BgpContent() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between">
                   <p className="text-sm text-muted-foreground">
-                    {t("content.af.description")}
+                    {scope ? scope.text.afDescription : t("content.af.description")}
                   </p>
                   <Select value={selectedAfi} onValueChange={setSelectedAfi}>
                     <SelectTrigger className="w-[220px]">
@@ -1320,7 +1412,7 @@ export function BgpContent() {
                                         confirmLabel: tc("save"),
                                         failedMessage: t("content.evpnFlagFailed"),
                                         clearError: () => setAfError(null),
-                                        commit: () => bgpService.setL2vpnEvpnFlag(flag, c === true),
+                                        commit: () => service.setL2vpnEvpnFlag(flag, c === true),
                                       })
                                     }
                                   />
@@ -1350,6 +1442,7 @@ export function BgpContent() {
                               <TableRow>
                                 <TableHead>{t("content.prefix")}</TableHead>
                                 <TableHead>{t("content.routeMap")}</TableHead>
+                                {networkBackdoor && <TableHead>{t("content.af.backdoor")}</TableHead>}
                                 {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                               </TableRow>
                             </TableHeader>
@@ -1358,6 +1451,27 @@ export function BgpContent() {
                                 <TableRow key={net.prefix}>
                                   <TableCell className="font-mono">{net.prefix}</TableCell>
                                   <TableCell>{net.route_map || <span className="text-muted-foreground">-</span>}</TableCell>
+                                  {networkBackdoor && (
+                                    <TableCell>
+                                      {hasWritePermission ? (
+                                        <Checkbox
+                                          aria-label={`${t("content.af.backdoor")} ${net.prefix}`}
+                                          checked={net.backdoor}
+                                          disabled={afSaving}
+                                          onCheckedChange={(c) =>
+                                            confirmChange({
+                                              title: t("content.applyChange"),
+                                              description: `${net.prefix}: ${t("content.af.backdoor")}`,
+                                              confirmLabel: tc("save"),
+                                              failedMessage: t("content.saveFailed"),
+                                              clearError: () => setAfError(null),
+                                              commit: () => service.setNetworkBackdoor(selectedAfi, net.prefix, c === true),
+                                            })
+                                          }
+                                        />
+                                      ) : net.backdoor ? t("content.yes") : t("content.no")}
+                                    </TableCell>
+                                  )}
                                   {hasWritePermission && (
                                     <TableCell className="text-right">
                                       <Button
@@ -1373,7 +1487,7 @@ export function BgpContent() {
                                             failedMessage: t("content.deleteNetworkFailed"),
                                             destructive: true,
                                             clearError: () => setAfError(null),
-                                            commit: () => bgpService.deleteNetwork(selectedAfi, net.prefix),
+                                            commit: () => service.deleteNetwork(selectedAfi, net.prefix),
                                           })
                                         }
                                         disabled={afSaving}
@@ -1403,6 +1517,16 @@ export function BgpContent() {
                               <Label htmlFor="bgp-af-network-route-map" className="text-xs">{t("content.routeMapOptional")}</Label>
                               <NamedListSelect id="bgp-af-network-route-map" value={afNetworkRouteMap} names={routeMapNames} onValueChange={setAfNetworkRouteMap} />
                             </div>
+                            {networkBackdoor && (
+                              <div className="flex items-center gap-1.5 pb-2">
+                                <Checkbox
+                                  id="bgp-af-network-backdoor"
+                                  checked={afNetworkBackdoor}
+                                  onCheckedChange={(c) => setAfNetworkBackdoor(c === true)}
+                                />
+                                <Label htmlFor="bgp-af-network-backdoor" className="text-xs cursor-pointer">{t("content.af.backdoor")}</Label>
+                              </div>
+                            )}
                             <Button size="sm" onClick={handleAddNetwork} disabled={afSaving || !afNetworkPrefix.trim()}>
                               {afSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4 mr-1" />}
                               {tc("add")}
@@ -1454,8 +1578,8 @@ export function BgpContent() {
                                             destructive: true,
                                             clearError: () => setAfError(null),
                                             commit: () => (rd.protocol === "table" && rd.table
-                                              ? bgpService.deleteRedistributeTable(selectedAfi, rd.table)
-                                              : bgpService.deleteRedistribute(selectedAfi, rd.protocol)),
+                                              ? service.deleteRedistributeTable(selectedAfi, rd.table)
+                                              : service.deleteRedistribute(selectedAfi, rd.protocol)),
                                           })
                                         }
                                         disabled={afSaving}
@@ -1529,7 +1653,7 @@ export function BgpContent() {
                                 setAfSaving(true);
                                 setAfError(null);
                                 try {
-                                  const result = await bgpService.addRedistributeTable(
+                                  const result = await service.addRedistributeTable(
                                     selectedAfi,
                                     table,
                                     afRedistRouteMap.trim() || undefined,
@@ -1543,7 +1667,7 @@ export function BgpContent() {
                                   setAfRedistTable("");
                                   setAfRedistRouteMap("");
                                   setAfRedistMetric("");
-                                  await loadData(true);
+                                  await reload();
                                 } catch (err) {
                                   setAfError(thrownMessage(err, t("content.addRedistributeFailed")));
                                 } finally {
@@ -1601,7 +1725,7 @@ export function BgpContent() {
                                             failedMessage: t("content.deleteAggregateFailed"),
                                             destructive: true,
                                             clearError: () => setAfError(null),
-                                            commit: () => bgpService.deleteAggregateAddress(selectedAfi, agg.prefix),
+                                            commit: () => service.deleteAggregateAddress(selectedAfi, agg.prefix),
                                           })
                                         }
                                         disabled={afSaving}
@@ -1657,6 +1781,31 @@ export function BgpContent() {
                         )}
                       </CardContent>
                     </Card>
+                    )}
+
+                    {afLeaves.includes("distance") && (
+                      <BgpAfDistanceCard
+                        key={`distance-${selectedAfi}`}
+                        afi={selectedAfi}
+                        af={currentAf}
+                        service={service}
+                        canEdit={hasWritePermission}
+                        onSaved={reload}
+                      />
+                    )}
+
+                    {VPN_LEAVES.some((leaf) => afLeaves.includes(leaf)) && (
+                      <BgpAfVpnCard
+                        key={`vpn-${selectedAfi}`}
+                        afi={selectedAfi}
+                        af={currentAf}
+                        leaves={afLeaves}
+                        routeMapNames={routeMapNames}
+                        vrfs={vrfInstances}
+                        service={service}
+                        canEdit={hasWritePermission}
+                        onSaved={reload}
+                      />
                     )}
 
                     {/* Maximum Paths */}
@@ -2093,13 +2242,13 @@ export function BgpContent() {
                         setBmpSaving(true);
                         setBmpError(null);
                         try {
-                          const result = await bgpService.setBmpMirrorBufferLimit(optionalNumber(bmpBuffer));
+                          const result = await service.setBmpMirrorBufferLimit(optionalNumber(bmpBuffer));
                           const message = failedSaveMessage(result, t("content.saveFailed"));
                           if (message) {
                             setBmpError(message);
                             return;
                           }
-                          await loadData(true);
+                          await reload();
                         } catch (err) {
                           setBmpError(thrownMessage(err, t("content.saveFailed")));
                         } finally {
@@ -2156,7 +2305,7 @@ export function BgpContent() {
                             source_interface: null,
                             monitors: [],
                           };
-                          const result = await bgpService.saveBmpTarget(null, created);
+                          const result = await service.saveBmpTarget(null, created);
                           const message = failedSaveMessage(result, t("content.saveFailed"));
                           if (message) {
                             setBmpError(message);
@@ -2167,7 +2316,7 @@ export function BgpContent() {
                           setBmpPort("");
                           setBmpMinRetry("");
                           setBmpMaxRetry("");
-                          await loadData(true);
+                          await reload();
                         } catch (err) {
                           setBmpError(thrownMessage(err, t("content.saveFailed")));
                         } finally {
@@ -2197,7 +2346,7 @@ export function BgpContent() {
                               destructive: true,
                               clearError: () => setBmpError(null),
                               commit: async () => {
-                                const result = await bgpService.deleteBmpTarget(target.name);
+                                const result = await service.deleteBmpTarget(target.name);
                                 if (result.success !== false) {
                                   // A target re-created under this name starts from its loaded values.
                                   setBmpEdits((prev) => {
@@ -2259,7 +2408,7 @@ export function BgpContent() {
                                 min_retry: optionalNumber(minRetry),
                                 max_retry: optionalNumber(maxRetry),
                               };
-                              const result = await bgpService.saveBmpTarget(target, updated);
+                              const result = await service.saveBmpTarget(target, updated);
                               const message = failedSaveMessage(result, t("content.saveFailed"));
                               if (message) {
                                 setBmpError(message);
@@ -2270,7 +2419,7 @@ export function BgpContent() {
                                 delete next[target.name];
                                 return next;
                               });
-                              await loadData(true);
+                              await reload();
                             } catch (err) {
                               setBmpError(thrownMessage(err, t("content.saveFailed")));
                             } finally {
@@ -2287,7 +2436,7 @@ export function BgpContent() {
                           checked={target.mirror}
                           disabled={!hasWritePermission || bmpSaving}
                           onCheckedChange={(checked) =>
-                            confirmChange({ ...bmpChange(target.name), commit: () => bgpService.saveBmpTarget(target, { ...target, mirror: checked === true }) })
+                            confirmChange({ ...bmpChange(target.name), commit: () => service.saveBmpTarget(target, { ...target, mirror: checked === true }) })
                           }
                         />
                         <Label htmlFor={`bmp-mirror-${target.name}`}>{t("content.bmp.mirror")}</Label>
@@ -2300,7 +2449,7 @@ export function BgpContent() {
                             disabled={!hasWritePermission || bmpSaving}
                             noneOption={{ label: tc("none"), value: "" }}
                             onValueChange={(value) =>
-                              confirmChange({ ...bmpChange(target.name), commit: () => bgpService.setBmpSourceInterface(target.name, value || null) })
+                              confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpSourceInterface(target.name, value || null) })
                             }
                           />
                         </div>
@@ -2316,7 +2465,7 @@ export function BgpContent() {
                                   checked={target.monitors.some((item) => item.afi === afi && item.policy === policy)}
                                   disabled={!hasWritePermission || bmpSaving}
                                   onCheckedChange={(checked) =>
-                                    confirmChange({ ...bmpChange(target.name), commit: () => bgpService.setBmpMonitor(target.name, afi, policy, checked === true) })
+                                    confirmChange({ ...bmpChange(target.name), commit: () => service.setBmpMonitor(target.name, afi, policy, checked === true) })
                                   }
                                 />
                                 <Label htmlFor={`bmp-${target.name}-${afi}-${policy}`}>{policy}</Label>
@@ -2348,7 +2497,8 @@ export function BgpContent() {
         peerGroupMembers={peerGroupMembers}
         configuredAddresses={config?.neighbors.map((n) => n.address) ?? []}
         capabilities={capabilities}
-        routeMapNames={routeMapNames}
+        policyNames={policyNames}
+        deterministicMed={config?.parameters.deterministic_med ?? false}
         bfdProfileNames={bfdProfileNames}
         onSubmit={editingNeighbor ? handleUpdateNeighbor : handleCreateNeighbor}
       />
@@ -2364,7 +2514,8 @@ export function BgpContent() {
         systemAs={config?.system_as ?? null}
         peerGroupMembers={peerGroupMembers}
         capabilities={capabilities}
-        routeMapNames={routeMapNames}
+        policyNames={policyNames}
+        deterministicMed={config?.parameters.deterministic_med ?? false}
         bfdProfileNames={bfdProfileNames}
         onSubmit={editingPeerGroup ? handleUpdatePeerGroup : handleCreatePeerGroup}
       />

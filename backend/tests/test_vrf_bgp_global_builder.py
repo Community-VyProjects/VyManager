@@ -45,6 +45,8 @@ NOT_IN_VRF_TREE = [
     "set_parameters_output_queue_limit",
     "delete_parameters_output_queue_limit",
 ]
+#: Sets FRR refuses below a VRF on both labs; the delete stays shared.
+DEFAULT_VRF_ONLY = ["set_af_l2vpn_evpn_advertise_all_vni"]
 
 
 def _ops():
@@ -59,7 +61,7 @@ def _ops():
 
 
 OPS = _ops()
-SHARED_OPS = [(name, args) for name, args in OPS if name not in NOT_IN_VRF_TREE]
+SHARED_OPS = [(name, args) for name, args in OPS if name not in NOT_IN_VRF_TREE + DEFAULT_VRF_ONLY]
 
 
 def _vrf_name(name: str) -> str:
@@ -78,7 +80,7 @@ def _run_vrf(version: str, name: str, args):
 def test_the_global_builder_has_ops():
     # The parametrized cases below are not vacuous.
     assert len(OPS) > 400
-    assert len(SHARED_OPS) == len(OPS) - len(NOT_IN_VRF_TREE)
+    assert len(SHARED_OPS) == len(OPS) - len(NOT_IN_VRF_TREE) - len(DEFAULT_VRF_ONLY)
     assert {
         "set_system_as", "delete_bgp", "set_af_rd_vpn_export", "delete_af_rd_vpn_export",
         "set_af_distance_external", "set_peer_group_port",
@@ -109,6 +111,13 @@ def test_queue_limits_are_refused_below_a_vrf(version, name):
     args = ["100"] if name.startswith("set_") else []
     with pytest.raises(ValueError, match=r"^bgp (input|output)-queue-limit is not supported in a VRF$") as error:
         _run_vrf(version, name, args)
+    assert not isinstance(error.value, ArityError)
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_advertise_all_vni_set_is_refused_below_a_vrf(version):
+    with pytest.raises(ValueError, match=r"^bgp l2vpn-evpn-advertise-all-vni is not supported in a VRF$") as error:
+        _run_vrf(version, "set_af_l2vpn_evpn_advertise_all_vni", [])
     assert not isinstance(error.value, ArityError)
 
 
@@ -169,7 +178,7 @@ def test_gate_reads_the_global_mapper_not_the_version(monkeypatch):
     ("set_vrf_bgp_af_distance_prefix", "ipv4-unicast,,100"),
     # A value on an op that takes none would widen it: the whole node goes.
     ("set_vrf_bgp_parameters_log_neighbor_changes", "x"),
-    ("set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni", "l2vpn-evpn"),
+    ("set_vrf_bgp_af_l2vpn_evpn_advertise_default_gw", "l2vpn-evpn"),
     ("delete_vrf_bgp_parameters_bestpath", "med"),
     ("delete_vrf_bgp_listen_limit", "10"),
     ("delete_vrf_bgp", "system-as"),
@@ -208,7 +217,7 @@ def test_capabilities_carry_the_global_bgp_capabilities(version):
     capabilities = VrfBatchBuilder(version).get_capabilities()
     expected = BgpBatchBuilder(version).get_capabilities()
     # The differences below a VRF.
-    for flag in ("input_queue_limit", "output_queue_limit"):
+    for flag in ("input_queue_limit", "output_queue_limit", "l2vpn_evpn_advertise_all_vni"):
         expected["features"][flag]["supported"] = False
     assert capabilities["bgp"] == expected
     # One flag per leaf: the VRF tab reads the BGP section, not a second copy.

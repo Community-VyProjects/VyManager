@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import * as bgpEntities from "@/components/vrf/schema/bgpEntities";
 import * as dhcpEntities from "@/components/vrf/schema/dhcpEntities";
 import * as dhcpv6Entities from "@/components/vrf/schema/dhcpv6Entities";
 import * as ospfEntities from "@/components/vrf/schema/ospfEntities";
@@ -31,80 +30,78 @@ function save(fields: FieldSpec[], raw: SchemaRaw, edits: Record<string, SchemaV
   };
 }
 
-const PASSWORD: FieldSpec = { op: "vrf_bgp_neighbor_password", label: "Password", type: "text", path: ["password"] };
-const DESCRIPTION: FieldSpec = { op: "vrf_bgp_neighbor_description", label: "Description", type: "text", path: ["description"] };
-const NEIGHBOR = [PASSWORD, DESCRIPTION];
-const PEER = ["BLUE", "192.0.2.2"];
-const STORED: SchemaRaw = { password: MASKED_SECRET, description: "peer" };
+const PASSWORD: FieldSpec = {
+  op: "vrf_ospf_interface_authentication_plaintext_password",
+  delOp: "vrf_ospf_interface_authentication",
+  label: "Plaintext password",
+  type: "text",
+  path: ["authentication", "plaintext-password"],
+};
+const AREA: FieldSpec = { op: "vrf_ospf_interface_area", label: "Area", type: "text", path: ["area"] };
+const INTERFACE = [PASSWORD, AREA];
+const IFACE = ["BLUE", "eth1"];
+const STORED: SchemaRaw = { authentication: { "plaintext-password": MASKED_SECRET }, area: "0" };
 
 describe("VRF schema secret fields", () => {
   it("loads the masked secret as the mask", () => {
-    assert.equal(initial(NEIGHBOR, STORED)[PASSWORD.op], MASKED_SECRET);
-    assert.equal(initial(NEIGHBOR, {})[PASSWORD.op], "");
+    assert.equal(initial(INTERFACE, STORED)[PASSWORD.op], MASKED_SECRET);
+    assert.equal(initial(INTERFACE, {})[PASSWORD.op], "");
   });
 
   it("skips an unchanged mask while another field changes", () => {
-    const { problem, ops } = save(NEIGHBOR, STORED, { [DESCRIPTION.op]: "core" }, PEER);
+    const { problem, ops } = save(INTERFACE, STORED, { [AREA.op]: "1" }, IFACE);
     assert.equal(problem, null);
-    assert.deepEqual(ops, [{ op: "set_vrf_bgp_neighbor_description", value: "BLUE,192.0.2.2,core" }]);
+    assert.deepEqual(ops, [{ op: "set_vrf_ospf_interface_area", value: "BLUE,eth1,1" }]);
   });
 
   it("treats a padded mask on a stored secret as unchanged", () => {
-    const { problem, ops } = save(NEIGHBOR, STORED, { [PASSWORD.op]: ` ${MASKED_SECRET} ` }, PEER);
+    const { problem, ops } = save(INTERFACE, STORED, { [PASSWORD.op]: ` ${MASKED_SECRET} ` }, IFACE);
     assert.equal(problem, null);
     assert.deepEqual(ops, []);
   });
 
   it("sets a new secret, trimmed", () => {
-    const { problem, ops } = save(NEIGHBOR, STORED, { [PASSWORD.op]: "  s3cret,x " }, PEER);
+    const { problem, ops } = save(INTERFACE, STORED, { [PASSWORD.op]: "  s3cret,x " }, IFACE);
     assert.equal(problem, null);
-    assert.deepEqual(ops, [{ op: "set_vrf_bgp_neighbor_password", value: "BLUE,192.0.2.2,s3cret,x" }]);
+    assert.deepEqual(ops, [{ op: "set_vrf_ospf_interface_authentication_plaintext_password", value: "BLUE,eth1,s3cret,x" }]);
   });
 
-  it("deletes a cleared secret by name only", () => {
-    const { problem, ops } = save(NEIGHBOR, STORED, { [PASSWORD.op]: "   " }, PEER);
+  it("deletes a cleared secret by its parent delete, without a value", () => {
+    const { problem, ops } = save(INTERFACE, STORED, { [PASSWORD.op]: "   " }, IFACE);
     assert.equal(problem, null);
-    assert.deepEqual(ops, [{ op: "delete_vrf_bgp_neighbor_password", value: "BLUE,192.0.2.2" }]);
+    assert.deepEqual(ops, [{ op: "delete_vrf_ospf_interface_authentication", value: "BLUE,eth1" }]);
   });
 
   it("rejects a typed mask on an unset secret", () => {
-    assert.equal(save(NEIGHBOR, {}, { [PASSWORD.op]: MASKED_SECRET }, PEER).problem, PASSWORD);
-    assert.equal(save(NEIGHBOR, {}, { [PASSWORD.op]: ` ${MASKED_SECRET}` }, PEER).problem, PASSWORD);
+    assert.equal(save(INTERFACE, {}, { [PASSWORD.op]: MASKED_SECRET }, IFACE).problem, PASSWORD);
+    assert.equal(save(INTERFACE, {}, { [PASSWORD.op]: ` ${MASKED_SECRET}` }, IFACE).problem, PASSWORD);
   });
 
   it("does not treat a mask in a non-secret field as a problem", () => {
-    assert.equal(save(NEIGHBOR, {}, { [DESCRIPTION.op]: MASKED_SECRET }, PEER).problem, null);
+    assert.equal(save(INTERFACE, {}, { [AREA.op]: MASKED_SECRET }, IFACE).problem, null);
   });
 
   it("emits nothing for blank input on unset leaves", () => {
-    assert.deepEqual(save(NEIGHBOR, {}, { [PASSWORD.op]: "  ", [DESCRIPTION.op]: " " }, PEER).ops, []);
+    assert.deepEqual(save(INTERFACE, {}, { [PASSWORD.op]: "  ", [AREA.op]: " " }, IFACE).ops, []);
   });
 });
 
 describe("VRF schema op order and list compare", () => {
-  const EXPORT: FieldSpec = {
-    op: "vrf_bgp_neighbor_af_route_map_export",
-    delOp: "vrf_bgp_neighbor_af_route_map",
-    label: "Route-map export",
-    type: "text",
-    path: ["route-map", "export"],
-  };
-  const IMPORT: FieldSpec = {
-    op: "vrf_bgp_neighbor_af_route_map_import",
-    delOp: "vrf_bgp_neighbor_af_route_map",
-    label: "Route-map import",
-    type: "text",
-    path: ["route-map", "import"],
+  const NULL_AUTH: FieldSpec = {
+    op: "vrf_ospf_interface_authentication_null",
+    delOp: "vrf_ospf_interface_authentication",
+    label: "Null authentication",
+    type: "toggle",
+    path: ["authentication", "null"],
   };
 
   it("runs a shared parent delete before the new set", () => {
-    const raw = { "route-map": { import: "T-IN" } };
-    const target = ["BLUE", "192.0.2.2", "ipv4-unicast"];
-    const { problem, ops } = save([EXPORT, IMPORT], raw, { [EXPORT.op]: "T-OUT", [IMPORT.op]: "" }, target);
+    const raw = { authentication: { null: {} } };
+    const { problem, ops } = save([PASSWORD, NULL_AUTH], raw, { [PASSWORD.op]: "newkey", [NULL_AUTH.op]: false }, IFACE);
     assert.equal(problem, null);
     assert.deepEqual(ops, [
-      { op: "delete_vrf_bgp_neighbor_af_route_map", value: "BLUE,192.0.2.2,ipv4-unicast" },
-      { op: "set_vrf_bgp_neighbor_af_route_map_export", value: "BLUE,192.0.2.2,ipv4-unicast,T-OUT" },
+      { op: "delete_vrf_ospf_interface_authentication", value: "BLUE,eth1" },
+      { op: "set_vrf_ospf_interface_authentication_plaintext_password", value: "BLUE,eth1,newkey" },
     ]);
   });
 
@@ -146,7 +143,7 @@ function groupFields(group: EntityGroupSpec): FieldSpec[] {
 
 function allFields(): FieldSpec[] {
   const out: FieldSpec[] = [];
-  for (const mod of [bgpEntities, dhcpEntities, dhcpv6Entities, ospfEntities, ospfv3Entities, schemas]) {
+  for (const mod of [dhcpEntities, dhcpv6Entities, ospfEntities, ospfv3Entities, schemas]) {
     for (const value of Object.values(mod) as unknown[]) {
       if (Array.isArray(value)) out.push(...sectionFields(value as SectionSpec[]));
       else if (value && typeof value === "object" && "schema" in value) out.push(...groupFields(value as EntityGroupSpec));

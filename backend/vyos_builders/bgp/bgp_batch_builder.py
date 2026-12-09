@@ -633,6 +633,21 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_neighbor_interface(self, neighbor: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_interface_delete(neighbor))
 
+    def delete_neighbor_interface_remote_as(self, neighbor: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_interface_remote_as_delete(neighbor))
+
+    def delete_neighbor_interface_peer_group(self, neighbor: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_interface_peer_group_delete(neighbor))
+
+    def delete_neighbor_interface_v6only(self, neighbor: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_interface_v6only_delete(neighbor))
+
+    def delete_neighbor_interface_v6only_remote_as(self, neighbor: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_interface_v6only_remote_as_delete(neighbor))
+
+    def delete_neighbor_interface_v6only_peer_group(self, neighbor: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_interface_v6only_peer_group_delete(neighbor))
+
     # Neighbor path-attribute
     def set_neighbor_path_attribute_discard(self, neighbor: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_path_attribute_discard(neighbor, value))
@@ -1110,6 +1125,190 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_peer_group_af_maximum_prefix(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_maximum_prefix_delete(name, afi))
 
+    # Same leaves as the neighbor AF ops above, under the peer-group.
+    def set_peer_group_af_prefix_list_export(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_prefix_list_export(name, afi, value))
+
+    def set_peer_group_af_prefix_list_import(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_prefix_list_import(name, afi, value))
+
+    def delete_peer_group_af_prefix_list(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_prefix_list_delete(name, afi))
+
+    def delete_peer_group_af_prefix_list_import(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_prefix_list_import_delete(name, afi))
+
+    def delete_peer_group_af_prefix_list_export(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_prefix_list_export_delete(name, afi))
+
+    def set_peer_group_af_filter_list_export(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_filter_list_export(name, afi, value))
+
+    def set_peer_group_af_filter_list_import(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_filter_list_import(name, afi, value))
+
+    def delete_peer_group_af_filter_list(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_filter_list_delete(name, afi))
+
+    def delete_peer_group_af_filter_list_import(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_filter_list_import_delete(name, afi))
+
+    def delete_peer_group_af_filter_list_export(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_filter_list_export_delete(name, afi))
+
+    def set_peer_group_af_distribute_list_export(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_distribute_list_export(name, afi, value))
+
+    def set_peer_group_af_distribute_list_import(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_distribute_list_import(name, afi, value))
+
+    def delete_peer_group_af_distribute_list(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_distribute_list_delete(name, afi))
+
+    def delete_peer_group_af_distribute_list_import(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_distribute_list_import_delete(name, afi))
+
+    def delete_peer_group_af_distribute_list_export(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_distribute_list_export_delete(name, afi))
+
+    def set_peer_group_af_route_server_client(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_route_server_client(name, afi))
+
+    def delete_peer_group_af_route_server_client(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_route_server_client(name, afi))
+
+    def delete_peer_group_af_nexthop_self_force(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_nexthop_self_force(name, afi))
+
+    def set_peer_group_af_addpath_tx_all(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_addpath_tx_all(name, afi))
+
+    def delete_peer_group_af_addpath_tx_all(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_addpath_tx_all(name, afi))
+
+    def set_peer_group_af_addpath_tx_per_as(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_addpath_tx_per_as(name, afi))
+
+    def delete_peer_group_af_addpath_tx_per_as(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_addpath_tx_per_as(name, afi))
+
+    def set_peer_group_af_allowas_in_number(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_allowas_in_number(name, afi, value))
+
+    def delete_peer_group_af_allowas_in(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_allowas_in_delete(name, afi))
+
+    def set_peer_group_af_as_override(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_as_override(name, afi))
+
+    def delete_peer_group_af_as_override(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_as_override(name, afi))
+
+    def set_peer_group_af_attribute_unchanged_as_path(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_attribute_unchanged_as_path(name, afi))
+
+    def set_peer_group_af_attribute_unchanged_med(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_attribute_unchanged_med(name, afi))
+
+    def set_peer_group_af_attribute_unchanged_next_hop(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_attribute_unchanged_next_hop(name, afi))
+
+    def delete_peer_group_af_attribute_unchanged_as_path(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_attribute_unchanged_as_path(name, afi))
+
+    def delete_peer_group_af_attribute_unchanged_med(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_attribute_unchanged_med(name, afi))
+
+    def delete_peer_group_af_attribute_unchanged_next_hop(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_attribute_unchanged_next_hop(name, afi))
+
+    def delete_peer_group_af_attribute_unchanged(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_attribute_unchanged_delete(name, afi))
+
+    def set_peer_group_af_default_originate(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_default_originate(name, afi))
+
+    def set_peer_group_af_default_originate_route_map(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_default_originate_route_map(name, afi, value))
+
+    def delete_peer_group_af_default_originate_route_map(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_default_originate_route_map_delete(name, afi))
+
+    def delete_peer_group_af_default_originate(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_default_originate_delete(name, afi))
+
+    def set_peer_group_af_maximum_prefix_out(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_maximum_prefix_out(name, afi, value))
+
+    def delete_peer_group_af_maximum_prefix_out(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_maximum_prefix_out_delete(name, afi))
+
+    def set_peer_group_af_remove_private_as(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_remove_private_as(name, afi))
+
+    def set_peer_group_af_remove_private_as_all(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_remove_private_as_all(name, afi))
+
+    def delete_peer_group_af_remove_private_as_all(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_remove_private_as_all(name, afi))
+
+    def delete_peer_group_af_remove_private_as(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_remove_private_as_delete(name, afi))
+
+    def set_peer_group_af_disable_send_community_extended(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_disable_send_community_extended(name, afi))
+
+    def set_peer_group_af_disable_send_community_standard(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_disable_send_community_standard(name, afi))
+
+    def delete_peer_group_af_disable_send_community_extended(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_disable_send_community_extended(name, afi))
+
+    def delete_peer_group_af_disable_send_community_standard(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_disable_send_community_standard(name, afi))
+
+    def delete_peer_group_af_disable_send_community(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_disable_send_community_delete(name, afi))
+
+    def set_peer_group_af_weight(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_weight(name, afi, value))
+
+    def delete_peer_group_af_weight(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_weight_delete(name, afi))
+
+    def set_peer_group_af_unsuppress_map(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_unsuppress_map(name, afi, value))
+
+    def delete_peer_group_af_unsuppress_map(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_unsuppress_map_delete(name, afi))
+
+    def set_peer_group_af_conditionally_advertise_advertise_map(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_conditionally_advertise_advertise_map(name, afi, value))
+
+    def set_peer_group_af_conditionally_advertise_exist_map(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_conditionally_advertise_exist_map(name, afi, value))
+
+    def set_peer_group_af_conditionally_advertise_non_exist_map(self, name: str, afi: str, value: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_conditionally_advertise_non_exist_map(name, afi, value))
+
+    def delete_peer_group_af_conditionally_advertise(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_delete(name, afi))
+
+    def set_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_nexthop_local_unchanged(name, afi))
+
+    def delete_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_nexthop_local_unchanged(name, afi))
+
+    def set_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_capability_orf_prefix_list_receive(name, afi))
+
+    def set_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_set(self.m.get_peer_group_af_capability_orf_prefix_list_send(name, afi))
+
+    def delete_peer_group_af_capability_orf(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_capability_orf_delete(name, afi))
+
     # ========================================================================
     # Global Address-Family Operations
     # ========================================================================
@@ -1165,6 +1364,33 @@ class BgpBatchBuilder(BatchBuilder):
 
     def set_af_network_backdoor(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network_backdoor(afi, prefix))
+
+    def delete_neighbor_af_conditionally_advertise_exist_map(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_exist_map_delete(neighbor, afi))
+
+    def delete_neighbor_af_conditionally_advertise_non_exist_map(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_non_exist_map_delete(neighbor, afi))
+
+    def delete_neighbor_af_capability_orf_prefix_list_receive(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_receive(neighbor, afi))
+
+    def delete_neighbor_af_capability_orf_prefix_list_send(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_send(neighbor, afi))
+
+    def delete_peer_group_af_conditionally_advertise_exist_map(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_exist_map_delete(name, afi))
+
+    def delete_peer_group_af_conditionally_advertise_non_exist_map(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_non_exist_map_delete(name, afi))
+
+    def delete_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_receive(name, afi))
+
+    def delete_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_send(name, afi))
+
+    def delete_af_network_backdoor(self, afi: str, prefix: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_af_network_backdoor(afi, prefix))
 
     def set_af_network_label(self, afi: str, prefix: str, value: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network_label(afi, prefix, value))
@@ -1542,6 +1768,10 @@ class BgpBatchBuilder(BatchBuilder):
                 "input_queue_limit": {"supported": "input-queue-limit" in nodes},
                 "output_queue_limit": {"supported": "output-queue-limit" in nodes},
                 "update_delay": {"supported": "update-delay establish-wait" in nodes},
+                "remote_as_auto": {"supported": "remote-as auto" in nodes},
+                "l2vpn_evpn_advertise_all_vni": {
+                    "supported": "advertise-all-vni" in self.m.l2vpn_evpn_control_flags(),
+                },
             },
             "redistribute_table_afis": sorted(self.m.redistribute_table_afis()),
             "maximum_paths_afis": sorted(self.m.maximum_paths_afis()),

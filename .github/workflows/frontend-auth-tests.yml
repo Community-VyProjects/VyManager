@@ -139,6 +139,10 @@ jobs:
         working-directory: frontend
         run: npm run test:vrf-isis
 
+      - name: Run VRF BGP service tests
+        working-directory: frontend
+        run: npm run test:vrf-bgp
+
       - name: Run RIP save op tests
         working-directory: frontend
         run: npm run test:rip-save

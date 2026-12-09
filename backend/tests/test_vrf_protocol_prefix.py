@@ -156,7 +156,7 @@ def test_delete_getter_names_are_not_ops(name):
     ("delete_vrf_bgp", "takes no value"),
     # BGP has no VRF mapper either: its valueless ops refuse a value too,
     # the address family the old VRF BGP screen sent included.
-    ("set_vrf_bgp_af_l2vpn_evpn_advertise_all_vni", "takes no value"),
+    ("set_vrf_bgp_af_l2vpn_evpn_advertise_default_gw", "takes no value"),
     ("set_vrf_bgp_parameters_log_neighbor_changes", "takes no value"),
     ("delete_vrf_bgp_parameters_bestpath", "takes no value"),
     # OSPFv3 has no VRF mapper; the global builder refuses the value.

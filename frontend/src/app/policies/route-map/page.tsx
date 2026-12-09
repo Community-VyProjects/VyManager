@@ -150,7 +150,10 @@ export default function RouteMapPage() {
           ? names(
               vrfService
                 .getConfig()
-                .then((c) => c.instances.flatMap((vrf) => [...(vrf.bgp?.neighbors ?? []), ...(vrf.bgp?.peer_groups ?? [])])),
+                .then((c) => c.instances.flatMap((vrf) => [
+                  ...vrf.bgp.config.neighbors.map((n) => n.address),
+                  ...vrf.bgp.config.peer_groups.map((g) => g.name),
+                ])),
               t("page.loadVrfBgpPeersFailed"),
             )
           : NONE,

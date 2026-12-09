@@ -55,7 +55,7 @@ describe("page confirm dialog", () => {
   it("keeps the BGP page confirm open on a refused commit", () => {
     const page = read("src/components/bgp/BgpContent.tsx");
     const helper = page.slice(page.indexOf("const confirmChange = "), page.indexOf("setPageConfirmOpen(true);", page.indexOf("const confirmChange = ")));
-    assert.match(helper, /const message = failedSaveMessage\(await commit\(\), action\.failedMessage\);\n\s*if \(message\) throw new Error\(message\);\n\s*await loadData\(true\);/);
+    assert.match(helper, /const message = failedSaveMessage\(await commit\(\), action\.failedMessage\);\n\s*if \(message\) throw new Error\(message\);\n\s*await reload\(\);/);
     assert.match(page, /<PageConfirmDialog open=\{pageConfirmOpen\} onOpenChange=\{setPageConfirmOpen\} action=\{pageConfirm\} \/>/);
     assert.equal(page.match(/setPageConfirm\(/g)?.length, 1);
   });
