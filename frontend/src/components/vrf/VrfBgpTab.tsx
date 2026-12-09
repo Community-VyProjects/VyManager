@@ -36,6 +36,7 @@ export function VrfBgpTab({ vrf, capabilities, canWrite, onRefresh }: VrfBgpTabP
       <BgpContent
         key={vrf.name}
         scope={{
+          vrfName: vrf.name,
           service,
           config: bgp.config,
           capabilities: capabilities.bgp,

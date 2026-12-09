@@ -12,12 +12,14 @@ import type {
   BgpNeighborInterface,
 } from "./bgp";
 import {
+  afiFamily,
   ASN_RANGE,
   canonicalPrefix,
   DISTANCE_RANGE,
   isIPAddress,
   isNetworkPrefix,
   NEIGHBOR_AF_RANGES,
+  remoteAsWords,
   type NeighborAfRangeField,
 } from "./bgp-ranges";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -29,8 +31,24 @@ export interface BgpSaveProblem<K extends string> {
   values?: Record<string, string | number>;
 }
 
+/** What the config read returns for a stored neighbor or peer-group password. */
+export const MASKED_SECRET = "***";
+
+/**
+ * A typed password equal to the mask can only mean "keep" when a password is
+ * stored; otherwise the mask itself would be saved.
+ */
+export function bgpPasswordProblem(
+  typed: string,
+  stored: string | null | undefined,
+): BgpSaveProblem<"form.passwordIsMask"> | null {
+  return typed.trim() === MASKED_SECRET && stored !== MASKED_SECRET ? { key: "form.passwordIsMask" } : null;
+}
+
 /** Lab val_help of `label vpn export`: `auto` or this range. */
 export const LABEL_VPN_RANGE: NumberRange = { min: 0, max: 1048575 };
+/** Lab val_help of `sid vpn export`: `auto` or this range. */
+export const SID_VPN_RANGE: NumberRange = { min: 1, max: 1048575 };
 
 const text = (value: string | null | undefined): string => (value ?? "").trim();
 /** A decimal integer in one spelling ("020" is "20"); any other text trimmed. */
@@ -86,9 +104,11 @@ export type BgpAfDistanceProblemKey =
 
 /**
  * The lab refuses a partial trio (external, internal and local are set together)
- * and a distance prefix without the trio.
+ * and a distance prefix without the trio. The prefix is ipv6net on ipv6-*
+ * address families and ipv4net otherwise.
  */
-export function bgpAfDistanceProblem(form: BgpAfDistanceForm): BgpSaveProblem<BgpAfDistanceProblemKey> | null {
+export function bgpAfDistanceProblem(afi: string, form: BgpAfDistanceForm): BgpSaveProblem<BgpAfDistanceProblemKey> | null {
+  const family = afiFamily(afi);
   const trio = TRIO.map((leaf) => numberValue(form[leaf]));
   if (trio.some((value) => !inRange(value, DISTANCE_RANGE))) {
     return { key: "content.af.distanceRange", values: { ...DISTANCE_RANGE } };
@@ -99,7 +119,9 @@ export function bgpAfDistanceProblem(form: BgpAfDistanceForm): BgpSaveProblem<Bg
   const rows = distanceRows(form);
   for (const row of rows) {
     if (!row.prefix) return { key: "content.af.distancePrefixRequired" };
-    if (!isNetworkPrefix(row.prefix, "ipv4")) return { key: "content.af.distancePrefixInvalid", values: { prefix: row.prefix } };
+    if (!isNetworkPrefix(row.prefix, family)) {
+      return { key: "content.af.distancePrefixInvalid", values: { prefix: row.prefix, family: family === "ipv6" ? "IPv6" : "IPv4" } };
+    }
     const key = canonicalPrefix(row.prefix);
     if (seen.has(key)) return { key: "content.af.distancePrefixDuplicate", values: { prefix: row.prefix } };
     seen.add(key);
@@ -158,6 +180,7 @@ export interface BgpAfVpnForm {
   route_map_vpn_import: string;
   route_map_vpn_export: string;
   route_map_vrf_import: string;
+  sid_vpn_export: string;
 }
 
 export function bgpAfVpnForm(vpn: BgpAddressFamilyVpn | undefined): BgpAfVpnForm {
@@ -175,6 +198,7 @@ export function bgpAfVpnForm(vpn: BgpAddressFamilyVpn | undefined): BgpAfVpnForm
     route_map_vpn_import: text(vpn?.route_map_vpn_import),
     route_map_vpn_export: text(vpn?.route_map_vpn_export),
     route_map_vrf_import: text(vpn?.route_map_vrf_import),
+    sid_vpn_export: text(vpn?.sid_vpn_export),
   };
 }
 
@@ -192,6 +216,7 @@ function normalVpn(form: BgpAfVpnForm): BgpAfVpnForm {
     route_map_vpn_import: text(form.route_map_vpn_import),
     route_map_vpn_export: text(form.route_map_vpn_export),
     route_map_vrf_import: text(form.route_map_vrf_import),
+    sid_vpn_export: numberValue(form.sid_vpn_export),
   };
 }
 
@@ -221,12 +246,17 @@ export type BgpAfVpnProblemKey =
   | "content.af.vpn.nexthopInvalid"
   | "content.af.vpn.rdInvalid"
   | "content.af.vpn.routeTargetInvalid"
-  | "content.af.vpn.routeTargetBothConflict";
+  | "content.af.vpn.routeTargetBothConflict"
+  | "content.af.vpn.sidInvalid"
+  | "content.af.vpn.importVrfWithVpn";
 
 export function bgpAfVpnProblem(form: BgpAfVpnForm): BgpSaveProblem<BgpAfVpnProblemKey> | null {
   const vpn = normalVpn(form);
   if (vpn.label_vpn_export && vpn.label_vpn_export !== "auto" && !inRange(vpn.label_vpn_export, LABEL_VPN_RANGE)) {
     return { key: "content.af.vpn.labelInvalid", values: { ...LABEL_VPN_RANGE } };
+  }
+  if (vpn.sid_vpn_export && vpn.sid_vpn_export !== "auto" && !inRange(vpn.sid_vpn_export, SID_VPN_RANGE)) {
+    return { key: "content.af.vpn.sidInvalid", values: { ...SID_VPN_RANGE } };
   }
   if (vpn.nexthop_vpn_export && !isIPAddress(vpn.nexthop_vpn_export)) return { key: "content.af.vpn.nexthopInvalid" };
   if (vpn.rd_vpn_export && !isRdOrRouteTarget(vpn.rd_vpn_export)) return { key: "content.af.vpn.rdInvalid" };
@@ -238,10 +268,18 @@ export function bgpAfVpnProblem(form: BgpAfVpnForm): BgpSaveProblem<BgpAfVpnProb
   if (vpn.route_target_vpn_both && (vpn.route_target_vpn_import || vpn.route_target_vpn_export)) {
     return { key: "content.af.vpn.routeTargetBothConflict" };
   }
+  // Lab: `import vrf` / `route-map vrf import` and the VPN leaking leaves of
+  // the same address family refuse each other.
+  const vrfLeak = vpn.import_vrfs.length > 0 || vpn.route_map_vrf_import;
+  const vpnLeak = vpn.import_vpn || vpn.export_vpn || vpn.rd_vpn_export
+    || vpn.route_target_vpn_both || vpn.route_target_vpn_import || vpn.route_target_vpn_export
+    || vpn.route_map_vpn_import || vpn.route_map_vpn_export;
+  if (vrfLeak && vpnLeak) return { key: "content.af.vpn.importVrfWithVpn" };
   return null;
 }
 
 type VpnTextLeaf =
+  | "sid_vpn_export"
   | "nexthop_vpn_export"
   | "rd_vpn_export"
   | "route_map_vpn_import"
@@ -249,6 +287,7 @@ type VpnTextLeaf =
   | "route_map_vrf_import";
 
 const VPN_TEXT_LEAVES: VpnTextLeaf[] = [
+  "sid_vpn_export",
   "nexthop_vpn_export",
   "rd_vpn_export",
   "route_map_vpn_import",
@@ -319,18 +358,13 @@ export function bgpAfVpnOps(afi: string, original: BgpAddressFamilyVpn | undefin
 // Interface (unnumbered) neighbor
 // ============================================================================
 
-/** `none` removes the interface node (edit only); the others write it. */
+/** `none`: the neighbor has no interface node (an address neighbor); the others write it. */
 export type BgpNeighborInterfaceMode = "none" | "standard" | "v6only";
 
 export interface BgpNeighborInterfaceForm {
   mode: BgpNeighborInterfaceMode;
   remoteAs: string;
   peerGroup: string;
-}
-
-/** Words the interface remote-as takes besides a number; `auto` only where the device has it. */
-export function bgpInterfaceRemoteAsWords(remoteAsAuto: boolean): string[] {
-  return remoteAsAuto ? ["external", "internal", "auto"] : ["external", "internal"];
 }
 
 /** The form of a loaded interface node. A v6only node shows its v6only leaves. */
@@ -356,7 +390,9 @@ export type BgpNeighborInterfaceProblemKey =
   | "neighborModal.interfaceSessionRequired"
   | "neighborModal.interfaceRemoteAsInvalid"
   | "neighborModal.interfaceRemoteAsInvalidNoAuto"
-  | "form.routeReflectorNeedsIbgp";
+  | "form.routeReflectorNeedsIbgp"
+  | "form.localAsIsRemoteAs"
+  | "form.localAsNeedsEbgp";
 
 export interface BgpNeighborInterfaceContext {
   /** The device takes `auto` as the interface remote-as. */
@@ -364,6 +400,8 @@ export interface BgpNeighborInterfaceContext {
   /** Any enabled address family sets route-reflector-client. */
   routeReflectorClient: boolean;
   systemAs: string | null | undefined;
+  /** The neighbor's local-as (blank when none). */
+  localAs?: string;
 }
 
 export function bgpNeighborInterfaceProblem(
@@ -375,7 +413,7 @@ export function bgpNeighborInterfaceProblem(
   if (!remoteAs && !text(form.peerGroup)) return { key: "neighborModal.interfaceSessionRequired" };
   if (
     remoteAs
-    && !bgpInterfaceRemoteAsWords(context.remoteAsAuto).includes(remoteAs)
+    && !remoteAsWords(context.remoteAsAuto).includes(remoteAs)
     && !(/^\d+$/.test(remoteAs) && inRange(remoteAs, ASN_RANGE))
   ) {
     return {
@@ -383,22 +421,23 @@ export function bgpNeighborInterfaceProblem(
       values: { ...ASN_RANGE },
     };
   }
-  // Route-reflector-client needs iBGP; `auto` and a peer-group session are not known here.
-  const systemAs = text(context.systemAs);
-  if (
-    context.routeReflectorClient
-    && remoteAs && remoteAs !== "auto" && remoteAs !== "internal"
-    && numberValue(remoteAs) !== numberValue(systemAs)
-  ) {
-    return { key: "form.routeReflectorNeedsIbgp" };
-  }
+  // The session's remote-as against route-reflector-client and local-as, as
+  // for an address neighbor; `auto` and a peer-group session are not known here.
+  const systemAs = numberValue(context.systemAs);
+  const localAs = numberValue(context.localAs);
+  const known = remoteAs && remoteAs !== "auto";
+  const ibgp = remoteAs === "internal" || (/^\d+$/.test(remoteAs) && numberValue(remoteAs) === systemAs);
+  if (localAs && /^\d+$/.test(remoteAs) && numberValue(remoteAs) === localAs) return { key: "form.localAsIsRemoteAs" };
+  if (localAs && known && ibgp) return { key: "form.localAsNeedsEbgp" };
+  if (context.routeReflectorClient && known && !ibgp) return { key: "form.routeReflectorNeedsIbgp" };
   return null;
 }
 
 /**
  * Ops of the interface node of neighbor `address`: a removed node is one
  * delete, a new node its sets, an edited node the changed leaves only. A
- * v6only node whose leaves all go is removed as one node.
+ * switch from v6only to standard deletes the v6only node with its leaves;
+ * within v6only each changed leaf is set or deleted on its own.
  */
 export function bgpNeighborInterfaceOps(
   address: string,
@@ -474,12 +513,18 @@ export const BLANK_PEER_AF: Readonly<BgpNeighborAddressFamilyConfig> = Object.fr
 
 export const blankPeerAf = (): BgpNeighborAddressFamilyConfig => ({ ...BLANK_PEER_AF });
 
+type GroupField =
+  | `${"route_map" | "prefix_list" | "filter_list" | "distribute_list"}_${"import" | "export"}`
+  | "attribute_unchanged_as_path" | "attribute_unchanged_med" | "attribute_unchanged_next_hop"
+  | "disable_send_community_extended" | "disable_send_community_standard";
+
 /**
  * Ops of one address family of a neighbor or peer-group (`kind`), from the
  * loaded leaves to the edited ones. A leaf with a sub-option (nexthop-self
  * force, default-originate route-map, remove-private-as all) is removed with
- * its parent. Conditional advertisement and ORF drop their node when every
- * leaf goes, and per leaf otherwise.
+ * its parent. A group (route-map, prefix-list, filter-list, distribute-list,
+ * attribute-unchanged, disable-send-community, ORF, conditional
+ * advertisement) drops its node when every leaf goes, and per leaf otherwise.
  */
 export function bgpPeerAfOps(
   kind: BgpPeerKind,
@@ -500,14 +545,26 @@ export function bgpPeerAfOps(
     if (was === now) return;
     ops.push(now ? { op: op("set", setLeaf), value: `${v},${now}` } : { op: op("delete", deleteLeaf), value: v });
   };
-  value(original.route_map_import, updated.route_map_import, "route_map_import");
-  value(original.route_map_export, updated.route_map_export, "route_map_export");
-  value(original.prefix_list_import, updated.prefix_list_import, "prefix_list_import");
-  value(original.prefix_list_export, updated.prefix_list_export, "prefix_list_export");
-  value(original.filter_list_import, updated.filter_list_import, "filter_list_import");
-  value(original.filter_list_export, updated.filter_list_export, "filter_list_export");
-  value(original.distribute_list_import, updated.distribute_list_import, "distribute_list_import");
-  value(original.distribute_list_export, updated.distribute_list_export, "distribute_list_export");
+  // Lab: deleting the last leaf of a group leaves the bare parent node, so
+  // the last one out deletes the parent instead.
+  const filled = (field: GroupField) => {
+    const raw = updated[field];
+    return typeof raw === "boolean" ? raw : raw != null && String(raw).trim() !== "";
+  };
+  const wasFilled = (field: GroupField) => {
+    const raw = original[field];
+    return typeof raw === "boolean" ? raw : raw != null && String(raw).trim() !== "";
+  };
+  const group = (parent: string, fields: readonly GroupField[], each: () => void) => {
+    if (fields.some(wasFilled) && !fields.some(filled)) ops.push({ op: op("delete", parent), value: v });
+    else each();
+  };
+  for (const parent of ["route_map", "prefix_list", "filter_list", "distribute_list"] as const) {
+    const fields = [`${parent}_import`, `${parent}_export`] as const;
+    group(parent, fields, () => {
+      for (const field of fields) value(original[field], updated[field], field);
+    });
+  }
   flag(original.soft_reconfiguration_inbound, updated.soft_reconfiguration_inbound, "soft_reconfiguration_inbound");
   flag(original.route_reflector_client, updated.route_reflector_client, "route_reflector_client");
   flag(original.route_server_client, updated.route_server_client, "route_server_client");
@@ -521,9 +578,10 @@ export function bgpPeerAfOps(
   flag(original.addpath_tx_per_as, updated.addpath_tx_per_as, "addpath_tx_per_as");
   value(original.allowas_in_number, updated.allowas_in_number, "allowas_in_number", "allowas_in");
   flag(original.as_override, updated.as_override, "as_override");
-  flag(original.attribute_unchanged_as_path, updated.attribute_unchanged_as_path, "attribute_unchanged_as_path");
-  flag(original.attribute_unchanged_med, updated.attribute_unchanged_med, "attribute_unchanged_med");
-  flag(original.attribute_unchanged_next_hop, updated.attribute_unchanged_next_hop, "attribute_unchanged_next_hop");
+  const unchanged = ["attribute_unchanged_as_path", "attribute_unchanged_med", "attribute_unchanged_next_hop"] as const;
+  group("attribute_unchanged", unchanged, () => {
+    for (const field of unchanged) flag(original[field], updated[field], field);
+  });
   if (!updated.default_originate && original.default_originate) {
     ops.push({ op: op("delete", "default_originate"), value: v });
   } else if (updated.default_originate) {
@@ -538,8 +596,10 @@ export function bgpPeerAfOps(
     flag(original.remove_private_as, true, "remove_private_as");
     flag(original.remove_private_as_all, updated.remove_private_as_all, "remove_private_as_all");
   }
-  flag(original.disable_send_community_extended, updated.disable_send_community_extended, "disable_send_community_extended");
-  flag(original.disable_send_community_standard, updated.disable_send_community_standard, "disable_send_community_standard");
+  const community = ["disable_send_community_extended", "disable_send_community_standard"] as const;
+  group("disable_send_community", community, () => {
+    for (const field of community) flag(original[field], updated[field], field);
+  });
   value(original.weight, updated.weight, "weight");
   value(original.unsuppress_map, updated.unsuppress_map, "unsuppress_map");
   flag(original.nexthop_local_unchanged, updated.nexthop_local_unchanged, "nexthop_local_unchanged");
@@ -585,7 +645,8 @@ export type BgpPeerAfProblemKey =
   | "form.afRangeInvalid"
   | "form.conditionalAdvertiseNeedsAdvertiseMap"
   | "form.conditionalAdvertiseNeedsOneCondition"
-  | "form.addpathPerAsNeedsDeterministicMed";
+  | "form.addpathPerAsNeedsDeterministicMed"
+  | "form.prefixListWithDistributeList";
 
 export interface BgpPeerAfProblem extends BgpSaveProblem<BgpPeerAfProblemKey> {
   values: Record<string, string | number>;
@@ -596,7 +657,8 @@ export interface BgpPeerAfProblem extends BgpSaveProblem<BgpPeerAfProblemKey> {
 /**
  * First save problem of the enabled address families of a neighbor or
  * peer-group. Lab rules: conditional advertisement takes an advertise-map
- * and exactly one of exist-map / non-exist-map; addpath-tx-per-as needs
+ * and exactly one of exist-map / non-exist-map; a prefix-list and a
+ * distribute-list cannot share a direction; addpath-tx-per-as needs
  * `parameters deterministic-med`.
  */
 export function bgpPeerAfProblem(
@@ -621,6 +683,12 @@ export function bgpPeerAfProblem(
     const conditions = [af.conditionally_advertise_exist_map, af.conditionally_advertise_non_exist_map].filter((m) => text(m)).length;
     if (!advertise && conditions > 0) return { key: "form.conditionalAdvertiseNeedsAdvertiseMap", values: { afi } };
     if (advertise && conditions !== 1) return { key: "form.conditionalAdvertiseNeedsOneCondition", values: { afi } };
+    // Lab: "Prefix/distribute list can not co-exist" in the same direction.
+    for (const direction of ["import", "export"] as const) {
+      if (text(af[`prefix_list_${direction}`]) && text(af[`distribute_list_${direction}`])) {
+        return { key: "form.prefixListWithDistributeList", values: { afi, direction } };
+      }
+    }
     if (af.addpath_tx_per_as && !context.deterministicMed) {
       return { key: "form.addpathPerAsNeedsDeterministicMed", values: { afi } };
     }

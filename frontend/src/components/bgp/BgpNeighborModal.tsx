@@ -28,6 +28,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
   ADVERTISEMENT_INTERVAL_RANGE,
+  ASN_RANGE,
   BFD_HOLD_TIME_RANGE,
   CONNECT_TIMER_RANGE,
   EBGP_MULTIHOP_RANGE,
@@ -40,6 +41,7 @@ import {
   peerProblem,
   PORT_RANGE,
   remoteAsNumber,
+  remoteAsWordProblem,
   sameNeighborAddress,
   TTL_SECURITY_RANGE,
   type NeighborRangeField,
@@ -55,6 +57,7 @@ import {
   bgpNeighborInterfaceForm,
   bgpNeighborInterfaceFromForm,
   bgpNeighborInterfaceProblem,
+  bgpPasswordProblem,
   bgpPeerAfProblem,
   blankPeerAf,
   type BgpNeighborInterfaceForm,
@@ -104,14 +107,15 @@ const RANGE_LABEL_KEYS = {
 } as const satisfies Record<NeighborRangeField, string>;
 
 /** Interface-node modes offered on create (the node is required) and on edit. */
-const CREATE_INTERFACE_MODES: BgpNeighborInterfaceMode[] = ["standard", "v6only"];
-const EDIT_INTERFACE_MODES: BgpNeighborInterfaceMode[] = ["none", "standard", "v6only"];
+// No "remove the session" mode: an interface neighbor without its session is
+// refused (remote-as must be set); deleting the neighbor removes it.
+const INTERFACE_MODES = ["standard", "v6only"] as const satisfies readonly BgpNeighborInterfaceMode[];
+type InterfaceSessionMode = (typeof INTERFACE_MODES)[number];
 
 const INTERFACE_MODE_LABEL_KEYS = {
-  none: "neighborModal.interfaceModeNone",
   standard: "neighborModal.interfaceModeStandard",
   v6only: "neighborModal.interfaceModeV6only",
-} as const satisfies Record<BgpNeighborInterfaceMode, string>;
+} as const satisfies Record<InterfaceSessionMode, string>;
 
 // ============================================================================
 // Component
@@ -429,6 +433,10 @@ export function BgpNeighborModal({
     if (!isEditMode && configuredAddresses.some((a) => sameNeighborAddress(a, trimmed))) {
       return t("neighborModal.addressExists", { address: trimmed });
     }
+    const remoteAsWord = remoteAsWordProblem(remoteAs, remoteAsAuto);
+    if (remoteAsWord) return t(`form.${remoteAsWord}`, { ...ASN_RANGE });
+    const passwordProblem = bgpPasswordProblem(password, existingNeighbor?.password);
+    if (passwordProblem) return t(passwordProblem.key);
     const range = firstRangeProblem(
       {
         ebgpMultihop,
@@ -478,6 +486,7 @@ export function BgpNeighborModal({
         remoteAsAuto: remoteAsAuto,
         routeReflectorClient: Object.values(addressFamilies).some((af) => af.route_reflector_client),
         systemAs,
+        localAs: localAsAsn,
       });
       if (ifaceProblem) return t(ifaceProblem.key, ifaceProblem.values);
     }
@@ -665,7 +674,7 @@ export function BgpNeighborModal({
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
-                          {(isEditMode ? EDIT_INTERFACE_MODES : CREATE_INTERFACE_MODES).map((mode) => (
+                          {INTERFACE_MODES.map((mode) => (
                             <SelectItem key={mode} value={mode}>{t(INTERFACE_MODE_LABEL_KEYS[mode])}</SelectItem>
                           ))}
                         </SelectContent>
@@ -704,7 +713,7 @@ export function BgpNeighborModal({
                     id="bgp-neighbor-remote-as"
                     value={remoteAs}
                     onChange={(e) => setRemoteAs(e.target.value)}
-                    placeholder={t("neighborModal.remoteAsPlaceholder")}
+                    placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "neighborModal.remoteAsPlaceholder")}
                   />
                   <p className="text-xs text-muted-foreground">
                     {t("neighborModal.remoteAsHelp")}

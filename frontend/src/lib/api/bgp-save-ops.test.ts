@@ -53,7 +53,7 @@ const TRIO = { distance_external: 20, distance_internal: 200, distance_local: 20
 
 function distance(form: Partial<BgpAfDistanceForm>, loaded?: BgpAddressFamily) {
   const full = { ...bgpAfDistanceForm(loaded), ...form };
-  return { problem: bgpAfDistanceProblem(full)?.key ?? null, ops: bgpAfDistanceOps(AFI, loaded, full) };
+  return { problem: bgpAfDistanceProblem(AFI, full)?.key ?? null, ops: bgpAfDistanceOps(AFI, loaded, full) };
 }
 
 describe("bgpAfDistance", () => {
@@ -84,6 +84,21 @@ describe("bgpAfDistance", () => {
     assert.equal(distance({ external: "20" }).problem, "content.af.distanceIncomplete");
     assert.equal(distance({ external: "20", internal: "200", local: "" }).problem, "content.af.distanceIncomplete");
     assert.equal(distance({ prefixes: [{ prefix: "10.0.0.0/8", distance: "90" }] }).problem, "content.af.distancePrefixNeedsTrio");
+  });
+
+  it("reads the distance prefix in the family of the address family", () => {
+    const trio = { external: "20", internal: "200", local: "200" };
+    const v6 = (prefix: string) => bgpAfDistanceProblem("ipv6-unicast", { ...trio, prefixes: [{ prefix, distance: "90" }] });
+    assert.equal(v6("2001:db8::/32"), null);
+    assert.deepEqual(v6("10.0.0.0/8"), { key: "content.af.distancePrefixInvalid", values: { prefix: "10.0.0.0/8", family: "IPv6" } });
+    assert.equal(bgpAfDistanceProblem("ipv6-multicast", { ...trio, prefixes: [{ prefix: "2001:db8::/48", distance: "90" }] }), null);
+    assert.deepEqual(bgpAfDistanceProblem("ipv4-multicast", { ...trio, prefixes: [{ prefix: "2001:db8::/32", distance: "90" }] }), {
+      key: "content.af.distancePrefixInvalid", values: { prefix: "2001:db8::/32", family: "IPv4" },
+    });
+    const loaded = af({ afi: "ipv6-unicast", ...TRIO, distance_prefixes: [{ prefix: "2001:db8::/32", distance: 90 }] });
+    assert.deepEqual(bgpAfDistanceOps("ipv6-unicast", loaded, { ...bgpAfDistanceForm(loaded), prefixes: [] }), [
+      { op: "delete_af_distance_prefix", value: "ipv6-unicast,2001:db8::/32" },
+    ]);
   });
 
   it("checks ranges and prefixes", () => {
@@ -134,37 +149,75 @@ function vpn(form: Partial<ReturnType<typeof bgpAfVpnForm>>, loaded: BgpAddressF
 }
 
 describe("bgpAfVpn", () => {
-  it("sets every leaf of an empty address family, trimmed", () => {
+  it("sets every VPN leaf of an empty address family, trimmed", () => {
     const { problem, ops } = vpn({
       export_vpn: true,
       import_vpn: true,
-      import_vrfs: ["BLUE", " default "],
       label_vpn_export: " auto ",
       label_vpn_per_nexthop: true,
+      sid_vpn_export: " 0100 ",
       nexthop_vpn_export: " 192.0.2.1 ",
       rd_vpn_export: " 65001:10 ",
       route_target_vpn_import: " 65001:1   65001:2 ",
       route_target_vpn_export: "192.0.2.1:7",
       route_map_vpn_import: "RM-IN",
       route_map_vpn_export: "RM-OUT",
-      route_map_vrf_import: "RM-VRF",
     });
     assert.equal(problem, null);
     assert.deepEqual(ops, [
       { op: "set_af_export_vpn", value: AFI },
       { op: "set_af_import_vpn", value: AFI },
-      { op: "set_af_import_vrf", value: `${AFI},BLUE` },
-      { op: "set_af_import_vrf", value: `${AFI},default` },
       { op: "set_af_label_vpn_export", value: `${AFI},auto` },
       { op: "set_af_label_vpn_allocation_mode_per_nexthop", value: AFI },
+      { op: "set_af_sid_vpn_export", value: `${AFI},100` },
       { op: "set_af_nexthop_vpn_export", value: `${AFI},192.0.2.1` },
       { op: "set_af_rd_vpn_export", value: `${AFI},65001:10` },
       { op: "set_af_route_map_vpn_import", value: `${AFI},RM-IN` },
       { op: "set_af_route_map_vpn_export", value: `${AFI},RM-OUT` },
-      { op: "set_af_route_map_vrf_import", value: `${AFI},RM-VRF` },
       { op: "set_af_route_target_vpn_import", value: `${AFI},65001:1 65001:2` },
       { op: "set_af_route_target_vpn_export", value: `${AFI},192.0.2.1:7` },
     ]);
+  });
+
+  it("sets the VRF import leaves of an empty address family", () => {
+    const { problem, ops } = vpn({ import_vrfs: ["BLUE", " default "], route_map_vrf_import: "RM-VRF" });
+    assert.equal(problem, null);
+    assert.deepEqual(ops, [
+      { op: "set_af_import_vrf", value: `${AFI},BLUE` },
+      { op: "set_af_import_vrf", value: `${AFI},default` },
+      { op: "set_af_route_map_vrf_import", value: `${AFI},RM-VRF` },
+    ]);
+  });
+
+  it("refuses import vrf together with any VPN leaking leaf of the same address family", () => {
+    const vrfLeaks = [{ import_vrfs: ["BLUE"] }, { route_map_vrf_import: "RM-VRF" }];
+    const vpnLeaks = [
+      { import_vpn: true }, { export_vpn: true }, { rd_vpn_export: "65001:1" },
+      { route_target_vpn_both: "65001:1" }, { route_target_vpn_import: "65001:1" }, { route_target_vpn_export: "65001:1" },
+      { route_map_vpn_import: "RM" }, { route_map_vpn_export: "RM" },
+    ];
+    for (const a of vrfLeaks) {
+      for (const b of vpnLeaks) {
+        assert.equal(vpn({ ...a, ...b }).problem, "content.af.vpn.importVrfWithVpn", JSON.stringify({ ...a, ...b }));
+      }
+    }
+    // Label, next hop and SID are not in the conflict.
+    assert.equal(vpn({ import_vrfs: ["BLUE"], label_vpn_export: "auto", nexthop_vpn_export: "192.0.2.1", sid_vpn_export: "auto" }).problem, null);
+  });
+
+  it("sets, edits and clears sid vpn export and checks its range", () => {
+    assert.deepEqual(vpn({ sid_vpn_export: "" }, { ...NO_VPN, sid_vpn_export: "auto" }).ops, [
+      { op: "delete_af_sid_vpn_export", value: AFI },
+    ]);
+    assert.deepEqual(vpn({ sid_vpn_export: "7" }, { ...NO_VPN, sid_vpn_export: "auto" }).ops, [
+      { op: "set_af_sid_vpn_export", value: `${AFI},7` },
+    ]);
+    assert.deepEqual(bgpAfVpnProblem({ ...bgpAfVpnForm(NO_VPN), sid_vpn_export: "0" }), {
+      key: "content.af.vpn.sidInvalid", values: { min: 1, max: 1048575 },
+    });
+    assert.equal(vpn({ sid_vpn_export: "1048576" }).problem, "content.af.vpn.sidInvalid");
+    assert.equal(vpn({ sid_vpn_export: "1048575" }).problem, null);
+    assert.equal(vpn({ sid_vpn_export: "auto" }).problem, null);
   });
 
   const LOADED: BgpAddressFamilyVpn = {
@@ -207,7 +260,8 @@ describe("bgpAfVpn", () => {
   });
 
   it("moves route targets from both to import and export, deletes first", () => {
-    const { problem, ops } = vpn({ route_target_vpn_both: "", route_target_vpn_import: "65001:1", route_target_vpn_export: "65001:2" }, LOADED);
+    const loaded = { ...LOADED, import_vrfs: [] };
+    const { problem, ops } = vpn({ route_target_vpn_both: "", route_target_vpn_import: "65001:1", route_target_vpn_export: "65001:2" }, loaded);
     assert.equal(problem, null);
     assert.deepEqual(ops, [
       { op: "delete_af_route_target_vpn_both", value: AFI },

@@ -88,9 +88,10 @@ def test_network_backdoor_delete(version):
 
 
 @pytest.mark.parametrize("method", [
+    "set_neighbor_remote_as", "set_peer_group_remote_as",
     "set_neighbor_interface_remote_as", "set_neighbor_interface_v6only_remote_as",
 ])
-def test_interface_remote_as_auto_is_gated_on_the_mapper(method):
+def test_remote_as_auto_is_gated_on_the_mapper(method):
     with pytest.raises(ValueError, match="remote-as auto is not supported on this device"):
         getattr(BgpBatchBuilder("1.4"), method)("eth1", "auto")
     for value in ("external", "internal", "65010"):
@@ -207,3 +208,21 @@ def test_vrf_bgp_read_has_no_dependent_vrfs():
     from vyos_mappers.vrf.config_parse import parse_bgp_summary
     summary = parse_bgp_summary(_vrf_tree()["vrf"]["name"]["T-W"]["protocols"], get_bgp_mapper("1.5"))
     assert summary["config"]["dependent_vrfs"] == []
+
+
+@pytest.mark.parametrize("getter", [
+    "get_neighbor_remote_as", "get_peer_group_remote_as",
+    "get_neighbor_interface_remote_as", "get_neighbor_interface_v6only_remote_as",
+])
+def test_remote_as_auto_per_getter(getter):
+    with pytest.raises(ValueError, match="remote-as auto is not supported on this device"):
+        getattr(get_bgp_mapper("1.4"), getter)("X", "auto")
+    assert getattr(get_bgp_mapper("1.5"), getter)("X", "auto")[-1] == "auto"
+
+
+def test_remote_as_auto_gate_reads_the_mapper(monkeypatch):
+    from vyos_mappers.bgp.bgp_versions.v1_5 import BgpMapperV1_5
+    monkeypatch.delattr(BgpMapperV1_5, "get_neighbor_remote_as_auto")
+    with pytest.raises(ValueError, match="remote-as auto"):
+        get_bgp_mapper("1.5").get_peer_group_remote_as("PG", "auto")
+    assert BgpBatchBuilder("1.5").get_capabilities()["features"]["remote_as_auto"] == {"supported": False}

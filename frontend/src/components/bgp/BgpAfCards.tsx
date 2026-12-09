@@ -17,12 +17,16 @@ import {
   bgpAfDistanceProblem,
   bgpAfVpnForm,
   bgpAfVpnProblem,
+  LABEL_VPN_RANGE,
+  SID_VPN_RANGE,
   type BgpAfDistanceForm,
   type BgpAfVpnForm,
 } from "@/lib/api/bgp-save-ops";
+import { afiFamily, DISTANCE_RANGE } from "@/lib/api/bgp-ranges";
+import type { NumberRange } from "@/lib/validators/number-range";
 import type { VrfInstance } from "@/lib/api/vrf";
 import { thrownMessage } from "@/lib/api-error";
-import { failedSaveMessage } from "./bgp-save-result";
+import { failedSaveMessage } from "@/lib/failed-save-message";
 
 /** The VRF that `import vrf` names for the default routing table. */
 const DEFAULT_VRF = "default";
@@ -131,13 +135,16 @@ function SectionHeader({
   );
 }
 
-/** A text leaf: an input while editing, else the loaded value or "not set". */
+/**
+ * A text leaf: an input while editing, else the loaded value or "not set".
+ * A `range` leaf is a number input bounded like its siblings elsewhere.
+ */
 function TextLeaf({
   id,
   label,
   value,
   editing,
-  numeric,
+  range,
   placeholder,
   onChange,
 }: {
@@ -145,7 +152,7 @@ function TextLeaf({
   label: string;
   value: string;
   editing: boolean;
-  numeric?: boolean;
+  range?: NumberRange;
   placeholder?: string;
   onChange: (value: string) => void;
 }) {
@@ -156,8 +163,9 @@ function TextLeaf({
       {editing ? (
         <Input
           id={id}
-          type="text"
-          inputMode={numeric ? "numeric" : undefined}
+          type={range ? "number" : "text"}
+          min={range?.min}
+          max={range?.max}
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
@@ -201,7 +209,7 @@ export function BgpAfDistanceCard({ afi, af, service, canEdit, onSaved }: AfCard
           onSave={() => {
             const form = section.form;
             if (!form) return;
-            const problem = bgpAfDistanceProblem(form);
+            const problem = bgpAfDistanceProblem(afi, form);
             void section.save(
               problem ? t(problem.key, problem.values) : null,
               () => service.saveAfDistance(afi, af, form),
@@ -219,7 +227,7 @@ export function BgpAfDistanceCard({ afi, af, service, canEdit, onSaved }: AfCard
                 label={t(`content.params.distance.${leaf}`)}
                 value={shown[leaf]}
                 editing={section.editing}
-                numeric
+                range={DISTANCE_RANGE}
                 onChange={(value) => section.update({ [leaf]: value })}
               />
             ))}
@@ -238,7 +246,7 @@ export function BgpAfDistanceCard({ afi, af, service, canEdit, onSaved }: AfCard
                     label={t("content.prefix")}
                     value={row.prefix}
                     editing={section.editing}
-                    placeholder={t("eg", { value: "10.0.0.0/8" })}
+                    placeholder={t("eg", { value: afiFamily(afi) === "ipv6" ? "2001:db8::/32" : "10.0.0.0/8" })}
                     onChange={(value) => setRow(index, { prefix: value })}
                   />
                 </div>
@@ -248,7 +256,7 @@ export function BgpAfDistanceCard({ afi, af, service, canEdit, onSaved }: AfCard
                     label={t("content.af.distanceValue")}
                     value={row.distance}
                     editing={section.editing}
-                    numeric
+                    range={DISTANCE_RANGE}
                     onChange={(value) => setRow(index, { distance: value })}
                   />
                 </div>
@@ -383,8 +391,18 @@ export function BgpAfVpnCard({ afi, af, leaves, routeMapNames, vrfs, service, ca
                 label={t("content.af.vpn.labelVpnExport")}
                 value={shown.label_vpn_export}
                 editing={editing}
-                placeholder={t("content.af.vpn.labelPlaceholder")}
+                placeholder={t("content.af.vpn.labelPlaceholder", { ...LABEL_VPN_RANGE })}
                 onChange={(value) => section.update({ label_vpn_export: value })}
+              />
+            )}
+            {has("sid") && (
+              <TextLeaf
+                id="bgp-af-vpn-sid"
+                label={t("content.af.vpn.sidVpnExport")}
+                value={shown.sid_vpn_export}
+                editing={editing}
+                placeholder={t("content.af.vpn.sidPlaceholder", { ...SID_VPN_RANGE })}
+                onChange={(value) => section.update({ sid_vpn_export: value })}
               />
             )}
             {has("nexthop") && (

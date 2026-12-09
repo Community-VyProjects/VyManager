@@ -25,6 +25,8 @@ describe("failedSaveMessage", () => {
   it("keeps the modal open when the commit returns success false", () => {
     assert.equal(failedSaveMessage({ success: false, error: "commit failed" }, "Failed to save range"), "commit failed");
     assert.equal(failedSaveMessage({ success: false }, "Failed to save range"), "Failed to save range");
+    // An empty device error still keeps the modal open with the fallback.
+    assert.equal(failedSaveMessage({ success: false, error: "" }, "Failed to save range"), "Failed to save range");
   });
 
   it("closes the modal when the commit succeeded or nothing was sent", () => {

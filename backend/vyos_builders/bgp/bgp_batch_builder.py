@@ -879,6 +879,12 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_neighbor_af_conditionally_advertise(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_delete(neighbor, afi))
 
+    def delete_neighbor_af_conditionally_advertise_exist_map(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_exist_map_delete(neighbor, afi))
+
+    def delete_neighbor_af_conditionally_advertise_non_exist_map(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_non_exist_map_delete(neighbor, afi))
+
     def set_neighbor_af_nexthop_local_unchanged(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_neighbor_af_nexthop_local_unchanged(neighbor, afi))
 
@@ -893,6 +899,12 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_neighbor_af_capability_orf(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_neighbor_af_capability_orf_delete(neighbor, afi))
+
+    def delete_neighbor_af_capability_orf_prefix_list_receive(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_receive(neighbor, afi))
+
+    def delete_neighbor_af_capability_orf_prefix_list_send(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_send(neighbor, afi))
 
     # ========================================================================
     # Peer-Group Operations
@@ -1294,6 +1306,12 @@ class BgpBatchBuilder(BatchBuilder):
     def delete_peer_group_af_conditionally_advertise(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_delete(name, afi))
 
+    def delete_peer_group_af_conditionally_advertise_exist_map(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_exist_map_delete(name, afi))
+
+    def delete_peer_group_af_conditionally_advertise_non_exist_map(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_non_exist_map_delete(name, afi))
+
     def set_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_peer_group_af_nexthop_local_unchanged(name, afi))
 
@@ -1308,6 +1326,12 @@ class BgpBatchBuilder(BatchBuilder):
 
     def delete_peer_group_af_capability_orf(self, name: str, afi: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_peer_group_af_capability_orf_delete(name, afi))
+
+    def delete_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_receive(name, afi))
+
+    def delete_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> "BgpBatchBuilder":
+        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_send(name, afi))
 
     # ========================================================================
     # Global Address-Family Operations
@@ -1364,30 +1388,6 @@ class BgpBatchBuilder(BatchBuilder):
 
     def set_af_network_backdoor(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_set(self.m.get_af_network_backdoor(afi, prefix))
-
-    def delete_neighbor_af_conditionally_advertise_exist_map(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_exist_map_delete(neighbor, afi))
-
-    def delete_neighbor_af_conditionally_advertise_non_exist_map(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_neighbor_af_conditionally_advertise_non_exist_map_delete(neighbor, afi))
-
-    def delete_neighbor_af_capability_orf_prefix_list_receive(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_receive(neighbor, afi))
-
-    def delete_neighbor_af_capability_orf_prefix_list_send(self, neighbor: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_neighbor_af_capability_orf_prefix_list_send(neighbor, afi))
-
-    def delete_peer_group_af_conditionally_advertise_exist_map(self, name: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_exist_map_delete(name, afi))
-
-    def delete_peer_group_af_conditionally_advertise_non_exist_map(self, name: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_peer_group_af_conditionally_advertise_non_exist_map_delete(name, afi))
-
-    def delete_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_receive(name, afi))
-
-    def delete_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> "BgpBatchBuilder":
-        return self.add_delete(self.m.get_peer_group_af_capability_orf_prefix_list_send(name, afi))
 
     def delete_af_network_backdoor(self, afi: str, prefix: str) -> "BgpBatchBuilder":
         return self.add_delete(self.m.get_af_network_backdoor(afi, prefix))

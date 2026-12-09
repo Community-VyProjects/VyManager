@@ -26,6 +26,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
+  ASN_RANGE,
   BFD_HOLD_TIME_RANGE,
   EBGP_MULTIHOP_RANGE,
   firstRangeProblem,
@@ -34,6 +35,7 @@ import {
   peerProblem,
   PORT_RANGE,
   remoteAsNumber,
+  remoteAsWordProblem,
   TTL_SECURITY_RANGE,
   type PeerGroupMember,
   type PeerGroupRangeField,
@@ -44,7 +46,7 @@ import type {
   BgpCapabilities,
   BgpNeighborAddressFamilyConfig,
 } from "@/lib/api/bgp";
-import { bgpPeerAfProblem, blankPeerAf } from "@/lib/api/bgp-save-ops";
+import { bgpPasswordProblem, bgpPeerAfProblem, blankPeerAf } from "@/lib/api/bgp-save-ops";
 import { BgpPeerAfFields, type BgpPolicyNames } from "./BgpPeerAfFields";
 
 interface BgpPeerGroupModalProps {
@@ -141,6 +143,7 @@ export function BgpPeerGroupModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const remoteAsAuto = Boolean(capabilities?.features.remote_as_auto?.supported);
   const availableAFs =
     capabilities?.address_family_types?.peer_group ?? [];
 
@@ -290,6 +293,10 @@ export function BgpPeerGroupModal({
     if (!isEditMode && configuredNames.includes(name.trim())) {
       return t("peerGroupModal.nameExists", { name: name.trim() });
     }
+    const remoteAsWord = remoteAsWordProblem(remoteAs, remoteAsAuto);
+    if (remoteAsWord) return t(`form.${remoteAsWord}`, { ...ASN_RANGE });
+    const passwordProblem = bgpPasswordProblem(password, existingPeerGroup?.password);
+    if (passwordProblem) return t(passwordProblem.key);
 
     const range = firstRangeProblem(
       {
@@ -466,7 +473,7 @@ export function BgpPeerGroupModal({
                     id="bgp-pg-remote-as"
                     value={remoteAs}
                     onChange={(e) => setRemoteAs(e.target.value)}
-                    placeholder={t("peerGroupModal.remoteAsPlaceholder")}
+                    placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "peerGroupModal.remoteAsPlaceholder")}
                   />
                   <p className="text-xs text-muted-foreground">
                     {t("peerGroupModal.remoteAsHelp")}
@@ -826,7 +833,7 @@ export function BgpPeerGroupModal({
                     max={EBGP_MULTIHOP_RANGE.max}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.ebgpMultihopHelp")}
+                    {t("peerGroupModal.ebgpMultihopHelp", { ...EBGP_MULTIHOP_RANGE })}
                   </p>
                 </div>
 
@@ -845,7 +852,7 @@ export function BgpPeerGroupModal({
                     max={TTL_SECURITY_RANGE.max}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.ttlHelp")}
+                    {t("peerGroupModal.ttlHelp", { ...TTL_SECURITY_RANGE })}
                   </p>
                 </div>
 
@@ -854,15 +861,13 @@ export function BgpPeerGroupModal({
                   <Label htmlFor="bgp-pg-port">{t("neighborModal.port")}</Label>
                   <Input
                     id="bgp-pg-port"
-                    type="text"
-                    inputMode="numeric"
+                    type="number"
                     value={port}
                     onChange={(e) => setPort(e.target.value)}
-                    placeholder={tc("notSet")}
+                    placeholder="179"
+                    min={PORT_RANGE.min}
+                    max={PORT_RANGE.max}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.portHelp", { ...PORT_RANGE })}
-                  </p>
                 </div>
 
                 {/* Password */}

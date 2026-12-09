@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type { BgpNeighborAddressFamilyConfig, BgpNeighborInterface } from "./bgp";
+import { neighborSession, peerGroupMembersOf, peerProblem, remoteAsWordProblem } from "./bgp-ranges";
 import {
   bgpNeighborInterfaceForm,
   bgpNeighborInterfaceFromForm,
@@ -11,7 +12,9 @@ import {
   BLANK_PEER_AF,
   blankPeerAf,
   bgpDeleteProblem,
+  bgpPasswordProblem,
   deterministicMedOffProblem,
+  MASKED_SECRET,
   type BgpNeighborInterfaceForm,
 } from "./bgp-save-ops";
 
@@ -207,6 +210,20 @@ describe("bgpPeerAfProblem", () => {
     assert.equal(problem({ conditionally_advertise_advertise_map: "ADV", conditionally_advertise_non_exist_map: "NX" }), null);
   });
 
+  it("refuses a prefix list and a distribute list in the same direction", () => {
+    for (const direction of ["import", "export"] as const) {
+      assert.deepEqual(
+        bgpPeerAfProblem({ [AFI]: af({ [`prefix_list_${direction}`]: "PL", [`distribute_list_${direction}`]: "10" }) }, ok),
+        { key: "form.prefixListWithDistributeList", values: { afi: AFI, direction } },
+      );
+    }
+    // Lab: crossed directions and distribute-list both ways commit.
+    assert.equal(bgpPeerAfProblem({ [AFI]: af({ prefix_list_import: "PL", distribute_list_export: "10" }) }, ok), null);
+    assert.equal(bgpPeerAfProblem({ [AFI]: af({ prefix_list_export: "PL", distribute_list_import: "10" }) }, ok), null);
+    assert.equal(bgpPeerAfProblem({ [AFI]: af({ distribute_list_import: "10", distribute_list_export: "20" }) }, ok), null);
+    assert.equal(bgpPeerAfProblem({ [AFI]: af({ prefix_list_import: " ", distribute_list_import: "10" }) }, ok), null);
+  });
+
   it("needs deterministic-med for addpath-tx-per-as", () => {
     const perAs = { [AFI]: af({ addpath_tx_per_as: true }) };
     assert.deepEqual(bgpPeerAfProblem(perAs, { deterministicMed: false }), {
@@ -269,5 +286,110 @@ describe("deterministicMedOffProblem", () => {
     assert.equal(deterministicMedOffProblem(config, false, true), null);
     const unused = { neighbors: [], peer_groups: [] } as unknown as Parameters<typeof deterministicMedOffProblem>[0];
     assert.equal(deterministicMedOffProblem(unused, true, false), null);
+  });
+});
+
+describe("bgpPeerAfOps groups (lab: the last leaf delete leaves the bare parent)", () => {
+  const groups = [
+    ["prefix_list", { prefix_list_import: "PI", prefix_list_export: "PE" }],
+    ["filter_list", { filter_list_import: "FI", filter_list_export: "FE" }],
+    ["distribute_list", { distribute_list_import: "1", distribute_list_export: "2" }],
+    ["route_map", { route_map_import: "RI", route_map_export: "RE" }],
+    ["attribute_unchanged", { attribute_unchanged_as_path: true, attribute_unchanged_med: true, attribute_unchanged_next_hop: true }],
+    ["disable_send_community", { disable_send_community_standard: true, disable_send_community_extended: true }],
+  ] as const;
+
+  for (const [parent, leaves] of groups) {
+    it(`${parent}: the last leaf out deletes the parent, one leaf out deletes the leaf`, () => {
+      const full = af(leaves);
+      for (const kind of ["neighbor", "peer_group"] as const) {
+        assert.deepEqual(bgpPeerAfOps(kind, "X", AFI, full, BLANK_PEER_AF), [{ op: `delete_${kind}_af_${parent}`, value: "X,ipv4-unicast" }]);
+        const [first, ...rest] = Object.keys(leaves) as (keyof BgpNeighborAddressFamilyConfig)[];
+        const one = af(Object.fromEntries([[first, (leaves as Record<string, unknown>)[first]]]));
+        // Only one leaf loaded: clearing it still removes the parent.
+        assert.deepEqual(bgpPeerAfOps(kind, "X", AFI, one, BLANK_PEER_AF), [{ op: `delete_${kind}_af_${parent}`, value: "X,ipv4-unicast" }]);
+        // Clearing one of several keeps the parent.
+        const kept = af({ ...leaves, [first]: typeof full[first] === "boolean" ? false : null });
+        assert.deepEqual(bgpPeerAfOps(kind, "X", AFI, full, kept), [{ op: `delete_${kind}_af_${first}`, value: "X,ipv4-unicast" }]);
+        assert.ok(rest.length > 0);
+      }
+    });
+  }
+});
+
+describe("bgpNeighborInterfaceProblem local-as", () => {
+  const ctx = { ...CTX, localAs: "65100" };
+  it("refuses a local-as equal to the interface remote-as", () => {
+    assert.equal(bgpNeighborInterfaceProblem({ mode: "v6only", remoteAs: "65100", peerGroup: "" }, ctx)?.key, "form.localAsIsRemoteAs");
+  });
+  it("refuses local-as on an iBGP interface session", () => {
+    for (const asn of ["internal", "65000"]) {
+      assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx)?.key, "form.localAsNeedsEbgp", asn);
+    }
+  });
+  it("allows local-as on an eBGP or unknown session", () => {
+    for (const asn of ["external", "65001", "auto"]) {
+      assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx), null, asn);
+    }
+    assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: "", peerGroup: "PG" }, ctx), null);
+  });
+});
+
+describe("interface neighbors in a peer group", () => {
+  const plain = { address: "192.0.2.1", remote_as: null, peer_group: "PG", local_as: { asn: null }, interface: null };
+  const viaIface = {
+    address: "eth1", remote_as: null, peer_group: null, local_as: { asn: null },
+    interface: iface({ remote_as: "external", peer_group: "PG" }),
+  };
+  const viaV6 = {
+    address: "eth2", remote_as: null, peer_group: null, local_as: { asn: null },
+    interface: iface({ v6only: true, v6only_peer_group: "PG" }),
+  };
+
+  it("reads the session from the interface node", () => {
+    assert.deepEqual(neighborSession(viaIface), { remoteAs: "external", peerGroup: "PG", viaInterface: true });
+    assert.deepEqual(neighborSession(viaV6), { remoteAs: null, peerGroup: "PG", viaInterface: true });
+    assert.deepEqual(neighborSession(plain), { remoteAs: null, peerGroup: "PG", viaInterface: false });
+  });
+
+  it("counts members that join through interface [v6only] peer-group", () => {
+    assert.deepEqual(peerGroupMembersOf([plain, viaIface, viaV6]), {
+      PG: [
+        { address: "192.0.2.1", remoteAs: null, localAs: null },
+        { address: "eth1", remoteAs: "external", localAs: null, viaInterface: true },
+        { address: "eth2", remoteAs: null, localAs: null, viaInterface: true },
+      ],
+    });
+  });
+
+  const base = {
+    localAs: "", systemAs: "65000", ebgpMultihop: "", ttlSecurityHops: "", overrideCapability: false,
+    password: "", routeReflectorClient: false,
+  };
+  it("applies the peer-group member rules to interface members", () => {
+    const members = peerGroupMembersOf([viaIface]).PG;
+    assert.equal(peerProblem({ ...base, remoteAs: "65001", members }), "memberOverridesRemoteAs");
+    const bare = peerGroupMembersOf([viaV6]).PG;
+    assert.equal(peerProblem({ ...base, remoteAs: "", members: bare }), "memberNeedsRemoteAs");
+    assert.equal(peerProblem({ ...base, remoteAs: "65001", members: bare }), null);
+  });
+});
+
+describe("remote-as words", () => {
+  it("offers auto only where the device has it", () => {
+    assert.equal(remoteAsWordProblem("auto", true), null);
+    assert.equal(remoteAsWordProblem("auto", false), "remoteAsInvalidNoAuto");
+    assert.equal(remoteAsWordProblem("ebgp", true), "remoteAsInvalid");
+    for (const ok of ["", " external ", "internal", "65001"]) assert.equal(remoteAsWordProblem(ok, false), null, ok);
+  });
+});
+
+describe("bgpPasswordProblem", () => {
+  it("refuses the mask unless a password is stored", () => {
+    assert.deepEqual(bgpPasswordProblem(MASKED_SECRET, null), { key: "form.passwordIsMask" });
+    assert.deepEqual(bgpPasswordProblem(` ${MASKED_SECRET} `, undefined), { key: "form.passwordIsMask" });
+    assert.equal(bgpPasswordProblem(MASKED_SECRET, MASKED_SECRET), null);
+    assert.equal(bgpPasswordProblem("s3cret", null), null);
+    assert.equal(bgpPasswordProblem("", null), null);
   });
 });

@@ -141,6 +141,21 @@ export function remoteAsNumber(value: string): string {
   return /^\d+$/.test(value.trim()) ? value : "";
 }
 
+/** Words a remote-as takes besides a number; `auto` only where the device has it (1.5). */
+export function remoteAsWords(remoteAsAuto: boolean): string[] {
+  return remoteAsAuto ? ["external", "internal", "auto"] : ["external", "internal"];
+}
+
+/** A neighbor or peer-group remote-as that is neither a number nor one of the device's words. */
+export function remoteAsWordProblem(
+  value: string,
+  remoteAsAuto: boolean,
+): "remoteAsInvalid" | "remoteAsInvalidNoAuto" | null {
+  const text = value.trim();
+  if (!text || /^\d+$/.test(text) || remoteAsWords(remoteAsAuto).includes(text)) return null;
+  return remoteAsAuto ? "remoteAsInvalid" : "remoteAsInvalidNoAuto";
+}
+
 export type PeerProblem =
   | "localAsIsSystemAs"
   | "localAsIsRemoteAs"
@@ -163,15 +178,45 @@ export interface PeerGroupMember {
   address: string;
   remoteAs: string | null;
   localAs: string | null;
+  /** Joins through `interface [v6only] peer-group`. */
+  viaInterface?: boolean;
 }
 
-/** Configured neighbors grouped by the peer group they name. */
+interface SessionSource {
+  remote_as: string | null;
+  peer_group: string | null;
+  interface?: {
+    remote_as: string | null;
+    peer_group: string | null;
+    v6only: boolean;
+    v6only_remote_as: string | null;
+    v6only_peer_group: string | null;
+  } | null;
+}
+
+/**
+ * The remote-as and peer-group a neighbor's session uses: the interface
+ * [v6only] leaves for a neighbor named by an interface, the neighbor's own otherwise.
+ */
+export function neighborSession(n: SessionSource): { remoteAs: string | null; peerGroup: string | null; viaInterface: boolean } {
+  const iface = n.interface;
+  if (!iface) return { remoteAs: n.remote_as, peerGroup: n.peer_group, viaInterface: false };
+  return iface.v6only
+    ? { remoteAs: iface.v6only_remote_as ?? n.remote_as, peerGroup: iface.v6only_peer_group ?? n.peer_group, viaInterface: true }
+    : { remoteAs: iface.remote_as ?? n.remote_as, peerGroup: iface.peer_group ?? n.peer_group, viaInterface: true };
+}
+
+/** Configured neighbors grouped by the peer group they join (directly or through their interface node). */
 export function peerGroupMembersOf(
-  neighbors: { address: string; remote_as: string | null; peer_group: string | null; local_as: { asn: string | null } }[],
+  neighbors: (SessionSource & { address: string; local_as: { asn: string | null } })[],
 ): Record<string, PeerGroupMember[]> {
   const members: Record<string, PeerGroupMember[]> = {};
   for (const n of neighbors) {
-    if (n.peer_group) (members[n.peer_group] ??= []).push({ address: n.address, remoteAs: n.remote_as, localAs: n.local_as.asn });
+    const session = neighborSession(n);
+    if (!session.peerGroup) continue;
+    const member: PeerGroupMember = { address: n.address, remoteAs: session.remoteAs, localAs: n.local_as.asn };
+    if (session.viaInterface) member.viaInterface = true;
+    (members[session.peerGroup] ??= []).push(member);
   }
   return members;
 }
@@ -229,7 +274,7 @@ export function peerProblem(values: {
   if (values.routeReflectorClient && effective && !isIbgp(effective)) return "routeReflectorNeedsIbgp";
   if (values.members) {
     if (own && values.members.some((m) => m.remoteAs)) return "memberOverridesRemoteAs";
-    if (!own && values.members.some((m) => isIPAddress(m.address) && !m.remoteAs)) return "memberNeedsRemoteAs";
+    if (!own && values.members.some((m) => (isIPAddress(m.address) || m.viaInterface) && !m.remoteAs)) return "memberNeedsRemoteAs";
     if (own && own === systemAs && values.members.some((m) => m.localAs && !m.remoteAs)) return "memberLocalAsNeedsEbgp";
   }
   return null;

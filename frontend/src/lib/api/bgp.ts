@@ -5,6 +5,7 @@ import {
   bgpNeighborInterfaceOps,
   bgpPeerAfOps,
   BLANK_PEER_AF,
+  MASKED_SECRET,
   type BgpAfDistanceForm,
   type BgpAfVpnForm,
 } from "./bgp-save-ops";
@@ -408,8 +409,6 @@ export interface VyOSResponse {
 // API Service
 // ============================================================================
 
-const MASKED_SECRET = "***";
-
 function pushBfdOps(
   operations: BgpBatchOperation[],
   kind: "neighbor" | "peer_group",
@@ -460,7 +459,9 @@ export type BgpBatchSender = (operations: BgpBatchOperation[]) => Promise<VyOSRe
 
 const sendGlobalBatch: BgpBatchSender = async (operations) => {
   const result = await apiClient.post<VyOSResponse>("/vyos/bgp/batch", { operations });
-  await apiClient.post<VyOSResponse>("/vyos/config/refresh");
+  // The commit result stands when the cache refresh fails: the page re-reads
+  // the device after every save.
+  await apiClient.post<VyOSResponse>("/vyos/config/refresh").catch(() => undefined);
   return result;
 };
 

@@ -69,48 +69,49 @@ NOT_IN_VRF_TREE: Dict[str, Dict[str, Tuple[str, ...]]] = {
         "output_queue_limit": ("parameters_output_queue_limit",),
     },
 }
-# Global builder sets one VyOS version refuses below a VRF only: per
-# protocol and version, the capability list emptied below a VRF and the set
-# op suffixes it covers. The deletes stay. BGP on 1.4: `redistribute table`
-# under `vrf name <v> protocols bgp` fails the commit while the same leaf
-# under `protocols bgp` commits (1.5 takes both).
-DEFAULT_VRF_ONLY_BY_VERSION: Dict[str, Dict[str, Dict[str, Tuple[str, ...]]]] = {
+# Global builder sets whose AFI list is shorter below a VRF: per protocol,
+# the capability list, the mapper method giving it below a VRF, and the set
+# op suffixes it covers (the AFI is the first value). The deletes stay. BGP:
+# 1.4 fails the commit of `redistribute table` under `vrf name <v> protocols
+# bgp` while the global leaf commits; the version split is on the mapper.
+VRF_AFI_LISTS: Dict[str, Dict[str, Tuple[str, Tuple[str, ...]]]] = {
     "bgp": {
-        "1.4": {
-            "redistribute_table_afis": (
-                "af_redistribute_table",
-                "af_redistribute_table_metric",
-                "af_redistribute_table_route_map",
-            ),
-        },
+        "redistribute_table_afis": (
+            "vrf_redistribute_table_afis",
+            ("af_redistribute_table", "af_redistribute_table_metric", "af_redistribute_table_route_map"),
+        ),
     },
 }
 _PROTO_KEYS = tuple(sorted(_ALL_BUILDERS, key=len, reverse=True))
 
 
-def _version_key(version: str) -> str:
-    """'1.4.3' -> '1.4' (the key DEFAULT_VRF_ONLY_BY_VERSION uses)."""
-    return ".".join(str(version).split(".")[:2])
-
-
 def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     """The global builder's capabilities as they hold below a VRF."""
-    capabilities = PROTOCOL_BUILDERS[proto](version).get_capabilities()
+    builder = PROTOCOL_BUILDERS[proto](version)
+    capabilities = builder.get_capabilities()
     for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
-    for key in DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).get(_version_key(version), {}):
-        capabilities[key] = []
+    for key, (method, _suffixes) in VRF_AFI_LISTS.get(proto, {}).items():
+        capabilities[key] = sorted(getattr(builder.m, method)())
     return capabilities
 
 
-def _require_vrf_support(verb: str, proto: str, suffix: str, version: str) -> None:
+def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: Optional[str]) -> None:
     refused = {**NOT_IN_VRF_TREE.get(proto, {})}
     if verb == "set":
         refused.update(DEFAULT_VRF_ONLY.get(proto, {}))
-        refused.update(DEFAULT_VRF_ONLY_BY_VERSION.get(proto, {}).get(_version_key(version), {}))
     for flag, suffixes in refused.items():
         if suffix in suffixes:
-            raise ValueError(f"{proto} {flag.removesuffix('_afis').replace('_', '-')} is not supported in a VRF")
+            raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
+    if verb != "set":
+        return
+    for method, suffixes in VRF_AFI_LISTS.get(proto, {}).values():
+        if suffix not in suffixes:
+            continue
+        afi = (value or "").split(",", 1)[0]
+        if afi not in getattr(inner.m, method)():
+            leaf = suffix.removeprefix("af_").split("_metric")[0].split("_route_map")[0].replace("_", " ")
+            raise ValueError(f"{proto} {leaf} is not supported for {afi} in a VRF on this device")
 
 
 def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:
@@ -124,10 +125,6 @@ def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[s
     mapper = owner.mappers.get(f"vrf_{proto}")
     if mapper is None:
         return False
-    if _versioned_path_node(mapper, proto, suffix) is not None:
-        # Exists so dispatch reaches require_node and a version without the
-        # node gets its ValueError, not an unknown-op error.
-        return True
     return any(hasattr(mapper, candidate) for candidate in _mapper_getter_names(proto, suffix))
 
 
@@ -139,19 +136,6 @@ def _mapper_getter_names(proto: str, suffix: str) -> Tuple[str, ...]:
     getters, so no op name resolves to one.
     """
     return (f"get_{proto}_{suffix}", f"get_{suffix}")
-
-
-def _versioned_path_node(mapper: Any, proto: str, suffix: str) -> Optional[str]:
-    """Version-only node the VRF mapper path of this op sits under, if any.
-
-    A VRF protocol mapper with version-only paths lists them behind
-    ``path_node``; the other VRF protocol mappers have none.
-    """
-    path_node = getattr(mapper, "path_node", None)
-    if path_node is None:
-        return None
-    # The same set-path names _mapper_path looks up.
-    return path_node(f"get_{proto}_{suffix}") or path_node(f"get_{suffix}")
 
 
 def parse_vrf_protocol_op(name: str) -> Optional[Tuple[str, str, Optional[str]]]:
@@ -466,8 +450,8 @@ def run_vrf_protocol_op(
         path = prefix + ["protocols", proto]
         return owner.add_set(path) if verb == "set" else owner.add_delete(path)
 
-    _require_vrf_support(verb, proto, suffix, owner.version)
     inner = PROTOCOL_BUILDERS[proto](owner.version)
+    _require_vrf_support(inner, verb, proto, suffix, value)
     inner_name = f"{verb}_{suffix}"
     method = getattr(inner, inner_name, None)
     # The op exists but its packed value fits no path.
@@ -488,9 +472,6 @@ def run_vrf_protocol_op(
             return owner
 
     if mapper is not None:
-        node = _versioned_path_node(mapper, proto, suffix)
-        if node is not None:
-            mapper.require_node(node)
         path = _mapper_path(mapper, proto, suffix, vrf_name, value, verb)
         if path is not None:
             return owner.add_set(path) if verb == "set" else owner.add_delete(path)

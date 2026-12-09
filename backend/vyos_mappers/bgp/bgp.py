@@ -118,7 +118,7 @@ class BgpMapper(BaseFeatureMapper):
         "update-delay establish-wait": "get_parameters_update_delay_establish_wait",
         "update-delay max-delay": "get_parameters_update_delay_max_delay",
         "bmp source-interface": "get_bmp_target_source_interface",
-        "remote-as auto": "get_neighbor_interface_remote_as_auto",
+        "remote-as auto": "get_neighbor_remote_as_auto",
     }
 
     # Valueless control leaves under address-family l2vpn-evpn. Present on
@@ -153,6 +153,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return frozenset(self._TABLE_AFIS)
+
+    def vrf_redistribute_table_afis(self) -> FrozenSet[str]:
+        """AFIs with ``redistribute table`` below a VRF. 1.4 fails the commit
+        under ``vrf name <v> protocols bgp`` while the global leaf commits."""
+        return frozenset()
 
     def _require_redistribute_table(self, afi: str) -> None:
         if afi not in self.redistribute_table_afis():
@@ -464,7 +469,14 @@ class BgpMapper(BaseFeatureMapper):
     def get_neighbor(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor)
 
+    def _require_remote_as(self, value: str) -> None:
+        # Neighbor, peer-group and interface remote-as: 1.4 takes external,
+        # internal or a number; 1.5 also takes auto.
+        if value == "auto":
+            self.require_node("remote-as auto")
+
     def get_neighbor_remote_as(self, neighbor: str, value: str) -> List[str]:
+        self._require_remote_as(value)
         return self._neighbor(neighbor) + ["remote-as", value]
 
     def get_neighbor_remote_as_delete(self, neighbor: str) -> List[str]:
@@ -611,13 +623,9 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["ttl-security"]
 
     # Neighbor interface
-    def _require_interface_remote_as(self, value: str) -> None:
-        # 1.4 interface remote-as takes external, internal or a number.
-        if value == "auto":
-            self.require_node("remote-as auto")
 
     def get_neighbor_interface_remote_as(self, neighbor: str, value: str) -> List[str]:
-        self._require_interface_remote_as(value)
+        self._require_remote_as(value)
         return self._neighbor(neighbor) + ["interface", "remote-as", value]
 
     def get_neighbor_interface_peer_group(self, neighbor: str, value: str) -> List[str]:
@@ -627,7 +635,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["interface", "source-interface"]
 
     def get_neighbor_interface_v6only_remote_as(self, neighbor: str, value: str) -> List[str]:
-        self._require_interface_remote_as(value)
+        self._require_remote_as(value)
         return self._neighbor(neighbor) + ["interface", "v6only", "remote-as", value]
 
     def get_neighbor_interface_v6only_peer_group(self, neighbor: str, value: str) -> List[str]:
@@ -895,6 +903,14 @@ class BgpMapper(BaseFeatureMapper):
         self._require_neighbor_af_leaf(afi, "conditionally-advertise")
         return self._neighbor_af(neighbor, afi) + ["conditionally-advertise"]
 
+    def get_neighbor_af_conditionally_advertise_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
+        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "exist-map"]
+
+    def get_neighbor_af_conditionally_advertise_non_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
+        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "non-exist-map"]
+
     # IPv6-specific: nexthop-local unchanged
     def get_neighbor_af_nexthop_local_unchanged(self, neighbor: str, afi: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "nexthop-local")
@@ -921,6 +937,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name)
 
     def get_peer_group_remote_as(self, name: str, value: str) -> List[str]:
+        self._require_remote_as(value)
         return self._peer_group(name) + ["remote-as", value]
 
     def get_peer_group_remote_as_delete(self, name: str) -> List[str]:
@@ -1270,6 +1287,14 @@ class BgpMapper(BaseFeatureMapper):
         self._require_peer_group_af_leaf(afi, "conditionally-advertise")
         return self._peer_group_af(name, afi) + ["conditionally-advertise"]
 
+    def get_peer_group_af_conditionally_advertise_exist_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "exist-map"]
+
+    def get_peer_group_af_conditionally_advertise_non_exist_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "non-exist-map"]
+
     def get_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "nexthop-local")
         return self._peer_group_af(name, afi) + ["nexthop-local", "unchanged"]
@@ -1285,22 +1310,6 @@ class BgpMapper(BaseFeatureMapper):
     def get_peer_group_af_capability_orf_delete(self, name: str, afi: str) -> List[str]:
         self._require_peer_group_af_leaf(afi, "capability")
         return self._peer_group_af(name, afi) + ["capability", "orf"]
-
-    def get_neighbor_af_conditionally_advertise_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
-        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
-        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "exist-map"]
-
-    def get_neighbor_af_conditionally_advertise_non_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
-        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
-        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "non-exist-map"]
-
-    def get_peer_group_af_conditionally_advertise_exist_map_delete(self, name: str, afi: str) -> List[str]:
-        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
-        return self._peer_group_af(name, afi) + ["conditionally-advertise", "exist-map"]
-
-    def get_peer_group_af_conditionally_advertise_non_exist_map_delete(self, name: str, afi: str) -> List[str]:
-        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
-        return self._peer_group_af(name, afi) + ["conditionally-advertise", "non-exist-map"]
 
     # ========================================================================
     # Global Address-Family paths

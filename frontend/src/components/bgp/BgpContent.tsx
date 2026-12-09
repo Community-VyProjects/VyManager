@@ -65,7 +65,7 @@ import { staticRoutesService } from "@/lib/api/static-routes";
 import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
 import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
-import { failedSaveMessage } from "./bgp-save-result";
+import { failedSaveMessage } from "@/lib/failed-save-message";
 import { bgpDeleteProblem, deterministicMedOffProblem } from "@/lib/api/bgp-save-ops";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
@@ -88,6 +88,7 @@ import {
   LOCAL_PREF_RANGE,
   MAXIMUM_PATHS_RANGE,
   numberText,
+  neighborSession,
   peerGroupMembersOf,
   OVERVIEW_RANGES,
   PARAMETERS_RANGES,
@@ -136,7 +137,7 @@ const PARAMETERS_RANGE_LABEL_KEYS = {
 } as const satisfies Record<ParametersRangeField, string>;
 
 /** Address-family leaves the VPN card shows a control for. */
-const VPN_LEAVES = ["export", "import", "label", "nexthop", "rd", "route-map", "route-target"];
+const VPN_LEAVES = ["export", "import", "label", "nexthop", "rd", "route-map", "route-target", "sid"];
 
 /** A number input's text as a number, or null when empty. */
 function optionalNumber(raw: string): number | null {
@@ -148,6 +149,8 @@ function optionalNumber(raw: string): number | null {
  * The host owns the data, the write permission and the page header.
  */
 export interface BgpScope {
+  /** The VRF the host shows; `import vrf` does not offer it (importing itself is meaningless). */
+  vrfName: string;
   /** Sends the saves below the host's node. */
   service: BgpWriteService;
   config: BgpConfig;
@@ -195,7 +198,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [overviewError, setOverviewError] = useState<string | null>(null);
 
   // Address Family state
-  const [selectedAfi, setSelectedAfi] = useState<string>("");
+  // Only the user's pick is state; the shown AFI falls back to the first one.
+  const [pickedAfi, setPickedAfi] = useState<string>("");
   const [afNetworkPrefix, setAfNetworkPrefix] = useState("");
   const [afNetworkRouteMap, setAfNetworkRouteMap] = useState("");
   const [afNetworkBackdoor, setAfNetworkBackdoor] = useState(false);
@@ -280,11 +284,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
     }
   }, [t, scoped]);
 
-  // Initialize the selected AFI once the capabilities are known.
   const firstAfi = capabilities?.address_family_types.global[0];
-  useEffect(() => {
-    if (firstAfi) setSelectedAfi((prev) => prev || firstAfi);
-  }, [firstAfi]);
+  const selectedAfi = pickedAfi || firstAfi || "";
 
   /** Re-reads the device after a save: the host's own read in a host. */
   const reload = () => (scope ? scope.reload() : loadData(true));
@@ -936,12 +937,6 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   </div>
                 )}
 
-                {config && !config.configured && (
-                  <div className="p-3 rounded-md bg-muted text-muted-foreground text-sm">
-                    {t("content.overview.notConfiguredHint")}
-                  </div>
-                )}
-
                 <Card>
                   <CardContent className="p-6">
                     <div className="grid grid-cols-2 gap-6">
@@ -1110,13 +1105,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                         </TableRow>
                       </TableHeader>
                       <TableBody>
-                        {config?.neighbors.map((neighbor) => (
+                        {config?.neighbors.map((neighbor) => {
+                          const session = neighborSession(neighbor);
+                          return (
                           <TableRow key={neighbor.address}>
                             <TableCell className="font-medium font-mono">
                               {neighbor.address}
                             </TableCell>
                             <TableCell className="font-mono">
-                              {neighbor.remote_as || <span className="text-muted-foreground">-</span>}
+                              {session.remoteAs || <span className="text-muted-foreground">-</span>}
                             </TableCell>
                             <TableCell className="max-w-[200px] truncate">
                               {neighbor.description || <span className="text-muted-foreground">-</span>}
@@ -1133,8 +1130,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               )}
                             </TableCell>
                             <TableCell>
-                              {neighbor.peer_group ? (
-                                <Badge variant="secondary">{neighbor.peer_group}</Badge>
+                              {session.peerGroup ? (
+                                <Badge variant="secondary">{session.peerGroup}</Badge>
                               ) : (
                                 <span className="text-muted-foreground">-</span>
                               )}
@@ -1199,7 +1196,8 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                               </TableCell>
                             )}
                           </TableRow>
-                        ))}
+                          );
+                        })}
                       </TableBody>
                     </Table>
                   </ScrollArea>
@@ -1378,7 +1376,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                   <p className="text-sm text-muted-foreground">
                     {scope ? scope.text.afDescription : t("content.af.description")}
                   </p>
-                  <Select value={selectedAfi} onValueChange={setSelectedAfi}>
+                  <Select value={selectedAfi} onValueChange={setPickedAfi}>
                     <SelectTrigger className="w-[220px]">
                       <SelectValue placeholder={t("content.af.selectPlaceholder")} />
                     </SelectTrigger>
@@ -1533,6 +1531,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                                 <Checkbox
                                   id="bgp-af-network-backdoor"
                                   checked={afNetworkBackdoor}
+                                  disabled={afSaving}
                                   onCheckedChange={(c) => setAfNetworkBackdoor(c === true)}
                                 />
                                 <Label htmlFor="bgp-af-network-backdoor" className="text-xs cursor-pointer">{t("content.af.backdoor")}</Label>
@@ -1812,7 +1811,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
                         af={currentAf}
                         leaves={afLeaves}
                         routeMapNames={routeMapNames}
-                        vrfs={vrfInstances}
+                        vrfs={scope ? vrfInstances.filter((vrf) => vrf.name !== scope.vrfName) : vrfInstances}
                         service={service}
                         canEdit={hasWritePermission}
                         onSaved={reload}

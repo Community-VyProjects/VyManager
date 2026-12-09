@@ -186,7 +186,6 @@ export function BgpPeerAfFields({ idPrefix, afi, af, leaves, names, onChange }: 
       {has("conditionally-advertise") && (
         <div className="space-y-2">
           <p className="text-sm font-medium">{t("peerAf.conditionalAdvertise")}</p>
-          <p className="text-xs text-muted-foreground">{t("peerAf.conditionalAdvertiseHelp")}</p>
           <div className="grid grid-cols-3 gap-4">
             {pick("conditionally_advertise_advertise_map", "peerAf.advertiseMap", names.routeMaps)}
             {pick("conditionally_advertise_exist_map", "peerAf.existMap", names.routeMaps)}
