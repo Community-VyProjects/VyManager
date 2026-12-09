@@ -6,12 +6,15 @@ Covers: parameters, areas, interfaces, redistribute, default-information,
 distance, auto-cost, log-adjacency-changes, graceful-restart.
 
 The protocols ospfv3 templates are the same on VyOS 1.4 and 1.5. A number
-outside the lab range, a bad enum value, or a malformed area ID, router ID or
-IPv6 prefix raises ValueError before the op is queued.
+outside the lab range, a bad enum value, a malformed area ID, router ID or
+IPv6 prefix, or a route-map, access-list6 or BFD profile name the lab would
+not take raises ValueError before the op is queued. The mapper refuses a
+redistribute source the lab has no node for.
 """
 
 import ipaddress
 import re
+import unicodedata
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
@@ -43,10 +46,6 @@ _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 # route-map node.def syntax (redistribute <proto> route-map and
 # default-information originate route-map).
 _ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-# area export-list and import-list take a `policy access-list6` name. That node
-# has no name validator on the lab (free text); reject only a blank,
-# whitespace or a comma so the op still names one list.
-_ACCESS_LIST_NAME = re.compile(r"[^\s,]+")
 # interface bfd profile names a `protocols bfd profile`, which the lab limits
 # to [-_a-zA-Z0-9]{1,32}. The ospfv3 leaf itself is free text, so a name no
 # profile can have would commit and point at nothing.
@@ -75,12 +74,16 @@ def _area_id(value: str) -> str:
     """Area ID: 0-4294967295 or an IPv4 address (lab: numeric or ip-address)."""
     text = str(value).strip()
     if _DECIMAL.fullmatch(text):
-        return _number("area_id", text)
-    try:
-        ipaddress.IPv4Address(text)
-    except ValueError:
-        raise ValueError("area_id must be 0-4294967295 or an IPv4 address") from None
-    return text
+        bounds = RANGES["area_id"]
+        if bounds["min"] <= int(text) <= bounds["max"]:
+            return text
+    else:
+        try:
+            ipaddress.IPv4Address(text)
+            return text
+        except ValueError:
+            pass
+    raise ValueError("area_id must be 0-4294967295 or an IPv4 address")
 
 
 def _ipv6_prefix(value: str) -> str:
@@ -101,14 +104,20 @@ def _ipv6_prefix(value: str) -> str:
 def _route_map(value: str) -> str:
     text = str(value).strip()
     if not _ROUTE_MAP_NAME.fullmatch(text):
-        raise ValueError("route_map name may only contain letters, digits, hyphen, underscore, dot and plus")
+        raise ValueError(
+            "route_map name must start with a letter, digit, hyphen or underscore and contain only "
+            "letters, digits, hyphen, underscore, dot and plus"
+        )
     return text
 
 
 def _access_list(value: str) -> str:
+    # access-list6 is a free txt tag on the lab (a comma is a valid name);
+    # whitespace splits the FRR command and a control character cannot be
+    # part of a CLI word.
     text = str(value).strip()
-    if not _ACCESS_LIST_NAME.fullmatch(text):
-        raise ValueError("access-list name must not be blank or contain whitespace or a comma")
+    if not text or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in text):
+        raise ValueError("access-list6 name must not be empty or contain whitespace or control characters")
     return text
 
 

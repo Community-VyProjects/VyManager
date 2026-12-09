@@ -215,7 +215,7 @@ def test_paths_the_labs_lack_have_no_op(method):
     ("set_default_information_originate_route_map", ("RM 1",)),
     ("set_area_export_list", ("1", "ACL 6")),
     ("set_area_export_list", ("1", "")),
-    ("set_area_import_list", ("1", "a,b")),
+    ("set_area_import_list", ("1", "a\x00b")),
     ("set_interface_bfd_profile", ("eth0", "P.1")),
     ("set_interface_bfd_profile", ("eth0", "P" * 33)),
     ("set_interface_bfd_profile", ("eth0", "")),
@@ -230,6 +230,7 @@ def test_bad_value_raises_before_any_op(method, args):
 @pytest.mark.parametrize("method,args,path", [
     ("set_redistribute_route_map", ("bgp", "RM_1.a+b"), ["redistribute", "bgp", "route-map", "RM_1.a+b"]),
     ("set_area_export_list", ("1", "ACL6.x"), A + ["export-list", "ACL6.x"]),
+    ("set_area_import_list", ("1", "ACL,6"), A + ["import-list", "ACL,6"]),
     ("set_interface_bfd_profile", ("eth0", "P" * 32), I + ["bfd", "profile", "P" * 32]),
 ])
 def test_names_the_lab_takes_are_queued(method, args, path):

@@ -13,6 +13,7 @@ op is queued.
 
 import ipaddress
 import re
+import unicodedata
 from typing import Any, Dict, cast
 
 from vyos_mappers import CommandMapperRegistry
@@ -33,10 +34,6 @@ _DECIMAL = re.compile(r"\d{1,10}", re.ASCII)
 _PREFIX_LENGTH = re.compile(r"0|[1-9]\d{0,2}", re.ASCII)
 # route-map and redistribute <proto> route-map node.def syntax.
 _ROUTE_MAP_NAME = re.compile(r"[-_a-zA-Z0-9][\w\-\.\+]*", re.ASCII)
-# distribute-list access-list takes a `policy access-list6` name. That node
-# has no name validator on the lab (free text); reject only a blank,
-# whitespace or a comma so the op still names one list.
-_ACCESS_LIST_NAME = re.compile(r"[^\s,]+")
 # distribute-list prefix-list takes a `policy prefix-list6` name, which the lab
 # limits to [-_a-zA-Z0-9]+ ("." and "+" are rejected).
 _PREFIX_LIST_NAME = re.compile(r"[-_a-zA-Z0-9]+", re.ASCII)
@@ -69,14 +66,20 @@ def _ipv6_prefix(value: str) -> str:
 def _route_map(value: str) -> str:
     text = str(value).strip()
     if not _ROUTE_MAP_NAME.fullmatch(text):
-        raise ValueError("route_map name may only contain letters, digits, hyphen, underscore, dot and plus")
+        raise ValueError(
+            "route_map name must start with a letter, digit, hyphen or underscore and contain only "
+            "letters, digits, hyphen, underscore, dot and plus"
+        )
     return text
 
 
 def _access_list(value: str) -> str:
+    # access-list6 is a free txt tag on the lab (a comma is a valid name);
+    # whitespace splits the FRR command and a control character cannot be
+    # part of a CLI word.
     text = str(value).strip()
-    if not _ACCESS_LIST_NAME.fullmatch(text):
-        raise ValueError("access-list name must not be blank or contain whitespace or a comma")
+    if not text or any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in text):
+        raise ValueError("access-list6 name must not be empty or contain whitespace or control characters")
     return text
 
 

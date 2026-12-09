@@ -160,9 +160,12 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_timers_timeout", "value": "2147483648"}, "timer"),
     ({"op": "set_network", "value": "2001:db8::1/48"}, "host bits"),
     ({"op": "set_route", "value": "10.0.0.0/8"}, "IPv6"),
+    ({"op": "set_network", "value": "::ffff:10.0.0.0/104"}, "IPv6"),
     ({"op": "set_route_map", "value": ".bad"}, "route_map"),
     ({"op": "set_redistribute", "value": "ospf"}, "redistribute"),
-    ({"op": "set_distribute_list_access_list_in", "value": "a b"}, "access-list name"),
+    ({"op": "delete_redistribute", "value": "ripng"}, "redistribute"),
+    ({"op": "delete_redistribute_metric", "value": "isis"}, "redistribute"),
+    ({"op": "set_distribute_list_access_list_in", "value": "a b"}, "access-list6 name"),
     ({"op": "set_distribute_list_prefix_list_out", "value": "PL.6"}, "prefix-list name"),
     ({"op": "set_distribute_list_interface_prefix_list_in", "value": "eth0,PL+6"}, "prefix-list name"),
 ])
@@ -174,12 +177,14 @@ def test_out_of_range_value_is_400(client, operation, needle):
     assert service.executed == []
 
 
-def test_comma_in_last_part_is_kept_and_rejected_by_the_builder(client):
+def test_comma_in_last_part_is_kept_as_the_list_name(client):
+    """access-list6 is a free txt tag: a comma is part of the name, not a split."""
     test_client, service = client
     resp = _post(test_client, [{"op": "set_distribute_list_interface_access_list_in", "value": "eth0,a,b"}])
-    assert resp.status_code == 400
-    assert "access-list name" in resp.json()["detail"]
-    assert service.executed == []
+    assert resp.status_code == 200, resp.text
+    assert service.executed == [[
+        {"op": "set", "path": BASE + ["distribute-list", "interface", "eth0", "access-list", "in", "a,b"]},
+    ]]
 
 
 def test_empty_batch_stays_500(client):

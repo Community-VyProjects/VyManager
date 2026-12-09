@@ -156,8 +156,10 @@ def test_value_on_zero_arg_op_is_400(client, operation):
     ({"op": "set_redistribute_route_map", "value": "bgp,RM/1"}, "route_map"),
     ({"op": "set_default_information_originate_route_map", "value": ".RM"}, "route_map"),
     ({"op": "set_area_export_list", "value": "0,ACL 6"}, "access-list"),
-    ({"op": "set_area_import_list", "value": "0,a,b"}, "access-list"),
+    ({"op": "set_area_import_list", "value": "0,a\u0007b"}, "access-list6"),
     ({"op": "set_interface_bfd_profile", "value": "eth0,P.1"}, "bfd profile"),
+    ({"op": "delete_redistribute", "value": "ospf"}, "redistribute"),
+    ({"op": "delete_redistribute_metric", "value": "rip"}, "redistribute"),
 ])
 def test_out_of_range_value_is_400(client, operation, needle):
     test_client, service = client

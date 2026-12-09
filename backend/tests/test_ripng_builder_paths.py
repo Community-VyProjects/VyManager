@@ -137,7 +137,7 @@ def test_every_lab_redistribute_source_has_metric_and_route_map_deletes(protocol
     ("set_redistribute_route_map", ("bgp", "RM/1")),
     ("set_distribute_list_access_list_in", ("ACL 6",)),
     ("set_distribute_list_prefix_list_out", ("",)),
-    ("set_distribute_list_interface_access_list_out", ("eth0", "a,b")),
+    ("set_distribute_list_interface_access_list_out", ("eth0", "a\x07b")),
     ("set_distribute_list_interface_prefix_list_in", ("eth0", "P L")),
     ("set_redistribute", ("ospf",)),
     ("set_redistribute", ("ripng",)),
@@ -273,7 +273,7 @@ def test_prefix_with_zone_or_padded_length_is_rejected(method, prefix):
     assert builder.get_operations() == []
 
 
-@pytest.mark.parametrize("name", ["acl:6", "acl/6", "ACL.6", "acl#1"])
+@pytest.mark.parametrize("name", ["acl:6", "acl/6", "ACL.6", "acl#1", "a,b"])
 def test_access_list_name_is_free_text(name):
     builder = RipNgBatchBuilder("1.5")
     builder.set_distribute_list_access_list_in(name)
@@ -284,9 +284,9 @@ def test_access_list_name_is_free_text(name):
     ]
 
 
-@pytest.mark.parametrize("name", ["", " ", "a b", "a\tb", "a,b"])
-def test_access_list_name_rejects_blank_whitespace_and_comma(name):
+@pytest.mark.parametrize("name", ["", " ", "a b", "a\tb", "a\x00b", "a\x1bb", "a\x7fb"])
+def test_access_list_name_rejects_blank_whitespace_and_control_characters(name):
     builder = RipNgBatchBuilder("1.5")
-    with pytest.raises(ValueError, match="access-list name"):
+    with pytest.raises(ValueError, match="access-list6 name"):
         builder.set_distribute_list_access_list_out(name)
     assert builder.get_operations() == []

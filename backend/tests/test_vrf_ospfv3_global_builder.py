@@ -128,12 +128,12 @@ def test_removed_getter_path_is_what_the_global_builder_queues(version, suffix, 
 
 
 @pytest.mark.parametrize("version", VERSIONS)
-@pytest.mark.parametrize("area", ["", "x", "4294967296"])
+@pytest.mark.parametrize("area", ["x", "1.2.3", "4294967296"])
 @pytest.mark.parametrize("op", ["delete_vrf_ospfv3_area_type_stub", "delete_vrf_ospfv3_area_type_nssa"])
 def test_area_type_delete_checks_the_area_id(version, op, area):
     """The global builder checks the area ID the removed fallback getter passed through."""
     builder = VrfBatchBuilder(version)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="^area_id must be 0-4294967295 or an IPv4 address$"):
         getattr(builder, op)("T-V", area)
     assert builder.get_operations() == []
 
