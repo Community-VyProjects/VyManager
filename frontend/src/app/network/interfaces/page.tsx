@@ -74,7 +74,7 @@ import { DeleteVirtualEthernetModal } from "@/components/interfaces/DeleteVirtua
 import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig } from "@/lib/api/vpp";
 import type { VppRows } from "@/lib/api/vpp-save-ops";
 import { VppModal } from "@/components/vpp/VppModal";
-import { DeleteVppModal } from "@/components/vpp/DeleteVppModal";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import { VtiModal } from "@/components/interfaces/VtiModal";
 import { DeleteVtiModal } from "@/components/interfaces/DeleteVtiModal";
@@ -123,6 +123,7 @@ function InterfacesPageInner() {
   const searchParams = useSearchParams();
   const t = useTranslations("interfaces");
   const tc = useTranslations("common");
+  const tVpp = useTranslations("vpp");
   const [interfaces, setInterfaces] = useState<EthernetInterface[]>([]);
   const [capabilities, setCapabilities] = useState<EthernetCapabilities | null>(null);
   const [wireGuardInterfaces, setWireGuardInterfaces] = useState<WireGuardInterface[]>([]);
@@ -395,16 +396,23 @@ function InterfacesPageInner() {
   const [vppModalKey, setVppModalKey] = useState(0);
   const [editingVpp, setEditingVpp] = useState<{ data: VppAnyConfig; subType: VppSubType } | null>(null);
   const [deleteVppOpen, setDeleteVppOpen] = useState(false);
-  const [deleteVppKey, setDeleteVppKey] = useState(0);
-  const [deletingVpp, setDeletingVpp] = useState<{ name: string; subType: VppSubType } | null>(null);
+  // Kept set after close so the dialog text does not change while it animates out.
+  const [deleteVppAction, setDeleteVppAction] = useState<PageConfirmAction | null>(null);
   const openVppModal = (target: { data: VppAnyConfig; subType: VppSubType } | null) => {
     setEditingVpp(target);
     setVppModalKey((key) => key + 1);
     setVppModalOpen(true);
   };
   const openDeleteVpp = (target: { name: string; subType: VppSubType }) => {
-    setDeletingVpp(target);
-    setDeleteVppKey((key) => key + 1);
+    setDeleteVppAction({
+      title: tVpp("delete.title", { type: tVpp(`subTypes.${target.subType}.label`), name: target.name }),
+      description: tVpp("delete.confirm"),
+      confirmLabel: tc("deleteInterface"),
+      failedMessage: tVpp("delete.failed"),
+      destructive: true,
+      run: () => vppService.deleteInterface(target.subType, target.name),
+      onSuccess: () => loadData(),
+    });
     setDeleteVppOpen(true);
   };
 
@@ -4655,14 +4663,7 @@ function InterfacesPageInner() {
         existing={editingVpp?.data ?? null}
         existingSubType={editingVpp?.subType ?? null}
       />
-      <DeleteVppModal
-        key={deleteVppKey}
-        open={deleteVppOpen}
-        onOpenChange={setDeleteVppOpen}
-        onSuccess={loadData}
-        interfaceData={deletingVpp ? { name: deletingVpp.name } : null}
-        subType={deletingVpp?.subType ?? null}
-      />
+      <PageConfirmDialog open={deleteVppOpen} onOpenChange={setDeleteVppOpen} action={deleteVppAction} />
       {/* VTI Modals */}
       <VtiModal
         open={isCreateVtiModalOpen || !!editingVti}

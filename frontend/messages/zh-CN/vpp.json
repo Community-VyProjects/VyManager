@@ -32,8 +32,6 @@
   "delete": {
     "title": "删除 VPP {type}：{name}",
     "confirm": "删除此 VPP 接口？",
-    "type": "类型：",
-    "name": "名称：",
     "failed": "删除 VPP 接口失败"
   },
   "modal": {

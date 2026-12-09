@@ -54,17 +54,21 @@ describe("VPP dialogs", () => {
   const source = (file: string) => readFileSync(new URL(file, import.meta.url), "utf8");
 
   it("guard close while saving, show errors with FormErrorLine and thrownMessage, cap the height", () => {
-    for (const file of ["./VppModal.tsx", "./DeleteVppModal.tsx"]) {
-      const s = source(file);
-      assert.ok(s.includes("if (!next && loading) return;"), file);
-      assert.ok(s.includes("onOpenChange={handleOpenChange}"), file);
-      assert.ok(s.includes("<FormErrorLine message={error} />"), file);
-      assert.ok(s.includes("thrownMessage(err,"), file);
-      assert.ok(s.includes("max-h-[85vh] overflow-y-auto"), file);
-      assert.ok(!s.includes("instanceof Error"), file);
-      assert.ok(!s.includes("useEffect"), file);
-    }
-    assert.ok(source("./DeleteVppModal.tsx").includes("event.preventDefault();"));
+    const s = source("./VppModal.tsx");
+    assert.ok(s.includes("if (!next && loading) return;"));
+    assert.ok(s.includes("onOpenChange={handleOpenChange}"));
+    assert.ok(s.includes("<FormErrorLine message={error} />"));
+    assert.ok(s.includes("thrownMessage(err,"));
+    assert.ok(s.includes("max-h-[85vh] overflow-y-auto"));
+    assert.ok(!s.includes("instanceof Error"));
+    assert.ok(!s.includes("useEffect"));
+  });
+
+  it("deletes through the shared page confirm dialog", () => {
+    const page = source("../../app/network/interfaces/page.tsx");
+    assert.ok(page.includes("<PageConfirmDialog open={deleteVppOpen} onOpenChange={setDeleteVppOpen} action={deleteVppAction} />"));
+    assert.ok(page.includes("run: () => vppService.deleteInterface(target.subType, target.name),"));
+    assert.ok(!page.includes("DeleteVppModal"));
   });
 
   it("reads value lists only from capabilities", () => {

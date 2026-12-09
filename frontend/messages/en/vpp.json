@@ -32,8 +32,6 @@
   "delete": {
     "title": "Delete VPP {type}: {name}",
     "confirm": "Delete this VPP interface?",
-    "type": "Type:",
-    "name": "Name:",
     "failed": "Failed to delete VPP interface"
   },
   "modal": {
