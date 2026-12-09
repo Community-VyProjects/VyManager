@@ -20,7 +20,8 @@
     "deleteBgp": {
       "title": "Delete BGP",
       "description": "Delete the whole BGP configuration of this router?",
-      "confirm": "Delete BGP"
+      "confirm": "Delete BGP",
+      "dependentVrfs": "The BGP instance cannot be deleted while these VRFs have their own BGP: {vrfs}. Delete BGP in those VRFs first."
     },
     "subtitle": "Border Gateway Protocol - autonomous system routing",
     "neighbors": "Neighbors",
@@ -188,7 +189,8 @@
         "external": "External",
         "internal": "Internal",
         "local": "Local"
-      }
+      },
+      "deterministicMedInUse": "Deterministic MED stays on while these neighbors or peer groups use TX add-path best path per AS: {peers}. Turn that off for them first."
     },
     "afiNames": {
       "ipv4-unicast": "IPv4 Unicast",

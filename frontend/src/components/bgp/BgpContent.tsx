@@ -66,6 +66,7 @@ import { BgpNeighborModal } from "./BgpNeighborModal";
 import { BgpPeerGroupModal } from "./BgpPeerGroupModal";
 import { BgpAfDistanceCard, BgpAfVpnCard } from "./BgpAfCards";
 import { failedSaveMessage } from "./bgp-save-result";
+import { bgpDeleteProblem, deterministicMedOffProblem } from "@/lib/api/bgp-save-ops";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { afiNameKey, formatUnknownAfi } from "./afi-name";
 import { answeredMessage, thrownMessage } from "@/lib/api-error";
@@ -170,6 +171,7 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
   const [loadedCapabilities, setCapabilities] = useState<BgpCapabilities | null>(null);
   const config = scope ? scope.config : loadedConfig;
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
+  const deleteProblem = bgpDeleteProblem(config?.dependent_vrfs, scoped);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("overview");
@@ -654,6 +656,11 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
       setParamsError(t("form.ipv4Invalid", { field: t("content.params.clusterId") }));
       return;
     }
+    const medProblem = deterministicMedOffProblem(config, config.parameters.deterministic_med, editParams.deterministic_med);
+    if (medProblem) {
+      setParamsError(t(medProblem.key, medProblem.values));
+      return;
+    }
     const problem = parametersProblem({
       distanceExternal: editParams.distance_global?.external,
       distanceInternal: editParams.distance_global?.internal,
@@ -763,11 +770,15 @@ export function BgpContent({ scope }: { scope?: BgpScope }) {
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
+              {hasWritePermission && config?.configured && deleteProblem && (
+                <p className="text-xs text-muted-foreground">{t(deleteProblem.key, deleteProblem.values)}</p>
+              )}
               {hasWritePermission && config?.configured && (
                 <Button
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
+                  disabled={deleteProblem !== null}
                   onClick={() =>
                     confirmChange({
                       title: t("content.deleteBgp.title"),

@@ -10,6 +10,8 @@ import {
   bgpPeerAfProblem,
   BLANK_PEER_AF,
   blankPeerAf,
+  bgpDeleteProblem,
+  deterministicMedOffProblem,
   type BgpNeighborInterfaceForm,
 } from "./bgp-save-ops";
 
@@ -222,5 +224,50 @@ describe("bgpPeerAfProblem", () => {
     });
     assert.equal(bgpPeerAfProblem({ [AFI]: af({ weight: 65535, allowas_in_number: 10, maximum_prefix: 1 }) }, ok), null);
     assert.equal(bgpPeerAfProblem({ [AFI]: af({ allowas_in_number: 11 }) }, ok)?.fieldKey, "neighborModal.allowasIn");
+  });
+});
+
+describe("bgpDeleteProblem", () => {
+  it("names the VRFs whose BGP keeps the global instance", () => {
+    assert.deepEqual(bgpDeleteProblem(["T-V", "T-W"], false), {
+      key: "content.deleteBgp.dependentVrfs",
+      values: { vrfs: "T-V, T-W" },
+    });
+    assert.equal(bgpDeleteProblem([], false), null);
+    assert.equal(bgpDeleteProblem(undefined, false), null);
+  });
+
+  it("never blocks the VRF-scoped delete", () => {
+    assert.equal(bgpDeleteProblem(["T-V"], true), null);
+  });
+});
+
+describe("deterministicMedOffProblem", () => {
+  const perAs = { "ipv4-unicast": af({ addpath_tx_per_as: true }) };
+  const plain = { "ipv4-unicast": af({}) };
+  const config = {
+    neighbors: [
+      { address: "192.0.2.1", address_families: perAs },
+      { address: "192.0.2.2", address_families: plain },
+    ],
+    peer_groups: [
+      { name: "PG", address_families: { "ipv6-unicast": af({}), "ipv4-unicast": af({ addpath_tx_per_as: true }) } },
+      { name: "QG", address_families: {} },
+    ],
+  } as unknown as Parameters<typeof deterministicMedOffProblem>[0];
+
+  it("names every neighbor and peer-group that uses addpath-tx-per-as", () => {
+    assert.deepEqual(deterministicMedOffProblem(config, true, false), {
+      key: "content.params.deterministicMedInUse",
+      values: { peers: "192.0.2.1, PG" },
+    });
+  });
+
+  it("only blocks turning it off", () => {
+    assert.equal(deterministicMedOffProblem(config, true, true), null);
+    assert.equal(deterministicMedOffProblem(config, false, false), null);
+    assert.equal(deterministicMedOffProblem(config, false, true), null);
+    const unused = { neighbors: [], peer_groups: [] } as unknown as Parameters<typeof deterministicMedOffProblem>[0];
+    assert.equal(deterministicMedOffProblem(unused, true, false), null);
   });
 });

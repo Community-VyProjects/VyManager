@@ -65,7 +65,23 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "sid_vpn_per_vrf_export": _deep_get(
             bgp_config, "sid", "vpn", "per-vrf", "export"
         ),
+        "dependent_vrfs": parse_dependent_vrfs(full_config),
     }
+
+
+def parse_dependent_vrfs(full_config: Dict[str, Any]) -> List[str]:
+    """VRFs with a ``vrf name <x> protocols bgp`` node, sorted.
+
+    The router refuses ``delete protocols bgp`` while any exists. A VRF
+    read passes only its own protocols tree, so this is empty there.
+    """
+    names = _deep_get(full_config, "vrf", "name")
+    if not isinstance(names, dict):
+        return []
+    return sorted(
+        name for name, vrf in names.items()
+        if isinstance(vrf, dict) and isinstance(vrf.get("protocols"), dict) and "bgp" in vrf["protocols"]
+    )
 
 
 def parse_timers(raw: dict) -> Dict[str, Any]:

@@ -177,3 +177,33 @@ def test_interface_leaf_deletes(version):
         ("delete", base + ["v6only", "remote-as"]),
         ("delete", base + ["v6only", "peer-group"]),
     ]
+
+
+def _vrf_tree():
+    return {
+        "protocols": {"bgp": {"system-as": "65000"}},
+        "vrf": {"name": {
+            "T-W": {"table": "101", "protocols": {"bgp": {"system-as": "65000"}}},
+            "T-V": {"table": "100", "protocols": {"bgp": {}}},
+            "T-X": {"table": "102", "protocols": {"ospf": {}}},
+            "T-Y": {"table": "103"},
+        }},
+    }
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+def test_dependent_vrfs_lists_vrfs_with_their_own_bgp(version):
+    model = BgpConfig(**get_bgp_mapper(version).parse_config(_vrf_tree()))
+    # A bare `protocols bgp` node counts: the router still refuses the delete.
+    assert model.dependent_vrfs == ["T-V", "T-W"]
+
+
+@pytest.mark.parametrize("tree", [{}, {"protocols": {"bgp": {}}}, {"vrf": {"name": {}}}, {"vrf": {"name": {"A": None}}}])
+def test_dependent_vrfs_empty_without_vrf_bgp(tree):
+    assert BgpConfig(**get_bgp_mapper("1.5").parse_config(tree)).dependent_vrfs == []
+
+
+def test_vrf_bgp_read_has_no_dependent_vrfs():
+    from vyos_mappers.vrf.config_parse import parse_bgp_summary
+    summary = parse_bgp_summary(_vrf_tree()["vrf"]["name"]["T-W"]["protocols"], get_bgp_mapper("1.5"))
+    assert summary["config"]["dependent_vrfs"] == []

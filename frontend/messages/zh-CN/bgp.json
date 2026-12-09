@@ -20,7 +20,8 @@
     "deleteBgp": {
       "title": "删除 BGP",
       "description": "删除此路由器的全部 BGP 配置？",
-      "confirm": "删除 BGP"
+      "confirm": "删除 BGP",
+      "dependentVrfs": "以下 VRF 拥有自己的 BGP 实例，无法删除此 BGP 实例：{vrfs}。请先删除这些 VRF 中的 BGP。"
     },
     "subtitle": "边界网关协议 - 自治系统路由",
     "neighbors": "邻居",
@@ -188,7 +189,8 @@
         "external": "外部",
         "internal": "内部",
         "local": "本地"
-      }
+      },
+      "deterministicMedInUse": "以下邻居或对等组使用按 AS 发送最佳路径的 Add-Path，无法关闭确定性 MED：{peers}。请先为它们关闭该选项。"
     },
     "afiNames": {
       "ipv4-unicast": "IPv4 单播",

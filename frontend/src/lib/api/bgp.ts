@@ -305,6 +305,8 @@ export interface BgpConfig {
   bmp: BgpBmp;
   srv6_locator: string | null;
   sid_vpn_per_vrf_export: string | null;
+  /** VRFs with their own BGP instance; the global instance cannot be deleted while any exists. Empty in a VRF. */
+  dependent_vrfs: string[];
 }
 
 export interface BgpBmpMonitor {

@@ -7,6 +7,7 @@ import type {
   BgpAddressFamily,
   BgpAddressFamilyVpn,
   BgpBatchOperation,
+  BgpConfig,
   BgpNeighborAddressFamilyConfig,
   BgpNeighborInterface,
 } from "./bgp";
@@ -625,4 +626,45 @@ export function bgpPeerAfProblem(
     }
   }
   return null;
+}
+
+// ============================================================================
+// Instance-level guards
+// ============================================================================
+
+/**
+ * Why `delete protocols bgp` would be refused: the router keeps the default
+ * instance while a VRF has its own BGP ("Cannot delete default BGP instance,
+ * dependent VRF instance(s): ..."). A VRF-scoped screen has no dependents.
+ */
+export function bgpDeleteProblem(
+  dependentVrfs: readonly string[] | null | undefined,
+  scoped: boolean,
+): BgpSaveProblem<"content.deleteBgp.dependentVrfs"> | null {
+  if (scoped || !dependentVrfs?.length) return null;
+  return { key: "content.deleteBgp.dependentVrfs", values: { vrfs: dependentVrfs.join(", ") } };
+}
+
+/** Neighbors and peer-groups with addpath-tx-per-as in any address family. */
+export function addpathPerAsUsers(config: Pick<BgpConfig, "neighbors" | "peer_groups">): string[] {
+  const uses = (families: Record<string, BgpNeighborAddressFamilyConfig>) =>
+    Object.values(families).some((family) => family.addpath_tx_per_as);
+  return [
+    ...config.neighbors.filter((n) => uses(n.address_families)).map((n) => n.address),
+    ...config.peer_groups.filter((g) => uses(g.address_families)).map((g) => g.name),
+  ];
+}
+
+/**
+ * Turning `parameters deterministic-med` off while a neighbor or peer-group
+ * uses addpath-tx-per-as is refused by the lab; name the users.
+ */
+export function deterministicMedOffProblem(
+  config: Pick<BgpConfig, "neighbors" | "peer_groups">,
+  before: boolean,
+  after: boolean,
+): BgpSaveProblem<"content.params.deterministicMedInUse"> | null {
+  if (!before || after) return null;
+  const users = addpathPerAsUsers(config);
+  return users.length ? { key: "content.params.deterministicMedInUse", values: { peers: users.join(", ") } } : null;
 }

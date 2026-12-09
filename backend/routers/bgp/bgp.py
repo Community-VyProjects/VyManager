@@ -363,6 +363,8 @@ class BgpConfig(BaseModel):
     bmp: BgpBmp = BgpBmp()
     srv6_locator: Optional[str] = None
     sid_vpn_per_vrf_export: Optional[str] = None
+    # VRFs whose own BGP instance blocks deleting this one (global read only).
+    dependent_vrfs: List[str] = []
 
 
 class BgpBatchOperation(BaseModel):
