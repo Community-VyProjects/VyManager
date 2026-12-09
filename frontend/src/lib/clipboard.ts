@@ -16,6 +16,8 @@ export async function copyText(text: string): Promise<boolean> {
   // Inside an open dialog the textarea must sit in the dialog: a modal focus
   // trap pulls focus back from anything outside it before the copy runs.
   const host = document.activeElement?.closest('[role="dialog"]') ?? document.body;
+  // Focus returns here once the textarea is gone, so keyboard users stay put.
+  const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const area = document.createElement("textarea");
   area.value = text;
   area.setAttribute("readonly", "");
@@ -31,5 +33,6 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   } finally {
     host.removeChild(area);
+    previous?.focus();
   }
 }
