@@ -33,12 +33,6 @@ export function DeleteInterfaceModal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Esc or an overlay click mid-delete would drop a failed delete's error.
-  const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
-    onOpenChange(next);
-  };
-
   const handleDelete = async () => {
     if (!interfaceData) return;
 
@@ -64,7 +58,7 @@ export function DeleteInterfaceModal({
   if (!interfaceData) return null;
 
   return (
-    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">

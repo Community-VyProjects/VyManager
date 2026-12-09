@@ -36,8 +36,6 @@ import {
   buildPeerCreateConfig,
   buildPeerUpdateConfig,
   peerDraftFrom,
-  peerErrorValues,
-  PEER_RANGES,
   validatePeer,
   type PeerDraft,
 } from "./wireguard-form";
@@ -141,12 +139,6 @@ export function PeerModal({
     }
   };
 
-  // Esc or an overlay click mid-save would drop a failed save's error.
-  const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
-    onOpenChange(next);
-  };
-
   // Handle close
   const handleClose = () => {
     onOpenChange(false);
@@ -173,7 +165,7 @@ export function PeerModal({
       isCreate,
       existingPeerNames: interfaceData?.peers.map((p) => p.name) ?? [],
     });
-    return error && t(`validation.${error}`, { name: draft().name, ...peerErrorValues(error) });
+    return error && t(`validation.${error}`, { name: draft().name });
   };
 
   const submitCreate = async (target: WireGuardInterface) =>
@@ -244,7 +236,7 @@ export function PeerModal({
   if (!interfaceData) return null;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -348,7 +340,6 @@ export function PeerModal({
                   <Input
                     id="peer-psk"
                     type={showPresharedKey ? "text" : "password"}
-                    autoComplete="new-password"
                     value={presharedKey}
                     onChange={(e) => setPresharedKey(e.target.value)}
                     placeholder={
@@ -436,8 +427,6 @@ export function PeerModal({
               <Input
                 id="peer-port"
                 type="number"
-                min={PEER_RANGES.portRange.min}
-                max={PEER_RANGES.portRange.max}
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
                 placeholder="51820"
@@ -455,8 +444,6 @@ export function PeerModal({
               <Input
                 id="peer-keepalive"
                 type="number"
-                min={PEER_RANGES.persistentKeepaliveRange.min}
-                max={PEER_RANGES.persistentKeepaliveRange.max}
                 value={persistentKeepalive}
                 onChange={(e) => setPersistentKeepalive(e.target.value)}
                 placeholder="25"

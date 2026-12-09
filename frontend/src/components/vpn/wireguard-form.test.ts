@@ -7,9 +7,7 @@ import {
   buildPeerCreateConfig,
   buildPeerUpdateConfig,
   interfaceDraftFrom,
-  interfaceErrorValues,
   peerDraftFrom,
-  peerErrorValues,
   validateInterfaceCreate,
   validateInterfaceFields,
   validatePeer,
@@ -122,31 +120,6 @@ describe("validateInterfaceFields", () => {
   it("runs on create after the identity checks", () => {
     const draft = { ...emptyInterfaceDraft, name: "wg1", privateKey: "KEY", fwmark: "x" };
     assert.equal(validateInterfaceCreate(draft, []), "fwmarkRange");
-  });
-
-  it("checks port, MTU and a custom MSS against the lab ranges", () => {
-    const cases: [Partial<InterfaceDraft>, string | null][] = [
-      [{ port: "1" }, null],
-      [{ port: "65535" }, null],
-      [{ port: "0" }, "portRange"],
-      [{ port: "65536" }, "portRange"],
-      [{ mtu: "68" }, null],
-      [{ mtu: "16000" }, null],
-      [{ mtu: "67" }, "mtuRange"],
-      [{ mtu: "16001" }, "mtuRange"],
-      [{ mssClamping: "custom", mssCustomValue: "536" }, null],
-      [{ mssClamping: "custom", mssCustomValue: "535" }, "mssRange"],
-      [{ mssClamping: "custom", mssCustomValue: "65536" }, "mssRange"],
-      [{ mssClamping: "auto", mssCustomValue: "1" }, null],
-    ];
-    for (const [change, expected] of cases) {
-      assert.equal(validateInterfaceFields({ ...emptyInterfaceDraft, ...change }), expected, JSON.stringify(change));
-    }
-  });
-
-  it("gives a range key its bounds and the other keys none", () => {
-    assert.deepEqual(interfaceErrorValues("mtuRange"), { min: 68, max: 16000 });
-    assert.deepEqual(interfaceErrorValues("interfaceExists"), {});
   });
 });
 
@@ -314,18 +287,6 @@ describe("validatePeer", () => {
         "allowedIpsRequired",
       );
     }
-  });
-
-  it("checks the endpoint port and persistent keepalive against the lab ranges", () => {
-    const base = peerDraftFrom(storedPeer);
-    const options = { isCreate: false, existingPeerNames: [] };
-    assert.equal(validatePeer({ ...base, port: "65535", persistentKeepalive: "1" }, options), null);
-    assert.equal(validatePeer({ ...base, port: "0" }, options), "portRange");
-    assert.equal(validatePeer({ ...base, port: "1e3" }, options), "portRange");
-    assert.equal(validatePeer({ ...base, persistentKeepalive: "0" }, options), "persistentKeepaliveRange");
-    assert.equal(validatePeer({ ...base, persistentKeepalive: "65536" }, options), "persistentKeepaliveRange");
-    assert.deepEqual(peerErrorValues("persistentKeepaliveRange"), { min: 1, max: 65535 });
-    assert.deepEqual(peerErrorValues("peerExists"), {});
   });
 });
 

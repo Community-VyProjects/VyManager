@@ -143,16 +143,6 @@ export function GenerateClientConfigModal({
     onOpenChange(false);
   };
 
-  // Esc, the X or an overlay click closes like Cancel (reset), but not mid-save,
-  // which would drop a failed save's error.
-  const handleOpenChange = (next: boolean) => {
-    if (next) {
-      onOpenChange(true);
-    } else if (!loading) {
-      handleClose();
-    }
-  };
-
   // Validate form
   const validateForm = (): string | null => {
     if (!clientName.trim()) {
@@ -285,7 +275,7 @@ PersistentKeepalive = 25`;
   if (!interfaceData) return null;
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -322,7 +312,6 @@ PersistentKeepalive = 25`;
                 <div className="relative flex-1">
                   <Input
                     type={showPrivateKey ? "text" : "password"}
-                    autoComplete="new-password"
                     value={clientPrivateKey}
                     onChange={(e) => setClientPrivateKey(e.target.value)}
                     placeholder={t("generateClient.privateKeyPlaceholder")}

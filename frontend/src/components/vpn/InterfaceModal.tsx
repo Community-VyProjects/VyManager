@@ -40,8 +40,7 @@ import {
   interfaceDraftFrom,
   validateInterfaceCreate,
   validateInterfaceFields,
-  INTERFACE_RANGES,
-  interfaceErrorValues,
+  FWMARK_RANGE,
   type InterfaceDraft,
 } from "./wireguard-form";
 
@@ -169,12 +168,6 @@ export function InterfaceModal({
     }
   };
 
-  // Esc or an overlay click mid-save would drop a failed save's error.
-  const handleOpenChange = (next: boolean) => {
-    if (!next && loading) return;
-    onOpenChange(next);
-  };
-
   // Handle close
   const handleClose = () => {
     onOpenChange(false);
@@ -200,7 +193,7 @@ export function InterfaceModal({
     const error = validateInterfaceCreate(draft(), existingInterfaces);
     if (!error) return null;
     if (error === "interfaceNameRequired") return tc("interfaceNameRequired");
-    return t(`validation.${error}`, { name: draft().name, ...interfaceErrorValues(error) });
+    return t(`validation.${error}`, { name: draft().name, ...FWMARK_RANGE });
   };
 
   const submitCreate = async () => {
@@ -239,7 +232,7 @@ export function InterfaceModal({
     } else {
       const fieldError = validateInterfaceFields(draft());
       if (fieldError) {
-        setError(t(`validation.${fieldError}`, interfaceErrorValues(fieldError)));
+        setError(t(`validation.${fieldError}`, { ...FWMARK_RANGE }));
         return;
       }
     }
@@ -278,7 +271,7 @@ export function InterfaceModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
+    <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -359,7 +352,6 @@ export function InterfaceModal({
                   <Input
                     id="wg-privateKey"
                     type={showPrivateKey ? "text" : "password"}
-                    autoComplete="new-password"
                     value={privateKey}
                     onChange={(e) => {
                       setPrivateKey(e.target.value);
@@ -465,8 +457,6 @@ export function InterfaceModal({
               <Input
                 id="wg-port"
                 type="number"
-                min={INTERFACE_RANGES.portRange.min}
-                max={INTERFACE_RANGES.portRange.max}
                 value={port}
                 onChange={(e) => setPort(e.target.value)}
                 placeholder="51820"
@@ -484,8 +474,6 @@ export function InterfaceModal({
               <Input
                 id="wg-mtu"
                 type="number"
-                min={INTERFACE_RANGES.mtuRange.min}
-                max={INTERFACE_RANGES.mtuRange.max}
                 value={mtu}
                 onChange={(e) => setMtu(e.target.value)}
                 placeholder="1420"
@@ -501,8 +489,8 @@ export function InterfaceModal({
               <Input
                 id="wg-fwmark"
                 type="number"
-                min={INTERFACE_RANGES.fwmarkRange.min}
-                max={INTERFACE_RANGES.fwmarkRange.max}
+                min={FWMARK_RANGE.min}
+                max={FWMARK_RANGE.max}
                 value={fwmark}
                 onChange={(e) => setFwmark(e.target.value)}
                 placeholder="0"
@@ -545,9 +533,9 @@ export function InterfaceModal({
               {mssClamping === "custom" && (
                 <Input
                   type="number"
-                  min={INTERFACE_RANGES.mssRange.min}
-                  max={INTERFACE_RANGES.mssRange.max}
-                  placeholder={`${INTERFACE_RANGES.mssRange.min}–${INTERFACE_RANGES.mssRange.max}`}
+                  min={536}
+                  max={65535}
+                  placeholder="536–65535"
                   value={mssCustomValue}
                   onChange={(e) => setMssCustomValue(e.target.value)}
                 />
