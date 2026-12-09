@@ -788,6 +788,7 @@ export function ZoneRulePanel({
       setDstPortMode("any");
     }
     if (next !== "tcp") setTcpFlags({});
+    if (next === "all") setProtocolInvert(false);
   };
 
   /** An inverted protocol takes neither ports nor TCP flags. */
@@ -1333,15 +1334,17 @@ export function ZoneRulePanel({
                         ))}
                       </SelectContent>
                     </Select>
-                    <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
-                      <Checkbox
-                        checked={protocolInvert}
-                        onCheckedChange={(c) => changeProtocolInvert(!!c)}
-                        disabled={!canEdit}
-                        className="h-3.5 w-3.5"
-                      />
-                      {t("rulePanel.invert")}
-                    </label>
+                    {ruleProtocol && ruleProtocol !== "all" && (
+                      <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer">
+                        <Checkbox
+                          checked={protocolInvert}
+                          onCheckedChange={(c) => changeProtocolInvert(!!c)}
+                          disabled={!canEdit}
+                          className="h-3.5 w-3.5"
+                        />
+                        {t("rulePanel.invert")}
+                      </label>
+                    )}
                   </div>
                 </div>
 
@@ -1470,7 +1473,7 @@ export function ZoneRulePanel({
 
                   {srcMode === "geoip" && (
                     <div className="space-y-1">
-                      <CountryMultiSelect value={srcGeoip} onChange={setSrcGeoip} label={t("table.countries")} id="src-geoip" />
+                      <CountryMultiSelect value={srcGeoip} onChange={setSrcGeoip} label={t("table.countries")} id="src-geoip" disabled={!canEdit} />
                       <label className="flex items-center gap-2 text-xs cursor-pointer">
                         <Checkbox checked={srcGeoipInverse} onCheckedChange={(c) => setSrcGeoipInverse(!!c)} disabled={!canEdit} className="h-3.5 w-3.5" />
                         {t("rulePanel.excludeCountries")}
@@ -1633,7 +1636,7 @@ export function ZoneRulePanel({
 
                   {dstMode === "geoip" && (
                     <div className="space-y-1">
-                      <CountryMultiSelect value={dstGeoip} onChange={setDstGeoip} label={t("table.countries")} id="dst-geoip" />
+                      <CountryMultiSelect value={dstGeoip} onChange={setDstGeoip} label={t("table.countries")} id="dst-geoip" disabled={!canEdit} />
                       <label className="flex items-center gap-2 text-xs cursor-pointer">
                         <Checkbox checked={dstGeoipInverse} onCheckedChange={(c) => setDstGeoipInverse(!!c)} disabled={!canEdit} className="h-3.5 w-3.5" />
                         {t("rulePanel.excludeCountries")}

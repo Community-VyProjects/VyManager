@@ -349,7 +349,7 @@ function SortableRuleRow({
 
       {/* Actions */}
       <TableCell>
-        {!isReordering && (
+        {!isReordering && onClone && (
           <div className="flex items-center justify-end opacity-0 group-hover:opacity-100 transition-opacity">
             <Button
               variant="ghost"
@@ -960,7 +960,7 @@ export default function FirewallZonesPage() {
             row={row}
             isReordering={isReordering}
             onClick={() => openEditPanel(row)}
-            onClone={() => openClonePanel(row)}
+            onClone={canEditRules ? () => openClonePanel(row) : undefined}
             groups={groups}
             counter={findFirewallCounter(
               ruleCounters,
@@ -1048,7 +1048,7 @@ export default function FirewallZonesPage() {
           row={row}
           isReordering={isReordering}
           onClick={() => openEditPanel(row)}
-          onClone={() => openClonePanel(row)}
+          onClone={canEditRules ? () => openClonePanel(row) : undefined}
           groups={groups}
           counter={findFirewallCounter(
             ruleCounters,
