@@ -764,9 +764,14 @@ export function ZoneRulePanel({
   // Every zone, the local zone included: provisioning wires LOCAL→X and X→LOCAL chains.
   const zoneNames = zones.map((z) => z.name);
 
-  /** A port or port group needs tcp, udp or tcp_udp: switch to tcp_udp when it is set. */
+  /**
+   * A port or port group needs tcp, udp or tcp_udp, not inverted: switch to
+   * tcp_udp and clear the invert when it is set.
+   */
   const portNeedsProtocol = (value: string) => {
-    if (value.trim() && !PORT_PROTOCOLS.includes(ruleProtocol)) changeProtocol("tcp_udp");
+    if (!value.trim()) return;
+    if (!PORT_PROTOCOLS.includes(ruleProtocol)) changeProtocol("tcp_udp");
+    if (protocolInvert) setProtocolInvert(false);
   };
 
   /** TCP flags commit only with protocol exactly tcp, not inverted. */
@@ -785,9 +790,14 @@ export function ZoneRulePanel({
     if (next !== "tcp") setTcpFlags({});
   };
 
+  /** An inverted protocol takes neither ports nor TCP flags. */
   const changeProtocolInvert = (invert: boolean) => {
     setProtocolInvert(invert);
-    if (invert) setTcpFlags({});
+    if (invert) {
+      setTcpFlags({});
+      setSrcPortMode("any");
+      setDstPortMode("any");
+    }
   };
 
   /** Switching back to a port mode that still holds a value needs a port protocol too. */

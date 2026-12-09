@@ -186,7 +186,7 @@
     "ipsecMatchNon": "Match non-IPsec",
     "advanced": "Advanced",
     "tcpFlags": "TCP Flags",
-    "tcpFlagsHint": "Set protocol to TCP to configure flags.",
+    "tcpFlagsHint": "Set protocol to TCP, not inverted, to configure flags.",
     "flagOff": "Off",
     "flagSet": "Match Set",
     "flagNotSet": "Match NOT Set",

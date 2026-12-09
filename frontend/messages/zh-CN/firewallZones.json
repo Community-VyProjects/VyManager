@@ -186,7 +186,7 @@
     "ipsecMatchNon": "匹配非 IPsec",
     "advanced": "高级",
     "tcpFlags": "TCP 标志",
-    "tcpFlagsHint": "将协议设为 TCP 后才能配置标志。",
+    "tcpFlagsHint": "将协议设为 TCP 且不取反后才能配置标志。",
     "flagOff": "关闭",
     "flagSet": "匹配已置位",
     "flagNotSet": "匹配未置位",
