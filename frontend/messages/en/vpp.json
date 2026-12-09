@@ -26,6 +26,8 @@
     "title": "Delete VPP {type}: {name}",
     "confirm": "This removes the configuration from the router.",
     "inUse": "{name} is a member of {owner}. Remove it from {owner} first.",
+    "inFeature": "{held} is used by a VPP feature (NAT, ACL, IPFIX or sFlow). Remove it there before deleting {name}.",
+    "inPppoe": "{held} is used by the PPPoE server. Remove it there before deleting {name}.",
     "failed": "Failed to delete VPP interface"
   },
   "modal": {
@@ -65,7 +67,9 @@
     "vifIdDuplicate": "VLAN ID {vlan} is used by more than one VIF.",
     "vifDescriptionTooLong": "VIF {vlan}: description must be at most {max} characters.",
     "vifMtuRange": "VIF {vlan}: MTU must be a whole number from {min} to {max}.",
-    "vifAddressInvalid": "VIF {vlan}: {value} is not an IP address with a prefix length or an allowed keyword."
+    "vifAddressInvalid": "VIF {vlan}: {value} is not an IP address with a prefix length or an allowed keyword.",
+    "vifInFeature": "VIF {vlan} ({held}) is used by a VPP feature (NAT, ACL, IPFIX or sFlow) and cannot be removed.",
+    "vifInPppoe": "VIF {vlan} ({held}) is used by the PPPoE server and cannot be removed."
   },
   "tabs": {
     "basic": "Basic",

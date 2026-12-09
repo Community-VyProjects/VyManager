@@ -6,7 +6,7 @@ builds its response models from them. ``settings_interfaces`` lists the
 interfaces) as bond, bridge and cross-connect members.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List
+from typing import TYPE_CHECKING, Any, Dict, List, cast
 
 if TYPE_CHECKING:
     from .vpp import VppInterfaceMapper
@@ -167,9 +167,22 @@ def _feature_interfaces(vpp_root: Dict[str, Any]) -> List[str]:
     return sorted(names)
 
 
-def parse_config(_mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Every VPP interface by sub-type, plus the VPP settings interface names
-    and the interfaces VPP features hold.
+def _pppoe_server_interfaces(version: str, full_config: Dict[str, Any]) -> List[str]:
+    """Interfaces ``service pppoe-server`` listens on, read through its mapper.
+
+    The lab's bonding verify refuses to delete a bond, or one of its VLANs,
+    that the PPPoE server still uses.
+    """
+    from vyos_mappers import CommandMapperRegistry
+    from vyos_mappers.pppoe_server.pppoe_server import PPPoEServerMapper
+
+    pppoe = cast(PPPoEServerMapper, CommandMapperRegistry.get_mapper("pppoe_server", version))
+    return sorted(row["interface"] for row in pppoe.parse_config(full_config)["interfaces"])
+
+
+def parse_config(mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
+    """Every VPP interface by sub-type, plus the VPP settings interface names,
+    the interfaces VPP features hold and the PPPoE server interfaces.
 
     An unconfigured device returns the same keys with empty lists.
     """
@@ -182,4 +195,5 @@ def parse_config(_mapper: "VppInterfaceMapper", full_config: Dict[str, Any]) -> 
     vpp_root = _section(full_config, "vpp")
     result["settings_interfaces"] = sorted(_tags(_section(vpp_root, "settings"), "interface"))
     result["feature_interfaces"] = _feature_interfaces(vpp_root)
+    result["pppoe_server_interfaces"] = _pppoe_server_interfaces(mapper.version, full_config)
     return result

@@ -26,6 +26,8 @@
     "title": "删除 VPP {type}：{name}",
     "confirm": "这将从路由器中移除该配置。",
     "inUse": "{name} 是 {owner} 的成员。请先从 {owner} 中移除。",
+    "inFeature": "{held} 正被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用。删除 {name} 之前请先从中移除。",
+    "inPppoe": "{held} 正被 PPPoE 服务器使用。删除 {name} 之前请先从中移除。",
     "failed": "删除 VPP 接口失败"
   },
   "modal": {
@@ -65,7 +67,9 @@
     "vifIdDuplicate": "VLAN ID {vlan} 被多个 VIF 使用。",
     "vifDescriptionTooLong": "VIF {vlan}：描述最多 {max} 个字符。",
     "vifMtuRange": "VIF {vlan}：MTU 必须是 {min} 到 {max} 之间的整数。",
-    "vifAddressInvalid": "VIF {vlan}：{value} 既不是带前缀长度的 IP 地址，也不是允许的关键字。"
+    "vifAddressInvalid": "VIF {vlan}：{value} 既不是带前缀长度的 IP 地址，也不是允许的关键字。",
+    "vifInFeature": "VIF {vlan}（{held}）正被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用，不能删除。",
+    "vifInPppoe": "VIF {vlan}（{held}）正被 PPPoE 服务器使用，不能删除。"
   },
   "tabs": {
     "basic": "基本",

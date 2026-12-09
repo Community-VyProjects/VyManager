@@ -15,6 +15,7 @@ import {
   vppForm,
   vppMemberOptions,
   vppMemberOwner,
+  vppRemovalHold,
   vppMtuRange,
   vppOps,
   vppProblem,
@@ -85,7 +86,7 @@ function rows(over: Partial<VppRows> = {}): VppRows {
 }
 
 function ctx(over: Partial<VppSaveContext> = {}): VppSaveContext {
-  return { rows: rows(), settingsInterfaces: SETTINGS, vifAddressKeywords: ["dhcp", "dhcpv6"], featureInterfaces: [], ...over };
+  return { rows: rows(), settingsInterfaces: SETTINGS, vifAddressKeywords: ["dhcp", "dhcpv6"], featureInterfaces: [], pppoeServerInterfaces: [], ...over };
 }
 
 /** A create form for the sub-type with the given fields. */
@@ -627,6 +628,24 @@ describe("vppProblem", () => {
     assert.equal(problemKey("bonding", own, vppForm("bonding", own), { ...c, rows: rows({ bonding: [own] }) }), null);
   });
 
+  it("removing a vif a VPP feature or the PPPoE server uses is refused; keeping or adding it is not", () => {
+    const vif = (vlan_id: string) => ({ vlan_id, description: null, disabled: false, addresses: [], mtu: null });
+    const b = bond({ vif: [vif("10"), vif("20"), vif("30")] });
+    const c = ctx({ rows: rows({ bonding: [b] }), featureInterfaces: ["vppbond0.10"], pppoeServerInterfaces: ["vppbond0.20"] });
+    const keep = (ids: string[]) => edit("bonding", b, { vifs: vppForm("bonding", b).vifs.filter((v) => ids.includes(v.vlan_id)) });
+    assert.deepEqual(vppProblem("bonding", b, keep(["20", "30"]), c), { key: "vifInFeature", values: { vlan: "10", held: "vppbond0.10" } });
+    assert.deepEqual(vppProblem("bonding", b, keep(["10", "30"]), c), { key: "vifInPppoe", values: { vlan: "20", held: "vppbond0.20" } });
+    assert.equal(problemKey("bonding", b, keep(["10", "20"]), c), null);
+    assert.equal(problemKey("bonding", b, vppForm("bonding", b), c), null);
+    const l = loopback({ vif: [vif("5"), vif("6")] });
+    const cl = ctx({ rows: rows({ loopback: [l] }), featureInterfaces: ["vpplo0.5"], pppoeServerInterfaces: ["vpplo0.6"] });
+    assert.deepEqual(vppProblem("loopback", l, edit("loopback", l, { vifs: [] }), cl), { key: "vifInFeature", values: { vlan: "5", held: "vpplo0.5" } });
+    // The PPPoE check is bond only.
+    assert.equal(problemKey("loopback", l, edit("loopback", l, { vifs: vppForm("loopback", l).vifs.filter((v) => v.vlan_id === "5") }), cl), null);
+    // A create has nothing to remove.
+    assert.equal(problemKey("bonding", null, createForm("bonding", "vppbond1", { vifs: [emptyVifForm("10")] }), c), null);
+  });
+
   it("a GRE that a bridge holds keeps tunnel type teb", () => {
     const held = gre({ tunnel_type: "teb" });
     const c = ctx({ rows: rows({ gre: [held], bridge: [bridge({ name: "vppbr3", members: [{ interface: "vppgre0", bvi: false }] })] }) });
@@ -755,6 +774,47 @@ describe("vppMemberOptions", () => {
   it("xconnect offers no bond, bridge or loopback, not itself, and nothing another bond, bridge or xconnect holds", () => {
     assert.deepEqual(vppMemberOptions("xconnect", "vppxcon1", c), ["eth4", "vppgre0", "vppvxlan0", "vppxcon0"]);
     assert.deepEqual(vppMemberOptions("xconnect", "vppxcon0", c), ["eth3", "eth4", "vppgre0", "vppipip0", "vppvxlan0"]);
+  });
+
+  it("vppRemovalHold: interface delete is refused while a member, feature-held or PPPoE-held", () => {
+    const vif = (vlan_id: string) => ({ vlan_id, description: null, disabled: false, addresses: [], mtu: null });
+    const base = {
+      rows: rows({
+        bonding: [bond({ name: "vppbond2", vif: [vif("10")] })],
+        bridge: [bridge({ name: "vppbr1", members: [{ interface: "vppgre0", bvi: false }] })],
+        xconnect: [xconnect({ members: ["vppvxlan0", "eth1"] })],
+      }),
+      featureInterfaces: [] as string[],
+      pppoeServerInterfaces: [] as string[],
+    };
+    // Membership, any sub-type.
+    assert.deepEqual(vppRemovalHold("gre", "vppgre0", base), { kind: "member", owner: "vppbr1" });
+    assert.deepEqual(vppRemovalHold("vxlan", "vppvxlan0", base), { kind: "member", owner: "vppxcon0" });
+    assert.equal(vppRemovalHold("bonding", "vppbond2", base), null);
+    // A feature on the interface itself: bond, loopback, GRE, IPIP, VXLAN.
+    for (const [t, n] of [["bonding", "vppbond2"], ["loopback", "vpplo0"], ["gre", "vppgre5"], ["ipip", "vppipip0"], ["vxlan", "vppvxlan5"]] as [VppSubType, string][]) {
+      assert.deepEqual(vppRemovalHold(t, n, { ...base, featureInterfaces: [n] }), { kind: "feature", held: n }, t);
+    }
+    // A feature on a vif: bond and loopback only (match_vlans); GRE matches the exact name only.
+    assert.deepEqual(vppRemovalHold("bonding", "vppbond2", { ...base, featureInterfaces: ["vppbond2.10"] }), { kind: "feature", held: "vppbond2.10" });
+    assert.deepEqual(vppRemovalHold("loopback", "vpplo0", { ...base, featureInterfaces: ["vpplo0.7"] }), { kind: "feature", held: "vpplo0.7" });
+    assert.equal(vppRemovalHold("gre", "vppgre5", { ...base, featureInterfaces: ["vppgre5.1"] }), null);
+    assert.equal(vppRemovalHold("bonding", "vppbond2", { ...base, featureInterfaces: ["vppbond20", "vppbond2x"] }), null);
+    // Bridge and xconnect deletes are not checked against features.
+    assert.equal(vppRemovalHold("bridge", "vppbr9", { ...base, featureInterfaces: ["vppbr9"] }), null);
+    // PPPoE: the bond or one of its vifs; bond only.
+    assert.deepEqual(vppRemovalHold("bonding", "vppbond2", { ...base, pppoeServerInterfaces: ["vppbond2"] }), { kind: "pppoe", held: "vppbond2" });
+    assert.deepEqual(vppRemovalHold("bonding", "vppbond2", { ...base, pppoeServerInterfaces: ["vppbond2.10"] }), { kind: "pppoe", held: "vppbond2.10" });
+    assert.equal(vppRemovalHold("loopback", "vpplo0", { ...base, pppoeServerInterfaces: ["vpplo0", "vpplo0.1"] }), null);
+  });
+
+  it("vppRemovalHold: a vif removal checks <parent>.<vlan> against features and (bond) PPPoE", () => {
+    const ctxH = { rows: rows(), featureInterfaces: ["vppbond0.10", "vpplo0.5"], pppoeServerInterfaces: ["vppbond0.20", "vpplo0.6"] };
+    assert.deepEqual(vppRemovalHold("bonding", "vppbond0", ctxH, "10"), { kind: "feature", held: "vppbond0.10" });
+    assert.deepEqual(vppRemovalHold("bonding", "vppbond0", ctxH, "20"), { kind: "pppoe", held: "vppbond0.20" });
+    assert.deepEqual(vppRemovalHold("loopback", "vpplo0", ctxH, "5"), { kind: "feature", held: "vpplo0.5" });
+    assert.equal(vppRemovalHold("loopback", "vpplo0", ctxH, "6"), null);
+    assert.equal(vppRemovalHold("bonding", "vppbond0", ctxH, "30"), null);
   });
 
   it("vppMemberOwner finds the holder across sub-types and skips the edited interface", () => {

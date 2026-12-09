@@ -122,6 +122,7 @@ def _tree():
             "ipfix": {"interface": {"eth15": {}}},
             "sflow": {"interface": ["eth16", "eth5"]},
         },
+        "service": {"pppoe-server": {"interface": {"vppbond0.10": {}, "eth3": {"vlan": "20"}}}},
     }
 
 
@@ -217,6 +218,7 @@ def test_parse_config_fills_every_leaf_through_the_response_model():
     assert response.feature_interfaces == [
         "eth10", "eth11", "eth12", "eth13", "eth14", "eth15", "eth16", "eth5", "eth6", "eth7", "eth8", "eth9",
     ]
+    assert response.pppoe_server_interfaces == ["eth3", "vppbond0.10"]
 
 
 @pytest.mark.parametrize("version", ["1.4.3", ROLLING])
@@ -234,6 +236,7 @@ def test_unconfigured_returns_the_same_shape(version):
         "total": 0,
         "settings_interfaces": [],
         "feature_interfaces": [],
+        "pppoe_server_interfaces": [],
     }
 
 

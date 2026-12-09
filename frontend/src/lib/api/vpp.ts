@@ -129,6 +129,8 @@ export interface VppConfigResponse {
   settings_interfaces: string[];
   /** Interfaces a VPP feature (NAT, ACL, IPFIX, sFlow) already holds; none may be a member. */
   feature_interfaces: string[];
+  /** Names under `service pppoe-server interface` (e.g. `vppbond0.10`). */
+  pppoe_server_interfaces: string[];
 }
 
 export interface VppBatchOperation {

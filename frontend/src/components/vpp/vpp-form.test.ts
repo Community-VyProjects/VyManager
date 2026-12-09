@@ -75,8 +75,16 @@ describe("VPP dialogs", () => {
     const page = source("../../app/network/interfaces/page.tsx");
     assert.match(
       page,
-      /run: async \(\) => \{[\s\S]{0,200}?const owner = vppMemberOwner\(target\.name, target\.name, vppRows\);\s*if \(owner\) \{\s*const refused: ApiError = \{ message: tVpp\("delete\.inUse", \{ name: target\.name, owner \}\) \};\s*throw refused;\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
+      /run: async \(\) => \{[\s\S]{0,120}?const hold = vppRemovalHold\(target\.subType, target\.name, \{\s*rows: vppRows,\s*featureInterfaces: vppFeatureInterfaces,\s*pppoeServerInterfaces: vppPppoeServerInterfaces,\s*\}\);\s*if \(hold\) \{[\s\S]{0,500}?throw refused;\s*\}\s*return vppService\.deleteInterface\(target\.subType, target\.name\);/,
     );
+    for (const key of ['tVpp("delete.inUse", { name, owner: hold.owner })', 'tVpp("delete.inFeature", { name, held: hold.held })', 'tVpp("delete.inPppoe", { name, held: hold.held })']) {
+      assert.ok(page.includes(key), key);
+    }
+    assert.ok(page.includes("setVppPppoeServerInterfaces(vpp?.pppoe_server_interfaces ?? []);"));
+    assert.ok(page.includes("pppoeServerInterfaces={vppPppoeServerInterfaces}"));
+    // The hold logic lives in vpp-save-ops, not inline in the page.
+    assert.ok(!page.includes("vppMemberOwner("));
+    assert.ok(!page.includes(".startsWith(`${target.name}.`)"));
   });
 
   it("passes feature interfaces to the modal and counts the footer per tab", () => {

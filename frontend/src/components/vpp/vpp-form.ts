@@ -56,6 +56,8 @@ export const VPP_PROBLEM_TAB: Record<VppProblemKey, VppTab> = {
   vifDescriptionTooLong: "vif",
   vifMtuRange: "vif",
   vifAddressInvalid: "vif",
+  vifInFeature: "vif",
+  vifInPppoe: "vif",
 };
 
 /** The first `<prefix>N` no configured VPP interface uses, counting from the sub-type's example. */

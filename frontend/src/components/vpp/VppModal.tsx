@@ -68,6 +68,8 @@ interface VppModalProps {
   settingsInterfaces: string[];
   /** Interfaces a VPP feature already holds. */
   featureInterfaces: string[];
+  /** Names under `service pppoe-server interface`. */
+  pppoeServerInterfaces: string[];
   /** The interface being edited, or null when creating. */
   existing?: VppAnyConfig | null;
   /** Sub-type of `existing`. Ignored on create, where the operator picks one. */
@@ -88,6 +90,7 @@ export function VppModal({
   rows,
   settingsInterfaces,
   featureInterfaces,
+  pppoeServerInterfaces,
   existing,
   existingSubType,
 }: VppModalProps) {
@@ -119,6 +122,7 @@ export function VppModal({
     settingsInterfaces,
     vifAddressKeywords: values?.vif_address_keywords || [],
     featureInterfaces,
+    pppoeServerInterfaces,
   };
 
   const patch = (fields: Partial<VppForm>) => setDraft((d) => ({ ...d, ...fields }));

@@ -72,7 +72,7 @@ import { CreateVirtualEthernetModal } from "@/components/interfaces/CreateVirtua
 import { EditVirtualEthernetModal } from "@/components/interfaces/EditVirtualEthernetModal";
 import { DeleteVirtualEthernetModal } from "@/components/interfaces/DeleteVirtualEthernetModal";
 import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig } from "@/lib/api/vpp";
-import { ALL_VPP_SUB_TYPES, vppMemberOwner, type VppRows } from "@/lib/api/vpp-save-ops";
+import { ALL_VPP_SUB_TYPES, vppRemovalHold, type VppRows } from "@/lib/api/vpp-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import { VppModal } from "@/components/vpp/VppModal";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
@@ -393,6 +393,7 @@ function InterfacesPageInner() {
   const [vppSubTab, setVppSubTab] = useState<VppSubType>("bonding");
   const [vppSettingsInterfaces, setVppSettingsInterfaces] = useState<string[]>([]);
   const [vppFeatureInterfaces, setVppFeatureInterfaces] = useState<string[]>([]);
+  const [vppPppoeServerInterfaces, setVppPppoeServerInterfaces] = useState<string[]>([]);
   // The subject stays set after close so the dialog does not flip mode while it animates out;
   // the key changes per open so the modal seeds its form from props.
   const [vppModalOpen, setVppModalOpen] = useState(false);
@@ -414,10 +415,21 @@ function InterfacesPageInner() {
       failedMessage: tVpp("delete.failed"),
       destructive: true,
       run: async () => {
-        // The lab refuses to delete a bond, bridge or xconnect member; say so without posting.
-        const owner = vppMemberOwner(target.name, target.name, vppRows);
-        if (owner) {
-          const refused: ApiError = { message: tVpp("delete.inUse", { name: target.name, owner }) };
+        // What the lab would refuse to remove is said here, without posting.
+        const hold = vppRemovalHold(target.subType, target.name, {
+          rows: vppRows,
+          featureInterfaces: vppFeatureInterfaces,
+          pppoeServerInterfaces: vppPppoeServerInterfaces,
+        });
+        if (hold) {
+          const name = target.name;
+          const message =
+            hold.kind === "member"
+              ? tVpp("delete.inUse", { name, owner: hold.owner })
+              : hold.kind === "feature"
+                ? tVpp("delete.inFeature", { name, held: hold.held })
+                : tVpp("delete.inPppoe", { name, held: hold.held });
+          const refused: ApiError = { message };
           throw refused;
         }
         return vppService.deleteInterface(target.subType, target.name);
@@ -585,6 +597,7 @@ function InterfacesPageInner() {
       setVppXconnect(vpp?.xconnect ?? []);
       setVppSettingsInterfaces(vpp?.settings_interfaces ?? []);
       setVppFeatureInterfaces(vpp?.feature_interfaces ?? []);
+      setVppPppoeServerInterfaces(vpp?.pppoe_server_interfaces ?? []);
       setVtiInterfaces(vtiData?.interfaces ?? []);
       setVtiCapabilities(vtiCapData);
       setWirelessInterfaces(wirelessData?.interfaces ?? []);
@@ -4659,6 +4672,7 @@ function InterfacesPageInner() {
         rows={vppRows}
         settingsInterfaces={vppSettingsInterfaces}
         featureInterfaces={vppFeatureInterfaces}
+        pppoeServerInterfaces={vppPppoeServerInterfaces}
         existing={editingVpp?.data ?? null}
         existingSubType={editingVpp?.subType ?? null}
       />

@@ -443,6 +443,56 @@ export interface VppSaveContext {
   vifAddressKeywords: string[];
   /** Interfaces a VPP feature already holds (`verify_vpp_interface_not_in_feature`). */
   featureInterfaces: string[];
+  /** Names under `service pppoe-server interface`. */
+  pppoeServerInterfaces: string[];
+}
+
+/** What keeps an interface or vif from being removed; `held` is the name actually in use. */
+export type VppHold =
+  | { kind: "member"; owner: string }
+  | { kind: "feature"; held: string }
+  | { kind: "pppoe"; held: string };
+
+/** Sub-types whose removal the lab checks against VPP features, and those that also match `<name>.<vlan>`. */
+const FEATURE_CHECKED: ReadonlySet<VppSubType> = new Set(["bonding", "gre", "ipip", "loopback", "vxlan"]);
+const FEATURE_MATCHES_VLANS: ReadonlySet<VppSubType> = new Set(["bonding", "loopback"]);
+
+/**
+ * Why the lab would refuse to remove an interface (`vlan` omitted) or one of
+ * its vifs (`vlan` given), or null:
+ * - interface still a member of a bond, bridge or xconnect
+ *   (`verify_vpp_remove_bridge_interface` / `..._xconnect_...`);
+ * - a VPP feature holds it (`verify_vpp_remove_interface`: exact name for
+ *   GRE/IPIP/VXLAN, also any `<name>.<vlan>` for a bond or loopback; a vif
+ *   removal checks `<name>.<vlan>` itself);
+ * - bond only: the PPPoE server uses the bond or one of its vifs.
+ */
+export function vppRemovalHold(
+  subType: VppSubType,
+  name: string,
+  ctx: Pick<VppSaveContext, "rows" | "featureInterfaces" | "pppoeServerInterfaces">,
+  vlan?: string,
+): VppHold | null {
+  const pppoeChecked = subType === "bonding";
+  if (vlan !== undefined) {
+    const vif = `${name}.${vlan}`;
+    if (FEATURE_MATCHES_VLANS.has(subType) && ctx.featureInterfaces.includes(vif)) return { kind: "feature", held: vif };
+    if (pppoeChecked && ctx.pppoeServerInterfaces.includes(vif)) return { kind: "pppoe", held: vif };
+    return null;
+  }
+  const owner = vppMemberOwner(name, name, ctx.rows);
+  if (owner) return { kind: "member", owner };
+  const holds = (list: string[], vlans: boolean) =>
+    list.find((i) => i === name || (vlans && i.startsWith(`${name}.`))) ?? null;
+  if (FEATURE_CHECKED.has(subType)) {
+    const held = holds(ctx.featureInterfaces, FEATURE_MATCHES_VLANS.has(subType));
+    if (held) return { kind: "feature", held };
+  }
+  if (pppoeChecked) {
+    const held = holds(ctx.pppoeServerInterfaces, true);
+    if (held) return { kind: "pppoe", held };
+  }
+  return null;
 }
 
 function configuredNames(rows: VppRows, types: VppSubType[]): string[] {
@@ -548,7 +598,9 @@ export type VppProblemKey =
   | "vifIdDuplicate"
   | "vifDescriptionTooLong"
   | "vifMtuRange"
-  | "vifAddressInvalid";
+  | "vifAddressInvalid"
+  | "vifInFeature"
+  | "vifInPppoe";
 
 export interface VppProblem {
   key: VppProblemKey;
@@ -686,6 +738,16 @@ export function vppProblem(
     const bridge = bridgeProblem(n, ctx);
     if (bridge) return bridge;
   }
-  if (has("vifs")) return vifProblem(n.vifs, ctx);
+  if (has("vifs")) {
+    // A removed vif that a VPP feature or the PPPoE server still uses is refused (vif_remove verify).
+    const kept = new Set(n.vifs.map((v) => v.vlan_id));
+    for (const v of stored?.vifs ?? []) {
+      if (kept.has(v.vlan_id)) continue;
+      const hold = vppRemovalHold(subType, self, ctx, v.vlan_id);
+      if (hold?.kind === "feature") return problem("vifInFeature", { vlan: v.vlan_id, held: hold.held });
+      if (hold?.kind === "pppoe") return problem("vifInPppoe", { vlan: v.vlan_id, held: hold.held });
+    }
+    return vifProblem(n.vifs, ctx);
+  }
   return null;
 }
