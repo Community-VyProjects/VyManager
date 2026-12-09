@@ -53,7 +53,7 @@
     "addressInvalid": "{value} 不是带前缀长度的 IP 地址。",
     "memberInvalid": "{name} 不能作为此类接口的成员。",
     "memberInUse": "{name} 已是 {owner} 的成员。",
-    "xconnectMemberCount": "{count, plural, one {XConnect 必须正好有 # 个成员。} other {XConnect 必须正好有 # 个成员。}}",
+    "xconnectMemberCount": "XConnect 必须正好有 {count} 个成员。",
     "bviNotLoopback": "{name}：只有 VPP 环回成员可以设为 BVI。",
     "bviMultiple": "网桥中只能有一个成员设为 BVI。",
     "greMemberNotTeb": "GRE 成员 {name} 的隧道类型必须为 teb。",

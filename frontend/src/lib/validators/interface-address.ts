@@ -8,7 +8,7 @@
  * (as `isIPAddressLeaf`; the lab refuses `::ffff:1.2.3.4` and `::1.2.3.4`),
  * prefix length in decimal without leading zeros (IPv4 0-32, IPv6 0-128).
  * Then refused:
- * - IPv4 in 0.0.0.0/8, multicast 224.0.0.0/4, and 255.255.255.255;
+ * - IPv4 in 0.0.0.0/8, multicast 224.0.0.0/4, and 255.255.255.255/32;
  * - IPv4 below /31, the network (host bits all zero) and broadcast (all one)
  *   address; /31 and /32 take any host;
  * - IPv6 multicast ff00::/8, `::/0` and `::1/128`.
@@ -26,7 +26,7 @@ function ipv4Number(ip: string): number {
 function ipv4Allowed(ip: string, prefix: number): boolean {
   const n = ipv4Number(ip);
   const first = Math.floor(n / 2 ** 24);
-  if (first === 0 || (first >= 224 && first <= 239) || n === 2 ** 32 - 1) return false;
+  if (first === 0 || (first >= 224 && first <= 239) || (n === 2 ** 32 - 1 && prefix === 32)) return false;
   if (prefix >= 31) return true;
   const hostBits = 2 ** (32 - prefix);
   const host = n % hostBits;
