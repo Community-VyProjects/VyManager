@@ -142,8 +142,9 @@ describe("named list select", () => {
     const neighbor = readFileSync(join(FRONTEND, "src/components/bgp/BgpNeighborModal.tsx"), "utf8");
     const peerGroup = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerGroupModal.tsx"), "utf8");
     for (const src of [neighbor, peerGroup]) {
-      assert.match(src, /<SelectItem value="restart-helper">/);
-      assert.doesNotMatch(src, /<SelectItem value="restart">/);
+      assert.match(src, /names=\{capabilities\?\.features\.graceful_restart\?\.values \|\| \[\]\}/);
+      assert.match(src, /"restart-helper": t\("form\.grRestartHelper"\)/);
+      assert.doesNotMatch(src, /<SelectItem value="(enable|disable|restart|restart-helper)">/);
     }
     assert.match(neighbor, /!isEditMode && configuredAddresses\.some\(\(a\) => sameNeighborAddress\(a, trimmed\)\)/);
     assert.match(neighbor, /!isEditMode && !isIPAddress\(trimmed\)/);

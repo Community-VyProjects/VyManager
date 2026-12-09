@@ -73,10 +73,36 @@ def test_mappers_14_delete_redistribute_nhrp():
     with pytest.raises(ValueError, match="redistribute nhrp is not supported"):
         VrfBatchBuilder("1.4").delete_vrf_ospf_redistribute("blue", "nhrp")
     isis = get_isis_mapper("1.4")
-    assert isis.get_redistribute_delete_path("ipv4", "nhrp", "level-1")[-2:] == ["nhrp", "level-1"]
-    vrf_isis = VrfBatchBuilder("1.4")
-    vrf_isis.delete_vrf_isis_redistribute_ipv4_protocol("blue", "nhrp")
-    assert vrf_isis.get_operations()[-1]["path"][-1] == "nhrp"
+    with pytest.raises(ValueError, match="redistribute nhrp is not supported"):
+        isis.get_redistribute_delete_path("ipv4", "nhrp", "level-1")
+    # VRF IS-IS ops run the global IS-IS builder, which checks the protocol.
+    with pytest.raises(ValueError, match="redistribute nhrp is not supported"):
+        VrfBatchBuilder("1.4").delete_vrf_isis_redistribute_ipv4_protocol("blue", "nhrp")
+
+
+@pytest.mark.parametrize("getter, args", [
+    ("get_redistribute_delete_path", ("level-1",)),
+    ("get_redistribute_protocol_delete_path", ()),
+    ("get_redistribute_metric_delete_path", ("level-1",)),
+    ("get_redistribute_route_map_delete_path", ("level-1",)),
+])
+@pytest.mark.parametrize("af, protocol", [("ipv4", "nhrp"), ("ipv6", "nhrp"), ("ipv6", "ospf")])
+def test_isis_redistribute_deletes_check_the_allowlist(getter, args, af, protocol):
+    isis = get_isis_mapper("1.4")
+    with pytest.raises(ValueError, match=f"redistribute {protocol} is not supported"):
+        getattr(isis, getter)(af, protocol, *args)
+
+
+@pytest.mark.parametrize("getter, args, tail", [
+    ("get_redistribute_delete_path", ("level-1",), ["level-1"]),
+    ("get_redistribute_protocol_delete_path", (), []),
+    ("get_redistribute_metric_delete_path", ("level-1",), ["level-1", "metric"]),
+    ("get_redistribute_route_map_delete_path", ("level-1",), ["level-1", "route-map"]),
+])
+def test_isis_15_redistribute_nhrp_deletes(getter, args, tail):
+    isis = get_isis_mapper("1.5")
+    path = getattr(isis, getter)("ipv4", "nhrp", *args)
+    assert path == ["protocols", "isis", "redistribute", "ipv4", "nhrp", *tail]
 
 
 def test_ospf_14_rejects_redistribute_nhrp():
@@ -178,9 +204,9 @@ def test_capabilities_read_mapper_allowlist():
     caps_15 = OspfBatchBuilder(version="1.5").get_capabilities()
     assert "nhrp" in caps_15["features"]["redistribute"]["protocols"]
     babel_14 = BabelBatchBuilder(version="1.4").get_capabilities()
-    assert "nhrp" not in babel_14["redistribute_protocols"]["ipv4"]
+    assert "nhrp" not in babel_14["features"]["redistribute"]["protocols"]["ipv4"]
     babel_15 = BabelBatchBuilder(version="1.5").get_capabilities()
-    assert "nhrp" in babel_15["redistribute_protocols"]["ipv4"]
+    assert "nhrp" in babel_15["features"]["redistribute"]["protocols"]["ipv4"]
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

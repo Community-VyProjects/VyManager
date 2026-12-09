@@ -712,7 +712,7 @@ export function BabelContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("redistribute.ipv4Protocols")}</h3>
                     <div className="space-y-3">
-                      {(capabilities?.redistribute_protocols.ipv4 ?? []).map((proto) => (
+                      {(capabilities?.features.redistribute.protocols.ipv4 ?? []).map((proto) => (
                         <div key={proto} className="flex items-center gap-3">
                           <Checkbox
                             id={`redist-ipv4-${proto}`}
@@ -737,7 +737,7 @@ export function BabelContent() {
                   <CardContent className="p-6">
                     <h3 className="font-semibold mb-4">{t("redistribute.ipv6Protocols")}</h3>
                     <div className="space-y-3">
-                      {(capabilities?.redistribute_protocols.ipv6 ?? []).map((proto) => (
+                      {(capabilities?.features.redistribute.protocols.ipv6 ?? []).map((proto) => (
                         <div key={proto} className="flex items-center gap-3">
                           <Checkbox
                             id={`redist-ipv6-${proto}`}

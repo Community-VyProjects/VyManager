@@ -108,9 +108,10 @@ def test_nhrp_capability_reads_the_mapper(monkeypatch):
         lambda self: BabelMapper.redistribute_ipv6_protocols(self),
     )
     caps = BabelBatchBuilder(version="1.5").get_capabilities()
-    assert caps["features"]["redistribute_nhrp"]["supported"] is False
-    assert "nhrp" not in caps["redistribute_protocols"]["ipv4"]
-    assert "nhrp" not in caps["redistribute_protocols"]["ipv6"]
+    assert "redistribute_nhrp" not in caps["features"]
+    assert "redistribute_protocols" not in caps
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv4"]
+    assert "nhrp" not in caps["features"]["redistribute"]["protocols"]["ipv6"]
     builder = BabelBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported"):
         builder.set_redistribute_ipv4("nhrp")
@@ -136,3 +137,36 @@ def test_delete_interface_filter_removes_the_tag_node():
         {"op": "delete", "path": ["protocols", "babel", "distribute-list", "ipv4", "interface", "eth0"]},
         {"op": "delete", "path": ["protocols", "babel", "distribute-list", "ipv6", "interface", "eth1"]},
     ]
+
+
+@pytest.mark.parametrize("version", ["1.4", "2026.09.23-rolling"])
+def test_interface_value_lists_come_from_the_mapper(version):
+    caps = BabelBatchBuilder(version=version).get_capabilities()["features"]["interfaces"]
+    assert caps["type_values"] == ["auto", "wired", "wireless"]
+    assert caps["split_horizon_values"] == ["default", "enable", "disable"]
+    builder = BabelBatchBuilder(version=version)
+    builder.set_interface_type("eth0", "wired")
+    builder.set_interface_split_horizon("eth0", "disable")
+    assert builder.get_operations() == [
+        {"op": "set", "path": ["protocols", "babel", "interface", "eth0", "type", "wired"]},
+        {"op": "set", "path": ["protocols", "babel", "interface", "eth0", "split-horizon", "disable"]},
+    ]
+    with pytest.raises(ValueError, match="type bogus is not supported"):
+        builder.set_interface_type("eth0", "bogus")
+    with pytest.raises(ValueError, match="split-horizon poison-reverse is not supported"):
+        builder.set_interface_split_horizon("eth0", "poison-reverse")
+
+
+@pytest.mark.parametrize("version", ["1.4", "2026.09.23-rolling"])
+def test_channel_takes_a_keyword_or_1_to_254(version):
+    caps = BabelBatchBuilder(version=version).get_capabilities()["features"]["interfaces"]
+    assert caps["channel_keywords"] == ["interfering", "non-interfering"]
+    builder = BabelBatchBuilder(version=version)
+    for value in ("interfering", "non-interfering", "1", "254"):
+        builder.set_interface_channel("eth0", value)
+    assert [op["path"][-1] for op in builder.get_operations()] == [
+        "interfering", "non-interfering", "1", "254",
+    ]
+    for bad in ("0", "255", "-1", "auto", "", "١٢", "²"):
+        with pytest.raises(ValueError, match="is not supported"):
+            builder.set_interface_channel("eth0", bad)
