@@ -13,7 +13,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
-from vyos_builders.firewall.flowtables import FlowtablesBatchBuilder
+from vyos_builders.firewall.flowtables_batch_builder import FlowtablesBatchBuilder
 
 MODULE = "routers.firewall.flowtables"
 BASE = ["firewall", "flowtable", "FT1"]

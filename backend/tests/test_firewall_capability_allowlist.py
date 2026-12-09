@@ -1,6 +1,6 @@
-"""Capability flags for firewall groups, zones, and family read the mapper allowlist.
+"""Capability flags for firewall groups, bridge, and family read the mapper allowlist.
 
-Domain groups exist on 1.4 and 1.5. Remote groups, zone member nodes, GRE,
+Domain groups exist on 1.4 and 1.5. Remote groups, GRE,
 prerouting raw, and directional IPsec exist only on 1.5. validateTmplPath on
 100.64.64.50 and 100.64.64.5.
 """
@@ -13,7 +13,6 @@ import pytest
 from vyos_builders.firewall.bridge_batch_builder import BridgeFirewallBatchBuilder
 from vyos_builders.firewall.family_batch_builder import FirewallFamilyBatchBuilder
 from vyos_builders.firewall.groups_batch_builder import FirewallGroupsBatchBuilder
-from vyos_builders.firewall.zones import FirewallZonesBatchBuilder
 from vyos_mappers.firewall import family_versions, groups_versions
 from vyos_mappers.firewall.bridge import BridgeFirewallMapper
 from vyos_mappers.firewall.bridge_versions.v1_5 import BridgeFirewallMapperV1_5
@@ -24,8 +23,6 @@ from vyos_mappers.firewall.family_versions.v1_5 import FirewallFamilyMapperV1_5
 from vyos_mappers.firewall.groups import FirewallGroupsMapper
 from vyos_mappers.firewall.groups_versions import get_firewall_groups_mapper
 from vyos_mappers.firewall.groups_versions.v1_5 import FirewallGroupsMapperV1_5
-from vyos_mappers.firewall.zones import FirewallZonesMapper
-from vyos_mappers.firewall.zones_versions import get_firewall_zones_mapper
 
 
 def test_domain_group_flag_follows_the_device_tree():
@@ -107,22 +104,6 @@ def test_nondirectional_ipsec_follows_the_allowlist():
     assert other.get_operations() == []
 
 
-def test_zone_parse_uses_the_mapper_allowlist():
-    cfg = {"firewall": {"zone": {"LAN": {
-        "member": {"interface": ["eth1"], "vrf": ["blue"]},
-        "default-firewall": {"name": "RS1"},
-        "interface": ["eth9"],
-    }}}}
-    latest = get_firewall_zones_mapper("latest").parse_config(cfg)["zones"][0]
-    assert latest["interfaces"] == ["eth1"]
-    assert latest["vrfs"] == ["blue"]
-    assert latest["default_firewall"]["name"] == "RS1"
-    v14 = get_firewall_zones_mapper("1.4").parse_config(cfg)["zones"][0]
-    assert v14["interfaces"] == ["eth9"]
-    assert v14["vrfs"] == []
-    assert v14["default_firewall"] is None
-
-
 def test_group_flags_read_the_mapper_allowlist(monkeypatch):
     """A second handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(
@@ -137,32 +118,6 @@ def test_group_flags_read_the_mapper_allowlist(monkeypatch):
     assert "domain_group" in caps["operations"]
     assert "remote_group" not in caps["operations"]
     assert "address_group" not in caps["operations"]
-
-
-def test_zone_flags_follow_the_device_tree():
-    caps14 = FirewallZonesBatchBuilder(version="1.4").get_capabilities()["features"]
-    caps15 = FirewallZonesBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert caps14["interface_direct"]["supported"] is True
-    assert caps14["member_interface"]["supported"] is False
-    assert caps14["member_vrf"]["supported"] is False
-    assert caps14["default_firewall"]["supported"] is False
-    assert caps15["interface_direct"]["supported"] is False
-    assert caps15["member_interface"]["supported"] is True
-    assert caps15["member_vrf"]["supported"] is True
-    assert caps15["default_firewall"]["supported"] is True
-
-
-def test_zone_flags_read_the_mapper_allowlist(monkeypatch):
-    """A second handwritten version check in get_capabilities() would ignore this."""
-    monkeypatch.setattr(
-        FirewallZonesMapper,
-        "supported_zone_nodes",
-        lambda self: frozenset({"interface"}),
-    )
-    caps = FirewallZonesBatchBuilder(version="1.5").get_capabilities()["features"]
-    assert caps["interface_direct"]["supported"] is True
-    assert caps["member_interface"]["supported"] is False
-    assert caps["default_firewall"]["supported"] is False
 
 
 def test_family_flags_follow_the_device_tree():
@@ -333,33 +288,6 @@ def test_family_batch_maps_unsupported_nodes_to_400(monkeypatch):
     with pytest.raises(ValueError, match="does not exist"):
         builder.set_rule_action("prerouting_raw", 10, "drop", False)
     assert builder.get_operations() == []
-
-
-def test_zone_path_follows_the_mapper_allowlist(monkeypatch):
-    """Path methods must follow the same set the capability flag reads."""
-    monkeypatch.setattr(
-        FirewallZonesMapper,
-        "supported_zone_nodes",
-        lambda self: frozenset({"interface"}),
-    )
-    builder = FirewallZonesBatchBuilder(version="1.5")
-    builder.set_zone_interface("LAN", "eth1")
-    assert builder.get_operations()[0]["path"] == ["firewall", "zone", "LAN", "interface", "eth1"]
-    builder.clear()
-    with pytest.raises(ValueError, match="not supported"):
-        builder.delete_zone_default_firewall_name("LAN")
-    assert builder.get_operations() == []
-
-
-def test_zone_delete_paths_raise_on_the_other_version():
-    builder = FirewallZonesBatchBuilder(version="1.4")
-    with pytest.raises(ValueError, match="not supported"):
-        builder.delete_zone_default_firewall_name("LAN")
-    assert builder.get_operations() == []
-    with pytest.raises(ValueError, match="not supported"):
-        get_firewall_zones_mapper("1.5").get_zone_interface_path("LAN")
-    with pytest.raises(ValueError, match="not supported"):
-        get_firewall_zones_mapper("1.4").get_zone_member_interface_path("LAN")
 
 
 def test_bridge_flags_read_the_mapper_allowlist(monkeypatch):

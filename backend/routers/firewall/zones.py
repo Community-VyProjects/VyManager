@@ -4,8 +4,9 @@ Firewall Zones Router
 API endpoints for managing VyOS firewall zone configuration.
 Supports version-aware configuration for VyOS 1.4 and 1.5.
 
-VyOS 1.4 vs 1.5 differences:
-- Interfaces: 1.4 uses `interface` at zone level; 1.5 uses `member interface` / `member vrf`
+VyOS 1.4 vs 1.5 differences (the mapper owns both):
+- Members: 1.4 lists interfaces and VRFs in the zone's `interface` leaf; 1.5 uses
+  `member interface` / `member vrf`
 - Default firewall: 1.5 adds `default-firewall name/ipv6-name`
 """
 
@@ -23,6 +24,7 @@ from vyos_builders.firewall import (
 )
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.firewall import FirewallFamilyMapper, FirewallZonesMapper
+from vyos_mappers.firewall.zones import checked_name
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from batch_dispatch import call_item_batch_op
@@ -31,17 +33,20 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/firewall/zones", tags=["firewall-zones"])
 
-# Builder ops that split "from_zone:chain_name" themselves.
-COMPOSITE_OPS = frozenset({"set_zone_from_ipv4", "set_zone_from_ipv6"})
-
 # The name /provision gives the local zone when the device has none yet.
 LOCAL_ZONE = "LOCAL"
 
 
-def _zone_name_not_blank(value: str) -> str:
-    if not value or value != value.strip():
-        raise ValueError("zone_name must not be blank or padded")
-    return value
+def _zone_name_valid(value: str) -> str:
+    return checked_name(value, "Zone")
+
+
+def _zone_names_valid(values: List[str]) -> List[str]:
+    for value in values:
+        checked_name(value, "Zone")
+    if len(set(values)) != len(values):
+        raise ValueError("names must not repeat")
+    return values
 
 
 def _names_not_blank_or_repeated(values: List[str]) -> List[str]:
@@ -69,19 +74,6 @@ def _reject_local_zone_name(local: str, zone_name: str) -> None:
         )
 
 
-def _composite_ok(value: str) -> bool:
-    """A "from_zone:chain_name" value with both names present and unpadded."""
-    from_zone, sep, chain = value.partition(":")
-    return bool(
-        sep
-        and from_zone
-        and chain
-        and from_zone == from_zone.strip()
-        and chain == chain.strip()
-        and ":" not in chain
-    )
-
-
 # ============================================================================
 # Request / Response Models
 # ============================================================================
@@ -99,7 +91,7 @@ class ZoneBatchRequest(BaseModel):
         ..., description="List of operations to perform atomically"
     )
 
-    _zone_name = field_validator("zone_name")(_zone_name_not_blank)
+    _zone_name = field_validator("zone_name")(_zone_name_valid)
 
     model_config = ConfigDict(
         json_schema_extra={
@@ -141,8 +133,9 @@ class ZoneProvisionRequest(BaseModel):
         description="When True and the device has no local zone, create one named LOCAL"
     )
 
-    _zone_name = field_validator("zone_name")(_zone_name_not_blank)
-    _names = field_validator("interfaces", "vrfs", "existing_zones")(_names_not_blank_or_repeated)
+    _zone_name = field_validator("zone_name")(_zone_name_valid)
+    _names = field_validator("interfaces", "vrfs")(_names_not_blank_or_repeated)
+    _zones = field_validator("existing_zones")(_zone_names_valid)
 
 
 class ZoneDeprovisionRequest(BaseModel):
@@ -157,8 +150,8 @@ class ZoneDeprovisionRequest(BaseModel):
         description="When True, also delete the device's local zone"
     )
 
-    _zone_name = field_validator("zone_name")(_zone_name_not_blank)
-    _names = field_validator("peer_zones")(_names_not_blank_or_repeated)
+    _zone_name = field_validator("zone_name")(_zone_name_valid)
+    _zones = field_validator("peer_zones")(_zone_names_valid)
 
 
 class ZoneFromPolicy(BaseModel):
@@ -274,23 +267,12 @@ async def batch_configure(http_request: Request, request: ZoneBatchRequest) -> V
 
         try:
             for operation in request.operations:
-                value = operation.value
-                # A missing value is left to call_item_batch_op ("requires a value").
-                if (
-                    operation.op in COMPOSITE_OPS
-                    and value
-                    and value.strip()
-                    and not _composite_ok(value)
-                ):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} has an invalid value",
-                    )
                 call_item_batch_op(
-                    batch, operation.op, request.zone_name, value, separator=":"
+                    batch, operation.op, request.zone_name, operation.value, separator=":"
                 )
         except ValueError as exc:
-            # The mapper rejects a zone node this device does not have.
+            # The mapper rejects a node this device does not have, or a value
+            # the lab validator would reject.
             raise HTTPException(status_code=400, detail=str(exc))
 
         response = await run_in_threadpool(service.execute_batch, batch)
@@ -405,7 +387,7 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
         for iface in request.interfaces:
             z_batch.set_zone_interface(name, iface)
         for vrf in request.vrfs:
-            z_batch.set_zone_member_vrf(name, vrf)
+            z_batch.set_zone_vrf(name, vrf)
         if create_local:
             z_batch.set_zone(local)
             z_batch.set_zone_local_zone(local)

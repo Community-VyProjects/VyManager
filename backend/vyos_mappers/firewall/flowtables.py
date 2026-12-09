@@ -18,6 +18,10 @@ class FlowtablesMapper(BaseFeatureMapper):
 
         return parse_flowtables_config(self, full_config)
 
+    def offload_values(self) -> List[str]:
+        """``offload`` values (lab ``allowed:``; software is the default)."""
+        return ["software", "hardware"]
+
     # ========================================================================
     # Flowtable paths
     # ========================================================================
