@@ -118,6 +118,7 @@ class BgpMapper(BaseFeatureMapper):
         "update-delay establish-wait": "get_parameters_update_delay_establish_wait",
         "update-delay max-delay": "get_parameters_update_delay_max_delay",
         "bmp source-interface": "get_bmp_target_source_interface",
+        "remote-as auto": "get_neighbor_remote_as_auto",
     }
 
     # Valueless control leaves under address-family l2vpn-evpn. Present on
@@ -152,6 +153,11 @@ class BgpMapper(BaseFeatureMapper):
 
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return frozenset(self._TABLE_AFIS)
+
+    def vrf_redistribute_table_afis(self) -> FrozenSet[str]:
+        """AFIs with ``redistribute table`` below a VRF. 1.4 fails the commit
+        under ``vrf name <v> protocols bgp`` while the global leaf commits."""
+        return frozenset()
 
     def _require_redistribute_table(self, afi: str) -> None:
         if afi not in self.redistribute_table_afis():
@@ -291,6 +297,10 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_system_as_delete(self) -> List[str]:
         return self._bgp() + ["system-as"]
+
+    def get_bgp_delete(self) -> List[str]:
+        """The whole protocol node."""
+        return self._bgp()
 
     # ========================================================================
     # Timers
@@ -459,7 +469,14 @@ class BgpMapper(BaseFeatureMapper):
     def get_neighbor(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor)
 
+    def _require_remote_as(self, value: str) -> None:
+        # Neighbor, peer-group and interface remote-as: 1.4 takes external,
+        # internal or a number; 1.5 also takes auto.
+        if value == "auto":
+            self.require_node("remote-as auto")
+
     def get_neighbor_remote_as(self, neighbor: str, value: str) -> List[str]:
+        self._require_remote_as(value)
         return self._neighbor(neighbor) + ["remote-as", value]
 
     def get_neighbor_remote_as_delete(self, neighbor: str) -> List[str]:
@@ -606,7 +623,9 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["ttl-security"]
 
     # Neighbor interface
+
     def get_neighbor_interface_remote_as(self, neighbor: str, value: str) -> List[str]:
+        self._require_remote_as(value)
         return self._neighbor(neighbor) + ["interface", "remote-as", value]
 
     def get_neighbor_interface_peer_group(self, neighbor: str, value: str) -> List[str]:
@@ -616,6 +635,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._neighbor(neighbor) + ["interface", "source-interface"]
 
     def get_neighbor_interface_v6only_remote_as(self, neighbor: str, value: str) -> List[str]:
+        self._require_remote_as(value)
         return self._neighbor(neighbor) + ["interface", "v6only", "remote-as", value]
 
     def get_neighbor_interface_v6only_peer_group(self, neighbor: str, value: str) -> List[str]:
@@ -623,6 +643,21 @@ class BgpMapper(BaseFeatureMapper):
 
     def get_neighbor_interface_delete(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["interface"]
+
+    def get_neighbor_interface_remote_as_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "remote-as"]
+
+    def get_neighbor_interface_peer_group_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "peer-group"]
+
+    def get_neighbor_interface_v6only_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "v6only"]
+
+    def get_neighbor_interface_v6only_remote_as_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "v6only", "remote-as"]
+
+    def get_neighbor_interface_v6only_peer_group_delete(self, neighbor: str) -> List[str]:
+        return self._neighbor(neighbor) + ["interface", "v6only", "peer-group"]
 
     # Neighbor path-attribute
     def get_neighbor_path_attribute_discard(self, neighbor: str, value: str) -> List[str]:
@@ -868,6 +903,14 @@ class BgpMapper(BaseFeatureMapper):
         self._require_neighbor_af_leaf(afi, "conditionally-advertise")
         return self._neighbor_af(neighbor, afi) + ["conditionally-advertise"]
 
+    def get_neighbor_af_conditionally_advertise_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
+        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "exist-map"]
+
+    def get_neighbor_af_conditionally_advertise_non_exist_map_delete(self, neighbor: str, afi: str) -> List[str]:
+        self._require_neighbor_af_leaf(afi, "conditionally-advertise")
+        return self._neighbor_af(neighbor, afi) + ["conditionally-advertise", "non-exist-map"]
+
     # IPv6-specific: nexthop-local unchanged
     def get_neighbor_af_nexthop_local_unchanged(self, neighbor: str, afi: str) -> List[str]:
         self._require_neighbor_af_leaf(afi, "nexthop-local")
@@ -894,6 +937,7 @@ class BgpMapper(BaseFeatureMapper):
         return self._peer_group(name)
 
     def get_peer_group_remote_as(self, name: str, value: str) -> List[str]:
+        self._require_remote_as(value)
         return self._peer_group(name) + ["remote-as", value]
 
     def get_peer_group_remote_as_delete(self, name: str) -> List[str]:
@@ -1178,6 +1222,95 @@ class BgpMapper(BaseFeatureMapper):
         self._require_peer_group_af_leaf(afi, "unsuppress-map")
         return self._peer_group_af(name, afi) + ["unsuppress-map"]
 
+    # Peer-group AF leaves with the same node as the neighbor AF leaf above.
+    def get_peer_group_af_prefix_list_import_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "prefix-list")
+        return self._peer_group_af(name, afi) + ["prefix-list", "import"]
+
+    def get_peer_group_af_prefix_list_export_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "prefix-list")
+        return self._peer_group_af(name, afi) + ["prefix-list", "export"]
+
+    def get_peer_group_af_filter_list_import_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "filter-list")
+        return self._peer_group_af(name, afi) + ["filter-list", "import"]
+
+    def get_peer_group_af_filter_list_export_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "filter-list")
+        return self._peer_group_af(name, afi) + ["filter-list", "export"]
+
+    def get_peer_group_af_distribute_list_export(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "export", value]
+
+    def get_peer_group_af_distribute_list_import(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "import", value]
+
+    def get_peer_group_af_distribute_list_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list"]
+
+    def get_peer_group_af_distribute_list_import_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "import"]
+
+    def get_peer_group_af_distribute_list_export_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "distribute-list")
+        return self._peer_group_af(name, afi) + ["distribute-list", "export"]
+
+    def get_peer_group_af_default_originate_route_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "default-originate")
+        return self._peer_group_af(name, afi) + ["default-originate", "route-map"]
+
+    def get_peer_group_af_maximum_prefix_out(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "maximum-prefix-out")
+        return self._peer_group_af(name, afi) + ["maximum-prefix-out", value]
+
+    def get_peer_group_af_maximum_prefix_out_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "maximum-prefix-out")
+        return self._peer_group_af(name, afi) + ["maximum-prefix-out"]
+
+    def get_peer_group_af_conditionally_advertise_advertise_map(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "advertise-map", value]
+
+    def get_peer_group_af_conditionally_advertise_exist_map(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "exist-map", value]
+
+    def get_peer_group_af_conditionally_advertise_non_exist_map(self, name: str, afi: str, value: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "non-exist-map", value]
+
+    def get_peer_group_af_conditionally_advertise_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise"]
+
+    def get_peer_group_af_conditionally_advertise_exist_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "exist-map"]
+
+    def get_peer_group_af_conditionally_advertise_non_exist_map_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "conditionally-advertise")
+        return self._peer_group_af(name, afi) + ["conditionally-advertise", "non-exist-map"]
+
+    def get_peer_group_af_nexthop_local_unchanged(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "nexthop-local")
+        return self._peer_group_af(name, afi) + ["nexthop-local", "unchanged"]
+
+    def get_peer_group_af_capability_orf_prefix_list_receive(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf", "prefix-list", "receive"]
+
+    def get_peer_group_af_capability_orf_prefix_list_send(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf", "prefix-list", "send"]
+
+    def get_peer_group_af_capability_orf_delete(self, name: str, afi: str) -> List[str]:
+        self._require_peer_group_af_leaf(afi, "capability")
+        return self._peer_group_af(name, afi) + ["capability", "orf"]
+
     # ========================================================================
     # Global Address-Family paths
     # ========================================================================
@@ -1299,9 +1432,25 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "distance")
         return self._af(afi) + ["distance", "local", value]
 
+    def get_af_distance_external_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "external"]
+
+    def get_af_distance_internal_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "internal"]
+
+    def get_af_distance_local_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "local"]
+
     def get_af_distance_prefix(self, afi: str, prefix: str, distance: str) -> List[str]:
         self._require_af_leaf(afi, "distance")
         return self._af(afi) + ["distance", "prefix", prefix, "distance", distance]
+
+    def get_af_distance_prefix_delete(self, afi: str, prefix: str) -> List[str]:
+        self._require_af_leaf(afi, "distance")
+        return self._af(afi) + ["distance", "prefix", prefix]
 
     def get_af_distance_delete(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "distance")
@@ -1324,14 +1473,26 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "import")
         return self._af(afi) + ["import"]
 
+    def get_af_import_vrf_delete(self, afi: str, value: str) -> List[str]:
+        """One VRF of the ``multi:`` import list; the others stay."""
+        return self.get_af_import_vrf(afi, value)
+
     # Label VPN
     def get_af_label_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "label")
         return self._af(afi) + ["label", "vpn", "export", value]
 
+    def get_af_label_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "label")
+        return self._af(afi) + ["label", "vpn", "export"]
+
     def get_af_label_vpn_allocation_mode_per_nexthop(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "label")
         return self._af(afi) + ["label", "vpn", "allocation-mode", "per-nexthop"]
+
+    def get_af_label_vpn_allocation_mode_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "label")
+        return self._af(afi) + ["label", "vpn", "allocation-mode"]
 
     def get_af_label_vpn_delete(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "label")
@@ -1342,21 +1503,41 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "nexthop")
         return self._af(afi) + ["nexthop", "vpn", "export", value]
 
+    def get_af_nexthop_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "nexthop")
+        return self._af(afi) + ["nexthop", "vpn", "export"]
+
     def get_af_rd_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "rd")
         return self._af(afi) + ["rd", "vpn", "export", value]
+
+    def get_af_rd_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "rd")
+        return self._af(afi) + ["rd", "vpn", "export"]
 
     def get_af_route_target_vpn_both(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
         return self._af(afi) + ["route-target", "vpn", "both", value]
 
+    def get_af_route_target_vpn_both_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-target")
+        return self._af(afi) + ["route-target", "vpn", "both"]
+
     def get_af_route_target_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
         return self._af(afi) + ["route-target", "vpn", "export", value]
 
+    def get_af_route_target_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-target")
+        return self._af(afi) + ["route-target", "vpn", "export"]
+
     def get_af_route_target_vpn_import(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
         return self._af(afi) + ["route-target", "vpn", "import", value]
+
+    def get_af_route_target_vpn_import_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-target")
+        return self._af(afi) + ["route-target", "vpn", "import"]
 
     def get_af_route_target_vpn_delete(self, afi: str) -> List[str]:
         self._require_af_leaf(afi, "route-target")
@@ -1367,18 +1548,34 @@ class BgpMapper(BaseFeatureMapper):
         self._require_af_leaf(afi, "route-map")
         return self._af(afi) + ["route-map", "vpn", "export", value]
 
+    def get_af_route_map_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-map")
+        return self._af(afi) + ["route-map", "vpn", "export"]
+
     def get_af_route_map_vpn_import(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-map")
         return self._af(afi) + ["route-map", "vpn", "import", value]
+
+    def get_af_route_map_vpn_import_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-map")
+        return self._af(afi) + ["route-map", "vpn", "import"]
 
     def get_af_route_map_vrf_import(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "route-map")
         return self._af(afi) + ["route-map", "vrf", "import", value]
 
+    def get_af_route_map_vrf_import_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "route-map")
+        return self._af(afi) + ["route-map", "vrf", "import"]
+
     # SID VPN
     def get_af_sid_vpn_export(self, afi: str, value: str) -> List[str]:
         self._require_af_leaf(afi, "sid")
         return self._af(afi) + ["sid", "vpn", "export", value]
+
+    def get_af_sid_vpn_export_delete(self, afi: str) -> List[str]:
+        self._require_af_leaf(afi, "sid")
+        return self._af(afi) + ["sid", "vpn", "export"]
 
     # Flowspec
     def get_af_local_install_interface(self, afi: str, value: str) -> List[str]:

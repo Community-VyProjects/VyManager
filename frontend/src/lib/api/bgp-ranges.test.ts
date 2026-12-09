@@ -6,6 +6,7 @@ import {
   BMP_TARGET_RANGES,
   canonicalPrefix,
   firstRangeProblem,
+  isIbgpRemoteAs,
   isIPAddress,
   isNetworkPrefix,
   MAXIMUM_PATHS_RANGE,
@@ -83,11 +84,11 @@ describe("BGP ranges", () => {
     assert.equal(firstRangeProblem({ ...EMPTY, localAs: "4294967295" }, NEIGHBOR_RANGES)?.field, "localAs");
     assert.deepEqual(firstRangeProblem({ ...EMPTY, connect: "-1" }, NEIGHBOR_RANGES)?.range, { min: 0, max: 65535 });
     assert.equal(
-      firstRangeProblem({ ebgpMultihop: "", ttlSecurityHops: "", bfdHoldTime: "1.5", localAs: "", remoteAs: "" }, PEER_GROUP_RANGES)?.field,
+      firstRangeProblem({ ebgpMultihop: "", port: "", ttlSecurityHops: "", bfdHoldTime: "1.5", localAs: "", remoteAs: "" }, PEER_GROUP_RANGES)?.field,
       "bfdHoldTime",
     );
     assert.equal(
-      firstRangeProblem({ ebgpMultihop: "", ttlSecurityHops: "", bfdHoldTime: "", localAs: "0", remoteAs: "" }, PEER_GROUP_RANGES)?.field,
+      firstRangeProblem({ ebgpMultihop: "", port: "", ttlSecurityHops: "", bfdHoldTime: "", localAs: "0", remoteAs: "" }, PEER_GROUP_RANGES)?.field,
       "localAs",
     );
     assert.equal(firstRangeProblem({ systemAs: "", keepalive: "65536", holdtime: "" }, OVERVIEW_RANGES)?.field, "keepalive");
@@ -95,10 +96,10 @@ describe("BGP ranges", () => {
   });
 
   it("checks the neighbor address-family numbers", () => {
-    assert.equal(firstRangeProblem({ maximumPrefix: "1", allowasIn: "10", weight: "65535" }, NEIGHBOR_AF_RANGES), null);
-    assert.equal(firstRangeProblem({ maximumPrefix: "", allowasIn: "11", weight: "" }, NEIGHBOR_AF_RANGES)?.field, "allowasIn");
-    assert.equal(firstRangeProblem({ maximumPrefix: "", allowasIn: "", weight: "0" }, NEIGHBOR_AF_RANGES)?.field, "weight");
-    assert.equal(firstRangeProblem({ maximumPrefix: "NaN", allowasIn: "", weight: "" }, NEIGHBOR_AF_RANGES)?.field, "maximumPrefix");
+    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "1", allowasIn: "10", weight: "65535" }, NEIGHBOR_AF_RANGES), null);
+    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "", allowasIn: "11", weight: "" }, NEIGHBOR_AF_RANGES)?.field, "allowasIn");
+    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "", allowasIn: "", weight: "0" }, NEIGHBOR_AF_RANGES)?.field, "weight");
+    assert.equal(firstRangeProblem({ maximumPrefixOut: "", maximumPrefix: "NaN", allowasIn: "", weight: "" }, NEIGHBOR_AF_RANGES)?.field, "maximumPrefix");
   });
 
   it("checks the page parameters, redistribute metric and BMP numbers", () => {
@@ -135,7 +136,17 @@ describe("BGP ranges", () => {
     const n = { ...base, remoteAs: "65001" };
     assert.equal(peerProblem(base), null);
     assert.equal(peerProblem({ ...base, localAs: "65000" }), "localAsIsSystemAs");
+    // Numerically, on a neighbor and a peer group alike.
+    assert.equal(peerProblem({ ...base, localAs: "065000" }), "localAsIsSystemAs");
+    assert.equal(peerProblem({ ...base, localAs: "65000", systemAs: "065000", members: [] }), "localAsIsSystemAs");
+    // localAsIsRemoteAs compares numerically too.
+    assert.equal(peerProblem({ ...base, remoteAs: "065001", localAs: "65001", neighbor: peer }), "localAsIsRemoteAs");
     assert.equal(peerProblem({ ...n, localAs: "65001", neighbor: peer }), "localAsIsRemoteAs");
+    // The remote-as the neighbor inherits from its peer group counts as well.
+    const inheriting = { ...peer, peerGroup: "PG", peerGroupRemoteAs: "65001" };
+    assert.equal(peerProblem({ ...base, localAs: "65001", neighbor: inheriting }), "localAsIsRemoteAs");
+    assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: inheriting }), null);
+    assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...inheriting, peerGroupRemoteAs: "auto" } }), null);
     assert.equal(peerProblem({ ...base, localAs: "65001" }), null);
     assert.equal(peerProblem({ ...base, ebgpMultihop: "2", ttlSecurityHops: "1" }), "multihopWithTtl");
     assert.equal(peerProblem({ ...base, overrideCapability: true, strictCapabilityMatch: true }), "overrideWithStrict");
@@ -161,6 +172,13 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...peer, peerGroup: "PG", peerGroupRemoteAs: "65000" } }), "localAsNeedsEbgp");
     assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009", neighbor: peer }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "65000", localAs: "65009" }), "localAsNeedsEbgp");
+    // Lab: only a numeric remote-as equal to the system AS is refused; `internal`, own or inherited, commits.
+    assert.equal(peerProblem({ ...base, remoteAs: "065000", localAs: "65009", neighbor: peer }), "localAsNeedsEbgp");
+    // Lab: `auto` counts as external — local-as commits, route-reflector-client is refused.
+    assert.equal(peerProblem({ ...base, remoteAs: "auto", localAs: "65009", neighbor: peer }), null);
+    assert.equal(peerProblem({ ...base, remoteAs: "auto", routeReflectorClient: true, neighbor: peer }), "routeReflectorNeedsIbgp");
+    assert.equal(peerProblem({ ...base, localAs: "65009", neighbor: { ...peer, peerGroup: "PG", peerGroupRemoteAs: "internal" } }), null);
+    assert.equal(peerProblem({ ...base, remoteAs: "internal", localAs: "65009" }), null);
     // Peer-group members must be all internal or all external.
     const member = { ...peer, peerGroup: "PG" };
     assert.equal(peerProblem({ ...n, neighbor: { ...member, memberRemoteAs: ["65002", null] } }), null);
@@ -174,6 +192,9 @@ describe("BGP ranges", () => {
     assert.equal(peerProblem({ ...base, members: [{ address: "192.0.2.1", remoteAs: "65003", localAs: null }] }), null);
     assert.equal(peerProblem({ ...base, members: [{ address: "eth0", remoteAs: null, localAs: null }] }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "65000", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), "memberLocalAsNeedsEbgp");
+    assert.equal(peerProblem({ ...base, remoteAs: "065000", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), "memberLocalAsNeedsEbgp");
+    // A member's local-as under a peer group remote-as `auto` commits (lab: auto is external).
+    assert.equal(peerProblem({ ...base, remoteAs: "auto", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.equal(peerProblem({ ...n, members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.equal(peerProblem({ ...base, remoteAs: "internal", members: [{ address: "192.0.2.1", remoteAs: null, localAs: "65010" }] }), null);
     assert.deepEqual(
@@ -190,7 +211,7 @@ describe("BGP ranges", () => {
     assert.equal(remoteAsNumber("65001"), "65001");
     assert.equal(remoteAsNumber("internal"), "");
     assert.equal(firstRangeProblem({ ...EMPTY, remoteAs: remoteAsNumber("4294967295") }, NEIGHBOR_RANGES)?.field, "remoteAs");
-    assert.equal(firstRangeProblem({ ebgpMultihop: "", ttlSecurityHops: "", bfdHoldTime: "", localAs: "", remoteAs: remoteAsNumber("0") }, PEER_GROUP_RANGES)?.field, "remoteAs");
+    assert.equal(firstRangeProblem({ ebgpMultihop: "", port: "", ttlSecurityHops: "", bfdHoldTime: "", localAs: "", remoteAs: remoteAsNumber("0") }, PEER_GROUP_RANGES)?.field, "remoteAs");
     assert.equal(firstRangeProblem({ ...EMPTY, remoteAs: remoteAsNumber("external") }, NEIGHBOR_RANGES), null);
   });
 
@@ -241,5 +262,14 @@ describe("BGP ranges", () => {
     assert.equal(sameNeighborAddress("192.0.2.1", "192.0.2.2"), false);
     assert.equal(canonicalPrefix("2001:DB8:0::/32"), canonicalPrefix("2001:db8::/32"));
     assert.notEqual(canonicalPrefix("10.0.0.0/24"), canonicalPrefix("10.0.0.0/25"));
+  });
+});
+
+describe("isIbgpRemoteAs", () => {
+  it("is internal or the numeric system AS; auto and the rest are eBGP", () => {
+    for (const asn of ["internal", "65000", "065000", " 65000 "]) assert.equal(isIbgpRemoteAs(asn, "65000"), true, asn);
+    for (const asn of ["external", "auto", "65001", ""]) assert.equal(isIbgpRemoteAs(asn, "65000"), false, asn);
+    assert.equal(isIbgpRemoteAs("65000", null), false);
+    assert.equal(isIbgpRemoteAs("internal", null), true);
   });
 });

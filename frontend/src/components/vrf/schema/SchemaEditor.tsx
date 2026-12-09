@@ -52,7 +52,7 @@ interface SchemaEditorProps {
   capabilities: VrfCapabilities;
   canWrite: boolean;
   onSaved: () => void;
-  /** Message scope for field labels: the protocol (e.g. "bgp") or an entity group scope. */
+  /** Message scope for field labels: the protocol (e.g. "ospf") or an entity group scope. */
   scope?: string;
 }
 
@@ -84,15 +84,11 @@ export function SchemaEditor({
                 | undefined;
               if (!Boolean(feats?.[f.capability]?.supported)) return false;
             }
-            if (f.entityIds?.length) {
-              const entityId = contextArgs[contextArgs.length - 1];
-              if (!entityId || !f.entityIds.includes(entityId)) return false;
-            }
             return true;
           }),
         }))
         .filter((s) => s.fields.length > 0),
-    [sections, capabilities, contextArgs]
+    [sections, capabilities]
   );
 
   const initial = useMemo(() => {

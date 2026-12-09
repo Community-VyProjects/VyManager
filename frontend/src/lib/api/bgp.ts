@@ -1,4 +1,14 @@
 import { apiClient } from "./client";
+import {
+  bgpAfDistanceOps,
+  bgpAfVpnOps,
+  bgpNeighborInterfaceOps,
+  bgpPeerAfOps,
+  BLANK_PEER_AF,
+  MASKED_SECRET,
+  type BgpAfDistanceForm,
+  type BgpAfVpnForm,
+} from "./bgp-save-ops";
 
 // ============================================================================
 // TypeScript Interfaces (matching backend Pydantic models)
@@ -137,6 +147,21 @@ export interface BgpNeighborAddressFamilyConfig {
   disable_send_community_standard: boolean;
   weight: number | null;
   unsuppress_map: string | null;
+  capability_orf_prefix_list_receive: boolean;
+  capability_orf_prefix_list_send: boolean;
+  conditionally_advertise_advertise_map: string | null;
+  conditionally_advertise_exist_map: string | null;
+  conditionally_advertise_non_exist_map: string | null;
+  nexthop_local_unchanged: boolean;
+}
+
+/** `neighbor <if> interface`: the session of a neighbor named by an interface. */
+export interface BgpNeighborInterface {
+  remote_as: string | null;
+  peer_group: string | null;
+  v6only: boolean;
+  v6only_remote_as: string | null;
+  v6only_peer_group: string | null;
 }
 
 export interface BgpNeighbor {
@@ -166,6 +191,8 @@ export interface BgpNeighbor {
   capability: BgpNeighborCapability;
   timers: BgpNeighborTimers;
   ttl_security_hops: number | null;
+  /** Set only on a neighbor named by an interface (null when it has no interface node). */
+  interface: BgpNeighborInterface | null;
   address_families: Record<string, BgpNeighborAddressFamilyConfig>;
 }
 
@@ -175,6 +202,7 @@ export interface BgpPeerGroup {
   description: string | null;
   update_source: string | null;
   password: string | null;
+  port: number | null;
   shutdown: boolean;
   passive: boolean;
   solo: boolean;
@@ -216,6 +244,30 @@ export interface BgpRedistribute {
   table: string | null;
 }
 
+/** Administrative distance of one prefix of an address family. */
+export interface BgpDistancePrefix {
+  prefix: string;
+  distance: number | null;
+}
+
+/** VPN export/import leaves of a unicast address family. */
+export interface BgpAddressFamilyVpn {
+  export_vpn: boolean;
+  import_vpn: boolean;
+  import_vrfs: string[];
+  label_vpn_export: string | null;
+  label_vpn_per_nexthop: boolean;
+  nexthop_vpn_export: string | null;
+  rd_vpn_export: string | null;
+  route_target_vpn_both: string | null;
+  route_target_vpn_import: string | null;
+  route_target_vpn_export: string | null;
+  route_map_vpn_import: string | null;
+  route_map_vpn_export: string | null;
+  route_map_vrf_import: string | null;
+  sid_vpn_export: string | null;
+}
+
 export interface BgpAddressFamily {
   afi: string;
   networks: BgpNetwork[];
@@ -224,6 +276,11 @@ export interface BgpAddressFamily {
   maximum_paths_ebgp: number | null;
   maximum_paths_ibgp: number | null;
   evpn_flags: string[];
+  distance_external: number | null;
+  distance_internal: number | null;
+  distance_local: number | null;
+  distance_prefixes: BgpDistancePrefix[];
+  vpn: BgpAddressFamilyVpn;
 }
 
 export interface BgpListenRange {
@@ -237,6 +294,8 @@ export interface BgpListen {
 }
 
 export interface BgpConfig {
+  /** `protocols bgp` (or the VRF's) exists; every other field is the full shape either way. */
+  configured: boolean;
   system_as: string | null;
   timers: BgpTimers;
   parameters: BgpParameters;
@@ -247,6 +306,8 @@ export interface BgpConfig {
   bmp: BgpBmp;
   srv6_locator: string | null;
   sid_vpn_per_vrf_export: string | null;
+  /** VRFs with their own BGP instance; the global instance cannot be deleted while any exists. Empty in a VRF. */
+  dependent_vrfs: string[];
 }
 
 export interface BgpBmpMonitor {
@@ -305,6 +366,8 @@ export interface BgpCapabilities {
     input_queue_limit: { supported: boolean };
     output_queue_limit: { supported: boolean };
     update_delay: { supported: boolean };
+    remote_as_auto: { supported: boolean };
+    l2vpn_evpn_advertise_all_vni: { supported: boolean };
   };
   redistribute_table_afis: string[];
   maximum_paths_afis: string[];
@@ -345,41 +408,6 @@ export interface VyOSResponse {
 // ============================================================================
 // API Service
 // ============================================================================
-
-const MASKED_SECRET = "***";
-
-const BLANK_NEIGHBOR_AF: BgpNeighborAddressFamilyConfig = {
-  route_map_export: null,
-  route_map_import: null,
-  prefix_list_export: null,
-  prefix_list_import: null,
-  filter_list_export: null,
-  filter_list_import: null,
-  distribute_list_export: null,
-  distribute_list_import: null,
-  soft_reconfiguration_inbound: false,
-  route_reflector_client: false,
-  route_server_client: false,
-  nexthop_self: false,
-  nexthop_self_force: false,
-  addpath_tx_all: false,
-  addpath_tx_per_as: false,
-  allowas_in_number: null,
-  as_override: false,
-  attribute_unchanged_as_path: false,
-  attribute_unchanged_med: false,
-  attribute_unchanged_next_hop: false,
-  default_originate: false,
-  default_originate_route_map: null,
-  maximum_prefix: null,
-  maximum_prefix_out: null,
-  remove_private_as: false,
-  remove_private_as_all: false,
-  disable_send_community_extended: false,
-  disable_send_community_standard: false,
-  weight: null,
-  unsuppress_map: null,
-};
 
 function pushBfdOps(
   operations: BgpBatchOperation[],
@@ -424,92 +452,29 @@ function pushBfdOps(
   }
 }
 
-function diffNeighborAf(
-  operations: BgpBatchOperation[],
-  neighbor: string,
-  afi: string,
-  original: BgpNeighborAddressFamilyConfig,
-  updated: BgpNeighborAddressFamilyConfig,
-) {
-  const v = `${neighbor},${afi}`;
-  const flag = (before: boolean, after: boolean, setOp: string, deleteOp: string) => {
-    if (before !== after) operations.push({ op: after ? setOp : deleteOp, value: v });
-  };
-  const text = (before: string | null, after: string | null, setOp: string, deleteOp: string) => {
-    if (before === after) return;
-    operations.push(after ? { op: setOp, value: `${v},${after}` } : { op: deleteOp, value: v });
-  };
-  const num = (before: number | null, after: number | null, setOp: string, deleteOp: string) => {
-    if (before === after) return;
-    operations.push(after != null ? { op: setOp, value: `${v},${after}` } : { op: deleteOp, value: v });
-  };
-  text(original.route_map_import, updated.route_map_import, "set_neighbor_af_route_map_import", "delete_neighbor_af_route_map_import");
-  text(original.route_map_export, updated.route_map_export, "set_neighbor_af_route_map_export", "delete_neighbor_af_route_map_export");
-  text(original.prefix_list_import, updated.prefix_list_import, "set_neighbor_af_prefix_list_import", "delete_neighbor_af_prefix_list_import");
-  text(original.prefix_list_export, updated.prefix_list_export, "set_neighbor_af_prefix_list_export", "delete_neighbor_af_prefix_list_export");
-  text(original.filter_list_import, updated.filter_list_import, "set_neighbor_af_filter_list_import", "delete_neighbor_af_filter_list_import");
-  text(original.filter_list_export, updated.filter_list_export, "set_neighbor_af_filter_list_export", "delete_neighbor_af_filter_list_export");
-  text(original.distribute_list_import, updated.distribute_list_import, "set_neighbor_af_distribute_list_import", "delete_neighbor_af_distribute_list_import");
-  text(original.distribute_list_export, updated.distribute_list_export, "set_neighbor_af_distribute_list_export", "delete_neighbor_af_distribute_list_export");
-  flag(original.soft_reconfiguration_inbound, updated.soft_reconfiguration_inbound, "set_neighbor_af_soft_reconfiguration_inbound", "delete_neighbor_af_soft_reconfiguration_inbound");
-  flag(original.route_reflector_client, updated.route_reflector_client, "set_neighbor_af_route_reflector_client", "delete_neighbor_af_route_reflector_client");
-  flag(original.route_server_client, updated.route_server_client, "set_neighbor_af_route_server_client", "delete_neighbor_af_route_server_client");
-  if (!updated.nexthop_self && original.nexthop_self) {
-    operations.push({ op: "delete_neighbor_af_nexthop_self", value: v });
-  } else if (updated.nexthop_self) {
-    if (!original.nexthop_self) operations.push({ op: "set_neighbor_af_nexthop_self", value: v });
-    flag(original.nexthop_self_force, updated.nexthop_self_force, "set_neighbor_af_nexthop_self_force", "delete_neighbor_af_nexthop_self_force");
-  }
-  flag(original.addpath_tx_all, updated.addpath_tx_all, "set_neighbor_af_addpath_tx_all", "delete_neighbor_af_addpath_tx_all");
-  flag(original.addpath_tx_per_as, updated.addpath_tx_per_as, "set_neighbor_af_addpath_tx_per_as", "delete_neighbor_af_addpath_tx_per_as");
-  num(original.allowas_in_number, updated.allowas_in_number, "set_neighbor_af_allowas_in_number", "delete_neighbor_af_allowas_in");
-  flag(original.as_override, updated.as_override, "set_neighbor_af_as_override", "delete_neighbor_af_as_override");
-  flag(original.attribute_unchanged_as_path, updated.attribute_unchanged_as_path, "set_neighbor_af_attribute_unchanged_as_path", "delete_neighbor_af_attribute_unchanged_as_path");
-  flag(original.attribute_unchanged_med, updated.attribute_unchanged_med, "set_neighbor_af_attribute_unchanged_med", "delete_neighbor_af_attribute_unchanged_med");
-  flag(original.attribute_unchanged_next_hop, updated.attribute_unchanged_next_hop, "set_neighbor_af_attribute_unchanged_next_hop", "delete_neighbor_af_attribute_unchanged_next_hop");
-  if (!updated.default_originate && original.default_originate) {
-    operations.push({ op: "delete_neighbor_af_default_originate", value: v });
-  } else if (updated.default_originate) {
-    if (!original.default_originate) operations.push({ op: "set_neighbor_af_default_originate", value: v });
-    text(original.default_originate_route_map, updated.default_originate_route_map, "set_neighbor_af_default_originate_route_map", "delete_neighbor_af_default_originate_route_map");
-  }
-  num(original.maximum_prefix, updated.maximum_prefix, "set_neighbor_af_maximum_prefix", "delete_neighbor_af_maximum_prefix");
-  num(original.maximum_prefix_out, updated.maximum_prefix_out, "set_neighbor_af_maximum_prefix_out", "delete_neighbor_af_maximum_prefix_out");
-  if (!updated.remove_private_as && original.remove_private_as) {
-    operations.push({ op: "delete_neighbor_af_remove_private_as", value: v });
-  } else if (updated.remove_private_as) {
-    if (!original.remove_private_as) operations.push({ op: "set_neighbor_af_remove_private_as", value: v });
-    flag(original.remove_private_as_all, updated.remove_private_as_all, "set_neighbor_af_remove_private_as_all", "delete_neighbor_af_remove_private_as_all");
-  }
-  flag(original.disable_send_community_extended, updated.disable_send_community_extended, "set_neighbor_af_disable_send_community_extended", "delete_neighbor_af_disable_send_community_extended");
-  flag(original.disable_send_community_standard, updated.disable_send_community_standard, "set_neighbor_af_disable_send_community_standard", "delete_neighbor_af_disable_send_community_standard");
-  num(original.weight, updated.weight, "set_neighbor_af_weight", "delete_neighbor_af_weight");
-  text(original.unsuppress_map, updated.unsuppress_map, "set_neighbor_af_unsuppress_map", "delete_neighbor_af_unsuppress_map");
-}
+const NO_CHANGES: VyOSResponse = { success: true, data: { message: "No changes" } };
 
-function diffPeerGroupAf(
-  operations: BgpBatchOperation[],
-  name: string,
-  afi: string,
-  original: BgpNeighborAddressFamilyConfig,
-  updated: BgpNeighborAddressFamilyConfig,
-) {
-  const v = `${name},${afi}`;
-  const text = (before: string | null, after: string | null, setOp: string, deleteOp: string) => {
-    if (before === after) return;
-    operations.push(after ? { op: setOp, value: `${v},${after}` } : { op: deleteOp, value: v });
-  };
-  const flag = (before: boolean, after: boolean, setOp: string, deleteOp: string) => {
-    if (before !== after) operations.push({ op: after ? setOp : deleteOp, value: v });
-  };
-  text(original.route_map_import, updated.route_map_import, "set_peer_group_af_route_map_import", "delete_peer_group_af_route_map_import");
-  text(original.route_map_export, updated.route_map_export, "set_peer_group_af_route_map_export", "delete_peer_group_af_route_map_export");
-  flag(original.soft_reconfiguration_inbound, updated.soft_reconfiguration_inbound, "set_peer_group_af_soft_reconfiguration_inbound", "delete_peer_group_af_soft_reconfiguration_inbound");
-  flag(original.nexthop_self, updated.nexthop_self, "set_peer_group_af_nexthop_self", "delete_peer_group_af_nexthop_self");
-  flag(original.route_reflector_client, updated.route_reflector_client, "set_peer_group_af_route_reflector_client", "delete_peer_group_af_route_reflector_client");
-}
+/** Posts one batch and returns the commit result. */
+export type BgpBatchSender = (operations: BgpBatchOperation[]) => Promise<VyOSResponse>;
 
-class BgpService {
+const sendGlobalBatch: BgpBatchSender = async (operations) => {
+  const result = await apiClient.post<VyOSResponse>("/vyos/bgp/batch", { operations });
+  // The commit result stands when the cache refresh fails: the page re-reads
+  // the device after every save.
+  await apiClient.post<VyOSResponse>("/vyos/config/refresh").catch(() => undefined);
+  return result;
+};
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its reads are the global routes.
+ */
+export type BgpWriteService = Omit<BgpService, "getConfig" | "getCapabilities" | "refreshConfig">;
+
+export class BgpService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.bgp). */
+  constructor(private readonly send: BgpBatchSender = sendGlobalBatch) {}
+
   async getCapabilities(): Promise<BgpCapabilities> {
     return apiClient.get<BgpCapabilities>("/vyos/bgp/capabilities");
   }
@@ -524,10 +489,14 @@ class BgpService {
     return apiClient.post<VyOSResponse>("/vyos/config/refresh");
   }
 
+  /** Sends one batch; a rejected commit comes back as `{success: false}`. */
   async batchConfigure(request: BgpBatchRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/bgp/batch", request);
-    await this.refreshConfig();
-    return result;
+    return this.send(request.operations);
+  }
+
+  /** Removes the whole BGP node (`protocols bgp`, or the VRF's). */
+  async deleteBgp(): Promise<VyOSResponse> {
+    return this.batchConfigure({ operations: [{ op: "delete_bgp" }] });
   }
 
   // ==========================================================================
@@ -572,9 +541,7 @@ class BgpService {
       }
     }
 
-    if (operations.length === 0) {
-      return { success: true, data: { message: "No changes" } };
-    }
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -587,6 +554,7 @@ class BgpService {
       { op: "set_neighbor", value: neighbor.address },
     ];
     const addr = neighbor.address;
+    operations.push(...bgpNeighborInterfaceOps(addr, null, neighbor.interface));
 
     if (neighbor.remote_as) operations.push({ op: "set_neighbor_remote_as", value: `${addr},${neighbor.remote_as}` });
     if (neighbor.description) operations.push({ op: "set_neighbor_description", value: `${addr},${neighbor.description}` });
@@ -639,7 +607,7 @@ class BgpService {
 
     for (const [afi, afConfig] of Object.entries(neighbor.address_families)) {
       operations.push({ op: "set_neighbor_af", value: `${addr},${afi}` });
-      diffNeighborAf(operations, addr, afi, BLANK_NEIGHBOR_AF, afConfig);
+      operations.push(...bgpPeerAfOps("neighbor", addr, afi, BLANK_PEER_AF, afConfig));
     }
 
     return this.batchConfigure({ operations });
@@ -648,6 +616,7 @@ class BgpService {
   async updateNeighbor(original: BgpNeighbor, updated: BgpNeighbor): Promise<VyOSResponse> {
     const operations: BgpBatchOperation[] = [];
     const addr = original.address;
+    operations.push(...bgpNeighborInterfaceOps(addr, original.interface, updated.interface));
 
     // Value fields
     const valueFields: Array<{ key: keyof BgpNeighbor; setOp: string; deleteOp: string }> = [
@@ -781,13 +750,13 @@ class BgpService {
     for (const afi of updAFs) {
       if (!origAFs.has(afi)) {
         operations.push({ op: "set_neighbor_af", value: `${addr},${afi}` });
-        diffNeighborAf(operations, addr, afi, BLANK_NEIGHBOR_AF, updated.address_families[afi]);
+        operations.push(...bgpPeerAfOps("neighbor", addr, afi, BLANK_PEER_AF, updated.address_families[afi]));
       } else {
-        diffNeighborAf(operations, addr, afi, original.address_families[afi], updated.address_families[afi]);
+        operations.push(...bgpPeerAfOps("neighbor", addr, afi, original.address_families[afi], updated.address_families[afi]));
       }
     }
 
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -807,6 +776,7 @@ class BgpService {
     if (pg.description) operations.push({ op: "set_peer_group_description", value: `${name},${pg.description}` });
     if (pg.update_source) operations.push({ op: "set_peer_group_update_source", value: `${name},${pg.update_source}` });
     if (pg.password && pg.password !== MASKED_SECRET) operations.push({ op: "set_peer_group_password", value: `${name},${pg.password}` });
+    if (pg.port != null) operations.push({ op: "set_peer_group_port", value: `${name},${pg.port}` });
     if (pg.shutdown) operations.push({ op: "set_peer_group_shutdown", value: name });
     if (pg.passive) operations.push({ op: "set_peer_group_passive", value: name });
     if (pg.solo) operations.push({ op: "set_peer_group_solo", value: name });
@@ -842,7 +812,7 @@ class BgpService {
 
     for (const [afi, afConfig] of Object.entries(pg.address_families)) {
       operations.push({ op: "set_peer_group_af", value: `${name},${afi}` });
-      diffPeerGroupAf(operations, name, afi, BLANK_NEIGHBOR_AF, afConfig);
+      operations.push(...bgpPeerAfOps("peer_group", name, afi, BLANK_PEER_AF, afConfig));
     }
 
     return this.batchConfigure({ operations });
@@ -863,6 +833,9 @@ class BgpService {
     }
     if (updated.password !== MASKED_SECRET && updated.password !== original.password) {
       operations.push(updated.password ? { op: "set_peer_group_password", value: `${name},${updated.password}` } : { op: "delete_peer_group_password", value: name });
+    }
+    if (updated.port !== original.port) {
+      operations.push(updated.port != null ? { op: "set_peer_group_port", value: `${name},${updated.port}` } : { op: "delete_peer_group_port", value: name });
     }
     if (updated.ebgp_multihop !== original.ebgp_multihop) {
       operations.push(updated.ebgp_multihop != null ? { op: "set_peer_group_ebgp_multihop", value: `${name},${updated.ebgp_multihop}` } : { op: "delete_peer_group_ebgp_multihop", value: name });
@@ -919,13 +892,13 @@ class BgpService {
     for (const afi of updAFs) {
       if (!origAFs.has(afi)) {
         operations.push({ op: "set_peer_group_af", value: `${name},${afi}` });
-        diffPeerGroupAf(operations, name, afi, BLANK_NEIGHBOR_AF, updated.address_families[afi]);
+        operations.push(...bgpPeerAfOps("peer_group", name, afi, BLANK_PEER_AF, updated.address_families[afi]));
       } else {
-        diffPeerGroupAf(operations, name, afi, original.address_families[afi], updated.address_families[afi]);
+        operations.push(...bgpPeerAfOps("peer_group", name, afi, original.address_families[afi], updated.address_families[afi]));
       }
     }
 
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1044,7 +1017,7 @@ class BgpService {
       if (dg.local != null) operations.push({ op: "set_parameters_distance_global_local", value: String(dg.local) });
     }
 
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1052,9 +1025,31 @@ class BgpService {
   // Address Family Operations
   // ==========================================================================
 
-  async addNetwork(afi: string, prefix: string, routeMap?: string): Promise<VyOSResponse> {
+  async addNetwork(afi: string, prefix: string, routeMap?: string, backdoor = false): Promise<VyOSResponse> {
     const operations: BgpBatchOperation[] = [{ op: "set_af_network", value: `${afi},${prefix}` }];
     if (routeMap) operations.push({ op: "set_af_network_route_map", value: `${afi},${prefix},${routeMap}` });
+    if (backdoor) operations.push({ op: "set_af_network_backdoor", value: `${afi},${prefix}` });
+    return this.batchConfigure({ operations });
+  }
+
+  /** Backdoor of a configured network. */
+  async setNetworkBackdoor(afi: string, prefix: string, backdoor: boolean): Promise<VyOSResponse> {
+    return this.batchConfigure({
+      operations: [{ op: backdoor ? "set_af_network_backdoor" : "delete_af_network_backdoor", value: `${afi},${prefix}` }],
+    });
+  }
+
+  /** Diff save of the address-family distance trio and prefixes; nothing is sent when unchanged. */
+  async saveAfDistance(afi: string, original: BgpAddressFamily | undefined, form: BgpAfDistanceForm): Promise<VyOSResponse> {
+    const operations = bgpAfDistanceOps(afi, original, form);
+    if (operations.length === 0) return NO_CHANGES;
+    return this.batchConfigure({ operations });
+  }
+
+  /** Diff save of the address-family VPN leaves; nothing is sent when unchanged. */
+  async saveAfVpn(afi: string, original: BgpAddressFamilyVpn | undefined, form: BgpAfVpnForm): Promise<VyOSResponse> {
+    const operations = bgpAfVpnOps(afi, original, form);
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1121,7 +1116,7 @@ class BgpService {
           : { op: "delete_af_maximum_paths_ibgp", value: afi });
       }
     }
-    if (operations.length === 0) return { success: true };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 
@@ -1167,7 +1162,7 @@ class BgpService {
     if ((original?.mirror ?? false) !== updated.mirror) {
       operations.push({ op: updated.mirror ? "set_bmp_target_mirror" : "delete_bmp_target_mirror", value: name });
     }
-    if (operations.length === 0) return { success: true, data: { message: "No changes" } };
+    if (operations.length === 0) return NO_CHANGES;
     return this.batchConfigure({ operations });
   }
 

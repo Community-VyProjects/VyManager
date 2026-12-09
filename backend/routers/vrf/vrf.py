@@ -25,6 +25,7 @@ from rbac_permissions import FeatureGroup
 import inspect
 import logging
 from batch_dispatch import resolve_batch_method
+from routers.bgp.bgp import BgpConfig
 from routers.isis.isis import IsisConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
@@ -178,28 +179,11 @@ class VrfIsisSummary(BaseModel):
     config: IsisConfig
 
 
-class VrfBgpNetwork(BaseModel):
-    """BGP network within an address family."""
-    prefix: str
-    route_map: Optional[str] = None
-    backdoor: bool = False
-
-
-class VrfBgpAddressFamily(BaseModel):
-    """BGP address family within a VRF."""
-    afi: str
-    networks: List[VrfBgpNetwork] = []
-
-
 class VrfBgpSummary(BaseModel):
-    """BGP summary within a VRF."""
-    configured: bool = False
-    system_as: Optional[int] = None
-    router_id: Optional[str] = None
-    neighbors: List[str] = []
-    peer_groups: List[str] = []
-    address_families: List[VrfBgpAddressFamily] = []
+    """BGP within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: BgpConfig
 
 
 # ============================================================================
@@ -276,7 +260,7 @@ class VrfInstance(BaseModel):
     ospf: Optional[VrfOspfSummary] = None
     ospfv3: Optional[VrfOspfv3Summary] = None
     isis: VrfIsisSummary
-    bgp: Optional[VrfBgpSummary] = None
+    bgp: VrfBgpSummary
     dhcp: Optional[VrfDhcpConfig] = None
     dhcpv6: Optional[VrfDhcpv6Config] = None
 

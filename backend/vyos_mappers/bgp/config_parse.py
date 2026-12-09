@@ -40,13 +40,17 @@ def _to_list(value) -> List[str]:
 
 
 def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Normalise full VyOS config into the GET /vyos/bgp/config payload."""
-    bgp_config = full_config.get("protocols", {}).get("bgp", {})
-    if not bgp_config:
-        return {}
+    """Normalise full VyOS config into the GET /vyos/bgp/config payload.
+
+    An absent or bare ``protocols bgp`` returns the same shape, empty;
+    ``configured`` is key membership, so a bare node still reads as present.
+    """
+    protocols = full_config.get("protocols") or {}
+    bgp_config = protocols.get("bgp") or {}
 
     srv6 = bgp_config.get("srv6")
     return {
+        "configured": "bgp" in protocols,
         "system_as": bgp_config.get("system-as"),
         "timers": parse_timers(bgp_config.get("timers", {})),
         "parameters": parse_parameters(bgp_config.get("parameters", {})),
@@ -61,12 +65,27 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "sid_vpn_per_vrf_export": _deep_get(
             bgp_config, "sid", "vpn", "per-vrf", "export"
         ),
+        "dependent_vrfs": parse_dependent_vrfs(full_config),
     }
 
 
+def parse_dependent_vrfs(full_config: Dict[str, Any]) -> List[str]:
+    """VRFs with a ``vrf name <x> protocols bgp`` node, sorted.
+
+    The router refuses ``delete protocols bgp`` while any exists. A VRF
+    read passes only its own protocols tree, so this is empty there.
+    """
+    names = _deep_get(full_config, "vrf", "name")
+    if not isinstance(names, dict):
+        return []
+    return sorted(
+        name for name, vrf in names.items()
+        if isinstance(vrf, dict) and isinstance(vrf.get("protocols"), dict) and "bgp" in vrf["protocols"]
+    )
+
+
 def parse_timers(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {}
+    raw = raw or {}
     return {
         "keepalive": _safe_int(raw.get("keepalive")),
         "holdtime": _safe_int(raw.get("holdtime")),
@@ -74,9 +93,7 @@ def parse_timers(raw: dict) -> Dict[str, Any]:
 
 
 def parse_parameters(raw: dict) -> Dict[str, Any]:
-    if not raw:
-        return {}
-
+    raw = raw or {}
     bestpath_raw = raw.get("bestpath", {}) or {}
     as_path_raw = bestpath_raw.get("as-path", {}) or {}
     # as-path can be a dict of flags or a list
@@ -180,6 +197,27 @@ def parse_parameters(raw: dict) -> Dict[str, Any]:
     }
 
 
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def parse_neighbor_interface(config: dict) -> Optional[Dict[str, Any]]:
+    """``neighbor <if> interface``: the unnumbered session of an interface
+    neighbor. None when the neighbor has no interface node."""
+    if "interface" not in config:
+        return None
+    raw = _dict(config.get("interface"))
+    v6only_present = "v6only" in raw
+    v6only = _dict(raw.get("v6only"))
+    return {
+        "remote_as": raw.get("remote-as"),
+        "peer_group": raw.get("peer-group"),
+        "v6only": v6only_present,
+        "v6only_remote_as": v6only.get("remote-as"),
+        "v6only_peer_group": v6only.get("peer-group"),
+    }
+
+
 def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
     """Parse per-AFI neighbor/peer-group address-family config."""
     if not af_raw:
@@ -194,6 +232,9 @@ def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
     do = af_raw.get("default-originate", {}) or {}
     rpa = af_raw.get("remove-private-as", {}) or {}
     ns = af_raw.get("nexthop-self", {}) or {}
+    orf = _dict(_deep_get(af_raw, "capability", "orf", "prefix-list"))
+    ca = _dict(af_raw.get("conditionally-advertise"))
+    nhl = _dict(af_raw.get("nexthop-local"))
 
     # default-originate is either a flag (empty dict) or has route-map
     do_enabled = "default-originate" in af_raw
@@ -245,6 +286,12 @@ def parse_neighbor_af_config(af_raw: dict) -> Dict[str, Any]:
         ),
         "weight": _safe_int(af_raw.get("weight")),
         "unsuppress_map": af_raw.get("unsuppress-map"),
+        "capability_orf_prefix_list_receive": "receive" in orf,
+        "capability_orf_prefix_list_send": "send" in orf,
+        "conditionally_advertise_advertise_map": ca.get("advertise-map"),
+        "conditionally_advertise_exist_map": ca.get("exist-map"),
+        "conditionally_advertise_non_exist_map": ca.get("non-exist-map"),
+        "nexthop_local_unchanged": "unchanged" in nhl,
     }
 
 
@@ -378,6 +425,7 @@ def parse_neighbors(raw: dict) -> List[Dict[str, Any]]:
                     "holdtime": _safe_int(timers_raw.get("holdtime")),
                 },
                 "ttl_security_hops": _safe_int(_deep_get(config, "ttl-security", "hops")),
+                "interface": parse_neighbor_interface(config),
                 "address_families": parse_neighbor_address_families(config),
             }
         )
@@ -427,6 +475,7 @@ def parse_peer_groups(raw: dict) -> List[Dict[str, Any]]:
                 "description": config.get("description"),
                 "update_source": config.get("update-source"),
                 "password": "***" if config.get("password") else None,
+                "port": _safe_int(config.get("port")),
                 "shutdown": "shutdown" in config,
                 "passive": "passive" in config,
                 "solo": "solo" in config,
@@ -544,6 +593,12 @@ def parse_address_families(raw: dict, mapper) -> List[Dict[str, Any]]:
         if afi == "l2vpn-evpn":
             evpn_flags = [flag for flag in evpn_flag_names if flag in afi_config]
 
+        distance = afi_config.get("distance", {}) or {}
+        distance_prefixes = [
+            {"prefix": prefix, "distance": _safe_int((prefix_config or {}).get("distance"))}
+            for prefix, prefix_config in (distance.get("prefix", {}) or {}).items()
+        ]
+
         families.append(
             {
                 "afi": afi,
@@ -553,16 +608,45 @@ def parse_address_families(raw: dict, mapper) -> List[Dict[str, Any]]:
                 "maximum_paths_ebgp": _safe_int(max_paths.get("ebgp")),
                 "maximum_paths_ibgp": _safe_int(max_paths.get("ibgp")),
                 "evpn_flags": evpn_flags,
+                "distance_external": _safe_int(distance.get("external")),
+                "distance_internal": _safe_int(distance.get("internal")),
+                "distance_local": _safe_int(distance.get("local")),
+                "distance_prefixes": distance_prefixes,
+                "vpn": _parse_af_vpn(afi_config),
             }
         )
 
     return families
 
 
+def _parse_af_vpn(afi_config: dict) -> Dict[str, Any]:
+    """The VPN export/import leaves of one global address-family."""
+    import_raw = afi_config.get("import", {}) or {}
+    import_vrfs = import_raw.get("vrf") or []
+    label_vpn = _deep_get(afi_config, "label", "vpn") or {}
+    route_target_vpn = _deep_get(afi_config, "route-target", "vpn") or {}
+    route_map = afi_config.get("route-map", {}) or {}
+    return {
+        "export_vpn": "vpn" in (afi_config.get("export", {}) or {}),
+        "import_vpn": "vpn" in import_raw,
+        "import_vrfs": [import_vrfs] if isinstance(import_vrfs, str) else list(import_vrfs),
+        "label_vpn_export": label_vpn.get("export"),
+        "label_vpn_per_nexthop": "per-nexthop" in (label_vpn.get("allocation-mode", {}) or {}),
+        "nexthop_vpn_export": _deep_get(afi_config, "nexthop", "vpn", "export"),
+        "rd_vpn_export": _deep_get(afi_config, "rd", "vpn", "export"),
+        "route_target_vpn_both": route_target_vpn.get("both"),
+        "route_target_vpn_import": route_target_vpn.get("import"),
+        "route_target_vpn_export": route_target_vpn.get("export"),
+        "route_map_vpn_import": _deep_get(route_map, "vpn", "import"),
+        "route_map_vpn_export": _deep_get(route_map, "vpn", "export"),
+        "route_map_vrf_import": _deep_get(route_map, "vrf", "import"),
+        "sid_vpn_export": _deep_get(afi_config, "sid", "vpn", "export"),
+    }
+
+
 def parse_listen(raw: dict) -> Dict[str, Any]:
     """Parse BGP listen (dynamic neighbors) configuration."""
-    if not raw:
-        return {}
+    raw = raw or {}
 
     ranges = []
     for prefix, range_config in (raw.get("range", {}) or {}).items():

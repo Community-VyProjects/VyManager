@@ -65,10 +65,11 @@ export const NEIGHBOR_RANGES: Record<NeighborRangeField, NumberRange> = {
   remoteAs: ASN_RANGE,
 };
 
-export type PeerGroupRangeField = "ebgpMultihop" | "ttlSecurityHops" | "bfdHoldTime" | "localAs" | "remoteAs";
+export type PeerGroupRangeField = "ebgpMultihop" | "port" | "ttlSecurityHops" | "bfdHoldTime" | "localAs" | "remoteAs";
 
 export const PEER_GROUP_RANGES: Record<PeerGroupRangeField, NumberRange> = {
   ebgpMultihop: EBGP_MULTIHOP_RANGE,
+  port: PORT_RANGE,
   ttlSecurityHops: TTL_SECURITY_RANGE,
   bfdHoldTime: BFD_HOLD_TIME_RANGE,
   localAs: ASN_RANGE,
@@ -140,6 +141,21 @@ export function remoteAsNumber(value: string): string {
   return /^\d+$/.test(value.trim()) ? value : "";
 }
 
+/** Words a remote-as takes besides a number; `auto` only where the device has it (1.5). */
+export function remoteAsWords(remoteAsAuto: boolean): string[] {
+  return remoteAsAuto ? ["external", "internal", "auto"] : ["external", "internal"];
+}
+
+/** A neighbor or peer-group remote-as that is neither a number nor one of the device's words. */
+export function remoteAsWordProblem(
+  value: string,
+  remoteAsAuto: boolean,
+): "remoteAsInvalid" | "remoteAsInvalidNoAuto" | null {
+  const text = value.trim();
+  if (!text || /^\d+$/.test(text) || remoteAsWords(remoteAsAuto).includes(text)) return null;
+  return remoteAsAuto ? "remoteAsInvalid" : "remoteAsInvalidNoAuto";
+}
+
 export type PeerProblem =
   | "localAsIsSystemAs"
   | "localAsIsRemoteAs"
@@ -162,17 +178,66 @@ export interface PeerGroupMember {
   address: string;
   remoteAs: string | null;
   localAs: string | null;
+  /** Joins through `interface [v6only] peer-group`. */
+  viaInterface?: boolean;
 }
 
-/** Configured neighbors grouped by the peer group they name. */
+interface SessionSource {
+  remote_as: string | null;
+  peer_group: string | null;
+  interface?: {
+    remote_as: string | null;
+    peer_group: string | null;
+    v6only: boolean;
+    v6only_remote_as: string | null;
+    v6only_peer_group: string | null;
+  } | null;
+}
+
+/**
+ * The remote-as and peer-group a neighbor's session uses: the interface
+ * [v6only] leaves for a neighbor named by an interface, the neighbor's own otherwise.
+ */
+export function neighborSession(n: SessionSource): { remoteAs: string | null; peerGroup: string | null; viaInterface: boolean } {
+  const iface = n.interface;
+  if (!iface) return { remoteAs: n.remote_as, peerGroup: n.peer_group, viaInterface: false };
+  return iface.v6only
+    ? { remoteAs: iface.v6only_remote_as ?? n.remote_as, peerGroup: iface.v6only_peer_group ?? n.peer_group, viaInterface: true }
+    : { remoteAs: iface.remote_as ?? n.remote_as, peerGroup: iface.peer_group ?? n.peer_group, viaInterface: true };
+}
+
+/** Configured neighbors grouped by the peer group they join (directly or through their interface node). */
 export function peerGroupMembersOf(
-  neighbors: { address: string; remote_as: string | null; peer_group: string | null; local_as: { asn: string | null } }[],
+  neighbors: (SessionSource & { address: string; local_as: { asn: string | null } })[],
 ): Record<string, PeerGroupMember[]> {
   const members: Record<string, PeerGroupMember[]> = {};
   for (const n of neighbors) {
-    if (n.peer_group) (members[n.peer_group] ??= []).push({ address: n.address, remoteAs: n.remote_as, localAs: n.local_as.asn });
+    const session = neighborSession(n);
+    if (!session.peerGroup) continue;
+    const member: PeerGroupMember = { address: n.address, remoteAs: session.remoteAs, localAs: n.local_as.asn };
+    if (session.viaInterface) member.viaInterface = true;
+    (members[session.peerGroup] ??= []).push(member);
   }
   return members;
+}
+
+/**
+ * A decimal number (an AS number, a distance) in one spelling ("065000" is
+ * "65000"); any other text (`internal`, `auto`) trimmed; "" when unset.
+ */
+export function asNumber(value: string | number | null | undefined): string {
+  const text = String(value ?? "").trim();
+  return /^\d+$/.test(text) ? String(Number(text)) : text;
+}
+
+/**
+ * A remote-as is iBGP: `internal`, or the number equal to the system AS.
+ * Anything else, `auto` included, is eBGP (lab: auto mixes with external
+ * members and is refused route-reflector-client).
+ */
+export function isIbgpRemoteAs(remoteAs: string, systemAs: string | null | undefined): boolean {
+  const asn = asNumber(remoteAs);
+  return asn === "internal" || (/^\d+$/.test(asn) && asn === asNumber(systemAs));
 }
 
 /**
@@ -199,19 +264,23 @@ export function peerProblem(values: {
   };
   members?: PeerGroupMember[];
 }): PeerProblem | null {
-  const localAs = values.localAs.trim();
-  const systemAs = (values.systemAs ?? "").trim();
-  const own = values.remoteAs.trim();
+  // AS numbers compare as numbers ("065000" is 65000); words stay as typed.
+  const localAs = asNumber(values.localAs);
+  const systemAs = asNumber(values.systemAs);
+  const own = asNumber(values.remoteAs);
   const neighbor = values.neighbor;
-  const isIbgp = (asn: string) => asn === "internal" || asn === systemAs;
+  // `auto` is eBGP here, as the lab's member mixing rule reads it.
+  const isIbgp = (asn: string) => isIbgpRemoteAs(asn, systemAs);
+  // The remote-as the session uses: its own, else its peer group's (VyOS
+  // verify resolves it through the peer group).
+  const inherited = neighbor?.peerGroup ? asNumber(neighbor.peerGroupRemoteAs) : "";
   if (localAs && localAs === systemAs) return "localAsIsSystemAs";
-  if (neighbor && localAs && localAs === own) return "localAsIsRemoteAs";
+  if (neighbor && localAs && localAs === (own || inherited)) return "localAsIsRemoteAs";
   if (values.ebgpMultihop.trim() && values.ttlSecurityHops.trim()) return "multihopWithTtl";
   if (values.overrideCapability && values.strictCapabilityMatch) return "overrideWithStrict";
   if (values.password.trim().includes(" ")) return "passwordWhitespace";
   let effective = own;
   if (neighbor) {
-    const inherited = neighbor.peerGroup ? (neighbor.peerGroupRemoteAs ?? "") : "";
     if (!isIPAddress(neighbor.address)) {
       if (own || neighbor.peerGroup) return "interfaceRemoteAs";
       if (values.ebgpMultihop.trim()) return "interfaceMultihop";
@@ -224,11 +293,13 @@ export function peerProblem(values: {
     }
     effective = own || inherited;
   }
+  // Lab: local-as is refused only against a numeric remote-as equal to the
+  // system AS; `internal` (own or inherited) commits.
   if (localAs && effective && effective === systemAs) return "localAsNeedsEbgp";
   if (values.routeReflectorClient && effective && !isIbgp(effective)) return "routeReflectorNeedsIbgp";
   if (values.members) {
     if (own && values.members.some((m) => m.remoteAs)) return "memberOverridesRemoteAs";
-    if (!own && values.members.some((m) => isIPAddress(m.address) && !m.remoteAs)) return "memberNeedsRemoteAs";
+    if (!own && values.members.some((m) => (isIPAddress(m.address) || m.viaInterface) && !m.remoteAs)) return "memberNeedsRemoteAs";
     if (own && own === systemAs && values.members.some((m) => m.localAs && !m.remoteAs)) return "memberLocalAsNeedsEbgp";
   }
   return null;
@@ -262,10 +333,11 @@ function hostBitsZero(groups: string[], length: number): boolean {
   return !groups.join("").slice(length).includes("1");
 }
 
-export type NeighborAfRangeField = "maximumPrefix" | "allowasIn" | "weight";
+export type NeighborAfRangeField = "maximumPrefix" | "maximumPrefixOut" | "allowasIn" | "weight";
 
 export const NEIGHBOR_AF_RANGES: Record<NeighborAfRangeField, NumberRange> = {
   maximumPrefix: MAXIMUM_PREFIX_RANGE,
+  maximumPrefixOut: MAXIMUM_PREFIX_RANGE,
   allowasIn: ALLOWAS_IN_RANGE,
   weight: WEIGHT_RANGE,
 };

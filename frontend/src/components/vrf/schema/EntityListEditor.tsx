@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -26,6 +26,7 @@ import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
 import { groupScope } from "./messageKeys";
 import { useSchemaText } from "./useSchemaText";
+import { caughtMessage } from "@/lib/api-error";
 
 type Raw = Record<string, unknown> | null | undefined;
 
@@ -39,6 +40,8 @@ interface EntityListEditorProps {
   capabilities: VrfCapabilities;
   canWrite: boolean;
   onRefresh: () => void;
+  /** Told while this list (or a list nested in it) deletes or creates, so a host dialog stays open. */
+  onBusyChange?: (busy: boolean) => void;
 }
 
 function entityMap(rawParent: Raw, key: string | string[]): Record<string, Raw> {
@@ -59,6 +62,7 @@ export function EntityListEditor({
   capabilities,
   canWrite,
   onRefresh,
+  onBusyChange,
 }: EntityListEditorProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
@@ -71,13 +75,35 @@ export function EntityListEditor({
   const [childCtx, setChildCtx] = useState<{ id: string; index: number } | null>(null);
   const [newId, setNewId] = useState("");
   const [busy, setBusy] = useState(false);
+  const [childBusy, setChildBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // The host hears this list's busy state combined with its nested list's,
+  // told where either changes (refs: the other half is current in async handlers).
+  const busyRef = useRef(false);
+  const childBusyRef = useRef(false);
+  const markBusy = (next: boolean) => {
+    busyRef.current = next;
+    setBusy(next);
+    onBusyChange?.(next || childBusyRef.current);
+  };
+  const handleChildBusy = (next: boolean) => {
+    childBusyRef.current = next;
+    setChildBusy(next);
+    onBusyChange?.(busyRef.current || next);
+  };
+
+  // The nested list's dialog stays open while it deletes or creates, so its error is not lost.
+  const closeChild = (open: boolean) => {
+    if (open || childBusy) return;
+    setChildCtx(null);
+  };
+
   const prefix = [vrfName, ...contextArgs];
-  const pluralLabel = group.pluralLabel ?? `${group.label}s`;
+  const pluralLabel = `${group.label}s`;
 
   const handleDelete = async (id: string) => {
-    setBusy(true);
+    markBusy(true);
     setError(null);
     try {
       const result = await vrfService.batchConfigure([
@@ -86,15 +112,15 @@ export function EntityListEditor({
       if (!result.success) setError(result.error || t("entityList.deleteFailed"));
       else onRefresh();
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("entityList.deleteFailed"));
+      setError(caughtMessage(e, t("entityList.deleteFailed")));
     } finally {
-      setBusy(false);
+      markBusy(false);
     }
   };
 
   const handleAddFixed = async (id: string) => {
     if (!id) return;
-    setBusy(true);
+    markBusy(true);
     setError(null);
     try {
       const result = await vrfService.batchConfigure([
@@ -107,9 +133,9 @@ export function EntityListEditor({
         setEditId(id);
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : t("entityList.createFailed"));
+      setError(caughtMessage(e, t("entityList.createFailed")));
     } finally {
-      setBusy(false);
+      markBusy(false);
     }
   };
 
@@ -195,7 +221,7 @@ export function EntityListEditor({
                   {(group.children || []).map((cg, idx) => (
                     <Button key={cg.label + idx} size="sm" variant="ghost" onClick={() => setChildCtx({ id, index: idx })} disabled={busy}>
                       <Layers className="h-3.5 w-3.5 mr-1" />
-                      {st.group(cg, "plural", cg.pluralLabel ?? `${cg.label}s`)}
+                      {st.group(cg, "plural", `${cg.label}s`)}
                     </Button>
                   ))}
                   {canWrite && (
@@ -229,7 +255,7 @@ export function EntityListEditor({
 
       {/* Nested child entity manager */}
       {childCtx !== null && group.children && group.children[childCtx.index] && (
-        <Dialog open onOpenChange={(o) => !o && setChildCtx(null)}>
+        <Dialog open onOpenChange={closeChild}>
           <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
@@ -237,7 +263,7 @@ export function EntityListEditor({
                   plural: st.group(
                     group.children[childCtx.index],
                     "plural",
-                    group.children[childCtx.index].pluralLabel ?? `${group.children[childCtx.index].label}s`
+                    `${group.children[childCtx.index].label}s`
                   ),
                   label: groupLabel,
                   id: childCtx.id,
@@ -252,6 +278,7 @@ export function EntityListEditor({
               capabilities={capabilities}
               canWrite={canWrite}
               onRefresh={onRefresh}
+              onBusyChange={handleChildBusy}
             />
           </DialogContent>
         </Dialog>

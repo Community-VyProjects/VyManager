@@ -2,12 +2,13 @@
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
 the tree. VRF static routes are read by the global static route walker, and
-the VRF DHCP server and IS-IS trees by the global read models.
+the VRF DHCP server, IS-IS and BGP trees by the global read models.
 """
 
 from typing import Any, Dict, List, Optional, Tuple, cast
 
 from vyos_mappers.base import CommandMapperRegistry
+from vyos_mappers.bgp.bgp import BgpMapper
 from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.isis.isis import IsisMapper
 from vyos_mappers.static_routes.config_parse import parse_routes
@@ -56,13 +57,14 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         DHCPServerMapper, CommandMapperRegistry.get_mapper("dhcp_server", mapper.version)
     )
     isis_mapper = cast(IsisMapper, CommandMapperRegistry.get_mapper("isis", mapper.version))
+    bgp_mapper = cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", mapper.version))
     # IS-IS in a VRF picks its SRv6 locator from the global segment-routing tree.
     protocols = full_config.get("protocols")
     segment_routing = protocols.get("segment-routing") if isinstance(protocols, dict) else None
     return {
         "bind_to_all": "bind-to-all" in vrf_config,
         "instances": parse_vrf_instances(
-            vrf_config.get("name", {}), static_mapper, dhcp_mapper, isis_mapper, segment_routing
+            vrf_config.get("name", {}), static_mapper, dhcp_mapper, isis_mapper, bgp_mapper, segment_routing
         ),
     }
 
@@ -321,56 +323,19 @@ def parse_isis_summary(
     }
 
 
-def parse_bgp_summary(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse BGP summary from VRF protocols."""
-    if "bgp" not in protocols_config:
-        return None
-    bgp_config = protocols_config["bgp"] or {}
+def parse_bgp_summary(protocols_config: dict, bgp_mapper: BgpMapper) -> Dict[str, Any]:
+    """BGP under ``vrf name <vrf> protocols bgp``.
 
-    system_as = None
-    as_val = bgp_config.get("system-as")
-    if as_val:
-        try:
-            system_as = int(as_val)
-        except (ValueError, TypeError):
-            pass  # Unparseable system-as reads as unset.
-
-    router_id = None
-    params = bgp_config.get("parameters", {})
-    if isinstance(params, dict):
-        router_id = params.get("router-id")
-
-    neighbors = list(bgp_config.get("neighbor", {}).keys()) if isinstance(bgp_config.get("neighbor"), dict) else []
-    peer_groups = list(bgp_config.get("peer-group", {}).keys()) if isinstance(bgp_config.get("peer-group"), dict) else []
-
-    address_families = []
-    af_config = bgp_config.get("address-family", {})
-    if isinstance(af_config, dict):
-        for afi, af_data in af_config.items():
-            if af_data and isinstance(af_data, dict):
-                networks = []
-                network_config = af_data.get("network", {})
-                if isinstance(network_config, dict):
-                    for prefix, net_data in network_config.items():
-                        if net_data is None:
-                            net_data = {}
-                        networks.append(
-                            {
-                                "prefix": prefix,
-                                "route_map": net_data.get("route-map"),
-                                "backdoor": "backdoor" in net_data,
-                            }
-                        )
-                address_families.append({"afi": afi, "networks": networks})
-
+    The tree is the global ``protocols bgp`` tree, so the global read model
+    parses it (secrets masked there). ``configured`` is key membership, and
+    an unconfigured VRF returns the same shape.
+    """
+    configured = "bgp" in protocols_config
+    scoped = {"bgp": protocols_config["bgp"] or {}} if configured else {}
     return {
-        "configured": True,
-        "system_as": system_as,
-        "router_id": router_id,
-        "neighbors": neighbors,
-        "peer_groups": peer_groups,
-        "address_families": address_families,
-        "raw_config": masked_raw("bgp", bgp_config),
+        "configured": configured,
+        "raw_config": masked_raw("bgp", protocols_config["bgp"] or {}) if configured else None,
+        "config": bgp_mapper.parse_config({"protocols": scoped}),
     }
 
 
@@ -454,6 +419,7 @@ def parse_vrf_instances(
     static_mapper: StaticRoutesMapper,
     dhcp_mapper: DHCPServerMapper,
     isis_mapper: IsisMapper,
+    bgp_mapper: BgpMapper,
     segment_routing: Any,
 ) -> List[Dict[str, Any]]:
     """Parse VRF instance configurations."""
@@ -481,7 +447,7 @@ def parse_vrf_instances(
         isis = parse_isis_summary(
             protocols_config if isinstance(protocols_config, dict) else {}, isis_mapper, segment_routing
         )
-        bgp = parse_bgp_summary(protocols_config) if isinstance(protocols_config, dict) else None
+        bgp = parse_bgp_summary(protocols_config if isinstance(protocols_config, dict) else {}, bgp_mapper)
 
         dhcp = parse_dhcp_config(service_config, dhcp_mapper) if isinstance(service_config, dict) else None
         dhcpv6 = parse_dhcpv6_config(service_config) if isinstance(service_config, dict) else None

@@ -12,7 +12,7 @@ from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
-from vyos_mappers.vrf import VrfBgpMapper, VrfMapper
+from vyos_mappers.vrf import VrfMapper
 from .vrf_protocol import (
     ArityError,
     parse_vrf_protocol_op,
@@ -33,7 +33,6 @@ class VrfBatchBuilder(BatchBuilder):
             (
                 "vrf",
                 "vrf_ospf",
-                "vrf_bgp",
                 "static_routes",
                 "ospf",
             ),
@@ -196,7 +195,6 @@ class VrfBatchBuilder(BatchBuilder):
         # VRF OSPF ops run the global OSPF builder, so its allowlist decides.
         ospf = cast(OspfMapper, self.mappers["ospf"])
         ospf_nodes = ospf.versioned_nodes()
-        vrf_bgp = cast(VrfBgpMapper, self.mappers["vrf_bgp"])
 
         return {
             "version": self.version,
@@ -286,16 +284,9 @@ class VrfBatchBuilder(BatchBuilder):
                     "supported": "nhrp" in ospf.redistribute_protocols(),
                     "description": "OSPF redistribute NHRP (VyOS 1.5+ only)",
                 },
-                "bgp_redistribute_nhrp": {
-                    "supported": "nhrp" in vrf_bgp.redistribute_ipv4_protocols(),
-                    "description": "BGP redistribute NHRP (VyOS 1.5+ only)",
-                },
-                "l2vpn_evpn_control_flags": {
-                    "supported": bool(vrf_bgp.l2vpn_evpn_control_flags()),
-                    "description": "BGP L2VPN EVPN address-family control flags",
-                },
             },
-            # VRF IS-IS ops run the global IS-IS builder, so the VRF tab reads
-            # that builder's capabilities as they hold below a VRF.
+            # VRF IS-IS and BGP ops run the global builders, so the VRF tabs
+            # read those builders' capabilities as they hold below a VRF.
             "isis": vrf_protocol_capabilities("isis", self.version),
+            "bgp": vrf_protocol_capabilities("bgp", self.version),
         }

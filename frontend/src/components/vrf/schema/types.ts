@@ -29,8 +29,6 @@ export interface FieldSpec {
   options?: SelectOption[];
   /** Capability flag (capabilities.features[capability].supported) gating the field. */
   capability?: string;
-  /** Only render this field when the current entity id is one of these values. */
-  entityIds?: string[];
   /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
 }
@@ -41,14 +39,12 @@ export interface SectionSpec {
 }
 
 /**
- * A named, repeatable entity (BGP neighbor, OSPF area, DHCP subnet, …).
- * Entities may nest a single child group (e.g. neighbor → address-family).
+ * A named, repeatable entity (OSPF area, OSPF interface, DHCP subnet, …).
+ * Entities may nest child groups (e.g. area → range).
  */
 export interface EntityGroupSpec {
   /** Singular label, e.g. "Neighbor". */
   label: string;
-  /** Optional plural display label for irregular plurals. */
-  pluralLabel?: string;
   /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "neighbor" or ["authentication","md5","key-id"]. */
   rawKey: string | string[];
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */

@@ -8,8 +8,6 @@ export const MASKED_SECRET = "***";
  * vyos_mappers/vrf/config_parse.py `_SECRET_PATHS`).
  */
 export const SECRET_OPS: ReadonlySet<string> = new Set([
-  "vrf_bgp_neighbor_password",
-  "vrf_bgp_peer_group_password",
   "vrf_ospf_interface_authentication_plaintext_password",
   "vrf_ospf_interface_authentication_md5_key_id_md5_key",
   "vrf_ospf_area_virtual_link_authentication_plaintext_password",

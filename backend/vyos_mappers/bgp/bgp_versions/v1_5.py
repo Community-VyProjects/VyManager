@@ -21,11 +21,18 @@ class BgpMapperV1_5(BgpMapper):
     def redistribute_table_afis(self) -> FrozenSet[str]:
         return super().redistribute_table_afis() | {"ipv6-unicast"}
 
+    def vrf_redistribute_table_afis(self) -> FrozenSet[str]:
+        return self.redistribute_table_afis()
+
     def bmp_monitor_policies(self) -> FrozenSet[str]:
         return super().bmp_monitor_policies() | {"local-rib"}
 
     def as_notation_values(self) -> List[str]:
         return ["asdot", "asdot+"]
+
+    def get_neighbor_remote_as_auto(self, neighbor: str) -> List[str]:
+        """Marks ``remote-as auto`` (neighbor, peer-group, interface) as 1.5."""
+        return self._neighbor(neighbor) + ["remote-as", "auto"]
 
     def get_neighbor_link_state(self, neighbor: str) -> List[str]:
         return self._neighbor(neighbor) + ["address-family", "link-state"]

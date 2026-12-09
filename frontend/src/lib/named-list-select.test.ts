@@ -147,7 +147,7 @@ describe("named list select", () => {
       assert.doesNotMatch(src, /<SelectItem value="(enable|disable|restart|restart-helper)">/);
     }
     assert.match(neighbor, /!isEditMode && configuredAddresses\.some\(\(a\) => sameNeighborAddress\(a, trimmed\)\)/);
-    assert.match(neighbor, /!isEditMode && !isIPAddress\(trimmed\)/);
+    assert.match(neighbor, /!isEditMode && !byInterface && !isIPAddress\(trimmed\)/);
     assert.match(neighbor, /peerProblem\(\{[\s\S]*?neighbor: \{\s*address: trimmed,\s*peerGroup,\s*peerGroupRemoteAs: peerGroupRemoteAs\[peerGroup\],\s*memberRemoteAs: \(peerGroupMembers\[peerGroup\] \?\? \[\]\)/);
     assert.match(neighbor, /labeledUnicastConflict\(Object\.keys\(addressFamilies\)\)/);
     assert.match(peerGroup, /members: existingPeerGroup \? \(peerGroupMembers\[existingPeerGroup\.name\] \?\? \[\]\) : \[\]/);
@@ -158,7 +158,8 @@ describe("named list select", () => {
     assert.match(peerGroup, /peerProblem\(\{/);
     assert.match(peerGroup, /remoteAs: remoteAsNumber\(remoteAs\)/);
     assert.match(neighbor, /firstRangeProblem\(/);
-    assert.match(neighbor, /NEIGHBOR_AF_RANGES/);
+    assert.match(neighbor, /bgpPeerAfProblem\(addressFamilies, \{ deterministicMed \}\)/);
+    assert.match(peerGroup, /bgpPeerAfProblem\(\n?\s*Object\.fromEntries/);
     assert.match(peerGroup, /PEER_GROUP_RANGES/);
     assert.match(peerGroup, /!isEditMode && configuredNames\.includes\(name\.trim\(\)\)/);
     assert.doesNotMatch(peerGroup, /localAsRequired|localRoleRequired/);
@@ -170,13 +171,13 @@ describe("named list select", () => {
       const body = page.slice(page.indexOf(`const ${handler}`), page.indexOf("};", page.indexOf(`const ${handler}`)));
       assert.doesNotMatch(body, /setEditing(Neighbor|PeerGroup)\(null\)/, handler);
     }
-    assert.match(page, /\}, \[t\]\);/);
+    assert.match(page, /\}, \[t, scoped\]\);/);
     assert.match(page, /content\.networkExists/);
     assert.match(page, /content\.aggregateExists/);
     assert.match(page, /staticRoutesService\.getConfig\(\)/);
     assert.match(page, /names=\{staticTableIds\.filter\(/);
     assert.doesNotMatch(page, /<Input type="number" value=\{afRedistTable\}/);
-    assert.match(page, /setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);\n\s*\}, \[selectedAfi\]\);/);
+    assert.match(page, /setPickedAfi\(afi\);\n\s*setAfRedistProto\(""\);\n\s*setAfRedistTable\(""\);/);
     assert.match(page, /content\.bmpTargetExists/);
     assert.match(page, /const bmpTargetOk = [^\n]*\n\s*if \(!isIPAddress\(address\)\) \{/);
     assert.equal(page.match(/isNetworkPrefix\(prefix, afiFamily\(selectedAfi\)\)/g)?.length, 2);
@@ -189,15 +190,22 @@ describe("named list select", () => {
     assert.match(page, /hasWritePermission && afLeaves\.includes\("network route-map"\) && \(/);
     assert.match(page, /\{afLeaves\.includes\("aggregate-address"\) && \(/);
     assert.match(page, /\{afRedistributeAll\.length > 0 && \(/);
-    assert.match(neighbor, /capabilities\?\.address_family_leaves\?\.neighbor\?\.\[afi\]/);
-    for (const leaf of ["nexthop-self", "default-originate", "as-override", "remove-private-as", "maximum-prefix", "allowas-in", "weight"]) {
-      assert.ok(neighbor.includes(`{afHasLeaf(afi, "${leaf}") && (`), leaf);
+    assert.match(neighbor, /leaves=\{capabilities\?\.address_family_leaves\?\.neighbor\?\.\[afi\] \?\? \[\]\}/);
+    const peerGroup = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerGroupModal.tsx"), "utf8");
+    assert.match(peerGroup, /leaves=\{capabilities\?\.address_family_leaves\?\.peer_group\?\.\[afi\] \?\? \[\]\}/);
+    // Both modals render the shared fields; each control is gated on its leaf.
+    const fields = readFileSync(join(FRONTEND, "src/components/bgp/BgpPeerAfFields.tsx"), "utf8");
+    for (const leaf of [
+      "nexthop-self", "default-originate", "as-override", "remove-private-as", "maximum-prefix", "allowas-in", "weight",
+      "prefix-list", "filter-list", "distribute-list", "capability", "conditionally-advertise", "nexthop-local",
+    ]) {
+      assert.ok(fields.includes(`{has("${leaf}") && `), leaf);
     }
   });
 
   it("hides BGP write controls from read-only users", () => {
     const page = readFileSync(join(FRONTEND, "src/components/bgp/BgpContent.tsx"), "utf8");
-    assert.match(page, /const hasWritePermission = canWrite\(FeatureGroup\.BGP\);/);
+    assert.match(page, /const hasWritePermission = scope \? scope\.canWrite : canWrite\(FeatureGroup\.BGP\);/);
     assert.doesNotMatch(page, /^\s*<TableHead className="text-right">\{tc\("actions"\)\}<\/TableHead>$/m);
     assert.match(page, /!hasWritePermission \? null : !overviewEditing/);
     assert.match(page, /!hasWritePermission \? null : !paramsEditing/);

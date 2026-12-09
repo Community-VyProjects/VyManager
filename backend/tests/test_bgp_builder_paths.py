@@ -7,6 +7,7 @@ from vyos_builders.bgp.bgp_batch_builder import BgpBatchBuilder
 
 NEIGHBOR = "192.0.2.1"
 AFI = "ipv4-unicast"
+BGP_AF = ["protocols", "bgp", "address-family", AFI]
 
 CASES = [
     ("set_system_as", ("65000",), "set", ["protocols", "bgp", "system-as", "65000"]),
@@ -72,7 +73,57 @@ CASES = [
     ("delete_af_maximum_paths_ebgp", (AFI,), "delete", ["protocols", "bgp", "address-family", AFI, "maximum-paths", "ebgp"]),
     ("delete_af_maximum_paths_ibgp", (AFI,), "delete", ["protocols", "bgp", "address-family", AFI, "maximum-paths", "ibgp"]),
     ("delete_af_maximum_paths", (AFI,), "delete", ["protocols", "bgp", "address-family", AFI, "maximum-paths"]),
+    ("delete_bgp", (), "delete", ["protocols", "bgp"]),
+    ("set_peer_group_port", ("UPSTREAM", "1791"), "set", ["protocols", "bgp", "peer-group", "UPSTREAM", "port", "1791"]),
+    ("delete_peer_group_port", ("UPSTREAM",), "delete", ["protocols", "bgp", "peer-group", "UPSTREAM", "port"]),
+    ("set_af_distance_external", (AFI, "20"), "set", [*BGP_AF, "distance", "external", "20"]),
+    ("set_af_distance_internal", (AFI, "200"), "set", [*BGP_AF, "distance", "internal", "200"]),
+    ("set_af_distance_local", (AFI, "150"), "set", [*BGP_AF, "distance", "local", "150"]),
+    ("delete_af_distance_external", (AFI,), "delete", [*BGP_AF, "distance", "external"]),
+    ("delete_af_distance_internal", (AFI,), "delete", [*BGP_AF, "distance", "internal"]),
+    ("delete_af_distance_local", (AFI,), "delete", [*BGP_AF, "distance", "local"]),
+    ("set_af_distance_prefix", (AFI, "198.18.0.0/16", "100"), "set", [*BGP_AF, "distance", "prefix", "198.18.0.0/16", "distance", "100"]),
+    ("delete_af_distance_prefix", (AFI, "198.18.0.0/16"), "delete", [*BGP_AF, "distance", "prefix", "198.18.0.0/16"]),
+    ("delete_af_distance", (AFI,), "delete", [*BGP_AF, "distance"]),
+    ("set_af_import_vrf", (AFI, "RED"), "set", [*BGP_AF, "import", "vrf", "RED"]),
+    ("delete_af_import_vrf", (AFI, "RED"), "delete", [*BGP_AF, "import", "vrf", "RED"]),
+    ("set_af_label_vpn_export", (AFI, "auto"), "set", [*BGP_AF, "label", "vpn", "export", "auto"]),
+    ("delete_af_label_vpn_export", (AFI,), "delete", [*BGP_AF, "label", "vpn", "export"]),
+    ("set_af_label_vpn_allocation_mode_per_nexthop", (AFI,), "set", [*BGP_AF, "label", "vpn", "allocation-mode", "per-nexthop"]),
+    ("delete_af_label_vpn_allocation_mode", (AFI,), "delete", [*BGP_AF, "label", "vpn", "allocation-mode"]),
+    ("set_af_nexthop_vpn_export", (AFI, "192.0.2.7"), "set", [*BGP_AF, "nexthop", "vpn", "export", "192.0.2.7"]),
+    ("delete_af_nexthop_vpn_export", (AFI,), "delete", [*BGP_AF, "nexthop", "vpn", "export"]),
+    ("set_af_rd_vpn_export", (AFI, "65000:10"), "set", [*BGP_AF, "rd", "vpn", "export", "65000:10"]),
+    ("delete_af_rd_vpn_export", (AFI,), "delete", [*BGP_AF, "rd", "vpn", "export"]),
+    ("set_af_route_target_vpn_both", (AFI, "65000:10"), "set", [*BGP_AF, "route-target", "vpn", "both", "65000:10"]),
+    ("delete_af_route_target_vpn_both", (AFI,), "delete", [*BGP_AF, "route-target", "vpn", "both"]),
+    ("set_af_route_target_vpn_export", (AFI, "65000:11 65000:12"), "set", [*BGP_AF, "route-target", "vpn", "export", "65000:11 65000:12"]),
+    ("delete_af_route_target_vpn_export", (AFI,), "delete", [*BGP_AF, "route-target", "vpn", "export"]),
+    ("set_af_route_target_vpn_import", (AFI, "65000:13"), "set", [*BGP_AF, "route-target", "vpn", "import", "65000:13"]),
+    ("delete_af_route_target_vpn_import", (AFI,), "delete", [*BGP_AF, "route-target", "vpn", "import"]),
+    ("set_af_route_map_vpn_export", (AFI, "RM"), "set", [*BGP_AF, "route-map", "vpn", "export", "RM"]),
+    ("delete_af_route_map_vpn_export", (AFI,), "delete", [*BGP_AF, "route-map", "vpn", "export"]),
+    ("set_af_route_map_vpn_import", (AFI, "RM"), "set", [*BGP_AF, "route-map", "vpn", "import", "RM"]),
+    ("delete_af_route_map_vpn_import", (AFI,), "delete", [*BGP_AF, "route-map", "vpn", "import"]),
+    ("set_af_route_map_vrf_import", (AFI, "RM"), "set", [*BGP_AF, "route-map", "vrf", "import", "RM"]),
+    ("delete_af_route_map_vrf_import", (AFI,), "delete", [*BGP_AF, "route-map", "vrf", "import"]),
+    ("set_af_sid_vpn_export", (AFI, "auto"), "set", [*BGP_AF, "sid", "vpn", "export", "auto"]),
+    ("delete_af_sid_vpn_export", (AFI,), "delete", [*BGP_AF, "sid", "vpn", "export"]),
 ]
+
+#: AF leaves only the unicast families have.
+VPN_AF_OPS = [
+    "delete_af_distance_external", "delete_af_label_vpn_export", "delete_af_nexthop_vpn_export",
+    "delete_af_rd_vpn_export", "delete_af_route_target_vpn_both", "delete_af_route_map_vpn_import",
+    "delete_af_route_map_vrf_import", "delete_af_sid_vpn_export",
+]
+
+
+@pytest.mark.parametrize("method", VPN_AF_OPS)
+def test_vpn_and_distance_deletes_keep_the_af_leaf_check(method):
+    """The deletes check the family like the sets: no path on ipv4-vpn."""
+    with pytest.raises(ValueError, match="is not supported for address-family ipv4-vpn"):
+        getattr(BgpBatchBuilder("1.5"), method)("ipv4-vpn")
 
 ONLY_15 = [
     ("set_parameters_as_notation", ("asdot",), "set", ["protocols", "bgp", "parameters", "as-notation", "asdot"]),

@@ -170,8 +170,10 @@ def test_parse_instance_subtrees_and_int_coercion():
     assert inst["ospf"]["router_id"] == "1.1.1.1"
     assert inst["ospf"]["areas"] == ["0"]
     assert inst["ospf"]["redistribute"] == ["connected"]
-    assert inst["bgp"]["system_as"] == 65000
-    assert inst["bgp"]["address_families"][0]["networks"][0]["backdoor"] is True
+    assert inst["bgp"]["configured"] is True
+    assert inst["bgp"]["config"]["system_as"] == "65000"
+    assert inst["bgp"]["config"]["parameters"]["router_id"] == "1.1.1.1"
+    assert inst["bgp"]["config"]["address_families"][0]["networks"][0]["backdoor"] is True
     assert inst["isis"]["config"]["global_config"]["net"] == "49.0001.1921.6800.1001.00"
     assert inst["rpki"] is None
     assert inst["failover"] is None
@@ -180,15 +182,6 @@ def test_parse_instance_subtrees_and_int_coercion():
     subnet = inst["dhcp"]["shared_networks"][0]["subnets"][0]
     assert subnet["default_router"] == "10.1.0.1"
     assert subnet["ranges"] == 2
-
-    bad_as = {
-        "vrf": {
-            "name": {
-                "RED": {"protocols": {"bgp": {"system-as": "not-a-number"}}}
-            }
-        }
-    }
-    assert get_vrf_mapper("1.4").parse_config(bad_as)["instances"][0]["bgp"]["system_as"] is None
 
 
 
@@ -384,11 +377,14 @@ def test_bare_protocol_and_service_roots_are_present():
         assert inst["dhcpv6"]["shared_networks"] == []
     absent = {"vrf": {"name": {"BLUE": {"protocols": {}, "service": {}}}}}
     inst = get_vrf_mapper("1.5").parse_config(absent)["instances"][0]
-    for key in ("ospf", "ospfv3", "bgp", "failover", "dhcp", "dhcpv6"):
+    for key in ("ospf", "ospfv3", "failover", "dhcp", "dhcpv6"):
         assert inst[key] is None, key
-    # IS-IS keeps one shape: the screen needs the empty read model to add the first interface.
-    assert inst["isis"]["configured"] is False
-    assert inst["isis"]["raw_config"] is None
+    # IS-IS and BGP keep one shape: the screen needs the empty read model
+    # to configure the protocol.
+    for key in ("isis", "bgp"):
+        assert inst[key]["configured"] is False, key
+        assert inst[key]["raw_config"] is None, key
+    assert inst["bgp"]["config"]["neighbors"] == []
 
 
 def test_bare_vrf_dhcp_server_is_configured():

@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AlertCircle, Loader2, Trash2 } from "lucide-react";
 import { vrfService } from "@/lib/api/vrf";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteVrfModalProps {
   open: boolean;
@@ -36,6 +37,7 @@ export function DeleteVrfModal({
   const [error, setError] = useState<string | null>(null);
 
   const handleClose = (isOpen: boolean) => {
+    if (!isOpen && deleting) return;
     if (!isOpen) {
       setConfirmation("");
       setError(null);
@@ -57,7 +59,7 @@ export function DeleteVrfModal({
       setConfirmation("");
       onDeleted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("delete.deleteFailed"));
+      setError(caughtMessage(err, t("delete.deleteFailed")));
     } finally {
       setDeleting(false);
     }

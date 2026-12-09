@@ -26,13 +26,16 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import {
+  ASN_RANGE,
   BFD_HOLD_TIME_RANGE,
   EBGP_MULTIHOP_RANGE,
   firstRangeProblem,
   labeledUnicastConflict,
   PEER_GROUP_RANGES,
   peerProblem,
+  PORT_RANGE,
   remoteAsNumber,
+  remoteAsWordProblem,
   TTL_SECURITY_RANGE,
   type PeerGroupMember,
   type PeerGroupRangeField,
@@ -43,6 +46,8 @@ import type {
   BgpCapabilities,
   BgpNeighborAddressFamilyConfig,
 } from "@/lib/api/bgp";
+import { bgpPasswordProblem, bgpPeerAfProblem, blankPeerAf } from "@/lib/api/bgp-save-ops";
+import { BgpPeerAfFields, type BgpPolicyNames } from "./BgpPeerAfFields";
 
 interface BgpPeerGroupModalProps {
   open: boolean;
@@ -54,67 +59,21 @@ interface BgpPeerGroupModalProps {
   /** Configured neighbors of each peer group, by peer-group name. */
   peerGroupMembers: Record<string, PeerGroupMember[]>;
   capabilities?: BgpCapabilities | null;
-  routeMapNames: string[];
+  policyNames: BgpPolicyNames;
+  /** `parameters deterministic-med` is set (addpath-tx-per-as needs it). */
+  deterministicMed: boolean;
   bfdProfileNames: string[];
 }
 
 /** Label of each range-checked field, for the range error. */
 const RANGE_LABEL_KEYS = {
   ebgpMultihop: "form.ebgpMultihop",
+  port: "neighborModal.port",
   ttlSecurityHops: "form.ttlSecurityHops",
   bfdHoldTime: "form.bfdStrictHoldTime",
   localAs: "form.localAs",
   remoteAs: "form.remoteAs",
 } as const satisfies Record<PeerGroupRangeField, string>;
-
-interface AddressFamilyFormState {
-  route_map_import: string;
-  route_map_export: string;
-  soft_reconfiguration_inbound: boolean;
-  nexthop_self: boolean;
-  route_reflector_client: boolean;
-}
-
-const defaultAfState = (): AddressFamilyFormState => ({
-  route_map_import: "",
-  route_map_export: "",
-  soft_reconfiguration_inbound: false,
-  nexthop_self: false,
-  route_reflector_client: false,
-});
-
-const emptyAfConfig = (): BgpNeighborAddressFamilyConfig => ({
-  route_map_export: null,
-  route_map_import: null,
-  prefix_list_export: null,
-  prefix_list_import: null,
-  filter_list_export: null,
-  filter_list_import: null,
-  distribute_list_export: null,
-  distribute_list_import: null,
-  soft_reconfiguration_inbound: false,
-  route_reflector_client: false,
-  route_server_client: false,
-  nexthop_self: false,
-  nexthop_self_force: false,
-  addpath_tx_all: false,
-  addpath_tx_per_as: false,
-  allowas_in_number: null,
-  as_override: false,
-  attribute_unchanged_as_path: false,
-  attribute_unchanged_med: false,
-  attribute_unchanged_next_hop: false,
-  default_originate: false,
-  default_originate_route_map: null,
-  maximum_prefix: null,
-  maximum_prefix_out: null,
-  remove_private_as: false,
-  remove_private_as_all: false,
-  disable_send_community_extended: false,
-  disable_send_community_standard: false,
-  weight: null,
-  unsuppress_map: null,
-});
 
 export function BgpPeerGroupModal({
   open,
@@ -125,7 +84,8 @@ export function BgpPeerGroupModal({
   systemAs,
   peerGroupMembers,
   capabilities,
-  routeMapNames,
+  policyNames,
+  deterministicMed,
   bfdProfileNames,
 }: BgpPeerGroupModalProps) {
   const t = useTranslations("bgp");
@@ -165,6 +125,7 @@ export function BgpPeerGroupModal({
   const [ebgpMultihop, setEbgpMultihop] = useState("");
   const [ttlSecurityHops, setTtlSecurityHops] = useState("");
   const [password, setPassword] = useState("");
+  const [port, setPort] = useState("");
   const [gracefulRestart, setGracefulRestart] = useState("");
   const [localAsAsn, setLocalAsAsn] = useState("");
   const [localAsNoPrependReplaceAs, setLocalAsNoPrependReplaceAs] =
@@ -175,13 +136,14 @@ export function BgpPeerGroupModal({
   // --- Address Families ---
   const [enabledAFs, setEnabledAFs] = useState<Set<string>>(new Set());
   const [afConfigs, setAfConfigs] = useState<
-    Record<string, AddressFamilyFormState>
+    Record<string, BgpNeighborAddressFamilyConfig>
   >({});
 
   // --- UI state ---
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const remoteAsAuto = Boolean(capabilities?.features.remote_as_auto?.supported);
   const availableAFs =
     capabilities?.address_family_types?.peer_group ?? [];
 
@@ -227,6 +189,7 @@ export function BgpPeerGroupModal({
             : ""
         );
         setPassword(existingPeerGroup.password || "");
+        setPort(existingPeerGroup.port != null ? String(existingPeerGroup.port) : "");
         setGracefulRestart(existingPeerGroup.graceful_restart || "");
         setLocalAsAsn(existingPeerGroup.local_as.asn || "");
         setLocalAsNoPrependReplaceAs(
@@ -238,20 +201,7 @@ export function BgpPeerGroupModal({
         // Address families
         const afs = Object.keys(existingPeerGroup.address_families);
         setEnabledAFs(new Set(afs));
-        const configs: Record<string, AddressFamilyFormState> = {};
-        for (const [afi, afConfig] of Object.entries(
-          existingPeerGroup.address_families
-        )) {
-          configs[afi] = {
-            route_map_import: afConfig.route_map_import || "",
-            route_map_export: afConfig.route_map_export || "",
-            soft_reconfiguration_inbound:
-              afConfig.soft_reconfiguration_inbound,
-            nexthop_self: afConfig.nexthop_self,
-            route_reflector_client: afConfig.route_reflector_client,
-          };
-        }
-        setAfConfigs(configs);
+        setAfConfigs({ ...existingPeerGroup.address_families });
       } else {
         resetForm();
       }
@@ -281,6 +231,7 @@ export function BgpPeerGroupModal({
     setEbgpMultihop("");
     setTtlSecurityHops("");
     setPassword("");
+    setPort("");
     setGracefulRestart("");
     setLocalAsAsn("");
     setLocalAsNoPrependReplaceAs(false);
@@ -308,7 +259,9 @@ export function BgpPeerGroupModal({
         if (!afConfigs[afi]) {
           setAfConfigs((prevConfigs) => ({
             ...prevConfigs,
-            [afi]: defaultAfState(),
+            [afi]: existingPeerGroup?.address_families[afi]
+              ? { ...existingPeerGroup.address_families[afi] }
+              : blankPeerAf(),
           }));
         }
       } else {
@@ -318,15 +271,15 @@ export function BgpPeerGroupModal({
     });
   };
 
-  const updateAfConfig = (
+  const updateAfConfig = <K extends keyof BgpNeighborAddressFamilyConfig>(
     afi: string,
-    field: keyof AddressFamilyFormState,
-    value: string | boolean
+    field: K,
+    value: BgpNeighborAddressFamilyConfig[K]
   ) => {
     setAfConfigs((prev) => ({
       ...prev,
       [afi]: {
-        ...(prev[afi] || defaultAfState()),
+        ...(prev[afi] || blankPeerAf()),
         [field]: value,
       },
     }));
@@ -340,10 +293,15 @@ export function BgpPeerGroupModal({
     if (!isEditMode && configuredNames.includes(name.trim())) {
       return t("peerGroupModal.nameExists", { name: name.trim() });
     }
+    const remoteAsWord = remoteAsWordProblem(remoteAs, remoteAsAuto);
+    if (remoteAsWord) return t(`form.${remoteAsWord}`, { ...ASN_RANGE });
+    const passwordProblem = bgpPasswordProblem(password, existingPeerGroup?.password);
+    if (passwordProblem) return t(passwordProblem.key);
 
     const range = firstRangeProblem(
       {
         ebgpMultihop,
+        port,
         ttlSecurityHops,
         bfdHoldTime: bfdEnabled && bfdStrict ? bfdStrictHoldTime : "",
         localAs: localAsAsn,
@@ -377,6 +335,16 @@ export function BgpPeerGroupModal({
     if (labeledConflict) {
       return t("form.unicastWithLabeled", { family: labeledConflict });
     }
+    const afProblem = bgpPeerAfProblem(
+      Object.fromEntries([...enabledAFs].map((afi) => [afi, afConfigs[afi] ?? blankPeerAf()])),
+      { deterministicMed },
+    );
+    if (afProblem) {
+      return t(afProblem.key, {
+        ...afProblem.values,
+        ...(afProblem.fieldKey ? { field: t(afProblem.fieldKey) } : {}),
+      });
+    }
 
     return null;
   };
@@ -395,16 +363,7 @@ export function BgpPeerGroupModal({
       const addressFamilies: Record<string, BgpNeighborAddressFamilyConfig> =
         {};
       for (const afi of enabledAFs) {
-        const af = afConfigs[afi] || defaultAfState();
-        const base = emptyAfConfig();
-        addressFamilies[afi] = {
-          ...(existingPeerGroup?.address_families[afi] ?? base),
-          route_map_import: af.route_map_import.trim() || null,
-          route_map_export: af.route_map_export.trim() || null,
-          soft_reconfiguration_inbound: af.soft_reconfiguration_inbound,
-          nexthop_self: af.nexthop_self,
-          route_reflector_client: af.route_reflector_client,
-        };
+        addressFamilies[afi] = afConfigs[afi] ?? blankPeerAf();
       }
 
       const resolvedGracefulRestart = gracefulRestart || null;
@@ -416,6 +375,7 @@ export function BgpPeerGroupModal({
         description: description.trim() || null,
         update_source: updateSource.trim() || null,
         password: password.trim() || null,
+        port: port.trim() ? Number(port.trim()) : null,
         shutdown,
         passive,
         solo,
@@ -513,10 +473,10 @@ export function BgpPeerGroupModal({
                     id="bgp-pg-remote-as"
                     value={remoteAs}
                     onChange={(e) => setRemoteAs(e.target.value)}
-                    placeholder={t("peerGroupModal.remoteAsPlaceholder")}
+                    placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "form.remoteAsPlaceholder")}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.remoteAsHelp")}
+                    {t("peerGroupModal.remoteAsHelp", { auto: String(remoteAsAuto) })}
                   </p>
                 </div>
 
@@ -873,7 +833,7 @@ export function BgpPeerGroupModal({
                     max={EBGP_MULTIHOP_RANGE.max}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.ebgpMultihopHelp")}
+                    {t("peerGroupModal.ebgpMultihopHelp", { ...EBGP_MULTIHOP_RANGE })}
                   </p>
                 </div>
 
@@ -892,8 +852,22 @@ export function BgpPeerGroupModal({
                     max={TTL_SECURITY_RANGE.max}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {t("peerGroupModal.ttlHelp")}
+                    {t("peerGroupModal.ttlHelp", { ...TTL_SECURITY_RANGE })}
                   </p>
+                </div>
+
+                {/* Port */}
+                <div className="space-y-2">
+                  <Label htmlFor="bgp-pg-port">{t("neighborModal.port")}</Label>
+                  <Input
+                    id="bgp-pg-port"
+                    type="number"
+                    value={port}
+                    onChange={(e) => setPort(e.target.value)}
+                    placeholder="179"
+                    min={PORT_RANGE.min}
+                    max={PORT_RANGE.max}
+                  />
                 </div>
 
                 {/* Password */}
@@ -1059,115 +1033,19 @@ export function BgpPeerGroupModal({
                   </div>
 
                   {/* Per-AFI configuration */}
-                  {Array.from(enabledAFs).map((afi) => {
-                    const af = afConfigs[afi] || defaultAfState();
-                    return (
-                      <div
-                        key={afi}
-                        className="space-y-3 rounded-md border p-3"
-                      >
-                        <h5 className="text-sm font-medium">{afi}</h5>
-
-                        {/* Route Map Import / Export */}
-                        <div className="grid grid-cols-2 gap-4">
-                          <div className="space-y-2">
-                            <Label
-                              htmlFor={`bgp-pg-af-${afi}-rm-import`}
-                            >
-                              {t("form.routeMapImport")}
-                            </Label>
-                            <NamedListSelect
-                              id={`bgp-pg-af-${afi}-rm-import`}
-                              value={af.route_map_import}
-                              names={routeMapNames}
-                              onValueChange={(v) =>
-                                updateAfConfig(afi, "route_map_import", v)
-                              }
-                            />
-                          </div>
-
-                          <div className="space-y-2">
-                            <Label
-                              htmlFor={`bgp-pg-af-${afi}-rm-export`}
-                            >
-                              {t("form.routeMapExport")}
-                            </Label>
-                            <NamedListSelect
-                              id={`bgp-pg-af-${afi}-rm-export`}
-                              value={af.route_map_export}
-                              names={routeMapNames}
-                              onValueChange={(v) =>
-                                updateAfConfig(afi, "route_map_export", v)
-                              }
-                            />
-                          </div>
-                        </div>
-
-                        {/* Boolean toggles */}
-                        <div className="space-y-2">
-                          <div className="flex items-center space-x-3">
-                            <Checkbox
-                              id={`bgp-pg-af-${afi}-soft-reconfig`}
-                              checked={af.soft_reconfiguration_inbound}
-                              onCheckedChange={(checked) =>
-                                updateAfConfig(
-                                  afi,
-                                  "soft_reconfiguration_inbound",
-                                  checked === true
-                                )
-                              }
-                            />
-                            <Label
-                              htmlFor={`bgp-pg-af-${afi}-soft-reconfig`}
-                              className="cursor-pointer text-sm"
-                            >
-                              {t("form.softReconfig")}
-                            </Label>
-                          </div>
-
-                          <div className="flex items-center space-x-3">
-                            <Checkbox
-                              id={`bgp-pg-af-${afi}-nexthop-self`}
-                              checked={af.nexthop_self}
-                              onCheckedChange={(checked) =>
-                                updateAfConfig(
-                                  afi,
-                                  "nexthop_self",
-                                  checked === true
-                                )
-                              }
-                            />
-                            <Label
-                              htmlFor={`bgp-pg-af-${afi}-nexthop-self`}
-                              className="cursor-pointer text-sm"
-                            >
-                              {t("peerGroupModal.nexthopSelf")}
-                            </Label>
-                          </div>
-
-                          <div className="flex items-center space-x-3">
-                            <Checkbox
-                              id={`bgp-pg-af-${afi}-rr-client`}
-                              checked={af.route_reflector_client}
-                              onCheckedChange={(checked) =>
-                                updateAfConfig(
-                                  afi,
-                                  "route_reflector_client",
-                                  checked === true
-                                )
-                              }
-                            />
-                            <Label
-                              htmlFor={`bgp-pg-af-${afi}-rr-client`}
-                              className="cursor-pointer text-sm"
-                            >
-                              {t("form.routeReflectorClient")}
-                            </Label>
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })}
+                  {Array.from(enabledAFs).map((afi) => (
+                    <div key={afi} className="space-y-3 rounded-md border p-3">
+                      <h5 className="text-sm font-medium">{afi}</h5>
+                      <BgpPeerAfFields
+                        idPrefix="bgp-pg-af"
+                        afi={afi}
+                        af={afConfigs[afi] ?? blankPeerAf()}
+                        leaves={capabilities?.address_family_leaves?.peer_group?.[afi] ?? []}
+                        names={policyNames}
+                        onChange={(field, value) => updateAfConfig(afi, field, value)}
+                      />
+                    </div>
+                  ))}
                 </div>
               </div>
             )}
