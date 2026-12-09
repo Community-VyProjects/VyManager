@@ -1,25 +1,74 @@
-"""Base NAT mapper for all VyOS versions."""
-from typing import FrozenSet, List
+"""NAT command mapper.
+
+This shared class is the VyOS 1.4 mapper. ``nat cgnat`` and the source and
+destination rule ``fqdn`` matches exist only on 1.5; their path methods live on
+``nat_versions.v1_5.NATMapper_v1_5``. The builder calls ``require_node`` before
+it reads one of those paths, so 1.4 gets a ``ValueError``.
+"""
+
+from typing import Dict, FrozenSet, List, Tuple
+
 from ..base import BaseFeatureMapper
+
+CGNAT_NODE = "nat cgnat"
+FQDN_NODE = "nat rule fqdn"
 
 
 class NATMapper(BaseFeatureMapper):
-    """Base mapper for NAT configuration commands."""
+    """Mapper for NAT configuration commands."""
 
-    # Source/destination match leaves that exist on 1.5 and not on 1.4
-    # (validateTmplPath on both). Version subclasses narrow this set.
-    _RULE_MATCH_VERSIONED = ("fqdn",)
+    # Version-only CLI node -> every path method under it (on the subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        CGNAT_NODE: (
+            "get_cgnat_log_allocation",
+            "get_cgnat_pool_external",
+            "get_cgnat_pool_external_port_range",
+            "get_cgnat_pool_external_port_range_path",
+            "get_cgnat_pool_external_per_user_limit_port",
+            "get_cgnat_pool_external_per_user_limit_port_path",
+            "get_cgnat_pool_external_per_user_limit_path",
+            "get_cgnat_pool_external_range",
+            "get_cgnat_pool_external_range_seq",
+            "get_cgnat_pool_external_range_seq_path",
+            "get_cgnat_pool_internal",
+            "get_cgnat_pool_internal_range",
+            "get_cgnat_pool_internal_range_path",
+            "get_cgnat_rule",
+            "get_cgnat_rule_source_pool",
+            "get_cgnat_rule_source_pool_path",
+            "get_cgnat_rule_translation_pool",
+            "get_cgnat_rule_translation_pool_path",
+        ),
+        FQDN_NODE: (
+            "get_source_rule_source_fqdn",
+            "get_source_rule_source_fqdn_path",
+            "get_source_rule_destination_fqdn",
+            "get_source_rule_destination_fqdn_path",
+            "get_destination_rule_source_fqdn",
+            "get_destination_rule_source_fqdn_path",
+            "get_destination_rule_destination_fqdn",
+            "get_destination_rule_destination_fqdn_path",
+        ),
+    }
 
-    def __init__(self, version: str):
-        super().__init__(version)
+    # ==================== Version allowlist ====================
 
-    def versioned_rule_match_nodes(self) -> FrozenSet[str]:
-        """Version-dependent source/destination match leaves this device has."""
-        return frozenset(self._RULE_MATCH_VERSIONED)
+    def versioned_nodes(self) -> FrozenSet[str]:
+        """NAT nodes only some VyOS versions have.
 
-    def _require_rule_match(self, node: str) -> None:
-        if node not in self.versioned_rule_match_nodes():
-            raise ValueError(f"nat rule match {node} is not supported on this device")
+        A node counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
+        """
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def require_node(self, node: str) -> None:
+        if node not in self.versioned_nodes():
+            raise ValueError(f"{node} is not supported on this device")
 
     # ==================== Source NAT Commands ====================
 
@@ -158,26 +207,6 @@ class NATMapper(BaseFeatureMapper):
     def get_source_rule_translation_port_path(self, rule_number: int) -> List[str]:
         """Get command path for source rule translation port (for deletion)."""
         return ["nat", "source", "rule", str(rule_number), "translation", "port"]
-
-    def get_source_rule_source_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
-        """Get command path for source rule source FQDN."""
-        self._require_rule_match("fqdn")
-        return ["nat", "source", "rule", str(rule_number), "source", "fqdn", fqdn]
-
-    def get_source_rule_source_fqdn_path(self, rule_number: int) -> List[str]:
-        """Get command path for source rule source FQDN (for deletion)."""
-        self._require_rule_match("fqdn")
-        return ["nat", "source", "rule", str(rule_number), "source", "fqdn"]
-
-    def get_source_rule_destination_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
-        """Get command path for source rule destination FQDN."""
-        self._require_rule_match("fqdn")
-        return ["nat", "source", "rule", str(rule_number), "destination", "fqdn", fqdn]
-
-    def get_source_rule_destination_fqdn_path(self, rule_number: int) -> List[str]:
-        """Get command path for source rule destination FQDN (for deletion)."""
-        self._require_rule_match("fqdn")
-        return ["nat", "source", "rule", str(rule_number), "destination", "fqdn"]
 
     def get_source_rule_translation_options_address_mapping(self, rule_number: int, value: str) -> List[str]:
         """Get command path for source rule translation options address-mapping."""
@@ -341,26 +370,6 @@ class NATMapper(BaseFeatureMapper):
         """Get command path for destination rule translation port (for deletion)."""
         return ["nat", "destination", "rule", str(rule_number), "translation", "port"]
 
-    def get_destination_rule_source_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
-        """Get command path for destination rule source FQDN."""
-        self._require_rule_match("fqdn")
-        return ["nat", "destination", "rule", str(rule_number), "source", "fqdn", fqdn]
-
-    def get_destination_rule_source_fqdn_path(self, rule_number: int) -> List[str]:
-        """Get command path for destination rule source FQDN (for deletion)."""
-        self._require_rule_match("fqdn")
-        return ["nat", "destination", "rule", str(rule_number), "source", "fqdn"]
-
-    def get_destination_rule_destination_fqdn(self, rule_number: int, fqdn: str) -> List[str]:
-        """Get command path for destination rule destination FQDN."""
-        self._require_rule_match("fqdn")
-        return ["nat", "destination", "rule", str(rule_number), "destination", "fqdn", fqdn]
-
-    def get_destination_rule_destination_fqdn_path(self, rule_number: int) -> List[str]:
-        """Get command path for destination rule destination FQDN (for deletion)."""
-        self._require_rule_match("fqdn")
-        return ["nat", "destination", "rule", str(rule_number), "destination", "fqdn"]
-
     def get_destination_rule_translation_options_address_mapping(self, rule_number: int, value: str) -> List[str]:
         """Get command path for destination rule translation options address-mapping."""
         return ["nat", "destination", "rule", str(rule_number), "translation", "options", "address-mapping", value]
@@ -434,73 +443,3 @@ class NATMapper(BaseFeatureMapper):
     def get_static_rule_translation_address_path(self, rule_number: int) -> List[str]:
         """Get command path for static rule translation address (for deletion)."""
         return ["nat", "static", "rule", str(rule_number), "translation", "address"]
-
-    # ==================== CGNAT Commands (VyOS 1.5+) ====================
-
-    def get_cgnat_log_allocation(self) -> List[str]:
-        """Get command path for CGNAT log-allocation."""
-        return ["nat", "cgnat", "log-allocation"]
-
-    def get_cgnat_pool_external(self, pool_name: str) -> List[str]:
-        """Get command path for CGNAT external pool."""
-        return ["nat", "cgnat", "pool", "external", pool_name]
-
-    def get_cgnat_pool_external_port_range(self, pool_name: str, port_range: str) -> List[str]:
-        """Get command path for CGNAT external pool external-port-range."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "external-port-range", port_range]
-
-    def get_cgnat_pool_external_port_range_path(self, pool_name: str) -> List[str]:
-        """Get command path for CGNAT external pool external-port-range (for deletion)."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "external-port-range"]
-
-    def get_cgnat_pool_external_per_user_limit_port(self, pool_name: str, port: str) -> List[str]:
-        """Get command path for CGNAT external pool per-user-limit port."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "per-user-limit", "port", port]
-
-    def get_cgnat_pool_external_per_user_limit_port_path(self, pool_name: str) -> List[str]:
-        """Get command path for CGNAT external pool per-user-limit port (for deletion)."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "per-user-limit", "port"]
-
-    def get_cgnat_pool_external_range(self, pool_name: str, ip_range: str) -> List[str]:
-        """Get command path for CGNAT external pool range."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "range", ip_range]
-
-    def get_cgnat_pool_external_range_seq(self, pool_name: str, ip_range: str, seq: str) -> List[str]:
-        """Get command path for CGNAT external pool range sequence."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "range", ip_range, "seq", seq]
-
-    def get_cgnat_pool_external_range_seq_path(self, pool_name: str, ip_range: str) -> List[str]:
-        """Get command path for CGNAT external pool range sequence (for deletion)."""
-        return ["nat", "cgnat", "pool", "external", pool_name, "range", ip_range, "seq"]
-
-    def get_cgnat_pool_internal(self, pool_name: str) -> List[str]:
-        """Get command path for CGNAT internal pool."""
-        return ["nat", "cgnat", "pool", "internal", pool_name]
-
-    def get_cgnat_pool_internal_range(self, pool_name: str, ip_range: str) -> List[str]:
-        """Get command path for CGNAT internal pool range."""
-        return ["nat", "cgnat", "pool", "internal", pool_name, "range", ip_range]
-
-    def get_cgnat_pool_internal_range_path(self, pool_name: str) -> List[str]:
-        """Get command path for CGNAT internal pool range (for deletion)."""
-        return ["nat", "cgnat", "pool", "internal", pool_name, "range"]
-
-    def get_cgnat_rule(self, rule_number: int) -> List[str]:
-        """Get command path for CGNAT rule."""
-        return ["nat", "cgnat", "rule", str(rule_number)]
-
-    def get_cgnat_rule_source_pool(self, rule_number: int, pool_name: str) -> List[str]:
-        """Get command path for CGNAT rule source pool."""
-        return ["nat", "cgnat", "rule", str(rule_number), "source", "pool", pool_name]
-
-    def get_cgnat_rule_source_pool_path(self, rule_number: int) -> List[str]:
-        """Get command path for CGNAT rule source pool (for deletion)."""
-        return ["nat", "cgnat", "rule", str(rule_number), "source", "pool"]
-
-    def get_cgnat_rule_translation_pool(self, rule_number: int, pool_name: str) -> List[str]:
-        """Get command path for CGNAT rule translation pool."""
-        return ["nat", "cgnat", "rule", str(rule_number), "translation", "pool", pool_name]
-
-    def get_cgnat_rule_translation_pool_path(self, rule_number: int) -> List[str]:
-        """Get command path for CGNAT rule translation pool (for deletion)."""
-        return ["nat", "cgnat", "rule", str(rule_number), "translation", "pool"]
