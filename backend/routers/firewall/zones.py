@@ -11,7 +11,7 @@ VyOS 1.4 vs 1.5 differences (the mapper owns both):
 """
 
 import logging
-from typing import Any, Dict, List, Literal, Optional, Set, Tuple, cast
+from typing import Any, Dict, List, Optional, Set, Tuple, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
@@ -120,10 +120,14 @@ class ZoneProvisionRequest(BaseModel):
     """Request to atomically provision a new zone with chains and policies."""
     zone_name: str = Field(..., description="New zone name")
     description: Optional[str] = Field(None)
-    default_action: Literal["drop", "reject"] = Field("drop")
+    default_action: Optional[str] = Field(
+        None, description="Left unset (device default) when omitted; checked by the mapper"
+    )
     default_log: bool = Field(False)
     interfaces: List[str] = Field(default_factory=list)
     vrfs: List[str] = Field(default_factory=list)
+    default_firewall_name: Optional[str] = Field(None, description="1.5 only")
+    default_firewall_ipv6_name: Optional[str] = Field(None, description="1.5 only")
     existing_zones: List[str] = Field(
         default_factory=list,
         description="Names of existing non-local zones to create chains with"
@@ -301,6 +305,28 @@ def _ruleset_names(version: str, full_config: Dict[str, Any]) -> Dict[str, Set[s
     return names
 
 
+def _referenced_rulesets(zones: List[Dict[str, Any]], dropped_from: str) -> Dict[str, Set[str]]:
+    """IPv4 and IPv6 rulesets the given zones reference, except through their
+    `from <dropped_from>` entry (deleted in the same commit)."""
+    names: Dict[str, Set[str]] = {"ipv4": set(), "ipv6": set()}
+
+    def add(ipv4: Optional[str], ipv6: Optional[str]) -> None:
+        if ipv4:
+            names["ipv4"].add(ipv4)
+        if ipv6:
+            names["ipv6"].add(ipv6)
+
+    for zone in zones:
+        for policy in zone["from_zones"]:
+            if policy["from_zone"] != dropped_from:
+                add(policy["firewall_name"], policy["firewall_ipv6_name"])
+        intra = zone["intra_zone_filtering"] or {}
+        add(intra.get("firewall_name"), intra.get("firewall_ipv6_name"))
+        default_fw = zone["default_firewall"] or {}
+        add(default_fw.get("name"), default_fw.get("ipv6_name"))
+    return names
+
+
 def _pair_chains(src: str, dst: str) -> Tuple[str, str]:
     """IPv4 and IPv6 ruleset names for traffic from src arriving at dst."""
     return f"{src}-{dst}", f"{src}-{dst}-V6"
@@ -316,7 +342,8 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
     Atomically provision a new zone with all firewall chains and from-zone assignments.
 
     Creates in a single VyOS transaction:
-    - The zone with its configuration
+    - The zone with its configuration (an omitted default action stays unset;
+      default-firewall rulesets are 1.5 only and 400 on 1.4)
     - IPv4 + IPv6 chains (default drop + rule 10 accept) for the zone itself and for
       every pair with the other non-local zones and the local zone, both directions
     - From-zone assignments wired for each pair
@@ -379,9 +406,20 @@ async def provision_zone(http_request: Request, request: ZoneProvisionRequest) -
 
         # 1. Create the zone (and the local zone when the device has none)
         z_batch.set_zone(name)
-        if request.description and request.description.strip():
-            z_batch.set_zone_description(name, request.description)
-        z_batch.set_zone_default_action(name, request.default_action)
+        try:
+            if request.description and request.description.strip():
+                z_batch.set_zone_description(name, request.description)
+            if request.default_action:
+                z_batch.set_zone_default_action(name, request.default_action)
+            if request.default_firewall_name:
+                z_batch.set_zone_default_firewall_name(name, request.default_firewall_name)
+            if request.default_firewall_ipv6_name:
+                z_batch.set_zone_default_firewall_ipv6_name(
+                    name, request.default_firewall_ipv6_name
+                )
+        except ValueError as exc:
+            # The mapper rejects a value the lab would, or default-firewall on 1.4.
+            raise HTTPException(status_code=400, detail=str(exc))
         if request.default_log:
             z_batch.set_zone_default_log(name)
         for iface in request.interfaces:
@@ -440,7 +478,8 @@ async def deprovision_zone(http_request: Request, request: ZoneDeprovisionReques
       the local zone itself instead of its reference
 
     peer_zones and is_last_zone must match the device, and nothing absent is
-    deleted, so a zone built outside VyManager can still be removed.
+    deleted, so a zone built outside VyManager can still be removed. A pair
+    chain another remaining zone still references is kept.
 
     The chains are firewall ipv4/ipv6 rulesets, so policies write is required too.
     """
@@ -486,17 +525,23 @@ async def deprovision_zone(http_request: Request, request: ZoneDeprovisionReques
             if any(policy["from_zone"] == name for policy in zone["from_zones"]):
                 z_batch.delete_zone_from(zone["name"], name)
 
-        # 3. Delete the chains named for its pairs that exist
+        # 3. Delete the chains named for its pairs that exist and that no
+        #    remaining zone still references (VyOS refuses to delete those)
         others = sorted(peers) + ([local] if local is not None else [])
         pairs = [(name, name)]
         for other in others:
             pairs += [(name, other), (other, name)]
         rulesets = _ruleset_names(version, full_config)
+        kept = [
+            zone for zone in parsed["zones"]
+            if zone["name"] != name and not (request.is_last_zone and zone["name"] == local)
+        ]
+        in_use = _referenced_rulesets(kept, dropped_from=name)
         for src, dst in pairs:
             v4, v6 = _pair_chains(src, dst)
-            if v4 in rulesets["ipv4"]:
+            if v4 in rulesets["ipv4"] and v4 not in in_use["ipv4"]:
                 v4_batch.delete_custom_chain(v4)
-            if v6 in rulesets["ipv6"]:
+            if v6 in rulesets["ipv6"] and v6 not in in_use["ipv6"]:
                 v6_batch.delete_custom_chain(v6)
 
         merged = _MergedBatch()

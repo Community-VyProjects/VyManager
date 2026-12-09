@@ -3,20 +3,9 @@
 Mappers own the VyOS tree. Routers call parse_config and do not walk it.
 """
 
-from typing import Any, Dict, List, Optional, Set
+from typing import Any, Dict, Optional, Set
 
 from .zones import DEFAULT_FIREWALL_NODE
-
-
-def _names(value: Any) -> List[str]:
-    """A multi leaf: one value is a string, several are a list."""
-    if isinstance(value, str):
-        return [value] if value else []
-    if isinstance(value, list):
-        return [str(item) for item in value if item]
-    if isinstance(value, dict):
-        return list(value.keys())
-    return []
 
 
 def _text(value: Any) -> Optional[str]:
@@ -39,16 +28,7 @@ def _zone(
     mapper, name: str, data: Dict[str, Any], vrf_names: Set[str]
 ) -> Dict[str, Any]:
     """One zone. Member and default-firewall shape come from the mapper."""
-    if mapper.members_under_member_node():
-        member = _dict(data.get("member"))
-        interfaces = _names(member.get("interface"))
-        vrfs = _names(member.get("vrf"))
-    else:
-        # 1.4 lists interfaces and VRFs in one `interface` leaf; a value that
-        # names a configured VRF is a VRF.
-        listed = _names(data.get("interface"))
-        interfaces = [value for value in listed if value not in vrf_names]
-        vrfs = [value for value in listed if value in vrf_names]
+    interfaces, vrfs = mapper.zone_members(data, vrf_names)
 
     from_zones = [
         {"from_zone": from_zone, **_rulesets(_dict(_dict(from_cfg).get("firewall")))}

@@ -12,16 +12,20 @@ Path methods do not re-check the node: the builder already called
 names deletes the node.
 """
 
-from typing import List
+from typing import Any, Dict, List, Set, Tuple
 
-from ..zones import FirewallZonesMapper, checked_name
+from ..zones import FirewallZonesMapper, checked_name, multi_values
 
 
 class FirewallZonesMapperV1_5(FirewallZonesMapper):
     """Firewall zones mapper for VyOS 1.5 and rolling."""
 
-    def members_under_member_node(self) -> bool:
-        return True
+    def zone_members(
+        self, zone: Dict[str, Any], vrf_names: Set[str]
+    ) -> Tuple[List[str], List[str]]:
+        member = zone.get("member")
+        member = member if isinstance(member, dict) else {}
+        return multi_values(member.get("interface")), multi_values(member.get("vrf"))
 
     def get_zone_interface(self, zone_name: str, interface: str) -> List[str]:
         return self.get_zone(zone_name) + ["member", "interface", interface]

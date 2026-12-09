@@ -545,7 +545,53 @@ def test_provision_new_local_zone_name_is_400(monkeypatch):
 def test_provision_rejects_an_unknown_default_action(zoned):
     test_client, executed = zoned
     resp = _provision(test_client, default_action="accept")
-    assert resp.status_code == 422, resp.text
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "default-action must be one of: drop, reject"
+    assert executed == []
+
+
+def test_provision_without_default_action_leaves_it_unset(zoned):
+    test_client, executed = zoned
+    resp = _provision(test_client)
+    assert resp.status_code == 200, resp.text
+    assert not [path for _op, path in executed[0] if path[:3] == LAN and "default-action" in path]
+
+
+@pytest.mark.parametrize("version, vrf_path", [
+    ("1.4", ["interface", "blue"]),
+    ("1.5", ["member", "vrf", "blue"]),
+])
+def test_provision_assigns_vrfs_on_both_versions(monkeypatch, version, vrf_path):
+    tree = {"firewall": {"zone": {"ROUTER": {"local-zone": {}}}}}
+    test_client, executed = zones_client(monkeypatch, version, full_config=tree)
+    resp = _provision(test_client, interfaces=[], vrfs=["blue"], existing_zones=[], is_first_zone=True)
+    assert resp.status_code == 200, resp.text
+    assert ("set", LAN + vrf_path) in executed[0]
+
+
+def test_provision_sets_default_firewall_on_1_5(zoned):
+    test_client, executed = zoned
+    resp = _provision(test_client, default_firewall_name="D4", default_firewall_ipv6_name="D6")
+    assert resp.status_code == 200, resp.text
+    assert ("set", LAN + ["default-firewall", "name", "D4"]) in executed[0]
+    assert ("set", LAN + ["default-firewall", "ipv6-name", "D6"]) in executed[0]
+
+
+@pytest.mark.parametrize("field", ["default_firewall_name", "default_firewall_ipv6_name"])
+def test_provision_default_firewall_on_1_4_is_400(monkeypatch, field):
+    tree = {"firewall": {"zone": {"ROUTER": {"local-zone": {}}}}}
+    test_client, executed = zones_client(monkeypatch, "1.4", full_config=tree)
+    resp = _provision(test_client, existing_zones=[], is_first_zone=True, **{field: "D4"})
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "firewall zone default-firewall is not supported on this device"
+    assert executed == []
+
+
+def test_provision_bad_default_firewall_name_is_400(zoned):
+    test_client, executed = zoned
+    resp = _provision(test_client, default_firewall_name="D 4")
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == "Ruleset 'D 4' is not a valid name"
     assert executed == []
 
 
@@ -631,6 +677,26 @@ def test_deprovision_deletes_what_exists_through_the_device_local_zone(zoned):
         ("delete", ["firewall", "ipv6", "name", "WAN-DMZ-V6"]),
         ("delete", ["firewall", "ipv6", "name", "ROUTER-WAN-V6"]),
     ]]
+
+
+@pytest.mark.parametrize("where", ["from", "intra", "default"])
+def test_deprovision_keeps_a_pair_chain_a_remaining_zone_references(monkeypatch, where):
+    """VyOS refuses to delete a ruleset that a zone still uses."""
+    dmz = dict(TREE["firewall"]["zone"]["DMZ"])
+    if where == "from":
+        dmz["from"] = {**dmz["from"], "ROUTER": {"firewall": {"name": "WAN-DMZ"}}}
+    elif where == "intra":
+        dmz["intra-zone-filtering"] = {"firewall": {"ipv6-name": "ROUTER-WAN-V6"}}
+    else:
+        dmz["default-firewall"] = {"name": "WAN-WAN"}
+    tree = {"firewall": {**TREE["firewall"], "zone": {**TREE["firewall"]["zone"], "DMZ": dmz}}}
+    test_client, executed = zones_client(monkeypatch, "1.5", full_config=tree)
+    resp = _deprovision(test_client)
+    assert resp.status_code == 200, resp.text
+    deleted = [path[-1] for op, path in executed[0] if op == "delete" and path[1] in ("ipv4", "ipv6")]
+    kept = {"from": "WAN-DMZ", "intra": "ROUTER-WAN-V6", "default": "WAN-WAN"}[where]
+    assert kept not in deleted
+    assert len(deleted) == 5
 
 
 def test_deprovision_last_zone_deletes_the_local_zone(monkeypatch):

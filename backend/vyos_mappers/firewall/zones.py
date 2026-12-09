@@ -10,7 +10,7 @@ subclass (``zones_versions.v1_5``) moves them under ``member interface`` and
 """
 
 import re
-from typing import Any, Dict, FrozenSet, List, Tuple
+from typing import Any, Dict, FrozenSet, List, Set, Tuple
 
 from ..base import BaseFeatureMapper
 
@@ -28,6 +28,17 @@ def checked_name(value: str, label: str) -> str:
     if not _NAME_RE.fullmatch(value):
         raise ValueError(f"{label} {value!r} is not a valid name")
     return value
+
+
+def multi_values(value: Any) -> List[str]:
+    """A `multi:` leaf as a list: one value is a string, several are a list."""
+    if isinstance(value, str):
+        return [value] if value else []
+    if isinstance(value, list):
+        return [str(item) for item in value if item]
+    if isinstance(value, dict):
+        return list(value.keys())
+    return []
 
 
 def _choice(value: str, label: str, allowed: Tuple[str, ...]) -> str:
@@ -72,9 +83,19 @@ class FirewallZonesMapper(BaseFeatureMapper):
         if node not in self.versioned_nodes():
             raise ValueError(f"firewall zone {node} is not supported on this device")
 
-    def members_under_member_node(self) -> bool:
-        """1.4 lists interfaces and VRFs in the zone's own ``interface`` leaf."""
-        return False
+    def zone_members(
+        self, zone: Dict[str, Any], vrf_names: Set[str]
+    ) -> Tuple[List[str], List[str]]:
+        """(interfaces, vrfs) of one zone's config.
+
+        1.4 lists both in the zone's own ``interface`` leaf; a value that names
+        a configured VRF is a VRF.
+        """
+        listed = multi_values(zone.get("interface"))
+        return (
+            [value for value in listed if value not in vrf_names],
+            [value for value in listed if value in vrf_names],
+        )
 
     def default_actions(self) -> List[str]:
         """``default-action`` values (lab ``allowed:``)."""
