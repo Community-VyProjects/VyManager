@@ -3,8 +3,7 @@
     "interfaceNameFormat": "Interface name must be in format ''wg0'', ''wg1'', etc.",
     "interfaceExists": "Interface {name} already exists",
     "descriptionTooLong": "Description must be at most {max} characters",
-    "descriptionNewline": "Description must be a single line",
-    "privateKeyRequired": "Private key is required. Use ''Generate Key'' to create one.",
+    "privateKeyRequired": "Private key is required. Generate one or enter an existing key.",
     "privateKeyInvalid": "Private key must be Base64 of {size} bytes",
     "privateKeyMask": "Enter the private key itself, not ***",
     "addressRequired": "Server address is required",
@@ -31,7 +30,6 @@
     "presharedKeyMask": "Peer {name}: enter the preshared key itself, not ***",
     "presharedKeyInvalid": "Peer {name}: preshared key must be Base64 of {size} bytes",
     "peerDescriptionTooLong": "Peer {name}: description must be at most {max} characters",
-    "peerDescriptionNewline": "Peer {name}: description must be a single line",
     "peerPortRange": "Peer {name}: endpoint port must be a number from {min} to {max}",
     "keepaliveRange": "Peer {name}: persistent keepalive must be a number from {min} to {max}",
     "hostNameUnsupported": "Peer {name}: this device cannot use a host name as the endpoint; use an IP address",
@@ -41,8 +39,7 @@
     "endpointRequired": "Public endpoint is required",
     "serverPortRequired": "Server port is required",
     "clientAddressRequired": "Client address is required",
-    "clientPrivateKeyRequired": "Client private key is required. Generate a keypair.",
-    "clientKeyRequired": "Client public key is required. Generate a keypair first."
+    "clientPrivateKeyRequired": "Client private key is required. Generate a keypair."
   },
   "keyVisibility": {
     "show": "Show key",

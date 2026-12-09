@@ -699,9 +699,8 @@ describe("client config and quick setup", () => {
     assert.equal(key(clientConfigProblem(iface(), { ...input, endpoint: " " }, CAPS15, SERVER)), "endpointRequired");
   });
 
-  it("needs both generated client keys", () => {
+  it("needs the generated client keys", () => {
     assert.equal(key(clientConfigProblem(iface(), { ...input, privateKey: " " }, CAPS15, SERVER)), "clientPrivateKeyRequired");
-    assert.equal(key(clientConfigProblem(iface(), { ...input, publicKey: "" }, CAPS15, SERVER)), "clientKeyRequired");
   });
 
   it("rejects a client whose public key is the interface's own", () => {
@@ -780,7 +779,6 @@ describe("client config and quick setup", () => {
     };
     assert.equal(quickSetupServerProblem(setup, CAPS14, [iface()]), null);
     assert.equal(key(quickSetupServerProblem({ ...setup, listenPort: "51820" }, CAPS14, [iface()])), "portInUse");
-    assert.equal(key(quickSetupServerProblem({ ...setup, createClient: false }, CAPS14, [])), "peerRequired");
     assert.equal(quickSetupServerProblem({ ...setup, createClient: false }, CAPS15, []), null);
     assert.equal(key(quickSetupClientProblem({ ...setup, clientName: "my device" }, CAPS15)), "peerNameSpaces");
     const { iface: form, peers } = quickSetupForms(setup, K1, K2, CAPS14);

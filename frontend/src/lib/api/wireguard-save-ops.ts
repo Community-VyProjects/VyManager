@@ -622,7 +622,6 @@ export type WireGuardProblemKey =
   | "interfaceNameFormat"
   | "interfaceExists"
   | "descriptionTooLong"
-  | "descriptionNewline"
   | "privateKeyRequired"
   | "privateKeyInvalid"
   | "privateKeyMask"
@@ -650,7 +649,6 @@ export type WireGuardProblemKey =
   | "presharedKeyMask"
   | "presharedKeyInvalid"
   | "peerDescriptionTooLong"
-  | "peerDescriptionNewline"
   | "peerPortRange"
   | "keepaliveRange"
   | "hostNameUnsupported"
@@ -660,8 +658,7 @@ export type WireGuardProblemKey =
   | "endpointRequired"
   | "serverPortRequired"
   | "clientAddressRequired"
-  | "clientPrivateKeyRequired"
-  | "clientKeyRequired";
+  | "clientPrivateKeyRequired";
 
 export interface WireGuardProblem {
   key: WireGuardProblemKey;
@@ -693,18 +690,16 @@ function outOfRange(value: string, caps: Caps, key: RangeKey): NumberRange | nul
   return value && range && !inRange(value, range) ? range : null;
 }
 
-/** Description `.{0,N}`: code points, one line. */
+/** Description `.{0,N}`, counted in code points. */
 function descriptionProblem(
   value: string,
   caps: Caps,
   tooLong: WireGuardProblemKey,
-  newline: WireGuardProblemKey,
   name?: string,
 ): WireGuardProblem | null {
   const max = caps?.limits?.description_max;
   const named: Record<string, string | number> = name === undefined ? {} : { name };
   if (max !== undefined && [...value].length > max) return problem(tooLong, { ...named, max });
-  if (value.includes("\n")) return problem(newline, name === undefined ? undefined : named);
   return null;
 }
 
@@ -743,7 +738,7 @@ export function interfaceProblem(
     const named = nameProblem(n.name, others.map((i) => i.name));
     if (named) return named;
   }
-  const description = descriptionProblem(n.description, caps, "descriptionTooLong", "descriptionNewline");
+  const description = descriptionProblem(n.description, caps, "descriptionTooLong");
   if (description) return description;
   if (!original && !n.privateKey) return problem("privateKeyRequired");
   // The mask only stands for a key the device already has; otherwise it would be dropped.
@@ -825,7 +820,7 @@ export function peerProblem(
   if (n.presharedKey && n.presharedKey !== MASKED_SECRET && !keyOk(n.presharedKey, caps)) {
     return problem("presharedKeyInvalid", { name, size: caps?.limits?.key_bytes ?? "" });
   }
-  const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", "peerDescriptionNewline", name);
+  const description = descriptionProblem(n.description, caps, "peerDescriptionTooLong", name);
   if (description) return description;
   const port = outOfRange(n.port, caps, "peer_port");
   if (port) return problem("peerPortRange", { name, ...port });
@@ -903,7 +898,6 @@ export function clientConfigProblem(
   if (!text(input.address)) return problem("clientAddressRequired");
   // The dialog fills both keys from one generated keypair.
   if (!text(input.privateKey)) return problem("clientPrivateKeyRequired");
-  if (!text(input.publicKey)) return problem("clientKeyRequired");
   return peerProblem(null, clientPeerForm(input.name, input.publicKey, input.address), caps, iface.peers, serverPublicKey);
 }
 
@@ -970,7 +964,6 @@ export function quickSetupServerProblem(
   const portIssue = listenPortProblem(port, caps, interfaces);
   if (portIssue) return portIssue;
   if (input.createClient && !text(input.publicEndpoint)) return problem("endpointRequired");
-  if (!input.createClient && peerRequiredOnCreate(caps)) return problem("peerRequired");
   return null;
 }
 

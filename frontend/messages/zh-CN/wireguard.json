@@ -3,8 +3,7 @@
     "interfaceNameFormat": "接口名称格式必须为 ''wg0''、''wg1'' 等",
     "interfaceExists": "接口 {name} 已存在",
     "descriptionTooLong": "描述最多 {max} 个字符",
-    "descriptionNewline": "描述必须为单行",
-    "privateKeyRequired": "私钥为必填项。请使用“生成密钥”创建。",
+    "privateKeyRequired": "私钥为必填项。请生成私钥或输入已有的私钥。",
     "privateKeyInvalid": "私钥必须是 {size} 字节数据的 Base64 编码",
     "privateKeyMask": "请输入私钥本身，而不是 ***",
     "addressRequired": "服务器地址为必填项",
@@ -31,7 +30,6 @@
     "presharedKeyMask": "对等体 {name}：请输入预共享密钥本身，而不是 ***",
     "presharedKeyInvalid": "对等体 {name}：预共享密钥必须是 {size} 字节数据的 Base64 编码",
     "peerDescriptionTooLong": "对等体 {name}：描述最多 {max} 个字符",
-    "peerDescriptionNewline": "对等体 {name}：描述必须为单行",
     "peerPortRange": "对等体 {name}：端点端口必须是 {min} 到 {max} 之间的数字",
     "keepaliveRange": "对等体 {name}：持久保活必须是 {min} 到 {max} 之间的数字",
     "hostNameUnsupported": "对等体 {name}：此设备不支持以主机名作为端点，请使用 IP 地址",
@@ -41,8 +39,7 @@
     "endpointRequired": "公网端点为必填项",
     "serverPortRequired": "服务器端口为必填项",
     "clientAddressRequired": "客户端地址为必填项",
-    "clientPrivateKeyRequired": "客户端私钥为必填项。请生成密钥对。",
-    "clientKeyRequired": "客户端公钥为必填项。请先生成密钥对。"
+    "clientPrivateKeyRequired": "客户端私钥为必填项。请生成密钥对。"
   },
   "keyVisibility": {
     "show": "显示密钥",
