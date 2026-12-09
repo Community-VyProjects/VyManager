@@ -39,7 +39,7 @@ export function TransceiverDiagnosticsDialog({
     try {
       setStatus(await ethernetService.getTransceiver(interfaceName));
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, t("transceiver.loadFailed")));
+      setError(answeredMessage(err, t("transceiver.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -64,7 +64,7 @@ export function TransceiverDiagnosticsDialog({
       .catch((err) => {
         if (!cancelled) {
           // "" = no backend message; the translated fallback is resolved at render time
-          setError(err instanceof Error ? err.message : answeredMessage(err, ""));
+          setError(answeredMessage(err, ""));
         }
       })
       .finally(() => {

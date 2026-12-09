@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   answeredMessage,
   backendIsReachable,
+  caughtMessage,
   isDisconnectError,
   stackRestartOrder,
   thrownMessage,
@@ -66,6 +67,28 @@ describe("answeredMessage", () => {
     assert.equal(answeredMessage({ message: "x", status: 422, details: { detail: list } }, "translated"), "translated");
     assert.equal(answeredMessage({ message: "x", status: 400, details: { detail: { code: 1 } } }, "translated"), "translated");
     assert.equal(answeredMessage({ message: "x", status: 400, details: { detail: "  " } }, "translated"), "translated");
+  });
+});
+
+describe("caughtMessage", () => {
+  it("gives the message of an Error the try threw itself", () => {
+    assert.equal(caughtMessage(new Error("VLAN ID must be 1-4094"), "translated"), "VLAN ID must be 1-4094");
+  });
+
+  it("gives what the backend answered for an API failure", () => {
+    assert.equal(
+      caughtMessage({ message: "x", status: 400, details: { detail: "Interface eth9 does not exist" } }, "translated"),
+      "Interface eth9 does not exist",
+    );
+  });
+
+  it("gives the fallback for the client's own texts, a detail that is no text and an empty Error", () => {
+    assert.equal(caughtMessage({ message: "HTTP error! status: 500", status: 500 }, "translated"), "translated");
+    assert.equal(caughtMessage({ message: "Network error occurred" }, "translated"), "translated");
+    const list = [{ loc: ["body", "address"], msg: "Field required", type: "missing" }];
+    assert.equal(caughtMessage({ message: "x", status: 422, details: { detail: list } }, "translated"), "translated");
+    assert.equal(caughtMessage(new Error(""), "translated"), "translated");
+    assert.equal(caughtMessage(null, "translated"), "translated");
   });
 });
 

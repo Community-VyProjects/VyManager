@@ -2,29 +2,24 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 
-const dir = "src/components/network";
-const files = readdirSync(dir).filter((name) => name.endsWith(".tsx"));
+// The API client throws plain objects, so `err instanceof Error ? err.message : fallback` never
+// shows what the backend answered. These catches use caughtMessage or answeredMessage instead.
+const sources = [
+  ...readdirSync("src/components/network")
+    .filter((name) => name.endsWith(".tsx"))
+    .map((name) => `src/components/network/${name}`),
+  "src/app/network/nat/page.tsx",
+];
 
-describe("the network components' catches", () => {
-  it("show what the backend answered, not only an Error's message", () => {
-    const hiding: string[] = [];
-    for (const name of files) {
-      const source = readFileSync(`${dir}/${name}`, "utf8");
-      for (const [index, line] of source.split("\n").entries()) {
-        if (/instanceof Error \? err\.message : (?!answeredMessage\(err, )/.test(line)) {
-          hiding.push(`${name}:${index + 1}`);
-        }
+describe("the network screens' catches", () => {
+  it("do not read an Error's message inline", () => {
+    const inline: string[] = [];
+    for (const path of sources) {
+      const source = readFileSync(path, "utf8");
+      for (const match of source.matchAll(/instanceof\s+Error\s*\?\s*[\w.]+\.message\b/g)) {
+        inline.push(`${path}:${source.slice(0, match.index).split("\n").length}`);
       }
     }
-    assert.deepEqual(hiding, []);
-  });
-
-  it("import the shared helper wherever they use it", () => {
-    for (const name of files) {
-      const source = readFileSync(`${dir}/${name}`, "utf8");
-      if (source.includes("answeredMessage(")) {
-        assert.match(source, /^import \{ answeredMessage \} from "@\/lib\/api-error";$/m, name);
-      }
-    }
+    assert.deepEqual(inline, []);
   });
 });

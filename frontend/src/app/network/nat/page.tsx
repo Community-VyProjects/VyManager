@@ -40,6 +40,7 @@ import { buildNatReorderItems } from "@/lib/api/nat-reorder";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import { cn } from "@/lib/utils";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { SourceNATModal } from "@/components/network/SourceNATModal";
 import { DestinationNATModal } from "@/components/network/DestinationNATModal";
@@ -112,7 +113,7 @@ function NATPageInner() {
       setReorderedRules([]);
       setOriginalRules([]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.failedToLoadConfig"));
+      setError(answeredMessage(err, t("page.failedToLoadConfig")));
       console.error("Error fetching NAT config:", err);
     } finally {
       setLoading(false);
@@ -209,7 +210,7 @@ function NATPageInner() {
       await fetchConfig(true);
     } catch (err) {
       console.error("Error saving reordered rules:", err);
-      setError(err instanceof Error ? err.message : t("page.failedToSaveReorder"));
+      setError(caughtMessage(err, t("page.failedToSaveReorder")));
     } finally {
       setSavingReorder(false);
     }

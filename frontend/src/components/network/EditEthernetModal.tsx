@@ -23,7 +23,7 @@ import {
 import { Checkbox } from "@/components/ui/checkbox";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface, EthernetCapabilities, BatchOperation } from "@/lib/api/types/ethernet";
-import { answeredMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { Loader2 } from "lucide-react";
 
 interface EditEthernetModalProps {
@@ -171,7 +171,7 @@ export function EditEthernetModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, "Failed to update interface"));
+      setError(caughtMessage(err, "Failed to update interface"));
     } finally {
       setLoading(false);
     }

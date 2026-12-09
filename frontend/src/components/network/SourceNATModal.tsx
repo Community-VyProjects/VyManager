@@ -17,7 +17,7 @@ import { natService } from "@/lib/api/nat";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import type { SourceNATRule } from "@/lib/api/nat";
-import { answeredMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface SourceNATModalProps {
   open: boolean;
@@ -500,7 +500,7 @@ export function SourceNATModal({ open, onOpenChange, existing, onSuccess, fqdnSu
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, t("sourceModal.createFailed")));
+      setError(caughtMessage(err, t("sourceModal.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -730,7 +730,7 @@ export function SourceNATModal({ open, onOpenChange, existing, onSuccess, fqdnSu
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, t("sourceModal.updateFailed")));
+      setError(caughtMessage(err, t("sourceModal.updateFailed")));
     } finally {
       setLoading(false);
     }

@@ -11,7 +11,7 @@ import { AlertCircle } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { natService } from "@/lib/api/nat";
 import type { StaticNATRule } from "@/lib/api/nat";
-import { answeredMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface StaticNATModalProps {
   open: boolean;
@@ -115,7 +115,7 @@ export function StaticNATModal({ open, onOpenChange, existing, onSuccess }: Stat
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, isEdit ? t("staticModal.updateFailed") : t("staticModal.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("staticModal.updateFailed") : t("staticModal.createFailed")));
     } finally {
       setLoading(false);
     }

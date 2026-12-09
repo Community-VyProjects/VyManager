@@ -17,7 +17,7 @@ import { natService } from "@/lib/api/nat";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { FirewallGroup } from "@/lib/api/types/firewall-groups";
 import type { DestinationNATRule } from "@/lib/api/nat";
-import { answeredMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DestinationNATModalProps {
   open: boolean;
@@ -476,7 +476,7 @@ export function DestinationNATModal({ open, onOpenChange, existing, onSuccess, f
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, t("destModal.createFailed")));
+      setError(caughtMessage(err, t("destModal.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -694,7 +694,7 @@ export function DestinationNATModal({ open, onOpenChange, existing, onSuccess, f
       handleClose();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : answeredMessage(err, t("destModal.updateFailed")));
+      setError(caughtMessage(err, t("destModal.updateFailed")));
     } finally {
       setLoading(false);
     }
