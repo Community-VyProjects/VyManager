@@ -346,6 +346,17 @@ def test_redistribute_table_is_refused_below_a_vrf_on_1_4(version, name):
     assert vrf_protocol_capabilities("bgp", version)["redistribute_table_afis"] == []
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+@pytest.mark.parametrize("name", REDISTRIBUTE_TABLE_SETS)
+def test_redistribute_table_without_a_value_is_an_arity_error(version, name):
+    """The VRF AFI gate does not run on a missing AFI; the arity check answers."""
+    with pytest.raises(ArityError):
+        _run_vrf(version, name, [])
+    builder = VrfBatchBuilder(version)
+    with pytest.raises(ArityError):
+        getattr(builder, _vrf_name(name))(VRF, None)
+
+
 @pytest.mark.parametrize("version", AFTER_1_4)
 @pytest.mark.parametrize("name", REDISTRIBUTE_TABLE_SETS)
 def test_redistribute_table_runs_below_a_vrf_after_1_4(version, name):

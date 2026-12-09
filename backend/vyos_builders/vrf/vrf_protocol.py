@@ -70,14 +70,16 @@ NOT_IN_VRF_TREE: Dict[str, Dict[str, Tuple[str, ...]]] = {
     },
 }
 # Global builder sets whose AFI list is shorter below a VRF: per protocol,
-# the capability list, the mapper method giving it below a VRF, and the set
-# op suffixes it covers (the AFI is the first value). The deletes stay. BGP:
+# the capability list, the mapper method giving it below a VRF, the leaf
+# label for the error, and the set op suffixes it covers (the AFI is the
+# first value). The deletes stay. BGP:
 # 1.4 fails the commit of `redistribute table` under `vrf name <v> protocols
 # bgp` while the global leaf commits; the version split is on the mapper.
-VRF_AFI_LISTS: Dict[str, Dict[str, Tuple[str, Tuple[str, ...]]]] = {
+VRF_AFI_LISTS: Dict[str, Dict[str, Tuple[str, str, Tuple[str, ...]]]] = {
     "bgp": {
         "redistribute_table_afis": (
             "vrf_redistribute_table_afis",
+            "redistribute table",
             ("af_redistribute_table", "af_redistribute_table_metric", "af_redistribute_table_route_map"),
         ),
     },
@@ -91,7 +93,7 @@ def vrf_protocol_capabilities(proto: str, version: str) -> Dict[str, Any]:
     capabilities = builder.get_capabilities()
     for flag in (*DEFAULT_VRF_ONLY.get(proto, {}), *NOT_IN_VRF_TREE.get(proto, {})):
         capabilities["features"][flag] = {**capabilities["features"][flag], "supported": False}
-    for key, (method, _suffixes) in VRF_AFI_LISTS.get(proto, {}).items():
+    for key, (method, _label, _suffixes) in VRF_AFI_LISTS.get(proto, {}).items():
         capabilities[key] = sorted(getattr(builder.m, method)())
     return capabilities
 
@@ -105,13 +107,13 @@ def _require_vrf_support(inner: Any, verb: str, proto: str, suffix: str, value: 
             raise ValueError(f"{proto} {flag.replace('_', '-')} is not supported in a VRF")
     if verb != "set":
         return
-    for method, suffixes in VRF_AFI_LISTS.get(proto, {}).values():
+    for method, label, suffixes in VRF_AFI_LISTS.get(proto, {}).values():
         if suffix not in suffixes:
             continue
         afi = (value or "").split(",", 1)[0]
-        if afi not in getattr(inner.m, method)():
-            leaf = suffix.removeprefix("af_").split("_metric")[0].split("_route_map")[0].replace("_", " ")
-            raise ValueError(f"{proto} {leaf} is not supported for {afi} in a VRF on this device")
+        # No AFI: the builder call below raises the arity error.
+        if afi and afi not in getattr(inner.m, method)():
+            raise ValueError(f"{proto} {label} is not supported for {afi} in a VRF on this device")
 
 
 def vrf_protocol_op_exists(owner: Any, verb: str, proto: str, suffix: Optional[str]) -> bool:

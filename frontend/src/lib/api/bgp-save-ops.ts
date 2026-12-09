@@ -516,7 +516,8 @@ export const blankPeerAf = (): BgpNeighborAddressFamilyConfig => ({ ...BLANK_PEE
 type GroupField =
   | `${"route_map" | "prefix_list" | "filter_list" | "distribute_list"}_${"import" | "export"}`
   | "attribute_unchanged_as_path" | "attribute_unchanged_med" | "attribute_unchanged_next_hop"
-  | "disable_send_community_extended" | "disable_send_community_standard";
+  | "disable_send_community_extended" | "disable_send_community_standard"
+  | "capability_orf_prefix_list_send" | "capability_orf_prefix_list_receive";
 
 /**
  * Ops of one address family of a neighbor or peer-group (`kind`), from the
@@ -547,16 +548,14 @@ export function bgpPeerAfOps(
   };
   // Lab: deleting the last leaf of a group leaves the bare parent node, so
   // the last one out deletes the parent instead.
-  const filled = (field: GroupField) => {
-    const raw = updated[field];
-    return typeof raw === "boolean" ? raw : raw != null && String(raw).trim() !== "";
-  };
-  const wasFilled = (field: GroupField) => {
-    const raw = original[field];
+  const filled = (af: BgpNeighborAddressFamilyConfig, field: GroupField) => {
+    const raw = af[field];
     return typeof raw === "boolean" ? raw : raw != null && String(raw).trim() !== "";
   };
   const group = (parent: string, fields: readonly GroupField[], each: () => void) => {
-    if (fields.some(wasFilled) && !fields.some(filled)) ops.push({ op: op("delete", parent), value: v });
+    const was = fields.some((field) => filled(original, field));
+    const now = fields.some((field) => filled(updated, field));
+    if (was && !now) ops.push({ op: op("delete", parent), value: v });
     else each();
   };
   for (const parent of ["route_map", "prefix_list", "filter_list", "distribute_list"] as const) {
@@ -604,14 +603,10 @@ export function bgpPeerAfOps(
   value(original.unsuppress_map, updated.unsuppress_map, "unsuppress_map");
   flag(original.nexthop_local_unchanged, updated.nexthop_local_unchanged, "nexthop_local_unchanged");
   // ORF: the node goes when both directions go.
-  const orfWas = original.capability_orf_prefix_list_send || original.capability_orf_prefix_list_receive;
-  const orfNow = updated.capability_orf_prefix_list_send || updated.capability_orf_prefix_list_receive;
-  if (orfWas && !orfNow) {
-    ops.push({ op: op("delete", "capability_orf"), value: v });
-  } else {
-    flag(original.capability_orf_prefix_list_send, updated.capability_orf_prefix_list_send, "capability_orf_prefix_list_send");
-    flag(original.capability_orf_prefix_list_receive, updated.capability_orf_prefix_list_receive, "capability_orf_prefix_list_receive");
-  }
+  const orf = ["capability_orf_prefix_list_send", "capability_orf_prefix_list_receive"] as const;
+  group("capability_orf", orf, () => {
+    for (const field of orf) flag(original[field], updated[field], field);
+  });
   // Conditional advertisement: the node goes with its advertise-map.
   const caWas = text(original.conditionally_advertise_advertise_map);
   const caNow = text(updated.conditionally_advertise_advertise_map);

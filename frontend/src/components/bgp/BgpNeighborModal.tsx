@@ -713,10 +713,10 @@ export function BgpNeighborModal({
                     id="bgp-neighbor-remote-as"
                     value={remoteAs}
                     onChange={(e) => setRemoteAs(e.target.value)}
-                    placeholder={t(remoteAsAuto ? "form.remoteAsPlaceholderAuto" : "neighborModal.remoteAsPlaceholder")}
+                    placeholder={t(remoteAsAuto ? "neighborModal.interfaceRemoteAsPlaceholder" : "neighborModal.remoteAsPlaceholder")}
                   />
                   <p className="text-xs text-muted-foreground">
-                    {t("neighborModal.remoteAsHelp")}
+                    {t("neighborModal.remoteAsHelp", { auto: String(remoteAsAuto) })}
                   </p>
                 </div>
                 )}
@@ -1177,7 +1177,7 @@ export function BgpNeighborModal({
                       type="number"
                       value={ebgpMultihop}
                       onChange={(e) => setEbgpMultihop(e.target.value)}
-                      placeholder={t("neighborModal.ebgpMultihopPlaceholder")}
+                      placeholder={t("neighborModal.ebgpMultihopPlaceholder", { ...EBGP_MULTIHOP_RANGE })}
                       min={EBGP_MULTIHOP_RANGE.min}
                       max={EBGP_MULTIHOP_RANGE.max}
                     />
