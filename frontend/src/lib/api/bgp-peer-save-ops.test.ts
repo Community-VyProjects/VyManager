@@ -337,7 +337,7 @@ describe("bgpNeighborInterfaceProblem local-as", () => {
       );
     }
   });
-  it("allows local-as on an internal, eBGP or unknown session (lab: internal commits)", () => {
+  it("allows local-as on an internal or eBGP session, auto counting as eBGP (lab: internal commits)", () => {
     for (const asn of ["internal", "external", "65001", "auto"]) {
       assert.equal(bgpNeighborInterfaceProblem({ mode: "standard", remoteAs: asn, peerGroup: "" }, ctx), null, asn);
     }
@@ -384,8 +384,8 @@ describe("bgpNeighborInterfaceProblem against the session's peer group", () => {
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65001" }), "form.localAsIsRemoteAs");
     assert.equal(key({ mode: "v6only", remoteAs: "", peerGroup: "PG" }, { localAs: "065001" }), "form.localAsIsRemoteAs");
     assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "PG" }, { localAs: "65100" }), null);
-    // `auto` is not known.
-    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { localAs: "65100" }), null);
+    // An inherited `auto` does not hide a local-as equal to the system AS.
+    assert.equal(key({ mode: "standard", remoteAs: "", peerGroup: "AUTO" }, { localAs: "65000" }), "form.localAsIsSystemAs");
   });
 
   it("keeps the peer group all internal or all external", () => {
