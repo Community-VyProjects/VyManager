@@ -20,7 +20,8 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
-import { MONITORING_PORT_RANGE, firstOutOfRange } from "@/lib/api/service-monitoring-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
+import { MONITORING_PORT_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface TelegrafInfluxDBModalProps {
   open: boolean;
@@ -71,9 +72,9 @@ export function TelegrafInfluxDBModal({
       setError(t("common.fieldRequired", { field: t("telegraf.influxdb.organization") }));
       return;
     }
-    const bad = firstOutOfRange([[t("common.port"), port, MONITORING_PORT_RANGE]]);
+    const bad = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     setSubmitting(true);

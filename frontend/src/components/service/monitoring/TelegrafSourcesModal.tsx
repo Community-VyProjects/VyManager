@@ -149,7 +149,7 @@ export function TelegrafSourcesModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="telegraf-vrf">VRF</Label>
+            <Label htmlFor="telegraf-vrf">{tc("vrf")}</Label>
             <VrfSelect
               id="telegraf-vrf"
               value={vrf}
@@ -206,6 +206,7 @@ export function TelegrafSourcesModal({
                     size="icon"
                     className="h-8 w-8 shrink-0 text-destructive"
                     onClick={() => setGlobalTags((prev) => prev.filter((_, i) => i !== index))}
+                    aria-label={tc("removeValue", { value: tag.name })}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>

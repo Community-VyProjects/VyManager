@@ -8,7 +8,6 @@ import {
   MONITORING_PORT_RANGE,
   OSPF_INSTANCE_RANGE,
   ZABBIX_LOG_SIZE_RANGE,
-  firstOutOfRange,
   normalizeOspfInstance,
 } from "./service-monitoring-ranges";
 
@@ -24,23 +23,6 @@ describe("service monitoring ranges", () => {
     assert.deepEqual(OSPF_INSTANCE_RANGE, { min: 1, max: 65535 });
   });
 
-  it("names the first field outside its range and lets blank fields pass", () => {
-    assert.equal(firstOutOfRange([["Port", "", MONITORING_PORT_RANGE]]), null);
-    assert.equal(firstOutOfRange([["Port", " 9100 ", MONITORING_PORT_RANGE]]), null);
-    assert.deepEqual(firstOutOfRange([["Port", "0", MONITORING_PORT_RANGE]]), { label: "Port", min: 1, max: 65535 });
-    assert.deepEqual(firstOutOfRange([["Port", "65536", MONITORING_PORT_RANGE]]), { label: "Port", min: 1, max: 65535 });
-    assert.deepEqual(firstOutOfRange([["Port", "80.5", MONITORING_PORT_RANGE]]), { label: "Port", min: 1, max: 65535 });
-    assert.deepEqual(
-      firstOutOfRange([
-        ["Port", "80", MONITORING_PORT_RANGE],
-        ["Log size", "2048", ZABBIX_LOG_SIZE_RANGE],
-        ["Timeout", "99", BLACKBOX_TIMEOUT_RANGE],
-      ]),
-      { label: "Log size", min: 0, max: 1024 }
-    );
-    assert.equal(firstOutOfRange([["Log size", "0", ZABBIX_LOG_SIZE_RANGE]]), null);
-  });
-
   it("stores OSPF instance ids without leading zeros and keeps other text for the range check", () => {
     assert.equal(normalizeOspfInstance(" 007 "), "7");
     assert.equal(normalizeOspfInstance("65535"), "65535");
@@ -48,29 +30,46 @@ describe("service monitoring ranges", () => {
     assert.equal(normalizeOspfInstance("1e3"), "1e3");
   });
 
-  it("checks every numeric field of the monitoring dialogs before saving", () => {
+  it("checks every numeric field of the monitoring dialogs with the shared helper before saving", () => {
     const cases: [string, string[]][] = [
       ["ZabbixModal", [
-        "MONITORING_PORT_RANGE",
-        "caps.features.zabbix_agent.timeout",
-        "caps.features.zabbix_agent.limits.buffer_flush_interval",
-        "caps.features.zabbix_agent.limits.buffer_size",
-        "ZABBIX_LOG_SIZE_RANGE",
+        "port: MONITORING_PORT_RANGE",
+        "timeout: timeoutRange",
+        "bufferFlushInterval: flushRange",
+        "bufferSize: bufferSizeRange",
+        "logSize: ZABBIX_LOG_SIZE_RANGE",
+        "{ activePort: MONITORING_PORT_RANGE }",
       ]],
-      ["PrometheusExporterModal", ["MONITORING_PORT_RANGE", "OSPF_INSTANCE_RANGE"]],
-      ["TelegrafPrometheusClientModal", ["MONITORING_PORT_RANGE"]],
-      ["TelegrafInfluxDBModal", ["MONITORING_PORT_RANGE"]],
-      ["TelegrafLokiModal", ["MONITORING_PORT_RANGE"]],
-      ["BlackboxModuleModal", ["BLACKBOX_TIMEOUT_RANGE"]],
-      ["NetworkEventModal", ["caps.features.network_event.queue_size"]],
+      ["PrometheusExporterModal", ["{ port: MONITORING_PORT_RANGE }", "inRange(id, OSPF_INSTANCE_RANGE)"]],
+      ["TelegrafPrometheusClientModal", ["{ port: MONITORING_PORT_RANGE }"]],
+      ["TelegrafInfluxDBModal", ["{ port: MONITORING_PORT_RANGE }"]],
+      ["TelegrafLokiModal", ["{ port: MONITORING_PORT_RANGE }"]],
+      ["BlackboxModuleModal", ["{ timeout: BLACKBOX_TIMEOUT_RANGE }"]],
+      ["NetworkEventModal", ["{ queueSize: queueSizeRange }", "caps.features.network_event.queue_size"]],
     ];
-    for (const [name, ranges] of cases) {
+    for (const [name, needles] of cases) {
       const src = modal(name);
-      assert.ok(src.includes("firstOutOfRange("), name);
-      assert.ok(src.includes('t("common.fieldRange"'), name);
-      for (const range of ranges) assert.ok(src.includes(range), `${name} ${range}`);
+      assert.ok(src.includes('from "@/lib/validators/number-range"'), name);
+      assert.ok(src.includes("firstRangeProblem("), name);
+      assert.ok(src.includes('"common.fieldRange"'), name);
+      for (const needle of needles) assert.ok(src.includes(needle), `${name} ${needle}`);
       // Inputs carry the same bounds instead of hand-copied numbers.
       assert.doesNotMatch(src, /min=\{\d|max=\{\d/, name);
+    }
+  });
+
+  it("saves a Zabbix active server typed but not added, and labels its row controls", () => {
+    const src = modal("ZabbixModal");
+    assert.ok(src.includes("servers_active: withActiveServer(serversActive, activeAddrInput, activePortInput)"));
+    assert.ok(src.includes('aria-label={tc("addValue", { label: t("zabbix.activeServers") })}'));
+    assert.ok(src.includes('aria-label={tc("removeValue", { value: s.address })}'));
+  });
+
+  it("labels VRF pickers with the common key", () => {
+    for (const name of ["ZabbixModal", "PrometheusExporterModal", "TelegrafSourcesModal"]) {
+      const src = modal(name);
+      assert.ok(src.includes('{tc("vrf")}</Label>'), name);
+      assert.ok(!src.includes(">VRF</Label>"), name);
     }
   });
 });

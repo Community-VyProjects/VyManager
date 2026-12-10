@@ -184,6 +184,7 @@
     "passiveServers": "Passive Servers",
     "serverPlaceholder": "e.g. 192.168.1.10",
     "activeServers": "Active Servers",
+    "activeServerPort": "Active server port",
     "address": "Address",
     "portOptional": "Port (optional)",
     "authentication": "Authentication",

@@ -21,7 +21,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
-import { firstOutOfRange } from "@/lib/api/service-monitoring-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 
 interface NetworkEventModalProps {
   open: boolean;
@@ -59,9 +59,9 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
-    const bad = firstOutOfRange([[t("networkEvent.queueSize"), queueSize, queueSizeRange]]);
+    const bad = firstRangeProblem({ queueSize }, { queueSize: queueSizeRange });
     if (bad) {
-      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      setError(t("common.fieldRange", { field: t("networkEvent.queueSize"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     setSubmitting(true);

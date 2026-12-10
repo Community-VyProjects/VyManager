@@ -28,13 +28,8 @@ import {
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import {
-  MONITORING_PORT_RANGE,
-  OSPF_INSTANCE_RANGE,
-  firstOutOfRange,
-  normalizeOspfInstance,
-} from "@/lib/api/service-monitoring-ranges";
-import { inRange } from "@/lib/validators/number-range";
+import { MONITORING_PORT_RANGE, OSPF_INSTANCE_RANGE, normalizeOspfInstance } from "@/lib/api/service-monitoring-ranges";
+import { firstRangeProblem, inRange } from "@/lib/validators/number-range";
 
 type ExporterType = "node" | "frr" | "blackbox";
 
@@ -97,9 +92,9 @@ export function PrometheusExporterModal({
       setError(t("telegraf.frrMetricsVrfMismatch"));
       return;
     }
-    const badField = firstOutOfRange([[t("common.port"), port, MONITORING_PORT_RANGE]]);
+    const badField = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
     if (badField) {
-      setError(t("common.fieldRange", { field: badField.label, min: badField.min, max: badField.max }));
+      setError(t("common.fieldRange", { field: t("common.port"), min: badField.range.min, max: badField.range.max }));
       return;
     }
     // A pending id is normalized like an added chip; each id must be a whole number in the lab range.

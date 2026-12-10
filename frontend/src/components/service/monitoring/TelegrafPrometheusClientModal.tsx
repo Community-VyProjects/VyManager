@@ -22,8 +22,9 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
+import { firstRangeProblem } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { MONITORING_PORT_RANGE, firstOutOfRange } from "@/lib/api/service-monitoring-ranges";
+import { MONITORING_PORT_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface TelegrafPrometheusClientModalProps {
   open: boolean;
@@ -67,9 +68,9 @@ export function TelegrafPrometheusClientModal({
   };
 
   const handleSubmit = async () => {
-    const bad = firstOutOfRange([[t("common.port"), port, MONITORING_PORT_RANGE]]);
+    const bad = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
     if (bad) {
-      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      setError(t("common.fieldRange", { field: t("common.port"), min: bad.range.min, max: bad.range.max }));
       return;
     }
     // The mask is never sent, so typing it with no stored password would set nothing.

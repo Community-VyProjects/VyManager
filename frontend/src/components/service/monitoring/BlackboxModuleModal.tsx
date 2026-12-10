@@ -22,7 +22,8 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
-import { BLACKBOX_TIMEOUT_RANGE, firstOutOfRange } from "@/lib/api/service-monitoring-ranges";
+import { firstRangeProblem } from "@/lib/validators/number-range";
+import { BLACKBOX_TIMEOUT_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface BlackboxModuleModalProps {
   open: boolean;
@@ -79,8 +80,8 @@ export function BlackboxModuleModal({
     if (moduleType === "dns" && !queryName.trim()) {
       return t("common.fieldRequired", { field: t("blackbox.queryNameFqdn") });
     }
-    const bad = firstOutOfRange([[t("blackbox.timeoutSeconds"), timeout, BLACKBOX_TIMEOUT_RANGE]]);
-    if (bad) return t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max });
+    const bad = firstRangeProblem({ timeout }, { timeout: BLACKBOX_TIMEOUT_RANGE });
+    if (bad) return t("common.fieldRange", { field: t("blackbox.timeoutSeconds"), min: bad.range.min, max: bad.range.max });
     return null;
   };
 

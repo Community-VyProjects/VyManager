@@ -26,12 +26,9 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
+import { firstRangeProblem, type NumberRange } from "@/lib/validators/number-range";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import {
-  MONITORING_PORT_RANGE,
-  ZABBIX_LOG_SIZE_RANGE,
-  firstOutOfRange,
-} from "@/lib/api/service-monitoring-ranges";
+import { MONITORING_PORT_RANGE, ZABBIX_LOG_SIZE_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -98,12 +95,15 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
   const bufferSizeRange = caps.features.zabbix_agent.limits.buffer_size;
 
   /** The active-server port typed in the add row, when it is outside the lab range. */
-  const activePortProblem = () => firstOutOfRange([[t("zabbix.portOptional"), activePortInput, MONITORING_PORT_RANGE]]);
+  const activePortProblem = () =>
+    firstRangeProblem({ activePort: activePortInput }, { activePort: MONITORING_PORT_RANGE });
+  const rangeError = (field: string, range: NumberRange) =>
+    t("common.fieldRange", { field, min: range.min, max: range.max });
 
   const addActiveServer = () => {
     const bad = activePortProblem();
     if (bad) {
-      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      setError(rangeError(t("zabbix.activeServerPort"), bad.range));
       return;
     }
     setError(null);
@@ -127,16 +127,30 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
       setError(t("common.fieldRequired", { field: t("zabbix.passiveServers") }));
       return;
     }
-    const bad =
-      firstOutOfRange([
-        [t("common.port"), port, MONITORING_PORT_RANGE],
-        [t("prometheus.timeout"), timeout, timeoutRange],
-        [t("zabbix.flushInterval"), bufferFlushInterval, flushRange],
-        [t("zabbix.bufferSize"), bufferSize, bufferSizeRange],
-        [t("zabbix.logSizeMb"), logSize, ZABBIX_LOG_SIZE_RANGE],
-      ]) ?? (activeAddrInput.trim() ? activePortProblem() : null);
+    const bad = firstRangeProblem(
+      { port, timeout, bufferFlushInterval, bufferSize, logSize },
+      {
+        port: MONITORING_PORT_RANGE,
+        timeout: timeoutRange,
+        bufferFlushInterval: flushRange,
+        bufferSize: bufferSizeRange,
+        logSize: ZABBIX_LOG_SIZE_RANGE,
+      }
+    );
     if (bad) {
-      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      const labels = {
+        port: t("common.port"),
+        timeout: t("prometheus.timeout"),
+        bufferFlushInterval: t("zabbix.flushInterval"),
+        bufferSize: t("zabbix.bufferSize"),
+        logSize: t("zabbix.logSizeMb"),
+      };
+      setError(rangeError(labels[bad.field], bad.range));
+      return;
+    }
+    const badActive = activeAddrInput.trim() ? activePortProblem() : null;
+    if (badActive) {
+      setError(rangeError(t("zabbix.activeServerPort"), badActive.range));
       return;
     }
     const id = pskId.trim();
