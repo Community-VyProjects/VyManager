@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { AlertCircle, Settings2 } from "lucide-react";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
 import { failedSaveMessage } from "./dhcp-save";
@@ -49,6 +50,8 @@ export function DHCPServerSettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [listenAddresses, setListenAddresses] = useState<string[]>([]);
   const [listenInterfaces, setListenInterfaces] = useState<string[]>([]);
+  // Text still in the listen-address add box; saved with the list so a typed value is not lost.
+  const [pendingAddress, setPendingAddress] = useState("");
   const [hostfileUpdate, setHostfileUpdate] = useState(false);
   const [hostDeclName, setHostDeclName] = useState(false);
   const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
@@ -63,6 +66,7 @@ export function DHCPServerSettingsModal({
     setError(null);
     setListenAddresses([...(globalConfig.listen_addresses ?? [])]);
     setListenInterfaces([...(globalConfig.listen_interfaces ?? [])]);
+    setPendingAddress("");
     setHostfileUpdate(globalConfig.hostfile_update);
     setHostDeclName(globalConfig.host_decl_name);
     const loaded = catalogDraftFrom(globalLeaves, globalConfig.catalog);
@@ -83,7 +87,7 @@ export function DHCPServerSettingsModal({
       );
       const result = await dhcpServerService.saveGlobalSettings(globalConfig, {
         ...globalConfig,
-        listen_addresses: listenAddresses,
+        listen_addresses: withPendingValue(listenAddresses, pendingAddress),
         listen_interfaces: canListenInterface ? listenInterfaces : (globalConfig.listen_interfaces ?? []),
         hostfile_update: hostfileUpdate,
         host_decl_name: canHostDeclName ? hostDeclName : globalConfig.host_decl_name,
@@ -127,6 +131,8 @@ export function DHCPServerSettingsModal({
             values={listenAddresses}
             placeholder="192.168.1.1"
             onChange={setListenAddresses}
+            draft={pendingAddress}
+            onDraftChange={setPendingAddress}
           />
 
           {canListenInterface && (

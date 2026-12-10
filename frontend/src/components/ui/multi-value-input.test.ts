@@ -3,6 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
+import { withPendingValue } from "../../lib/multi-value-pending";
 
 // The multi-value chip editor is one shared control. These checks catch a screen
 // growing its own copy again, or the control moving back into a feature folder.
@@ -67,5 +68,33 @@ describe("multi-value input", () => {
     const src = read("src/components/service/dhcp-server/DHCPServerSettingsModal.tsx");
     assert.ok(src.includes("<InterfaceMultiSelect"));
     assert.ok(!src.includes("<InterfaceSelect"));
+  });
+
+  it("gives every service chip list an editor and saves its pending text", () => {
+    const lists: [string, string, string][] = [
+      ["src/components/service/conntrack-sync/ConntrackSyncModal.tsx", "draft.listen_addresses", "pendingListen"],
+      ["src/components/service/conntrack-sync/ConntrackSyncModal.tsx", "draft.ignore_addresses", "pendingIgnore"],
+      ["src/components/service/dhcp-server/DHCPServerSettingsModal.tsx", "listenAddresses", "pendingAddress"],
+    ];
+    for (const [file, values, pending] of lists) {
+      const src = read(file);
+      assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
+      assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
+      assert.ok(src.includes(`withPendingValue(${values}, ${pending})`), `${file} ${pending} saved`);
+      assert.ok(!/addToList|removeFromList|addAddress/.test(src), file);
+    }
+  });
+
+  it("merges the pending add-box text once, trimmed", () => {
+    assert.deepEqual(withPendingValue(["10.0.0.1"], " 10.0.0.2 "), ["10.0.0.1", "10.0.0.2"]);
+    assert.deepEqual(withPendingValue(["10.0.0.1"], "10.0.0.1"), ["10.0.0.1"]);
+    assert.deepEqual(withPendingValue(["10.0.0.1"], "   "), ["10.0.0.1"]);
+    assert.deepEqual(withPendingValue([], ""), []);
+  });
+
+  it("lets the conntrack interface pickers load and report their own list", () => {
+    const src = read("src/components/service/conntrack-sync/ConntrackSyncModal.tsx");
+    assert.ok(!src.includes("getAllInterfaces"));
+    assert.ok(!src.includes("interfaces={"));
   });
 });

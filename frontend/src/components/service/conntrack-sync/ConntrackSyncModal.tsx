@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -33,10 +33,10 @@ import {
   type ConntrackSyncInterfaceDraft,
 } from "@/lib/api/conntrack-sync-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
@@ -52,26 +52,10 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-  const [interfacesLoading, setInterfacesLoading] = useState(true);
-
   const [draft, setDraft] = useState<ConntrackSyncDraft>(() => conntrackSyncDraft(config));
-
-  useEffect(() => {
-    let active = true;
-    showService
-      .getAllInterfaces()
-      .then((res) => {
-        if (active) setAvailableInterfaces([...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)));
-      })
-      .catch(() => {/* non-critical */})
-      .finally(() => {
-        if (active) setInterfacesLoading(false);
-      });
-    return () => {
-      active = false;
-    };
-  }, []);
+  // Text still in the address add boxes; saved with the lists so a typed value is not lost.
+  const [pendingListen, setPendingListen] = useState("");
+  const [pendingIgnore, setPendingIgnore] = useState("");
 
   function update<K extends keyof ConntrackSyncDraft>(field: K, value: ConntrackSyncDraft[K]) {
     setDraft((prev) => ({ ...prev, [field]: value }));
@@ -104,7 +88,12 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
   }
 
   async function handleSubmit() {
-    const problem = conntrackSyncProblem(draft, features);
+    const submitted: ConntrackSyncDraft = {
+      ...draft,
+      listen_addresses: withPendingValue(draft.listen_addresses, pendingListen),
+      ignore_addresses: withPendingValue(draft.ignore_addresses, pendingIgnore),
+    };
+    const problem = conntrackSyncProblem(submitted, features);
     if (problem) {
       setError(t(`validation.${problem.key}`, problem.values));
       return;
@@ -112,7 +101,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
     setError(null);
     setSaving(true);
     try {
-      await onSubmit(draft);
+      await onSubmit(submitted);
     } catch (err) {
       setError((err as ApiError).message || t("modal.unexpectedError"));
     } finally {
@@ -122,7 +111,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
 
   return (
     <Dialog open onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-2xl h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader>
           <DialogTitle>{t("modal.title")}</DialogTitle>
           <DialogDescription>
@@ -147,8 +136,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
           </TabsList>
 
           {/* ── Tab 1: Interfaces ── */}
-          <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col">
-            <ScrollArea className="flex-1 pr-4">
+          <TabsContent value="interfaces" className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <ScrollArea className="flex-1 pr-4 min-h-0">
               <div className="space-y-3 py-2">
                 {draft.interfaces.length === 0 && (
                   <div className="border border-dashed rounded-md p-6 text-center text-sm text-muted-foreground">
@@ -164,12 +153,10 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                         id={`conntrack-iface-${index}`}
                         value={row.name}
                         onValueChange={(val) => updateIfaceRow(index, "name", val)}
-                        disabled={interfacesLoading}
-                        interfaces={availableInterfaces.filter(
-                          (iface) =>
-                            iface.name === row.name ||
-                            !draft.interfaces.some((r, i) => i !== index && r.name === iface.name)
-                        )}
+                        filter={(iface) =>
+                          iface.name === row.name ||
+                          !draft.interfaces.some((r, i) => i !== index && r.name === iface.name)
+                        }
                         placeholder={tc("selectInterface")}
                         emptyText={t("modal.noInterfacesFound")}
                       />
@@ -199,7 +186,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                       size="icon"
                       type="button"
                       className="text-destructive hover:text-destructive mb-0"
-                      aria-label={tc("remove")}
+                      aria-label={tc("removeValue", { value: row.name || t("modal.interface") })}
                       onClick={() => removeIfaceRow(index)}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -207,7 +194,7 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   </div>
                 ))}
 
-                <Button variant="outline" size="sm" className="mt-1" onClick={addIfaceRow}>
+                <Button type="button" variant="outline" size="sm" className="mt-1" onClick={addIfaceRow}>
                   <Plus className="h-4 w-4 mr-1.5" />
                   {tc("addInterface")}
                 </Button>
@@ -216,8 +203,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
           </TabsContent>
 
           {/* ── Tab 2: Protocols & Failover ── */}
-          <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col">
-            <ScrollArea className="flex-1 pr-4">
+          <TabsContent value="protocols" className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <ScrollArea className="flex-1 pr-4 min-h-0">
               <div className="space-y-6 py-2">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.acceptProtocols")}</Label>
@@ -271,8 +258,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
           </TabsContent>
 
           {/* ── Tab 3: Advanced ── */}
-          <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col">
-            <ScrollArea className="flex-1 pr-4">
+          <TabsContent value="advanced" className="flex-1 overflow-hidden flex flex-col min-h-0">
+            <ScrollArea className="flex-1 pr-4 min-h-0">
               <div className="space-y-6 py-2">
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.queueSizes")}</Label>
@@ -343,6 +330,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   values={draft.listen_addresses}
                   placeholder={t("modal.listenAddressPlaceholder")}
                   onChange={(values) => update("listen_addresses", values)}
+                  draft={pendingListen}
+                  onDraftChange={setPendingListen}
                 />
 
                 <MultiValueInput
@@ -351,6 +340,8 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   values={draft.ignore_addresses}
                   placeholder={t("modal.ignoreAddressPlaceholder")}
                   onChange={(values) => update("ignore_addresses", values)}
+                  draft={pendingIgnore}
+                  onDraftChange={setPendingIgnore}
                 />
 
                 <div className="space-y-3">
