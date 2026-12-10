@@ -3,8 +3,9 @@
 API endpoints for managing VyOS NTP (Network Time Protocol) configuration.
 
 Version differences:
-  timestamp interface receive-filter exists only on 1.5. The mapper subclass
-  owns that path. This router does not branch on the version string.
+  local-stratum, ptp, source-address, source-interface, timestamp and the
+  server interleave/ptp flags exist only on 1.5. The mapper subclass owns
+  those paths. This router does not branch on the version string.
 
 Endpoints:
   GET  /vyos/ntp/capabilities  — version-aware feature flags
@@ -38,25 +39,34 @@ router = APIRouter(prefix="/vyos/ntp", tags=["ntp"])
 class NTPServer(BaseModel):
     """A single upstream NTP server and its flags."""
     name: str
+    interleave: bool = False
     noselect: bool = False
     nts: bool = False
     pool: bool = False
     prefer: bool = False
+    ptp: bool = False
 
 
 class NTPTimestampInterface(BaseModel):
-    """Per-interface NIC receive timestamp filter (VyOS 1.5+)."""
+    """Hardware timestamping on one interface (VyOS 1.5+)."""
     interface: str
-    receive_filter: str
+    receive_filter: Optional[str] = None
 
 
 class NTPConfig(BaseModel):
     """Full NTP service configuration."""
+    configured: bool = False
     allow_clients: List[str] = []
-    interfaces: List[str] = []
+    interface: Optional[str] = None
     leap_second: Optional[str] = None
     listen_addresses: List[str] = []
+    local_stratum: Optional[str] = None
+    ptp: bool = False
+    ptp_port: Optional[str] = None
     servers: List[NTPServer] = []
+    source_addresses: List[str] = []
+    source_interface: Optional[str] = None
+    timestamp: bool = False
     timestamp_interfaces: List[NTPTimestampInterface] = []
     vrf: Optional[str] = None
 
@@ -147,7 +157,7 @@ async def ntp_batch_configure(http_request: Request, body: NTPBatchRequest):
             for operation in body.operations:
                 call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
-            # The mapper rejects a timestamp leaf this device version does not have.
+            # The mapper rejects a 1.5-only leaf this device version does not have.
             raise HTTPException(status_code=400, detail=str(e))
 
         response = await run_in_threadpool(service.execute_batch, builder)

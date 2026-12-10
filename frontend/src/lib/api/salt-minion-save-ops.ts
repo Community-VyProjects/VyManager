@@ -4,6 +4,7 @@ import type {
   SaltMinionConfig,
 } from "./salt-minion";
 import { canonicalAddress, isIPAddress } from "./bgp-ranges";
+import { isIPAddressOrFqdn } from "./ip-address-leaf";
 
 export interface SaltMinionIntervalRange {
   min: number;
@@ -57,15 +58,9 @@ export function normalizeDraft(draft: SaltMinionDraft): SaltMinionDraft {
   };
 }
 
-/** Lab `fqdn` validator: a letter or digit, then letters, digits, `-` and `.`. */
-const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
-
 /** A `master` value the lab ip-address or fqdn validator takes. */
 export function isSaltMasterAddress(value: string): boolean {
-  const master = text(value);
-  // ipaddrcheck rejects an IPv6 address with a dotted IPv4 tail (::ffff:192.0.2.1).
-  const dottedIPv6 = master.includes(":") && master.includes(".");
-  return (isIPAddress(master) && !dottedIPv6) || FQDN.test(master);
+  return isIPAddressOrFqdn(value);
 }
 
 export type SaltMinionProblem =

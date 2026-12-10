@@ -39,6 +39,7 @@
   "selectInterface": "Select interface",
   "shown": {
     "accept": "accept",
+    "all": "all",
     "allow": "allow",
     "always": "always",
     "any": "any",

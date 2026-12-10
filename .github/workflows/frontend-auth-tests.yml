@@ -339,6 +339,10 @@ jobs:
         working-directory: frontend
         run: npm run test:ssh-save
 
+      - name: Run NTP save-op tests
+        working-directory: frontend
+        run: npm run test:ntp-save
+
       - name: Run DNS forwarding save-op tests
         working-directory: frontend
         run: npm run test:dns-forwarding-save

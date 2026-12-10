@@ -7,3 +7,12 @@ import { isIPAddress } from "./bgp-ranges";
 export function isIPAddressLeaf(value: string): boolean {
   return isIPAddress(value) && !(value.includes(":") && value.includes("."));
 }
+
+/** Lab `fqdn` validator: a letter or digit, then letters, digits, `-` and `.`. */
+const FQDN = /^[A-Za-z0-9][-.A-Za-z0-9]*$/;
+
+/** A value the lab `ip-address` or `fqdn` validator takes (surrounding spaces ignored). */
+export function isIPAddressOrFqdn(value: string): boolean {
+  const text = value.trim();
+  return isIPAddressLeaf(text) || FQDN.test(text);
+}
