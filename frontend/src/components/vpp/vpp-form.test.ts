@@ -134,7 +134,7 @@ describe("VPP dialogs", () => {
     assert.ok(!s.includes("|| undefined"));
     // Each vif row's add box has its own id, so its datalist id is unique too.
     assert.ok(s.includes("id={`vpp-vif-${i}-addresses`}"));
-    assert.ok(source("../service/webproxy/MultiValueInput.tsx").includes("id ? `${id}-options`"));
+    assert.ok(source("../ui/multi-value-input.tsx").includes("id ? `${id}-options`"));
   });
 
   it("reads value lists only from capabilities", () => {

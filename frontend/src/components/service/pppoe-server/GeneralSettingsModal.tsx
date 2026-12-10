@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2, Settings } from "lucide-react";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { pppoeServerService, PPPoECapabilities, PPPoEConfigResponse } from "@/lib/api/pppoe-server";
 import { generalProblem, PPPOE_RANGES, type PPPoEGeneralDraft } from "@/lib/api/pppoe-server-save-ops";
 import type { ApiError } from "@/lib/types/api";

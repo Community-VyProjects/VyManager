@@ -21,7 +21,7 @@ import { Loader2, Pencil, Plus, Trash2, X } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import {
   routerAdvertService,
   type NumericRange,

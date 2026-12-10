@@ -12,7 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { MapPin } from "lucide-react";
 import { systemSettingsService, type StaticHostEntry } from "@/lib/api/system-settings";
 import { useSettingsSave } from "./EditableCard";

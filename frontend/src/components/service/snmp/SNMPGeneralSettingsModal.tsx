@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { snmpService, SNMPConfig, SNMPCapabilities } from "@/lib/api/snmp";
 import {

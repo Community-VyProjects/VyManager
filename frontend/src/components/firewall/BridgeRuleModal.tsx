@@ -24,7 +24,7 @@ import {
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { RefreshCw } from "lucide-react";
 import { bridgeFirewallService, type BridgeCapabilities, type BridgeRule } from "@/lib/api/firewall-bridge";

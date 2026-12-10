@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { nhrpService, type NhrpCapabilities, type NhrpNhsEntry, type NhrpTunnel } from "@/lib/api/nhrp";
 import { nhrpNhsDraft, nhrpNhsProblem, type NhrpNhsDraft } from "@/lib/api/nhrp-save-ops";
 import type { ApiError } from "@/lib/types/api";

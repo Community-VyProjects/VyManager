@@ -27,7 +27,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import type { InterfaceName } from "@/lib/api/show";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { ArrowLeft, ChevronRight, Loader2, Plus, Trash2 } from "lucide-react";
 import { vppService, type VppAnyConfig, type VppCapabilities, type VppSubType } from "@/lib/api/vpp";
 import {

@@ -16,7 +16,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { MultiValueInput } from "./MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { WebProxyConfig, WebProxyCapabilities } from "@/lib/api/webproxy";
 
 interface Props {

@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { natService, type CGNATInternalPool } from "@/lib/api/nat";
 import { internalPoolProblem, type CGNATInternalPoolFields } from "@/lib/api/cgnat-save-ops";
 import type { ApiError } from "@/lib/types/api";

@@ -17,7 +17,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { dhcpRelayService, DHCPRelayCapabilities, DHCPRelayConfig } from "@/lib/api/dhcp-relay";
 import {

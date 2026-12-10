@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import { snmpService, SNMPv3View } from "@/lib/api/snmp";
 import {
