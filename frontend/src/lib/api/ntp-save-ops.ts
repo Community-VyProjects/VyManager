@@ -245,8 +245,8 @@ export function ntpSettingsProblem(
 /**
  * The ops that turn the stored global settings into `draft`. Fields this
  * device lacks are never emitted. Turning PTP off deletes `ptp` (its port
- * goes with it); removing every stored timestamp row deletes `timestamp`,
- * which the last interface delete would leave as a bare node.
+ * goes with it); an empty timestamp list deletes `timestamp` whenever the
+ * node exists, including the bare node a last interface delete leaves.
  */
 export function ntpSettingsOps(original: NTPConfig, draft: NTPSettingsDraft, caps: Caps): BatchOperation[] {
   const d = normalizeSettings(draft);
@@ -306,7 +306,7 @@ export function ntpSettingsOps(original: NTPConfig, draft: NTPSettingsDraft, cap
     const stored = new Map(original.timestamp_interfaces.map((row) => [row.interface, text(row.receive_filter)]));
     const wanted = new Map(d.timestampInterfaces.map((row) => [row.interface, row.receiveFilter]));
     if (wanted.size === 0) {
-      if (stored.size > 0) ops.push({ op: "delete_timestamp" });
+      if (stored.size > 0 || original.timestamp) ops.push({ op: "delete_timestamp" });
     } else {
       for (const iface of stored.keys()) {
         if (!wanted.has(iface)) ops.push({ op: "delete_timestamp_interface", value: iface });

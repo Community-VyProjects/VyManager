@@ -39,6 +39,7 @@
   "selectInterface": "选择接口",
   "shown": {
     "accept": "接受",
+    "all": "全部",
     "allow": "允许",
     "always": "始终",
     "any": "任意",

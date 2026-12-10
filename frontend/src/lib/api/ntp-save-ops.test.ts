@@ -255,12 +255,14 @@ describe("settings ops", () => {
     );
   });
 
-  it("deletes timestamp when every stored row is removed; an untouched bare node stays", () => {
+  it("deletes timestamp when the list is empty and the node exists, also a bare node", () => {
     assert.deepEqual(record(ntpSettingsOps(STORED, settings({ timestampInterfaces: [] }), V15)), [
       { op: "delete_timestamp" },
     ]);
     const bare = { ...STORED, timestamp_interfaces: [] };
-    assert.deepEqual(ntpSettingsOps(bare, settings({}, bare), V15), []);
+    assert.deepEqual(ntpSettingsOps(bare, settings({}, bare), V15), [{ op: "delete_timestamp" }]);
+    const none = { ...STORED, timestamp: false, timestamp_interfaces: [] };
+    assert.deepEqual(ntpSettingsOps(none, settings({}, none), V15), []);
   });
 
   it("never emits 1.5 ops with 1.4 capabilities", () => {

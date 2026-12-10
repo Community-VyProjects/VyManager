@@ -30,7 +30,8 @@ import {
   type NTPSettingsProblem,
 } from "@/lib/api/ntp-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { ALL_INTERFACES, useLeapSecondLabels, withPending } from "./ntp-form";
+import { ALL_INTERFACES, useLeapSecondLabels } from "./ntp-form";
+import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface NTPGlobalSettingsModalProps {
   open: boolean;
@@ -92,10 +93,10 @@ export function NTPGlobalSettingsModal({
   const handleSubmit = async () => {
     const next: NTPSettingsDraft = {
       ...draft,
-      listenAddresses: withPending(draft.listenAddresses, listenDraft),
-      allowClients: withPending(draft.allowClients, allowDraft),
+      listenAddresses: withPendingValue(draft.listenAddresses, listenDraft),
+      allowClients: withPendingValue(draft.allowClients, allowDraft),
       sourceAddresses: features.source_address.supported
-        ? withPending(draft.sourceAddresses, sourceDraft)
+        ? withPendingValue(draft.sourceAddresses, sourceDraft)
         : draft.sourceAddresses,
     };
     const problem = ntpSettingsProblem(config, next, capabilities);
@@ -136,8 +137,6 @@ export function NTPGlobalSettingsModal({
               setListenDraft(text);
               setError(null);
             }}
-            addLabel={tc("addValue", { label: t("field.listenAddresses") })}
-            removeLabel={(value) => tc("removeValue", { value })}
           />
 
           <MultiValueInput
@@ -151,8 +150,6 @@ export function NTPGlobalSettingsModal({
               setAllowDraft(text);
               setError(null);
             }}
-            addLabel={tc("addValue", { label: t("field.allowClients") })}
-            removeLabel={(value) => tc("removeValue", { value })}
           />
 
           <Separator />
@@ -163,7 +160,7 @@ export function NTPGlobalSettingsModal({
               id="ntp-interface"
               value={draft.interface}
               onValueChange={(value) => update({ interface: value })}
-              noneOption={{ label: tc("none"), value: "" }}
+              noneOption={{ label: t("content.allInterfaces"), value: "" }}
             />
           </div>
 
@@ -185,7 +182,7 @@ export function NTPGlobalSettingsModal({
             <Label htmlFor="ntp-vrf">{tc("vrf")}</Label>
             <VrfSelect
               id="ntp-vrf"
-              placeholder={t("settings.vrfPlaceholder")}
+              noneLabel={t("settings.vrfPlaceholder")}
               value={draft.vrf}
               onValueChange={(vrf) => update({ vrf })}
               extraOptions={[{ label: tc("default"), value: "default" }]}
@@ -252,8 +249,6 @@ export function NTPGlobalSettingsModal({
                 setSourceDraft(text);
                 setError(null);
               }}
-              addLabel={tc("addValue", { label: t("field.sourceAddresses") })}
-              removeLabel={(value) => tc("removeValue", { value })}
             />
           )}
 
@@ -277,10 +272,12 @@ export function NTPGlobalSettingsModal({
                 {draft.timestampInterfaces.map((row, index) => (
                   <div key={row.interface} className="flex items-center gap-2">
                     <span className="font-mono text-sm w-28 truncate" title={row.interface}>
-                      {row.interface}
+                      {row.interface === ALL_INTERFACES ? tc("shown.all") : row.interface}
                     </span>
                     <Label htmlFor={`ntp-timestamp-filter-${index}`} className="sr-only">
-                      {t("settings.receiveFilterFor", { name: row.interface })}
+                      {t("settings.receiveFilterFor", {
+                        name: row.interface === ALL_INTERFACES ? tc("shown.all") : row.interface,
+                      })}
                     </Label>
                     <div className="flex-1">
                       <NamedListSelect
@@ -323,7 +320,7 @@ export function NTPGlobalSettingsModal({
                   extraOptions={
                     listedTimestamp.has(ALL_INTERFACES)
                       ? undefined
-                      : [{ label: ALL_INTERFACES, value: ALL_INTERFACES }]
+                      : [{ label: tc("shown.all"), value: ALL_INTERFACES }]
                   }
                   onValueChange={(name) => {
                     if (!name || listedTimestamp.has(name)) return;

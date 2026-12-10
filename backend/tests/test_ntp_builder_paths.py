@@ -1,9 +1,10 @@
-"""NTP paths, and timestamp receive-filter reads the mapper allowlist.
+"""NTP paths, and the 1.5-only nodes read the mapper allowlist.
 
-validateTmplPath: ``service ntp timestamp`` is absent on VyOS 1.4
-(100.64.64.4) and present on 1.5 (100.64.64.5). Path methods live on the
-1.5 subclass; the factory returns the shared class on 1.4. Capabilities
-and builder ops read that set.
+validateTmplPath: ``local-stratum``, ``ptp`` (+ ``port``), ``source-address``,
+``source-interface``, ``timestamp`` and the server ``interleave``/``ptp``
+flags are absent on VyOS 1.4 (100.64.64.4) and present on 1.5
+(100.64.64.5). Path methods live on the 1.5 subclass; the factory returns
+the shared class on 1.4. Capabilities and builder ops read that set.
 """
 
 import ast

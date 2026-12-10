@@ -21,8 +21,7 @@ import { ntpService, type NTPCapabilities, type NTPConfig, type NTPServer } from
 import { thrownMessage } from "@/lib/api-error";
 import { NTPGlobalSettingsModal } from "./NTPGlobalSettingsModal";
 import { NTPServerModal } from "./NTPServerModal";
-import { DeleteNTPServerModal } from "./DeleteNTPServerModal";
-import { useLeapSecondLabels } from "./ntp-form";
+import { ALL_INTERFACES, useLeapSecondLabels } from "./ntp-form";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -89,7 +88,9 @@ export function NTPContent() {
   const [serverModalOpen, setServerModalOpen] = useState(false);
   const [editingServer, setEditingServer] = useState<NTPServer | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [removeOpen, setRemoveOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  // The `configured` state the remove dialog was opened for; a refresh that changes it closes the dialog.
+  const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
 
   const loadData = useCallback(
     async (refreshData: boolean) => {
@@ -145,6 +146,8 @@ export function NTPContent() {
   }
 
   const features = capabilities.features;
+  // A refresh that dropped the server being deleted closes its dialog.
+  if (deleteOpen && deleteTarget && !config.servers.some((s) => s.name === deleteTarget)) setDeleteOpen(false);
   const writeBusy = refreshing;
   const preferredServer = config.servers.find((s) => s.prefer);
   const ntsCount = config.servers.filter((s) => s.nts).length;
@@ -187,7 +190,7 @@ export function NTPContent() {
                   variant="outline"
                   size="sm"
                   className="text-destructive hover:text-destructive"
-                  onClick={() => setRemoveOpen(true)}
+                  onClick={() => setRemoveOpenFor(config.configured)}
                   disabled={writeBusy}
                 >
                   <Trash2 className="h-4 w-4 mr-2" />
@@ -298,7 +301,10 @@ export function NTPContent() {
                                 className="h-7 w-7 text-destructive hover:text-destructive"
                                 aria-label={t("content.removeServer", { name: server.name })}
                                 disabled={writeBusy}
-                                onClick={() => setDeleteTarget(server.name)}
+                                onClick={() => {
+                                  setDeleteTarget(server.name);
+                                  setDeleteOpen(true);
+                                }}
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
                               </Button>
@@ -371,7 +377,7 @@ export function NTPContent() {
                   <ValueBadges
                     values={config.timestamp_interfaces.map((row) =>
                       t("content.timestampRow", {
-                        name: row.interface,
+                        name: row.interface === ALL_INTERFACES ? tc("shown.all") : row.interface,
                         filter: row.receive_filter ?? tc("default"),
                       }),
                     )}
@@ -444,20 +450,32 @@ export function NTPContent() {
         />
       )}
 
-      {hasWrite && deleteTarget && (
-        <DeleteNTPServerModal
-          open={!!deleteTarget}
-          onOpenChange={(open) => {
-            if (!open) setDeleteTarget(null);
-          }}
-          serverName={deleteTarget}
-          onSuccess={() => void refresh()}
-        />
-      )}
+      <PageConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        action={
+          deleteTarget !== null
+            ? {
+                title: t("delete.title"),
+                description: t.rich("delete.description", {
+                  name: deleteTarget,
+                  mono: (chunks) => <span className="font-mono font-medium text-foreground">{chunks}</span>,
+                }),
+                confirmLabel: tc("remove"),
+                failedMessage: tc("deleteFailed"),
+                destructive: true,
+                run: () => ntpService.deleteServer(deleteTarget),
+                onSuccess: () => void refresh(),
+              }
+            : null
+        }
+      />
 
       <PageConfirmDialog
-        open={removeOpen}
-        onOpenChange={setRemoveOpen}
+        open={removeOpenFor !== null && removeOpenFor === config.configured}
+        onOpenChange={(next) => {
+          if (!next) setRemoveOpenFor(null);
+        }}
         action={{
           title: t("service.remove"),
           description: t("service.removeDescription"),
