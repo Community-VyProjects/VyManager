@@ -559,6 +559,7 @@ describe("numeric lab ranges", () => {
     assert.equal(invalidVlan(["10-"]), "10-");
     assert.equal(invalidVlan(["1-2-3"]), "1-2-3");
     assert.equal(invalidVlan(["a"]), "a");
+    assert.equal(invalidVlan(["100 - 200"]), "100 - 200");
     const problem = interfaceProblem(
       null,
       interfaceDraft(null, { interface: "eth2", vlans: ["10", "4095"] }),

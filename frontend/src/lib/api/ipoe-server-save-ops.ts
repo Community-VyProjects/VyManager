@@ -245,7 +245,8 @@ export type IPoEInterfaceProblem =
 export function invalidVlan(vlans: string[]): string | null {
   for (const vlan of list(vlans)) {
     const parts = vlan.split("-");
-    const ok = parts.length <= 2 && parts.every((part) => part !== "" && inRange(part, IPOE_RANGES.vlan));
+    // Digits only: the lab validator rejects spaces around the dash, which inRange would trim away.
+    const ok = parts.length <= 2 && parts.every((part) => /^\d+$/.test(part) && inRange(part, IPOE_RANGES.vlan));
     if (!ok) return vlan;
   }
   return null;
