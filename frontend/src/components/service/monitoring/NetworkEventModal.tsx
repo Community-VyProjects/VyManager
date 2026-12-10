@@ -116,7 +116,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
           </div>
 
           <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("networkEvent.eventTypes")}</Label>
+            <p className="text-sm font-medium">{t("networkEvent.eventTypes")}</p>
             <div className="grid grid-cols-2 gap-2">
               {eventTypes.map((event) => (
                 <div key={event} className="flex items-center gap-2">

@@ -17,7 +17,7 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AlertCircle, Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
-import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
+import { generalProblem, IPOE_RANGES } from "@/lib/api/ipoe-server-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
@@ -49,6 +49,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [error, setError] = useState<string | null>(null);
 
   const idleTimeoutSupported = capabilities?.features.idle_timeout ?? false;
+  const threadKeywords = capabilities?.values.thread_count_keywords || [];
   const poolNames = config.client_ip_pools.map((pool) => pool.name);
   const ipv6PoolNames = config.client_ipv6_pools.map((pool) => pool.name);
 
@@ -75,8 +76,23 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
   const handleSubmit = async () => {
     setError(null);
-    if (generalProblem(config, { lua_file: luaFile })) {
+    const problem = generalProblem(config, {
+      lua_file: luaFile,
+      max_concurrent_sessions: maxSessions,
+      thread_count: threadCount,
+      idle_timeout: idleTimeoutSupported ? idleTimeout : "",
+    }, threadKeywords);
+    if (problem === "luaFileInUse") {
       setError(t("generalModal.luaFileInUse"));
+      return;
+    }
+    if (problem === "threadCountInvalid") {
+      setError(t("generalModal.threadCountInvalid", { keywords: threadKeywords.join(", "), ...IPOE_RANGES.threadCount }));
+      return;
+    }
+    if (problem) {
+      const range = problem === "maxSessionsRange" ? IPOE_RANGES.maxConcurrentSessions : IPOE_RANGES.idleTimeout;
+      setError(t(`generalModal.${problem}`, { ...range }));
       return;
     }
     setLoading(true);
@@ -156,11 +172,28 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
               <Label htmlFor="ipoe-max-sessions">{t("generalModal.maxConcurrentSessions")}</Label>
-              <Input id="ipoe-max-sessions" value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} placeholder="0-65535" />
+              <Input
+                id="ipoe-max-sessions"
+                type="number"
+                min={IPOE_RANGES.maxConcurrentSessions.min}
+                max={IPOE_RANGES.maxConcurrentSessions.max}
+                value={maxSessions}
+                onChange={(e) => setMaxSessions(e.target.value)}
+                placeholder={`${IPOE_RANGES.maxConcurrentSessions.min}-${IPOE_RANGES.maxConcurrentSessions.max}`}
+              />
             </div>
             <div className="space-y-2">
               <Label htmlFor="ipoe-thread-count">{t("generalModal.threadCount")}</Label>
-              <Input id="ipoe-thread-count" value={threadCount} onChange={(e) => setThreadCount(e.target.value)} placeholder={t("generalModal.threadCountPlaceholder")} />
+              <Input
+                id="ipoe-thread-count"
+                list="ipoe-thread-count-keywords"
+                value={threadCount}
+                onChange={(e) => setThreadCount(e.target.value)}
+                placeholder={`${IPOE_RANGES.threadCount.min}-${IPOE_RANGES.threadCount.max}`}
+              />
+              <datalist id="ipoe-thread-count-keywords">
+                {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}
+              </datalist>
             </div>
           </div>
 
@@ -172,7 +205,15 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             {idleTimeoutSupported && (
               <div className="space-y-2">
                 <Label htmlFor="ipoe-idle-timeout">{t("generalModal.idleTimeout")}</Label>
-                <Input id="ipoe-idle-timeout" value={idleTimeout} onChange={(e) => setIdleTimeout(e.target.value)} placeholder="0-86400" />
+                <Input
+                  id="ipoe-idle-timeout"
+                  type="number"
+                  min={IPOE_RANGES.idleTimeout.min}
+                  max={IPOE_RANGES.idleTimeout.max}
+                  value={idleTimeout}
+                  onChange={(e) => setIdleTimeout(e.target.value)}
+                  placeholder={`${IPOE_RANGES.idleTimeout.min}-${IPOE_RANGES.idleTimeout.max}`}
+                />
               </div>
             )}
           </div>

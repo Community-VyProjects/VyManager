@@ -203,7 +203,7 @@ export function PrometheusExporterModal({
           {type === "frr" && (
             <>
               <div className="space-y-2">
-                <Label className="text-sm font-medium">{t("exporter.collectors")}</Label>
+                <p className="text-sm font-medium">{t("exporter.collectors")}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {frrCaps.collectors.map((c) => (
                     <div key={c} className="flex items-center gap-2">
@@ -219,7 +219,7 @@ export function PrometheusExporterModal({
               </div>
 
               <div className="space-y-2">
-                <Label className="text-sm font-medium">{t("exporter.bgpOptions")}</Label>
+                <p className="text-sm font-medium">{t("exporter.bgpOptions")}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {frrCaps.bgp_options.map((o) => (
                     <div key={o} className="flex items-center gap-2">

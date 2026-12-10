@@ -20,7 +20,13 @@ import { NamedListSelect } from "@/components/ui/named-list-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AlertCircle, Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEInterface } from "@/lib/api/ipoe-server";
-import { interfaceProblem, type IPoEInterfaceContext, type IPoEInterfaceDraft } from "@/lib/api/ipoe-server-save-ops";
+import {
+  interfaceProblem,
+  invalidVlan,
+  IPOE_RANGES,
+  type IPoEInterfaceContext,
+  type IPoEInterfaceDraft,
+} from "@/lib/api/ipoe-server-save-ops";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
@@ -106,6 +112,10 @@ export function InterfaceModal({
     const problem = interfaceProblem(existingInterface, draft, configuredInterfaces, context);
     if (problem === "interfaceRequired") {
       setError(tc("interfaceNameRequired"));
+      return;
+    }
+    if (problem === "vlanInvalid") {
+      setError(t("interfaceModal.vlanInvalid", { vlan: invalidVlan(draft.vlans) ?? "", ...IPOE_RANGES.vlan }));
       return;
     }
     if (problem) {

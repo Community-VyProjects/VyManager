@@ -14,9 +14,20 @@ import type {
   IPoEClientIPPool,
   IPoEClientIPv6Pool,
 } from "./ipoe-server";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 /** Request item for global ops; the builder ignores it. */
 export const GLOBAL_ITEM = "ipoe";
+
+/** Lab val_help ranges of the numeric leaves capabilities do not carry (the same on 1.4 and 1.5). */
+export const IPOE_RANGES = {
+  maxConcurrentSessions: { min: 0, max: 65535 },
+  threadCount: { min: 1, max: 512 },
+  /** idle-timeout (1.5 only). */
+  idleTimeout: { min: 0, max: 86400 },
+  /** interface <x> vlan: an id or a start-end range of ids. */
+  vlan: { min: 1, max: 4094 },
+} as const satisfies Record<string, NumberRange>;
 
 /** Text leaf as both the save checks and the emit read it. */
 export function text(value: string | null | undefined): string {
@@ -170,8 +181,31 @@ export function luaUsernameInUse(interfaces: IPoEInterface[] | null | undefined)
   return (interfaces ?? []).some((iface) => !!text(iface.lua_username));
 }
 
-/** Lab verify: lua-file cannot be cleared while an interface uses lua-username. */
-export function generalProblem(current: IPoEConfigResponse, draft: { lua_file: string }): "luaFileInUse" | null {
+/** Fields of the general-settings draft the save check reads. */
+export interface IPoEGeneralCheckDraft {
+  lua_file: string;
+  max_concurrent_sessions: string;
+  thread_count: string;
+  idle_timeout: string;
+}
+
+export type IPoEGeneralProblem = "maxSessionsRange" | "threadCountInvalid" | "idleTimeoutRange" | "luaFileInUse";
+
+/**
+ * Values the lab commit rejects: numbers outside their val_help range, a thread count that is
+ * neither a keyword nor 1-512, and (verify) lua-file cleared while an interface uses lua-username.
+ */
+export function generalProblem(
+  current: IPoEConfigResponse,
+  draft: IPoEGeneralCheckDraft,
+  threadCountKeywords: string[],
+): IPoEGeneralProblem | null {
+  if (!inRange(draft.max_concurrent_sessions, IPOE_RANGES.maxConcurrentSessions)) return "maxSessionsRange";
+  const threads = text(draft.thread_count);
+  if (threads && !threadCountKeywords.includes(threads) && !inRange(threads, IPOE_RANGES.threadCount)) {
+    return "threadCountInvalid";
+  }
+  if (!inRange(draft.idle_timeout, IPOE_RANGES.idleTimeout)) return "idleTimeoutRange";
   return !text(draft.lua_file) && luaUsernameInUse(current.interfaces) ? "luaFileInUse" : null;
 }
 
@@ -200,11 +234,22 @@ export interface IPoEInterfaceDraft {
 export type IPoEInterfaceProblem =
   | "interfaceRequired"
   | "interfaceExists"
+  | "vlanInvalid"
   | "subnetWithVlan"
   | "vlanMonWithoutVlan"
   | "relayWithoutGiaddr"
   | "luaUsernameWithoutLuaFile"
   | "luaUsernameWithoutRadius";
+
+/** The first VLAN entry that is not an id or a start-end range inside the lab range, or null. */
+export function invalidVlan(vlans: string[]): string | null {
+  for (const vlan of list(vlans)) {
+    const parts = vlan.split("-");
+    const ok = parts.length <= 2 && parts.every((part) => part !== "" && inRange(part, IPOE_RANGES.vlan));
+    if (!ok) return vlan;
+  }
+  return null;
+}
 
 /** Global settings the lab verify reads for an interface's lua-username. */
 export interface IPoEInterfaceContext {
@@ -224,6 +269,7 @@ export function interfaceProblem(
   if (!name) return "interfaceRequired";
   if (!current && configured.includes(name)) return "interfaceExists";
   const vlans = list(draft.vlans);
+  if (invalidVlan(vlans) !== null) return "vlanInvalid";
   if (text(draft.client_subnet) && vlans.length > 0) return "subnetWithVlan";
   if (draft.vlan_mon && vlans.length === 0) return "vlanMonWithoutVlan";
   if (text(draft.dhcp_relay) && !text(draft.giaddr)) return "relayWithoutGiaddr";

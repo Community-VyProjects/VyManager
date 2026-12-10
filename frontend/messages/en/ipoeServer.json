@@ -141,9 +141,11 @@
     "nameServers": "Name Servers",
     "maxConcurrentSessions": "Max Concurrent Sessions",
     "threadCount": "Thread Count",
-    "threadCountPlaceholder": "all, half or 1-512",
     "luaFile": "Lua File",
-    "idleTimeout": "Idle Timeout (seconds)"
+    "idleTimeout": "Idle Timeout (seconds)",
+    "maxSessionsRange": "Max concurrent sessions must be a whole number between {min} and {max}",
+    "threadCountInvalid": "Thread count must be one of {keywords} or a whole number between {min} and {max}",
+    "idleTimeoutRange": "Idle timeout must be a whole number between {min} and {max}"
   },
   "advancedModal": {
     "title": "Advanced Settings",
@@ -204,6 +206,7 @@
     "giaddr": "Gateway Address (giaddr)",
     "interfaceExists": "This interface is already configured",
     "subnetWithVlan": "Client subnet and VLANs cannot be used together",
+    "vlanInvalid": "VLAN {vlan} must be an ID or an ID range between {min} and {max}",
     "vlanMonWithoutVlan": "VLAN monitoring needs at least one VLAN",
     "relayWithoutGiaddr": "DHCP relay needs a gateway address (giaddr)",
     "luaUsernameWithoutLuaFile": "A Lua username function needs a Lua file in General Settings",
