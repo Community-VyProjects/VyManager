@@ -19,6 +19,7 @@ import time
 from typing import Any, Dict, List, Optional
 
 import httpx
+import requests
 from pydantic import BaseModel
 
 from starlette.concurrency import run_in_threadpool
@@ -334,8 +335,11 @@ async def fetch_interface_mtus(service, mapper: PPPoEServerMapper) -> Dict[str, 
             return {}
         result = (node.get("data") or {}).get("result")
         return parse_interface_mtus(result)
-    except Exception:
-        logger.exception("ShowInterfaces MTU fetch failed")
+    except Exception as exc:
+        if isinstance(exc, httpx.TimeoutException):
+            logger.warning("ShowInterfaces MTU fetch timed out")
+        else:
+            logger.exception("ShowInterfaces MTU fetch failed")
         return {}
 
 
@@ -354,7 +358,10 @@ async def load_pppoe_sessions(service, mapper: PPPoEServerMapper) -> List[PPPoES
                 service.device.show, path=mapper.sessions_show_path()
             )
         except Exception as exc:
-            logger.exception("PPPoE sessions text-table fallback failed")
+            if isinstance(exc, requests.exceptions.Timeout):
+                logger.warning("PPPoE sessions text-table fallback timed out")
+            else:
+                logger.exception("PPPoE sessions text-table fallback failed")
             raise PPPoESessionsUnavailable("Unable to read PPPoE sessions") from exc
         if response.status != 200:
             raise PPPoESessionsUnavailable(

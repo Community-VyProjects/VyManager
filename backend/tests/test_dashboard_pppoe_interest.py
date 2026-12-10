@@ -1,12 +1,15 @@
 """Interest gating for the dashboard PPPoE sessions SSE event."""
 
 import asyncio
+from typing import cast
 
 import pytest
+import requests
 
 from dashboard_broadcaster import DeviceDataBroadcaster, _STREAM_INTERESTS
 from pppoe_status import PPPoESessionsUnavailable
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.pppoe_server import PPPoEServerMapper
 
 
 def test_stream_interests_allowlist():
@@ -134,6 +137,61 @@ def test_pppoe_cycle_unavailable_sessions_push_the_device_detail():
             "type": "error",
             "data": {"channel": "pppoe-sessions", "message": "pppoe-server is not running"},
         }]
+        assert broadcaster._pppoe_task is None
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("timeout", [
+    requests.exceptions.ReadTimeout("read timed out"),
+    requests.exceptions.ConnectTimeout("connect timed out"),
+])
+def test_pppoe_cycle_text_table_timeout_is_a_missed_poll(timeout):
+    """The GraphQL timeout falls back to ``device.show``; its requests timeout stays silent."""
+
+    async def scenario():
+        broadcaster = DeviceDataBroadcaster("instance", service=object())
+        pushed = []
+        broadcaster._push_to_all = lambda event: pushed.append(event)
+
+        unavailable = PPPoESessionsUnavailable("Unable to read PPPoE sessions")
+        unavailable.__cause__ = timeout
+        task = _failed_task(unavailable)
+        await asyncio.sleep(0)
+        broadcaster._pppoe_task = task
+        broadcaster._handle_pppoe_cycle(start=False)
+        assert pushed == []
+        assert broadcaster._pppoe_task is None
+
+    asyncio.run(scenario())
+
+
+def test_pppoe_text_table_timeout_reaches_the_cycle_as_a_wrapped_timeout(monkeypatch):
+    """``load_pppoe_sessions`` wraps the fallback's requests timeout as its cause."""
+    from types import SimpleNamespace
+    from pppoe_status import load_pppoe_sessions
+
+    def timed_out_show(path):
+        raise requests.exceptions.ReadTimeout("read timed out")
+
+    async def no_graphql(_service, _mapper):
+        return None
+
+    monkeypatch.setattr("pppoe_status.fetch_accel_ppp_sessions", no_graphql)
+    service = SimpleNamespace(device=SimpleNamespace(show=timed_out_show))
+    mapper = cast(PPPoEServerMapper, CommandMapperRegistry.get_mapper("pppoe_server", "1.5"))
+
+    async def scenario():
+        broadcaster = DeviceDataBroadcaster("instance", service=object())
+        pushed = []
+        broadcaster._push_to_all = lambda event: pushed.append(event)
+        broadcaster._pppoe_task = asyncio.create_task(load_pppoe_sessions(service, mapper))
+        try:
+            await broadcaster._pppoe_task
+        except PPPoESessionsUnavailable:
+            pass  # Setup: the cycle reads the finished task.
+        broadcaster._handle_pppoe_cycle(start=False)
+        assert pushed == []
 
     asyncio.run(scenario())
 
@@ -188,3 +246,25 @@ def test_config_refresh_reads_the_pppoe_gate_through_the_mapper(tree, configured
         assert broadcaster._pppoe_configured is configured
 
     asyncio.run(scenario())
+
+
+def test_config_refresh_gate_is_the_mapper_parse_configured_key(monkeypatch):
+    seen = []
+
+    def parse(self, full_config):
+        seen.append((type(self), full_config))
+        return {"configured": True}
+
+    monkeypatch.setattr(PPPoEServerMapper, "parse_config", parse)
+
+    class Service(_VersionedService):
+        def get_full_config(self, refresh=False):
+            return {"service": {}}
+
+    async def scenario():
+        broadcaster = DeviceDataBroadcaster("instance", service=Service("1.4"))
+        await broadcaster._refresh_config_state()
+        assert broadcaster._pppoe_configured is True
+
+    asyncio.run(scenario())
+    assert seen == [(PPPoEServerMapper, {"service": {}})]

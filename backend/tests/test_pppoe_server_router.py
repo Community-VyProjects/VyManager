@@ -282,6 +282,19 @@ def test_reset_uses_the_mapper_op_path(monkeypatch):
     assert [kind for kind, _ in checks] == ["write"]
 
 
+@pytest.mark.parametrize("device_error, expected", [("reset failed", "reset failed"), (None, None)])
+def test_reset_failure_returns_only_the_device_error(monkeypatch, device_error, expected):
+    service = Service()
+    service.status = 400
+    service.error = device_error
+    client = _app(monkeypatch, service)
+
+    response = client.post("/vyos/pppoe-server/sessions/alice/reset")
+
+    assert response.status_code == 200
+    assert response.json() == {"success": False, "data": None, "error": expected}
+
+
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_sessions_load_through_the_registry_mapper(monkeypatch, version):
     from pppoe_status import PPPoESession

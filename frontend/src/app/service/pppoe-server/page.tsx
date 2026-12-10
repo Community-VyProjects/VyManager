@@ -149,12 +149,12 @@ function PPPoEPageInner() {
   const [sessionTotal, setSessionTotal] = useState(0);
   const [sessionRefreshing, setSessionRefreshing] = useState(false);
   /**
-   * Session feed bookkeeping. Every change of the stream error or payload gets
+   * Session feed bookkeeping. Every new stream error event or payload gets
    * the next sequence number, so an error is shown only while nothing newer
    * (a stream payload or a successful manual fetch) has arrived since.
    */
   const [sessionFeed, setSessionFeed] = useState<{
-    streamError: string | null;
+    streamErrorId: number;
     streamPayload: PPPoESessionsResponse | null;
     seq: number;
     streamErrorSeq: number;
@@ -164,7 +164,7 @@ function PPPoEPageInner() {
     fetchErrorSeq: number;
     fetchStartSeq: number;
   }>({
-    streamError: null,
+    streamErrorId: 0,
     streamPayload: null,
     seq: 0,
     streamErrorSeq: 0,
@@ -294,7 +294,7 @@ function PPPoEPageInner() {
   const applySessions = (response: { sessions: PPPoESession[]; total: number }) => {
     const now = Date.now();
     const nextSessions = response.sessions.map((session) => {
-      const key = `${session.interface}:${session.username}:${session.calling_sid ?? ""}`;
+      const key = sessionKey(session);
       const previous = previousSessionBytes.current[key];
       const elapsed = previous ? (now - previous.at) / 1000 : 0;
       const result: SessionWithRates = { ...session };
@@ -312,7 +312,7 @@ function PPPoEPageInner() {
     setStatsHistory((previous) => {
       const next = { ...previous };
       for (const session of nextSessions) {
-        const key = `${session.interface}:${session.username}:${session.calling_sid ?? ""}`;
+        const key = sessionKey(session);
         const point: PPPoEStatsPoint = {
           timestamp: now,
           rxRate: session.rxRate ?? 0,
@@ -347,7 +347,8 @@ function PPPoEPageInner() {
       setSessionFeed((feed) => ({ ...feed, fetchError: null, fetchedSeq: feed.fetchStartSeq }));
     } catch (err) {
       if (token !== fetchToken.current) return;
-      const message = (err as ApiError).message || t("errors.loadSessions");
+      // The box shows the translated heading; this is the detail under it.
+      const message = (err as ApiError).message || "";
       setSessionFeed((feed) => ({ ...feed, fetchError: message, fetchErrorSeq: feed.fetchStartSeq }));
     } finally {
       if (token === fetchToken.current) setSessionRefreshing(false);
@@ -355,11 +356,12 @@ function PPPoEPageInner() {
   };
 
   const liveSessions = hasRead && !sessionPaused;
-  const { data: sessionStream, channelErrors, status: sessionStreamStatus } = useDashboardSSE({
+  const { data: sessionStream, channelErrors, channelErrorSeq, status: sessionStreamStatus } = useDashboardSSE({
     interests: ["pppoe-sessions"],
     enabled: liveSessions,
   });
   const sessionStreamError = channelErrors["pppoe-sessions"] ?? null;
+  const sessionStreamErrorId = channelErrorSeq["pppoe-sessions"] ?? 0;
 
   const loadSessionLabels = async () => {
     try {
@@ -388,15 +390,15 @@ function PPPoEPageInner() {
     applySessions(sessionStream.pppoeSessions);
   }, [sessionStream.pppoeSessions]);
 
-  // Number each stream change while rendering (no effect): a payload or error
-  // that differs from the last one seen takes the next sequence number.
-  const streamErrorChanged = sessionFeed.streamError !== sessionStreamError;
+  // Number each stream change while rendering (no effect): a new error event
+  // (even with the same text) or a new payload takes the next sequence number.
+  const streamErrorChanged = sessionFeed.streamErrorId !== sessionStreamErrorId;
   const streamPayloadChanged = sessionFeed.streamPayload !== sessionStream.pppoeSessions;
   if (streamErrorChanged || streamPayloadChanged) {
     const seq = sessionFeed.seq + 1;
     setSessionFeed({
       ...sessionFeed,
-      streamError: sessionStreamError,
+      streamErrorId: sessionStreamErrorId,
       streamPayload: sessionStream.pppoeSessions,
       seq,
       streamErrorSeq: streamErrorChanged ? seq : sessionFeed.streamErrorSeq,
@@ -404,14 +406,15 @@ function PPPoEPageInner() {
     });
   }
   const newestData = Math.max(sessionFeed.payloadSeq, sessionFeed.fetchedSeq);
+  // Error details; the box shows the translated heading above them.
   const streamError = sessionStreamError !== null && sessionFeed.streamErrorSeq > newestData
-    ? sessionStreamError || t("errors.loadSessions")
+    ? sessionStreamError
     : null;
-  const fetchError = sessionFeed.fetchError && sessionFeed.fetchErrorSeq >= sessionFeed.payloadSeq
+  const fetchError = sessionFeed.fetchError !== null && sessionFeed.fetchErrorSeq >= sessionFeed.payloadSeq
     ? sessionFeed.fetchError
     : null;
   const shownSessionError = fetchError ?? streamError;
-  const sessionLoading = liveSessions && sessionStreamStatus !== "error" && !sessionStream.pppoeSessions && !shownSessionError;
+  const sessionLoading = liveSessions && sessionStreamStatus !== "error" && !sessionStream.pppoeSessions && shownSessionError === null;
   const labelsReady = labelsLoad.state === "loaded";
 
   const openLabelEditor = () => {
@@ -831,9 +834,13 @@ function PPPoEPageInner() {
                       </Button>
                     </div>
                   )}
-                  {shownSessionError ? (
-                    <div className="rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive whitespace-pre-wrap">
-                      {shownSessionError}
+                  {shownSessionError !== null ? (
+                    <div className="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-4 text-sm text-destructive">
+                      <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
+                      <div>
+                        <p className="font-medium">{t("errors.loadSessions")}</p>
+                        {shownSessionError && <p className="whitespace-pre-wrap">{shownSessionError}</p>}
+                      </div>
                     </div>
                   ) : sessions.length === 0 ? (
                     <EmptyState icon={Activity} label={sessionLoading ? t("sessions.loading") : t("sessions.empty")} />
@@ -854,7 +861,7 @@ function PPPoEPageInner() {
                       <TableBody>
                         {sortedSessions.slice((sessionPage - 1) * sessionPageSize, sessionPage * sessionPageSize).map((session) => {
                           return (
-                            <TableRow key={`${session.interface}:${session.username}:${session.calling_sid ?? ""}`}>
+                            <TableRow key={sessionKey(session)}>
                               {orderedColumns.filter((column) => visibleColumns.has(column.id)).map((column) => {
                                 const labels = sessionRecognizedLabels(session, sessionLabels);
                                 if (column.id === "username") return <TableCell key={column.id} className="font-medium">{session.username}</TableCell>;

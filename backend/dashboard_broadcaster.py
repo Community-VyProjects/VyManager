@@ -11,6 +11,7 @@ import logging
 from typing import List, Optional, cast
 
 import httpx
+import requests
 from starlette.concurrency import run_in_threadpool
 
 import candidate_state
@@ -113,12 +114,16 @@ def _build_gql_wg_status_payload(api_key: str, version: str, iface_names: List[s
 
 
 def _is_live_timeout(exc: BaseException) -> bool:
-    """True when this error, or the one it wraps, is an HTTP timeout."""
+    """True when this error, or one it wraps, is an HTTP timeout.
+
+    GraphQL reads time out with httpx; REST reads through pyvyos (the PPPoE
+    text-table fallback) time out with requests.
+    """
     current: BaseException | None = exc
     for _ in range(5):
         if current is None:
             return False
-        if isinstance(current, httpx.TimeoutException):
+        if isinstance(current, (httpx.TimeoutException, requests.exceptions.Timeout)):
             return True
         current = current.__cause__
     return False

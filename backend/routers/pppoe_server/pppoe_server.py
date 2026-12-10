@@ -595,7 +595,7 @@ async def reset_pppoe_session(http_request: Request, username: str):
         if response.status != 200:
             return VyOSResponse(
                 success=False,
-                error=response.error or f"Failed to reset PPPoE sessions for {username}",
+                error=response.error or None,
             )
         return VyOSResponse(
             success=True,
