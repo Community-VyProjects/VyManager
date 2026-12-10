@@ -368,6 +368,7 @@ def test_capabilities_read_the_mapper_allowlist(monkeypatch, version, expected):
         "interface_networks": ["shared", "vlan"],
         "start_session": ["auto", "dhcp", "unclassified-packet"],
         "log_levels": ["0", "1", "2", "3", "4", "5"],
+        "thread_count_keywords": ["all", "half"],
     }
 
 

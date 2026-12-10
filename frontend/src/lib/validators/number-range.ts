@@ -15,3 +15,16 @@ export function inRange(value: string, range: NumberRange): boolean {
   const n = Number(trimmed);
   return n >= range.min && n <= range.max;
 }
+
+export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;
+
+/** First field whose text is outside its range. Empty text is unset and passes. */
+export function firstRangeProblem<F extends string>(
+  values: Record<F, string>,
+  ranges: Record<F, NumberRange>,
+): RangeProblem<F> {
+  for (const field of Object.keys(ranges) as F[]) {
+    if (!inRange(values[field], ranges[field])) return { field, range: ranges[field] };
+  }
+  return null;
+}

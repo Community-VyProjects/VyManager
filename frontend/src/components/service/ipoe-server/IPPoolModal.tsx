@@ -13,11 +13,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Network, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AlertCircle, Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoEClientIPPool } from "@/lib/api/ipoe-server";
 import { ipPoolProblem, type IPoEIPPoolDraft } from "@/lib/api/ipoe-server-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
 interface IPPoolModalProps {
@@ -36,7 +37,8 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   const [name, setName] = useState("");
   const [ranges, setRanges] = useState<string[]>([]);
-  const [rangeInput, setRangeInput] = useState("");
+  // Text still in the range add box; saved with the list so a typed range is not lost.
+  const [pendingRange, setPendingRange] = useState("");
   const [nextPool, setNextPool] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -47,7 +49,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
       setName(existingPool?.name || "");
       setRanges(existingPool?.ranges || []);
       setNextPool(existingPool?.next_pool || "");
-      setRangeInput("");
+      setPendingRange("");
       setError(null);
     }
   }, [open, existingPool]);
@@ -56,16 +58,8 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
     if (!loading) onOpenChange(next);
   };
 
-  const addRange = () => {
-    const val = rangeInput.trim();
-    if (val && !ranges.includes(val)) {
-      setRanges([...ranges, val]);
-      setRangeInput("");
-    }
-  };
-
   const handleSubmit = async () => {
-    const draft: IPoEIPPoolDraft = { name, ranges, next_pool: nextPool };
+    const draft: IPoEIPPoolDraft = { name, ranges: withPendingValue(ranges, pendingRange), next_pool: nextPool };
     const problem = ipPoolProblem(existingPool, draft, poolNames);
     if (problem) {
       setError(problem === "nextPoolSelf" || problem === "nextPoolWithoutRange" ? t(`ipPoolModal.${problem}`) : t(problem));
@@ -91,7 +85,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Network className="h-5 w-5 text-primary" />
@@ -102,37 +96,24 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("poolName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
+            <Label htmlFor="ipoe-pool-name">{t("poolName")}</Label>
+            <Input id="ipoe-pool-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("ipPoolModal.ranges")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={rangeInput}
-                onChange={(e) => setRangeInput(e.target.value)}
-                placeholder={t("ipPoolModal.rangePlaceholder")}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addRange(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addRange}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {ranges.map((r) => (
-                <Badge key={r} variant="secondary" className="gap-1 font-mono text-xs">
-                  {r}
-                  <button type="button" onClick={() => setRanges(ranges.filter((x) => x !== r))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="ipoe-pool-ranges"
+            label={t("ipPoolModal.ranges")}
+            values={ranges}
+            placeholder={t("ipPoolModal.rangePlaceholder")}
+            onChange={setRanges}
+            draft={pendingRange}
+            onDraftChange={setPendingRange}
+          />
 
           <div className="space-y-2">
-            <Label>{t("ipPoolModal.nextPool")}</Label>
+            <Label htmlFor="ipoe-next-pool">{t("ipPoolModal.nextPool")}</Label>
             <NamedListSelect
+              id="ipoe-next-pool"
               value={nextPool}
               names={poolNames.filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
               onValueChange={setNextPool}

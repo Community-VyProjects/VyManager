@@ -141,9 +141,11 @@
     "nameServers": "DNS 服务器",
     "maxConcurrentSessions": "最大并发会话数",
     "threadCount": "线程数",
-    "threadCountPlaceholder": "all、half 或 1-512",
     "luaFile": "Lua 文件",
-    "idleTimeout": "空闲超时（秒）"
+    "idleTimeout": "空闲超时（秒）",
+    "maxSessionsRange": "最大并发会话数必须是 {min} 到 {max} 之间的整数",
+    "threadCountInvalid": "线程数必须是 {keywords} 之一，或 {min} 到 {max} 之间的整数",
+    "idleTimeoutRange": "空闲超时必须是 {min} 到 {max} 之间的整数"
   },
   "advancedModal": {
     "title": "高级设置",
@@ -204,6 +206,7 @@
     "giaddr": "网关地址 (giaddr)",
     "interfaceExists": "该接口已配置",
     "subnetWithVlan": "客户端子网与 VLAN 不能同时使用",
+    "vlanInvalid": "VLAN {vlan} 必须是 {min} 到 {max} 之间的 ID 或 ID 范围",
     "vlanMonWithoutVlan": "VLAN 监控至少需要一个 VLAN",
     "relayWithoutGiaddr": "DHCP 中继需要网关地址 (giaddr)",
     "luaUsernameWithoutLuaFile": "Lua 用户名函数需要在常规设置中配置 Lua 文件",

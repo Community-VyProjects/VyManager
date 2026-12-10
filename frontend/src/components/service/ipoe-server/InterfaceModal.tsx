@@ -15,12 +15,19 @@ import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Network, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AlertCircle, Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEInterface } from "@/lib/api/ipoe-server";
-import { interfaceProblem, type IPoEInterfaceContext, type IPoEInterfaceDraft } from "@/lib/api/ipoe-server-save-ops";
+import {
+  interfaceProblem,
+  invalidVlan,
+  IPOE_RANGES,
+  type IPoEInterfaceContext,
+  type IPoEInterfaceDraft,
+} from "@/lib/api/ipoe-server-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
 interface InterfaceModalProps {
@@ -55,7 +62,8 @@ export function InterfaceModal({
   const [startSession, setStartSession] = useState("");
   const [clientSubnet, setClientSubnet] = useState("");
   const [vlans, setVlans] = useState<string[]>([]);
-  const [vlanInput, setVlanInput] = useState("");
+  // Text still in the VLAN add box; saved with the list so a typed VLAN is not lost.
+  const [pendingVlan, setPendingVlan] = useState("");
   const [vlanMon, setVlanMon] = useState(false);
   const [luaUsername, setLuaUsername] = useState("");
   const [dhcpRelay, setDhcpRelay] = useState("");
@@ -79,21 +87,13 @@ export function InterfaceModal({
       setLuaUsername(existingInterface?.lua_username || "");
       setDhcpRelay(existingInterface?.external_dhcp?.dhcp_relay || "");
       setGiaddr(existingInterface?.external_dhcp?.giaddr || "");
-      setVlanInput("");
+      setPendingVlan("");
       setError(null);
     }
   }, [open, existingInterface]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
-  };
-
-  const addVlan = () => {
-    const val = vlanInput.trim();
-    if (val && !vlans.includes(val)) {
-      setVlans([...vlans, val]);
-      setVlanInput("");
-    }
   };
 
   const handleSubmit = async () => {
@@ -103,7 +103,7 @@ export function InterfaceModal({
       network,
       start_session: startSession,
       client_subnet: clientSubnet,
-      vlans,
+      vlans: withPendingValue(vlans, pendingVlan),
       vlan_mon: vlanMonSupported && vlanMon,
       lua_username: luaUsername,
       dhcp_relay: dhcpRelay,
@@ -112,6 +112,10 @@ export function InterfaceModal({
     const problem = interfaceProblem(existingInterface, draft, configuredInterfaces, context);
     if (problem === "interfaceRequired") {
       setError(tc("interfaceNameRequired"));
+      return;
+    }
+    if (problem === "vlanInvalid") {
+      setError(t("interfaceModal.vlanInvalid", { vlan: invalidVlan(draft.vlans) ?? "", ...IPOE_RANGES.vlan }));
       return;
     }
     if (problem) {
@@ -149,8 +153,9 @@ export function InterfaceModal({
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("interfaceModal.interfaceName")}</Label>
+            <Label htmlFor="ipoe-interface">{t("interfaceModal.interfaceName")}</Label>
             <InterfaceSelect
+              id="ipoe-interface"
               value={ifaceName}
               onValueChange={setIfaceName}
               disabled={isEdit}
@@ -160,8 +165,9 @@ export function InterfaceModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("interfaceModal.mode")}</Label>
+              <Label htmlFor="ipoe-interface-mode">{t("interfaceModal.mode")}</Label>
               <NamedListSelect
+                id="ipoe-interface-mode"
                 value={mode}
                 names={values?.interface_modes || []}
                 onValueChange={setMode}
@@ -169,8 +175,9 @@ export function InterfaceModal({
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("interfaceModal.network")}</Label>
+              <Label htmlFor="ipoe-interface-network">{t("interfaceModal.network")}</Label>
               <NamedListSelect
+                id="ipoe-interface-network"
                 value={network}
                 names={values?.interface_networks || []}
                 onValueChange={setNetwork}
@@ -180,8 +187,9 @@ export function InterfaceModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.startSession")}</Label>
+            <Label htmlFor="ipoe-start-session">{t("interfaceModal.startSession")}</Label>
             <NamedListSelect
+              id="ipoe-start-session"
               value={startSession}
               names={values?.start_session || []}
               onValueChange={setStartSession}
@@ -190,33 +198,19 @@ export function InterfaceModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.clientSubnet")}</Label>
-            <Input value={clientSubnet} onChange={(e) => setClientSubnet(e.target.value)} placeholder="192.168.100.0/24" />
+            <Label htmlFor="ipoe-client-subnet">{t("interfaceModal.clientSubnet")}</Label>
+            <Input id="ipoe-client-subnet" value={clientSubnet} onChange={(e) => setClientSubnet(e.target.value)} placeholder="192.168.100.0/24" />
           </div>
 
-          <div className="space-y-2">
-            <Label>{tc("shown.vlans")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={vlanInput}
-                onChange={(e) => setVlanInput(e.target.value)}
-                placeholder={t("interfaceModal.vlanPlaceholder")}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addVlan(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addVlan}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {vlans.map((vlan) => (
-                <Badge key={vlan} variant="secondary" className="gap-1 font-mono text-xs">
-                  {vlan}
-                  <button type="button" onClick={() => setVlans(vlans.filter((v) => v !== vlan))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="ipoe-interface-vlans"
+            label={tc("shown.vlans")}
+            values={vlans}
+            placeholder={t("interfaceModal.vlanPlaceholder")}
+            onChange={setVlans}
+            draft={pendingVlan}
+            onDraftChange={setPendingVlan}
+          />
 
           {vlanMonSupported && (
             <div className="flex items-center gap-2">
@@ -226,8 +220,8 @@ export function InterfaceModal({
           )}
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.luaUsername")}</Label>
-            <Input value={luaUsername} onChange={(e) => setLuaUsername(e.target.value)} placeholder="getUsername" />
+            <Label htmlFor="ipoe-lua-username">{t("interfaceModal.luaUsername")}</Label>
+            <Input id="ipoe-lua-username" value={luaUsername} onChange={(e) => setLuaUsername(e.target.value)} placeholder="getUsername" />
           </div>
 
           <Separator />
@@ -235,12 +229,12 @@ export function InterfaceModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("interfaceModal.dhcpRelay")}</Label>
-              <Input value={dhcpRelay} onChange={(e) => setDhcpRelay(e.target.value)} placeholder="10.0.0.1" />
+              <Label htmlFor="ipoe-dhcp-relay">{t("interfaceModal.dhcpRelay")}</Label>
+              <Input id="ipoe-dhcp-relay" value={dhcpRelay} onChange={(e) => setDhcpRelay(e.target.value)} placeholder="10.0.0.1" />
             </div>
             <div className="space-y-2">
-              <Label>{t("interfaceModal.giaddr")}</Label>
-              <Input value={giaddr} onChange={(e) => setGiaddr(e.target.value)} placeholder="10.0.0.2" />
+              <Label htmlFor="ipoe-giaddr">{t("interfaceModal.giaddr")}</Label>
+              <Input id="ipoe-giaddr" value={giaddr} onChange={(e) => setGiaddr(e.target.value)} placeholder="10.0.0.2" />
             </div>
           </div>
         </div>

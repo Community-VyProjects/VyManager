@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, KeyboardEvent } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,16 +13,10 @@ import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { AlertCircle, Loader2 } from "lucide-react";
 import {
   PrometheusNodeExporter,
   PrometheusExporterBase,
@@ -33,11 +27,9 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import { MONITORING_PORT_RANGE, OSPF_INSTANCE_RANGE, normalizeOspfInstance } from "@/lib/api/service-monitoring-ranges";
+import { firstRangeProblem, inRange } from "@/lib/validators/number-range";
 
 type ExporterType = "node" | "frr" | "blackbox";
 
@@ -58,10 +50,6 @@ const TITLES: Record<ExporterType, string> = {
   blackbox: "Blackbox Exporter",
 };
 
-// val_help of collector ospf-instance: u32:1-65535.
-const OSPF_INSTANCE_MIN = 1;
-const OSPF_INSTANCE_MAX = 65535;
-
 export function PrometheusExporterModal({
   open,
   onOpenChange,
@@ -79,7 +67,8 @@ export function PrometheusExporterModal({
   const [listenAddresses, setListenAddresses] = useState<string[]>(
     original?.listen_addresses ?? []
   );
-  const [listenInput, setListenInput] = useState("");
+  // Text still in the add boxes; saved with the lists so a typed value is not lost.
+  const [pendingListen, setPendingListen] = useState("");
   const [textfileCollector, setTextfileCollector] = useState(
     type === "node" ? ((original as PrometheusNodeExporter)?.textfile_collector ?? false) : false
   );
@@ -87,39 +76,14 @@ export function PrometheusExporterModal({
   const [bgpOptions, setBgpOptions] = useState<string[]>(frrOriginal?.bgp_options ?? []);
   const [peerDescription, setPeerDescription] = useState(frrOriginal?.bgp_peer_description ?? "");
   const [ospfInstances, setOspfInstances] = useState<string[]>(frrOriginal?.ospf_instances ?? []);
-  const [ospfInput, setOspfInput] = useState("");
+  const [pendingOspf, setPendingOspf] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const frrCaps = caps.features.prometheus.exporters.frr_exporter;
 
-  const addListenAddress = () => {
-    const val = listenInput.trim();
-    if (!val || listenAddresses.includes(val)) return;
-    setListenAddresses((prev) => [...prev, val]);
-    setListenInput("");
-  };
-
-  const addOspfInstance = () => {
-    const val = ospfInput.trim();
-    if (!val) return;
-    const id = Number(val);
-    if (!/^\d+$/.test(val) || id < OSPF_INSTANCE_MIN || id > OSPF_INSTANCE_MAX) {
-      setError(t("exporter.ospfInstanceRange", { min: OSPF_INSTANCE_MIN, max: OSPF_INSTANCE_MAX }));
-      return;
-    }
-    setError(null);
-    const normalized = String(id);
-    if (!ospfInstances.includes(normalized)) setOspfInstances((prev) => [...prev, normalized]);
-    setOspfInput("");
-  };
-
   const toggle = (setter: (fn: (prev: string[]) => string[]) => void, value: string) => {
     setter((prev) => (prev.includes(value) ? prev.filter((v) => v !== value) : [...prev, value]));
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") { e.preventDefault(); addListenAddress(); }
   };
 
   const handleSubmit = async () => {
@@ -128,12 +92,24 @@ export function PrometheusExporterModal({
       setError(t("telegraf.frrMetricsVrfMismatch"));
       return;
     }
+    const badField = firstRangeProblem({ port }, { port: MONITORING_PORT_RANGE });
+    if (badField) {
+      setError(t("common.fieldRange", { field: t("common.port"), min: badField.range.min, max: badField.range.max }));
+      return;
+    }
+    // A pending id is normalized like an added chip; each id must be a whole number in the lab range.
+    const ospfIds = withPendingValue(ospfInstances, normalizeOspfInstance(pendingOspf));
+    const badOspf = ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE));
+    if (type === "frr" && badOspf !== undefined) {
+      setError(t("exporter.ospfInstanceRange", { id: badOspf, ...OSPF_INSTANCE_RANGE }));
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
       const base: PrometheusExporterBase = {
         port: port ? parseInt(port, 10) : null,
-        listen_addresses: listenAddresses,
+        listen_addresses: withPendingValue(listenAddresses, pendingListen),
         vrf: vrf || null,
       };
 
@@ -148,7 +124,7 @@ export function PrometheusExporterModal({
           collectors,
           bgp_options: bgpOptions,
           bgp_peer_description: peerDescription || null,
-          ospf_instances: ospfInstances,
+          ospf_instances: ospfIds,
         });
       } else {
         await serviceMonitoringService.savePrometheusBlackboxExporter(
@@ -172,56 +148,37 @@ export function PrometheusExporterModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{original ? t("common.editTitle", { name: TITLES[type] }) : t("common.configureTitle", { name: TITLES[type] })}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1 max-h-[70vh] overflow-y-auto pr-1">
+        <div className="space-y-4 py-1">
           <div className="space-y-2">
             <Label htmlFor="exp-port">{t("common.port")}</Label>
             <Input
               id="exp-port"
               type="number"
+              min={MONITORING_PORT_RANGE.min}
+              max={MONITORING_PORT_RANGE.max}
               placeholder={String(defaultPort)}
               value={port}
               onChange={(e) => setPort(e.target.value)}
             />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("common.listenAddresses")}</Label>
-            <div className="flex gap-2">
-              <Input
-                placeholder={t("exporter.listenPlaceholder")}
-                value={listenInput}
-                onChange={(e) => setListenInput(e.target.value)}
-                onKeyDown={handleKeyDown}
-              />
-              <Button type="button" size="sm" variant="outline" onClick={addListenAddress}>
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            {listenAddresses.length > 0 && (
-              <div className="flex flex-wrap gap-2">
-                {listenAddresses.map((a) => (
-                  <Badge key={a} variant="secondary" className="font-mono gap-1 pr-1">
-                    {a}
-                    <button
-                      type="button"
-                      onClick={() => setListenAddresses((prev) => prev.filter((x) => x !== a))}
-                      className="ml-1 rounded-sm hover:bg-muted-foreground/20 p-0.5"
-                    >
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </div>
+          <MultiValueInput
+            id="exp-listen-addresses"
+            label={t("common.listenAddresses")}
+            values={listenAddresses}
+            placeholder={t("exporter.listenPlaceholder")}
+            onChange={setListenAddresses}
+            draft={pendingListen}
+            onDraftChange={setPendingListen}
+          />
 
           <div className="space-y-2">
-            <Label htmlFor="exp-vrf">VRF</Label>
+            <Label htmlFor="exp-vrf">{tc("vrf")}</Label>
             <VrfSelect
               id="exp-vrf"
               value={vrf}
@@ -246,7 +203,7 @@ export function PrometheusExporterModal({
           {type === "frr" && (
             <>
               <div className="space-y-2">
-                <Label className="text-sm font-medium">{t("exporter.collectors")}</Label>
+                <p className="text-sm font-medium">{t("exporter.collectors")}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {frrCaps.collectors.map((c) => (
                     <div key={c} className="flex items-center gap-2">
@@ -262,7 +219,7 @@ export function PrometheusExporterModal({
               </div>
 
               <div className="space-y-2">
-                <Label className="text-sm font-medium">{t("exporter.bgpOptions")}</Label>
+                <p className="text-sm font-medium">{t("exporter.bgpOptions")}</p>
                 <div className="grid grid-cols-2 gap-2">
                   {frrCaps.bgp_options.map((o) => (
                     <div key={o} className="flex items-center gap-2">
@@ -278,55 +235,28 @@ export function PrometheusExporterModal({
               </div>
 
               <div className="space-y-2">
-                <Label>{t("exporter.peerDescription")}</Label>
-                <Select
-                  value={toNamedListValue(peerDescription)}
-                  onValueChange={(v) => setPeerDescription(fromNamedListValue(v))}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                    {frrCaps.peer_description_values.map((v) => (
-                      <SelectItem key={v} value={v}>{v}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="exp-peer-description">{t("exporter.peerDescription")}</Label>
+                <NamedListSelect
+                  id="exp-peer-description"
+                  value={peerDescription}
+                  names={frrCaps.peer_description_values}
+                  onValueChange={setPeerDescription}
+                  noneLabel={tc("default")}
+                />
               </div>
 
-              <div className="space-y-2">
-                <Label>{t("exporter.ospfInstances")}</Label>
-                <div className="flex gap-2">
-                  <Input
-                    type="number"
-                    min={OSPF_INSTANCE_MIN}
-                    max={OSPF_INSTANCE_MAX}
-                    value={ospfInput}
-                    onChange={(e) => setOspfInput(e.target.value)}
-                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addOspfInstance(); } }}
-                  />
-                  <Button type="button" size="sm" variant="outline" onClick={addOspfInstance}>
-                    <Plus className="h-4 w-4" />
-                  </Button>
-                </div>
-                {ospfInstances.length > 0 && (
-                  <div className="flex flex-wrap gap-2">
-                    {ospfInstances.map((i) => (
-                      <Badge key={i} variant="secondary" className="font-mono gap-1 pr-1">
-                        {i}
-                        <button
-                          type="button"
-                          onClick={() => setOspfInstances((prev) => prev.filter((x) => x !== i))}
-                          className="ml-1 rounded-sm hover:bg-muted-foreground/20 p-0.5"
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <MultiValueInput
+                id="exp-ospf-instances"
+                label={t("exporter.ospfInstances")}
+                values={ospfInstances}
+                type="number"
+                min={OSPF_INSTANCE_RANGE.min}
+                max={OSPF_INSTANCE_RANGE.max}
+                normalize={normalizeOspfInstance}
+                onChange={setOspfInstances}
+                draft={pendingOspf}
+                onDraftChange={setPendingOspf}
+              />
             </>
           )}
         </div>

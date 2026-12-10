@@ -124,14 +124,14 @@ export function TelegrafSourcesModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("telegraf.generalSettingsTitle")}</DialogTitle>
         </DialogHeader>
 
         <div className="space-y-5 py-1">
           <div className="space-y-3">
-            <Label className="text-sm font-medium">{t("telegraf.sourcesLabel")}</Label>
+            <p className="text-sm font-medium">{t("telegraf.sourcesLabel")}</p>
             <div className="grid grid-cols-2 gap-2">
               {sourceValues.map((source) => (
                 <div key={source} className="flex items-center gap-2">
@@ -149,7 +149,7 @@ export function TelegrafSourcesModal({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="telegraf-vrf">VRF</Label>
+            <Label htmlFor="telegraf-vrf">{tc("vrf")}</Label>
             <VrfSelect
               id="telegraf-vrf"
               value={vrf}
@@ -174,7 +174,7 @@ export function TelegrafSourcesModal({
           {caps.features.telegraf.global_tag.supported && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <Label className="text-sm font-medium">{t("telegraf.globalTags.title")}</Label>
+                <p className="text-sm font-medium">{t("telegraf.globalTags.title")}</p>
                 <Button
                   type="button"
                   size="sm"
@@ -206,6 +206,7 @@ export function TelegrafSourcesModal({
                     size="icon"
                     className="h-8 w-8 shrink-0 text-destructive"
                     onClick={() => setGlobalTags((prev) => prev.filter((_, i) => i !== index))}
+                    aria-label={tc("removeValue", { value: tag.name.trim() || t("telegraf.globalTags.title") })}
                   >
                     <Trash2 className="h-3.5 w-3.5" />
                   </Button>

@@ -22,6 +22,7 @@
     "configureTitle": "Configure {name}",
     "secondsValue": "{value}s",
     "fieldRequired": "{field} is required",
+    "fieldRange": "{field} must be a whole number between {min} and {max}",
     "secretKeep": "Leave blank to keep the current secret",
     "secretIsMask": "Enter the new {field}; the masked value cannot be saved",
     "url": "URL"
@@ -54,7 +55,7 @@
     "bgpOptions": "BGP Collector Options",
     "peerDescription": "BGP Peer Description Label",
     "ospfInstances": "OSPF Instances",
-    "ospfInstanceRange": "OSPF instance must be between {min} and {max}"
+    "ospfInstanceRange": "OSPF instance {id} must be a whole number between {min} and {max}"
   },
   "blackbox": {
     "nameRequired": "Module name is required",
@@ -183,6 +184,7 @@
     "passiveServers": "Passive Servers",
     "serverPlaceholder": "e.g. 192.168.1.10",
     "activeServers": "Active Servers",
+    "activeServerPort": "Active server port",
     "address": "Address",
     "portOptional": "Port (optional)",
     "authentication": "Authentication",

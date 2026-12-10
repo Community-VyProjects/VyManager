@@ -60,6 +60,10 @@ class IPoEServerMapper(BaseFeatureMapper):
     def log_levels(self) -> List[str]:
         return ["0", "1", "2", "3", "4", "5"]
 
+    def thread_count_keywords(self) -> List[str]:
+        """``thread-count`` keywords (``allowed: echo "all half"``); a number 1-512 is the other form."""
+        return ["all", "half"]
+
     # ========================================================================
     # Global settings
     # ========================================================================

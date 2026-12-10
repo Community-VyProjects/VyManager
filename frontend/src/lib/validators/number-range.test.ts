@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { inRange } from "./number-range.ts";
+import { firstRangeProblem, inRange } from "./number-range.ts";
 
 const RANGE = { min: 1, max: 16 };
 const U32 = { min: 0, max: 4294967295 };
@@ -23,5 +23,15 @@ describe("inRange", () => {
     assert.equal(inRange("+1", RANGE), false);
     assert.equal(inRange("4294967296", U32), false);
     assert.equal(inRange("12345678901", { min: 0, max: Number.MAX_SAFE_INTEGER }), false);
+  });
+});
+
+describe("firstRangeProblem", () => {
+  it("names the first field outside its range and lets blank fields pass", () => {
+    const ranges = { port: { min: 1, max: 65535 }, size: { min: 0, max: 1024 } };
+    assert.equal(firstRangeProblem({ port: "", size: "" }, ranges), null);
+    assert.equal(firstRangeProblem({ port: "80", size: "0" }, ranges), null);
+    assert.deepEqual(firstRangeProblem({ port: "0", size: "2048" }, ranges), { field: "port", range: ranges.port });
+    assert.deepEqual(firstRangeProblem({ port: "80", size: "2048" }, ranges), { field: "size", range: ranges.size });
   });
 });

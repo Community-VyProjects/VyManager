@@ -7,6 +7,8 @@ import {
   authModeOps,
   authModeProblem,
   generalProblem,
+  invalidVlan,
+  IPOE_RANGES,
   luaUsernameInUse,
   generalOps,
   interfaceOps,
@@ -20,6 +22,7 @@ import {
   radiusSettingsOps,
   radiusSettingsProblem,
   type IPoEAdvancedDraft,
+  type IPoEGeneralCheckDraft,
   type IPoEGeneralDraft,
   type IPoEInterfaceDraft,
   type IPoERadiusServerDraft,
@@ -36,6 +39,8 @@ import {
 
 /** What the config response returns for a stored secret. */
 const MASK = "***";
+/** Capability `thread_count_keywords` (lab `allowed: echo "all half"`). */
+const KEYWORDS = ["all", "half"];
 
 function config(overrides: Partial<IPoEConfigResponse> = {}): IPoEConfigResponse {
   return {
@@ -513,14 +518,55 @@ describe("advancedOps", () => {
 describe("lua-username checks from the global side", () => {
   it("blocks clearing lua-file or leaving radius while an interface uses lua-username", () => {
     const used = config({ lua_file: "/config/scripts/ipoe.lua", interfaces: [{ interface: "eth1", lua_username: "user" }] });
+    const general = (lua_file: string) => ({ lua_file, max_concurrent_sessions: "", thread_count: "", idle_timeout: "" });
     assert.equal(luaUsernameInUse(used.interfaces), true);
-    assert.equal(generalProblem(used, { lua_file: " " }), "luaFileInUse");
-    assert.equal(generalProblem(used, { lua_file: "/config/scripts/ipoe.lua" }), null);
-    assert.equal(generalProblem(config(), { lua_file: "" }), null);
+    assert.equal(generalProblem(used, general(" "), KEYWORDS), "luaFileInUse");
+    assert.equal(generalProblem(used, general("/config/scripts/ipoe.lua"), KEYWORDS), null);
+    assert.equal(generalProblem(config(), general(""), KEYWORDS), null);
     assert.equal(authModeProblem("", true), "luaUsernameNeedsRadius");
     assert.equal(authModeProblem("local", true), "luaUsernameNeedsRadius");
     assert.equal(authModeProblem("radius", true), null);
     assert.equal(authModeProblem("local", false), null);
+  });
+});
+
+describe("numeric lab ranges", () => {
+  it("rejects general settings outside their val_help ranges", () => {
+    const draft = (over: Partial<IPoEGeneralCheckDraft>): IPoEGeneralCheckDraft => ({
+      lua_file: "", max_concurrent_sessions: "", thread_count: "", idle_timeout: "", ...over,
+    });
+    assert.equal(generalProblem(config(), draft({}), KEYWORDS), null);
+    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "0" }), KEYWORDS), null);
+    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "65535" }), KEYWORDS), null);
+    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "70000" }), KEYWORDS), "maxSessionsRange");
+    assert.equal(generalProblem(config(), draft({ max_concurrent_sessions: "-1" }), KEYWORDS), "maxSessionsRange");
+    assert.equal(generalProblem(config(), draft({ thread_count: "half" }), KEYWORDS), null);
+    assert.equal(generalProblem(config(), draft({ thread_count: " 512 " }), KEYWORDS), null);
+    assert.equal(generalProblem(config(), draft({ thread_count: "0" }), KEYWORDS), "threadCountInvalid");
+    assert.equal(generalProblem(config(), draft({ thread_count: "1.5" }), KEYWORDS), "threadCountInvalid");
+    assert.equal(generalProblem(config(), draft({ thread_count: "all" }), []), "threadCountInvalid");
+    assert.equal(generalProblem(config(), draft({ idle_timeout: "86400" }), KEYWORDS), null);
+    assert.equal(generalProblem(config(), draft({ idle_timeout: "86401" }), KEYWORDS), "idleTimeoutRange");
+    assert.deepEqual(IPOE_RANGES.maxConcurrentSessions, { min: 0, max: 65535 });
+    assert.deepEqual(IPOE_RANGES.threadCount, { min: 1, max: 512 });
+    assert.deepEqual(IPOE_RANGES.idleTimeout, { min: 0, max: 86400 });
+  });
+
+  it("names the first VLAN entry that is not an id or a range of ids in 1-4094", () => {
+    assert.equal(invalidVlan(["10", " 100-200 ", "1-4094"]), null);
+    assert.equal(invalidVlan(["10", "0"]), "0");
+    assert.equal(invalidVlan(["5000"]), "5000");
+    assert.equal(invalidVlan(["10-"]), "10-");
+    assert.equal(invalidVlan(["1-2-3"]), "1-2-3");
+    assert.equal(invalidVlan(["a"]), "a");
+    assert.equal(invalidVlan(["100 - 200"]), "100 - 200");
+    const problem = interfaceProblem(
+      null,
+      interfaceDraft(null, { interface: "eth2", vlans: ["10", "4095"] }),
+      [],
+      { luaFile: "", authMode: "local" },
+    );
+    assert.equal(problem, "vlanInvalid");
   });
 });
 

@@ -188,6 +188,7 @@ export interface IPoECapabilities {
     interface_networks: string[];
     start_session: string[];
     log_levels: string[];
+    thread_count_keywords: string[];
   };
 }
 

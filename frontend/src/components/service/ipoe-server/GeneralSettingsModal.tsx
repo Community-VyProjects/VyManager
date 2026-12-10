@@ -13,11 +13,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Settings, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AlertCircle, Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
-import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
+import { generalProblem, IPOE_RANGES } from "@/lib/api/ipoe-server-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
 interface GeneralSettingsModalProps {
@@ -35,9 +36,10 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [defaultPool, setDefaultPool] = useState("");
   const [defaultIpv6Pool, setDefaultIpv6Pool] = useState("");
   const [gatewayAddresses, setGatewayAddresses] = useState<string[]>([]);
-  const [gatewayInput, setGatewayInput] = useState("");
   const [nameServers, setNameServers] = useState<string[]>([]);
-  const [nameServerInput, setNameServerInput] = useState("");
+  // Text still in the add boxes; saved with the lists so a typed value is not lost.
+  const [pendingGateway, setPendingGateway] = useState("");
+  const [pendingNameServer, setPendingNameServer] = useState("");
   const [maxSessions, setMaxSessions] = useState("");
   const [threadCount, setThreadCount] = useState("");
   const [luaFile, setLuaFile] = useState("");
@@ -47,6 +49,7 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [error, setError] = useState<string | null>(null);
 
   const idleTimeoutSupported = capabilities?.features.idle_timeout ?? false;
+  const threadKeywords = capabilities?.values.thread_count_keywords || [];
   const poolNames = config.client_ip_pools.map((pool) => pool.name);
   const ipv6PoolNames = config.client_ipv6_pools.map((pool) => pool.name);
 
@@ -56,9 +59,9 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
       setDefaultPool(config.default_pool || "");
       setDefaultIpv6Pool(config.default_ipv6_pool || "");
       setGatewayAddresses(config.gateway_addresses || []);
-      setGatewayInput("");
+      setPendingGateway("");
       setNameServers(config.name_servers || []);
-      setNameServerInput("");
+      setPendingNameServer("");
       setMaxSessions(config.max_concurrent_sessions || "");
       setThreadCount(config.thread_count || "");
       setLuaFile(config.lua_file || "");
@@ -71,26 +74,25 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
     if (!loading) onOpenChange(next);
   };
 
-  const addGateway = () => {
-    const val = gatewayInput.trim();
-    if (val && !gatewayAddresses.includes(val)) {
-      setGatewayAddresses([...gatewayAddresses, val]);
-      setGatewayInput("");
-    }
-  };
-
-  const addNameServer = () => {
-    const val = nameServerInput.trim();
-    if (val && !nameServers.includes(val)) {
-      setNameServers([...nameServers, val]);
-      setNameServerInput("");
-    }
-  };
-
   const handleSubmit = async () => {
     setError(null);
-    if (generalProblem(config, { lua_file: luaFile })) {
+    const problem = generalProblem(config, {
+      lua_file: luaFile,
+      max_concurrent_sessions: maxSessions,
+      thread_count: threadCount,
+      idle_timeout: idleTimeoutSupported ? idleTimeout : "",
+    }, threadKeywords);
+    if (problem === "luaFileInUse") {
       setError(t("generalModal.luaFileInUse"));
+      return;
+    }
+    if (problem === "threadCountInvalid") {
+      setError(t("generalModal.threadCountInvalid", { keywords: threadKeywords.join(", "), ...IPOE_RANGES.threadCount }));
+      return;
+    }
+    if (problem) {
+      const range = problem === "maxSessionsRange" ? IPOE_RANGES.maxConcurrentSessions : IPOE_RANGES.idleTimeout;
+      setError(t(`generalModal.${problem}`, { ...range }));
       return;
     }
     setLoading(true);
@@ -99,8 +101,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
         description,
         default_pool: defaultPool,
         default_ipv6_pool: defaultIpv6Pool,
-        gateway_addresses: gatewayAddresses,
-        name_servers: nameServers,
+        gateway_addresses: withPendingValue(gatewayAddresses, pendingGateway),
+        name_servers: withPendingValue(nameServers, pendingNameServer),
         max_concurrent_sessions: maxSessions,
         thread_count: threadCount,
         lua_file: luaFile,
@@ -132,89 +134,86 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{tc("description")}</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("generalModal.descriptionPlaceholder")} />
+            <Label htmlFor="ipoe-description">{tc("description")}</Label>
+            <Input id="ipoe-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("generalModal.descriptionPlaceholder")} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("generalModal.defaultPool")}</Label>
-              <NamedListSelect value={defaultPool} names={poolNames} onValueChange={setDefaultPool} />
+              <Label htmlFor="ipoe-default-pool">{t("generalModal.defaultPool")}</Label>
+              <NamedListSelect id="ipoe-default-pool" value={defaultPool} names={poolNames} onValueChange={setDefaultPool} />
             </div>
             <div className="space-y-2">
-              <Label>{t("generalModal.defaultIpv6Pool")}</Label>
-              <NamedListSelect value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} />
+              <Label htmlFor="ipoe-default-ipv6-pool">{t("generalModal.defaultIpv6Pool")}</Label>
+              <NamedListSelect id="ipoe-default-ipv6-pool" value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} />
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("generalModal.gatewayAddresses")}</Label>
-            <div className="flex gap-2">
+          <MultiValueInput
+            id="ipoe-gateway-addresses"
+            label={t("generalModal.gatewayAddresses")}
+            values={gatewayAddresses}
+            placeholder="10.0.0.1/24"
+            onChange={setGatewayAddresses}
+            draft={pendingGateway}
+            onDraftChange={setPendingGateway}
+          />
+
+          <MultiValueInput
+            id="ipoe-name-servers"
+            label={t("generalModal.nameServers")}
+            values={nameServers}
+            placeholder="8.8.8.8"
+            onChange={setNameServers}
+            draft={pendingNameServer}
+            onDraftChange={setPendingNameServer}
+          />
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="ipoe-max-sessions">{t("generalModal.maxConcurrentSessions")}</Label>
               <Input
-                value={gatewayInput}
-                onChange={(e) => setGatewayInput(e.target.value)}
-                placeholder="10.0.0.1/24"
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGateway(); } }}
-                className="flex-1"
+                id="ipoe-max-sessions"
+                type="number"
+                min={IPOE_RANGES.maxConcurrentSessions.min}
+                max={IPOE_RANGES.maxConcurrentSessions.max}
+                value={maxSessions}
+                onChange={(e) => setMaxSessions(e.target.value)}
+                placeholder={`${IPOE_RANGES.maxConcurrentSessions.min}-${IPOE_RANGES.maxConcurrentSessions.max}`}
               />
-              <Button type="button" variant="outline" size="sm" onClick={addGateway}>{tc("add")}</Button>
             </div>
-            <div className="flex flex-wrap gap-1">
-              {gatewayAddresses.map((addr) => (
-                <Badge key={addr} variant="secondary" className="gap-1 font-mono text-xs">
-                  {addr}
-                  <button type="button" onClick={() => setGatewayAddresses(gatewayAddresses.filter((a) => a !== addr))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>{t("generalModal.nameServers")}</Label>
-            <div className="flex gap-2">
+            <div className="space-y-2">
+              <Label htmlFor="ipoe-thread-count">{t("generalModal.threadCount")}</Label>
               <Input
-                value={nameServerInput}
-                onChange={(e) => setNameServerInput(e.target.value)}
-                placeholder="8.8.8.8"
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNameServer(); } }}
-                className="flex-1"
+                id="ipoe-thread-count"
+                list="ipoe-thread-count-keywords"
+                value={threadCount}
+                onChange={(e) => setThreadCount(e.target.value)}
+                placeholder={`${IPOE_RANGES.threadCount.min}-${IPOE_RANGES.threadCount.max}`}
               />
-              <Button type="button" variant="outline" size="sm" onClick={addNameServer}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {nameServers.map((ns) => (
-                <Badge key={ns} variant="secondary" className="gap-1 font-mono text-xs">
-                  {ns}
-                  <button type="button" onClick={() => setNameServers(nameServers.filter((n) => n !== ns))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
+              <datalist id="ipoe-thread-count-keywords">
+                {threadKeywords.map((keyword) => <option key={keyword} value={keyword} />)}
+              </datalist>
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("generalModal.maxConcurrentSessions")}</Label>
-              <Input value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} placeholder="0-65535" />
-            </div>
-            <div className="space-y-2">
-              <Label>{t("generalModal.threadCount")}</Label>
-              <Input value={threadCount} onChange={(e) => setThreadCount(e.target.value)} placeholder={t("generalModal.threadCountPlaceholder")} />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>{t("generalModal.luaFile")}</Label>
-              <Input value={luaFile} onChange={(e) => setLuaFile(e.target.value)} placeholder="/config/scripts/ipoe.lua" />
+              <Label htmlFor="ipoe-lua-file">{t("generalModal.luaFile")}</Label>
+              <Input id="ipoe-lua-file" value={luaFile} onChange={(e) => setLuaFile(e.target.value)} placeholder="/config/scripts/ipoe.lua" />
             </div>
             {idleTimeoutSupported && (
               <div className="space-y-2">
-                <Label>{t("generalModal.idleTimeout")}</Label>
-                <Input value={idleTimeout} onChange={(e) => setIdleTimeout(e.target.value)} placeholder="0-86400" />
+                <Label htmlFor="ipoe-idle-timeout">{t("generalModal.idleTimeout")}</Label>
+                <Input
+                  id="ipoe-idle-timeout"
+                  type="number"
+                  min={IPOE_RANGES.idleTimeout.min}
+                  max={IPOE_RANGES.idleTimeout.max}
+                  value={idleTimeout}
+                  onChange={(e) => setIdleTimeout(e.target.value)}
+                  placeholder={`${IPOE_RANGES.idleTimeout.min}-${IPOE_RANGES.idleTimeout.max}`}
+                />
               </div>
             )}
           </div>

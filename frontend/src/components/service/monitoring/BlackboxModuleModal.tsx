@@ -13,13 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
 import {
   PrometheusBlackboxICMPModule,
@@ -28,11 +22,8 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
+import { firstRangeProblem } from "@/lib/validators/number-range";
+import { BLACKBOX_TIMEOUT_RANGE } from "@/lib/api/service-monitoring-ranges";
 
 interface BlackboxModuleModalProps {
   open: boolean;
@@ -89,6 +80,8 @@ export function BlackboxModuleModal({
     if (moduleType === "dns" && !queryName.trim()) {
       return t("common.fieldRequired", { field: t("blackbox.queryNameFqdn") });
     }
+    const bad = firstRangeProblem({ timeout }, { timeout: BLACKBOX_TIMEOUT_RANGE });
+    if (bad) return t("common.fieldRange", { field: t("blackbox.timeoutSeconds"), min: bad.range.min, max: bad.range.max });
     return null;
   };
 
@@ -152,21 +145,14 @@ export function BlackboxModuleModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("blackbox.preferredIpProtocol")}</Label>
-            <Select
-              value={toNamedListValue(preferredIpProtocol)}
-              onValueChange={(v) => setPreferredIpProtocol(fromNamedListValue(v))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                {ipProtocolValues.map((v) => (
-                  <SelectItem key={v} value={v}>{v}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="mod-ip-protocol">{t("blackbox.preferredIpProtocol")}</Label>
+            <NamedListSelect
+              id="mod-ip-protocol"
+              value={preferredIpProtocol}
+              names={ipProtocolValues}
+              onValueChange={setPreferredIpProtocol}
+              noneLabel={tc("default")}
+            />
           </div>
 
           <div className="flex items-center gap-2">
@@ -186,8 +172,8 @@ export function BlackboxModuleModal({
               id="mod-timeout"
               type="number"
               placeholder="5"
-              min={1}
-              max={60}
+              min={BLACKBOX_TIMEOUT_RANGE.min}
+              max={BLACKBOX_TIMEOUT_RANGE.max}
               value={timeout}
               onChange={(e) => setTimeout(e.target.value)}
             />
@@ -205,21 +191,14 @@ export function BlackboxModuleModal({
                 />
               </div>
               <div className="space-y-2">
-                <Label>{t("blackbox.queryType")}</Label>
-                <Select
-                  value={toNamedListValue(queryType)}
-                  onValueChange={(v) => setQueryType(fromNamedListValue(v))}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                    {dnsQueryTypes.map((qt) => (
-                      <SelectItem key={qt} value={qt}>{qt}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="dns-query-type">{t("blackbox.queryType")}</Label>
+                <NamedListSelect
+                  id="dns-query-type"
+                  value={queryType}
+                  names={dnsQueryTypes}
+                  onValueChange={setQueryType}
+                  noneLabel={tc("default")}
+                />
               </div>
             </>
           )}

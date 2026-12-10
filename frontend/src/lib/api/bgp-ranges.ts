@@ -1,7 +1,10 @@
 import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
-import { inRange, type NumberRange } from "../validators/number-range";
+import { type NumberRange } from "../validators/number-range";
+
+// The shared first-out-of-range helper lives beside inRange; re-exported for the BGP screens.
+export { firstRangeProblem, type RangeProblem } from "../validators/number-range";
 
 // Lab val_help bounds for BGP numeric leaves (the same on VyOS 1.4 and 1.5).
 export const EBGP_MULTIHOP_RANGE: NumberRange = { min: 1, max: 255 };
@@ -26,19 +29,6 @@ export const QUEUE_LIMIT_RANGE: NumberRange = { min: 1, max: 4294967295 };
 export const MAXIMUM_PATHS_RANGE: NumberRange = { min: 1, max: 256 };
 export const UPDATE_DELAY_ESTABLISH_WAIT_RANGE: NumberRange = { min: 1, max: 3600 };
 export const UPDATE_DELAY_MAX_DELAY_RANGE: NumberRange = { min: 0, max: 3600 };
-
-export type RangeProblem<F extends string> = { field: F; range: NumberRange } | null;
-
-/** First field whose text is outside its range. Empty text is unset and passes. */
-export function firstRangeProblem<F extends string>(
-  values: Record<F, string>,
-  ranges: Record<F, NumberRange>,
-): RangeProblem<F> {
-  for (const field of Object.keys(ranges) as F[]) {
-    if (!inRange(values[field], ranges[field])) return { field, range: ranges[field] };
-  }
-  return null;
-}
 
 export type NeighborRangeField =
   | "ebgpMultihop"
