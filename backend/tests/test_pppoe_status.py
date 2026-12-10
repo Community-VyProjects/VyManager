@@ -39,6 +39,23 @@ def test_pppoe_pps_tracker_throttles_sampling_by_min_interval():
     assert tracker.update("device:ppp0", 220, 440, timestamp=11.0) == (120.0, 240.0)
 
 
+def test_pppoe_pps_tracker_repeats_the_last_rates_inside_the_throttle_window():
+    """A manual refresh right after the stream poll keeps PPS instead of blanking it."""
+    tracker = PPPoEPpsTracker(min_sample_interval=1.0)
+
+    tracker.update("device:ppp0", 100, 200, timestamp=10.0)
+    assert tracker.update("device:ppp0", 220, 440, timestamp=11.0) == (120.0, 240.0)
+    assert tracker.update("device:ppp0", 230, 450, timestamp=11.4) == (120.0, 240.0)
+    # The throttled sample did not move the baseline.
+    assert tracker.update("device:ppp0", 340, 680, timestamp=12.0) == (120.0, 240.0)
+
+    # A counter reset drops the remembered rates.
+    assert tracker.update("device:ppp0", 5, 5, timestamp=13.0) == (None, None)
+    assert tracker.update("device:ppp0", 6, 6, timestamp=13.5) == (None, None)
+    tracker.clear()
+    assert tracker._rates == {}
+
+
 def test_annotate_sessions_derives_pps_from_packet_counter_deltas():
     tracker = PPPoEPpsTracker()
     device = "device-a"

@@ -71,6 +71,8 @@ class PPPoEPpsTracker:
     def __init__(self, min_sample_interval: float = 0.0) -> None:
         self.min_sample_interval = float(min_sample_interval)
         self._previous: Dict[str, tuple[int, int, float]] = {}
+        # Last computed rates, returned for a sample inside the throttle window.
+        self._rates: Dict[str, tuple[Optional[float], Optional[float]]] = {}
         self._enabled = True
 
     def enable(self) -> None:
@@ -78,10 +80,11 @@ class PPPoEPpsTracker:
 
     def disable(self) -> None:
         self._enabled = False
-        self._previous.clear()
+        self.clear()
 
     def clear(self) -> None:
         self._previous.clear()
+        self._rates.clear()
 
     def update(
         self,
@@ -94,6 +97,7 @@ class PPPoEPpsTracker:
             return None, None
         if rx_packets is None or tx_packets is None:
             self._previous.pop(key, None)
+            self._rates.pop(key, None)
             return None, None
 
         now = time.monotonic() if timestamp is None else timestamp
@@ -105,14 +109,18 @@ class PPPoEPpsTracker:
         previous_rx, previous_tx, previous_at = previous
         elapsed = now - previous_at
         if elapsed < self.min_sample_interval:
-            return None, None
+            # A second reader inside the window (a manual refresh beside the
+            # stream poll) gets the rates the last full sample computed.
+            return self._rates.get(key, (None, None))
         if elapsed <= 0 or rx_packets < previous_rx or tx_packets < previous_tx:
             self._previous[key] = (rx_packets, tx_packets, now)
+            self._rates.pop(key, None)
             return None, None
 
         rx_pps = (rx_packets - previous_rx) / elapsed
         tx_pps = (tx_packets - previous_tx) / elapsed
         self._previous[key] = (rx_packets, tx_packets, now)
+        self._rates[key] = (rx_pps, tx_pps)
         return rx_pps, tx_pps
 
     def annotate_sessions(self, device_key: str, sessions: List[PPPoESession]) -> None:
