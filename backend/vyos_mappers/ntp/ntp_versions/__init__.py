@@ -1,7 +1,9 @@
 """Factory for NTP mappers.
 
-The shared class is returned directly on 1.4. ``timestamp interface
-receive-filter`` exists only on 1.5, so that version gets the subclass.
+The shared class is returned directly on 1.4. ``local-stratum``, ``ptp``,
+``source-address``, ``source-interface``, ``timestamp`` and the server
+``interleave``/``ptp`` flags exist only on 1.5, so that version gets the
+subclass.
 There is no merge proxy and no empty 1.4 file.
 """
 

@@ -29,8 +29,7 @@ CASES = [
     ("delete_allow_client", ("192.0.2.0/24",), "delete", BASE + ["allow-client", "address", "192.0.2.0/24"]),
     ("delete_all_allow_clients", (), "delete", BASE + ["allow-client"]),
     ("set_interface", ("eth0",), "set", BASE + ["interface", "eth0"]),
-    ("delete_interface", ("eth0",), "delete", BASE + ["interface", "eth0"]),
-    ("delete_all_interfaces", (), "delete", BASE + ["interface"]),
+    ("delete_interface", (), "delete", BASE + ["interface"]),
     ("set_leap_second", ("smear",), "set", BASE + ["leap-second", "smear"]),
     ("delete_leap_second", (), "delete", BASE + ["leap-second"]),
     ("set_listen_address", ("192.0.2.1",), "set", BASE + ["listen-address", "192.0.2.1"]),
@@ -50,11 +49,29 @@ CASES = [
     ("delete_vrf", (), "delete", BASE + ["vrf"]),
 ]
 V15_CASES = [
+    ("set_local_stratum", ("10",), "set", BASE + ["local-stratum", "10"]),
+    ("delete_local_stratum", (), "delete", BASE + ["local-stratum"]),
+    ("set_ptp", (), "set", BASE + ["ptp"]),
+    ("delete_ptp", (), "delete", BASE + ["ptp"]),
+    ("set_ptp_port", ("320",), "set", BASE + ["ptp", "port", "320"]),
+    ("delete_ptp_port", (), "delete", BASE + ["ptp", "port"]),
+    ("set_server_interleave", ("time.example",), "set", BASE + ["server", "time.example", "interleave"]),
+    ("delete_server_interleave", ("time.example",), "delete", BASE + ["server", "time.example", "interleave"]),
+    ("set_server_ptp", ("time.example",), "set", BASE + ["server", "time.example", "ptp"]),
+    ("delete_server_ptp", ("time.example",), "delete", BASE + ["server", "time.example", "ptp"]),
+    ("set_source_address", ("192.0.2.1",), "set", BASE + ["source-address", "192.0.2.1"]),
+    ("delete_source_address", ("192.0.2.1",), "delete", BASE + ["source-address", "192.0.2.1"]),
+    ("delete_all_source_addresses", (), "delete", BASE + ["source-address"]),
+    ("set_source_interface", ("eth0",), "set", BASE + ["source-interface", "eth0"]),
+    ("delete_source_interface", (), "delete", BASE + ["source-interface"]),
+    ("delete_timestamp", (), "delete", BASE + ["timestamp"]),
+    ("set_timestamp_interface", ("all",), "set", BASE + ["timestamp", "interface", "all"]),
+    ("delete_timestamp_interface", ("eth0",), "delete", BASE + ["timestamp", "interface", "eth0"]),
     (
         "set_timestamp_interface_receive_filter",
-        ("eth0", "all"),
+        ("eth0", "none"),
         "set",
-        BASE + ["timestamp", "interface", "eth0", "receive-filter", "all"],
+        BASE + ["timestamp", "interface", "eth0", "receive-filter", "none"],
     ),
     (
         "delete_timestamp_interface_receive_filter",
@@ -87,13 +104,29 @@ def test_every_builder_op_has_a_golden_row():
     assert ops == covered
 
 
+V15_NODES = frozenset(
+    {
+        "local_stratum",
+        "ptp",
+        "server_interleave",
+        "server_ptp",
+        "source_address",
+        "source_interface",
+        "timestamp",
+    }
+)
+V15_FEATURES = sorted(V15_NODES)
+
+
 def test_v14_mapper_is_the_shared_class():
     mapper = get_ntp_mapper("1.4")
     assert type(mapper) is NTPMapper
     assert mapper.versioned_nodes() == frozenset()
     assert mapper.receive_filter_values() == []
-    assert not hasattr(mapper, "get_timestamp_interface_receive_filter")
-    assert not hasattr(mapper, "get_timestamp_interface_receive_filter_delete")
+    assert mapper.value_ranges() == {}
+    for methods in NTPMapper._VERSIONED_NODES.values():
+        for method in methods:
+            assert not hasattr(mapper, method), method
 
 
 def test_no_empty_v14_version_file():
@@ -106,25 +139,25 @@ def test_mappers_keep_no_init_override():
         assert "__init__" not in vars(cls)
 
 
-def test_v15_mapper_emits_timestamp_paths():
+def test_v15_mapper_reports_every_versioned_node():
     mapper = get_ntp_mapper("1.5")
     assert isinstance(mapper, NTPMapperV1_5)
-    assert mapper.versioned_nodes() == frozenset({"timestamp_receive_filter"})
-    assert mapper.get_timestamp_interface_receive_filter("eth0", "all") == (
-        BASE + ["timestamp", "interface", "eth0", "receive-filter", "all"]
-    )
-    assert mapper.get_timestamp_interface_receive_filter_delete("eth0") == (
-        BASE + ["timestamp", "interface", "eth0", "receive-filter"]
-    )
+    assert mapper.versioned_nodes() == V15_NODES
+    assert set(NTPMapper._VERSIONED_NODES) == V15_NODES
+    assert mapper.value_ranges() == {
+        "local_stratum": {"min": 1, "max": 15},
+        "ptp_port": {"min": 1, "max": 65535},
+    }
 
 
-def test_versioned_node_needs_every_path_method(monkeypatch):
-    """A mapper missing the delete path does not report the node."""
-    monkeypatch.delattr(NTPMapperV1_5, "get_timestamp_interface_receive_filter_delete")
+@pytest.mark.parametrize("node", V15_FEATURES)
+def test_versioned_node_needs_every_path_method(monkeypatch, node):
+    """A mapper missing one path method of a node does not report it."""
+    monkeypatch.delattr(NTPMapperV1_5, NTPMapper._VERSIONED_NODES[node][-1])
     mapper = get_ntp_mapper("1.5")
-    assert mapper.versioned_nodes() == frozenset()
+    assert node not in mapper.versioned_nodes()
     with pytest.raises(ValueError, match="not supported on this device"):
-        mapper.require_node("timestamp_receive_filter")
+        mapper.require_node(node)
 
 
 def test_factory_defaults_rolling_to_v1_5():
@@ -147,11 +180,14 @@ def test_v14_builder_ops_rejected(method, args, op, expected_path):
     assert builder.get_operations() == []
 
 
-def test_v14_capabilities_hide_timestamp_filter():
+def test_v14_capabilities_hide_v15_nodes():
     caps = NTPBatchBuilder(version="1.4").get_capabilities()
-    assert caps["features"]["timestamp_receive_filter"]["supported"] is False
-    assert caps["features"]["timestamp_receive_filter"]["values"] == []
+    for feature in V15_FEATURES:
+        assert caps["features"][feature]["supported"] is False, feature
+    assert caps["features"]["timestamp"]["values"] == []
+    assert caps["ranges"] == {}
     assert caps["features"]["server"]["supported"] is True
+    assert caps["features"]["interface"]["multi_value"] is False
     assert "version_info" not in caps
 
 
@@ -161,31 +197,32 @@ def test_leap_second_values_come_from_the_mapper(version):
     assert caps["features"]["leap_second"]["values"] == ["ignore", "smear", "system", "timezone"]
 
 
-def test_v15_capabilities_advertise_timestamp_filter():
+def test_v15_capabilities_advertise_v15_nodes():
     caps = NTPBatchBuilder(version="1.5").get_capabilities()
-    assert caps["features"]["timestamp_receive_filter"]["supported"] is True
-    assert caps["features"]["timestamp_receive_filter"]["values"] == [
-        "all",
-        "ntp",
-        "ptp",
-        "none",
-    ]
+    for feature in V15_FEATURES:
+        assert caps["features"][feature]["supported"] is True, feature
+    assert caps["features"]["timestamp"]["values"] == ["all", "ntp", "ptp", "none"]
+    assert caps["ranges"] == {
+        "local_stratum": {"min": 1, "max": 15},
+        "ptp_port": {"min": 1, "max": 65535},
+    }
 
 
-def test_timestamp_capability_reads_the_mapper(monkeypatch):
+def test_capabilities_read_the_mapper(monkeypatch):
     """A handwritten version check in get_capabilities() would ignore this."""
     monkeypatch.setattr(NTPMapper, "versioned_nodes", lambda self: frozenset())
     caps = NTPBatchBuilder(version="1.5").get_capabilities()
-    assert caps["features"]["timestamp_receive_filter"]["supported"] is False
+    for feature in V15_FEATURES:
+        assert caps["features"][feature]["supported"] is False, feature
     builder = NTPBatchBuilder(version="1.5")
     with pytest.raises(ValueError, match="not supported on this device"):
-        builder.set_timestamp_interface_receive_filter("eth0", "all")
+        builder.set_timestamp_interface_receive_filter("eth0", "none")
     assert builder.get_operations() == []
 
 
-def test_modal_gates_timestamp_filter_on_capability():
+def test_modal_gates_timestamp_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.timestamp_receive_filter.supported" in text
+    assert "capabilities?.features.timestamp.supported" in text
     assert "version_info" not in text
     assert "is_1_5" not in text
     assert "set_timestamp_interface_receive_filter" not in text

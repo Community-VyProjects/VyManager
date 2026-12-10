@@ -96,27 +96,44 @@ def test_batch_splits_values_onto_builder_args(client):
         {"op": "delete_allow_client", "value": "198.51.100.0/24"},
         {"op": "delete_all_allow_clients"},
         {"op": "set_interface", "value": "eth0"},
-        {"op": "delete_interface", "value": "eth2"},
-        {"op": "delete_all_interfaces"},
+        {"op": "delete_interface"},
         {"op": "set_leap_second", "value": "smear"},
         {"op": "delete_leap_second"},
         {"op": "set_listen_address", "value": "192.0.2.1"},
         {"op": "delete_listen_address", "value": "192.0.2.2"},
         {"op": "delete_all_listen_addresses"},
+        {"op": "set_local_stratum", "value": "10"},
+        {"op": "delete_local_stratum"},
+        {"op": "set_ptp"},
+        {"op": "set_ptp_port", "value": "320"},
+        {"op": "delete_ptp_port"},
+        {"op": "delete_ptp"},
         {"op": "set_server", "value": "time.example.com"},
+        {"op": "set_server_interleave", "value": "time.example.com"},
         {"op": "set_server_noselect", "value": "time.example.com"},
         {"op": "set_server_nts", "value": "time.example.com"},
         {"op": "set_server_pool", "value": "time.example.com"},
         {"op": "set_server_prefer", "value": "time.example.com"},
+        {"op": "set_server_ptp", "value": "time.example.com"},
+        {"op": "delete_server_interleave", "value": "a.example.com"},
         {"op": "delete_server_noselect", "value": "a.example.com"},
         {"op": "delete_server_nts", "value": "a.example.com"},
         {"op": "delete_server_pool", "value": "a.example.com"},
         {"op": "delete_server_prefer", "value": "a.example.com"},
+        {"op": "delete_server_ptp", "value": "a.example.com"},
         {"op": "delete_server", "value": "b.example.com"},
+        {"op": "set_source_address", "value": "192.0.2.9"},
+        {"op": "delete_source_address", "value": "192.0.2.8"},
+        {"op": "delete_all_source_addresses"},
+        {"op": "set_source_interface", "value": "eth0"},
+        {"op": "delete_source_interface"},
         {"op": "set_vrf", "value": "MGMT"},
         {"op": "delete_vrf"},
+        {"op": "set_timestamp_interface", "value": "all"},
         {"op": "set_timestamp_interface_receive_filter", "value": "eth1,ntp"},
         {"op": "delete_timestamp_interface_receive_filter", "value": "eth2"},
+        {"op": "delete_timestamp_interface", "value": "eth3"},
+        {"op": "delete_timestamp"},
         {"op": "delete_ntp"},
     ])
     assert resp.status_code == 200, resp.text
@@ -130,27 +147,44 @@ def test_batch_splits_values_onto_builder_args(client):
         {"op": "delete", "path": BASE + ["allow-client", "address", "198.51.100.0/24"]},
         {"op": "delete", "path": BASE + ["allow-client"]},
         {"op": "set", "path": BASE + ["interface", "eth0"]},
-        {"op": "delete", "path": BASE + ["interface", "eth2"]},
         {"op": "delete", "path": BASE + ["interface"]},
         {"op": "set", "path": BASE + ["leap-second", "smear"]},
         {"op": "delete", "path": BASE + ["leap-second"]},
         {"op": "set", "path": BASE + ["listen-address", "192.0.2.1"]},
         {"op": "delete", "path": BASE + ["listen-address", "192.0.2.2"]},
         {"op": "delete", "path": BASE + ["listen-address"]},
+        {"op": "set", "path": BASE + ["local-stratum", "10"]},
+        {"op": "delete", "path": BASE + ["local-stratum"]},
+        {"op": "set", "path": BASE + ["ptp"]},
+        {"op": "set", "path": BASE + ["ptp", "port", "320"]},
+        {"op": "delete", "path": BASE + ["ptp", "port"]},
+        {"op": "delete", "path": BASE + ["ptp"]},
         {"op": "set", "path": SERVER + ["time.example.com"]},
+        {"op": "set", "path": SERVER + ["time.example.com", "interleave"]},
         {"op": "set", "path": SERVER + ["time.example.com", "noselect"]},
         {"op": "set", "path": SERVER + ["time.example.com", "nts"]},
         {"op": "set", "path": SERVER + ["time.example.com", "pool"]},
         {"op": "set", "path": SERVER + ["time.example.com", "prefer"]},
+        {"op": "set", "path": SERVER + ["time.example.com", "ptp"]},
+        {"op": "delete", "path": SERVER + ["a.example.com", "interleave"]},
         {"op": "delete", "path": SERVER + ["a.example.com", "noselect"]},
         {"op": "delete", "path": SERVER + ["a.example.com", "nts"]},
         {"op": "delete", "path": SERVER + ["a.example.com", "pool"]},
         {"op": "delete", "path": SERVER + ["a.example.com", "prefer"]},
+        {"op": "delete", "path": SERVER + ["a.example.com", "ptp"]},
         {"op": "delete", "path": SERVER + ["b.example.com"]},
+        {"op": "set", "path": BASE + ["source-address", "192.0.2.9"]},
+        {"op": "delete", "path": BASE + ["source-address", "192.0.2.8"]},
+        {"op": "delete", "path": BASE + ["source-address"]},
+        {"op": "set", "path": BASE + ["source-interface", "eth0"]},
+        {"op": "delete", "path": BASE + ["source-interface"]},
         {"op": "set", "path": BASE + ["vrf", "MGMT"]},
         {"op": "delete", "path": BASE + ["vrf"]},
+        {"op": "set", "path": TIMESTAMP + ["all"]},
         {"op": "set", "path": TIMESTAMP + ["eth1", "receive-filter", "ntp"]},
         {"op": "delete", "path": TIMESTAMP + ["eth2", "receive-filter"]},
+        {"op": "delete", "path": TIMESTAMP + ["eth3"]},
+        {"op": "delete", "path": BASE + ["timestamp"]},
         {"op": "delete", "path": BASE},
     ]]
     assert client.permissions == [("write", "NTP")]
@@ -184,14 +218,23 @@ def test_config_returns_the_parse(client):
     resp = client.http.get("/vyos/ntp/config")
     assert resp.status_code == 200, resp.text
     assert resp.json() == {
+        "configured": True,
         "allow_clients": ["192.0.2.0/24", "2001:db8::/32"],
-        "interfaces": ["eth0"],
+        "interface": "eth0",
         "leap_second": "smear",
         "listen_addresses": ["192.0.2.1"],
+        "local_stratum": None,
+        "ptp": False,
+        "ptp_port": None,
         "servers": [
-            {"name": "pool.example.com", "noselect": False, "nts": False, "pool": True, "prefer": False},
-            {"name": "time.example.com", "noselect": False, "nts": True, "pool": False, "prefer": True},
+            {"name": "pool.example.com", "interleave": False, "noselect": False, "nts": False,
+             "pool": True, "prefer": False, "ptp": False},
+            {"name": "time.example.com", "interleave": False, "noselect": False, "nts": True,
+             "pool": False, "prefer": True, "ptp": False},
         ],
+        "source_addresses": [],
+        "source_interface": None,
+        "timestamp": True,
         "timestamp_interfaces": [{"interface": "eth1", "receive_filter": "ntp"}],
         "vrf": "MGMT",
     }
@@ -203,7 +246,8 @@ def test_capabilities_require_read(client, commit, version, supported):
     commit["version"] = version
     resp = client.http.get("/vyos/ntp/capabilities")
     assert resp.status_code == 200, resp.text
-    assert resp.json()["features"]["timestamp_receive_filter"]["supported"] is supported
+    assert resp.json()["features"]["timestamp"]["supported"] is supported
+    assert resp.json()["features"]["local_stratum"]["supported"] is supported
     assert client.permissions == [("read", "NTP")]
 
 
@@ -212,14 +256,22 @@ def test_capabilities_require_read(client, commit, version, supported):
     {"op": "delete_server", "value": ""},
     {"op": "set_server_prefer"},
     {"op": "delete_server_nts", "value": ""},
+    {"op": "set_server_ptp"},
+    {"op": "delete_server_interleave", "value": ""},
     {"op": "set_allow_client"},
     {"op": "delete_allow_client", "value": ""},
     {"op": "set_interface"},
-    {"op": "delete_interface", "value": ""},
     {"op": "set_listen_address"},
     {"op": "delete_listen_address", "value": ""},
     {"op": "set_leap_second", "value": ""},
+    {"op": "set_local_stratum"},
+    {"op": "set_ptp_port", "value": ""},
+    {"op": "set_source_address"},
+    {"op": "delete_source_address", "value": ""},
+    {"op": "set_source_interface"},
     {"op": "set_vrf"},
+    {"op": "set_timestamp_interface"},
+    {"op": "delete_timestamp_interface", "value": ""},
     {"op": "set_timestamp_interface_receive_filter"},
     {"op": "delete_timestamp_interface_receive_filter", "value": ""},
 ])
@@ -234,9 +286,16 @@ def test_batch_missing_value_is_400(client, operation):
 @pytest.mark.parametrize("op", [
     "delete_ntp",
     "delete_all_allow_clients",
-    "delete_all_interfaces",
+    "delete_interface",
     "delete_all_listen_addresses",
     "delete_leap_second",
+    "delete_local_stratum",
+    "set_ptp",
+    "delete_ptp",
+    "delete_ptp_port",
+    "delete_all_source_addresses",
+    "delete_source_interface",
+    "delete_timestamp",
     "delete_vrf",
 ])
 def test_batch_value_on_zero_arg_op_is_400(client, op):
@@ -272,19 +331,28 @@ def test_batch_unknown_op_is_400(client, op, detail):
     assert client.executed == []
 
 
-@pytest.mark.parametrize("op, value", [
-    ("set_timestamp_interface_receive_filter", "eth1,ntp"),
-    ("delete_timestamp_interface_receive_filter", "eth1"),
+@pytest.mark.parametrize("op, value, node", [
+    ("set_timestamp_interface", "eth1", "timestamp"),
+    ("set_timestamp_interface_receive_filter", "eth1,ntp", "timestamp"),
+    ("delete_timestamp_interface_receive_filter", "eth1", "timestamp"),
+    ("set_local_stratum", "10", "local_stratum"),
+    ("set_ptp", None, "ptp"),
+    ("set_ptp_port", "320", "ptp"),
+    ("set_server_interleave", "a.example.com", "server_interleave"),
+    ("set_server_ptp", "a.example.com", "server_ptp"),
+    ("set_source_address", "192.0.2.9", "source_address"),
+    ("set_source_interface", "eth0", "source_interface"),
 ])
-def test_batch_timestamp_on_1_4_is_400(client, commit, op, value):
-    """timestamp interface receive-filter is 1.5-only; on 1.4 the mapper gate is a 400 and nothing commits."""
+def test_batch_v15_node_on_1_4_is_400(client, commit, op, value, node):
+    """1.5-only nodes: on 1.4 the mapper gate is a 400 and nothing commits."""
     commit["version"] = "1.4"
+    operation = {"op": op} if value is None else {"op": op, "value": value}
     resp = _post(client, [
         {"op": "set_vrf", "value": "MGMT"},
-        {"op": op, "value": value},
+        operation,
     ])
     assert resp.status_code == 400, resp.text
-    assert resp.json()["detail"] == "ntp timestamp_receive_filter is not supported on this device"
+    assert resp.json()["detail"] == f"ntp {node} is not supported on this device"
     assert client.executed == []
 
 
