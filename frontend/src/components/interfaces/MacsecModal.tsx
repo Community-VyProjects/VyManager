@@ -26,7 +26,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { listedNames } from "@/lib/named-list-select-options";
 import { Lock, Loader2, AlertCircle, Plus, Trash2 } from "lucide-react";
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";

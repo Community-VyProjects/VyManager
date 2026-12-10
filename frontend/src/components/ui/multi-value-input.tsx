@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
+import { useTranslations } from "next-intl";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -16,12 +17,12 @@ interface Props {
   type?: "text" | "number";
   /** Optional fixed options offered as datalist suggestions. */
   suggestions?: string[];
-  /** Id of the add box, for a tied label. */
+  /** Id of the add box; generated when omitted. */
   id?: string;
   /** Controlled add-box text, so a caller can merge text typed but not added on save. */
   draft?: string;
   onDraftChange?: (draft: string) => void;
-  /** Accessible names of the icon-only add and remove buttons. */
+  /** Accessible names of the icon-only add and remove buttons; default to the common add/remove names. */
   addLabel?: string;
   removeLabel?: (value: string) => string;
   disabled?: boolean;
@@ -43,14 +44,17 @@ export function MultiValueInput({
   removeLabel,
   disabled = false,
 }: Props) {
+  const tc = useTranslations("common");
+  const autoId = useId();
+  const inputId = id ?? autoId;
   const [localDraft, setLocalDraft] = useState("");
   const draft = controlledDraft ?? localDraft;
   const setDraft = (next: string) => {
     if (onDraftChange) onDraftChange(next);
     else setLocalDraft(next);
   };
-  // A caller's add-box id is unique per form; the label is not (rows of one list repeat it).
-  const listId = suggestions ? (id ? `${id}-options` : `mv-${label.replace(/\s+/g, "-").toLowerCase()}`) : undefined;
+  // The add-box id is unique per form; the label is not (rows of one list repeat it).
+  const listId = suggestions ? `${inputId}-options` : undefined;
 
   const add = () => {
     const v = draft.trim();
@@ -66,7 +70,7 @@ export function MultiValueInput({
 
   return (
     <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
+      <Label htmlFor={inputId}>{label}</Label>
       {values.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {values.map((v) => (
@@ -76,7 +80,7 @@ export function MultiValueInput({
                 type="button"
                 onClick={() => remove(v)}
                 className="ml-1 hover:text-destructive"
-                aria-label={removeLabel?.(v)}
+                aria-label={removeLabel ? removeLabel(v) : tc("removeValue", { value: v })}
                 disabled={disabled}
               >
                 <X className="h-3 w-3" />
@@ -87,7 +91,7 @@ export function MultiValueInput({
       )}
       <div className="flex gap-2">
         <Input
-          id={id}
+          id={inputId}
           value={draft}
           type={type}
           list={listId}
@@ -115,7 +119,7 @@ export function MultiValueInput({
           size="icon"
           onClick={add}
           disabled={disabled || !draft.trim()}
-          aria-label={addLabel}
+          aria-label={addLabel ?? tc("addValue", { label })}
         >
           <Plus className="h-4 w-4" />
         </Button>

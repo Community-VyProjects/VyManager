@@ -1,7 +1,7 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { DHCPv6OptionScope, DHCPv6ServerCapabilities } from "@/lib/api/dhcpv6-server";
 import {
   OPTION_LEAVES,

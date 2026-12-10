@@ -17,7 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFields";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
 import { showService, type InterfaceName } from "@/lib/api/show";

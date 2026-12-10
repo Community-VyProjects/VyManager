@@ -24,7 +24,7 @@ import {
 } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { dnsDynamicService, DNSDynamicCapabilities, DynamicNameEntry } from "@/lib/api/dns-dynamic";
 import {

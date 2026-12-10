@@ -19,7 +19,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Box, Loader2 } from "lucide-react";
 import { dummyService, type DummyInterface, type DummyCapabilities } from "@/lib/api/dummy";
 import {
@@ -231,7 +231,6 @@ export function DummyModal({
               draft={drafts.addresses}
               onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
               placeholder="10.0.0.1/32"
-              addLabel={tc("add")}
               removeLabel={(value) => tc("removeValue", { value })}
             />
 
@@ -243,7 +242,6 @@ export function DummyModal({
               draft={drafts.ipv6_address_eui64}
               onDraftChange={(ipv6_address_eui64) => setDrafts((d) => ({ ...d, ipv6_address_eui64 }))}
               placeholder="2001:db8::/64"
-              addLabel={tc("add")}
               removeLabel={(value) => tc("removeValue", { value })}
             />
 

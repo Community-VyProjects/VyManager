@@ -23,7 +23,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { AlertCircle, Loader2 } from "lucide-react";
-import { MultiValueInput } from "./MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { SquidGuard, WebProxyCapabilities } from "@/lib/api/webproxy";
 
 const NONE = "__none__";

@@ -126,7 +126,6 @@
     "noSendInterval": "不发送间隔",
     "sourceAddresses": "源地址",
     "autoIgnore": "自动忽略前缀",
-    "addValue": "添加到{label}",
     "raPrefixes": "RA 前缀",
     "addPrefix": "添加前缀",
     "noPrefixes": "尚未配置前缀。",

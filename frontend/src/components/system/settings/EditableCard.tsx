@@ -14,7 +14,7 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MultiValueInput } from "@/components/service/webproxy/MultiValueInput";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Edit2 } from "lucide-react";
 import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";

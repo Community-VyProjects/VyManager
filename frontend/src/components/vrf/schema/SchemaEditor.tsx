@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Dialog,
@@ -10,18 +10,13 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertTriangle, Loader2, X } from "lucide-react";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import {
   vrfService,
   VrfCapabilities,
@@ -36,7 +31,6 @@ import {
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { FieldSpec, SectionSpec } from "./types";
 import { useSchemaText } from "./useSchemaText";
 
@@ -154,12 +148,12 @@ export function SchemaEditor({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh]">
+      <DialogContent className="sm:max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-6">
             {visibleSections.map((section) => (
               <div key={section.title} className="space-y-3">
@@ -179,7 +173,7 @@ export function SchemaEditor({
               </div>
             ))}
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
@@ -216,22 +210,40 @@ function FieldControl({
   onChange: (v: SchemaValue) => void;
 }) {
   const t = useTranslations("vrfProtocols");
+  const tc = useTranslations("common");
+  const locale = useLocale();
   const st = useSchemaText();
+  const id = useId();
   const label = st.field(scope, field);
 
   if (field.type === "list") {
-    return <ListField label={label} value={(value as string[]) || []} disabled={disabled} onChange={onChange} />;
+    return (
+      <div className="col-span-2">
+        <MultiValueInput
+          id={id}
+          label={label}
+          values={(value as string[]) || []}
+          onChange={onChange}
+          disabled={disabled}
+          placeholder={t("schemaEditor.addListItem", {
+            // Lower-casing only suits English labels.
+            label: locale.startsWith("en") ? label.toLowerCase() : label,
+          })}
+        />
+      </div>
+    );
   }
 
   if (field.type === "text" && field.interface) {
     return (
       <div className="space-y-1.5">
-        <Label className="text-xs">{label}</Label>
+        <Label htmlFor={id} className="text-xs">{label}</Label>
         <InterfaceSelect
+          id={id}
           value={(value as string) || ""}
           disabled={disabled}
           onValueChange={onChange}
-          noneOption={{ label: "—", value: "" }}
+          noneOption={{ label: tc("none"), value: "" }}
         />
       </div>
     );
@@ -239,118 +251,46 @@ function FieldControl({
 
   if (field.type === "toggle") {
     return (
-      <label className="flex items-center justify-between gap-2 rounded-md border p-3 col-span-1">
-        <span className="text-sm">{label}</span>
-        <input
-          type="checkbox"
-          className="h-4 w-4"
+      <div className="flex items-center justify-between gap-2 rounded-md border p-3 col-span-1">
+        <Label htmlFor={id} className="text-sm font-normal">{label}</Label>
+        <Checkbox
+          id={id}
           checked={Boolean(value)}
           disabled={disabled}
-          onChange={(e) => onChange(e.target.checked)}
+          onCheckedChange={(checked) => onChange(checked === true)}
         />
-      </label>
+      </div>
     );
   }
 
   if (field.type === "select") {
-    const current = (value as string) || "";
+    const options = field.options ?? [];
     return (
       <div className="space-y-1.5">
-        <Label className="text-xs">{label}</Label>
-        <Select
-          value={current || NONE_SENTINEL}
+        <Label htmlFor={id} className="text-xs">{label}</Label>
+        <NamedListSelect
+          id={id}
+          value={(value as string) || ""}
+          names={options.map((o) => o.value)}
+          labels={Object.fromEntries(options.map((o) => [o.value, st.option(o)]))}
           disabled={disabled}
-          onValueChange={(v) => onChange(v === NONE_SENTINEL ? "" : v)}
-        >
-          <SelectTrigger>
-            <SelectValue placeholder={t("schemaEditor.select")} />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={NONE_SENTINEL}>—</SelectItem>
-            {field.options?.map((o) => (
-              <SelectItem key={o.value} value={o.value}>
-                {st.option(o)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          onValueChange={onChange}
+        />
       </div>
     );
   }
 
   return (
     <div className="space-y-1.5">
-      <Label className="text-xs">{label}</Label>
+      <Label htmlFor={id} className="text-xs">{label}</Label>
       <Input
+        id={id}
         type={isSecretField(field) ? "password" : field.type === "number" ? "number" : "text"}
         autoComplete={isSecretField(field) ? "new-password" : undefined}
         value={(value as string) || ""}
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
       />
-    </div>
-  );
-}
-
-function ListField({
-  label,
-  value,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  value: string[];
-  disabled: boolean;
-  onChange: (v: string[]) => void;
-}) {
-  const t = useTranslations("vrfProtocols");
-  const tc = useTranslations("common");
-  const locale = useLocale();
-  const [draft, setDraft] = useState("");
-  const add = () => {
-    const v = draft.trim();
-    if (v && !value.includes(v)) onChange([...value, v]);
-    setDraft("");
-  };
-  return (
-    <div className="space-y-1.5 col-span-2">
-      <Label className="text-xs">{label}</Label>
-      <div className="flex flex-wrap gap-1.5">
-        {value.map((v) => (
-          <span key={v} className="inline-flex items-center gap-1 rounded-md border bg-muted/50 px-2 py-0.5 text-xs font-mono">
-            {v}
-            {!disabled && (
-              <button type="button" className="text-muted-foreground hover:text-destructive" onClick={() => onChange(value.filter((x) => x !== v))}>
-                <X className="h-3 w-3" />
-              </button>
-            )}
-          </span>
-        ))}
-        {value.length === 0 && <span className="text-xs text-muted-foreground">{tc("none")}</span>}
-      </div>
-      <div className="flex gap-2">
-        <Input
-          className="h-8"
-          value={draft}
-          placeholder={
-            t("schemaEditor.addListItem", {
-              // Lower-casing only suits English labels.
-              label: locale.startsWith("en") ? label.toLowerCase() : label,
-            })
-          }
-          disabled={disabled}
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              add();
-            }
-          }}
-        />
-        <Button type="button" size="sm" variant="outline" onClick={add} disabled={disabled || !draft.trim()}>
-          {tc("add")}
-        </Button>
-      </div>
     </div>
   );
 }
