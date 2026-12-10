@@ -320,6 +320,42 @@ def test_sessions_load_through_the_registry_mapper(monkeypatch, version):
     assert [kind for kind, _ in checks] == ["read"]
 
 
+@pytest.mark.parametrize("query, names", [
+    ("", ["a", "b", "c"]),
+    ("?limit=2", ["a", "b"]),
+    ("?limit=2&offset=2", ["c"]),
+    ("?offset=1", ["b", "c"]),
+])
+def test_sessions_without_a_limit_return_every_session(monkeypatch, query, names):
+    from pppoe_status import PPPoESession
+
+    loads = []
+
+    async def fake_load(_svc, _mapper):
+        loads.append(1)
+        return [
+            PPPoESession(interface=f"ppp{i}", username=name, state="active")
+            for i, name in enumerate(["c", "a", "b"])
+        ]
+
+    monkeypatch.setattr(f"{ROUTER}.load_pppoe_sessions", fake_load)
+    client = _app(monkeypatch, Service())
+
+    response = client.get(f"/vyos/pppoe-server/sessions{query}")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [s["username"] for s in body["sessions"]] == names
+    assert body["total"] == 3
+    assert loads == [1]
+
+
+@pytest.mark.parametrize("query", ["?limit=0", "?limit=1001"])
+def test_sessions_limit_stays_bounded(monkeypatch, query):
+    client = _app(monkeypatch, Service())
+    assert client.get(f"/vyos/pppoe-server/sessions{query}").status_code == 422
+
+
 def test_sessions_unavailable_is_a_502_with_the_detail(monkeypatch):
     from pppoe_status import PPPoESessionsUnavailable
 

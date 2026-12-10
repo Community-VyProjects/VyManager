@@ -90,7 +90,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
     const started = { payload: data.pppoeSessions, streamErrorSeq };
     try {
       setLoading(true);
-      const response = await pppoeServerService.getAllSessions();
+      const response = await pppoeServerService.getSessions();
       const now = Date.now();
       setRefreshOutcome({ ...started, error: null });
       setSessionCount(response.total);

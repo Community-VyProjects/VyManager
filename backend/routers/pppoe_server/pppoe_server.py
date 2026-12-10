@@ -499,7 +499,7 @@ async def get_pppoe_config(http_request: Request, refresh: bool = False):
 @router.get("/sessions", response_model=PPPoESessionsResponse)
 async def get_pppoe_sessions(
     http_request: Request,
-    limit: int = Query(default=500, ge=1, le=1000),
+    limit: Optional[int] = Query(default=None, ge=1, le=1000),
     offset: int = Query(default=0, ge=0),
     search: str = Query(default="", max_length=200),
     min_rx_bytes: Optional[int] = Query(default=None, ge=0),
@@ -562,7 +562,8 @@ async def get_pppoe_sessions(
             reverse=direction == "desc",
         )
         total = len(sessions)
-        page = sessions[offset:offset + limit]
+        # No limit returns every session from this one device read.
+        page = sessions[offset:] if limit is None else sessions[offset:offset + limit]
         return PPPoESessionsResponse(
             sessions=page,
             total=total,

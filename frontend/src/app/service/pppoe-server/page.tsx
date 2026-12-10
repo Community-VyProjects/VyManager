@@ -344,7 +344,7 @@ function PPPoEPageInner() {
     setSessionFeed((feed) => ({ ...feed, fetchStartSeq: feed.seq }));
     setSessionRefreshing(true);
     try {
-      const response = await pppoeServerService.getAllSessions();
+      const response = await pppoeServerService.getSessions();
       if (token !== fetchToken.current) return;
       applySessions(response);
       setSessionFeed((feed) => ({ ...feed, fetchError: null, fetchedSeq: feed.fetchStartSeq }));
@@ -422,9 +422,10 @@ function PPPoEPageInner() {
   const streamDown = liveSessions && sessionStreamStatus === "error" && !hasSessionData ? "" : null;
   const shownSessionError = fetchError ?? streamError ?? streamDown;
   const showSessionCounts = hasSessionData && shownSessionError === null;
-  // A session error closes the per-session chart: its history is no longer current.
-  if (shownSessionError !== null && selectedStatsKey !== null) setSelectedStatsKey(null);
-  const sessionLoading = liveSessions && sessionStreamStatus !== "error" && !sessionStream.pppoeSessions && shownSessionError === null;
+  // A session error, or the session leaving, closes its chart: the history is no longer current.
+  if (selectedStatsKey !== null && (shownSessionError !== null || !statsHistory[selectedStatsKey])) {
+    setSelectedStatsKey(null);
+  }
   const labelsReady = labelsLoad.state === "loaded";
 
   const openLabelEditor = () => {
@@ -857,7 +858,7 @@ function PPPoEPageInner() {
                       </div>
                     </div>
                   ) : sessions.length === 0 ? (
-                    <EmptyState icon={Activity} label={sessionLoading ? t("sessions.loading") : t("sessions.empty")} />
+                    <EmptyState icon={Activity} label={hasSessionData ? t("sessions.empty") : t("sessions.loading")} />
                   ) : filteredSessions.length === 0 ? (
                     <EmptyState icon={Search} label={t("sessions.noMatch")} />
                   ) : (
