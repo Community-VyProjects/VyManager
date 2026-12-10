@@ -228,8 +228,6 @@ export function RouterAdvertInterfaceModal({
       draft={pending[field]}
       onDraftChange={(text) => setPendingText(field, text)}
       placeholder={t("modal.examplePlaceholder", { example })}
-      addLabel={t("modal.addValue", { label })}
-      removeLabel={(value) => tc("removeValue", { value })}
       disabled={loading}
     />
   );

@@ -126,7 +126,6 @@
     "noSendInterval": "No Send Interval",
     "sourceAddresses": "Source Addresses",
     "autoIgnore": "Auto Ignore Prefixes",
-    "addValue": "Add to {label}",
     "raPrefixes": "RA Prefixes",
     "addPrefix": "Add Prefix",
     "noPrefixes": "No prefixes configured.",

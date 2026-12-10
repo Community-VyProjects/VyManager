@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import {
   Dialog,
@@ -14,7 +14,6 @@ import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -160,7 +159,7 @@ export function SchemaEditor({
           <DialogTitle>{title}</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div className="max-h-[60vh] overflow-y-auto pr-4">
           <div className="space-y-6">
             {visibleSections.map((section) => (
               <div key={section.title} className="space-y-3">
@@ -180,7 +179,7 @@ export function SchemaEditor({
               </div>
             ))}
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/50 bg-destructive/10 p-3 text-sm text-destructive">
@@ -217,17 +216,14 @@ function FieldControl({
   onChange: (v: SchemaValue) => void;
 }) {
   const t = useTranslations("vrfProtocols");
-  const tc = useTranslations("common");
   const locale = useLocale();
   const st = useSchemaText();
-  const id = useId();
   const label = st.field(scope, field);
 
   if (field.type === "list") {
     return (
       <div className="col-span-2">
         <MultiValueInput
-          id={id}
           label={label}
           values={(value as string[]) || []}
           onChange={onChange}
@@ -236,8 +232,6 @@ function FieldControl({
             // Lower-casing only suits English labels.
             label: locale.startsWith("en") ? label.toLowerCase() : label,
           })}
-          addLabel={tc("addValue", { label })}
-          removeLabel={(v) => tc("removeValue", { value: v })}
         />
       </div>
     );

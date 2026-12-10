@@ -31,6 +31,14 @@ describe("multi-value input", () => {
     assert.match(read(SHARED), /export function MultiValueInput\(/);
   });
 
+  it("names its controls when the caller passes no names", () => {
+    const src = read(SHARED);
+    assert.ok(src.includes("const inputId = id ?? autoId;"));
+    assert.ok(src.includes("<Label htmlFor={inputId}>"));
+    assert.ok(src.includes('aria-label={addLabel ?? tc("addValue", { label })}'));
+    assert.ok(src.includes('aria-label={removeLabel ? removeLabel(v) : tc("removeValue", { value: v })}'));
+  });
+
   it("is imported from components/ui only", () => {
     for (const file of sources("src")) {
       if (file.endsWith("multi-value-input.test.ts")) continue;
