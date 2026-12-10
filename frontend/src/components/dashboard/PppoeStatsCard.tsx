@@ -60,7 +60,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
   const tp = useTranslations("pppoeServer");
   const { data, channelErrors, channelErrorSeq } = useDashboardData();
   const [points, setPoints] = useState<PPPoEStatsPoint[]>([]);
-  const [sessionCount, setSessionCount] = useState(0);
+  const [sessionCount, setSessionCount] = useState<number | null>(null);
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(false);
   const [refreshOutcome, setRefreshOutcome] = useState<RefreshOutcome | null>(null);
@@ -90,7 +90,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
     const started = { payload: data.pppoeSessions, streamErrorSeq };
     try {
       setLoading(true);
-      const response = await pppoeServerService.getSessions();
+      const response = await pppoeServerService.getAllSessions();
       const now = Date.now();
       setRefreshOutcome({ ...started, error: null });
       setSessionCount(response.total);
@@ -110,7 +110,7 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
           <Activity className="h-5 w-5 text-primary" />
           <div>
             <CardTitle className="text-lg font-medium">{t("pppoe.title")}</CardTitle>
-            {shownError === null && (
+            {shownError === null && sessionCount !== null && (
               <p className="text-xs text-muted-foreground">{t("pppoe.activeSessions", { count: sessionCount })}</p>
             )}
           </div>

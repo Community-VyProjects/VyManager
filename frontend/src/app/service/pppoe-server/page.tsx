@@ -293,6 +293,8 @@ function PPPoEPageInner() {
 
   const applySessions = (response: { sessions: PPPoESession[]; total: number }) => {
     const now = Date.now();
+    // Counters and history keep only the sessions in this response.
+    const counters: Record<string, { rx: number; tx: number; at: number }> = {};
     const nextSessions = response.sessions.map((session) => {
       const key = sessionKey(session);
       const previous = previousSessionBytes.current[key];
@@ -304,13 +306,14 @@ function PPPoEPageInner() {
       }
       result.rxPps = session.rx_pps ?? undefined;
       result.txPps = session.tx_pps ?? undefined;
-      previousSessionBytes.current[key] = { rx: session.rx_bytes, tx: session.tx_bytes, at: now };
+      counters[key] = { rx: session.rx_bytes, tx: session.tx_bytes, at: now };
       return result;
     });
+    previousSessionBytes.current = counters;
     setSessions(nextSessions);
     setSessionTotal(response.total);
     setStatsHistory((previous) => {
-      const next = { ...previous };
+      const next: Record<string, PPPoEStatsPoint[]> = {};
       for (const session of nextSessions) {
         const key = sessionKey(session);
         const point: PPPoEStatsPoint = {
@@ -322,7 +325,7 @@ function PPPoEPageInner() {
           rxBytes: session.rx_bytes,
           txBytes: session.tx_bytes,
         };
-        next[key] = [...(next[key] ?? []), point]
+        next[key] = [...(previous[key] ?? []), point]
           .filter((item) => item.timestamp >= now - 120_000)
           .slice(-120);
       }
@@ -341,7 +344,7 @@ function PPPoEPageInner() {
     setSessionFeed((feed) => ({ ...feed, fetchStartSeq: feed.seq }));
     setSessionRefreshing(true);
     try {
-      const response = await pppoeServerService.getSessions(500);
+      const response = await pppoeServerService.getAllSessions();
       if (token !== fetchToken.current) return;
       applySessions(response);
       setSessionFeed((feed) => ({ ...feed, fetchError: null, fetchedSeq: feed.fetchStartSeq }));
@@ -406,6 +409,8 @@ function PPPoEPageInner() {
     });
   }
   const newestData = Math.max(sessionFeed.payloadSeq, sessionFeed.fetchedSeq);
+  // Session counts are known once a stream payload or a fetch has landed.
+  const hasSessionData = sessionFeed.payloadSeq > 0 || sessionFeed.fetchedSeq >= 0;
   // Error details; the box shows the translated heading above them.
   const streamError = sessionStreamError !== null && sessionFeed.streamErrorSeq > newestData
     ? sessionStreamError
@@ -413,7 +418,12 @@ function PPPoEPageInner() {
   const fetchError = sessionFeed.fetchError !== null && sessionFeed.fetchErrorSeq >= sessionFeed.payloadSeq
     ? sessionFeed.fetchError
     : null;
-  const shownSessionError = fetchError ?? streamError;
+  // A stream that drops before its first payload is an error, not an empty list.
+  const streamDown = liveSessions && sessionStreamStatus === "error" && !hasSessionData ? "" : null;
+  const shownSessionError = fetchError ?? streamError ?? streamDown;
+  const showSessionCounts = hasSessionData && shownSessionError === null;
+  // A session error closes the per-session chart: its history is no longer current.
+  if (shownSessionError !== null && selectedStatsKey !== null) setSelectedStatsKey(null);
   const sessionLoading = liveSessions && sessionStreamStatus !== "error" && !sessionStream.pppoeSessions && shownSessionError === null;
   const labelsReady = labelsLoad.state === "loaded";
 
@@ -646,7 +656,7 @@ function PPPoEPageInner() {
                 <Activity className="h-4 w-4 text-emerald-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.connectedClients")}</p>
-                  <p className="font-semibold">{shownSessionError === null ? sessionTotal : "-"}</p>
+                  <p className="font-semibold">{showSessionCounts ? sessionTotal : "-"}</p>
                 </div>
               </div>
             </Card>
@@ -777,7 +787,7 @@ function PPPoEPageInner() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      {shownSessionError === null && (
+                      {showSessionCounts && (
                         <span className="text-xs text-muted-foreground">{t("sessions.count", { count: String(sessionTotal) })}</span>
                       )}
                       <Button variant="outline" size="sm" onClick={() => setSessionPaused((paused) => !paused)}>
@@ -822,7 +832,7 @@ function PPPoEPageInner() {
                         <X className="h-3.5 w-3.5 mr-1" /> {t("sessions.clear")}
                       </Button>
                     )}
-                    {shownSessionError === null && (
+                    {showSessionCounts && (
                       <span className="ml-auto text-xs text-muted-foreground">{t("sessions.matching", { count: String(filteredSessions.length) })}</span>
                     )}
                   </div>

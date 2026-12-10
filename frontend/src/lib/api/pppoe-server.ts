@@ -234,6 +234,9 @@ export const PPPOE_LABEL_LIMITS = {
   factorMin: 0,
 } as const;
 
+/** Largest page the sessions route returns (its `limit` bound). */
+export const PPPOE_SESSIONS_PAGE_LIMIT = 1000;
+
 /** Priority a new label starts with, and the one a label without a priority uses. */
 export const DEFAULT_LABEL_PRIORITY = 10;
 
@@ -346,7 +349,7 @@ class PPPoEServerService {
   }
 
   async getSessions(
-    limit = 500,
+    limit = PPPOE_SESSIONS_PAGE_LIMIT,
     offset = 0,
     filters: Record<string, string | number | undefined> = {},
   ): Promise<PPPoESessionsResponse> {
@@ -357,6 +360,18 @@ class PPPoEServerService {
         Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
       ),
     });
+  }
+
+  /** Every active session, read page by page; the live stream sends them all too. */
+  async getAllSessions(): Promise<PPPoESessionsResponse> {
+    const first = await this.getSessions();
+    const sessions = [...first.sessions];
+    while (sessions.length < first.total) {
+      const next = await this.getSessions(PPPOE_SESSIONS_PAGE_LIMIT, sessions.length);
+      if (next.sessions.length === 0) break;
+      sessions.push(...next.sessions);
+    }
+    return { sessions, total: sessions.length };
   }
 
   async resetSession(username: string): Promise<VyOSResponse> {
