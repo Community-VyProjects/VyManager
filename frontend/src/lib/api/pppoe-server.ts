@@ -345,13 +345,14 @@ class PPPoEServerService {
     });
   }
 
+  /** Active sessions from one device read; without `limit` every session (as the live stream sends). */
   async getSessions(
-    limit = 500,
+    limit?: number,
     offset = 0,
     filters: Record<string, string | number | undefined> = {},
   ): Promise<PPPoESessionsResponse> {
     return apiClient.get<PPPoESessionsResponse>("/vyos/pppoe-server/sessions", {
-      limit: String(limit),
+      ...(limit === undefined ? {} : { limit: String(limit) }),
       offset: String(offset),
       ...Object.fromEntries(
         Object.entries(filters).filter(([, value]) => value !== undefined && value !== ""),
