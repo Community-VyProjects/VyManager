@@ -12,7 +12,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertCircle, Loader2 } from "lucide-react";
 import {
   MASKED_SECRET,
@@ -93,63 +92,61 @@ export function TelegrafInfluxDBModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("telegraf.configureOutput", { name: "InfluxDB" })}</DialogTitle>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
-          <div className="space-y-4 py-1">
-            <div className="space-y-2">
-              <Label htmlFor="influxdb-url">{t("common.url")}</Label>
-              <Input
-                id="influxdb-url"
-                placeholder={t("telegraf.influxdb.urlPlaceholder")}
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="influxdb-port">{t("common.port")}</Label>
-              <Input
-                id="influxdb-port"
-                type="number"
-                placeholder={String(caps.features.telegraf.outputs.influxdb.default_port)}
-                value={port}
-                onChange={(e) => setPort(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="influxdb-bucket">{t("telegraf.influxdb.bucket")}</Label>
-              <Input
-                id="influxdb-bucket"
-                placeholder={t("telegraf.influxdb.bucketPlaceholder")}
-                value={bucket}
-                onChange={(e) => setBucket(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="influxdb-token">{t("telegraf.token")}</Label>
-              <Input
-                id="influxdb-token"
-                type="password"
-                autoComplete="new-password"
-                placeholder={tokenStored ? t("common.secretKeep") : t("telegraf.influxdb.tokenPlaceholder")}
-                value={token}
-                onChange={(e) => setToken(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="influxdb-org">{t("telegraf.influxdb.organization")}</Label>
-              <Input
-                id="influxdb-org"
-                placeholder={t("telegraf.influxdb.organizationPlaceholder")}
-                value={organization}
-                onChange={(e) => setOrganization(e.target.value)}
-              />
-            </div>
+        <div className="space-y-4 py-1">
+          <div className="space-y-2">
+            <Label htmlFor="influxdb-url">{t("common.url")}</Label>
+            <Input
+              id="influxdb-url"
+              placeholder={t("telegraf.influxdb.urlPlaceholder")}
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
           </div>
-        </ScrollArea>
+          <div className="space-y-2">
+            <Label htmlFor="influxdb-port">{t("common.port")}</Label>
+            <Input
+              id="influxdb-port"
+              type="number"
+              placeholder={String(caps.features.telegraf.outputs.influxdb.default_port)}
+              value={port}
+              onChange={(e) => setPort(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="influxdb-bucket">{t("telegraf.influxdb.bucket")}</Label>
+            <Input
+              id="influxdb-bucket"
+              placeholder={t("telegraf.influxdb.bucketPlaceholder")}
+              value={bucket}
+              onChange={(e) => setBucket(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="influxdb-token">{t("telegraf.token")}</Label>
+            <Input
+              id="influxdb-token"
+              type="password"
+              autoComplete="new-password"
+              placeholder={tokenStored ? t("common.secretKeep") : t("telegraf.influxdb.tokenPlaceholder")}
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="influxdb-org">{t("telegraf.influxdb.organization")}</Label>
+            <Input
+              id="influxdb-org"
+              placeholder={t("telegraf.influxdb.organizationPlaceholder")}
+              value={organization}
+              onChange={(e) => setOrganization(e.target.value)}
+            />
+          </div>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">

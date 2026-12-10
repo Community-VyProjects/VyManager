@@ -13,11 +13,12 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Settings, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AlertCircle, Loader2, Settings } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEConfigResponse } from "@/lib/api/ipoe-server";
 import { generalProblem } from "@/lib/api/ipoe-server-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
 interface GeneralSettingsModalProps {
@@ -35,9 +36,10 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
   const [defaultPool, setDefaultPool] = useState("");
   const [defaultIpv6Pool, setDefaultIpv6Pool] = useState("");
   const [gatewayAddresses, setGatewayAddresses] = useState<string[]>([]);
-  const [gatewayInput, setGatewayInput] = useState("");
   const [nameServers, setNameServers] = useState<string[]>([]);
-  const [nameServerInput, setNameServerInput] = useState("");
+  // Text still in the add boxes; saved with the lists so a typed value is not lost.
+  const [pendingGateway, setPendingGateway] = useState("");
+  const [pendingNameServer, setPendingNameServer] = useState("");
   const [maxSessions, setMaxSessions] = useState("");
   const [threadCount, setThreadCount] = useState("");
   const [luaFile, setLuaFile] = useState("");
@@ -56,9 +58,9 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
       setDefaultPool(config.default_pool || "");
       setDefaultIpv6Pool(config.default_ipv6_pool || "");
       setGatewayAddresses(config.gateway_addresses || []);
-      setGatewayInput("");
+      setPendingGateway("");
       setNameServers(config.name_servers || []);
-      setNameServerInput("");
+      setPendingNameServer("");
       setMaxSessions(config.max_concurrent_sessions || "");
       setThreadCount(config.thread_count || "");
       setLuaFile(config.lua_file || "");
@@ -69,22 +71,6 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
-  };
-
-  const addGateway = () => {
-    const val = gatewayInput.trim();
-    if (val && !gatewayAddresses.includes(val)) {
-      setGatewayAddresses([...gatewayAddresses, val]);
-      setGatewayInput("");
-    }
-  };
-
-  const addNameServer = () => {
-    const val = nameServerInput.trim();
-    if (val && !nameServers.includes(val)) {
-      setNameServers([...nameServers, val]);
-      setNameServerInput("");
-    }
   };
 
   const handleSubmit = async () => {
@@ -99,8 +85,8 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
         description,
         default_pool: defaultPool,
         default_ipv6_pool: defaultIpv6Pool,
-        gateway_addresses: gatewayAddresses,
-        name_servers: nameServers,
+        gateway_addresses: withPendingValue(gatewayAddresses, pendingGateway),
+        name_servers: withPendingValue(nameServers, pendingNameServer),
         max_concurrent_sessions: maxSessions,
         thread_count: threadCount,
         lua_file: luaFile,
@@ -147,53 +133,25 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("generalModal.gatewayAddresses")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={gatewayInput}
-                onChange={(e) => setGatewayInput(e.target.value)}
-                placeholder="10.0.0.1/24"
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addGateway(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addGateway}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {gatewayAddresses.map((addr) => (
-                <Badge key={addr} variant="secondary" className="gap-1 font-mono text-xs">
-                  {addr}
-                  <button type="button" onClick={() => setGatewayAddresses(gatewayAddresses.filter((a) => a !== addr))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="ipoe-gateway-addresses"
+            label={t("generalModal.gatewayAddresses")}
+            values={gatewayAddresses}
+            placeholder="10.0.0.1/24"
+            onChange={setGatewayAddresses}
+            draft={pendingGateway}
+            onDraftChange={setPendingGateway}
+          />
 
-          <div className="space-y-2">
-            <Label>{t("generalModal.nameServers")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={nameServerInput}
-                onChange={(e) => setNameServerInput(e.target.value)}
-                placeholder="8.8.8.8"
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addNameServer(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addNameServer}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {nameServers.map((ns) => (
-                <Badge key={ns} variant="secondary" className="gap-1 font-mono text-xs">
-                  {ns}
-                  <button type="button" onClick={() => setNameServers(nameServers.filter((n) => n !== ns))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="ipoe-name-servers"
+            label={t("generalModal.nameServers")}
+            values={nameServers}
+            placeholder="8.8.8.8"
+            onChange={setNameServers}
+            draft={pendingNameServer}
+            onDraftChange={setPendingNameServer}
+          />
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">

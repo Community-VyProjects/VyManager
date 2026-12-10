@@ -17,6 +17,12 @@ const CALLERS = [
   "src/components/vrf/schema/SchemaEditor.tsx",
   "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
   "src/components/service/dhcp-server/DHCPServerSettingsModal.tsx",
+  "src/components/service/ipoe-server/GeneralSettingsModal.tsx",
+  "src/components/service/ipoe-server/IPPoolModal.tsx",
+  "src/components/service/ipoe-server/InterfaceModal.tsx",
+  "src/components/service/monitoring/ZabbixModal.tsx",
+  "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
+  "src/components/service/monitoring/PrometheusExporterModal.tsx",
 ];
 
 function sources(dir: string): string[] {
@@ -75,13 +81,43 @@ describe("multi-value input", () => {
       ["src/components/service/conntrack-sync/ConntrackSyncModal.tsx", "draft.listen_addresses", "pendingListen"],
       ["src/components/service/conntrack-sync/ConntrackSyncModal.tsx", "draft.ignore_addresses", "pendingIgnore"],
       ["src/components/service/dhcp-server/DHCPServerSettingsModal.tsx", "listenAddresses", "pendingAddress"],
+      ["src/components/service/ipoe-server/GeneralSettingsModal.tsx", "gatewayAddresses", "pendingGateway"],
+      ["src/components/service/ipoe-server/GeneralSettingsModal.tsx", "nameServers", "pendingNameServer"],
+      ["src/components/service/ipoe-server/IPPoolModal.tsx", "ranges", "pendingRange"],
+      ["src/components/service/ipoe-server/InterfaceModal.tsx", "vlans", "pendingVlan"],
+      ["src/components/service/monitoring/ZabbixModal.tsx", "listenAddresses", "pendingListen"],
+      ["src/components/service/monitoring/ZabbixModal.tsx", "servers", "pendingServer"],
+      ["src/components/service/monitoring/TelegrafPrometheusClientModal.tsx", "allowFrom", "pendingAllowFrom"],
+      ["src/components/service/monitoring/PrometheusExporterModal.tsx", "listenAddresses", "pendingListen"],
+      ["src/components/service/monitoring/PrometheusExporterModal.tsx", "ospfInstances", "pendingOspf"],
     ];
     for (const [file, values, pending] of lists) {
       const src = read(file);
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
       assert.ok(src.includes(`withPendingValue(${values}, ${pending})`), `${file} ${pending} saved`);
-      assert.ok(!/addToList|removeFromList|addAddress/.test(src), file);
+      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance/.test(src), file);
+    }
+  });
+
+  it("checks the Prometheus OSPF instance ids with the shared range helper on save", () => {
+    const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
+    assert.ok(src.includes('import { inRange, type NumberRange } from "@/lib/validators/number-range";'));
+    assert.ok(src.includes("ospfIds.every((id) => inRange(id, OSPF_INSTANCE_RANGE))"));
+    assert.ok(!/OSPF_INSTANCE_MIN|OSPF_INSTANCE_MAX/.test(src));
+  });
+
+  it("lets the monitoring dialogs scroll instead of capping an inner ScrollArea", () => {
+    for (const name of [
+      "ZabbixModal",
+      "TelegrafPrometheusClientModal",
+      "TelegrafAzureModal",
+      "TelegrafInfluxDBModal",
+      "TelegrafLokiModal",
+    ]) {
+      const src = read(`src/components/service/monitoring/${name}.tsx`);
+      assert.ok(!src.includes("ScrollArea"), name);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, name);
     }
   });
 

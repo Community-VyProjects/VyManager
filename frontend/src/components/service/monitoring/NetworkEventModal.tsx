@@ -13,13 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
 import {
   NetworkEventConfig,
@@ -27,11 +21,6 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
-import {
-  NONE_SENTINEL,
-  fromNamedListValue,
-  toNamedListValue,
-} from "@/lib/named-list-select-options";
 
 interface NetworkEventModalProps {
   open: boolean;
@@ -95,21 +84,14 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
 
         <div className="space-y-5 py-1">
           <div className="space-y-2">
-            <Label>{t("networkEvent.logLevel")}</Label>
-            <Select
-              value={toNamedListValue(logLevel)}
-              onValueChange={(v) => setLogLevel(fromNamedListValue(v))}
-            >
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                {logLevelValues.map((l) => (
-                  <SelectItem key={l} value={l}>{l}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <Label htmlFor="ne-log-level">{t("networkEvent.logLevel")}</Label>
+            <NamedListSelect
+              id="ne-log-level"
+              value={logLevel}
+              names={logLevelValues}
+              onValueChange={setLogLevel}
+              noneLabel={tc("default")}
+            />
           </div>
 
           <div className="space-y-2">

@@ -15,12 +15,13 @@ import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Network, X } from "lucide-react";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { AlertCircle, Loader2, Network } from "lucide-react";
 import { ipoeServerService, IPoECapabilities, IPoEInterface } from "@/lib/api/ipoe-server";
 import { interfaceProblem, type IPoEInterfaceContext, type IPoEInterfaceDraft } from "@/lib/api/ipoe-server-save-ops";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { ApiError } from "@/lib/types/api";
 
 interface InterfaceModalProps {
@@ -55,7 +56,8 @@ export function InterfaceModal({
   const [startSession, setStartSession] = useState("");
   const [clientSubnet, setClientSubnet] = useState("");
   const [vlans, setVlans] = useState<string[]>([]);
-  const [vlanInput, setVlanInput] = useState("");
+  // Text still in the VLAN add box; saved with the list so a typed VLAN is not lost.
+  const [pendingVlan, setPendingVlan] = useState("");
   const [vlanMon, setVlanMon] = useState(false);
   const [luaUsername, setLuaUsername] = useState("");
   const [dhcpRelay, setDhcpRelay] = useState("");
@@ -79,21 +81,13 @@ export function InterfaceModal({
       setLuaUsername(existingInterface?.lua_username || "");
       setDhcpRelay(existingInterface?.external_dhcp?.dhcp_relay || "");
       setGiaddr(existingInterface?.external_dhcp?.giaddr || "");
-      setVlanInput("");
+      setPendingVlan("");
       setError(null);
     }
   }, [open, existingInterface]);
 
   const handleOpenChange = (next: boolean) => {
     if (!loading) onOpenChange(next);
-  };
-
-  const addVlan = () => {
-    const val = vlanInput.trim();
-    if (val && !vlans.includes(val)) {
-      setVlans([...vlans, val]);
-      setVlanInput("");
-    }
   };
 
   const handleSubmit = async () => {
@@ -103,7 +97,7 @@ export function InterfaceModal({
       network,
       start_session: startSession,
       client_subnet: clientSubnet,
-      vlans,
+      vlans: withPendingValue(vlans, pendingVlan),
       vlan_mon: vlanMonSupported && vlanMon,
       lua_username: luaUsername,
       dhcp_relay: dhcpRelay,
@@ -194,29 +188,15 @@ export function InterfaceModal({
             <Input value={clientSubnet} onChange={(e) => setClientSubnet(e.target.value)} placeholder="192.168.100.0/24" />
           </div>
 
-          <div className="space-y-2">
-            <Label>{tc("shown.vlans")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={vlanInput}
-                onChange={(e) => setVlanInput(e.target.value)}
-                placeholder={t("interfaceModal.vlanPlaceholder")}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addVlan(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addVlan}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {vlans.map((vlan) => (
-                <Badge key={vlan} variant="secondary" className="gap-1 font-mono text-xs">
-                  {vlan}
-                  <button type="button" onClick={() => setVlans(vlans.filter((v) => v !== vlan))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="ipoe-interface-vlans"
+            label={tc("shown.vlans")}
+            values={vlans}
+            placeholder={t("interfaceModal.vlanPlaceholder")}
+            onChange={setVlans}
+            draft={pendingVlan}
+            onDraftChange={setPendingVlan}
+          />
 
           {vlanMonSupported && (
             <div className="flex items-center gap-2">

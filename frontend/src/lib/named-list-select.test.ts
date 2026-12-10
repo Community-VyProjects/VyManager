@@ -116,6 +116,21 @@ describe("named list select", () => {
     }
   });
 
+  it("uses the shared control for the service monitoring value picks", () => {
+    for (const file of [
+      "src/components/service/monitoring/ZabbixModal.tsx",
+      "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
+      "src/components/service/monitoring/PrometheusExporterModal.tsx",
+      "src/components/service/monitoring/BlackboxModuleModal.tsx",
+      "src/components/service/monitoring/NetworkEventModal.tsx",
+      "src/components/service/monitoring/TelegrafAzureModal.tsx",
+    ]) {
+      const src = readFileSync(join(FRONTEND, file), "utf8");
+      assert.match(src, /<NamedListSelect/, file);
+      assert.doesNotMatch(src, /NONE_SENTINEL|"__none__"|<SelectItem/, file);
+    }
+  });
+
   it("uses the shared control for the BGP peer-group and BFD profile picks", () => {
     const neighbor = readFileSync(join(FRONTEND, "src/components/bgp/BgpNeighborModal.tsx"), "utf8");
     assert.match(neighbor, /<NamedListSelect id="bgp-neighbor-peer-group" value=\{peerGroup\} names=\{peerGroups\}/);
