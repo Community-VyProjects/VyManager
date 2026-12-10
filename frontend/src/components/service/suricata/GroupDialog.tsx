@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import {
   Dialog,
   DialogContent,
@@ -23,7 +24,7 @@ import {
   variableName,
   type SuricataGroup,
   type SuricataMember,
-} from "@/lib/suricata-model";
+} from "@/lib/api/suricata-save-ops";
 
 export function GroupDialog({
   open,
@@ -54,6 +55,7 @@ export function GroupDialog({
 
   const name = editing ? initial.name : slugGroupName(nameInput);
   const check = kind === "address" ? isAddress : isPort;
+  const refChoices = others.filter((item) => item !== name);
 
   function addMember() {
     const value = entry.trim();
@@ -72,10 +74,6 @@ export function GroupDialog({
   }
 
   function addRef() {
-    if (!isGroupName(refName)) {
-      setError(t("chooseAnotherGroup"));
-      return;
-    }
     if (refName === name) {
       setError(t("groupCannotIncludeItself"));
       return;
@@ -103,11 +101,11 @@ export function GroupDialog({
     onOpenChange(false);
   }
 
-  const draft: SuricataGroup = { name: name || "name", members, groups: refs };
+  const draft: SuricataGroup = { name, members, groups: refs };
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-xl">
+      <DialogContent className="sm:max-w-xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {editing
@@ -172,17 +170,16 @@ export function GroupDialog({
             <Label htmlFor="suricata-group-ref">{t("includeAnotherGroup")}</Label>
             <MemberList items={refs} nested onChange={setRefs} />
             <div className="flex gap-2">
-              <select
-                id="suricata-group-ref"
-                className="border-input bg-background h-9 w-full rounded-md border px-3 text-sm"
-                value={refName}
-                onChange={(event) => setRefName(event.target.value)}
-              >
-                <option value="">{t("chooseAGroup")}</option>
-                {others.filter((item) => item !== name).map((item) => (
-                  <option key={item} value={item}>${variableName(item)}</option>
-                ))}
-              </select>
+              <div className="flex-1">
+                <NamedListSelect
+                  id="suricata-group-ref"
+                  value={refName}
+                  names={refChoices}
+                  labels={Object.fromEntries(refChoices.map((item) => [item, `$${variableName(item)}`]))}
+                  noneLabel={t("chooseAGroup")}
+                  onValueChange={setRefName}
+                />
+              </div>
               <Button type="button" variant="outline" onClick={addRef} disabled={!refName}>
                 {tc("add")}
               </Button>

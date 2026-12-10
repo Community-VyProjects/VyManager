@@ -1,5 +1,5 @@
 /**
- * Suricata config model.
+ * Suricata config model, save checks, and batch ops.
  *
  * VyOS only exposes interfaces, named address/port groups, and EVE logging.
  * Group names become Suricata variables (home-net -> $HOME_NET). The generated
@@ -8,8 +8,8 @@
  * and $EXTERNAL_NET. This module keeps those facts out of the components.
  */
 
-import { isIPv4Address } from "./validators/ipv4-address";
-import { isIPv4Prefix } from "./validators/ipv4-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
 
 export interface SuricataMember {
   value: string;
@@ -43,127 +43,71 @@ export interface SuricataOp {
   value?: string;
 }
 
-export interface SuricataIssue {
-  level: "block" | "warn";
-  message: string;
+/** The `log eve filetype` and `log eve type` values the device takes, from capabilities. */
+export interface EveValues {
+  filetypes: string[];
+  types: string[];
 }
 
-export const EVE_FILETYPES = ["regular", "syslog"] as const;
+/** Message keys under `suricata.issues`. */
+export type SuricataIssueKey =
+  | "noInterface"
+  | "badInterface"
+  | "noAddressGroup"
+  | "noPortGroup"
+  | "addressGroupNameInvalid"
+  | "portGroupNameInvalid"
+  | "addressGroupListedTwice"
+  | "portGroupListedTwice"
+  | "badAddress"
+  | "badPort"
+  | "badGroupRef"
+  | "emptyGroup"
+  | "groupCycle"
+  | "missingGroupRef"
+  | "noHomeNet"
+  | "noExternalNet"
+  | "missingCapturePorts"
+  | "badFiletype"
+  | "badFilename"
+  | "badLogType"
+  | "noLogType";
 
-export const EVE_TYPES = [
-  "alert",
-  "anomaly",
-  "http",
-  "dns",
-  "tls",
-  "files",
-  "drop",
-  "smtp",
-  "dnp3",
-  "ftp",
-  "rdp",
-  "nfs",
-  "smb",
-  "tftp",
-  "ikev2",
-  "dcerpc",
-  "krb5",
-  "snmp",
-  "rfb",
-  "sip",
-  "dhcp",
-  "ssh",
-  "mqtt",
-  "http2",
-  "flow",
-  "netflow",
-] as const;
+export interface SuricataIssue {
+  level: "block" | "warn";
+  key: SuricataIssueKey;
+  values?: Record<string, string>;
+}
+
+/** Warnings the "add the missing standard groups" button fixes. */
+export const STANDARD_GROUP_ISSUES: readonly SuricataIssueKey[] = [
+  "noHomeNet",
+  "noExternalNet",
+  "missingCapturePorts",
+];
 
 export const REQUIRED_PORT_GROUPS = ["geneve-ports", "vxlan-ports", "teredo-ports"] as const;
 
-const INTERFACE_NAME =
-  /^(?:(?:bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun|veth|vpptap|vpptun|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(?:\.\d+)?|pod-[-_a-zA-Z0-9]{1,11}|lo)$/;
+// The interface leaf passes when either its node.def regex or interface-exists
+// passes, so any existing interface (QinQ, host names) is accepted. Only a
+// shape that cannot reach the CLI as one word is refused, as the mapper does:
+// printable ASCII without a comma or a quote.
+const INTERFACE_NAME = /^(?:(?![,'"])[\x21-\x7e])+$/;
 
 const GROUP_NAME = /^[a-z0-9-]+$/;
+// Lab port-range validator: a range is 1-5 digits on each side; any other
+// non-numeric value is an /etc/services name.
+const PORT_RANGE = /^[0-9]{1,5}-[0-9]{1,5}$/;
+const SERVICE_NAME = /^(?=[a-z0-9-]*[a-z])[a-z0-9][a-z0-9-]*$/;
+// Control characters and line separators the mapper refuses in a log file name.
+const LOG_FILENAME_CONTROL = /[\x00-\x1f\x7f-\x9f\u2028\u2029]/;
 
 function portNumber(text: string): number | null {
-  if (!/^[1-9]\d{0,4}$/.test(text)) return null;
+  // The device takes leading zeros (080 is port 80).
+  if (!/^[0-9]+$/.test(text)) return null;
   const number = Number(text);
   return number >= 1 && number <= 65535 ? number : null;
 }
-
-export const GROUP_PURPOSE: Record<string, string> = {
-  "home-net": "Addresses you own. Rules call this $HOME_NET.",
-  "external-net": "Everything that is not your network.",
-  "http-servers": "Web servers. Defaults to your network.",
-  "smtp-servers": "Mail servers. Defaults to your network.",
-  "sql-servers": "Database servers. Defaults to your network.",
-  "dns-servers": "DNS servers. Defaults to your network.",
-  "telnet-servers": "Telnet servers. Defaults to your network.",
-  "aim-servers": "Legacy messaging servers. Defaults to outside your network.",
-  "dc-servers": "Domain controllers. Defaults to your network.",
-  "dnp3-server": "DNP3 servers. Defaults to your network.",
-  "dnp3-client": "DNP3 clients. Defaults to your network.",
-  "modbus-client": "Modbus clients. Defaults to your network.",
-  "modbus-server": "Modbus servers. Defaults to your network.",
-  "enip-client": "EtherNet/IP clients. Defaults to your network.",
-  "enip-server": "EtherNet/IP servers. Defaults to your network.",
-  "http-ports": "Web ports.",
-  "shellcode-ports": "Ports excluded from shellcode rules. Defaults to not port 80.",
-  "oracle-ports": "Oracle listener.",
-  "ssh-ports": "SSH.",
-  "dnp3-ports": "DNP3.",
-  "modbus-ports": "Modbus.",
-  "file-data-ports": "Ports where file extraction runs.",
-  "ftp-ports": "FTP.",
-  "geneve-ports": "Required. The capture config references $GENEVE_PORTS.",
-  "vxlan-ports": "Required. The capture config references $VXLAN_PORTS.",
-  "teredo-ports": "Required. The capture config references $TEREDO_PORTS.",
-};
-
-export const EVE_TYPE_GROUPS: { title: string; types: { id: string; label: string }[] }[] = [
-  {
-    title: "Alerts",
-    types: [
-      { id: "alert", label: "Rule matches" },
-      { id: "drop", label: "Dropped packets" },
-      { id: "anomaly", label: "Invalid or truncated packets" },
-      { id: "files", label: "Extracted files" },
-    ],
-  },
-  {
-    title: "Connections",
-    types: [
-      { id: "flow", label: "Both directions of a connection" },
-      { id: "netflow", label: "One direction of a connection" },
-    ],
-  },
-  {
-    title: "Applications",
-    types: [
-      { id: "http", label: "HTTP" },
-      { id: "dns", label: "DNS" },
-      { id: "tls", label: "TLS" },
-      { id: "smtp", label: "SMTP" },
-      { id: "ftp", label: "FTP" },
-      { id: "ssh", label: "SSH" },
-      { id: "dhcp", label: "DHCP" },
-      { id: "smb", label: "SMB" },
-      { id: "nfs", label: "NFS" },
-      { id: "rdp", label: "RDP" },
-      { id: "sip", label: "SIP" },
-      { id: "snmp", label: "SNMP" },
-      { id: "tftp", label: "TFTP" },
-      { id: "ikev2", label: "IKEv2" },
-      { id: "krb5", label: "Kerberos" },
-      { id: "mqtt", label: "MQTT" },
-      { id: "http2", label: "HTTP/2" },
-      { id: "dcerpc", label: "DCERPC" },
-      { id: "dnp3", label: "DNP3" },
-      { id: "rfb", label: "RFB" },
-    ],
-  },
-];
 
 function member(value: string, exclude = false): SuricataMember {
   return { value, exclude };
@@ -261,14 +205,16 @@ export function isAddress(value: string): boolean {
   return value.includes("/") ? isIPv4Prefix(value) : isIPv4Address(value);
 }
 
+/** A port, a start-end range, or an /etc/services name, as the lab port-range validator takes. */
 export function isPort(value: string): boolean {
-  const parts = value.split("-");
-  if (parts.length > 2) return false;
-  const start = portNumber(parts[0]);
-  if (start === null) return false;
-  if (parts.length === 1) return true;
-  const end = portNumber(parts[1]);
-  return end !== null && start <= end;
+  if (PORT_RANGE.test(value)) {
+    const [startText, endText] = value.split("-");
+    const start = portNumber(startText);
+    const end = portNumber(endText);
+    return start !== null && end !== null && start <= end;
+  }
+  if (/^[0-9]+$/.test(value)) return portNumber(value) !== null;
+  return SERVICE_NAME.test(value);
 }
 
 function isIPv6(value: string): boolean {
@@ -327,14 +273,15 @@ function byName(groups: SuricataGroup[]): Map<string, SuricataGroup> {
   return new Map(groups.map((group) => [group.name, group]));
 }
 
-export function findCycles(groups: SuricataGroup[]): string | null {
+/** The name of a group that refers to itself through other groups, else null. */
+export function findCycle(groups: SuricataGroup[]): string | null {
   const source = byName(groups);
   const permanent = new Set<string>();
   const temporary = new Set<string>();
 
   function visit(name: string): string | null {
     if (permanent.has(name)) return null;
-    if (temporary.has(name)) return `Group "${name}" refers to itself through other groups`;
+    if (temporary.has(name)) return name;
     temporary.add(name);
     for (const ref of source.get(name)?.groups ?? []) {
       if (!source.has(ref.value)) continue;
@@ -370,105 +317,92 @@ function missingRefs(groups: SuricataGroup[]): string[] {
   return [...missing];
 }
 
-export function reviewConfig(config: SuricataConfig): SuricataIssue[] {
+export function reviewConfig(config: SuricataConfig, eve: EveValues): SuricataIssue[] {
   const issues: SuricataIssue[] = [];
-  if (config.interfaces.length === 0) {
-    issues.push({ level: "block", message: "Choose at least one interface. The device will not save Suricata without one." });
-  }
-  for (const name of config.interfaces) {
-    if (!isSuricataInterfaceName(name)) {
-      issues.push({ level: "block", message: `${name} is not an interface Suricata can watch.` });
-    }
-  }
-  if (config.address_groups.length === 0) {
-    issues.push({ level: "block", message: "Add at least one address group. The device will not save Suricata without one." });
-  }
-  if (config.port_groups.length === 0) {
-    issues.push({ level: "block", message: "Add at least one port group. The device will not save Suricata without one." });
-  }
+  const block = (key: SuricataIssueKey, values?: Record<string, string>) =>
+    issues.push({ level: "block", key, values });
+  const warn = (key: SuricataIssueKey, values?: Record<string, string>) =>
+    issues.push({ level: "warn", key, values });
 
-  for (const [label, groups] of [
-    ["Address", config.address_groups],
-    ["Port", config.port_groups],
-  ] as const) {
+  if (config.interfaces.length === 0) block("noInterface");
+  for (const name of config.interfaces) {
+    if (!isSuricataInterfaceName(name)) block("badInterface", { name });
+  }
+  if (config.address_groups.length === 0) block("noAddressGroup");
+  if (config.port_groups.length === 0) block("noPortGroup");
+
+  for (const kind of ["address", "port"] as const) {
+    const groups = kind === "address" ? config.address_groups : config.port_groups;
     const seen = new Set<string>();
     for (const group of groups) {
       if (!isGroupName(group.name)) {
-        issues.push({ level: "block", message: `${label} group "${group.name}" must use lowercase letters, digits, and hyphens.` });
+        block(kind === "address" ? "addressGroupNameInvalid" : "portGroupNameInvalid", { name: group.name });
       }
       if (seen.has(group.name)) {
-        issues.push({ level: "block", message: `${label} group "${group.name}" is listed twice.` });
+        block(kind === "address" ? "addressGroupListedTwice" : "portGroupListedTwice", { name: group.name });
       }
       seen.add(group.name);
-      const check = label === "Address" ? isAddress : isPort;
-      const noun = label === "Address" ? "address" : "port";
+      const check = kind === "address" ? isAddress : isPort;
       for (const item of group.members) {
         if (!check(item.value)) {
-          issues.push({ level: "block", message: `${group.name} has an invalid ${noun}: ${item.value}` });
+          block(kind === "address" ? "badAddress" : "badPort", { group: group.name, value: item.value });
         }
       }
       for (const ref of group.groups) {
-        if (!isGroupName(ref.value)) {
-          issues.push({ level: "block", message: `${group.name} refers to an invalid group: ${ref.value}` });
-        }
+        if (!isGroupName(ref.value)) block("badGroupRef", { group: group.name, value: ref.value });
       }
       if (group.members.length === 0 && group.groups.length === 0) {
-        issues.push({ level: "warn", message: `${group.name} is empty, so rules using $${variableName(group.name)} will not match.` });
+        warn("emptyGroup", { name: group.name, variable: `$${variableName(group.name)}` });
       }
     }
-    const cycle = findCycles(groups);
-    if (cycle) issues.push({ level: "block", message: cycle });
-    for (const name of missingRefs(groups)) {
-      issues.push({ level: "block", message: `A group refers to ${name}, which does not exist.` });
-    }
+    const cycle = findCycle(groups);
+    if (cycle) block("groupCycle", { name: cycle });
+    for (const name of missingRefs(groups)) block("missingGroupRef", { name });
   }
 
-  if (!config.address_groups.some((group) => group.name === "home-net")) {
-    issues.push({ level: "warn", message: "Detection rules look for $HOME_NET. Add a home-net group or those rules will not match your network." });
-  }
-  if (!config.address_groups.some((group) => group.name === "external-net")) {
-    issues.push({ level: "warn", message: "Detection rules look for $EXTERNAL_NET. Add an external-net group or outside-network rules will not match." });
-  }
+  if (!config.address_groups.some((group) => group.name === "home-net")) warn("noHomeNet");
+  if (!config.address_groups.some((group) => group.name === "external-net")) warn("noExternalNet");
   const missingPorts = REQUIRED_PORT_GROUPS.filter(
     (name) => !config.port_groups.some((group) => group.name === name),
   );
   if (missingPorts.length > 0) {
-    const variables = missingPorts.map((name) => `$${variableName(name)}`).join(", ");
-    issues.push({
-      level: "warn",
-      message: `Suricata will fail to start without ${variables}. The capture config on this device references them.`,
+    warn("missingCapturePorts", {
+      variables: missingPorts.map((name) => `$${variableName(name)}`).join(", "),
     });
   }
 
   if (config.log.enabled) {
-    if (config.log.filetype && !EVE_FILETYPES.includes(config.log.filetype as (typeof EVE_FILETYPES)[number])) {
-      issues.push({ level: "block", message: "Log destination must be a file or syslog." });
-    }
-    if (config.log.filename && (config.log.filename.includes(",") || /[\x00-\x1f]/.test(config.log.filename))) {
-      issues.push({ level: "block", message: "Log file name cannot contain a comma or a line break." });
-    }
+    const filetype = logFiletype(config.log);
+    if (filetype && !eve.filetypes.includes(filetype)) block("badFiletype");
+    const filename = logFilename(config.log);
+    if (filename && (filename.includes(",") || LOG_FILENAME_CONTROL.test(filename))) block("badFilename");
     const selected = effectiveTypes(config.log);
     for (const eventType of selected) {
-      if (!EVE_TYPES.includes(eventType as (typeof EVE_TYPES)[number])) {
-        issues.push({ level: "block", message: `${eventType} is not a log type this device accepts.` });
-      }
+      if (!eve.types.includes(eventType)) block("badLogType", { type: eventType });
     }
-    if (selected.length === 0) {
-      issues.push({ level: "block", message: "Choose at least one log type, or turn logging off." });
-    }
+    if (selected.length === 0) block("noLogType");
   }
 
   return issues;
 }
 
-export function blockers(config: SuricataConfig): string[] {
-  return reviewConfig(config)
-    .filter((issue) => issue.level === "block")
-    .map((issue) => issue.message);
+export function blockers(config: SuricataConfig, eve: EveValues): SuricataIssue[] {
+  return reviewConfig(config, eve).filter((issue) => issue.level === "block");
+}
+
+/** The file name the check and the emit read: trimmed; blank is the device default (eve.json). */
+function logFilename(log: SuricataLog): string | null {
+  return log.filename?.trim() || null;
+}
+
+/** The destination the check and the emit read; blank is the device default (regular). */
+function logFiletype(log: SuricataLog): string | null {
+  return log.filetype || null;
 }
 
 function effectiveTypes(log: SuricataLog): string[] {
   if (!log.enabled) return [];
+  // The device logs alerts when no type is set.
   if (!log.types_set && log.types.length === 0) return ["alert"];
   return [...log.types];
 }
@@ -537,6 +471,40 @@ function diffGroups(
   }
 }
 
+/** A single-value leaf: set a new value, delete when cleared, nothing when unchanged. */
+function leaf(
+  ops: SuricataOp[],
+  setOp: string,
+  deleteOp: string,
+  before: string | null,
+  after: string | null,
+) {
+  if (after && after !== before) ops.push({ op: setOp, value: after });
+  else if (!after && before) ops.push({ op: deleteOp });
+}
+
+function diffLog(ops: SuricataOp[], before: SuricataLog, after: SuricataLog) {
+  if (!after.enabled) {
+    if (before.enabled) ops.push({ op: "delete_log" });
+    return;
+  }
+  const stored = before.enabled ? before : emptyConfig().log;
+  leaf(ops, "set_log_eve_filename", "delete_log_eve_filename", logFilename(stored), logFilename(after));
+  leaf(ops, "set_log_eve_filetype", "delete_log_eve_filetype", logFiletype(stored), logFiletype(after));
+
+  const nextTypes = effectiveTypes(after);
+  // An unset type list already logs alerts; alert alone keeps it unset.
+  if (before.enabled && !before.types_set && nextTypes.length === 1 && nextTypes[0] === "alert") return;
+  const oldTypes = new Set(stored.types_set ? stored.types : []);
+  const nextSet = new Set(nextTypes);
+  for (const eventType of oldTypes) {
+    if (!nextSet.has(eventType)) ops.push({ op: "delete_log_eve_type", value: eventType });
+  }
+  for (const eventType of nextSet) {
+    if (!oldTypes.has(eventType)) ops.push({ op: "set_log_eve_type", value: eventType });
+  }
+}
+
 export function buildOps(original: SuricataConfig, updated: SuricataConfig): SuricataOp[] {
   const ops: SuricataOp[] = [];
   const oldIfaces = new Set(original.interfaces);
@@ -549,42 +517,7 @@ export function buildOps(original: SuricataConfig, updated: SuricataConfig): Sur
   }
   diffGroups(ops, "address", original.address_groups, updated.address_groups);
   diffGroups(ops, "port", original.port_groups, updated.port_groups);
-
-  const before = original.log;
-  const after = updated.log;
-  if (before.enabled && !after.enabled) {
-    ops.push({ op: "delete_log" });
-  } else if (after.enabled) {
-    const filename = after.filename?.trim() || null;
-    const filetype = after.filetype || null;
-    if (!before.enabled) {
-      ops.push({ op: "set_log_eve_filename", value: filename || "eve.json" });
-      ops.push({ op: "set_log_eve_filetype", value: filetype || "regular" });
-    } else {
-      if (filename && filename !== before.filename) {
-        ops.push({ op: "set_log_eve_filename", value: filename });
-      } else if (!filename && before.filename && before.filename !== "eve.json") {
-        ops.push({ op: "set_log_eve_filename", value: "eve.json" });
-      }
-      if (filetype && filetype !== before.filetype) {
-        ops.push({ op: "set_log_eve_filetype", value: filetype });
-      } else if (!filetype && before.filetype && before.filetype !== "regular") {
-        ops.push({ op: "set_log_eve_filetype", value: "regular" });
-      }
-    }
-    const oldTypes = new Set(before.types_set ? before.types : []);
-    const nextTypes = effectiveTypes(after);
-    const nextSet = new Set(nextTypes);
-    const implicitOnly = !before.types_set && nextTypes.length === 1 && nextTypes[0] === "alert" && before.enabled;
-    if (!implicitOnly) {
-      for (const eventType of oldTypes) {
-        if (!nextSet.has(eventType)) ops.push({ op: "delete_log_eve_type", value: eventType });
-      }
-      for (const eventType of nextSet) {
-        if (!oldTypes.has(eventType)) ops.push({ op: "set_log_eve_type", value: eventType });
-      }
-    }
-  }
+  diffLog(ops, original.log, updated.log);
   return ops;
 }
 
@@ -614,14 +547,11 @@ function comparableLog(log: SuricataLog): SuricataLog {
   if (!log.enabled) {
     return { enabled: false, filename: null, filetype: null, types: [], types_set: false };
   }
-  const filename = log.filename?.trim() || null;
-  const filetype = log.filetype || null;
-  const types = !log.types_set && log.types.length === 0 ? ["alert"] : [...log.types].sort();
   return {
     enabled: true,
-    filename: !filename || filename === "eve.json" ? "eve.json" : filename,
-    filetype: !filetype || filetype === "regular" ? "regular" : filetype,
-    types,
+    filename: logFilename(log),
+    filetype: logFiletype(log),
+    types: effectiveTypes(log).sort(),
     types_set: true,
   };
 }
@@ -649,8 +579,9 @@ export function buildSetupConfig(input: {
     interfaces: [...input.interfaces],
     address_groups: addressGroups,
     port_groups: portGroups,
+    // File name and destination stay unset: the device defaults are eve.json and regular.
     log: input.logAlerts
-      ? { enabled: true, filename: "eve.json", filetype: "regular", types: ["alert"], types_set: true }
+      ? { enabled: true, filename: null, filetype: null, types: ["alert"], types_set: true }
       : { enabled: false, filename: null, filetype: null, types: [], types_set: false },
   };
 }
@@ -666,10 +597,6 @@ export function mergeMissingStandardGroups(config: SuricataConfig): SuricataConf
     if (!portNames.has(group.name)) next.port_groups.push(structuredClone(group));
   }
   return next;
-}
-
-export function editorDraft(config: SuricataConfig): SuricataConfig {
-  return cloneConfig(config);
 }
 
 export function setLoggingEnabled(config: SuricataConfig, enabled: boolean): SuricataConfig {

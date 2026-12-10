@@ -27,14 +27,13 @@ from ..suricata import SuricataMapper
 
 BASE = ["service", "suricata"]
 
-# Interface names from the 1.5 node.def. \Z and ASCII so a trailing newline
-# or a non-ASCII digit cannot pass a value leaf.
-_INTERFACE = re.compile(
-    r"^(?:(?:bond|br|dum|en|ersp|eth|gnv|ifb|ipoe|lan|l2tp|l2tpeth|macsec|peth|ppp|pppoe|pptp|sstp|sstpc|tun|veth|vpptap|vpptun|vti|vtun|vxlan|wg|wlan|wwan)[0-9]+(?:\.\d+)?|pod-[-_a-zA-Z0-9]{1,11}|lo)\Z",
-    re.ASCII,
-)
+# The interface leaf passes validate-value when either its regex or
+# interface-exists passes (any existing interface, QinQ and host names
+# included), so only a shape that cannot reach the CLI as one word is refused:
+# printable ASCII without a comma or a quote. \Z so a trailing newline cannot pass.
+_INTERFACE = re.compile(r"(?:(?![,'\"])[\x21-\x7e])+\Z")
 _GROUP_NAME = re.compile(r"^[a-z0-9-]+\Z")
-_FILENAME = re.compile(r"^[^\x00-\x1f,]+\Z")
+_FILENAME = re.compile(r"^[^\x00-\x1f\x7f-\x9f\u2028\u2029,]+\Z")
 # Lab port-range validator: a range is ^[0-9]{1,5}-[0-9]{1,5}$; any other
 # non-numeric value is an /etc/services name (all of them match this shape
 # and hold a letter, so a malformed digit-and-hyphen range is rejected).
@@ -162,10 +161,16 @@ class SuricataMapperV1_5(SuricataMapper):
             raise ValueError("Invalid log file name")
         return BASE + ["log", "eve", "filename", filename]
 
+    def get_log_eve_filename_delete(self) -> List[str]:
+        return BASE + ["log", "eve", "filename"]
+
     def get_log_eve_filetype(self, filetype: str) -> List[str]:
         if filetype not in self.eve_filetype_values():
             raise ValueError("Invalid log destination")
         return BASE + ["log", "eve", "filetype", filetype]
+
+    def get_log_eve_filetype_delete(self) -> List[str]:
+        return BASE + ["log", "eve", "filetype"]
 
     def get_log_eve_type(self, event_type: str) -> List[str]:
         if event_type not in self.eve_type_values():

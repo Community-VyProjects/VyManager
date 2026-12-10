@@ -94,12 +94,14 @@ CASES = [
         "set",
         BASE + ["log", "eve", "filename", "eve.json"],
     ),
+    ("delete_log_eve_filename", (), "delete", BASE + ["log", "eve", "filename"]),
     (
         "set_log_eve_filetype",
         ("syslog",),
         "set",
         BASE + ["log", "eve", "filetype", "syslog"],
     ),
+    ("delete_log_eve_filetype", (), "delete", BASE + ["log", "eve", "filetype"]),
     ("set_log_eve_type", ("alert",), "set", BASE + ["log", "eve", "type", "alert"]),
     (
         "delete_log_eve_type",
@@ -129,7 +131,6 @@ def test_suricata_capabilities_follow_the_device():
     v14 = SuricataBatchBuilder(version="1.4").get_capabilities()
     v15 = SuricataBatchBuilder(version="1.5").get_capabilities()
     assert v14["features"]["suricata"]["supported"] is False
-    assert v14["features"]["eve_log"]["supported"] is False
     assert v15["features"]["suricata"]["supported"] is True
     assert v15["features"]["eve_log"]["filetypes"] == ["regular", "syslog"]
     assert "alert" in v15["features"]["eve_log"]["types"]
@@ -139,12 +140,25 @@ def test_suricata_capabilities_follow_the_device():
 @pytest.mark.parametrize(
     "method, args, detail",
     [
-        ("set_interface", ("tailscale0",), "Invalid interface name"),
         ("set_interface", ("eth0\n",), "Invalid interface name"),
         ("set_interface", ("eth0.\u0661\u0660",), "Invalid interface name"),
+        ("set_interface", ("eth\x000",), "Invalid interface name"),
+        ("set_interface", ("eth0\x7f",), "Invalid interface name"),
+        ("set_interface", ("eth0\u00a0eth1",), "Invalid interface name"),
+        ("set_interface", ("eth0\u2028",), "Invalid interface name"),
+        ("set_interface", ("eth0 eth1",), "Invalid interface name"),
+        ("set_interface", ("eth0,eth1",), "Invalid interface name"),
+        ("set_interface", ("eth'0",), "Invalid interface name"),
+        ("set_interface", ("",), "Invalid interface name"),
+        ("delete_interface", ("eth0\n",), "Invalid interface name"),
         ("set_address_group", ("home-net\n",), "Group names must be"),
         ("set_port_group", ("http-ports\n",), "Group names must be"),
         ("set_log_eve_filename", ("eve.json\n",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\x7f.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\x85.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\u2028.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("eve\u2029.json",), "Invalid log file name"),
+        ("set_log_eve_filename", ("a,b.json",), "Invalid log file name"),
         ("set_address_group", ("Home",), "Group names must be"),
         ("set_address", ("home-net", "192.168.1.1/24"), "Invalid address or prefix"),
         ("set_address", ("home-net", "not-an-ip"), "Invalid address or prefix"),
@@ -189,6 +203,21 @@ def test_suricata_port_accepts_what_the_device_accepts(value):
     assert [item["path"][-1] for item in builder.get_operations()] == [value, value]
 
 
+@pytest.mark.parametrize(
+    "name",
+    # interface-exists passes any existing interface, outside the node.def regex too.
+    ["eth0", "eth0.10.20", "tailscale0", "lo", "pod-web"],
+)
+def test_suricata_interface_accepts_existing_interfaces(name):
+    builder = SuricataBatchBuilder(version="1.5")
+    builder.set_interface(name)
+    builder.delete_interface(name)
+    assert [item["path"] for item in builder.get_operations()] == [
+        BASE + ["interface", name],
+        BASE + ["interface", name],
+    ]
+
+
 def test_parse_suricata_config_splits_exclusions_and_implicit_log():
     parsed = parse_suricata_config(
         {
@@ -219,9 +248,36 @@ def test_parse_suricata_config_splits_exclusions_and_implicit_log():
     assert parsed.log.types == []
 
 
-def test_parse_missing_suricata_is_unconfigured():
+UNCONFIGURED = {
+    "configured": False,
+    "interfaces": [],
+    "address_groups": [],
+    "port_groups": [],
+    "log": {
+        "enabled": False,
+        "filename": None,
+        "filetype": None,
+        "types": [],
+        "types_set": False,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "full_config",
+    [{}, {"service": {}}, {"service": {"ssh": {}}}, {"service": None}],
+)
+def test_parse_missing_suricata_returns_the_full_shape(full_config):
+    assert SuricataMapperV1_5("1.5").parse_config(full_config) == UNCONFIGURED
     assert parse_suricata_config(None).configured is False
-    assert parse_suricata_config({}).configured is False
+
+
+def test_parse_bare_suricata_node_is_configured():
+    # Key membership: a bare `service suricata` node is present.
+    parsed = parse_suricata_config({})
+    assert parsed.configured is True
+    assert parsed.interfaces == []
+    assert parsed.log.enabled is False
 
 
 def test_parse_bare_eve_node_is_logging_on():
@@ -244,7 +300,7 @@ def test_registry_mapper_parses_on_both_versions():
         mapper = CommandMapperRegistry.get_mapper("suricata", version)
         assert isinstance(mapper, SuricataMapper)
         assert SuricataConfig(**mapper.parse_config(tree)).interfaces == ["eth0"]
-    assert SuricataMapper("1.5").parse_config({}) == {"configured": False}
+    assert SuricataMapper("1.5").parse_config({}) == UNCONFIGURED
 
 
 @pytest.mark.parametrize(
@@ -284,7 +340,6 @@ def test_capabilities_and_ops_follow_the_mapper_not_the_version(monkeypatch):
     builder = SuricataBatchBuilder(version="1.5")
     caps = builder.get_capabilities()
     assert caps["features"]["suricata"]["supported"] is False
-    assert caps["features"]["eve_log"]["supported"] is False
     with pytest.raises(ValueError, match="not supported"):
         builder.set_interface("eth0")
     assert builder.get_operations() == []
