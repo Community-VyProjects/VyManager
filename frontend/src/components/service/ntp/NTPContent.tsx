@@ -21,7 +21,7 @@ import { ntpService, type NTPCapabilities, type NTPConfig, type NTPServer } from
 import { thrownMessage } from "@/lib/api-error";
 import { NTPGlobalSettingsModal } from "./NTPGlobalSettingsModal";
 import { NTPServerModal } from "./NTPServerModal";
-import { ALL_INTERFACES, useLeapSecondLabels } from "./ntp-form";
+import { useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 
@@ -75,6 +75,7 @@ export function NTPContent() {
   const t = useTranslations("ntp");
   const tc = useTranslations("common");
   const leapSecondLabels = useLeapSecondLabels();
+  const timestampLabels = useTimestampLabels();
   const { canWrite } = usePermissions();
   const hasWrite = canWrite(FeatureGroup.NTP);
 
@@ -89,7 +90,7 @@ export function NTPContent() {
   const [editingServer, setEditingServer] = useState<NTPServer | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  // The `configured` state the remove dialog was opened for; a refresh that changes it closes the dialog.
+  // The `configured` state the remove dialog was opened for; a refresh that changes it resets this to null.
   const [removeOpenFor, setRemoveOpenFor] = useState<boolean | null>(null);
 
   const loadData = useCallback(
@@ -148,6 +149,8 @@ export function NTPContent() {
   const features = capabilities.features;
   // A refresh that dropped the server being deleted closes its dialog.
   if (deleteOpen && deleteTarget && !config.servers.some((s) => s.name === deleteTarget)) setDeleteOpen(false);
+  // A refresh that changed `configured` closes the remove dialog for good, so it cannot reopen later.
+  if (removeOpenFor !== null && removeOpenFor !== config.configured) setRemoveOpenFor(null);
   const writeBusy = refreshing;
   const preferredServer = config.servers.find((s) => s.prefer);
   const ntsCount = config.servers.filter((s) => s.nts).length;
@@ -377,8 +380,10 @@ export function NTPContent() {
                   <ValueBadges
                     values={config.timestamp_interfaces.map((row) =>
                       t("content.timestampRow", {
-                        name: row.interface === ALL_INTERFACES ? tc("shown.all") : row.interface,
-                        filter: row.receive_filter ?? tc("default"),
+                        name: timestampLabels.interface(row.interface),
+                        filter: row.receive_filter
+                          ? (timestampLabels.labels[row.receive_filter] ?? row.receive_filter)
+                          : tc("default"),
                       }),
                     )}
                     empty={tc("none")}

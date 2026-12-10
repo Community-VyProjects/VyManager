@@ -30,7 +30,7 @@ import {
   type NTPSettingsProblem,
 } from "@/lib/api/ntp-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { ALL_INTERFACES, useLeapSecondLabels } from "./ntp-form";
+import { ALL_INTERFACES, useLeapSecondLabels, useTimestampLabels } from "./ntp-form";
 import { withPendingValue } from "@/lib/multi-value-pending";
 
 interface NTPGlobalSettingsModalProps {
@@ -51,6 +51,7 @@ export function NTPGlobalSettingsModal({
   const t = useTranslations("ntp");
   const tc = useTranslations("common");
   const leapSecondLabels = useLeapSecondLabels();
+  const timestampLabels = useTimestampLabels();
   const [draft, setDraft] = useState<NTPSettingsDraft>(() => settingsDraftFromConfig(config));
   // Add-box text typed but not added; saved too.
   const [listenDraft, setListenDraft] = useState("");
@@ -271,19 +272,21 @@ export function NTPGlobalSettingsModal({
                 <Label htmlFor="ntp-timestamp-add">{t("field.timestampInterfaces")}</Label>
                 {draft.timestampInterfaces.map((row, index) => (
                   <div key={row.interface} className="flex items-center gap-2">
-                    <span className="font-mono text-sm w-28 truncate" title={row.interface}>
-                      {row.interface === ALL_INTERFACES ? tc("shown.all") : row.interface}
+                    <span
+                      className="font-mono text-sm w-28 truncate"
+                      title={timestampLabels.interface(row.interface)}
+                    >
+                      {timestampLabels.interface(row.interface)}
                     </span>
                     <Label htmlFor={`ntp-timestamp-filter-${index}`} className="sr-only">
-                      {t("settings.receiveFilterFor", {
-                        name: row.interface === ALL_INTERFACES ? tc("shown.all") : row.interface,
-                      })}
+                      {t("settings.receiveFilterFor", { name: timestampLabels.interface(row.interface) })}
                     </Label>
                     <div className="flex-1">
                       <NamedListSelect
                         id={`ntp-timestamp-filter-${index}`}
                         value={row.receiveFilter}
                         names={features.timestamp.values}
+                        labels={timestampLabels.labels}
                         noneLabel={tc("default")}
                         onValueChange={(receiveFilter) =>
                           update({
@@ -299,7 +302,7 @@ export function NTPGlobalSettingsModal({
                       variant="ghost"
                       size="icon"
                       className="h-8 w-8 shrink-0"
-                      aria-label={tc("removeValue", { value: row.interface })}
+                      aria-label={tc("removeValue", { value: timestampLabels.interface(row.interface) })}
                       onClick={() =>
                         update({
                           timestampInterfaces: draft.timestampInterfaces.filter(
@@ -320,7 +323,7 @@ export function NTPGlobalSettingsModal({
                   extraOptions={
                     listedTimestamp.has(ALL_INTERFACES)
                       ? undefined
-                      : [{ label: tc("shown.all"), value: ALL_INTERFACES }]
+                      : [{ label: timestampLabels.interface(ALL_INTERFACES), value: ALL_INTERFACES }]
                   }
                   onValueChange={(name) => {
                     if (!name || listedTimestamp.has(name)) return;
