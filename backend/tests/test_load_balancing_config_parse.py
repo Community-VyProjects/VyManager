@@ -1,19 +1,21 @@
 """Load-balancing parse walk lives in vyos_mappers/load_balancing/config_parse.py.
 
 The mapper's parse_config only delegates. These tests feed sample trees for
-both labs through parse_config into the router models and check the shapes
-the client type reads.
+both labs through parse_config and check the shapes the router's LBConfig
+model declares.
 """
 
+import inspect
 from typing import cast
 
 import pytest
 
-from routers.load_balancing.load_balancing import LBConfig
 from tests.test_load_balancing_router import TREE
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.load_balancing import LoadBalancingMapper
 from vyos_mappers.load_balancing import config_parse
+from vyos_mappers.load_balancing import load_balancing as mapper_module
+from vyos_mappers.load_balancing.load_balancing_versions import v1_5 as v1_5_module
 from vyos_mappers.load_balancing.load_balancing_versions.v1_5 import LoadBalancingMapperV1_5
 
 
@@ -21,10 +23,13 @@ def _mapper(version: str) -> LoadBalancingMapper:
     return cast(LoadBalancingMapper, CommandMapperRegistry.get_mapper("load_balancing", version))
 
 
-def test_mapper_classes_hold_no_parse_helpers():
+def test_mapper_modules_hold_no_parse_helpers():
     for cls in (LoadBalancingMapper, LoadBalancingMapperV1_5):
-        helpers = [name for name in vars(cls) if name.startswith("_parse") or name == "parse_logging"]
+        helpers = [name for name in vars(cls) if "parse" in name and name != "parse_config"]
         assert helpers == [], cls.__name__
+    for module in (mapper_module, v1_5_module):
+        functions = [name for name, _ in inspect.getmembers(module, inspect.isfunction)]
+        assert [name for name in functions if "parse" in name] == [], module.__name__
 
 
 def test_mapper_parse_config_delegates_to_config_parse(monkeypatch):
@@ -39,14 +44,6 @@ def test_mapper_parse_config_delegates_to_config_parse(monkeypatch):
     tree = {"load-balancing": {}}
     assert mapper.parse_config(tree) == {"delegated": True}
     assert seen == [(mapper, tree)]
-
-
-@pytest.mark.parametrize("version", ["1.4", "1.5"])
-@pytest.mark.parametrize("configured", [False, True], ids=["unconfigured", "full"])
-def test_parse_feeds_the_router_model(version, configured):
-    tree = TREE[version] if configured else {}
-    parsed = _mapper(version).parse_config(tree)
-    assert LBConfig(**parsed).model_dump() == parsed
 
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])

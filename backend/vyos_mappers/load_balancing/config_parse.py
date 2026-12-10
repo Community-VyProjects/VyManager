@@ -38,15 +38,15 @@ def _parse_headers(headers_cfg: Optional[Dict[str, Any]]) -> Dict[str, Optional[
 
 
 def _parse_reverse_proxy(rp: Dict[str, Any]) -> Dict[str, Any]:
-    global_params = rp.get("global-parameters", {})
-    timeout = rp.get("timeout", {})
+    global_params = rp.get("global-parameters", {}) or {}
+    timeout = rp.get("timeout", {}) or {}
 
     return {
         "global_parameters": {
             "max_connections": global_params.get("max-connections"),
             "ssl_bind_ciphers": _to_list(global_params.get("ssl-bind-ciphers")),
             "tls_version_min": global_params.get("tls-version-min"),
-            "logging": _parse_logging(global_params.get("logging", {})),
+            "logging": _parse_logging(global_params.get("logging", {}) or {}),
         },
         "timeout": {
             "check": timeout.get("check"),
@@ -55,8 +55,8 @@ def _parse_reverse_proxy(rp: Dict[str, Any]) -> Dict[str, Any]:
             "server": timeout.get("server"),
         },
         "vrf": rp.get("vrf"),
-        "backends": _parse_backends(rp.get("backend", {})),
-        "services": _parse_services(rp.get("service", {})),
+        "backends": _parse_backends(rp.get("backend", {}) or {}),
+        "services": _parse_services(rp.get("service", {}) or {}),
     }
 
 
@@ -86,7 +86,7 @@ def _parse_backends(backends_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 },
             } if http_check_cfg else None,
             "http_response_headers": _parse_headers(cfg.get("http-response-headers")),
-            "logging": _parse_logging(cfg.get("logging", {})),
+            "logging": _parse_logging(cfg.get("logging", {}) or {}),
             "ssl": {
                 "ca_certificate": ssl_cfg.get("ca-certificate"),
                 "no_verify": "no-verify" in ssl_cfg,
@@ -96,8 +96,8 @@ def _parse_backends(backends_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "connect": timeout_cfg.get("connect"),
                 "server": timeout_cfg.get("server"),
             },
-            "servers": _parse_backend_servers(cfg.get("server", {})),
-            "rules": _parse_rules(cfg.get("rule", {}), is_service=False),
+            "servers": _parse_backend_servers(cfg.get("server", {}) or {}),
+            "rules": _parse_rules(cfg.get("rule", {}) or {}, is_service=False),
         })
     return result
 
@@ -190,14 +190,14 @@ def _parse_services(services_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
                 "mime_types": _to_list(http_compression_cfg.get("mime-type")),
             } if http_compression_cfg else None,
             "http_response_headers": _parse_headers(cfg.get("http-response-headers")),
-            "logging": _parse_logging(cfg.get("logging", {})),
+            "logging": _parse_logging(cfg.get("logging", {}) or {}),
             "tcp_request": {
                 "inspect_delay": tcp_request_cfg.get("inspect-delay"),
             } if tcp_request_cfg else None,
             "timeout": {
                 "client": timeout_cfg.get("client"),
             },
-            "rules": _parse_rules(cfg.get("rule", {}), is_service=True),
+            "rules": _parse_rules(cfg.get("rule", {}) or {}, is_service=True),
         })
     return result
 
@@ -212,8 +212,8 @@ def _parse_wan(wan: Dict[str, Any]) -> Dict[str, Any]:
         "sticky_connections": {
             "inbound": "inbound" in sticky,
         },
-        "interface_health": _parse_interface_health(wan.get("interface-health", {})),
-        "rules": _parse_wan_rules(wan.get("rule", {})),
+        "interface_health": _parse_interface_health(wan.get("interface-health", {}) or {}),
+        "rules": _parse_wan_rules(wan.get("rule", {}) or {}),
     }
 
 
@@ -300,7 +300,7 @@ def _parse_wan_rules(rules_cfg: Dict[str, Any]) -> List[Dict[str, Any]]:
 
 
 def parse_config(mapper: "LoadBalancingMapper", full_config: Dict[str, Any]) -> Dict[str, Any]:
-    """Parse ``load-balancing`` into the shape the client type declares.
+    """Parse ``load-balancing`` into the shape the router's ``LBConfig`` declares.
 
     The reverse-proxy section key comes from the mapper (``reverse-proxy`` on
     1.4, ``haproxy`` on 1.5).

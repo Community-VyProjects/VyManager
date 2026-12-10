@@ -407,4 +407,3 @@ class LoadBalancingMapper(BaseFeatureMapper):
         from .config_parse import parse_config as parse_load_balancing_config
 
         return parse_load_balancing_config(self, full_config)
-
