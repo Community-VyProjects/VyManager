@@ -473,7 +473,6 @@ export function VppModal({
             }
             suggestions={ctx.vifAddressKeywords}
             placeholder={example("192.0.2.1/24")}
-            addLabel={tc("add")}
             removeLabel={(value) => tc("removeValue", { value })}
           />
           <div className="flex items-center justify-between">
@@ -529,7 +528,6 @@ export function VppModal({
                 draft={drafts.addresses}
                 onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
                 placeholder={example("192.0.2.1/24")}
-                addLabel={tc("add")}
                 removeLabel={(value) => tc("removeValue", { value })}
               />
             </TabsContent>

@@ -84,7 +84,6 @@
     "apply": "Apply"
   },
   "schemaEditor": {
-    "select": "Select…",
     "addListItem": "Add {label}…",
     "secretIsMask": "{field}: enter the secret itself, not the mask."
   },
