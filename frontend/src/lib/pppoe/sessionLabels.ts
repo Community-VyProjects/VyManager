@@ -1,4 +1,9 @@
-import type { PPPoESession, PPPoESessionLabelDefinition } from "@/lib/api/pppoe-server";
+import {
+  DEFAULT_LABEL_FACTOR,
+  labelFactorValid,
+  type PPPoESession,
+  type PPPoESessionLabelDefinition,
+} from "@/lib/api/pppoe-server";
 
 export type SessionWithRates = PPPoESession & {
   rxRate?: number;
@@ -6,25 +11,6 @@ export type SessionWithRates = PPPoESession & {
   rxPps?: number;
   txPps?: number;
 };
-
-export const DEFAULT_PPPoE_SESSION_LABELS: PPPoESessionLabelDefinition[] = [
-  {
-    code: "traffic-skew",
-    name: "Traffic skew",
-    description:
-      "Flag a session when upload (RX) bytes exceed 10% of download (TX) bytes, as a generic traffic-skew indicator.",
-    severity: "warning",
-    priority: 10,
-    enabled: true,
-    rules: {
-      type: "ratio",
-      numerator: "rx_bytes",
-      denominator: "tx_bytes",
-      operator: ">",
-      factor: 0.1,
-    },
-  },
-];
 
 export function sessionMetricValue(session: SessionWithRates, field?: string): number {
   if (field === "tx_bytes") return session.tx_bytes ?? 0;
@@ -34,17 +20,15 @@ export function sessionMetricValue(session: SessionWithRates, field?: string): n
   return 0;
 }
 
-export function sessionLabelMatches(
-  session: SessionWithRates,
-  label: PPPoESessionLabelDefinition
-): boolean {
+export function sessionLabelMatches(session: SessionWithRates, label: PPPoESessionLabelDefinition): boolean {
   const rules = label.rules;
   if (!rules || rules.type !== "ratio") return false;
 
   const lhs = sessionMetricValue(session, rules.numerator);
   const rhs = sessionMetricValue(session, rules.denominator);
-  const factor = Number(rules.factor ?? 0.1);
-  if (!Number.isFinite(factor)) return false;
+  // A stored factor the editor would reject (a row saved before the backend check) matches nothing.
+  if (!labelFactorValid(rules.factor)) return false;
+  const factor = rules.factor ?? DEFAULT_LABEL_FACTOR;
   if (rhs === 0) return false;
 
   const ratio = lhs / rhs;
@@ -55,14 +39,13 @@ export function sessionLabelMatches(
   return false;
 }
 
-export function sessionMatchingLabels(
+export function sessionRecognizedLabels(
   session: SessionWithRates,
-  labels: PPPoESessionLabelDefinition[]
+  labels: PPPoESessionLabelDefinition[],
 ): PPPoESessionLabelDefinition[] {
   return labels
     .filter((label) => label.enabled !== false)
-    .filter((label) => sessionLabelMatches(session, label))
-    .sort((a, b) => (a.priority ?? 10) - (b.priority ?? 10));
+    .filter((label) => sessionLabelMatches(session, label));
 }
 
 export function sessionKey(session: SessionWithRates): string {

@@ -526,7 +526,7 @@ async def get_pppoe_sessions(
     try:
         service = get_session_vyos_service(http_request)
         try:
-            sessions = await load_pppoe_sessions(service)
+            sessions = await load_pppoe_sessions(service, _mapper(service.get_version()))
         except PPPoESessionsUnavailable as exc:
             raise HTTPException(status_code=502, detail=exc.detail) from exc
 

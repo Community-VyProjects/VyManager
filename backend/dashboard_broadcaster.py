@@ -27,7 +27,7 @@ from hardware_status import build_hardware_status, hardware_gql_fields, hardware
 from interface_show import parse_gql_interface_counters
 from ipsec_status import build_ipsec_status, ipsec_configured, ipsec_gql_fields
 from openvpn_status import build_openvpn_status, openvpn_configured, openvpn_gql_fields
-from pppoe_status import load_pppoe_sessions, pppoe_configured
+from pppoe_status import PPPoESessionsUnavailable, load_pppoe_sessions
 from routers.qos.qos import (
     find_cake_targets,
     parse_cake_qos_json,
@@ -45,6 +45,7 @@ from vrrp_status import build_vrrp_status, vrrp_configured, vrrp_gql_fields, vrr
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
+from vyos_mappers.pppoe_server import PPPoEServerMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.wireguard import WireGuardMapper
 from wireguard_status import _collect_wg_from_gql, _wg_alias
@@ -644,7 +645,8 @@ class DeviceDataBroadcaster:
     async def _refresh_config_state(self) -> None:
         """Refresh every config-derived gate from the cached config.
 
-        Cake targets, the OpenVPN / VRRP / BGP / IPsec / PPPoE gates, the
+        Cake targets, the OpenVPN / VRRP / BGP / IPsec gates, the PPPoE gate
+        (through ``PPPoEServerMapper.parse_config``), the
         WireGuard interfaces (through ``WireGuardMapper.parse_config``), the
         physical Ethernet ports and the zone chain names. A failed read keeps
         the previous values.
@@ -661,7 +663,7 @@ class DeviceDataBroadcaster:
             self._vrrp_configured = vrrp_configured(cfg)
             self._bgp_configured = bgp_configured(cfg)
             self._ipsec_configured = ipsec_configured(cfg)
-            self._pppoe_configured = pppoe_configured(cfg)
+            self._pppoe_configured = self._pppoe_mapper().parse_config(cfg)["configured"]
             # Physical Ethernet ports only — a VLAN sub-interface has no module.
             self._transceiver_interfaces = physical_ethernet_interfaces(cfg)
             self._zone_chains = zone_chain_names(cfg)
@@ -776,12 +778,19 @@ class DeviceDataBroadcaster:
             logger.exception("Broadcaster: hardware-sensors parse error")
             self._push_to_all({"type": "error", "data": {"channel": "hardware-sensors", "message": "Parse failed"}})
 
+    def _pppoe_mapper(self) -> PPPoEServerMapper:
+        return cast(
+            PPPoEServerMapper,
+            CommandMapperRegistry.get_mapper("pppoe_server", self._service.get_version() or ""),
+        )
+
     def _handle_pppoe_cycle(self, *, start: bool) -> None:
         """Collect a completed PPPoE sessions fetch; start a new one each cycle.
 
         ``ShowSessionsAccelppp`` is a ~2s GraphQL call, so it runs off the shared
         query path (same pattern as OpenVPN) and is only started when pppoe-server
-        is configured and a subscriber asked for ``pppoe-sessions``.
+        is configured and a subscriber asked for ``pppoe-sessions``. A failed
+        fetch pushes a ``pppoe-sessions`` error; a timeout is a missed poll.
         """
         try:
             if self._pppoe_task is not None and self._pppoe_task.done():
@@ -793,6 +802,16 @@ class DeviceDataBroadcaster:
                 except Exception as exc:
                     self._pppoe_task = None
                     _log_live_gql_failure("Broadcaster: pppoe-sessions fetch", exc)
+                    if not _is_live_timeout(exc):
+                        message = (
+                            exc.detail
+                            if isinstance(exc, PPPoESessionsUnavailable)
+                            else "Failed to fetch"
+                        )
+                        self._push_to_all({
+                            "type": "error",
+                            "data": {"channel": "pppoe-sessions", "message": message},
+                        })
                     return
                 self._pppoe_task = None
                 payload = {
@@ -815,7 +834,9 @@ class DeviceDataBroadcaster:
                 })
                 return
             if self._pppoe_task is None:
-                self._pppoe_task = asyncio.create_task(load_pppoe_sessions(self._service))
+                self._pppoe_task = asyncio.create_task(
+                    load_pppoe_sessions(self._service, self._pppoe_mapper())
+                )
         except Exception:
             logger.exception("Broadcaster: pppoe-sessions error")
             self._push_to_all({"type": "error", "data": {"channel": "pppoe-sessions", "message": "Failed to fetch"}})

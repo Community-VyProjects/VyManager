@@ -35,7 +35,7 @@
     "test:firewall-zones-save": "tsx --test src/lib/api/firewall-zones-save-ops.test.ts",
     "test:service-monitoring-save": "tsx --test src/lib/api/service-monitoring.test.ts",
     "test:ipoe-server-save": "tsx --test src/lib/api/ipoe-server-save-ops.test.ts",
-    "test:pppoe-server-save": "tsx --test src/lib/api/pppoe-server-save-ops.test.ts",
+    "test:pppoe-server-save": "tsx --test src/lib/api/pppoe-server-save-ops.test.ts src/lib/pppoe/sessionLabels.test.ts",
     "test:container-save": "tsx --test src/lib/api/container-save-ops.test.ts",
     "test:macsec-save": "tsx --test src/lib/api/macsec-save-ops.test.ts",
     "test:vxlan-save": "tsx --test src/lib/api/vxlan-save-ops.test.ts",

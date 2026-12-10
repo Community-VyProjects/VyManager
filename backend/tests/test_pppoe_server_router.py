@@ -282,6 +282,46 @@ def test_reset_uses_the_mapper_op_path(monkeypatch):
     assert [kind for kind, _ in checks] == ["write"]
 
 
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_sessions_load_through_the_registry_mapper(monkeypatch, version):
+    from pppoe_status import PPPoESession
+
+    service = Service(version=version)
+    checks = []
+    seen = []
+
+    async def fake_load(svc, mapper):
+        seen.append((svc, mapper))
+        return [PPPoESession(interface="ppp0", username="u", state="active")]
+
+    monkeypatch.setattr(f"{ROUTER}.load_pppoe_sessions", fake_load)
+    client = _app(monkeypatch, service, checks)
+
+    response = client.get("/vyos/pppoe-server/sessions")
+
+    assert response.status_code == 200
+    assert response.json()["total"] == 1
+    expected = CommandMapperRegistry.get_mapper("pppoe_server", version)
+    assert len(seen) == 1 and seen[0][0] is service
+    assert type(seen[0][1]) is type(expected)
+    assert [kind for kind, _ in checks] == ["read"]
+
+
+def test_sessions_unavailable_is_a_502_with_the_detail(monkeypatch):
+    from pppoe_status import PPPoESessionsUnavailable
+
+    async def fake_load(_svc, _mapper):
+        raise PPPoESessionsUnavailable("pppoe-server is not running")
+
+    monkeypatch.setattr(f"{ROUTER}.load_pppoe_sessions", fake_load)
+    client = _app(monkeypatch, Service())
+
+    response = client.get("/vyos/pppoe-server/sessions")
+
+    assert response.status_code == 502
+    assert response.json()["detail"] == "pppoe-server is not running"
+
+
 def test_reset_decodes_the_username_once(monkeypatch):
     """The server already decoded the path once; the handler must not unquote again.
 

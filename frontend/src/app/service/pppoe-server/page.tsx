@@ -62,7 +62,6 @@ import {
   type PPPoESession,
   type PPPoESessionLabelDefinition,
   type PPPoESessionsResponse,
-  DEFAULT_LABEL_FACTOR,
   DEFAULT_LABEL_PRIORITY,
   labelFactorValid,
   labelPriorityValid,
@@ -90,42 +89,11 @@ import {
 } from "@/components/service/pppoe-server";
 import { SessionLabelRegistryDialog } from "@/components/service/pppoe-server/SessionLabelRegistryDialog";
 import type { PPPoEStatsPoint } from "@/components/service/pppoe-server/PPPoEStatsChart";
-
-function sessionMetricValue(session: SessionWithRates, field?: string): number {
-  if (field === "tx_bytes") return session.tx_bytes ?? 0;
-  if (field === "rx_bytes") return session.rx_bytes ?? 0;
-  if (field === "txRate") return session.txRate ?? 0;
-  if (field === "rxRate") return session.rxRate ?? 0;
-  return 0;
-}
-
-function sessionLabelMatches(session: SessionWithRates, label: PPPoESessionLabelDefinition): boolean {
-  const rules = label.rules;
-  if (!rules || rules.type !== "ratio") return false;
-
-  const lhs = sessionMetricValue(session, rules.numerator);
-  const rhs = sessionMetricValue(session, rules.denominator);
-  // A stored factor the editor would reject (a row saved before the backend check) matches nothing.
-  if (!labelFactorValid(rules.factor)) return false;
-  const factor = rules.factor ?? DEFAULT_LABEL_FACTOR;
-  if (rhs === 0) return false;
-
-  const ratio = lhs / rhs;
-  if (rules.operator === ">") return ratio > factor;
-  if (rules.operator === ">=") return ratio >= factor;
-  if (rules.operator === "<") return ratio < factor;
-  if (rules.operator === "<=") return ratio <= factor;
-  return false;
-}
-
-function sessionRecognizedLabels(
-  session: SessionWithRates,
-  labels: PPPoESessionLabelDefinition[],
-): PPPoESessionLabelDefinition[] {
-  return labels
-    .filter((label) => label.enabled !== false)
-    .filter((label) => sessionLabelMatches(session, label));
-}
+import {
+  sessionKey,
+  sessionRecognizedLabels,
+  type SessionWithRates,
+} from "@/lib/pppoe/sessionLabels";
 
 function sessionLabelClass(severity?: string): string {
   if (severity === "danger") {
@@ -511,7 +479,6 @@ function PPPoEPageInner() {
 
   const onSuccess = () => { void reload(); };
   const onSessionReset = () => { void fetchSessions(); };
-  const sessionKey = (session: SessionWithRates) => `${session.interface}:${session.username}:${session.calling_sid ?? ""}`;
 
   const parseOptionalNumber = (value: string) => {
     const parsed = Number(value);
@@ -1659,13 +1626,6 @@ type SessionSortField =
   | "txRate"
   | "rx_bytes"
   | "tx_bytes";
-
-type SessionWithRates = PPPoESession & {
-  rxRate?: number;
-  txRate?: number;
-  rxPps?: number;
-  txPps?: number;
-};
 
 function sessionValue(session: SessionWithRates, field: SessionSortField): string | number {
   switch (field) {

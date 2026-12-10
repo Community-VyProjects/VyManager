@@ -5,8 +5,10 @@ import { useTranslations } from "next-intl";
 import { Activity, Pause, Play, RefreshCw, X } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { CardSizeMenu } from "@/components/dashboard/CardSizeMenu";
 import { pppoeServerService, type PPPoESessionsResponse } from "@/lib/api/pppoe-server";
+import type { ApiError } from "@/lib/types/api";
 import { PPPoEStatsChart, type PPPoEStatsPoint } from "@/components/service/pppoe-server/PPPoEStatsChart";
 import { useDashboardData } from "@/contexts/DashboardDataContext";
 import { cardPixelHeight, DEFAULT_HEIGHT } from "@/lib/dashboard-layout";
@@ -17,6 +19,12 @@ interface PppoeStatsCardProps {
   onSpanChange?: (newSpan: number) => void;
   height?: number;
   onHeightChange?: (newHeight: number) => void;
+}
+
+/** A failed refresh and the stream payload that was current when it failed. */
+interface RefreshFailure {
+  message: string;
+  payload: PPPoESessionsResponse | null;
 }
 
 function pointFromSessions(response: PPPoESessionsResponse, now: number): PPPoEStatsPoint {
@@ -44,13 +52,20 @@ function pointFromSessions(response: PPPoESessionsResponse, now: number): PPPoES
 export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHeightChange }: PppoeStatsCardProps) {
   const t = useTranslations("dashboard");
   const tc = useTranslations("common");
-  const { data } = useDashboardData();
+  const tp = useTranslations("pppoeServer");
+  const { data, channelErrors } = useDashboardData();
   const [points, setPoints] = useState<PPPoEStatsPoint[]>([]);
   const [sessionCount, setSessionCount] = useState(0);
   const [paused, setPaused] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [refreshFailure, setRefreshFailure] = useState<RefreshFailure | null>(null);
 
   const chartHeight = Math.max(180, Math.min(420, cardPixelHeight(height ?? DEFAULT_HEIGHT) - 118));
+  // A newer stream payload resolves a failed refresh; the stream clears its own error.
+  const refreshError = refreshFailure && refreshFailure.payload === data.pppoeSessions
+    ? refreshFailure.message
+    : null;
+  const shownError = refreshError ?? channelErrors["pppoe-sessions"] ?? null;
 
   useEffect(() => {
     if (paused) return;
@@ -63,15 +78,17 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
   }, [data.pppoeSessions, paused]);
 
   const fetchStats = async () => {
+    const payload = data.pppoeSessions;
     try {
       setLoading(true);
       const response = await pppoeServerService.getSessions();
       const now = Date.now();
+      setRefreshFailure(null);
       setSessionCount(response.total);
       const point = pointFromSessions(response, now);
       setPoints((current) => [...current, point].filter((item) => item.timestamp >= now - 120_000).slice(-120));
-    } catch {
-      // Dashboard cards remain available while a device is temporarily unreachable.
+    } catch (err) {
+      setRefreshFailure({ message: (err as ApiError).message || tp("errors.loadSessions"), payload });
     } finally {
       setLoading(false);
     }
@@ -104,7 +121,8 @@ export function PppoeStatsCard({ onRemove, span = 1, onSpanChange, height, onHei
           )}
         </div>
       </CardHeader>
-      <CardContent className="min-h-0 flex-1 pt-0">
+      <CardContent className="flex min-h-0 flex-1 flex-col gap-3 pt-0">
+        <FormErrorLine message={shownError} />
         <PPPoEStatsChart points={points} height={chartHeight} sessionsOnly />
       </CardContent>
     </Card>

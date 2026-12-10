@@ -2,7 +2,11 @@
 
 import asyncio
 
+import pytest
+
 from dashboard_broadcaster import DeviceDataBroadcaster, _STREAM_INTERESTS
+from pppoe_status import PPPoESessionsUnavailable
+from vyos_mappers import CommandMapperRegistry
 
 
 def test_stream_interests_allowlist():
@@ -90,23 +94,97 @@ def test_pppoe_cycle_swallows_cancelled_task_without_killing_the_loop():
     asyncio.run(scenario())
 
 
-def test_pppoe_cycle_failed_fetch_keeps_the_last_snapshot():
+def _failed_task(exc):
+    async def boom():
+        raise exc
+
+    return asyncio.create_task(boom())
+
+
+def test_pppoe_cycle_failed_fetch_pushes_a_channel_error():
     async def scenario():
         broadcaster = DeviceDataBroadcaster("instance", service=object())
         pushed = []
         broadcaster._push_to_all = lambda event: pushed.append(event)
 
-        async def boom():
-            raise RuntimeError("router down")
-
-        task = asyncio.create_task(boom())
-        try:
-            await task
-        except RuntimeError:
-            pass  # Setup: we only need a failed task.
+        task = _failed_task(RuntimeError("router down"))
+        await asyncio.sleep(0)
         broadcaster._pppoe_task = task
         broadcaster._handle_pppoe_cycle(start=False)
-        assert pushed == []
+        assert pushed == [{
+            "type": "error",
+            "data": {"channel": "pppoe-sessions", "message": "Failed to fetch"},
+        }]
         assert broadcaster._pppoe_task is None
+
+    asyncio.run(scenario())
+
+
+def test_pppoe_cycle_unavailable_sessions_push_the_device_detail():
+    async def scenario():
+        broadcaster = DeviceDataBroadcaster("instance", service=object())
+        pushed = []
+        broadcaster._push_to_all = lambda event: pushed.append(event)
+
+        task = _failed_task(PPPoESessionsUnavailable("pppoe-server is not running"))
+        await asyncio.sleep(0)
+        broadcaster._pppoe_task = task
+        broadcaster._handle_pppoe_cycle(start=False)
+        assert pushed == [{
+            "type": "error",
+            "data": {"channel": "pppoe-sessions", "message": "pppoe-server is not running"},
+        }]
+
+    asyncio.run(scenario())
+
+
+class _VersionedService:
+    def __init__(self, version):
+        self.version = version
+
+    def get_version(self):
+        return self.version
+
+
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_pppoe_cycle_starts_the_fetch_with_the_registry_mapper(monkeypatch, version):
+    started = []
+
+    async def fake_load(service, mapper):
+        started.append((service, mapper))
+        return []
+
+    monkeypatch.setattr("dashboard_broadcaster.load_pppoe_sessions", fake_load)
+
+    async def scenario():
+        service = _VersionedService(version)
+        broadcaster = DeviceDataBroadcaster("instance", service=service)
+        broadcaster._subscribers.append((asyncio.Queue(), frozenset({"pppoe-sessions"})))
+        broadcaster._pppoe_configured = True
+        broadcaster._handle_pppoe_cycle(start=True)
+        assert broadcaster._pppoe_task is not None
+        await broadcaster._pppoe_task
+        expected = CommandMapperRegistry.get_mapper("pppoe_server", version)
+        assert len(started) == 1
+        assert started[0][0] is service
+        assert type(started[0][1]) is type(expected)
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("tree, configured", [
+    ({}, False),
+    ({"service": {}}, False),
+    ({"service": {"pppoe-server": {}}}, True),
+])
+def test_config_refresh_reads_the_pppoe_gate_through_the_mapper(tree, configured):
+    class Service(_VersionedService):
+        def get_full_config(self, refresh=False):
+            return tree
+
+    async def scenario():
+        broadcaster = DeviceDataBroadcaster("instance", service=Service("1.5"))
+        await broadcaster._refresh_config_state()
+        assert broadcaster._pppoe_configured is configured
 
     asyncio.run(scenario())

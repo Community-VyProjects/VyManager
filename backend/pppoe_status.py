@@ -23,6 +23,8 @@ from pydantic import BaseModel
 
 from starlette.concurrency import run_in_threadpool
 
+from vyos_mappers.pppoe_server import PPPoEServerMapper
+
 logger = logging.getLogger(__name__)
 
 
@@ -196,23 +198,6 @@ def _format_uptime(seconds: Optional[str]) -> Optional[str]:
     return f"{hours:02d}:{minutes:02d}:{secs:02d}"
 
 
-def _accel_ppp_sessions_query(api_key: str, protocol: str = "pppoe") -> Dict[str, str]:
-    """Build one GraphQL body: sessions plus kernel interface MTUs."""
-    key = json.dumps(api_key)
-    proto = json.dumps(protocol)
-    query = (
-        "{ ShowSessionsAccelppp(data: {key: "
-        + key
-        + ", protocol: "
-        + proto
-        + "}) { success errors data { result } } "
-        "ShowInterfaces(data: {key: "
-        + key
-        + "}) { success errors data { result } } }"
-    )
-    return {"query": query}
-
-
 def parse_accel_ppp_sessions(result: Any) -> List[PPPoESession]:
     """Parse the structured session list returned by ``ShowSessionsAccelppp``.
 
@@ -287,7 +272,9 @@ def apply_interface_mtus(sessions: List[PPPoESession], mtus: Dict[str, int]) -> 
     return sessions
 
 
-async def fetch_accel_ppp_sessions(service, protocol: str = "pppoe") -> Optional[List[PPPoESession]]:
+async def fetch_accel_ppp_sessions(
+    service, mapper: PPPoEServerMapper
+) -> Optional[List[PPPoESession]]:
     """Fetch sessions and kernel MTUs in one GraphQL POST.
 
     Returns the parsed session list (possibly empty) on success, or ``None`` when
@@ -298,7 +285,7 @@ async def fetch_accel_ppp_sessions(service, protocol: str = "pppoe") -> Optional
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = _accel_ppp_sessions_query(api_key, protocol)
+    payload = {"query": mapper.sessions_query(), "variables": {"key": api_key}}
     try:
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
@@ -327,18 +314,7 @@ async def fetch_accel_ppp_sessions(service, protocol: str = "pppoe") -> Optional
         return None
 
 
-def _interfaces_mtu_query(api_key: str) -> Dict[str, str]:
-    """Build the GraphQL request used only for live per-interface MTUs."""
-    key = json.dumps(api_key)
-    return {
-        "query": (
-            "{ ShowInterfaces(data: {key: " + key
-            + "}) { success errors data { result } } }"
-        )
-    }
-
-
-async def fetch_interface_mtus(service) -> Dict[str, int]:
+async def fetch_interface_mtus(service, mapper: PPPoEServerMapper) -> Dict[str, int]:
     """Fetch live MTUs keyed by interface name for per-session annotation."""
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
@@ -346,7 +322,7 @@ async def fetch_interface_mtus(service) -> Dict[str, int]:
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             response = await client.post(
                 url,
-                json=_interfaces_mtu_query(api_key),
+                json={"query": mapper.interfaces_mtu_query(), "variables": {"key": api_key}},
                 auth=("vyos", api_key),
             )
         if response.status_code != 200:
@@ -363,13 +339,7 @@ async def fetch_interface_mtus(service) -> Dict[str, int]:
         return {}
 
 
-def pppoe_configured(full_config) -> bool:
-    """True when ``service pppoe-server`` is configured (gates the dashboard fetch)."""
-    service = (full_config or {}).get("service", {}) or {}
-    return "pppoe-server" in service
-
-
-async def load_pppoe_sessions(service) -> List[PPPoESession]:
+async def load_pppoe_sessions(service, mapper: PPPoEServerMapper) -> List[PPPoESession]:
     """Load sessions from one GraphQL POST (sessions plus interface MTUs).
 
     Raises ``PPPoESessionsUnavailable`` when both the structured op and the
@@ -377,11 +347,11 @@ async def load_pppoe_sessions(service) -> List[PPPoESession]:
     text-table path has no MTU column, so it issues a separate ShowInterfaces
     POST to annotate live MTU.
     """
-    sessions = await fetch_accel_ppp_sessions(service)
+    sessions = await fetch_accel_ppp_sessions(service, mapper)
     if sessions is None:
         try:
             response = await run_in_threadpool(
-                service.device.show, path=["pppoe-server", "sessions"]
+                service.device.show, path=mapper.sessions_show_path()
             )
         except Exception as exc:
             logger.exception("PPPoE sessions text-table fallback failed")
@@ -396,7 +366,7 @@ async def load_pppoe_sessions(service) -> List[PPPoESession]:
             else response.result
         )
         sessions = parse_pppoe_sessions(output or "")
-        apply_interface_mtus(sessions, await fetch_interface_mtus(service))
+        apply_interface_mtus(sessions, await fetch_interface_mtus(service, mapper))
 
     PPPOE_PPS_TRACKER.annotate_sessions(str(id(service.device)), sessions)
     return sessions
