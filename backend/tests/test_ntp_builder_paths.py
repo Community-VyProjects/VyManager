@@ -222,7 +222,7 @@ def test_capabilities_read_the_mapper(monkeypatch):
 
 def test_modal_gates_timestamp_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.timestamp.supported" in text
+    assert "features.timestamp.supported" in text
     assert "version_info" not in text
     assert "is_1_5" not in text
     assert "set_timestamp_interface_receive_filter" not in text

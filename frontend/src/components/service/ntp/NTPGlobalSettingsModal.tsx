@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, KeyboardEvent } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -13,226 +13,31 @@ import {
 import { VrfSelect } from "@/components/ui/vrf-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Checkbox } from "@/components/ui/checkbox";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { ScrollArea } from "@/components/ui/scroll-area";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Loader2, X } from "lucide-react";
+import { ntpService, type NTPCapabilities, type NTPConfig } from "@/lib/api/ntp";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
-import { ntpService, NTPConfig, NTPGlobalSettingsUpdate } from "@/lib/api/ntp";
-import type { NTPCapabilities, NTPTimestampInterface } from "@/lib/api/ntp";
+  ntpRange,
+  ntpSettingsProblem,
+  settingsDraftFromConfig,
+  type NTPSettingsDraft,
+  type NTPSettingsProblem,
+} from "@/lib/api/ntp-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { ALL_INTERFACES, useLeapSecondLabels, withPending } from "./ntp-form";
 
 interface NTPGlobalSettingsModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   config: NTPConfig;
-  capabilities: NTPCapabilities | null;
+  capabilities: NTPCapabilities;
   onSuccess: () => void;
-}
-
-function isValidIPOrCIDR(value: string): boolean {
-  const ipv4 = /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/;
-  const ipv6 = /^[0-9a-fA-F:]+(?:\/\d{1,3})?$/;
-  return ipv4.test(value) || ipv6.test(value);
-}
-
-// "default" is a UI sentinel meaning "delete the leap-second node" (let VyOS use its default)
-// Labels/descriptions are translated at render time via leapSecond.<value> / leapSecond.<value>Desc
-const LEAP_SECOND_OPTIONS = [
-  { value: "default" },
-  { value: "timezone" },
-  { value: "ignore" },
-  { value: "smear" },
-  { value: "system" },
-] as const;
-
-interface MultiValueFieldProps {
-  label: string;
-  description: string;
-  placeholder: string;
-  values: string[];
-  onAdd: (val: string) => void;
-  onRemove: (val: string) => void;
-  validate?: (val: string) => string | null;
-}
-
-function MultiValueField({
-  label,
-  description,
-  placeholder,
-  values,
-  onAdd,
-  onRemove,
-  validate,
-}: MultiValueFieldProps) {
-  const t = useTranslations("ntp");
-  const [input, setInput] = useState("");
-  const [fieldError, setFieldError] = useState<string | null>(null);
-
-  const handleAdd = () => {
-    const val = input.trim();
-    if (!val) return;
-    if (validate) {
-      const err = validate(val);
-      if (err) {
-        setFieldError(err);
-        return;
-      }
-    }
-    if (values.includes(val)) {
-      setFieldError(t("settings.alreadyAdded"));
-      return;
-    }
-    onAdd(val);
-    setInput("");
-    setFieldError(null);
-  };
-
-  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      handleAdd();
-    }
-  };
-
-  return (
-    <div className="space-y-2">
-      <div>
-        <Label className="text-sm font-medium">{label}</Label>
-        <p className="text-xs text-muted-foreground mt-0.5">{description}</p>
-      </div>
-      <div className="flex gap-2">
-        <Input
-          placeholder={placeholder}
-          value={input}
-          onChange={(e) => {
-            setInput(e.target.value);
-            setFieldError(null);
-          }}
-          onKeyDown={handleKeyDown}
-          className="flex-1"
-        />
-        <Button type="button" size="sm" variant="outline" onClick={handleAdd}>
-          <Plus className="h-4 w-4" />
-        </Button>
-      </div>
-      {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
-      {values.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {values.map((val) => (
-            <Badge key={val} variant="secondary" className="font-mono gap-1 pr-1">
-              {val}
-              <button
-                type="button"
-                onClick={() => onRemove(val)}
-                className="ml-1 rounded-sm hover:bg-muted-foreground/20 p-0.5"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-
-interface TimestampFilterFieldProps {
-  values: NTPTimestampInterface[];
-  filterOptions: string[];
-  onAdd: (iface: string, filter: string) => void;
-  onRemove: (iface: string) => void;
-}
-
-function TimestampFilterField({
-  values,
-  filterOptions,
-  onAdd,
-  onRemove,
-}: TimestampFilterFieldProps) {
-  const t = useTranslations("ntp");
-  const [iface, setIface] = useState("");
-  const [filter, setFilter] = useState(filterOptions[0] ?? "all");
-  const [fieldError, setFieldError] = useState<string | null>(null);
-
-  const handleAdd = () => {
-    const name = iface.trim();
-    if (!name) {
-      setFieldError(t("settings.enterInterface"));
-      return;
-    }
-    onAdd(name, filter);
-    setIface("");
-    setFilter(filterOptions[0] ?? "all");
-    setFieldError(null);
-  };
-
-  return (
-    <div className="space-y-2">
-      <div>
-        <Label className="text-sm font-medium">{t("settings.receiveFilters")}</Label>
-        <p className="text-xs text-muted-foreground mt-0.5">
-          {t("settings.receiveFiltersHint")}
-        </p>
-      </div>
-      <div className="flex gap-2">
-        <InterfaceSelect
-          value={iface}
-          onValueChange={(v) => {
-            setIface(v);
-            setFieldError(null);
-          }}
-          filter={(i) => !values.some((ts) => ts.interface === i.name)}
-          noneOption={values.some((ts) => ts.interface === "all") ? undefined : { label: "all", value: "all" }}
-          className="flex-1"
-        />
-        <Select value={filter} onValueChange={setFilter}>
-          <SelectTrigger className="w-[130px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {filterOptions.map((opt) => (
-              <SelectItem key={opt} value={opt}>
-                {opt}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button type="button" size="sm" variant="outline" onClick={handleAdd}>
-          <Plus className="h-4 w-4" />
-        </Button>
-      </div>
-      {fieldError && <p className="text-xs text-destructive">{fieldError}</p>}
-      {values.length > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {values.map((ts) => (
-            <Badge
-              key={ts.interface}
-              variant="secondary"
-              className="font-mono gap-1 pr-1"
-            >
-              {ts.interface}: {ts.receive_filter}
-              <button
-                type="button"
-                onClick={() => onRemove(ts.interface)}
-                className="ml-1 rounded-sm hover:bg-muted-foreground/20 p-0.5"
-              >
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 export function NTPGlobalSettingsModal({
@@ -244,178 +49,298 @@ export function NTPGlobalSettingsModal({
 }: NTPGlobalSettingsModalProps) {
   const t = useTranslations("ntp");
   const tc = useTranslations("common");
-  const [listenAddresses, setListenAddresses] = useState<string[]>(
-    config.listen_addresses
-  );
-  const [allowClients, setAllowClients] = useState<string[]>(config.allow_clients);
-  const [interfaces, setInterfaces] = useState<string[]>(config.interfaces);
-  const [leapSecond, setLeapSecond] = useState<string>(config.leap_second ?? "default");
-  const [vrf, setVrf] = useState(config.vrf ?? "");
-  const [timestampInterfaces, setTimestampInterfaces] = useState<NTPTimestampInterface[]>(
-    config.timestamp_interfaces
-  );
-
+  const leapSecondLabels = useLeapSecondLabels();
+  const [draft, setDraft] = useState<NTPSettingsDraft>(() => settingsDraftFromConfig(config));
+  // Add-box text typed but not added; saved too.
+  const [listenDraft, setListenDraft] = useState("");
+  const [allowDraft, setAllowDraft] = useState("");
+  const [sourceDraft, setSourceDraft] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const showTimestampFilters =
-    capabilities?.features.timestamp_receive_filter.supported ?? false;
-  const receiveFilterValues =
-    capabilities?.features.timestamp_receive_filter.values ?? ["all", "ntp", "ptp", "none"];
+  const features = capabilities.features;
+  const stratumRange = ntpRange(capabilities, "local_stratum");
+  const portRange = ntpRange(capabilities, "ptp_port");
+  const showTimestamp = features.timestamp.supported;
+  const listedTimestamp = new Set(draft.timestampInterfaces.map((row) => row.interface));
+
+  const update = (patch: Partial<NTPSettingsDraft>) => {
+    setDraft((prev) => ({ ...prev, ...patch }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && submitting) return;
+    onOpenChange(next);
+  };
+
+  const problemMessage = (problem: NTPSettingsProblem): string => {
+    switch (problem.key) {
+      case "range":
+        return tc("rangeError", {
+          field: problem.field === "localStratum" ? t("field.localStratum") : t("field.ptpPort"),
+          min: problem.values.min,
+          max: problem.values.max,
+        });
+      case "ptpInUse":
+        return t("settings.ptpInUse", { servers: problem.servers.join(t("listSeparator")) });
+      default:
+        return t(`settings.${problem.key}`, problem.values);
+    }
+  };
 
   const handleSubmit = async () => {
+    const next: NTPSettingsDraft = {
+      ...draft,
+      listenAddresses: withPending(draft.listenAddresses, listenDraft),
+      allowClients: withPending(draft.allowClients, allowDraft),
+      sourceAddresses: features.source_address.supported
+        ? withPending(draft.sourceAddresses, sourceDraft)
+        : draft.sourceAddresses,
+    };
+    const problem = ntpSettingsProblem(config, next, capabilities);
+    if (problem) {
+      setError(problemMessage(problem));
+      return;
+    }
     setSubmitting(true);
     setError(null);
-    const update: NTPGlobalSettingsUpdate = {
-      original: config,
-      listenAddresses,
-      allowClients,
-      interfaces,
-      leapSecond: leapSecond === "default" ? "" : leapSecond,
-      vrf,
-      timestampInterfaces: showTimestampFilters
-        ? timestampInterfaces
-        : config.timestamp_interfaces,
-    };
     try {
-      await ntpService.updateGlobalSettings(update);
+      await ntpService.updateGlobalSettings(config, next, capabilities);
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError(thrownMessage(err, tc("saveFailed")));
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("settings.title")}</DialogTitle>
-          <DialogDescription>
-            {t("settings.description")}
-          </DialogDescription>
+          <DialogDescription>{t("settings.description")}</DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[65vh] pr-4">
-          <div className="space-y-6 py-1">
-            <MultiValueField
-              label={t("settings.listenAddresses")}
-              description={t("settings.listenAddressesHint")}
-              placeholder={t("settings.listenAddressesPlaceholder")}
-              values={listenAddresses}
-              onAdd={(v) => setListenAddresses((prev) => [...prev, v])}
-              onRemove={(v) =>
-                setListenAddresses((prev) => prev.filter((a) => a !== v))
-              }
-              validate={(v) =>
-                isValidIPOrCIDR(v) ? null : t("settings.invalidAddress")
-              }
+        <div className="space-y-6 py-1">
+          <MultiValueInput
+            id="ntp-listen-address"
+            label={t("field.listenAddresses")}
+            placeholder={t("settings.addressPlaceholder")}
+            values={draft.listenAddresses}
+            onChange={(listenAddresses) => update({ listenAddresses })}
+            draft={listenDraft}
+            onDraftChange={(text) => {
+              setListenDraft(text);
+              setError(null);
+            }}
+            addLabel={tc("addValue", { label: t("field.listenAddresses") })}
+            removeLabel={(value) => tc("removeValue", { value })}
+          />
+
+          <MultiValueInput
+            id="ntp-allow-client"
+            label={t("field.allowClients")}
+            placeholder={t("settings.allowClientsPlaceholder")}
+            values={draft.allowClients}
+            onChange={(allowClients) => update({ allowClients })}
+            draft={allowDraft}
+            onDraftChange={(text) => {
+              setAllowDraft(text);
+              setError(null);
+            }}
+            addLabel={tc("addValue", { label: t("field.allowClients") })}
+            removeLabel={(value) => tc("removeValue", { value })}
+          />
+
+          <Separator />
+
+          <div className="space-y-1.5">
+            <Label htmlFor="ntp-interface">{t("field.interface")}</Label>
+            <InterfaceSelect
+              id="ntp-interface"
+              value={draft.interface}
+              onValueChange={(value) => update({ interface: value })}
+              noneOption={{ label: tc("none"), value: "" }}
             />
+          </div>
 
-            <Separator />
-
-            <MultiValueField
-              label={t("settings.allowClients")}
-              description={t("settings.allowClientsHint")}
-              placeholder={t("settings.allowClientsPlaceholder")}
-              values={allowClients}
-              onAdd={(v) => setAllowClients((prev) => [...prev, v])}
-              onRemove={(v) =>
-                setAllowClients((prev) => prev.filter((a) => a !== v))
-              }
-              validate={(v) =>
-                isValidIPOrCIDR(v) ? null : t("settings.invalidAddressOrCidr")
-              }
+          <div className="space-y-1.5">
+            <Label htmlFor="ntp-leap-second">{t("field.leapSecond")}</Label>
+            <NamedListSelect
+              id="ntp-leap-second"
+              value={draft.leapSecond}
+              names={features.leap_second.values}
+              onValueChange={(leapSecond) => update({ leapSecond })}
+              noneLabel={t("defaultValue", {
+                value: leapSecondLabels[features.leap_second.default] ?? features.leap_second.default,
+              })}
+              labels={leapSecondLabels}
             />
+          </div>
 
-            <Separator />
+          <div className="space-y-1.5">
+            <Label htmlFor="ntp-vrf">{tc("vrf")}</Label>
+            <VrfSelect
+              id="ntp-vrf"
+              placeholder={t("settings.vrfPlaceholder")}
+              value={draft.vrf}
+              onValueChange={(vrf) => update({ vrf })}
+              extraOptions={[{ label: tc("default"), value: "default" }]}
+            />
+          </div>
 
-            <div className="space-y-2">
-              <div>
-                <Label className="text-sm font-medium">{t("settings.interfaces")}</Label>
-                <p className="text-xs text-muted-foreground mt-0.5">{t("settings.interfacesHint")}</p>
-              </div>
-              <InterfaceMultiSelect values={interfaces} onChange={setInterfaces} />
-            </div>
-
-            <Separator />
-
-            {/* Leap second */}
+          {stratumRange && (
             <div className="space-y-1.5">
-              <Label className="text-sm font-medium">{t("settings.leapSecond")}</Label>
-              <p className="text-xs text-muted-foreground">
-                {t("settings.leapSecondHint")}
-              </p>
-              <Select value={leapSecond} onValueChange={setLeapSecond}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {LEAP_SECOND_OPTIONS.map((opt) => (
-                    <SelectItem key={opt.value} value={opt.value}>
-                      <span className="font-medium">{t(`leapSecond.${opt.value}`)}</span>
-                      <span className="block text-xs text-muted-foreground">
-                        {t(`leapSecond.${opt.value}Desc`)}
-                      </span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Separator />
-
-            {/* VRF */}
-            <div className="space-y-1.5">
-              <Label htmlFor="ntp-vrf" className="text-sm font-medium">
-                {t("settings.vrf")}
-              </Label>
-              <p className="text-xs text-muted-foreground">
-                {t("settings.vrfHint")}
-              </p>
-              <VrfSelect
-                id="ntp-vrf"
-                placeholder={t("settings.vrfPlaceholder")}
-                value={vrf}
-                onValueChange={setVrf}
-                extraOptions={[{ label: tc("default"), value: "default" }]}
+              <Label htmlFor="ntp-local-stratum">{t("field.localStratum")}</Label>
+              <Input
+                id="ntp-local-stratum"
+                inputMode="numeric"
+                className="font-mono"
+                placeholder={tc("rangePlaceholder", { min: stratumRange.min, max: stratumRange.max })}
+                value={draft.localStratum}
+                onChange={(e) => update({ localStratum: e.target.value })}
               />
             </div>
+          )}
 
-            {showTimestampFilters && (
-              <>
-                <Separator />
-                <TimestampFilterField
-                  values={timestampInterfaces}
-                  filterOptions={receiveFilterValues}
-                  onAdd={(iface, filter) =>
-                    setTimestampInterfaces((prev) => [
-                      ...prev.filter((t) => t.interface !== iface),
-                      { interface: iface, receive_filter: filter },
-                    ])
+          {features.ptp.supported && (
+            <>
+              <Separator />
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <Checkbox
+                    id="ntp-ptp"
+                    checked={draft.ptp}
+                    onCheckedChange={(checked) => update({ ptp: checked === true })}
+                  />
+                  <Label htmlFor="ntp-ptp" className="cursor-pointer">
+                    {t("field.ptp")}
+                  </Label>
+                </div>
+                {portRange && (
+                  <div className="space-y-1.5">
+                    <Label htmlFor="ntp-ptp-port">{t("field.ptpPort")}</Label>
+                    <Input
+                      id="ntp-ptp-port"
+                      inputMode="numeric"
+                      className="font-mono"
+                      placeholder={tc("rangePlaceholder", { min: portRange.min, max: portRange.max })}
+                      value={draft.ptpPort}
+                      disabled={!draft.ptp}
+                      onChange={(e) => update({ ptpPort: e.target.value })}
+                    />
+                  </div>
+                )}
+              </div>
+            </>
+          )}
+
+          {(features.source_address.supported || features.source_interface.supported) && <Separator />}
+
+          {features.source_address.supported && (
+            <MultiValueInput
+              id="ntp-source-address"
+              label={t("field.sourceAddresses")}
+              placeholder={t("settings.addressPlaceholder")}
+              values={draft.sourceAddresses}
+              onChange={(sourceAddresses) => update({ sourceAddresses })}
+              draft={sourceDraft}
+              onDraftChange={(text) => {
+                setSourceDraft(text);
+                setError(null);
+              }}
+              addLabel={tc("addValue", { label: t("field.sourceAddresses") })}
+              removeLabel={(value) => tc("removeValue", { value })}
+            />
+          )}
+
+          {features.source_interface.supported && (
+            <div className="space-y-1.5">
+              <Label htmlFor="ntp-source-interface">{tc("sourceInterface")}</Label>
+              <InterfaceSelect
+                id="ntp-source-interface"
+                value={draft.sourceInterface}
+                onValueChange={(sourceInterface) => update({ sourceInterface })}
+                noneOption={{ label: tc("none"), value: "" }}
+              />
+            </div>
+          )}
+
+          {showTimestamp && (
+            <>
+              <Separator />
+              <div className="space-y-2">
+                <Label htmlFor="ntp-timestamp-add">{t("field.timestampInterfaces")}</Label>
+                {draft.timestampInterfaces.map((row, index) => (
+                  <div key={row.interface} className="flex items-center gap-2">
+                    <span className="font-mono text-sm w-28 truncate" title={row.interface}>
+                      {row.interface}
+                    </span>
+                    <Label htmlFor={`ntp-timestamp-filter-${index}`} className="sr-only">
+                      {t("settings.receiveFilterFor", { name: row.interface })}
+                    </Label>
+                    <div className="flex-1">
+                      <NamedListSelect
+                        id={`ntp-timestamp-filter-${index}`}
+                        value={row.receiveFilter}
+                        names={features.timestamp.values}
+                        noneLabel={tc("default")}
+                        onValueChange={(receiveFilter) =>
+                          update({
+                            timestampInterfaces: draft.timestampInterfaces.map((r) =>
+                              r.interface === row.interface ? { ...r, receiveFilter } : r,
+                            ),
+                          })
+                        }
+                      />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 shrink-0"
+                      aria-label={tc("removeValue", { value: row.interface })}
+                      onClick={() =>
+                        update({
+                          timestampInterfaces: draft.timestampInterfaces.filter(
+                            (r) => r.interface !== row.interface,
+                          ),
+                        })
+                      }
+                    >
+                      <X className="h-4 w-4" />
+                    </Button>
+                  </div>
+                ))}
+                <InterfaceSelect
+                  id="ntp-timestamp-add"
+                  value=""
+                  placeholder={tc("addInterface")}
+                  filter={(iface) => !listedTimestamp.has(iface.name)}
+                  extraOptions={
+                    listedTimestamp.has(ALL_INTERFACES)
+                      ? undefined
+                      : [{ label: ALL_INTERFACES, value: ALL_INTERFACES }]
                   }
-                  onRemove={(iface) =>
-                    setTimestampInterfaces((prev) =>
-                      prev.filter((t) => t.interface !== iface)
-                    )
-                  }
+                  onValueChange={(name) => {
+                    if (!name || listedTimestamp.has(name)) return;
+                    update({
+                      timestampInterfaces: [...draft.timestampInterfaces, { interface: name, receiveFilter: "" }],
+                    });
+                  }}
                 />
-              </>
-            )}
-          </div>
-        </ScrollArea>
+              </div>
+            </>
+          )}
+        </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 mt-0.5 shrink-0" />
-            <span className="whitespace-pre-wrap">{error}</span>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={submitting}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={submitting}>
