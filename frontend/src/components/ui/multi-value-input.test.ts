@@ -12,7 +12,11 @@ const read = (file: string) => readFileSync(join(FRONTEND, file), "utf8");
 
 const SHARED = "src/components/ui/multi-value-input.tsx";
 const OLD_PATH = "src/components/service/webproxy/MultiValueInput.tsx";
-const CALLERS = ["src/components/vrf/schema/SchemaEditor.tsx"];
+const CALLERS = [
+  "src/components/vrf/schema/SchemaEditor.tsx",
+  "src/components/service/conntrack-sync/ConntrackSyncModal.tsx",
+  "src/components/service/dhcp-server/DHCPServerSettingsModal.tsx",
+];
 
 function sources(dir: string): string[] {
   const out: string[] = [];
@@ -54,6 +58,14 @@ describe("multi-value input", () => {
       assert.ok(src.includes('import { MultiValueInput } from "@/components/ui/multi-value-input";'), file);
       assert.ok(src.includes("<MultiValueInput"), file);
       assert.ok(!/function ListField\(/.test(src), file);
+      // Chips are drawn only by the shared editors, never by the screen itself.
+      assert.ok(!src.includes("<Badge"), file);
     }
+  });
+
+  it("picks listen interfaces with the shared interface multi-select", () => {
+    const src = read("src/components/service/dhcp-server/DHCPServerSettingsModal.tsx");
+    assert.ok(src.includes("<InterfaceMultiSelect"));
+    assert.ok(!src.includes("<InterfaceSelect"));
   });
 });

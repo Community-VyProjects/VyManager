@@ -16,7 +16,6 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Badge } from "@/components/ui/badge";
 import {
   Loader2,
   Plus,
@@ -37,6 +36,7 @@ import type { ApiError } from "@/lib/types/api";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 
 interface ConntrackSyncModalProps {
   config: ConntrackSyncConfig;
@@ -44,8 +44,6 @@ interface ConntrackSyncModalProps {
   onClose: () => void;
   onSubmit: (draft: ConntrackSyncDraft) => Promise<void>;
 }
-
-type ListField = "accept_protocols" | "expect_sync" | "listen_addresses" | "ignore_addresses";
 
 /** Mounted only while open, so the draft starts from the loaded config. */
 export function ConntrackSyncModal({ config, features, onClose, onSubmit }: ConntrackSyncModalProps) {
@@ -58,8 +56,6 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
   const [interfacesLoading, setInterfacesLoading] = useState(true);
 
   const [draft, setDraft] = useState<ConntrackSyncDraft>(() => conntrackSyncDraft(config));
-  const [listenInput, setListenInput] = useState("");
-  const [ignoreInput, setIgnoreInput] = useState("");
 
   useEffect(() => {
     let active = true;
@@ -101,18 +97,6 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
       const list = prev[field];
       return { ...prev, [field]: list.includes(value) ? list.filter((v) => v !== value) : [...list, value] };
     });
-  }
-
-  function addToList(field: ListField, input: string, clear: () => void) {
-    const value = input.trim();
-    if (value) {
-      setDraft((prev) => (prev[field].includes(value) ? prev : { ...prev, [field]: [...prev[field], value] }));
-    }
-    clear();
-  }
-
-  function removeFromList(field: ListField, value: string) {
-    setDraft((prev) => ({ ...prev, [field]: prev[field].filter((v) => v !== value) }));
   }
 
   function handleOpenChange(open: boolean) {
@@ -175,8 +159,9 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                 {draft.interfaces.map((row, index) => (
                   <div key={index} className="grid grid-cols-[1fr_1fr_100px_32px] gap-2 items-end">
                     <div className="space-y-1">
-                      <Label className="text-xs">{t("modal.interface")}</Label>
+                      <Label htmlFor={`conntrack-iface-${index}`} className="text-xs">{t("modal.interface")}</Label>
                       <InterfaceSelect
+                        id={`conntrack-iface-${index}`}
                         value={row.name}
                         onValueChange={(val) => updateIfaceRow(index, "name", val)}
                         disabled={interfacesLoading}
@@ -190,16 +175,18 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">{t("modal.peerIp")}</Label>
+                      <Label htmlFor={`conntrack-peer-${index}`} className="text-xs">{t("modal.peerIp")}</Label>
                       <Input
+                        id={`conntrack-peer-${index}`}
                         placeholder={t("modal.peerIpPlaceholder")}
                         value={row.peer}
                         onChange={(e) => updateIfaceRow(index, "peer", e.target.value)}
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label className="text-xs">{t("modal.port")}</Label>
+                      <Label htmlFor={`conntrack-port-${index}`} className="text-xs">{t("modal.port")}</Label>
                       <Input
+                        id={`conntrack-port-${index}`}
                         type="number"
                         min={features.interface_port.min}
                         max={features.interface_port.max}
@@ -210,7 +197,9 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                     <Button
                       variant="ghost"
                       size="icon"
+                      type="button"
                       className="text-destructive hover:text-destructive mb-0"
+                      aria-label={tc("remove")}
                       onClick={() => removeIfaceRow(index)}
                     >
                       <Trash2 className="h-4 w-4" />
@@ -348,79 +337,21 @@ export function ConntrackSyncModal({ config, features, onClose, onSubmit }: Conn
                   />
                 </div>
 
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">{t("modal.listenAddresses")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder={t("modal.listenAddressPlaceholder")}
-                      value={listenInput}
-                      onChange={(e) => setListenInput(e.target.value)}
-                      onKeyDown={(e) =>
-                        e.key === "Enter" &&
-                        (e.preventDefault(), addToList("listen_addresses", listenInput, () => setListenInput("")))
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addToList("listen_addresses", listenInput, () => setListenInput(""))}
-                    >
-                      {tc("add")}
-                    </Button>
-                  </div>
-                  {draft.listen_addresses.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {draft.listen_addresses.map((addr) => (
-                        <Badge
-                          key={addr}
-                          variant="secondary"
-                          className="cursor-pointer hover:bg-destructive hover:text-destructive-foreground gap-1"
-                          onClick={() => removeFromList("listen_addresses", addr)}
-                        >
-                          {addr} ×
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <MultiValueInput
+                  id="conntrack-listen-addresses"
+                  label={t("modal.listenAddresses")}
+                  values={draft.listen_addresses}
+                  placeholder={t("modal.listenAddressPlaceholder")}
+                  onChange={(values) => update("listen_addresses", values)}
+                />
 
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium">{t("modal.ignoreAddresses")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      placeholder={t("modal.ignoreAddressPlaceholder")}
-                      value={ignoreInput}
-                      onChange={(e) => setIgnoreInput(e.target.value)}
-                      onKeyDown={(e) =>
-                        e.key === "Enter" &&
-                        (e.preventDefault(), addToList("ignore_addresses", ignoreInput, () => setIgnoreInput("")))
-                      }
-                    />
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addToList("ignore_addresses", ignoreInput, () => setIgnoreInput(""))}
-                    >
-                      {tc("add")}
-                    </Button>
-                  </div>
-                  {draft.ignore_addresses.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5 mt-1">
-                      {draft.ignore_addresses.map((addr) => (
-                        <Badge
-                          key={addr}
-                          variant="secondary"
-                          className="cursor-pointer hover:bg-destructive hover:text-destructive-foreground gap-1"
-                          onClick={() => removeFromList("ignore_addresses", addr)}
-                        >
-                          {addr} ×
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <MultiValueInput
+                  id="conntrack-ignore-addresses"
+                  label={t("modal.ignoreAddresses")}
+                  values={draft.ignore_addresses}
+                  placeholder={t("modal.ignoreAddressPlaceholder")}
+                  onChange={(values) => update("ignore_addresses", values)}
+                />
 
                 <div className="space-y-3">
                   <Label className="text-sm font-medium">{t("modal.options")}</Label>

@@ -11,12 +11,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Plus, Settings2, X } from "lucide-react";
-import { InterfaceSelect } from "@/components/ui/interface-select";
+import { AlertCircle, Settings2 } from "lucide-react";
+import { InterfaceMultiSelect } from "@/components/ui/interface-multi-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { DhcpCatalogFields } from "./DhcpCatalogFields";
 import { catalogDraftFrom, catalogOps, type CatalogDraft } from "./dhcp-catalog";
 import { failedSaveMessage } from "./dhcp-save";
@@ -50,8 +49,6 @@ export function DHCPServerSettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [listenAddresses, setListenAddresses] = useState<string[]>([]);
   const [listenInterfaces, setListenInterfaces] = useState<string[]>([]);
-  const [addressInput, setAddressInput] = useState("");
-  const [ifacePick, setIfacePick] = useState("__none__");
   const [hostfileUpdate, setHostfileUpdate] = useState(false);
   const [hostDeclName, setHostDeclName] = useState(false);
   const [catalogDraft, setCatalogDraft] = useState<CatalogDraft>({});
@@ -66,27 +63,12 @@ export function DHCPServerSettingsModal({
     setError(null);
     setListenAddresses([...(globalConfig.listen_addresses ?? [])]);
     setListenInterfaces([...(globalConfig.listen_interfaces ?? [])]);
-    setAddressInput("");
-    setIfacePick("__none__");
     setHostfileUpdate(globalConfig.hostfile_update);
     setHostDeclName(globalConfig.host_decl_name);
     const loaded = catalogDraftFrom(globalLeaves, globalConfig.catalog);
     setCatalogDraft(loaded);
     setCatalogOriginal(loaded);
   }, [open, globalConfig, globalLeaves]);
-
-  const addAddress = () => {
-    const v = addressInput.trim();
-    if (!v) return;
-    if (!listenAddresses.includes(v)) setListenAddresses([...listenAddresses, v]);
-    setAddressInput("");
-  };
-
-  const addInterface = (value: string) => {
-    setIfacePick("__none__");
-    if (value === "__none__" || listenInterfaces.includes(value)) return;
-    setListenInterfaces([...listenInterfaces, value]);
-  };
 
   const handleSubmit = async () => {
     setLoading(true);
@@ -139,56 +121,22 @@ export function DHCPServerSettingsModal({
         </DialogHeader>
 
         <div className="space-y-4 py-2">
-          <div className="space-y-2">
-            <Label>{t("settings.listenAddresses")}</Label>
-            <div className="flex gap-2">
-              <Input
-                placeholder="192.168.1.1"
-                value={addressInput}
-                onChange={(e) => setAddressInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    e.preventDefault();
-                    addAddress();
-                  }
-                }}
-                className="font-mono"
-              />
-              <Button type="button" variant="outline" size="icon" onClick={addAddress}>
-                <Plus className="h-4 w-4" />
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {listenAddresses.map((addr) => (
-                <Badge key={addr} variant="outline" className="font-mono gap-1">
-                  {addr}
-                  <button type="button" onClick={() => setListenAddresses(listenAddresses.filter((a) => a !== addr))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="dhcp-listen-addresses"
+            label={t("settings.listenAddresses")}
+            values={listenAddresses}
+            placeholder="192.168.1.1"
+            onChange={setListenAddresses}
+          />
 
           {canListenInterface && (
             <div className="space-y-2">
-              <Label>{t("settings.listenInterfaces")}</Label>
-              <InterfaceSelect
-                value={ifacePick}
-                onValueChange={addInterface}
-                noneOption={{ label: tc("addInterface"), value: "__none__" }}
-                placeholder={tc("selectInterface")}
+              <Label htmlFor="dhcp-listen-interfaces">{t("settings.listenInterfaces")}</Label>
+              <InterfaceMultiSelect
+                id="dhcp-listen-interfaces"
+                values={listenInterfaces}
+                onChange={setListenInterfaces}
               />
-              <div className="flex flex-wrap gap-1.5">
-                {listenInterfaces.map((iface) => (
-                  <Badge key={iface} variant="outline" className="font-mono gap-1">
-                    {iface}
-                    <button type="button" onClick={() => setListenInterfaces(listenInterfaces.filter((i) => i !== iface))}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
             </div>
           )}
 
