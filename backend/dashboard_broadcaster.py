@@ -806,7 +806,11 @@ class DeviceDataBroadcaster:
                     return
                 except Exception as exc:
                     self._pppoe_task = None
-                    _log_live_gql_failure("Broadcaster: pppoe-sessions fetch", exc)
+                    if isinstance(exc, PPPoESessionsUnavailable):
+                        # A device answer, not a fault: no traceback.
+                        logger.warning("Broadcaster: pppoe-sessions unavailable: %s", exc.detail)
+                    else:
+                        _log_live_gql_failure("Broadcaster: pppoe-sessions fetch", exc)
                     if not _is_live_timeout(exc):
                         message = (
                             exc.detail

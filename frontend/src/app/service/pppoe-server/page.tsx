@@ -646,7 +646,7 @@ function PPPoEPageInner() {
                 <Activity className="h-4 w-4 text-emerald-500" />
                 <div>
                   <p className="text-xs text-muted-foreground">{t("stats.connectedClients")}</p>
-                  <p className="font-semibold">{sessionTotal}</p>
+                  <p className="font-semibold">{shownSessionError === null ? sessionTotal : "-"}</p>
                 </div>
               </div>
             </Card>
@@ -777,7 +777,9 @@ function PPPoEPageInner() {
                       </p>
                     </div>
                     <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">{t("sessions.count", { count: String(sessionTotal) })}</span>
+                      {shownSessionError === null && (
+                        <span className="text-xs text-muted-foreground">{t("sessions.count", { count: String(sessionTotal) })}</span>
+                      )}
                       <Button variant="outline" size="sm" onClick={() => setSessionPaused((paused) => !paused)}>
                         {sessionPaused ? <Play className="h-4 w-4 mr-2" /> : <Pause className="h-4 w-4 mr-2" />}
                         {sessionPaused ? t("sessions.resume") : t("sessions.pause")}
@@ -820,7 +822,9 @@ function PPPoEPageInner() {
                         <X className="h-3.5 w-3.5 mr-1" /> {t("sessions.clear")}
                       </Button>
                     )}
-                    <span className="ml-auto text-xs text-muted-foreground">{t("sessions.matching", { count: String(filteredSessions.length) })}</span>
+                    {shownSessionError === null && (
+                      <span className="ml-auto text-xs text-muted-foreground">{t("sessions.matching", { count: String(filteredSessions.length) })}</span>
+                    )}
                   </div>
                   {labelsLoad.state === "failed" && (
                     <div className="mb-4 flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">
@@ -930,7 +934,7 @@ function PPPoEPageInner() {
                       </TableBody>
                     </Table>
                   )}
-                  {filteredSessions.length > sessionPageSize && (
+                  {shownSessionError === null && filteredSessions.length > sessionPageSize && (
                     <div className="flex items-center justify-between border-t mt-3 pt-3">
                       <span className="text-xs text-muted-foreground">
                         {t("sessions.pageOf", { page: String(sessionPage), total: String(Math.max(1, Math.ceil(filteredSessions.length / sessionPageSize))) })}
