@@ -143,8 +143,9 @@ export function InterfaceModal({
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("interfaceModal.interfaceName")}</Label>
+            <Label htmlFor="ipoe-interface">{t("interfaceModal.interfaceName")}</Label>
             <InterfaceSelect
+              id="ipoe-interface"
               value={ifaceName}
               onValueChange={setIfaceName}
               disabled={isEdit}
@@ -154,8 +155,9 @@ export function InterfaceModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("interfaceModal.mode")}</Label>
+              <Label htmlFor="ipoe-interface-mode">{t("interfaceModal.mode")}</Label>
               <NamedListSelect
+                id="ipoe-interface-mode"
                 value={mode}
                 names={values?.interface_modes || []}
                 onValueChange={setMode}
@@ -163,8 +165,9 @@ export function InterfaceModal({
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("interfaceModal.network")}</Label>
+              <Label htmlFor="ipoe-interface-network">{t("interfaceModal.network")}</Label>
               <NamedListSelect
+                id="ipoe-interface-network"
                 value={network}
                 names={values?.interface_networks || []}
                 onValueChange={setNetwork}
@@ -174,8 +177,9 @@ export function InterfaceModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.startSession")}</Label>
+            <Label htmlFor="ipoe-start-session">{t("interfaceModal.startSession")}</Label>
             <NamedListSelect
+              id="ipoe-start-session"
               value={startSession}
               names={values?.start_session || []}
               onValueChange={setStartSession}
@@ -184,8 +188,8 @@ export function InterfaceModal({
           </div>
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.clientSubnet")}</Label>
-            <Input value={clientSubnet} onChange={(e) => setClientSubnet(e.target.value)} placeholder="192.168.100.0/24" />
+            <Label htmlFor="ipoe-client-subnet">{t("interfaceModal.clientSubnet")}</Label>
+            <Input id="ipoe-client-subnet" value={clientSubnet} onChange={(e) => setClientSubnet(e.target.value)} placeholder="192.168.100.0/24" />
           </div>
 
           <MultiValueInput
@@ -206,8 +210,8 @@ export function InterfaceModal({
           )}
 
           <div className="space-y-2">
-            <Label>{t("interfaceModal.luaUsername")}</Label>
-            <Input value={luaUsername} onChange={(e) => setLuaUsername(e.target.value)} placeholder="getUsername" />
+            <Label htmlFor="ipoe-lua-username">{t("interfaceModal.luaUsername")}</Label>
+            <Input id="ipoe-lua-username" value={luaUsername} onChange={(e) => setLuaUsername(e.target.value)} placeholder="getUsername" />
           </div>
 
           <Separator />
@@ -215,12 +219,12 @@ export function InterfaceModal({
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("interfaceModal.dhcpRelay")}</Label>
-              <Input value={dhcpRelay} onChange={(e) => setDhcpRelay(e.target.value)} placeholder="10.0.0.1" />
+              <Label htmlFor="ipoe-dhcp-relay">{t("interfaceModal.dhcpRelay")}</Label>
+              <Input id="ipoe-dhcp-relay" value={dhcpRelay} onChange={(e) => setDhcpRelay(e.target.value)} placeholder="10.0.0.1" />
             </div>
             <div className="space-y-2">
-              <Label>{t("interfaceModal.giaddr")}</Label>
-              <Input value={giaddr} onChange={(e) => setGiaddr(e.target.value)} placeholder="10.0.0.2" />
+              <Label htmlFor="ipoe-giaddr">{t("interfaceModal.giaddr")}</Label>
+              <Input id="ipoe-giaddr" value={giaddr} onChange={(e) => setGiaddr(e.target.value)} placeholder="10.0.0.2" />
             </div>
           </div>
         </div>

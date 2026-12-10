@@ -28,7 +28,13 @@ import {
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
 import { withPendingValue } from "@/lib/multi-value-pending";
-import { inRange, type NumberRange } from "@/lib/validators/number-range";
+import {
+  MONITORING_PORT_RANGE,
+  OSPF_INSTANCE_RANGE,
+  firstOutOfRange,
+  normalizeOspfInstance,
+} from "@/lib/api/service-monitoring-ranges";
+import { inRange } from "@/lib/validators/number-range";
 
 type ExporterType = "node" | "frr" | "blackbox";
 
@@ -48,9 +54,6 @@ const TITLES: Record<ExporterType, string> = {
   frr: "FRR Exporter",
   blackbox: "Blackbox Exporter",
 };
-
-// val_help of collector ospf-instance: u32:1-65535.
-const OSPF_INSTANCE_RANGE: NumberRange = { min: 1, max: 65535 };
 
 export function PrometheusExporterModal({
   open,
@@ -94,10 +97,16 @@ export function PrometheusExporterModal({
       setError(t("telegraf.frrMetricsVrfMismatch"));
       return;
     }
-    // Chips hold the typed text; each id must be a whole number in the lab range, saved without leading zeros.
-    const ospfIds = withPendingValue(ospfInstances, pendingOspf);
-    if (type === "frr" && !ospfIds.every((id) => inRange(id, OSPF_INSTANCE_RANGE))) {
-      setError(t("exporter.ospfInstanceRange", { ...OSPF_INSTANCE_RANGE }));
+    const badField = firstOutOfRange([[t("common.port"), port, MONITORING_PORT_RANGE]]);
+    if (badField) {
+      setError(t("common.fieldRange", { field: badField.label, min: badField.min, max: badField.max }));
+      return;
+    }
+    // A pending id is normalized like an added chip; each id must be a whole number in the lab range.
+    const ospfIds = withPendingValue(ospfInstances, normalizeOspfInstance(pendingOspf));
+    const badOspf = ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE));
+    if (type === "frr" && badOspf !== undefined) {
+      setError(t("exporter.ospfInstanceRange", { id: badOspf, ...OSPF_INSTANCE_RANGE }));
       return;
     }
     setSubmitting(true);
@@ -120,7 +129,7 @@ export function PrometheusExporterModal({
           collectors,
           bgp_options: bgpOptions,
           bgp_peer_description: peerDescription || null,
-          ospf_instances: [...new Set(ospfIds.map((id) => String(Number(id))))],
+          ospf_instances: ospfIds,
         });
       } else {
         await serviceMonitoringService.savePrometheusBlackboxExporter(
@@ -144,17 +153,19 @@ export function PrometheusExporterModal({
 
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!submitting) onOpenChange(next); }}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{original ? t("common.editTitle", { name: TITLES[type] }) : t("common.configureTitle", { name: TITLES[type] })}</DialogTitle>
         </DialogHeader>
 
-        <div className="space-y-4 py-1 max-h-[70vh] overflow-y-auto pr-1">
+        <div className="space-y-4 py-1">
           <div className="space-y-2">
             <Label htmlFor="exp-port">{t("common.port")}</Label>
             <Input
               id="exp-port"
               type="number"
+              min={MONITORING_PORT_RANGE.min}
+              max={MONITORING_PORT_RANGE.max}
               placeholder={String(defaultPort)}
               value={port}
               onChange={(e) => setPort(e.target.value)}
@@ -172,7 +183,7 @@ export function PrometheusExporterModal({
           />
 
           <div className="space-y-2">
-            <Label htmlFor="exp-vrf">VRF</Label>
+            <Label htmlFor="exp-vrf">{tc("vrf")}</Label>
             <VrfSelect
               id="exp-vrf"
               value={vrf}
@@ -244,6 +255,9 @@ export function PrometheusExporterModal({
                 label={t("exporter.ospfInstances")}
                 values={ospfInstances}
                 type="number"
+                min={OSPF_INSTANCE_RANGE.min}
+                max={OSPF_INSTANCE_RANGE.max}
+                normalize={normalizeOspfInstance}
                 onChange={setOspfInstances}
                 draft={pendingOspf}
                 onDraftChange={setPendingOspf}

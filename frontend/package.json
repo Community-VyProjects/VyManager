@@ -33,7 +33,7 @@
     "test:high-availability-save": "tsx --test src/lib/api/high-availability-save-ops.test.ts",
     "test:flowtables-save": "tsx --test src/lib/api/firewall-flowtables-save-ops.test.ts",
     "test:firewall-zones-save": "tsx --test src/lib/api/firewall-zones-save-ops.test.ts",
-    "test:service-monitoring-save": "tsx --test src/lib/api/service-monitoring.test.ts",
+    "test:service-monitoring-save": "tsx --test src/lib/api/service-monitoring.test.ts src/lib/api/service-monitoring-ranges.test.ts",
     "test:ipoe-server-save": "tsx --test src/lib/api/ipoe-server-save-ops.test.ts",
     "test:pppoe-server-save": "tsx --test src/lib/api/pppoe-server-save-ops.test.ts src/lib/pppoe/sessionLabels.test.ts",
     "test:container-save": "tsx --test src/lib/api/container-save-ops.test.ts",

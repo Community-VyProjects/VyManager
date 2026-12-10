@@ -15,6 +15,11 @@ interface Props {
   placeholder?: string;
   hint?: string;
   type?: "text" | "number";
+  /** Bounds of a numeric add box (the lab val_help range). */
+  min?: number;
+  max?: number;
+  /** Rewrites a typed value before it is added, so the chip shows what is saved. */
+  normalize?: (value: string) => string;
   /** Optional fixed options offered as datalist suggestions. */
   suggestions?: string[];
   /** Id of the add box; generated when omitted. */
@@ -36,6 +41,9 @@ export function MultiValueInput({
   placeholder,
   hint,
   type = "text",
+  min,
+  max,
+  normalize,
   suggestions,
   id,
   draft: controlledDraft,
@@ -57,7 +65,7 @@ export function MultiValueInput({
   const listId = suggestions ? `${inputId}-options` : undefined;
 
   const add = () => {
-    const v = draft.trim();
+    const v = normalize ? normalize(draft.trim()) : draft.trim();
     if (!v || values.includes(v)) {
       setDraft("");
       return;
@@ -94,6 +102,8 @@ export function MultiValueInput({
           id={inputId}
           value={draft}
           type={type}
+          min={min}
+          max={max}
           list={listId}
           onChange={(e) => setDraft(e.target.value)}
           placeholder={placeholder}

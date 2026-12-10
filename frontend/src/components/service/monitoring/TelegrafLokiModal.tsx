@@ -20,6 +20,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
+import { MONITORING_PORT_RANGE, firstOutOfRange } from "@/lib/api/service-monitoring-ranges";
 
 interface TelegrafLokiModalProps {
   open: boolean;
@@ -60,6 +61,11 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
     // The mask is never sent, so a typed mask would set nothing.
     if (password === MASKED_SECRET) {
       setError(t("common.secretIsMask", { field: t("telegraf.password") }));
+      return;
+    }
+    const bad = firstOutOfRange([[t("common.port"), port, MONITORING_PORT_RANGE]]);
+    if (bad) {
+      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
       return;
     }
     setSubmitting(true);
@@ -104,6 +110,8 @@ export function TelegrafLokiModal({ open, onOpenChange, original, caps, onSucces
             <Input
               id="loki-port"
               type="number"
+              min={MONITORING_PORT_RANGE.min}
+              max={MONITORING_PORT_RANGE.max}
               placeholder={String(caps.features.telegraf.outputs.loki.default_port)}
               value={port}
               onChange={(e) => setPort(e.target.value)}

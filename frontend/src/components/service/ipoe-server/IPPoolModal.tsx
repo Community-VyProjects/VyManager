@@ -85,7 +85,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Network className="h-5 w-5 text-primary" />
@@ -96,8 +96,8 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("poolName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
+            <Label htmlFor="ipoe-pool-name">{t("poolName")}</Label>
+            <Input id="ipoe-pool-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
           </div>
 
           <MultiValueInput
@@ -111,8 +111,9 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
           />
 
           <div className="space-y-2">
-            <Label>{t("ipPoolModal.nextPool")}</Label>
+            <Label htmlFor="ipoe-next-pool">{t("ipPoolModal.nextPool")}</Label>
             <NamedListSelect
+              id="ipoe-next-pool"
               value={nextPool}
               names={poolNames.filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
               onValueChange={setNextPool}

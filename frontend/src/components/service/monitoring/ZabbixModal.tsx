@@ -27,6 +27,11 @@ import {
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
 import { withPendingValue } from "@/lib/multi-value-pending";
+import {
+  MONITORING_PORT_RANGE,
+  ZABBIX_LOG_SIZE_RANGE,
+  firstOutOfRange,
+} from "@/lib/api/service-monitoring-ranges";
 
 interface ZabbixModalProps {
   open: boolean;
@@ -34,6 +39,13 @@ interface ZabbixModalProps {
   original: ZabbixConfig | null;
   caps: ServiceMonitoringCapabilities;
   onSuccess: () => void;
+}
+
+/** The active servers with the typed address (and optional port) appended once; a blank address changes nothing. */
+function withActiveServer(list: ZabbixServerActive[], address: string, port: string): ZabbixServerActive[] {
+  const addr = address.trim();
+  if (!addr || list.some((s) => s.address === addr)) return list;
+  return [...list, { address: addr, port: port.trim() ? parseInt(port, 10) : null }];
 }
 
 export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: ZabbixModalProps) {
@@ -81,14 +93,21 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
   const authModes = caps.features.zabbix_agent.auth_modes;
   const debugLevels = caps.features.zabbix_agent.log_debug_levels;
+  const timeoutRange = caps.features.zabbix_agent.timeout;
+  const flushRange = caps.features.zabbix_agent.limits.buffer_flush_interval;
+  const bufferSizeRange = caps.features.zabbix_agent.limits.buffer_size;
+
+  /** The active-server port typed in the add row, when it is outside the lab range. */
+  const activePortProblem = () => firstOutOfRange([[t("zabbix.portOptional"), activePortInput, MONITORING_PORT_RANGE]]);
 
   const addActiveServer = () => {
-    const addr = activeAddrInput.trim();
-    if (!addr || serversActive.some((s) => s.address === addr)) return;
-    setServersActive((prev) => [
-      ...prev,
-      { address: addr, port: activePortInput ? parseInt(activePortInput, 10) : null },
-    ]);
+    const bad = activePortProblem();
+    if (bad) {
+      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      return;
+    }
+    setError(null);
+    setServersActive((prev) => withActiveServer(prev, activeAddrInput, activePortInput));
     setActiveAddrInput("");
     setActivePortInput("");
   };
@@ -106,6 +125,18 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
     // The lab's verify requires at least one server.
     if (savedServers.length === 0) {
       setError(t("common.fieldRequired", { field: t("zabbix.passiveServers") }));
+      return;
+    }
+    const bad =
+      firstOutOfRange([
+        [t("common.port"), port, MONITORING_PORT_RANGE],
+        [t("prometheus.timeout"), timeout, timeoutRange],
+        [t("zabbix.flushInterval"), bufferFlushInterval, flushRange],
+        [t("zabbix.bufferSize"), bufferSize, bufferSizeRange],
+        [t("zabbix.logSizeMb"), logSize, ZABBIX_LOG_SIZE_RANGE],
+      ]) ?? (activeAddrInput.trim() ? activePortProblem() : null);
+    if (bad) {
+      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
       return;
     }
     const id = pskId.trim();
@@ -133,7 +164,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
         directory: directory || null,
         timeout: timeout ? parseInt(timeout, 10) : null,
         servers: savedServers,
-        servers_active: serversActive,
+        servers_active: withActiveServer(serversActive, activeAddrInput, activePortInput),
         authentication: {
           mode: authMode || null,
           psk_id: id || null,
@@ -178,6 +209,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <Input
                   id="z-port"
                   type="number"
+                  min={MONITORING_PORT_RANGE.min}
+                  max={MONITORING_PORT_RANGE.max}
                   placeholder={String(caps.features.zabbix_agent.default_port)}
                   value={port}
                   onChange={(e) => setPort(e.target.value)}
@@ -190,7 +223,7 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             </div>
             {caps.features.zabbix_agent.vrf.supported && (
               <div className="space-y-2">
-                <Label htmlFor="z-vrf">VRF</Label>
+                <Label htmlFor="z-vrf">{tc("vrf")}</Label>
                 <VrfSelect id="z-vrf" value={vrf} onValueChange={setVrf} />
               </div>
             )}
@@ -200,21 +233,22 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
 
           {/* Timeout */}
           <div className="space-y-2">
-            <p className="text-sm font-semibold">{t("prometheus.timeout")}</p>
+            <Label htmlFor="z-timeout" className="text-sm font-semibold">{t("prometheus.timeout")}</Label>
             <div className="flex items-center gap-3">
               <Input
+                id="z-timeout"
                 type="number"
-                placeholder={String(caps.features.zabbix_agent.timeout.default)}
-                min={caps.features.zabbix_agent.timeout.min}
-                max={caps.features.zabbix_agent.timeout.max}
+                placeholder={String(timeoutRange.default)}
+                min={timeoutRange.min}
+                max={timeoutRange.max}
                 value={timeout}
                 onChange={(e) => setTimeout(e.target.value)}
                 className="max-w-[120px]"
               />
               <span className="text-sm text-muted-foreground">
                 {t("zabbix.secondsRange", {
-                  min: String(caps.features.zabbix_agent.timeout.min),
-                  max: String(caps.features.zabbix_agent.timeout.max),
+                  min: String(timeoutRange.min),
+                  max: String(timeoutRange.max),
                 })}
               </span>
             </div>
@@ -251,19 +285,30 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
             <p className="text-sm font-semibold">{t("zabbix.activeServers")}</p>
             <div className="flex gap-2">
               <Input
+                aria-label={t("zabbix.address")}
                 placeholder={t("zabbix.address")}
                 value={activeAddrInput}
                 onChange={(e) => setActiveAddrInput(e.target.value)}
                 className="flex-1"
               />
               <Input
+                aria-label={t("zabbix.portOptional")}
                 placeholder={t("zabbix.portOptional")}
                 type="number"
+                min={MONITORING_PORT_RANGE.min}
+                max={MONITORING_PORT_RANGE.max}
                 value={activePortInput}
                 onChange={(e) => setActivePortInput(e.target.value)}
                 className="w-32"
               />
-              <Button type="button" size="sm" variant="outline" onClick={addActiveServer}>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={addActiveServer}
+                disabled={!activeAddrInput.trim()}
+                aria-label={tc("addValue", { label: t("zabbix.activeServers") })}
+              >
                 <Plus className="h-4 w-4" />
               </Button>
             </div>
@@ -272,7 +317,14 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 {serversActive.map((s) => (
                   <div key={s.address} className="flex items-center justify-between rounded-md border px-3 py-1.5 text-sm">
                     <span className="font-mono">{s.address}{s.port ? `:${s.port}` : ""}</span>
-                    <Button type="button" variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => removeActiveServer(s.address)}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 text-destructive"
+                      onClick={() => removeActiveServer(s.address)}
+                      aria-label={tc("removeValue", { value: s.address })}
+                    >
                       <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   </div>
@@ -323,7 +375,9 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <Input
                   id="z-flush"
                   type="number"
-                  placeholder={String(caps.features.zabbix_agent.limits.buffer_flush_interval.default)}
+                  min={flushRange.min}
+                  max={flushRange.max}
+                  placeholder={String(flushRange.default)}
                   value={bufferFlushInterval}
                   onChange={(e) => setBufferFlushInterval(e.target.value)}
                 />
@@ -333,7 +387,9 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <Input
                   id="z-buf-size"
                   type="number"
-                  placeholder={String(caps.features.zabbix_agent.limits.buffer_size.default)}
+                  min={bufferSizeRange.min}
+                  max={bufferSizeRange.max}
+                  placeholder={String(bufferSizeRange.default)}
                   value={bufferSize}
                   onChange={(e) => setBufferSize(e.target.value)}
                 />
@@ -362,6 +418,8 @@ export function ZabbixModal({ open, onOpenChange, original, caps, onSuccess }: Z
                 <Input
                   id="z-log-size"
                   type="number"
+                  min={ZABBIX_LOG_SIZE_RANGE.min}
+                  max={ZABBIX_LOG_SIZE_RANGE.max}
                   value={logSize}
                   onChange={(e) => setLogSize(e.target.value)}
                 />

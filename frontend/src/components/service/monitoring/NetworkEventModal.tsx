@@ -21,6 +21,7 @@ import {
   serviceMonitoringService,
 } from "@/lib/api/service-monitoring";
 import type { ApiError } from "@/lib/types/api";
+import { firstOutOfRange } from "@/lib/api/service-monitoring-ranges";
 
 interface NetworkEventModalProps {
   open: boolean;
@@ -49,6 +50,7 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
 
   const logLevelValues = caps.features.network_event.log_level_values;
   const eventTypes = caps.features.network_event.event_types;
+  const queueSizeRange = caps.features.network_event.queue_size;
 
   const toggleEvent = (event: string) => {
     setEvents((prev) =>
@@ -57,6 +59,11 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
   };
 
   const handleSubmit = async () => {
+    const bad = firstOutOfRange([[t("networkEvent.queueSize"), queueSize, queueSizeRange]]);
+    if (bad) {
+      setError(t("common.fieldRange", { field: bad.label, min: bad.min, max: bad.max }));
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -99,12 +106,13 @@ export function NetworkEventModal({ open, onOpenChange, original, caps, onSucces
             <Input
               id="ne-queue"
               type="number"
-              placeholder="100"
-              min={caps.features.network_event.queue_size.min}
+              placeholder={String(queueSizeRange.min)}
+              min={queueSizeRange.min}
+              max={queueSizeRange.max}
               value={queueSize}
               onChange={(e) => setQueueSize(e.target.value)}
             />
-            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(caps.features.network_event.queue_size.min) })}</p>
+            <p className="text-xs text-muted-foreground">{t("networkEvent.minimum", { min: String(queueSizeRange.min) })}</p>
           </div>
 
           <div className="space-y-3">

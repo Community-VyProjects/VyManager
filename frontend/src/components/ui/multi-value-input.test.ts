@@ -95,29 +95,42 @@ describe("multi-value input", () => {
       const src = read(file);
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
-      assert.ok(src.includes(`withPendingValue(${values}, ${pending})`), `${file} ${pending} saved`);
+      assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);
       assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance/.test(src), file);
     }
   });
 
-  it("checks the Prometheus OSPF instance ids with the shared range helper on save", () => {
+  it("bounds and normalizes the Prometheus OSPF instance chips like the save check", () => {
     const src = read("src/components/service/monitoring/PrometheusExporterModal.tsx");
-    assert.ok(src.includes('import { inRange, type NumberRange } from "@/lib/validators/number-range";'));
-    assert.ok(src.includes("ospfIds.every((id) => inRange(id, OSPF_INSTANCE_RANGE))"));
-    assert.ok(!/OSPF_INSTANCE_MIN|OSPF_INSTANCE_MAX/.test(src));
+    assert.ok(src.includes("min={OSPF_INSTANCE_RANGE.min}"));
+    assert.ok(src.includes("max={OSPF_INSTANCE_RANGE.max}"));
+    assert.ok(src.includes("normalize={normalizeOspfInstance}"));
+    assert.ok(src.includes("withPendingValue(ospfInstances, normalizeOspfInstance(pendingOspf))"));
+    assert.ok(src.includes("ospfIds.find((id) => !inRange(id, OSPF_INSTANCE_RANGE))"));
   });
 
-  it("lets the monitoring dialogs scroll instead of capping an inner ScrollArea", () => {
-    for (const name of [
-      "ZabbixModal",
-      "TelegrafPrometheusClientModal",
-      "TelegrafAzureModal",
-      "TelegrafInfluxDBModal",
-      "TelegrafLokiModal",
+  it("passes min, max and normalize through the shared editor", () => {
+    const src = read(SHARED);
+    assert.ok(src.includes("const v = normalize ? normalize(draft.trim()) : draft.trim();"));
+    assert.ok(src.includes("min={min}"));
+    assert.ok(src.includes("max={max}"));
+  });
+
+  it("lets the monitoring and IPoE list dialogs scroll instead of capping an inner body", () => {
+    for (const file of [
+      "monitoring/ZabbixModal",
+      "monitoring/TelegrafPrometheusClientModal",
+      "monitoring/TelegrafAzureModal",
+      "monitoring/TelegrafInfluxDBModal",
+      "monitoring/TelegrafLokiModal",
+      "monitoring/TelegrafSourcesModal",
+      "monitoring/PrometheusExporterModal",
+      "ipoe-server/IPPoolModal",
     ]) {
-      const src = read(`src/components/service/monitoring/${name}.tsx`);
-      assert.ok(!src.includes("ScrollArea"), name);
-      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, name);
+      const src = read(`src/components/service/${file}.tsx`);
+      assert.ok(!src.includes("ScrollArea"), file);
+      assert.ok(!/max-h-\[70vh\]/.test(src), file);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
     }
   });
 

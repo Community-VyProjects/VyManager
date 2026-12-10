@@ -118,18 +118,18 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{tc("description")}</Label>
-            <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("generalModal.descriptionPlaceholder")} />
+            <Label htmlFor="ipoe-description">{tc("description")}</Label>
+            <Input id="ipoe-description" value={description} onChange={(e) => setDescription(e.target.value)} placeholder={t("generalModal.descriptionPlaceholder")} />
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("generalModal.defaultPool")}</Label>
-              <NamedListSelect value={defaultPool} names={poolNames} onValueChange={setDefaultPool} />
+              <Label htmlFor="ipoe-default-pool">{t("generalModal.defaultPool")}</Label>
+              <NamedListSelect id="ipoe-default-pool" value={defaultPool} names={poolNames} onValueChange={setDefaultPool} />
             </div>
             <div className="space-y-2">
-              <Label>{t("generalModal.defaultIpv6Pool")}</Label>
-              <NamedListSelect value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} />
+              <Label htmlFor="ipoe-default-ipv6-pool">{t("generalModal.defaultIpv6Pool")}</Label>
+              <NamedListSelect id="ipoe-default-ipv6-pool" value={defaultIpv6Pool} names={ipv6PoolNames} onValueChange={setDefaultIpv6Pool} />
             </div>
           </div>
 
@@ -155,24 +155,24 @@ export function GeneralSettingsModal({ open, onOpenChange, onSuccess, config, ca
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("generalModal.maxConcurrentSessions")}</Label>
-              <Input value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} placeholder="0-65535" />
+              <Label htmlFor="ipoe-max-sessions">{t("generalModal.maxConcurrentSessions")}</Label>
+              <Input id="ipoe-max-sessions" value={maxSessions} onChange={(e) => setMaxSessions(e.target.value)} placeholder="0-65535" />
             </div>
             <div className="space-y-2">
-              <Label>{t("generalModal.threadCount")}</Label>
-              <Input value={threadCount} onChange={(e) => setThreadCount(e.target.value)} placeholder={t("generalModal.threadCountPlaceholder")} />
+              <Label htmlFor="ipoe-thread-count">{t("generalModal.threadCount")}</Label>
+              <Input id="ipoe-thread-count" value={threadCount} onChange={(e) => setThreadCount(e.target.value)} placeholder={t("generalModal.threadCountPlaceholder")} />
             </div>
           </div>
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">
-              <Label>{t("generalModal.luaFile")}</Label>
-              <Input value={luaFile} onChange={(e) => setLuaFile(e.target.value)} placeholder="/config/scripts/ipoe.lua" />
+              <Label htmlFor="ipoe-lua-file">{t("generalModal.luaFile")}</Label>
+              <Input id="ipoe-lua-file" value={luaFile} onChange={(e) => setLuaFile(e.target.value)} placeholder="/config/scripts/ipoe.lua" />
             </div>
             {idleTimeoutSupported && (
               <div className="space-y-2">
-                <Label>{t("generalModal.idleTimeout")}</Label>
-                <Input value={idleTimeout} onChange={(e) => setIdleTimeout(e.target.value)} placeholder="0-86400" />
+                <Label htmlFor="ipoe-idle-timeout">{t("generalModal.idleTimeout")}</Label>
+                <Input id="ipoe-idle-timeout" value={idleTimeout} onChange={(e) => setIdleTimeout(e.target.value)} placeholder="0-86400" />
               </div>
             )}
           </div>
