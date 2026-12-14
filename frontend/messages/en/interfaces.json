@@ -267,7 +267,8 @@
     "absentTitle": "No transceiver detected"
   },
   "actions": {
-    "viewDiagnostics": "View transceiver diagnostics"
+    "viewDiagnostics": "View transceiver diagnostics",
+    "showVlans": "Show the VLANs of {name}"
   },
   "macsec": {
     "static": "Static"

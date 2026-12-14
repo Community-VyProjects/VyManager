@@ -25,13 +25,14 @@ import { Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ethernetService } from "@/lib/api/ethernet";
-import type { EthernetInterface, EthernetCapabilities, TransceiverStatus, VIFConfig, VIFSConfig } from "@/lib/api/types/ethernet";
+import type { EthernetInterface, EthernetCapabilities, TransceiverStatus, VIFCConfig, VIFConfig, VIFSConfig } from "@/lib/api/types/ethernet";
+import { ethernetSubCapabilities, type VlanLevel } from "@/lib/api/ethernet-save-ops";
 import { wireguardService, type WireGuardInterface } from "@/lib/api/wireguard";
 import { vxlanService, type VxlanInterface, type VxlanCapabilities } from "@/lib/api/vxlan";
 import { tunnelService, type TunnelInterface, type TunnelCapabilities } from "@/lib/api/tunnel";
 import { TunnelModal } from "@/components/interfaces/TunnelModal";
 import { DeleteTunnelModal } from "@/components/interfaces/DeleteTunnelModal";
-import { bondingService, bondingVlanService, bondingVlanCapabilities, bondVifToVlanShape, type BondingInterface, type BondingCapabilities } from "@/lib/api/bonding";
+import { bondingService, bondingVlanService, bondingVlanCapabilities, bondAsVlanParent, bondVifToVlanShape, bondVifSToVlanShape, type BondingInterface, type BondingCapabilities } from "@/lib/api/bonding";
 import { BondingModal } from "@/components/interfaces/BondingModal";
 import { DeleteBondingModal } from "@/components/interfaces/DeleteBondingModal";
 import { dummyService, type DummyInterface, type DummyCapabilities } from "@/lib/api/dummy";
@@ -88,13 +89,11 @@ import { DeleteWwanModal } from "@/components/interfaces/DeleteWwanModal";
 import { VxlanModal } from "@/components/interfaces/VxlanModal";
 import { DeleteVxlanModal } from "@/components/interfaces/DeleteVxlanModal";
 import { ComprehensiveEthernetModal } from "@/components/network/ComprehensiveEthernetModal";
-import { ComprehensiveVLANModal } from "@/components/network/ComprehensiveVLANModal";
-import { ComprehensiveVIFSModal } from "@/components/network/ComprehensiveVIFSModal";
-import { ComprehensiveVIFCModal } from "@/components/network/ComprehensiveVIFCModal";
+import { ComprehensiveVLANModal, type VlanRow } from "@/components/network/ComprehensiveVLANModal";
 import { TransceiverDiagnosticsDialog } from "@/components/network/TransceiverDiagnosticsDialog";
 import { opticColumnLabel, opticDiagnosticsAvailable, opticSeverity } from "@/lib/optic-status";
 import { DeleteEthernetModal } from "@/components/network/DeleteEthernetModal";
-import { DeleteVLANModal } from "@/components/network/DeleteVLANModal";
+import { DeleteVLANModal, type VlanDeleteTarget } from "@/components/network/DeleteVLANModal";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import { usePermissions } from "@/hooks/usePermissions";
 import { answeredMessage } from "@/lib/api-error";
@@ -114,7 +113,7 @@ interface VIFSWithParent extends VIFSConfig {
   fullName: string;
 }
 
-interface VIFCWithParent extends VIFConfig {
+interface VIFCWithParent extends VIFCConfig {
   parentInterface: string;
   sVlanId: string;
   fullName: string;
@@ -181,24 +180,36 @@ function InterfacesPageInner() {
   }, [searchParams]);
 
   // Ethernet Modal states
-  const [isCreateInterfaceModalOpen, setIsCreateInterfaceModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [ethernetModalOpen, setEthernetModalOpen] = useState(false);
+  const [ethernetModalKey, setEthernetModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<EthernetInterface | null>(null);
+  const [deleteEthernetOpen, setDeleteEthernetOpen] = useState(false);
+  const [deleteEthernetKey, setDeleteEthernetKey] = useState(0);
   const [deletingInterface, setDeletingInterface] = useState<EthernetInterface | null>(null);
   const [transceiverStatuses, setTransceiverStatuses] = useState<Record<string, TransceiverStatus | null>>({});
   const [diagnosticsInterface, setDiagnosticsInterface] = useState<string | null>(null);
+  const openEthernetModal = (iface: EthernetInterface | null) => {
+    setEditingInterface(iface);
+    setEthernetModalKey((key) => key + 1);
+    setEthernetModalOpen(true);
+  };
+  const openDeleteEthernet = (iface: EthernetInterface) => {
+    setDeletingInterface(iface);
+    setDeleteEthernetKey((key) => key + 1);
+    setDeleteEthernetOpen(true);
+  };
 
-  // VIF Modal states
-  const [isCreateVLANModalOpen, setIsCreateVLANModalOpen] = useState(false);
-  const [editingVLAN, setEditingVLAN] = useState<VLANWithParent | null>(null);
-  const [deletingVLAN, setDeletingVLAN] = useState<{ type: "vif" | "vif-s" | "vif-c"; parentInterface: string; vlanId: string; sVlanId?: string; description?: string | null; addresses?: string[] } | null>(null);
-
-  // VIF-S Modal states
-  const [isCreateVIFSModalOpen, setIsCreateVIFSModalOpen] = useState(false);
-  const [editingVIFS, setEditingVIFS] = useState<VIFSWithParent | null>(null);
-
-  // VIF-C Modal states
-  const [isCreateVIFCModalOpen, setIsCreateVIFCModalOpen] = useState(false);
-  const [editingVIFC, setEditingVIFC] = useState<VIFCWithParent | null>(null);
+  // VLAN (vif, vif-s, vif-c) Modal states. The parent type (ethernet or bond) is fixed when a
+  // dialog opens, so switching the parent tab does not retarget an open dialog.
+  type VlanParentType = "ethernet" | "bonding";
+  const [vlanModal, setVlanModal] = useState<{ level: VlanLevel; parentType: VlanParentType; existing: VlanRow | null } | null>(null);
+  const [vlanModalOpen, setVlanModalOpen] = useState(false);
+  const [vlanModalKey, setVlanModalKey] = useState(0);
+  const [deletingVLAN, setDeletingVLAN] = useState<{ parentType: VlanParentType; target: VlanDeleteTarget } | null>(null);
+  const [deleteVlanOpen, setDeleteVlanOpen] = useState(false);
+  const [deleteVlanKey, setDeleteVlanKey] = useState(0);
 
   // VXLAN Modal states
   // The subject stays set after close so the dialog does not flip mode while it animates out;
@@ -505,12 +516,12 @@ function InterfacesPageInner() {
     }
   };
 
-  const loadData = async () => {
+  const loadData = async (refresh = false) => {
     const overtaken = loads.begin();
     try {
       const reads = new RefusedReads<InterfaceType>();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
-        reads.read("ethernet", ethernetService.getConfig()),
+        reads.read("ethernet", ethernetService.getConfig(refresh)),
         reads.read("ethernet", ethernetService.getCapabilities()),
         reads.read("wireguard", wireguardService.getConfig()),
         reads.read("vxlan", vxlanService.getConfig()),
@@ -529,7 +540,7 @@ function InterfacesPageInner() {
         reads.read("loopback", loopbackService.getCapabilities()),
         reads.read("macsec", macsecService.getConfig()),
         reads.read("macsec", macsecService.getCapabilities()),
-        reads.read("bonding", bondingService.getConfig()),
+        reads.read("bonding", bondingService.getConfig(refresh)),
         reads.read("bonding", bondingService.getCapabilities()),
         reads.read("bridge", bridgeService.getConfig()),
         reads.read("bridge", bridgeService.getCapabilities()),
@@ -619,6 +630,13 @@ function InterfacesPageInner() {
         setRefreshing(false);
       }
     }
+  };
+
+  // Refresh, and the reload after an ethernet or VLAN save: re-read the device (a save just
+  // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
+  const reload = () => {
+    setRefreshing(true);
+    void loadData(true);
   };
 
   useEffect(() => {
@@ -747,24 +765,22 @@ function InterfacesPageInner() {
       ...bondVifToVlanShape(vif),
       parentInterface: iface.name,
       fullName: `${iface.name}.${vif.vlan_id}`,
-    } as unknown as VLANWithParent))
+    }))
   );
   const bondVifS: VIFSWithParent[] = bondingInterfaces.flatMap((iface) =>
     (iface.vif_s || []).map((vifs) => ({
-      ...bondVifToVlanShape(vifs),
+      ...bondVifSToVlanShape(vifs),
       parentInterface: iface.name,
       fullName: `${iface.name}.${vifs.vlan_id}`,
-    } as unknown as VIFSWithParent))
+    }))
   );
-  const bondVifC: VIFCWithParent[] = bondingInterfaces.flatMap((iface) =>
-    (iface.vif_s || []).flatMap((vifs) =>
-      (vifs.vif_c || []).map((vifc) => ({
-        ...bondVifToVlanShape(vifc),
-        parentInterface: iface.name,
-        sVlanId: vifs.vlan_id,
-        fullName: `${iface.name}.${vifs.vlan_id}.${vifc.vlan_id}`,
-      } as unknown as VIFCWithParent))
-    )
+  const bondVifC: VIFCWithParent[] = bondVifS.flatMap((vifs) =>
+    vifs.vif_c.map((vifc) => ({
+      ...vifc,
+      parentInterface: vifs.parentInterface,
+      sVlanId: vifs.vlan_id,
+      fullName: `${vifs.parentInterface}.${vifs.vlan_id}.${vifc.vlan_id}`,
+    }))
   );
   const totalEthernetVlans = allVifs.length + allVifS.length + allVifC.length;
   const totalBondingVlans = bondVifs.length + bondVifS.length + bondVifC.length;
@@ -775,11 +791,25 @@ function InterfacesPageInner() {
   const activeVifs = isBondVlan ? bondVifs : allVifs;
   const activeVifS = isBondVlan ? bondVifS : allVifS;
   const activeVifC = isBondVlan ? bondVifC : allVifC;
-  const vlanModalInterfaces = isBondVlan ? bondingInterfaces : interfaces;
-  const vlanModalCapabilities = isBondVlan
-    ? (bondingCapabilities ? bondingVlanCapabilities(bondingCapabilities) : null)
-    : capabilities;
-  const vlanModalService = isBondVlan ? bondingVlanService : undefined;
+  // What the VLAN dialogs edit against, per parent type.
+  const vlanContext = (parentType: VlanParentType) =>
+    parentType === "bonding"
+      ? {
+          parents: bondingInterfaces.map(bondAsVlanParent),
+          capabilities: bondingVlanCapabilities(bondingCapabilities, capabilities),
+          service: bondingVlanService,
+        }
+      : { parents: interfaces, capabilities: ethernetSubCapabilities(capabilities), service: ethernetService };
+  const openVlanModal = (level: VlanLevel, existing: VlanRow | null) => {
+    setVlanModal({ level, parentType: vlanParent, existing });
+    setVlanModalKey((key) => key + 1);
+    setVlanModalOpen(true);
+  };
+  const openDeleteVlan = (target: VlanDeleteTarget) => {
+    setDeletingVLAN({ parentType: vlanParent, target });
+    setDeleteVlanKey((key) => key + 1);
+    setDeleteVlanOpen(true);
+  };
 
   const filteredVifs = filterVlan(activeVifs);
   const filteredVifS = filterVlan(activeVifS);
@@ -796,11 +826,7 @@ function InterfacesPageInner() {
     ...bondVifC.map((vif) => vif.fullName),
   ].filter((name, index, names) => names.indexOf(name) === index);
 
-  const handleCreateVlan = () => {
-    if (vlanSubTab === "vif") setIsCreateVLANModalOpen(true);
-    else if (vlanSubTab === "vif-s") setIsCreateVIFSModalOpen(true);
-    else setIsCreateVIFCModalOpen(true);
-  };
+  const handleCreateVlan = () => openVlanModal(vlanSubTab, null);
 
   const vlanTabMessage = {
     vif: "vif",
@@ -815,11 +841,10 @@ function InterfacesPageInner() {
   };
 
   // Shared VLAN table renderer
-  const renderVlanTable = <T extends { fullName: string; vlan_id: string; parentInterface: string; description?: string | null; addresses?: string[]; vrf?: string | null; disable?: boolean | null }>(
+  const renderVlanTable = <T extends VlanRow & { fullName: string }>(
     items: T[],
-    type: "vif" | "vif-s" | "vif-c",
+    type: VlanLevel,
     extraColumns?: (item: T) => React.ReactNode,
-    onEdit?: (item: T) => void,
   ) => {
     if (items.length === 0) {
       return (
@@ -920,30 +945,29 @@ function InterfacesPageInner() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => onEdit?.(item)}
+                        onClick={() => openVlanModal(type, item)}
                         className="h-7 w-7 p-0"
-                        disabled={!canWriteVlanParentType}
+                        disabled={!canWriteVlanParentType || refreshing}
+                        aria-label={tc("edit")}
                       >
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       <Button
                         variant="ghost"
                         size="sm"
-                        onClick={() => {
-                          const base = {
-                            type,
+                        onClick={() =>
+                          openDeleteVlan({
+                            level: type,
                             parentInterface: item.parentInterface,
                             vlanId: item.vlan_id,
+                            sVlanId: item.sVlanId,
                             description: item.description,
                             addresses: item.addresses,
-                          } as typeof deletingVLAN;
-                          if (type === "vif-c") {
-                            base!.sVlanId = (item as unknown as VIFCWithParent).sVlanId;
-                          }
-                          setDeletingVLAN(base);
-                        }}
+                          })
+                        }
                         className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                        disabled={!canWriteVlanParentType}
+                        disabled={!canWriteVlanParentType || refreshing}
+                        aria-label={tc("delete")}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
@@ -1223,12 +1247,10 @@ function InterfacesPageInner() {
               <Button
                 variant="outline"
                 size="icon"
-                onClick={() => {
-                  setRefreshing(true);
-                  void loadData();
-                }}
+                onClick={reload}
                 disabled={loading || refreshing}
                 className="h-8 w-8"
+                aria-label={tc("refresh")}
               >
                 <RefreshCw className={`h-4 w-4 ${loading || refreshing ? "animate-spin" : ""}`} />
               </Button>
@@ -2131,10 +2153,10 @@ function InterfacesPageInner() {
                   } else if (selectedType === "wwan") {
                     setIsCreateWwanModalOpen(true);
                   } else {
-                    setIsCreateInterfaceModalOpen(true);
+                    openEthernetModal(null);
                   }
                 }}
-                disabled={!canWriteSelectedType()}
+                disabled={!canWriteSelectedType() || refreshing}
               >
                 <Plus className="h-4 w-4" />
                 {selectedType === "ethernet"
@@ -2378,6 +2400,7 @@ function InterfacesPageInner() {
                                       className="h-7 w-7 p-0"
                                       disabled={!canRead(FeatureGroup.ETHERNET) && !canRead(FeatureGroup.INTERFACES)}
                                       title={t("actions.viewDiagnostics")}
+                                      aria-label={t("actions.viewDiagnostics")}
                                     >
                                       <Signal className="h-3.5 w-3.5" />
                                     </Button>
@@ -2385,18 +2408,20 @@ function InterfacesPageInner() {
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => setEditingInterface(iface)}
+                                    onClick={() => openEthernetModal(iface)}
                                     className="h-7 w-7 p-0"
-                                    disabled={!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)}
+                                    disabled={(!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)) || refreshing}
+                                    aria-label={tc("edit")}
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
                                   </Button>
                                   <Button
                                     variant="ghost"
                                     size="sm"
-                                    onClick={() => setDeletingInterface(iface)}
+                                    onClick={() => openDeleteEthernet(iface)}
                                     className="h-7 w-7 p-0 text-destructive hover:text-destructive"
-                                    disabled={!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)}
+                                    disabled={(!canWrite(FeatureGroup.ETHERNET) && !canWrite(FeatureGroup.INTERFACES)) || refreshing}
+                                    aria-label={tc("delete")}
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </Button>
@@ -2416,24 +2441,9 @@ function InterfacesPageInner() {
             ) : selectedType === "vlan" ? (
               /* VLAN Tables - based on sub-tab */
               <>
-                {vlanSubTab === "vif" && renderVlanTable(
-                  filteredVifs,
-                  "vif",
-                  undefined,
-                  (item) => setEditingVLAN(item),
-                )}
-                {vlanSubTab === "vif-s" && renderVlanTable(
-                  filteredVifS,
-                  "vif-s",
-                  undefined,
-                  (item) => setEditingVIFS(item),
-                )}
-                {vlanSubTab === "vif-c" && renderVlanTable(
-                  filteredVifC,
-                  "vif-c",
-                  undefined,
-                  (item) => setEditingVIFC(item),
-                )}
+                {vlanSubTab === "vif" && renderVlanTable(filteredVifs, "vif")}
+                {vlanSubTab === "vif-s" && renderVlanTable(filteredVifS, "vif-s")}
+                {vlanSubTab === "vif-c" && renderVlanTable(filteredVifC, "vif-c")}
               </>
             ) : selectedType === "vxlan" ? (
               /* VXLAN Table */
@@ -2497,10 +2507,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.VXLAN) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVxlanModal(vx)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVxlan(vx)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2579,10 +2589,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingTunnel(tun)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingTunnel(tun)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingTunnel(tun)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingTunnel(tun)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2733,10 +2743,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.GENEVE) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingGeneve(gnv)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingGeneve(gnv)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingGeneve(gnv)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingGeneve(gnv)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2804,10 +2814,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.INTERFACES) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingL2tpv3(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingL2tpv3(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingL2tpv3(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingL2tpv3(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2871,10 +2881,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.INPUT_IFACE) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingInput(ifb)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingInput(ifb)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingInput(ifb)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -2939,10 +2949,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.LOOPBACK) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingLoopback(lo)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingLoopback(lo)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingLoopback(lo)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3031,10 +3041,10 @@ function InterfacesPageInner() {
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                   {(canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES)) && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openMacsecModal(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => { setDeletingMacsec(iface); setDeleteMacsecKey((key) => key + 1); setDeleteMacsecOpen(true); }}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => { setDeletingMacsec(iface); setDeleteMacsecKey((key) => key + 1); setDeleteMacsecOpen(true); }} aria-label={tc("delete")}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -3118,10 +3128,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPppoe(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPppoe(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPppoe(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPppoe(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3221,10 +3231,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.INTERFACES) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPseudoEthernet(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPseudoEthernet(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPseudoEthernet(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPseudoEthernet(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3298,10 +3308,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingSstpc(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingSstpc(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingSstpc(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3404,10 +3414,10 @@ function InterfacesPageInner() {
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                   {canWrite(FeatureGroup.INTERFACES) && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVirtualEthernet(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVirtualEthernet(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVirtualEthernet(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVirtualEthernet(iface)} aria-label={tc("delete")}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -3668,10 +3678,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBonding(bond)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBonding(bond)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBonding(bond)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBonding(bond)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -3730,6 +3740,8 @@ function InterfacesPageInner() {
                                     size="icon"
                                     className="h-6 w-6"
                                     onClick={() => toggleBridgeExpand(br.name)}
+                                    aria-label={t("actions.showVlans", { name: br.name })}
+                                    aria-expanded={isExpanded}
                                   >
                                     <ChevronDown className={cn("h-3.5 w-3.5 transition-transform text-muted-foreground", isExpanded ? "rotate-0" : "-rotate-90")} />
                                   </Button>
@@ -3777,10 +3789,10 @@ function InterfacesPageInner() {
                                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                     {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
                                       <>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBridge(br)}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBridge(br)} aria-label={tc("edit")}>
                                           <Pencil className="h-3.5 w-3.5" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBridge(br)}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBridge(br)} aria-label={tc("delete")}>
                                           <Trash2 className="h-3.5 w-3.5" />
                                         </Button>
                                       </>
@@ -3840,10 +3852,10 @@ function InterfacesPageInner() {
                                                   <div className="flex gap-1 opacity-0 group-hover/vif:opacity-100 transition-opacity justify-end">
                                                     {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
                                                       <>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingVif({ bridge: br.name, vif })}>
+                                                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingVif({ bridge: br.name, vif })} aria-label={tc("edit")}>
                                                           <Pencil className="h-3 w-3" />
                                                         </Button>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => setDeletingVif({ bridge: br.name, vifId: vif.vlan_id })}>
+                                                        <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => setDeletingVif({ bridge: br.name, vifId: vif.vlan_id })} aria-label={tc("delete")}>
                                                           <Trash2 className="h-3 w-3" />
                                                         </Button>
                                                       </>
@@ -3932,10 +3944,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.INTERFACES) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVti(vti)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVti(vti)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVti(vti)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVti(vti)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4035,10 +4047,10 @@ function InterfacesPageInner() {
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                   {canWrite(FeatureGroup.INTERFACES) && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWireless(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWireless(iface)} aria-label={tc("edit")}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWireless(iface)}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWireless(iface)} aria-label={tc("delete")}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -4124,10 +4136,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.INTERFACES) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWwan(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWwan(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWwan(iface)}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWwan(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4207,38 +4219,20 @@ function InterfacesPageInner() {
 
       {/* Ethernet Modals */}
       <ComprehensiveEthernetModal
-        open={isCreateInterfaceModalOpen}
-        onOpenChange={setIsCreateInterfaceModalOpen}
-        mode="create"
+        key={ethernetModalKey}
+        open={ethernetModalOpen}
+        onOpenChange={setEthernetModalOpen}
+        onSuccess={reload}
         capabilities={capabilities}
-        onSuccess={loadData}
+        existing={editingInterface}
       />
-
-      {editingInterface && (
-        <ComprehensiveEthernetModal
-          open={!!editingInterface}
-          onOpenChange={(open) => !open && setEditingInterface(null)}
-          mode="edit"
-          interface={editingInterface}
-          capabilities={capabilities}
-          onSuccess={() => {
-            setEditingInterface(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {deletingInterface && (
-        <DeleteEthernetModal
-          open={!!deletingInterface}
-          onOpenChange={(open) => !open && setDeletingInterface(null)}
-          interface={deletingInterface}
-          onSuccess={() => {
-            setDeletingInterface(null);
-            loadData();
-          }}
-        />
-      )}
+      <DeleteEthernetModal
+        key={deleteEthernetKey}
+        open={deleteEthernetOpen}
+        onOpenChange={setDeleteEthernetOpen}
+        onSuccess={reload}
+        interfaceData={deletingInterface}
+      />
 
       <TransceiverDiagnosticsDialog
         interfaceName={diagnosticsInterface}
@@ -4246,103 +4240,26 @@ function InterfacesPageInner() {
         onOpenChange={(open) => !open && setDiagnosticsInterface(null)}
       />
 
-      {/* VIF (802.1Q) Modals */}
-      <ComprehensiveVLANModal
-        open={isCreateVLANModalOpen}
-        onOpenChange={setIsCreateVLANModalOpen}
-        mode="create"
-        interfaces={vlanModalInterfaces}
-        capabilities={vlanModalCapabilities}
-        service={vlanModalService}
-        onSuccess={loadData}
-      />
-
-      {editingVLAN && (
+      {/* VLAN Modals (vif, vif-s and vif-c of ethernet and bond parents) */}
+      {vlanModal && (
         <ComprehensiveVLANModal
-          open={!!editingVLAN}
-          onOpenChange={(open) => !open && setEditingVLAN(null)}
-          mode="edit"
-          vlan={editingVLAN}
-          interfaces={vlanModalInterfaces}
-          capabilities={vlanModalCapabilities}
-          service={vlanModalService}
-          onSuccess={() => {
-            setEditingVLAN(null);
-            loadData();
-          }}
+          key={vlanModalKey}
+          level={vlanModal.level}
+          open={vlanModalOpen}
+          onOpenChange={setVlanModalOpen}
+          onSuccess={reload}
+          existing={vlanModal.existing}
+          {...vlanContext(vlanModal.parentType)}
         />
       )}
-
-      {/* VIF-S (QinQ Service) Modals */}
-      <ComprehensiveVIFSModal
-        open={isCreateVIFSModalOpen}
-        onOpenChange={setIsCreateVIFSModalOpen}
-        mode="create"
-        interfaces={vlanModalInterfaces}
-        capabilities={vlanModalCapabilities}
-        service={vlanModalService}
-        onSuccess={loadData}
-      />
-
-      {editingVIFS && (
-        <ComprehensiveVIFSModal
-          open={!!editingVIFS}
-          onOpenChange={(open) => !open && setEditingVIFS(null)}
-          mode="edit"
-          vlan={editingVIFS}
-          interfaces={vlanModalInterfaces}
-          capabilities={vlanModalCapabilities}
-          service={vlanModalService}
-          onSuccess={() => {
-            setEditingVIFS(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {/* VIF-C (QinQ Customer) Modals */}
-      <ComprehensiveVIFCModal
-        open={isCreateVIFCModalOpen}
-        onOpenChange={setIsCreateVIFCModalOpen}
-        mode="create"
-        interfaces={vlanModalInterfaces}
-        capabilities={vlanModalCapabilities}
-        service={vlanModalService}
-        onSuccess={loadData}
-      />
-
-      {editingVIFC && (
-        <ComprehensiveVIFCModal
-          open={!!editingVIFC}
-          onOpenChange={(open) => !open && setEditingVIFC(null)}
-          mode="edit"
-          vlan={editingVIFC}
-          interfaces={vlanModalInterfaces}
-          capabilities={vlanModalCapabilities}
-          service={vlanModalService}
-          onSuccess={() => {
-            setEditingVIFC(null);
-            loadData();
-          }}
-        />
-      )}
-
-      {/* Delete VLAN Modal (shared for all types) */}
       {deletingVLAN && (
         <DeleteVLANModal
-          open={!!deletingVLAN}
-          onOpenChange={(open) => !open && setDeletingVLAN(null)}
-          vlanType={deletingVLAN.type}
-          parentInterface={deletingVLAN.parentInterface}
-          vlanId={deletingVLAN.vlanId}
-          sVlanId={deletingVLAN.sVlanId}
-          description={deletingVLAN.description}
-          addresses={deletingVLAN.addresses}
-          service={vlanModalService}
-          onSuccess={() => {
-            setDeletingVLAN(null);
-            loadData();
-          }}
+          key={deleteVlanKey}
+          open={deleteVlanOpen}
+          onOpenChange={setDeleteVlanOpen}
+          onSuccess={reload}
+          target={deletingVLAN.target}
+          service={vlanContext(deletingVLAN.parentType).service}
         />
       )}
 

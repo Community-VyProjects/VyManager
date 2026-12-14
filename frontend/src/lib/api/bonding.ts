@@ -1,8 +1,14 @@
 import { apiClient } from "./client";
+import { rejectedCommit } from "./ethernet";
+import { wireOperations, type SubInterfaceCapabilities } from "./ethernet-save-ops";
 import type {
-  BatchRequest,
   EthernetCapabilities,
+  EthernetOp,
+  VIFCConfig,
+  VIFConfig,
+  VIFSConfig,
   VlanBatchService,
+  VlanParent,
 } from "./types/ethernet";
 
 // ============================================================================
@@ -817,72 +823,135 @@ export const bondingService = new BondingService();
 // ============================================================================
 // VLAN modal integration
 //
-// The shared Comprehensive VLAN/VIF-S/VIF-C modals are written against the
-// ethernet service contract. These adapters let the very same modals drive
-// bond VLANs: the wire format (op + comma-packed value) is identical, so we
-// only need to map the request shape, synthesize a capabilities object, and
-// reconcile the one differing field name in the IPv6 sub-config.
+// The shared VLAN / VIF-S / VIF-C modals drive bond VLANs too. The vif op
+// names match the ethernet builder's; this router splits `value` on every
+// comma, and the bonding builder has no op to add a prefix-delegation
+// interface (nor the pd length/address/sla-id deletes), so the PD editor is
+// off for bond VLANs.
 // ============================================================================
 
-/** Adapter exposing the ethernet `VlanBatchService` contract over bondingService. */
+/** The VLAN modals' batch contract over bondingService: arguments joined by `,`; a rejected commit throws. */
 export const bondingVlanService: VlanBatchService = {
-  // bondingService.batchConfigure already refreshes config internally.
-  batchConfigure: (request: BatchRequest) =>
-    bondingService.batchConfigure(request.interface, request.operations as BondingBatchOperation[]),
-  refreshConfig: async () => ({ success: true }),
+  async batchConfigure(parent: string, operations: EthernetOp[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return { success: true };
+    const result = await bondingService.batchConfigure(parent, wireOperations(operations, ","));
+    if (!result.success) throw rejectedCommit(result);
+    return result;
+  },
 };
 
-const BOND_VLAN_FEATURES = [
-  "vif_address", "vif_description", "vif_mtu", "vif_mac", "vif_vrf", "vif_redirect",
-  "vif_disable", "vif_disable_link_detect", "vif_egress_qos", "vif_ingress_qos",
-  "vif_s_protocol", "vif_mirror",
-  "vif_ip", "vif_ip_adjust_mss", "vif_ip_arp_cache_timeout", "vif_ip_source_validation",
-  "vif_ip_disable_arp_filter", "vif_ip_enable_arp_accept", "vif_ip_enable_arp_announce",
-  "vif_ip_enable_arp_ignore", "vif_ip_enable_directed_broadcast",
-  "vif_ipv6", "vif_ipv6_accept_dad", "vif_ipv6_adjust_mss", "vif_ipv6_base_reachable_time",
-  "vif_ipv6_dup_addr_detect_transmits", "vif_ipv6_source_validation",
-  "vif_ipv6_address_no_default_link_local",
-  "vif_dhcp_options", "vif_dhcp_options_default_route_distance", "vif_dhcp_options_mtu",
-  "vif_dhcp_options_no_default_route", "vif_dhcp_options_reject", "vif_dhcp_options_user_class",
-  "vif_dhcp_options_vendor_class_id", "vif_dhcpv6_options",
-] as const;
-
 /**
- * Build an ethernet-shaped capabilities object describing what the bond VLAN
- * template tree supports, so the shared modals render the right fields.
- * - QoS exists only on `vif` (not vif-s/vif-c), gated per-scope in those modals.
- * - Device-dependent leaves follow the bonding capability flags, so the VLAN
- *   modals show exactly what the bond itself supports.
- * - `tcp_mss` is intentionally omitted; the clamp value is reachable via the
- *   adjust-mss text field instead.
+ * What the VLAN modals may edit on a bond VLAN. The version-only leaves follow
+ * the bonding flags; the value lists and bounds are the ethernet ones (the vif
+ * templates are the same nodes), so both reads must have succeeded.
  */
 export function bondingVlanCapabilities(
-  caps: Pick<BondingCapabilities, "version" | "features">,
-): EthernetCapabilities {
-  const supported = (key: string) => caps.features[key]?.supported ?? false;
-  const vlan: Record<string, boolean> = {};
-  for (const key of BOND_VLAN_FEATURES) vlan[key] = true;
-  vlan.vif_ipv6_address_interface_identifier = supported("ipv6_address_interface_identifier");
-  vlan.vif_dhcpv6_options_no_request_dns = supported("dhcpv6_no_request_dns");
-  vlan.vif_dhcpv6_options_no_request_domain_name = supported("dhcpv6_no_request_domain_name");
-  // QoS is not part of the vif-s / vif-c template subtree.
-  vlan.vif_s_egress_qos = false;
-  vlan.vif_s_ingress_qos = false;
-  vlan.vif_c_egress_qos = false;
-  vlan.vif_c_ingress_qos = false;
-  return { version: caps.version, features: { vlan } } as unknown as EthernetCapabilities;
+  caps: Pick<BondingCapabilities, "features"> | null,
+  ethernetCaps: EthernetCapabilities | null,
+): SubInterfaceCapabilities | null {
+  if (!caps || !ethernetCaps) return null;
+  const supported = (key: string) => caps.features[key]?.supported === true;
+  return {
+    supports: {
+      ipv6_interface_identifier: supported("ipv6_address_interface_identifier"),
+      dhcpv6_no_request_dns: supported("dhcpv6_no_request_dns"),
+      dhcpv6_no_request_domain_name: supported("dhcpv6_no_request_domain_name"),
+      prefix_delegation: false,
+    },
+    values: ethernetCaps.values,
+    ranges: ethernetCaps.ranges,
+    separator: ",",
+  };
 }
 
-/**
- * Map a bond vif/vif-s/vif-c sub-config onto the ethernet VIFConfig shape the
- * modals read. Field names already match except the IPv6 "no default
- * link-local" flag, so reconcile that one for correct edit-mode prefill.
- */
-export function bondVifToVlanShape<T extends { ipv6?: BondingIpv6Settings | null }>(vif: T) {
+const EMPTY_IP: BondingIpSettings = {
+  adjust_mss: null,
+  arp_cache_timeout: null,
+  disable_arp_filter: false,
+  disable_forwarding: false,
+  enable_arp_accept: false,
+  enable_arp_announce: false,
+  enable_arp_ignore: false,
+  enable_directed_broadcast: false,
+  enable_proxy_arp: false,
+  proxy_arp_pvlan: false,
+  source_validation: null,
+};
+
+const EMPTY_IPV6: BondingIpv6Settings = {
+  accept_dad: null,
+  adjust_mss: null,
+  base_reachable_time: null,
+  disable_forwarding: false,
+  dup_addr_detect_transmits: null,
+  source_validation: null,
+  address_autoconf: false,
+  address_eui64: [],
+  address_no_default_link_local: false,
+  address_interface_identifier: null,
+};
+
+const EMPTY_DHCP: BondingDhcpOptions = {
+  client_id: null,
+  default_route_distance: null,
+  host_name: null,
+  mtu: false,
+  no_default_route: false,
+  reject: [],
+  user_class: null,
+  vendor_class_id: null,
+};
+
+const EMPTY_DHCPV6: BondingDhcpv6Options = {
+  duid: null,
+  no_release: false,
+  parameters_only: false,
+  rapid_commit: false,
+  temporary: false,
+  no_request_dns: false,
+  no_request_domain_name: false,
+  pd: [],
+};
+
+/** A bond vif-c in the ethernet shape the VLAN modals read (every section present). */
+function bondSubToVlanShape(vif: BondingVifBaseConfig): VIFCConfig {
+  const mirror = vif.mirror;
   return {
-    ...vif,
-    ipv6: vif.ipv6
-      ? { ...vif.ipv6, no_default_link_local: vif.ipv6.address_no_default_link_local }
-      : vif.ipv6,
+    vlan_id: vif.vlan_id,
+    addresses: vif.addresses,
+    description: vif.description,
+    mtu: vif.mtu,
+    mac: vif.mac,
+    vrf: vif.vrf,
+    disable: vif.disable,
+    disable_link_detect: vif.disable_link_detect,
+    redirect: vif.redirect,
+    // The bond parse drops a bare `mirror {}`, so a mirror is known only by its leaves.
+    mirror: { configured: Boolean(mirror?.ingress || mirror?.egress), ingress: mirror?.ingress ?? null, egress: mirror?.egress ?? null },
+    dhcp_options: vif.dhcp_options ?? EMPTY_DHCP,
+    dhcpv6_options: vif.dhcpv6_options ?? EMPTY_DHCPV6,
+    ip: vif.ip ?? EMPTY_IP,
+    ipv6: vif.ipv6 ?? EMPTY_IPV6,
+  };
+}
+
+/** A bond vif in the ethernet `VIFConfig` shape. */
+export function bondVifToVlanShape(vif: BondingVifConfig): VIFConfig {
+  return { ...bondSubToVlanShape(vif), egress_qos: vif.egress_qos, ingress_qos: vif.ingress_qos };
+}
+
+/** A bond vif-s (with its vif-c) in the ethernet `VIFSConfig` shape. */
+export function bondVifSToVlanShape(vif: BondingVifSConfig): VIFSConfig {
+  return { ...bondSubToVlanShape(vif), protocol: vif.protocol, vif_c: vif.vif_c.map(bondSubToVlanShape) };
+}
+
+/** A bond as a VLAN parent. */
+export function bondAsVlanParent(bond: BondingInterface): VlanParent {
+  return {
+    name: bond.name,
+    description: bond.description,
+    mtu: bond.mtu,
+    vif: bond.vifs,
+    vif_s: bond.vif_s,
   };
 }

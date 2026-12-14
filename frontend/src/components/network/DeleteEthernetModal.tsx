@@ -1,51 +1,53 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type MouseEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
-import { Button } from "@/components/ui/button";
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { AlertTriangle, Loader2 } from "lucide-react";
 import { ethernetService } from "@/lib/api/ethernet";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
 import { caughtMessage } from "@/lib/api-error";
-import { Loader2, AlertTriangle, AlertCircle } from "lucide-react";
 
 interface DeleteEthernetModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  interface: EthernetInterface;
   onSuccess: () => void;
+  interfaceData: EthernetInterface | null;
 }
 
-export function DeleteEthernetModal({
-  open,
-  onOpenChange,
-  interface: iface,
-  onSuccess,
-}: DeleteEthernetModalProps) {
+/** The page passes a `key` that changes per open, so no error survives from the last open. */
+export function DeleteEthernetModal({ open, onOpenChange, onSuccess, interfaceData }: DeleteEthernetModalProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleDelete = async () => {
-    setError(null);
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
+  const handleDelete = async (event: MouseEvent) => {
+    // The action would close the dialog at once; it closes only after the commit lands.
+    event.preventDefault();
+    if (!interfaceData) return;
     setLoading(true);
-
+    setError(null);
     try {
-      await ethernetService.deleteInterface(iface.name);
-
-      // Refresh config cache to remove the deleted interface
-      await ethernetService.refreshConfig();
-
-      onSuccess();
+      // A rejected commit throws, so the dialog stays open with the device error.
+      await ethernetService.deleteInterface(interfaceData.name);
       onOpenChange(false);
+      onSuccess();
     } catch (err) {
       setError(caughtMessage(err, t("delete.failed")));
     } finally {
@@ -53,80 +55,52 @@ export function DeleteEthernetModal({
     }
   };
 
+  if (!interfaceData) return null;
+  const vlanCount = interfaceData.vif.length + interfaceData.vif_s.length;
+  const details = [
+    interfaceData.addresses.length > 0 ? t("delete.addressCount", { count: interfaceData.addresses.length }) : null,
+    vlanCount > 0 ? t("delete.vlanCount", { count: vlanCount }) : null,
+    interfaceData.description,
+  ].filter(Boolean);
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
+        <AlertDialogHeader>
+          <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-destructive" />
-            {tc("deleteInterface")}
-          </DialogTitle>
-          <DialogDescription>
-            {t("delete.confirm")}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="space-y-4">
-          {error && (
-            <div className="bg-destructive/10 border border-destructive/20 rounded-md p-3 flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 text-destructive mt-0.5 shrink-0" />
-              <pre className="whitespace-pre-wrap font-mono text-sm text-destructive">{error}</pre>
-            </div>
-          )}
-
-          <div className="bg-muted p-4 rounded-lg space-y-2">
-            <div className="flex justify-between">
-              <span className="text-sm font-medium">{t("delete.interface")}</span>
-              <code className="text-sm font-mono font-semibold">{iface.name}</code>
-            </div>
-            {iface.description && (
-              <div className="flex justify-between">
-                <span className="text-sm font-medium">{t("delete.description")}</span>
-                <span className="text-sm text-muted-foreground">{iface.description}</span>
-              </div>
+            {t("delete.title", { name: interfaceData.name })}
+          </AlertDialogTitle>
+          <AlertDialogDescription className="space-y-2">
+            <span className="block">{t("delete.confirm")}</span>
+            {details.length > 0 && (
+              <span className="mt-2 block rounded-lg border bg-muted/50 p-3 text-sm text-muted-foreground">
+                {details.join(" · ")}
+              </span>
             )}
-            {iface.addresses.length > 0 && (
-              <div>
-                <span className="text-sm font-medium">{t("delete.ipAddresses")}</span>
-                <div className="mt-1 space-y-1">
-                  {iface.addresses.map((addr, idx) => (
-                    <code
-                      key={idx}
-                      className="block text-xs font-mono px-2 py-1 rounded bg-accent"
-                    >
-                      {addr}
-                    </code>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+          </AlertDialogDescription>
+        </AlertDialogHeader>
 
-          <div className="bg-destructive/10 border border-destructive/20 p-3 rounded-md">
-            <p className="text-sm text-destructive">
-              {t.rich("delete.warning", { strong: (chunks) => <strong>{chunks}</strong> })}
-            </p>
-          </div>
-        </div>
+        <FormErrorLine message={error} />
 
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={loading}
-          >
-            {tc("cancel")}
-          </Button>
-          <Button
-            variant="destructive"
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={loading}>{tc("cancel")}</AlertDialogCancel>
+          <AlertDialogAction
             onClick={handleDelete}
             disabled={loading}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
           >
-            {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            {tc("deleteInterface")}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            {loading ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                {tc("deleting")}
+              </>
+            ) : (
+              tc("deleteInterface")
+            )}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

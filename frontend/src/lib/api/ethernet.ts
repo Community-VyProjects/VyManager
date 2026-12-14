@@ -1,31 +1,44 @@
 /**
- * Ethernet Interface API Service
- * Handles all ethernet interface operations
+ * Ethernet interface API service: capabilities, config, transceiver
+ * diagnostics and the batch write. Every save goes through `batchConfigure`,
+ * which posts nothing for an empty diff and throws a rejected commit's error.
  */
 
 import { apiClient } from "./client";
+import type { ApiError } from "../types/api";
+import { ethernetDeleteOps, ethernetSaveOps, wireOperations, type EthernetForm } from "./ethernet-save-ops";
 import type {
-  EthernetConfigResponse,
   EthernetCapabilities,
-  BatchRequest,
-  VyOSResponse,
-  BatchOperation,
+  EthernetConfigResponse,
+  EthernetInterface,
+  EthernetOp,
   TransceiverStatus,
+  VlanBatchService,
+  VyOSResponse,
 } from "./types/ethernet";
 
-class EthernetService {
-  /**
-   * Get ethernet interface capabilities based on VyOS version
-   */
+const NO_CHANGES: VyOSResponse = { success: true };
+
+/**
+ * The error a rejected commit (HTTP 200, `success: false`) throws: an ApiError
+ * whose `details.detail` is the device's text, the field the network screens'
+ * `caughtMessage` shows (an empty one falls back to their translated text).
+ */
+export function rejectedCommit(result: VyOSResponse): ApiError {
+  const text = result.error || "";
+  return { message: text, status: 200, details: { detail: text } };
+}
+
+class EthernetService implements VlanBatchService {
   async getCapabilities(): Promise<EthernetCapabilities> {
     return apiClient.get<EthernetCapabilities>("/vyos/ethernet/capabilities");
   }
 
-  /**
-   * Get all ethernet interface configurations
-   */
-  async getConfig(): Promise<EthernetConfigResponse> {
-    return apiClient.get<EthernetConfigResponse>("/vyos/ethernet/config");
+  /** Every ethernet interface; `refresh` re-reads the device instead of the cached config. */
+  async getConfig(refresh = false): Promise<EthernetConfigResponse> {
+    return apiClient.get<EthernetConfigResponse>("/vyos/ethernet/config", {
+      refresh: refresh.toString(),
+    });
   }
 
   async getTransceiver(interfaceName: string): Promise<TransceiverStatus> {
@@ -35,117 +48,28 @@ class EthernetService {
   }
 
   /**
-   * Configure ethernet interface using batch operations
+   * Commit one batch on `interfaceName`; each op's arguments are joined with
+   * `:` as the router splits them. An empty list posts nothing. A rejected
+   * commit (HTTP 200 with `success: false`) throws its error as an ApiError.
    */
-  async batchConfigure(request: BatchRequest): Promise<VyOSResponse> {
-    const result = await apiClient.post<VyOSResponse>("/vyos/ethernet/batch", request);
-    if (!result.success) {
-      throw new Error(result.error || "Operation failed");
-    }
+  async batchConfigure(interfaceName: string, operations: EthernetOp[]): Promise<VyOSResponse> {
+    if (operations.length === 0) return NO_CHANGES;
+    const result = await apiClient.post<VyOSResponse>("/vyos/ethernet/batch", {
+      interface: interfaceName,
+      operations: wireOperations(operations, ":"),
+    });
+    if (!result.success) throw rejectedCommit(result);
     return result;
   }
 
-  /**
-   * Create a new ethernet interface with initial configuration
-   */
-  async createInterface(
-    interfaceName: string,
-    config: {
-      description?: string;
-      addresses?: string[];
-      mtu?: string;
-      duplex?: string;
-      speed?: string;
-      vrf?: string;
-      disable?: boolean;
-    }
-  ): Promise<VyOSResponse> {
-    const operations: BatchOperation[] = [];
-
-    if (config.description) {
-      operations.push({ op: "set_description", value: config.description });
-    }
-
-    if (config.addresses && config.addresses.length > 0) {
-      config.addresses.forEach((address) => {
-        operations.push({ op: "set_address", value: address });
-      });
-    }
-
-    if (config.mtu) {
-      operations.push({ op: "set_mtu", value: config.mtu });
-    }
-
-    if (config.duplex) {
-      operations.push({ op: "set_duplex", value: config.duplex });
-    }
-
-    if (config.speed) {
-      operations.push({ op: "set_speed", value: config.speed });
-    }
-
-    if (config.vrf) {
-      operations.push({ op: "set_vrf", value: config.vrf });
-    }
-
-    if (config.disable !== undefined) {
-      operations.push({ op: config.disable ? "disable" : "enable" });
-    }
-
-    return this.batchConfigure({
-      interface: interfaceName,
-      operations,
-    });
+  /** Create (`original` null) or edit an interface: only the changed leaves are sent. */
+  async saveInterface(original: EthernetInterface | null, form: EthernetForm): Promise<VyOSResponse> {
+    const name = original ? original.name : form.name.trim();
+    return this.batchConfigure(name, ethernetSaveOps(original, form));
   }
 
-  /**
-   * Update an existing ethernet interface
-   */
-  async updateInterface(
-    interfaceName: string,
-    operations: BatchOperation[]
-  ): Promise<VyOSResponse> {
-    return this.batchConfigure({
-      interface: interfaceName,
-      operations,
-    });
-  }
-
-  /**
-   * Delete an ethernet interface
-   */
-  async deleteInterface(interfaceName: string): Promise<VyOSResponse> {
-    return this.batchConfigure({
-      interface: interfaceName,
-      operations: [{ op: "delete_interface" }],
-    });
-  }
-
-  /**
-   * Enable an interface
-   */
-  async enableInterface(interfaceName: string): Promise<VyOSResponse> {
-    return this.batchConfigure({
-      interface: interfaceName,
-      operations: [{ op: "enable" }],
-    });
-  }
-
-  /**
-   * Disable an interface
-   */
-  async disableInterface(interfaceName: string): Promise<VyOSResponse> {
-    return this.batchConfigure({
-      interface: interfaceName,
-      operations: [{ op: "disable" }],
-    });
-  }
-
-  /**
-   * Refresh the configuration cache
-   */
-  async refreshConfig(): Promise<{ success: boolean }> {
-    return apiClient.post<{ success: boolean }>("/vyos/config/refresh");
+  async deleteInterface(name: string): Promise<VyOSResponse> {
+    return this.batchConfigure(name, ethernetDeleteOps());
   }
 }
 

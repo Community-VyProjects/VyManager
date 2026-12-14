@@ -267,7 +267,8 @@
     "absentTitle": "未检测到收发器"
   },
   "actions": {
-    "viewDiagnostics": "查看光模块诊断"
+    "viewDiagnostics": "查看光模块诊断",
+    "showVlans": "显示 {name} 的 VLAN"
   },
   "macsec": {
     "static": "静态"

@@ -150,7 +150,7 @@ describe("the interfaces page after a load that failed", () => {
 
     assert.match(inner, /const \[loads\] = useState\(\(\) => new Loads\(\)\);/);
     const load = inner.slice(inner.indexOf("const loadData = async"), inner.indexOf("\n  };", inner.indexOf("const loadData = async")));
-    assert.match(load, /^const loadData = async \(\) => \{\s*const overtaken = loads\.begin\(\);\s*try \{/);
+    assert.match(load, /^const loadData = async \(refresh = false\) => \{\s*const overtaken = loads\.begin\(\);\s*try \{/);
     // Nothing is set between the reads and the question.
     assert.match(load, /await Promise\.all\(\[[\s\S]*?\n      \]\);\s*if \(overtaken\(\)\) \{\s*return;\s*\}\s*set[A-Z]/);
     assert.equal(load.match(/\bawait\b/g)?.length, 1);
@@ -181,9 +181,10 @@ describe("the interfaces page sidebar header", () => {
   });
 
   it("shows a refresh as running until the load begun last has ended", () => {
-    assert.match(header, /onClick=\{\(\) => \{\s*setRefreshing\(true\);\s*void loadData\(\);\s*\}\}\s*disabled=\{loading \|\| refreshing\}/);
+    assert.match(header, /onClick=\{reload\}\s*disabled=\{loading \|\| refreshing\}/);
+    assert.match(inner, /const reload = \(\) => \{\s*setRefreshing\(true\);\s*void loadData\(true\);\s*\};/);
     assert.match(header, /<RefreshCw className=\{`h-4 w-4 \$\{loading \|\| refreshing \? "animate-spin" : ""\}`\} \/>/);
-    // Set by the button alone; cleared by the load alone (under its overtaken() check, see above).
+    // Set by reload alone (the button and every save); cleared by the load alone (under its overtaken() check, see above).
     assert.deepEqual(inner.match(/\bsetRefreshing\([^)]*\)/g)?.sort(), ["setRefreshing(false)", "setRefreshing(true)"]);
   });
 });

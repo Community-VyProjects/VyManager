@@ -1,0 +1,998 @@
+/**
+ * Batch ops and save checks for the ethernet screen: the interface itself and
+ * its vif, vif-s and vif-c sub-interfaces (ethernet or bond parent).
+ *
+ * Each dialog edits one form. A create diffs it against the empty form, an
+ * edit against the loaded config. A changed leaf is set, a cleared leaf is
+ * deleted (never delete-then-set), an untouched leaf emits nothing, and a
+ * `multi:` leaf (address, dhcp-options reject, ipv6 address eui64, eapol
+ * ca-certificate) is diffed by value. A section the edit empties is removed as
+ * one node (`delete_ip`, `delete_dhcpv6_options`, ...). The save check and the
+ * emit read every value through the same normalizer.
+ *
+ * Ops carry their arguments as a list (`EthernetOp`); each service packs them
+ * into the wire value with its own separator (ethernet `:`, bonding `,`).
+ */
+import type {
+  DHCPOptionsConfig,
+  DHCPv6OptionsConfig,
+  EthernetCapabilities,
+  EthernetFeature,
+  EthernetInterface,
+  EthernetOp,
+  EthernetRangeKey,
+  EthernetValueLists,
+  IPConfig,
+  IPv6Config,
+  InterruptCoalescingConfig,
+  SubInterfaceConfig,
+  VIFCConfig,
+  VIFConfig,
+  VIFSConfig,
+  VlanParent,
+  WireBatchOperation,
+} from "./types/ethernet";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { isInterfaceAddress } from "../validators/interface-address";
+import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isIPv4Address } from "../validators/ipv4-address";
+import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { withPendingValue } from "../multi-value-pending";
+
+// ============================================================================
+// Leaf lists
+// ============================================================================
+
+/** The masked value GET /config returns for a stored EAPoL passphrase. */
+export const MASKED_SECRET = "***";
+
+/** MTU a parent or vif-s has when its `mtu` leaf is unset (lab default). */
+export const DEFAULT_MTU = 1500;
+
+export const DHCP_FLAGS = ["mtu", "no_default_route"] as const;
+export const DHCP_VALUES = ["client_id", "default_route_distance", "host_name", "user_class", "vendor_class_id"] as const;
+export const DHCPV6_FLAGS = [
+  "no_release",
+  "no_request_dns",
+  "no_request_domain_name",
+  "parameters_only",
+  "rapid_commit",
+  "temporary",
+] as const;
+export const IP_FLAGS = [
+  "disable_arp_filter",
+  "disable_forwarding",
+  "enable_arp_accept",
+  "enable_arp_announce",
+  "enable_arp_ignore",
+  "enable_directed_broadcast",
+  "enable_proxy_arp",
+  "proxy_arp_pvlan",
+] as const;
+export const IP_VALUES = ["adjust_mss", "arp_cache_timeout", "source_validation"] as const;
+export const IPV6_FLAGS = ["address_autoconf", "address_no_default_link_local", "disable_forwarding"] as const;
+export const IPV6_VALUES = [
+  "accept_dad",
+  "address_interface_identifier",
+  "adjust_mss",
+  "base_reachable_time",
+  "dup_addr_detect_transmits",
+  "source_validation",
+] as const;
+export const OFFLOAD_FLAGS = ["gro", "gso", "hw_tc_offload", "lro", "rfs", "rps", "rx", "sg", "tso"] as const;
+export const COALESCE_FLAGS = ["adaptive_rx", "adaptive_tx", "cqe_mode_rx", "cqe_mode_tx"] as const;
+export const COALESCE_VALUES = [
+  "pkt_rate_high",
+  "pkt_rate_low",
+  "rx_frame_high",
+  "rx_frame_low",
+  "rx_frames",
+  "rx_frames_irq",
+  "rx_usecs",
+  "rx_usecs_high",
+  "rx_usecs_irq",
+  "rx_usecs_low",
+  "sample_interval",
+  "stats_block_usecs",
+  "tx_aggr_max_bytes",
+  "tx_aggr_max_frames",
+  "tx_aggr_time_usecs",
+  "tx_frame_high",
+  "tx_frame_low",
+  "tx_frames",
+  "tx_frames_irq",
+  "tx_usecs",
+  "tx_usecs_high",
+  "tx_usecs_irq",
+  "tx_usecs_low",
+] as const;
+
+export type DhcpFlag = (typeof DHCP_FLAGS)[number];
+export type DhcpValue = (typeof DHCP_VALUES)[number];
+export type Dhcpv6Flag = (typeof DHCPV6_FLAGS)[number];
+export type IpFlag = (typeof IP_FLAGS)[number];
+export type IpValue = (typeof IP_VALUES)[number];
+export type Ipv6Flag = (typeof IPV6_FLAGS)[number];
+export type Ipv6Value = (typeof IPV6_VALUES)[number];
+export type OffloadFlag = (typeof OFFLOAD_FLAGS)[number];
+export type CoalesceFlag = (typeof COALESCE_FLAGS)[number];
+export type CoalesceValue = (typeof COALESCE_VALUES)[number];
+
+/** The served range a coalescing value is checked against: `*-usecs` timers, else counts. */
+export function coalesceRangeKey(field: CoalesceValue): "coalesce_usecs" | "coalesce_count" {
+  return /^(rx|tx)_usecs/.test(field) || field === "tx_aggr_time_usecs" ? "coalesce_usecs" : "coalesce_count";
+}
+
+// ============================================================================
+// Capabilities the shared sub-interface fields read
+// ============================================================================
+
+/** Leaves or editors one parent type or version may lack. */
+export type SubFeature =
+  | "dhcpv6_no_request_dns"
+  | "dhcpv6_no_request_domain_name"
+  | "ipv6_interface_identifier"
+  | "prefix_delegation";
+
+/**
+ * What the shared address/IP/DHCP/mirror fields need, for an ethernet
+ * interface, an ethernet VLAN or a bond VLAN.
+ */
+export interface SubInterfaceCapabilities {
+  supports: Record<SubFeature, boolean>;
+  values: EthernetValueLists;
+  ranges: Record<EthernetRangeKey, NumberRange>;
+  /**
+   * The separator the parent's batch router splits `value` on. With `,` every
+   * comma splits, so a value may not hold one.
+   */
+  separator: ":" | ",";
+}
+
+type Caps = EthernetCapabilities | null | undefined;
+
+/** True only when the device reports the version-only leaf. */
+export function ethernetSupports(caps: Caps, feature: EthernetFeature): boolean {
+  return caps?.features?.[feature]?.supported === true;
+}
+
+/** The sub-interface capabilities of an ethernet interface and its VLANs. */
+export function ethernetSubCapabilities(caps: Caps): SubInterfaceCapabilities | null {
+  if (!caps) return null;
+  return {
+    supports: {
+      dhcpv6_no_request_dns: ethernetSupports(caps, "dhcpv6_no_request_dns"),
+      dhcpv6_no_request_domain_name: ethernetSupports(caps, "dhcpv6_no_request_domain_name"),
+      ipv6_interface_identifier: ethernetSupports(caps, "ipv6_interface_identifier"),
+      prefix_delegation: true,
+    },
+    values: caps.values,
+    ranges: caps.ranges,
+    separator: ":",
+  };
+}
+
+// ============================================================================
+// Forms
+// ============================================================================
+
+export interface PdInterfaceForm {
+  name: string;
+  address: string;
+  sla_id: string;
+}
+
+export interface PdForm {
+  id: string;
+  length: string;
+  interfaces: PdInterfaceForm[];
+}
+
+export type DhcpForm = Record<DhcpFlag, boolean> & Record<DhcpValue, string> & { reject: string[] };
+export type Dhcpv6Form = Record<Dhcpv6Flag, boolean> & { duid: string; pd: PdForm[] };
+export type IpForm = Record<IpFlag, boolean> & Record<IpValue, string>;
+export type Ipv6Form = Record<Ipv6Flag, boolean> & Record<Ipv6Value, string> & { address_eui64: string[] };
+
+/** The leaves an interface and every VLAN level share. */
+export interface SubForm {
+  description: string;
+  addresses: string[];
+  mtu: string;
+  mac: string;
+  vrf: string;
+  disable: boolean;
+  disable_link_detect: boolean;
+  redirect: string;
+  mirror_ingress: string;
+  mirror_egress: string;
+  dhcp_options: DhcpForm;
+  dhcpv6_options: Dhcpv6Form;
+  ip: IpForm;
+  ipv6: Ipv6Form;
+}
+
+export interface EthernetForm extends SubForm {
+  name: string;
+  hw_id: string;
+  duplex: string;
+  speed: string;
+  disable_flow_control: boolean;
+  switchdev: boolean;
+  evpn_uplink: boolean;
+  offload: Record<OffloadFlag, boolean>;
+  ring_buffer: { rx: string; tx: string };
+  interrupt_coalescing: Record<CoalesceFlag, boolean> & Record<CoalesceValue, string>;
+  eapol: { ca_certificate: string[]; certificate: string; passphrase: string };
+}
+
+export type VlanLevel = "vif" | "vif-s" | "vif-c";
+export type VlanConfig = VIFConfig | VIFSConfig | VIFCConfig;
+
+export interface VlanForm extends SubForm {
+  parent: string;
+  /** The vif-s a vif-c sits under (vif-c only). */
+  s_vlan_id: string;
+  vlan_id: string;
+  /** vif only. */
+  egress_qos: string;
+  ingress_qos: string;
+  /** vif-s only. */
+  protocol: string;
+}
+
+const s = (value: string | null | undefined): string => value ?? "";
+
+function flagsOf<K extends string>(keys: readonly K[], source: Partial<Record<K, boolean>> | null | undefined) {
+  return Object.fromEntries(keys.map((k) => [k, source?.[k] ?? false])) as Record<K, boolean>;
+}
+
+function valuesOf<K extends string>(keys: readonly K[], source: Partial<Record<K, string | null>> | null | undefined) {
+  return Object.fromEntries(keys.map((k) => [k, s(source?.[k])])) as Record<K, string>;
+}
+
+function dhcpForm(d: DHCPOptionsConfig | null | undefined): DhcpForm {
+  return { ...flagsOf(DHCP_FLAGS, d), ...valuesOf(DHCP_VALUES, d), reject: [...(d?.reject ?? [])] };
+}
+
+function dhcpv6Form(d: DHCPv6OptionsConfig | null | undefined): Dhcpv6Form {
+  return {
+    ...flagsOf(DHCPV6_FLAGS, d),
+    duid: s(d?.duid),
+    pd: (d?.pd ?? []).map((p) => ({
+      id: p.id,
+      length: s(p.length),
+      interfaces: p.interfaces.map((i) => ({ name: i.name, address: s(i.address), sla_id: s(i.sla_id) })),
+    })),
+  };
+}
+
+function ipForm(d: IPConfig | null | undefined): IpForm {
+  return { ...flagsOf(IP_FLAGS, d), ...valuesOf(IP_VALUES, d) };
+}
+
+function ipv6Form(d: IPv6Config | null | undefined): Ipv6Form {
+  return { ...flagsOf(IPV6_FLAGS, d), ...valuesOf(IPV6_VALUES, d), address_eui64: [...(d?.address_eui64 ?? [])] };
+}
+
+/** The shared leaves of a loaded interface or VLAN, or the empty form. */
+export function subForm(c: SubInterfaceConfig | null): SubForm {
+  return {
+    description: s(c?.description),
+    addresses: [...(c?.addresses ?? [])],
+    mtu: s(c?.mtu),
+    mac: s(c?.mac),
+    vrf: s(c?.vrf),
+    disable: c?.disable ?? false,
+    disable_link_detect: c?.disable_link_detect ?? false,
+    redirect: s(c?.redirect),
+    mirror_ingress: s(c?.mirror?.ingress),
+    mirror_egress: s(c?.mirror?.egress),
+    dhcp_options: dhcpForm(c?.dhcp_options),
+    dhcpv6_options: dhcpv6Form(c?.dhcpv6_options),
+    ip: ipForm(c?.ip),
+    ipv6: ipv6Form(c?.ipv6),
+  };
+}
+
+/** The ethernet dialog's starting form: the loaded interface, or a new one named `name`. */
+export function ethernetForm(existing: EthernetInterface | null, name = ""): EthernetForm {
+  const ic = existing?.interrupt_coalescing as Partial<InterruptCoalescingConfig> | undefined;
+  return {
+    ...subForm(existing),
+    name: existing ? existing.name : name,
+    hw_id: s(existing?.hw_id),
+    duplex: s(existing?.duplex),
+    speed: s(existing?.speed),
+    disable_flow_control: existing?.disable_flow_control ?? false,
+    switchdev: existing?.switchdev ?? false,
+    evpn_uplink: existing?.evpn?.uplink ?? false,
+    offload: flagsOf(OFFLOAD_FLAGS, existing?.offload),
+    ring_buffer: { rx: s(existing?.ring_buffer?.rx), tx: s(existing?.ring_buffer?.tx) },
+    interrupt_coalescing: { ...flagsOf(COALESCE_FLAGS, ic), ...valuesOf(COALESCE_VALUES, ic) },
+    eapol: {
+      ca_certificate: [...(existing?.eapol?.ca_certificate ?? [])],
+      certificate: s(existing?.eapol?.certificate),
+      passphrase: s(existing?.eapol?.passphrase),
+    },
+  };
+}
+
+/** Where a VLAN sits: its parent, and for a vif-c the vif-s above it. */
+export interface VlanPlace {
+  parent: string;
+  sVlanId?: string;
+}
+
+/** The VLAN dialog's starting form: the loaded VLAN, or a new one under `place`. */
+export function vlanForm(existing: VlanConfig | null, place: VlanPlace = { parent: "" }): VlanForm {
+  const vif = existing && "egress_qos" in existing ? existing : null;
+  const vifS = existing && "protocol" in existing ? existing : null;
+  return {
+    ...subForm(existing),
+    parent: place.parent,
+    s_vlan_id: s(place.sVlanId),
+    vlan_id: s(existing?.vlan_id),
+    egress_qos: s(vif?.egress_qos),
+    ingress_qos: s(vif?.ingress_qos),
+    protocol: s(vifS?.protocol),
+  };
+}
+
+// ============================================================================
+// Add-box text typed but not added
+// ============================================================================
+
+export interface SubDrafts {
+  addresses: string;
+  reject: string;
+  eui64: string;
+}
+
+export const NO_DRAFTS: SubDrafts = { addresses: "", reject: "", eui64: "" };
+
+/** The form with each list's pending add-box text merged in. */
+export function withDrafts<F extends SubForm>(form: F, drafts: SubDrafts): F {
+  return {
+    ...form,
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    dhcp_options: { ...form.dhcp_options, reject: withPendingValue(form.dhcp_options.reject, drafts.reject) },
+    ipv6: { ...form.ipv6, address_eui64: withPendingValue(form.ipv6.address_eui64, drafts.eui64) },
+  };
+}
+
+// ============================================================================
+// Prefix delegation rows
+// ============================================================================
+
+/** A new PD row: the lowest id used by no row on screen and no stored PD. */
+export function newPdRow(rows: PdForm[], stored: PdForm[]): PdForm {
+  const used = new Set([...rows, ...stored].map((p) => p.id.trim()));
+  let id = 0;
+  while (used.has(String(id))) id += 1;
+  return { id: String(id), length: "", interfaces: [{ name: "", address: "", sla_id: "" }] };
+}
+
+// ============================================================================
+// Normalizer (read by both the save check and the emit)
+// ============================================================================
+
+const text = (value: string | null | undefined): string => (value ?? "").trim();
+
+/** Trimmed, non-empty, de-duplicated list in input order. */
+function list(values: string[]): string[] {
+  const out: string[] = [];
+  for (const value of values) {
+    const v = text(value);
+    if (v && !out.includes(v)) out.push(v);
+  }
+  return out;
+}
+
+function trimValues<T extends object>(obj: T): T {
+  const out: Record<string, unknown> = { ...(obj as Record<string, unknown>) };
+  for (const [k, v] of Object.entries(obj)) if (typeof v === "string") out[k] = v.trim();
+  return out as T;
+}
+
+function normalizePd(rows: PdForm[]): PdForm[] {
+  return rows.map((p) => ({
+    id: text(p.id),
+    length: text(p.length),
+    // A row the user added and never filled is dropped.
+    interfaces: p.interfaces
+      .map((i) => ({ name: text(i.name), address: text(i.address), sla_id: text(i.sla_id) }))
+      .filter((i) => i.name || i.address || i.sla_id),
+  }));
+}
+
+function normalizeSub<F extends SubForm>(f: F): F {
+  const trimmed: F = trimValues(f);
+  return {
+    ...trimmed,
+    addresses: list(f.addresses),
+    dhcp_options: { ...trimValues(f.dhcp_options), reject: list(f.dhcp_options.reject) },
+    dhcpv6_options: { ...trimValues(f.dhcpv6_options), pd: normalizePd(f.dhcpv6_options.pd) },
+    ip: trimValues(f.ip),
+    ipv6: { ...trimValues(f.ipv6), address_eui64: list(f.ipv6.address_eui64) },
+  };
+}
+
+function normalizeEthernet(f: EthernetForm): EthernetForm {
+  const n = normalizeSub(f);
+  return {
+    ...n,
+    ring_buffer: trimValues(f.ring_buffer),
+    interrupt_coalescing: trimValues(f.interrupt_coalescing),
+    // The passphrase is sent as typed; only the mask check reads it as a whole.
+    eapol: { ...f.eapol, certificate: text(f.eapol.certificate), ca_certificate: list(f.eapol.ca_certificate) },
+  };
+}
+
+function normalizeVlan(f: VlanForm): VlanForm {
+  return normalizeSub(f);
+}
+
+// ============================================================================
+// Emit
+// ============================================================================
+
+/** Leaves the interface level names `interface_<leaf>`; VLAN levels name them `<prefix><leaf>`. */
+const TOP_BASIC = new Set(["address", "description", "mtu", "mac", "vrf", "disable", "duplex", "speed", "hw_id"]);
+
+type Prefix = "" | "vif_" | "vif_s_" | "vif_c_";
+
+const LEVEL_PREFIX: Record<VlanLevel, Prefix> = { vif: "vif_", "vif-s": "vif_s_", "vif-c": "vif_c_" };
+const LEVEL_TAG: Record<VlanLevel, string> = { vif: "vif", "vif-s": "vif_s", "vif-c": "vif_c" };
+
+class Emitter {
+  readonly ops: EthernetOp[] = [];
+
+  constructor(private readonly prefix: Prefix, private readonly ids: string[]) {}
+
+  private name(leaf: string): string {
+    return this.prefix + (this.prefix === "" && TOP_BASIC.has(leaf) ? `interface_${leaf}` : leaf);
+  }
+
+  set(leaf: string, ...args: string[]): void {
+    this.ops.push({ op: `set_${this.name(leaf)}`, args: [...this.ids, ...args] });
+  }
+
+  del(leaf: string, ...args: string[]): void {
+    this.ops.push({ op: `delete_${this.name(leaf)}`, args: [...this.ids, ...args] });
+  }
+
+  /** Single-value leaf: set when changed, delete when cleared. */
+  leaf(leaf: string, before: string, after: string): void {
+    if (before === after) return;
+    if (after) this.set(leaf, after);
+    else this.del(leaf);
+  }
+
+  /** Valueless leaf: set when turned on, delete when turned off. */
+  flag(leaf: string, before: boolean, after: boolean): void {
+    if (before === after) return;
+    if (after) this.set(leaf);
+    else this.del(leaf);
+  }
+
+  /** `multi:` leaf diffed by value. */
+  multi(leaf: string, before: string[], after: string[]): void {
+    for (const v of before) if (!after.includes(v)) this.del(leaf, v);
+    for (const v of after) if (!before.includes(v)) this.set(leaf, v);
+  }
+
+  /** A section the edit empties is deleted as one node; otherwise its leaves are diffed. */
+  section(name: string, beforeEmpty: boolean, afterEmpty: boolean, leaves: () => void): void {
+    if (!beforeEmpty && afterEmpty) this.del(name);
+    else leaves();
+  }
+}
+
+const noFlags = (obj: Record<string, unknown>, keys: readonly string[]) => keys.every((k) => !obj[k]);
+const noValues = (obj: Record<string, unknown>, keys: readonly string[]) => keys.every((k) => !obj[k]);
+
+function dhcpEmpty(d: DhcpForm): boolean {
+  return noFlags(d, DHCP_FLAGS) && noValues(d, DHCP_VALUES) && d.reject.length === 0;
+}
+
+function dhcpv6Empty(d: Dhcpv6Form): boolean {
+  return noFlags(d, DHCPV6_FLAGS) && !d.duid && d.pd.length === 0;
+}
+
+function ipEmpty(d: IpForm): boolean {
+  return noFlags(d, IP_FLAGS) && noValues(d, IP_VALUES);
+}
+
+function ipv6Empty(d: Ipv6Form): boolean {
+  return noFlags(d, IPV6_FLAGS) && noValues(d, IPV6_VALUES) && d.address_eui64.length === 0;
+}
+
+function pdOps(e: Emitter, before: PdForm[], after: PdForm[]): void {
+  const stored = new Map(before.map((p) => [p.id, p]));
+  const kept = new Set(after.map((p) => p.id));
+  for (const p of before) if (!kept.has(p.id)) e.del("dhcpv6_options_pd", p.id);
+  for (const p of after) {
+    const old = stored.get(p.id);
+    if (!old) {
+      // A PD exists only through an interface; set the interfaces first.
+      for (const i of p.interfaces) {
+        e.set("dhcpv6_options_pd_interface", p.id, i.name);
+        if (i.address) e.set("dhcpv6_options_pd_interface_address", p.id, i.name, i.address);
+        if (i.sla_id) e.set("dhcpv6_options_pd_interface_sla_id", p.id, i.name, i.sla_id);
+      }
+      if (p.length) e.set("dhcpv6_options_pd_length", p.id, p.length);
+      continue;
+    }
+    // A PD without an interface fails verify, so removing its last interface removes the PD.
+    if (p.interfaces.length === 0) {
+      e.del("dhcpv6_options_pd", p.id);
+      continue;
+    }
+    if (old.length !== p.length) {
+      if (p.length) e.set("dhcpv6_options_pd_length", p.id, p.length);
+      else e.del("dhcpv6_options_pd_length", p.id);
+    }
+    const oldIfaces = new Map(old.interfaces.map((i) => [i.name, i]));
+    const keptIfaces = new Set(p.interfaces.map((i) => i.name));
+    for (const i of old.interfaces) if (!keptIfaces.has(i.name)) e.del("dhcpv6_options_pd_interface", p.id, i.name);
+    for (const i of p.interfaces) {
+      const was = oldIfaces.get(i.name);
+      if (!was) e.set("dhcpv6_options_pd_interface", p.id, i.name);
+      const pairs: [string, string, string][] = [
+        ["dhcpv6_options_pd_interface_address", was?.address ?? "", i.address],
+        ["dhcpv6_options_pd_interface_sla_id", was?.sla_id ?? "", i.sla_id],
+      ];
+      for (const [leaf, from, to] of pairs) {
+        if (from === to) continue;
+        if (to) e.set(leaf, p.id, i.name, to);
+        else e.del(leaf, p.id, i.name);
+      }
+    }
+  }
+}
+
+function subOps(e: Emitter, b: SubForm, a: SubForm, mirrorNode: boolean): void {
+  e.leaf("description", b.description, a.description);
+  e.multi("address", b.addresses, a.addresses);
+  e.leaf("mtu", b.mtu, a.mtu);
+  e.leaf("mac", b.mac, a.mac);
+  e.leaf("vrf", b.vrf, a.vrf);
+  e.flag("disable", b.disable, a.disable);
+  e.flag("disable_link_detect", b.disable_link_detect, a.disable_link_detect);
+
+  // Deleting both mirror leaves leaves a bare `mirror {}` that still blocks
+  // redirect, so a mirror that ends empty is removed as one node.
+  const leavesBefore = Boolean(b.mirror_ingress || b.mirror_egress);
+  const leavesAfter = Boolean(a.mirror_ingress || a.mirror_egress);
+  if ((mirrorNode || leavesBefore) && !leavesAfter && (leavesBefore || a.redirect)) {
+    e.del("mirror");
+  } else {
+    e.leaf("mirror_ingress", b.mirror_ingress, a.mirror_ingress);
+    e.leaf("mirror_egress", b.mirror_egress, a.mirror_egress);
+  }
+  e.leaf("redirect", b.redirect, a.redirect);
+
+  const bd = b.dhcp_options;
+  const ad = a.dhcp_options;
+  e.section("dhcp_options", dhcpEmpty(bd), dhcpEmpty(ad), () => {
+    for (const k of DHCP_VALUES) e.leaf(`dhcp_options_${k}`, bd[k], ad[k]);
+    for (const k of DHCP_FLAGS) e.flag(`dhcp_options_${k}`, bd[k], ad[k]);
+    e.multi("dhcp_options_reject", bd.reject, ad.reject);
+  });
+
+  const b6 = b.dhcpv6_options;
+  const a6 = a.dhcpv6_options;
+  e.section("dhcpv6_options", dhcpv6Empty(b6), dhcpv6Empty(a6), () => {
+    e.leaf("dhcpv6_options_duid", b6.duid, a6.duid);
+    for (const k of DHCPV6_FLAGS) e.flag(`dhcpv6_options_${k}`, b6[k], a6[k]);
+    pdOps(e, b6.pd, a6.pd);
+  });
+
+  e.section("ip", ipEmpty(b.ip), ipEmpty(a.ip), () => {
+    for (const k of IP_VALUES) e.leaf(`ip_${k}`, b.ip[k], a.ip[k]);
+    for (const k of IP_FLAGS) e.flag(`ip_${k}`, b.ip[k], a.ip[k]);
+  });
+
+  e.section("ipv6", ipv6Empty(b.ipv6), ipv6Empty(a.ipv6), () => {
+    for (const k of IPV6_VALUES) e.leaf(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
+    for (const k of IPV6_FLAGS) e.flag(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
+    e.multi("ipv6_address_eui64", b.ipv6.address_eui64, a.ipv6.address_eui64);
+  });
+}
+
+function eapolEmpty(e: EthernetForm["eapol"]): boolean {
+  return !e.certificate && e.ca_certificate.length === 0 && !e.passphrase;
+}
+
+/**
+ * Ops that turn the loaded interface (null: none) into the form. A create
+ * starts with the bare `set_interface`, which commits alone. Run
+ * `ethernetProblem` first.
+ */
+export function ethernetSaveOps(original: EthernetInterface | null, form: EthernetForm): EthernetOp[] {
+  const b = normalizeEthernet(ethernetForm(original));
+  const a = normalizeEthernet(form);
+  const e = new Emitter("", []);
+  if (!original) e.ops.push({ op: "set_interface", args: [] });
+  subOps(e, b, a, original?.mirror.configured ?? false);
+  e.leaf("hw_id", b.hw_id, a.hw_id);
+  e.leaf("speed", b.speed, a.speed);
+  e.leaf("duplex", b.duplex, a.duplex);
+  e.flag("disable_flow_control", b.disable_flow_control, a.disable_flow_control);
+  e.flag("switchdev", b.switchdev, a.switchdev);
+
+  e.section("offload", noFlags(b.offload, OFFLOAD_FLAGS), noFlags(a.offload, OFFLOAD_FLAGS), () => {
+    for (const k of OFFLOAD_FLAGS) e.flag(`offload_${k}`, b.offload[k], a.offload[k]);
+  });
+  const rbEmpty = (r: { rx: string; tx: string }) => !r.rx && !r.tx;
+  e.section("ring_buffer", rbEmpty(b.ring_buffer), rbEmpty(a.ring_buffer), () => {
+    e.leaf("ring_buffer_rx", b.ring_buffer.rx, a.ring_buffer.rx);
+    e.leaf("ring_buffer_tx", b.ring_buffer.tx, a.ring_buffer.tx);
+  });
+  const bi = b.interrupt_coalescing;
+  const ai = a.interrupt_coalescing;
+  const icEmpty = (ic: typeof bi) => noFlags(ic, COALESCE_FLAGS) && noValues(ic, COALESCE_VALUES);
+  e.section("interrupt_coalescing", icEmpty(bi), icEmpty(ai), () => {
+    for (const k of COALESCE_VALUES) e.leaf(`interrupt_coalescing_${k}`, bi[k], ai[k]);
+    for (const k of COALESCE_FLAGS) e.flag(`interrupt_coalescing_${k}`, bi[k], ai[k]);
+  });
+
+  // `evpn` holds only `uplink`: turning it off removes the node, so no bare `evpn {}` stays.
+  if (b.evpn_uplink && !a.evpn_uplink) e.del("evpn");
+  else if (!b.evpn_uplink && a.evpn_uplink) e.set("evpn_uplink");
+
+  // A bare `eapol {}` fails verify, and `certificate` cannot be deleted while
+  // other eapol leaves stay, so clearing EAPoL or its certificate deletes the
+  // node. The stored passphrase loads as the mask: unchanged it emits nothing.
+  const eapolNode = (original?.eapol.configured ?? false) || !eapolEmpty(b.eapol);
+  const certificateCleared = Boolean(b.eapol.certificate) && !a.eapol.certificate;
+  e.section("eapol", !eapolNode, eapolEmpty(a.eapol) || certificateCleared, () => {
+    e.leaf("eapol_certificate", b.eapol.certificate, a.eapol.certificate);
+    e.multi("eapol_ca_certificate", b.eapol.ca_certificate, a.eapol.ca_certificate);
+    e.leaf("eapol_passphrase", b.eapol.passphrase, a.eapol.passphrase);
+  });
+  return e.ops;
+}
+
+export function ethernetDeleteOps(): EthernetOp[] {
+  return [{ op: "delete_interface", args: [] }];
+}
+
+/** The VLAN ids that follow the interface in every op of this VLAN. */
+function vlanIds(level: VlanLevel, f: VlanForm): string[] {
+  return level === "vif-c" ? [f.s_vlan_id, f.vlan_id] : [f.vlan_id];
+}
+
+/**
+ * Ops that turn the loaded VLAN (null: none) into the form. A create starts
+ * with the bare `set_vif` / `set_vif_s` / `set_vif_c`; an edit never deletes
+ * and re-creates the VLAN. Run `vlanProblem` first.
+ */
+export function vlanSaveOps(level: VlanLevel, original: VlanConfig | null, form: VlanForm): EthernetOp[] {
+  const a = normalizeVlan(form);
+  const b = normalizeVlan(vlanForm(original, { parent: a.parent, sVlanId: a.s_vlan_id }));
+  const ids = vlanIds(level, a);
+  const e = new Emitter(LEVEL_PREFIX[level], ids);
+  if (!original) e.ops.push({ op: `set_${LEVEL_TAG[level]}`, args: ids });
+  subOps(e, b, a, original?.mirror.configured ?? false);
+  if (level === "vif") {
+    e.leaf("egress_qos", b.egress_qos, a.egress_qos);
+    e.leaf("ingress_qos", b.ingress_qos, a.ingress_qos);
+  }
+  if (level === "vif-s") e.leaf("protocol", b.protocol, a.protocol);
+  return e.ops;
+}
+
+/** Remove a whole VLAN (`ids`: the VLAN id, or the S and C ids of a vif-c). */
+export function vlanDeleteOps(level: VlanLevel, ids: string[]): EthernetOp[] {
+  return [{ op: `delete_${LEVEL_TAG[level]}`, args: ids }];
+}
+
+/** Ops as a batch router takes them: the arguments joined by its separator. */
+export function wireOperations(ops: EthernetOp[], separator: string): WireBatchOperation[] {
+  return ops.map((o) => (o.args.length ? { op: o.op, value: o.args.join(separator) } : { op: o.op }));
+}
+
+/** The full name of a VLAN (`eth0.10`, `eth0.200.30`). */
+export function vlanFullName(level: VlanLevel, f: Pick<VlanForm, "parent" | "s_vlan_id" | "vlan_id">): string {
+  const parent = f.parent.trim();
+  return level === "vif-c"
+    ? `${parent}.${f.s_vlan_id.trim()}.${f.vlan_id.trim()}`
+    : `${parent}.${f.vlan_id.trim()}`;
+}
+
+// ============================================================================
+// Save checks
+// ============================================================================
+
+/** The dialog area a problem's field sits in, so the dialog can show that tab. */
+export type ProblemArea = "basic" | "ip" | "dhcp" | "advanced" | "eapol";
+
+/** Plain numeric fields whose message is the shared `{field} ... {min} to {max}` line. */
+export type RangeField =
+  | "mtu"
+  | "vlanId"
+  | "defaultRouteDistance"
+  | "arpCacheTimeout"
+  | "baseReachableTime"
+  | "dadTransmits"
+  | "ringBufferRx"
+  | "ringBufferTx"
+  | CoalesceValue;
+
+export type EthernetProblemKey =
+  | "capabilitiesMissing"
+  | "nameRequired"
+  | "range"
+  | "descriptionTooLong"
+  | "descriptionComma"
+  | "addressInvalid"
+  | "macInvalid"
+  | "hwIdInvalid"
+  | "mtuAboveParent"
+  | "mtuBelowVlan"
+  | "speedDuplexMismatch"
+  | "mirrorWithRedirect"
+  | "clientIdInvalid"
+  | "hostNameInvalid"
+  | "userClassInvalid"
+  | "vendorClassIdInvalid"
+  | "rejectInvalid"
+  | "duidInvalid"
+  | "temporaryWithParametersOnly"
+  | "pdIdInvalid"
+  | "pdIdDuplicate"
+  | "pdLengthRange"
+  | "pdInterfaceRequired"
+  | "pdInterfaceNameRequired"
+  | "pdInterfaceDuplicate"
+  | "pdAddressRange"
+  | "pdSlaIdRange"
+  | "pdSlaIdDuplicate"
+  | "ipAdjustMssInvalid"
+  | "ipv6AdjustMssInvalid"
+  | "eui64Invalid"
+  | "interfaceIdentifierInvalid"
+  | "eapolCertificateRequired"
+  | "passphraseMask"
+  | "parentRequired"
+  | "sVlanRequired"
+  | "vlanIdExists"
+  | "egressQosInvalid"
+  | "ingressQosInvalid";
+
+export interface EthernetProblem {
+  key: EthernetProblemKey;
+  area: ProblemArea;
+  values?: Record<string, string | number>;
+  /** Set for `range`: which field. */
+  field?: RangeField;
+}
+
+function problem(
+  key: EthernetProblemKey,
+  area: ProblemArea,
+  values?: Record<string, string | number>,
+): EthernetProblem {
+  return values ? { key, area, values } : { key, area };
+}
+
+function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange): EthernetProblem {
+  return { key: "range", area, field, values: { min: range.min, max: range.max } };
+}
+
+const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
+const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
+const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
+const DHCP_HEX_RE = /^([a-fA-F0-9]{2}:){2,}[a-fA-F0-9]{2}$/;
+const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
+const INTERFACE_IDENTIFIER_RE = /^::[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){0,3}$/;
+const QOS_RE = /^[:0-7 ]+$/;
+
+const dhcpText = (v: string) => DHCP_TEXT_RE.test(v) || DHCP_HEX_RE.test(v);
+const utf8Bytes = (v: string) => new TextEncoder().encode(v).length;
+
+function adjustMssOk(value: string, caps: SubInterfaceCapabilities): boolean {
+  return !value || caps.values.adjust_mss_keywords.includes(value) || (/^\d+$/.test(value) && inRange(value, caps.ranges.adjust_mss));
+}
+
+/** Effective MTU of a node whose `mtu` may be unset. */
+function effectiveMtu(mtu: string | null | undefined): number {
+  return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : DEFAULT_MTU;
+}
+
+/**
+ * Checks of the leaves every level shares. `stored` is the loaded form
+ * (normalized) or null on create: an address or EUI-64 prefix already on the
+ * device is not re-checked by the stricter client rules.
+ */
+function subProblem(stored: SubForm | null, n: SubForm, caps: SubInterfaceCapabilities): EthernetProblem | null {
+  const r = caps.ranges;
+  const added = (value: string, before: string[] | undefined) => !before?.includes(value);
+  if (utf8Bytes(n.description) > r.description_bytes.max) {
+    return problem("descriptionTooLong", "basic", { max: r.description_bytes.max });
+  }
+  if (caps.separator === "," && n.description.includes(",")) return problem("descriptionComma", "basic");
+  for (const value of n.addresses) {
+    if (caps.values.address_keywords.includes(value)) continue;
+    if (added(value, stored?.addresses) && !isInterfaceAddress(value)) {
+      return problem("addressInvalid", "basic", { value });
+    }
+  }
+  if (!inRange(n.mtu, r.mtu)) return rangeProblem("mtu", "basic", r.mtu);
+  if (n.mac && !MAC_RE.test(n.mac)) return problem("macInvalid", "basic");
+
+  // IPv4 / IPv6
+  if (!adjustMssOk(n.ip.adjust_mss, caps)) {
+    return problem("ipAdjustMssInvalid", "ip", { ...r.adjust_mss, keywords: caps.values.adjust_mss_keywords.join(", ") });
+  }
+  if (!inRange(n.ip.arp_cache_timeout, r.arp_cache_timeout)) {
+    return rangeProblem("arpCacheTimeout", "ip", r.arp_cache_timeout);
+  }
+  if (!adjustMssOk(n.ipv6.adjust_mss, caps)) {
+    return problem("ipv6AdjustMssInvalid", "ip", { ...r.adjust_mss, keywords: caps.values.adjust_mss_keywords.join(", ") });
+  }
+  if (!inRange(n.ipv6.base_reachable_time, r.base_reachable_time)) {
+    return rangeProblem("baseReachableTime", "ip", r.base_reachable_time);
+  }
+  if (!inRange(n.ipv6.dup_addr_detect_transmits, r.dup_addr_detect_transmits)) {
+    return rangeProblem("dadTransmits", "ip", r.dup_addr_detect_transmits);
+  }
+  if (n.ipv6.address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(n.ipv6.address_interface_identifier)) {
+    return problem("interfaceIdentifierInvalid", "ip");
+  }
+  for (const value of n.ipv6.address_eui64) {
+    if (added(value, stored?.ipv6.address_eui64) && !isEui64Prefix(value)) {
+      return problem("eui64Invalid", "ip", { value });
+    }
+  }
+
+  // DHCP / DHCPv6
+  const d = n.dhcp_options;
+  if (d.client_id && !dhcpText(d.client_id)) return problem("clientIdInvalid", "dhcp");
+  if (d.host_name && !HOST_NAME_RE.test(d.host_name)) return problem("hostNameInvalid", "dhcp");
+  if (d.user_class && !dhcpText(d.user_class)) return problem("userClassInvalid", "dhcp");
+  if (d.vendor_class_id && !dhcpText(d.vendor_class_id)) return problem("vendorClassIdInvalid", "dhcp");
+  if (!inRange(d.default_route_distance, r.dhcp_default_route_distance)) {
+    return rangeProblem("defaultRouteDistance", "dhcp", r.dhcp_default_route_distance);
+  }
+  for (const value of d.reject) {
+    if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("rejectInvalid", "dhcp", { value });
+  }
+  const d6 = n.dhcpv6_options;
+  if (d6.duid && !DUID_RE.test(d6.duid)) return problem("duidInvalid", "dhcp");
+  if (d6.temporary && d6.parameters_only) return problem("temporaryWithParametersOnly", "dhcp");
+  const storedPds = new Set((stored?.dhcpv6_options.pd ?? []).map((p) => p.id));
+  const seenPds = new Set<string>();
+  for (const p of d6.pd) {
+    if (!p.id || !/^\d+$/.test(p.id) || !inRange(p.id, r.pd_id)) {
+      return problem("pdIdInvalid", "dhcp", { id: p.id, min: r.pd_id.min, max: r.pd_id.max });
+    }
+    if (seenPds.has(p.id)) return problem("pdIdDuplicate", "dhcp", { id: p.id });
+    seenPds.add(p.id);
+    if (!inRange(p.length, r.pd_length)) {
+      return problem("pdLengthRange", "dhcp", { id: p.id, min: r.pd_length.min, max: r.pd_length.max });
+    }
+    // A stored PD emptied of interfaces is removed; a new one cannot exist without one.
+    if (p.interfaces.length === 0 && !storedPds.has(p.id)) return problem("pdInterfaceRequired", "dhcp", { id: p.id });
+    const names = new Set<string>();
+    const slaIds = new Set<string>();
+    for (const i of p.interfaces) {
+      if (!i.name) return problem("pdInterfaceNameRequired", "dhcp", { id: p.id });
+      if (names.has(i.name)) return problem("pdInterfaceDuplicate", "dhcp", { id: p.id, name: i.name });
+      names.add(i.name);
+      const at = { id: p.id, name: i.name };
+      if (!inRange(i.address, r.pd_interface_address)) {
+        return problem("pdAddressRange", "dhcp", { ...at, min: r.pd_interface_address.min, max: r.pd_interface_address.max });
+      }
+      if (!inRange(i.sla_id, r.pd_sla_id)) {
+        return problem("pdSlaIdRange", "dhcp", { ...at, min: r.pd_sla_id.min, max: r.pd_sla_id.max });
+      }
+      if (i.sla_id) {
+        const key = String(Number(i.sla_id));
+        if (slaIds.has(key)) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: i.sla_id });
+        slaIds.add(key);
+      }
+    }
+  }
+
+  // Mirror / redirect
+  if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect", "advanced");
+  return null;
+}
+
+/** The first reason the lab would reject this ethernet save, or null. */
+export function ethernetProblem(
+  original: EthernetInterface | null,
+  form: EthernetForm,
+  caps: Caps,
+): EthernetProblem | null {
+  const sub = ethernetSubCapabilities(caps);
+  if (!caps || !sub) return problem("capabilitiesMissing", "basic");
+  const n = normalizeEthernet(form);
+  const stored = original ? normalizeEthernet(ethernetForm(original)) : null;
+  if (!original && !n.name) return problem("nameRequired", "basic");
+  const shared = subProblem(stored, n, sub);
+  if (shared) return shared;
+  if (n.hw_id && !MAC_RE.test(n.hw_id)) return problem("hwIdInvalid", "basic");
+  // Unset speed and duplex are `auto`; the lab wants both auto or both fixed.
+  if (((n.speed || "auto") === "auto") !== ((n.duplex || "auto") === "auto")) {
+    return problem("speedDuplexMismatch", "basic");
+  }
+  const parentMtu = effectiveMtu(n.mtu);
+  for (const v of [...(original?.vif ?? []), ...(original?.vif_s ?? [])]) {
+    if (v.mtu && effectiveMtu(v.mtu) > parentMtu) {
+      return problem("mtuBelowVlan", "basic", { vlan: `${original!.name}.${v.vlan_id}`, mtu: v.mtu });
+    }
+  }
+  const rb = caps.ranges.ring_buffer;
+  if (!inRange(n.ring_buffer.rx, rb)) return rangeProblem("ringBufferRx", "advanced", rb);
+  if (!inRange(n.ring_buffer.tx, rb)) return rangeProblem("ringBufferTx", "advanced", rb);
+  for (const k of COALESCE_VALUES) {
+    const range = caps.ranges[coalesceRangeKey(k)];
+    if (!inRange(n.interrupt_coalescing[k], range)) return rangeProblem(k, "advanced", range);
+  }
+  const eapol = n.eapol;
+  const storedPassphrase = stored?.eapol.passphrase === MASKED_SECRET;
+  if (eapol.passphrase.includes(MASKED_SECRET) && !(storedPassphrase && eapol.passphrase === MASKED_SECRET)) {
+    return problem("passphraseMask", "eapol");
+  }
+  // Clearing a stored certificate removes EAPoL; new leaves without one cannot commit.
+  if (!eapolEmpty(eapol) && !eapol.certificate && !stored?.eapol.certificate) {
+    return problem("eapolCertificateRequired", "eapol");
+  }
+  return null;
+}
+
+/** The first reason the lab would reject this VLAN save, or null. */
+export function vlanProblem(
+  level: VlanLevel,
+  original: VlanConfig | null,
+  form: VlanForm,
+  caps: SubInterfaceCapabilities | null,
+  parents: VlanParent[],
+): EthernetProblem | null {
+  if (!caps) return problem("capabilitiesMissing", "basic");
+  const n = normalizeVlan(form);
+  const parent = parents.find((p) => p.name === n.parent);
+  if (!parent) return problem("parentRequired", "basic");
+  const sVlan = level === "vif-c" ? parent.vif_s.find((v) => v.vlan_id === n.s_vlan_id) : undefined;
+  if (level === "vif-c" && !sVlan) return problem("sVlanRequired", "basic");
+  const idRange = caps.ranges.vlan_id;
+  if (!n.vlan_id || !inRange(n.vlan_id, idRange)) return rangeProblem("vlanId", "basic", idRange);
+  if (!original) {
+    // vif and vif-s share one VLAN id space on the parent.
+    const taken =
+      level === "vif-c"
+        ? (sVlan?.vif_c ?? []).map((c) => c.vlan_id)
+        : [...parent.vif.map((v) => v.vlan_id), ...parent.vif_s.map((v) => v.vlan_id)];
+    if (taken.some((id) => Number(id) === Number(n.vlan_id))) {
+      return problem("vlanIdExists", "basic", { vlan: vlanFullName(level, n) });
+    }
+  }
+  const stored = original ? normalizeVlan(vlanForm(original, { parent: n.parent, sVlanId: n.s_vlan_id })) : null;
+  const shared = subProblem(stored, n, caps);
+  if (shared) return shared;
+  if (n.mtu) {
+    const limits = [{ name: parent.name, mtu: effectiveMtu(parent.mtu) }];
+    if (sVlan) limits.push({ name: `${parent.name}.${sVlan.vlan_id}`, mtu: effectiveMtu(sVlan.mtu) });
+    for (const limit of limits) {
+      if (Number(n.mtu) > limit.mtu) {
+        return problem("mtuAboveParent", "basic", { vlan: vlanFullName(level, n), parent: limit.name, mtu: limit.mtu });
+      }
+    }
+  }
+  if (level === "vif-s" && original && "vif_c" in original) {
+    const own = effectiveMtu(n.mtu);
+    for (const c of original.vif_c) {
+      if (c.mtu && effectiveMtu(c.mtu) > own) {
+        return problem("mtuBelowVlan", "basic", { vlan: `${n.parent}.${n.vlan_id}.${c.vlan_id}`, mtu: c.mtu });
+      }
+    }
+  }
+  if (level === "vif") {
+    if (n.egress_qos && !QOS_RE.test(n.egress_qos)) return problem("egressQosInvalid", "basic");
+    if (n.ingress_qos && !QOS_RE.test(n.ingress_qos)) return problem("ingressQosInvalid", "basic");
+  }
+  return null;
+}
