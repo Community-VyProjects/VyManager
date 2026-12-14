@@ -55,6 +55,10 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
             "version": self.version,
             "features": {
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
                 "mtu": {"supported": True, "description": "MTU configuration (1200-16000)"},
@@ -67,7 +71,7 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
                 "parameters_ip_tos": {"supported": True, "description": "Type of Service (0-99)"},
                 "parameters_ip_ttl": {"supported": True, "description": "Time to Live (0-255)"},
                 "parameters_ip_innerproto": {"supported": True, "description": "Use IPv4 as inner protocol instead of Ethernet"},
-                "parameters_ipv6_flowlabel": {"supported": True, "description": "IPv6 flow label (inherit or hex value)"},
+                "parameters_ipv6_flowlabel": {"supported": True, "description": "IPv6 flow label (0x hex, octal with a leading 0, or decimal)"},
                 "ip_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value"},
                 "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout (1-86400)"},
                 "ip_disable_arp_filter": {"supported": True, "description": "Disable ARP filter"},

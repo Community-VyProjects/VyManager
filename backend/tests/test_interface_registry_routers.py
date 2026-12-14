@@ -263,7 +263,7 @@ GENEVE_TREE = {
     "mtu": "1450",
     "mac": "00:53:00:00:00:01",
     "disable": {},
-    "remote": "198.51.100.7",
+    "remote": "2001:db8:98::1",
     "vni": "100",
     "port": "6082",
     "parameters": {
@@ -293,7 +293,6 @@ GENEVE_TREE = {
         "address": {
             "autoconf": {},
             "eui64": "2001:db8:1::/64",
-            "no-default-link-local": {},
             "interface-identifier": "::1",
         },
     },
@@ -318,7 +317,7 @@ def test_geneve_config_parses_every_leaf_through_the_response_model(monkeypatch,
             "mtu": "1450",
             "mac": "00:53:00:00:00:01",
             "disable": True,
-            "remote": "198.51.100.7",
+            "remote": "2001:db8:98::1",
             "vni": "100",
             "port": "6082",
             "parameters_ip_df": "set",
@@ -345,7 +344,7 @@ def test_geneve_config_parses_every_leaf_through_the_response_model(monkeypatch,
             "ipv6_source_validation": "loose",
             "ipv6_address_autoconf": True,
             "ipv6_address_eui64": ["2001:db8:1::/64"],
-            "ipv6_address_no_default_link_local": True,
+            "ipv6_address_no_default_link_local": False,
             "ipv6_address_interface_identifier": "::1",
             "mirror_configured": True,
             "mirror_ingress": "eth1",
@@ -418,11 +417,14 @@ def test_geneve_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
     with TestClient(app) as http:
         resp = http.get("/vyos/geneve/capabilities")
     assert resp.status_code == 200, resp.text
-    assert resp.json()["values"] == {
+    body = resp.json()
+    assert body["values"] == {
         "source_validation": ["strict", "loose", "disable"],
         "parameters_ip_df": ["set", "unset", "inherit"],
         "ipv6_accept_dad": ["0", "1", "2"],
     }
+    # 1.4 validates `address` as ip-host (2001:db8::/64 rejected); 1.5 accepts it.
+    assert body["features"]["address_ipv6_network"]["supported"] is (version == ROLLING)
 
 
 @pytest.mark.parametrize("name", ["eth0", "gnv", "gnv0 ", "gnv0\n", "gnv0;x", "GNV0"])

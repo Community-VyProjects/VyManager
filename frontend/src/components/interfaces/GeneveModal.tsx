@@ -293,10 +293,9 @@ export function GeneveModal({
                   value={lockedName.value}
                   onChange={(e) => update({ name: e.target.value })}
                   placeholder="gnv0"
-                  disabled={isEdit}
-                  className={isEdit ? "bg-muted" : undefined}
+                  disabled={lockedName.disabled}
+                  className={lockedName.disabled ? "bg-muted" : undefined}
                 />
-                {isEdit && <p className="text-xs text-muted-foreground">{t("general.nameLocked")}</p>}
               </div>
 
               <div className="space-y-2">

@@ -37,7 +37,12 @@ function caps(v15: boolean): GeneveCapabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
   return {
     version: v15 ? "1.5" : "1.4",
-    features: { address: f(true), mac: f(true), ipv6_address_interface_identifier: f(v15) },
+    features: {
+      address: f(true),
+      mac: f(true),
+      ipv6_address_interface_identifier: f(v15),
+      address_ipv6_network: f(v15),
+    },
     values: {
       source_validation: ["strict", "loose", "disable"],
       parameters_ip_df: ["set", "unset", "inherit"],
@@ -448,9 +453,33 @@ describe("geneveProblem", () => {
     for (const bad of ["192.0.2.0/24", "192.0.2.5", "dhcp", "192.0.2.5/33", "x/24"]) {
       assert.equal(key(null, newForm((f) => (f.addresses = [bad]))), "addressInvalid", bad);
     }
-    for (const good of ["192.0.2.5/24", "2001:db8::5/64", "2001:db8:5::/64", "192.0.2.0/31"]) {
-      assert.equal(key(null, newForm((f) => (f.addresses = [good]))), null, good);
+    for (const good of ["192.0.2.5/24", "2001:db8::5/64", "192.0.2.0/31", "192.0.2.5/32"]) {
+      for (const c of [CAPS14, CAPS15]) assert.equal(key(null, newForm((f) => (f.addresses = [good])), {}, c), null, good);
     }
+  });
+
+  it("refuses the IPv6 network addresses each version refuses", () => {
+    const at = (value: string, c: GeneveCapabilities | null) => key(null, newForm((f) => (f.addresses = [value])), {}, c);
+    // 1.4 (`ip-host`): an all-zero host below /127; /127 and /128 commit.
+    for (const c of [CAPS14, null]) {
+      assert.equal(at("2001:db8:5::/64", c), "addressInvalid");
+      assert.equal(at("2001:db8:5::/127", c), null);
+      assert.equal(at("2001:db8:5::/128", c), null);
+      assert.equal(at("2001:db8::5/64", c), null);
+    }
+    // 1.5 takes the /64 network but fails at apply on a /127 network.
+    assert.equal(at("2001:db8:5::/64", CAPS15), null);
+    assert.equal(at("2001:db8:5::/127", CAPS15), "addressInvalid");
+    assert.equal(at("2001:db8:5::1/127", CAPS15), null);
+    assert.deepEqual(geneveProblem(null, newForm((f) => (f.addresses = ["2001:db8:5::/64"])), CAPS14), {
+      key: "addressInvalid",
+      values: { value: "2001:db8:5::/64" },
+    });
+    // A network address the device already stored does not block an edit.
+    const loaded = bare({ addresses: ["2001:db8:5::/64"] });
+    const form = edit(loaded, (f) => (f.description = "edited"));
+    assert.equal(key(loaded, form, {}, CAPS14), null);
+    assert.deepEqual(geneveUpdateOps(loaded, form, CAPS14), [{ op: "set_interface_description", value: "edited" }]);
   });
 
   it("does not block an edit on a value the device already stored", () => {
@@ -516,8 +545,12 @@ describe("geneveProblem", () => {
         f.remote = "2001:db8::10";
         f.parameters_ipv6_flowlabel = label;
       });
-    for (const good of ["0x1234", "1234", "0xfffff", "0x0fffff", "0"]) assert.equal(key(null, v6(good)), null, good);
-    for (const bad of ["inherit", "0x100000", "fffff0", "0xg", "-1"]) {
+    for (const good of ["0x1234", "0xfffff", "0x0", "0x0fffff", "1234", "99999", "077", "00", "0"]) {
+      assert.equal(key(null, v6(good)), null, good);
+    }
+    for (const bad of [
+      "fffff", "abcde", "0fffff", "089", "0x100000", "1048575", "1048576", "inherit", "fffff0", "0xg", "-1", "0X12",
+    ]) {
       assert.deepEqual(geneveProblem(null, v6(bad), CAPS15), { key: "flowlabelInvalid", values: { max: "0xfffff" } }, bad);
     }
     assert.equal(key(null, newForm((f) => (f.parameters_ipv6_flowlabel = "0x1234"))), "flowlabelNeedsIpv6Remote");

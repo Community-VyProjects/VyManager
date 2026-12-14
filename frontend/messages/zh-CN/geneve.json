@@ -38,7 +38,7 @@
       "dadTransmitsRange": "DAD 发送次数必须不小于 {min}",
       "tosRange": "TOS 必须介于 {min} 到 {max} 之间",
       "ttlRange": "TTL 必须介于 {min} 到 {max} 之间",
-      "flowlabelInvalid": "流标签必须为不大于 {max} 的十六进制值",
+      "flowlabelInvalid": "流标签必须为带 0x 前缀的十六进制、十进制或以 0 开头的八进制值，且不大于 {max}",
       "flowlabelNeedsIpv6Remote": "流标签需要 IPv6 远端地址",
       "innerprotoWithNoLinkLocal": "使用 IPv4 作为内层协议时不能启用无默认链路本地地址",
       "mirrorSelf": "接口不能将流量镜像到自身",
@@ -56,7 +56,6 @@
   },
   "general": {
     "interfaceName": "接口名称",
-    "nameLocked": "接口名称不可更改。",
     "remoteAddress": "远端地址",
     "remoteAddressPlaceholder": "10.0.0.1 或 2001:db8::1",
     "portPlaceholder": "{port}（默认）",

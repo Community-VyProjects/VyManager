@@ -11,7 +11,7 @@
  */
 import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "./geneve";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { isInterfaceAddress } from "../validators/interface-address";
+import { ipv6Groups, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { inRange as inBoundedRange } from "../validators/number-range";
 
@@ -48,6 +48,7 @@ export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 const INTERFACE_NAME_RE = /^gnv[0-9]+$/;
 const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
 const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
+/** The lab `flowlabel` regex (`inherit` aside: the device rejects it at apply). */
 const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 
 // ============================================================================
@@ -56,8 +57,11 @@ const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 
 type Caps = GeneveCapabilities | null | undefined;
 
-/** Leaves only 1.5 has. */
-export type GeneveVersionedFeature = "ipv6_address_interface_identifier";
+/**
+ * Version-dependent flags: a leaf only 1.5 has, and whether `address` takes an
+ * IPv6 network address (all-zero host bits), which 1.4 refuses.
+ */
+export type GeneveVersionedFeature = "ipv6_address_interface_identifier" | "address_ipv6_network";
 
 export function geneveSupports(caps: Caps, flag: GeneveVersionedFeature): boolean {
   return caps?.features?.[flag]?.supported === true;
@@ -441,9 +445,43 @@ function first(...checks: (GeneveProblem | null)[]): GeneveProblem | null {
   return checks.find((c) => c !== null) ?? null;
 }
 
-/** A hex flow label (`0x` optional) no larger than FLOWLABEL_MAX. */
+/**
+ * A flow label the lab regex takes and iproute2 parses (base 0): `0x` + hex,
+ * `0` + octal digits, or decimal with no leading 0. Unprefixed hex (`fffff`)
+ * and a leading 0 before a non-octal digit (`089`) pass the regex but fail at
+ * apply.
+ */
 function flowlabelValid(value: string): boolean {
-  return FLOWLABEL_RE.test(value) && parseInt(value.replace(/^0x/, ""), 16) <= FLOWLABEL_MAX;
+  if (!FLOWLABEL_RE.test(value)) return false;
+  let n: number;
+  if (value.startsWith("0x")) n = parseInt(value.slice(2), 16);
+  else if (/^0[0-7]*$/.test(value)) n = parseInt(value, 8);
+  else if (/^[1-9][0-9]*$/.test(value)) n = parseInt(value, 10);
+  else return false;
+  return n <= FLOWLABEL_MAX;
+}
+
+/** An IPv6 `address/prefix` whose host bits are all zero (a network address). */
+function ipv6Network(value: string): { prefix: number } | null {
+  const slash = value.lastIndexOf("/");
+  const ip = value.slice(0, slash);
+  if (slash < 0 || !ip.includes(":")) return null;
+  const prefix = Number(value.slice(slash + 1));
+  const groups = ipv6Groups(ip);
+  for (let bit = prefix; bit < 128; bit += 1) {
+    if ((groups[Math.floor(bit / 16)] >> (15 - (bit % 16))) & 1) return null;
+  }
+  return { prefix };
+}
+
+/**
+ * The IPv6 network addresses each version refuses: 1.4 (`ip-host`) any below
+ * /127; 1.5 takes those but fails at apply on a /127 network.
+ */
+function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+  const net = ipv6Network(value);
+  if (!net) return false;
+  return geneveSupports(caps, "address_ipv6_network") ? net.prefix === 127 : net.prefix < 127;
 }
 
 /** The device state a save is checked against, beyond the interface itself. */
@@ -503,7 +541,9 @@ export function geneveProblem(
 
   // Addresses
   for (const value of n.addresses) {
-    if (added(value, stored?.addresses) && !isInterfaceAddress(value)) return problem("addressInvalid", { value });
+    if (added(value, stored?.addresses) && (!isInterfaceAddress(value) || ipv6NetworkRefused(value, caps))) {
+      return problem("addressInvalid", { value });
+    }
   }
   if (ctx.bridgeMember && n.addresses.length > 0) return problem("bridgeMemberAddress");
   for (const value of n.ipv6_address_eui64) {
