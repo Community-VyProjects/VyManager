@@ -219,198 +219,198 @@ export function PimInterfaceModal({
             <TabsTrigger value="igmp">{t("interfaceModal.tabIgmp")}</TabsTrigger>
           </TabsList>
 
-            {/* PIM Settings Tab */}
-            <TabsContent value="pim" className="mt-2">
-              <div className="space-y-5 pb-2">
-                {/* Interface Name */}
-                <div className="space-y-2">
-                  <Label htmlFor="pim-iface-name">{t("interfaceModal.interface")}</Label>
-                  <InterfaceSelect
-                    id="pim-iface-name"
-                    value={name}
-                    onValueChange={setName}
-                    disabled={isEditMode || loading}
-                    className={isEditMode ? "bg-muted" : ""}
-                    placeholder={tc("selectInterface")}
-                    filter={(item) => isEditMode || !configuredInterfaces.includes(item.name)}
-                  />
-                </div>
+          {/* PIM Settings Tab */}
+          <TabsContent value="pim" className="mt-2">
+            <div className="space-y-5 pb-2">
+              {/* Interface Name */}
+              <div className="space-y-2">
+                <Label htmlFor="pim-iface-name">{t("interfaceModal.interface")}</Label>
+                <InterfaceSelect
+                  id="pim-iface-name"
+                  value={name}
+                  onValueChange={setName}
+                  disabled={isEditMode || loading}
+                  className={isEditMode ? "bg-muted" : ""}
+                  placeholder={tc("selectInterface")}
+                  filter={(item) => isEditMode || !configuredInterfaces.includes(item.name)}
+                />
+              </div>
 
-                {/* BFD */}
-                <div className="space-y-3">
-                  <div className="flex items-center space-x-2">
-                    <Checkbox id="pim-bfd" checked={bfd} disabled={loading} onCheckedChange={(c) => setBfd(!!c)} />
-                    <Label htmlFor="pim-bfd">{t("interfaceModal.enableBfd")}</Label>
+              {/* BFD */}
+              <div className="space-y-3">
+                <div className="flex items-center space-x-2">
+                  <Checkbox id="pim-bfd" checked={bfd} disabled={loading} onCheckedChange={(c) => setBfd(!!c)} />
+                  <Label htmlFor="pim-bfd">{t("interfaceModal.enableBfd")}</Label>
+                </div>
+                {bfd && (
+                  <div className="ml-6 space-y-2">
+                    <Label htmlFor="pim-bfd-profile">{t("interfaceModal.bfdProfile")}</Label>
+                    <NamedListSelect
+                      id="pim-bfd-profile"
+                      value={bfdProfile}
+                      names={bfdProfileNames}
+                      disabled={loading}
+                      onValueChange={setBfdProfile}
+                    />
                   </div>
-                  {bfd && (
-                    <div className="ml-6 space-y-2">
-                      <Label htmlFor="pim-bfd-profile">{t("interfaceModal.bfdProfile")}</Label>
-                      <NamedListSelect
-                        id="pim-bfd-profile"
-                        value={bfdProfile}
-                        names={bfdProfileNames}
-                        disabled={loading}
-                        onValueChange={setBfdProfile}
-                      />
-                    </div>
-                  )}
-                </div>
+                )}
+              </div>
 
-                {/* DR Priority */}
+              {/* DR Priority */}
+              <div className="space-y-2">
+                <Label htmlFor="pim-dr-priority">{t("interfaceModal.drPriority")}</Label>
+                <Input
+                  id="pim-dr-priority"
+                  inputMode="numeric"
+                  value={drPriority}
+                  disabled={loading}
+                  onChange={(e) => setDrPriority(e.target.value)}
+                  placeholder={rangeText(drRange)}
+                />
+              </div>
+
+              {/* Hello Interval */}
+              <div className="space-y-2">
+                <Label htmlFor="pim-hello">{t("interfaceModal.helloInterval")}</Label>
+                <Input
+                  id="pim-hello"
+                  inputMode="numeric"
+                  value={hello}
+                  disabled={loading}
+                  onChange={(e) => setHello(e.target.value)}
+                  placeholder={rangeText(helloRange)}
+                />
+              </div>
+
+              {/* Source Address */}
+              <div className="space-y-2">
+                <Label htmlFor="pim-source-addr">{t("interfaceModal.sourceAddress")}</Label>
+                <Input
+                  id="pim-source-addr"
+                  value={sourceAddress}
+                  disabled={loading}
+                  onChange={(e) => setSourceAddress(e.target.value)}
+                  placeholder={t("interfaceModal.sourceAddressPlaceholder")}
+                  className="font-mono"
+                />
+              </div>
+
+              {/* Flags */}
+              <div className="space-y-3" role="group" aria-labelledby="pim-iface-flags">
+                <p id="pim-iface-flags" className="text-sm font-medium leading-none">{t("interfaceModal.flags")}</p>
                 <div className="space-y-2">
-                  <Label htmlFor="pim-dr-priority">{t("interfaceModal.drPriority")}</Label>
-                  <Input
-                    id="pim-dr-priority"
-                    inputMode="numeric"
-                    value={drPriority}
-                    disabled={loading}
-                    onChange={(e) => setDrPriority(e.target.value)}
-                    placeholder={rangeText(drRange)}
-                  />
-                </div>
-
-                {/* Hello Interval */}
-                <div className="space-y-2">
-                  <Label htmlFor="pim-hello">{t("interfaceModal.helloInterval")}</Label>
-                  <Input
-                    id="pim-hello"
-                    inputMode="numeric"
-                    value={hello}
-                    disabled={loading}
-                    onChange={(e) => setHello(e.target.value)}
-                    placeholder={rangeText(helloRange)}
-                  />
-                </div>
-
-                {/* Source Address */}
-                <div className="space-y-2">
-                  <Label htmlFor="pim-source-addr">{t("interfaceModal.sourceAddress")}</Label>
-                  <Input
-                    id="pim-source-addr"
-                    value={sourceAddress}
-                    disabled={loading}
-                    onChange={(e) => setSourceAddress(e.target.value)}
-                    placeholder={t("interfaceModal.sourceAddressPlaceholder")}
-                    className="font-mono"
-                  />
-                </div>
-
-                {/* Flags */}
-                <div className="space-y-3" role="group" aria-labelledby="pim-iface-flags">
-                  <p id="pim-iface-flags" className="text-sm font-medium leading-none">{t("interfaceModal.flags")}</p>
-                  <div className="space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="pim-passive" checked={passive} disabled={loading} onCheckedChange={(c) => setPassive(!!c)} />
-                      <Label htmlFor="pim-passive">{t("interfaceModal.passive")}</Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="pim-no-bsm" checked={noBsm} disabled={loading} onCheckedChange={(c) => setNoBsm(!!c)} />
-                      <Label htmlFor="pim-no-bsm">{t("interfaceModal.noBsm")}</Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="pim-no-unicast-bsm"
-                        checked={noUnicastBsm}
-                        disabled={loading}
-                        onCheckedChange={(c) => setNoUnicastBsm(!!c)}
-                      />
-                      <Label htmlFor="pim-no-unicast-bsm">{t("interfaceModal.noUnicastBsm")}</Label>
-                    </div>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox id="pim-passive" checked={passive} disabled={loading} onCheckedChange={(c) => setPassive(!!c)} />
+                    <Label htmlFor="pim-passive">{t("interfaceModal.passive")}</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox id="pim-no-bsm" checked={noBsm} disabled={loading} onCheckedChange={(c) => setNoBsm(!!c)} />
+                    <Label htmlFor="pim-no-bsm">{t("interfaceModal.noBsm")}</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="pim-no-unicast-bsm"
+                      checked={noUnicastBsm}
+                      disabled={loading}
+                      onCheckedChange={(c) => setNoUnicastBsm(!!c)}
+                    />
+                    <Label htmlFor="pim-no-unicast-bsm">{t("interfaceModal.noUnicastBsm")}</Label>
                   </div>
                 </div>
               </div>
-            </TabsContent>
+            </div>
+          </TabsContent>
 
-            {/* IGMP Settings Tab */}
-            <TabsContent value="igmp" className="mt-2">
-              <div className="space-y-5 pb-2">
-                {/* IGMP node */}
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="igmp-enable"
-                    checked={igmpEnabled}
-                    disabled={loading}
-                    onCheckedChange={(c) => setIgmpEnabled(!!c)}
-                  />
-                  <Label htmlFor="igmp-enable">{t("interfaceModal.enableIgmp")}</Label>
-                </div>
+          {/* IGMP Settings Tab */}
+          <TabsContent value="igmp" className="mt-2">
+            <div className="space-y-5 pb-2">
+              {/* IGMP node */}
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="igmp-enable"
+                  checked={igmpEnabled}
+                  disabled={loading}
+                  onCheckedChange={(c) => setIgmpEnabled(!!c)}
+                />
+                <Label htmlFor="igmp-enable">{t("interfaceModal.enableIgmp")}</Label>
+              </div>
 
-                {/* Disable IGMP */}
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="igmp-disable"
-                    checked={igmpDisabled}
-                    disabled={igmpOff}
-                    onCheckedChange={(c) => setIgmpDisabled(!!c)}
-                  />
-                  <Label htmlFor="igmp-disable">{t("interfaceModal.disableIgmp")}</Label>
-                </div>
+              {/* Disable IGMP */}
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="igmp-disable"
+                  checked={igmpDisabled}
+                  disabled={igmpOff}
+                  onCheckedChange={(c) => setIgmpDisabled(!!c)}
+                />
+                <Label htmlFor="igmp-disable">{t("interfaceModal.disableIgmp")}</Label>
+              </div>
 
-                {/* Query Interval */}
-                <div className="space-y-2">
-                  <Label htmlFor="igmp-query-interval">{t("interfaceModal.queryInterval")}</Label>
-                  <Input
-                    id="igmp-query-interval"
-                    inputMode="numeric"
-                    value={igmpQueryInterval}
-                    disabled={igmpOff}
-                    onChange={(e) => setIgmpQueryInterval(e.target.value)}
-                    placeholder={rangeText(queryRange)}
-                  />
-                </div>
+              {/* Query Interval */}
+              <div className="space-y-2">
+                <Label htmlFor="igmp-query-interval">{t("interfaceModal.queryInterval")}</Label>
+                <Input
+                  id="igmp-query-interval"
+                  inputMode="numeric"
+                  value={igmpQueryInterval}
+                  disabled={igmpOff}
+                  onChange={(e) => setIgmpQueryInterval(e.target.value)}
+                  placeholder={rangeText(queryRange)}
+                />
+              </div>
 
-                {/* Query Max Response Time */}
-                <div className="space-y-2">
-                  <Label htmlFor="igmp-query-max-response">{t("interfaceModal.queryMaxResponseTime")}</Label>
-                  <Input
-                    id="igmp-query-max-response"
-                    inputMode="numeric"
-                    value={igmpQueryMaxResponseTime}
-                    disabled={igmpOff}
-                    onChange={(e) => setIgmpQueryMaxResponseTime(e.target.value)}
-                    placeholder={rangeText(maxResponseRange)}
-                  />
-                </div>
+              {/* Query Max Response Time */}
+              <div className="space-y-2">
+                <Label htmlFor="igmp-query-max-response">{t("interfaceModal.queryMaxResponseTime")}</Label>
+                <Input
+                  id="igmp-query-max-response"
+                  inputMode="numeric"
+                  value={igmpQueryMaxResponseTime}
+                  disabled={igmpOff}
+                  onChange={(e) => setIgmpQueryMaxResponseTime(e.target.value)}
+                  placeholder={rangeText(maxResponseRange)}
+                />
+              </div>
 
-                {/* IGMP Version */}
-                <div className="space-y-2">
-                  <Label htmlFor="igmp-version">{t("interfaceModal.igmpVersion")}</Label>
-                  <NamedListSelect
-                    id="igmp-version"
-                    value={igmpVersion}
-                    names={igmpVersions}
-                    labels={Object.fromEntries(igmpVersions.map((v) => [v, t("interfaceModal.version", { version: v })]))}
-                    noneLabel={tc("default")}
-                    disabled={igmpOff}
-                    onValueChange={setIgmpVersion}
-                  />
-                </div>
+              {/* IGMP Version */}
+              <div className="space-y-2">
+                <Label htmlFor="igmp-version">{t("interfaceModal.igmpVersion")}</Label>
+                <NamedListSelect
+                  id="igmp-version"
+                  value={igmpVersion}
+                  names={igmpVersions}
+                  labels={Object.fromEntries(igmpVersions.map((v) => [v, t("interfaceModal.version", { version: v })]))}
+                  noneLabel={tc("default")}
+                  disabled={igmpOff}
+                  onValueChange={setIgmpVersion}
+                />
+              </div>
 
-                {/* IGMP Joins */}
+              {/* IGMP Joins */}
+              <MultiValueInput
+                id="igmp-join-group"
+                label={t("interfaceModal.joinGroups")}
+                values={joinGroups}
+                onChange={editList(setJoinGroups)}
+                draft={pendingJoinGroup}
+                onDraftChange={editList(setPendingJoinGroup)}
+                placeholder={t("interfaceModal.groupPlaceholder")}
+                disabled={igmpOff}
+              />
+              {igmpJoins.map((join) => (
                 <MultiValueInput
-                  id="igmp-join-group"
-                  label={t("interfaceModal.joinGroups")}
-                  values={joinGroups}
-                  onChange={editList(setJoinGroups)}
-                  draft={pendingJoinGroup}
-                  onDraftChange={editList(setPendingJoinGroup)}
-                  placeholder={t("interfaceModal.groupPlaceholder")}
+                  key={join.group}
+                  label={t("interfaceModal.joinSources", { group: join.group })}
+                  values={join.source_addresses}
+                  onChange={editList(setJoinSources(join.group))}
+                  draft={pendingSource(join.group)}
+                  onDraftChange={editList(setPendingSource(join.group))}
+                  placeholder={t("interfaceModal.addSourcePlaceholder")}
                   disabled={igmpOff}
                 />
-                {igmpJoins.map((join) => (
-                  <MultiValueInput
-                    key={join.group}
-                    label={t("interfaceModal.joinSources", { group: join.group })}
-                    values={join.source_addresses}
-                    onChange={editList(setJoinSources(join.group))}
-                    draft={pendingSource(join.group)}
-                    onDraftChange={editList(setPendingSource(join.group))}
-                    placeholder={t("interfaceModal.addSourcePlaceholder")}
-                    disabled={igmpOff}
-                  />
-                ))}
-              </div>
-            </TabsContent>
+              ))}
+            </div>
+          </TabsContent>
         </Tabs>
 
         <FormErrorLine message={error} />

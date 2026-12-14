@@ -61,7 +61,7 @@
       "title": "Remove RP Address",
       "description": "Are you sure you want to remove this Rendezvous Point address? This will remove all associated multicast groups.",
       "descriptionLast": "Are you sure you want to remove this rendezvous point (RP) address? It is the last RP address, so this also clears the RP keep alive timer.",
-      "failed": "Failed to delete rp-address"
+      "failed": "Failed to delete RP address"
     },
     "pim": {
       "title": "Delete PIM",

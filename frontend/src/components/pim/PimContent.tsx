@@ -625,6 +625,7 @@ export function PimContent() {
                       value={ifaceSearch}
                       onChange={(e) => setIfaceSearch(e.target.value)}
                       placeholder={t("content.searchInterfaces")}
+                      aria-label={t("content.searchInterfaces")}
                       className="pl-9"
                     />
                     {ifaceSearch && (

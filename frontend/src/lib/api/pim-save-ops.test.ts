@@ -576,6 +576,11 @@ describe("screens", () => {
     assert.ok(modal.includes("values={join.source_addresses}"));
     assert.ok(modal.includes("draft={pendingSource(join.group)}"));
     assert.ok(read("PimRpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup);"));
+    // A removed join group takes its source add-box text with it, so adding it back starts empty.
+    assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
+    // A join group is free text (`constructor`), so its add-box text is only read as an own key.
+    assert.ok(modal.includes('const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");'));
+    assert.doesNotMatch(modal, /pendingSources\[join\.group\]/);
     // A list edit clears the last save-check error.
     assert.equal(modal.match(/on(Draft)?Change=\{editList\(/g)?.length, 4);
     assert.equal(read("PimRpAddressModal.tsx").match(/on(Draft)?Change=\{editList\(/g)?.length, 2);
@@ -609,6 +614,7 @@ describe("screens", () => {
     const page = read("PimContent.tsx");
     assert.match(page, /aria-label=\{tc\("clear"\)\}\n\s*onClick=\{\(\) => setIfaceSearch\(""\)\}/);
     assert.doesNotMatch(page, /allGroups/);
+    assert.match(page, /placeholder=\{t\("content\.searchInterfaces"\)\}\n\s*aria-label=\{t\("content\.searchInterfaces"\)\}/);
   });
 
   it("labels carry no hardcoded ranges; the served ranges are the placeholders", () => {
@@ -620,6 +626,7 @@ describe("screens", () => {
       assert.equal(messages.validation.timerRange, undefined, locale);
       assert.ok(messages.deleteModal.rpAddress.descriptionLast, locale);
       assert.equal(messages.deleteModal.removing, undefined, locale);
+      assert.doesNotMatch(messages.deleteModal.rpAddress.failed, /rp-address/, locale);
       assert.equal(messages.interfaceModal.sourceAddresses, undefined, locale);
       assert.match(messages.interfaceModal.joinSources, /\{group\}/, locale);
     }
