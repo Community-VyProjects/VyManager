@@ -4229,6 +4229,7 @@ function InterfacesPageInner() {
         onSuccess={reload}
         capabilities={capabilities}
         existing={editingInterface}
+        configuredNames={interfaces.map((i) => i.name)}
       />
       <DeleteEthernetModal
         key={deleteEthernetKey}

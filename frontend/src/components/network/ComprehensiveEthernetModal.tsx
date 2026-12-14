@@ -61,6 +61,8 @@ interface ComprehensiveEthernetModalProps {
   capabilities: EthernetCapabilities | null;
   /** The interface being edited; null to configure a new port. */
   existing: EthernetInterface | null;
+  /** Names of the ethernet interfaces already configured; the create picker leaves them out. */
+  configuredNames: string[];
 }
 
 /** Ports with no configuration yet (create only). */
@@ -79,6 +81,7 @@ export function ComprehensiveEthernetModal({
   onSuccess,
   capabilities,
   existing,
+  configuredNames,
 }: ComprehensiveEthernetModalProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
@@ -98,16 +101,23 @@ export function ComprehensiveEthernetModal({
   const [pki, setPki] = useState<PKIConfigResponse | null>(null);
   const [pkiError, setPkiError] = useState<string | null>(null);
 
+  // A stable dependency for the effect below (the page passes a new array each render).
+  const configuredKey = configuredNames.join("\n");
+
   // Ports that have no configuration yet; a failed read is shown, not taken as "none free".
+  // The show route leaves out only ports with an address, so configured ports are dropped
+  // here too: a create diffs against the empty form and would ignore their stored leaves.
   useEffect(() => {
-    if (isEdit) return;
+    if (!open || isEdit) return;
     let cancelled = false;
+    const configured = new Set(configuredKey.split("\n"));
     showService
       .getAvailableEthernetInterfaces()
       .then((res) => {
         if (cancelled) return;
-        setAvailable({ loading: false, names: res.interfaces });
-        setForm((f) => (f.name ? f : { ...f, name: res.interfaces[0] ?? "" }));
+        const names = res.interfaces.filter((name) => !configured.has(name));
+        setAvailable({ loading: false, names });
+        setForm((f) => (f.name ? f : { ...f, name: names[0] ?? "" }));
       })
       .catch((err) => {
         if (cancelled) return;
@@ -117,10 +127,11 @@ export function ComprehensiveEthernetModal({
     return () => {
       cancelled = true;
     };
-  }, [isEdit, t]);
+  }, [open, isEdit, configuredKey, t]);
 
   // EAPoL certificate and CA picks; a refused read (403) leaves them empty without an error.
   useEffect(() => {
+    if (!open) return;
     let cancelled = false;
     pkiService
       .getConfig()
@@ -134,7 +145,7 @@ export function ComprehensiveEthernetModal({
     return () => {
       cancelled = true;
     };
-  }, [tPki]);
+  }, [open, tPki]);
 
   const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
   const ownName = lockedName.value.trim();
