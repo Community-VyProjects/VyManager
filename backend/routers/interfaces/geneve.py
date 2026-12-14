@@ -114,14 +114,11 @@ async def get_config(http_request: Request, refresh: bool = False) -> GeneveInte
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("geneve", {})
-
         mapper = cast(
             GeneveInterfaceMapper,
             CommandMapperRegistry.get_mapper("interface_geneve", service.get_version()),
         )
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return GeneveInterfacesConfigResponse(**parsed)
+        return GeneveInterfacesConfigResponse(**mapper.parse_config(full_config))
     except HTTPException:
         raise
     except Exception:

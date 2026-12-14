@@ -10,6 +10,7 @@ import importlib
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -21,6 +22,8 @@ from vyos_builders.interfaces.loopback import LoopbackInterfaceBuilderMixin
 from vyos_builders.interfaces.macsec import MacsecInterfaceBuilderMixin
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROLLING = "2026.09.23-0027-rolling"
@@ -251,3 +254,138 @@ def test_handlers_import_nothing_and_skip_the_version_factory(row):
             assert not inner, f"{node.name} imports inside the handler"
     assert "_versions" not in source
     assert f'CommandMapperRegistry.get_mapper("interface_{row[0]}"' in source
+
+
+GENEVE_TREE = {
+    "address": ["192.0.2.1/24", "2001:db8::1/64"],
+    "description": "overlay",
+    "vrf": "blue",
+    "mtu": "1450",
+    "mac": "00:53:00:00:00:01",
+    "disable": {},
+    "remote": "198.51.100.7",
+    "vni": "100",
+    "port": "6082",
+    "parameters": {
+        "ip": {"df": "set", "tos": "16", "ttl": "64", "innerproto": {}},
+        "ipv6": {"flowlabel": "0x1234"},
+    },
+    "ip": {
+        "adjust-mss": "clamp-mss-to-pmtu",
+        "arp-cache-timeout": "60",
+        "disable-arp-filter": {},
+        "disable-forwarding": {},
+        "enable-arp-accept": {},
+        "enable-arp-announce": {},
+        "enable-arp-ignore": {},
+        "enable-directed-broadcast": {},
+        "enable-proxy-arp": {},
+        "proxy-arp-pvlan": {},
+        "source-validation": "strict",
+    },
+    "ipv6": {
+        "accept-dad": "1",
+        "adjust-mss": "1400",
+        "base-reachable-time": "30",
+        "disable-forwarding": {},
+        "dup-addr-detect-transmits": "2",
+        "source-validation": "loose",
+        "address": {
+            "autoconf": {},
+            "eui64": "2001:db8:1::/64",
+            "no-default-link-local": {},
+            "interface-identifier": "::1",
+        },
+    },
+    "mirror": {"ingress": "eth1", "egress": "eth2"},
+    "redirect": "ifb0",
+}
+
+
+def test_geneve_config_parses_every_leaf_through_the_response_model(monkeypatch, commit):
+    commit["version"] = ROLLING
+    row = ROUTERS[IDS.index("geneve")]
+    app, _state = _client(monkeypatch, commit, row, iface=GENEVE_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/geneve/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "gnv0",
+            "type": "geneve",
+            "addresses": ["192.0.2.1/24", "2001:db8::1/64"],
+            "description": "overlay",
+            "vrf": "blue",
+            "mtu": "1450",
+            "mac": "00:53:00:00:00:01",
+            "disable": True,
+            "remote": "198.51.100.7",
+            "vni": "100",
+            "port": "6082",
+            "parameters_ip_df": "set",
+            "parameters_ip_tos": "16",
+            "parameters_ip_ttl": "64",
+            "parameters_ip_innerproto": True,
+            "parameters_ipv6_flowlabel": "0x1234",
+            "ip_adjust_mss": "clamp-mss-to-pmtu",
+            "ip_arp_cache_timeout": "60",
+            "ip_disable_arp_filter": True,
+            "ip_disable_forwarding": True,
+            "ip_enable_arp_accept": True,
+            "ip_enable_arp_announce": True,
+            "ip_enable_arp_ignore": True,
+            "ip_enable_directed_broadcast": True,
+            "ip_enable_proxy_arp": True,
+            "ip_proxy_arp_pvlan": True,
+            "ip_source_validation": "strict",
+            "ipv6_accept_dad": "1",
+            "ipv6_adjust_mss": "1400",
+            "ipv6_base_reachable_time": "30",
+            "ipv6_disable_forwarding": True,
+            "ipv6_dup_addr_detect_transmits": "2",
+            "ipv6_source_validation": "loose",
+            "ipv6_address_autoconf": True,
+            "ipv6_address_eui64": ["2001:db8:1::/64"],
+            "ipv6_address_no_default_link_local": True,
+            "ipv6_address_interface_identifier": "::1",
+            "mirror_ingress": "eth1",
+            "mirror_egress": "eth2",
+            "redirect": "ifb0",
+        }],
+        "total": 1,
+        "by_type": {"geneve": 1},
+        "by_vrf": {"blue": 1},
+    }
+
+
+def test_geneve_config_leaves_unset_flags_null(monkeypatch, commit):
+    row = ROUTERS[IDS.index("geneve")]
+    app, _state = _client(monkeypatch, commit, row, iface={"remote": "198.51.100.7", "vni": "100"})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/geneve/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert iface["remote"] == "198.51.100.7"
+    assert iface["addresses"] == [] and iface["ipv6_address_eui64"] == []
+    for key in (
+        "disable", "parameters_ip_innerproto", "ip_disable_arp_filter",
+        "ip_disable_forwarding", "ip_enable_arp_accept", "ip_enable_arp_announce",
+        "ip_enable_arp_ignore", "ip_enable_directed_broadcast", "ip_enable_proxy_arp",
+        "ip_proxy_arp_pvlan", "ipv6_disable_forwarding", "ipv6_address_autoconf",
+        "ipv6_address_no_default_link_local", "ipv6_address_interface_identifier",
+    ):
+        assert iface[key] is None, key
+
+
+@pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"geneve": {}}}])
+def test_geneve_parse_config_without_interfaces(full_config):
+    mapper = cast(GeneveInterfaceMapper, CommandMapperRegistry.get_mapper("interface_geneve", "1.4.3"))
+    assert mapper.parse_config(full_config) == {
+        "interfaces": [], "total": 0, "by_type": {"geneve": 0}, "by_vrf": {},
+    }
+
+
+def test_geneve_router_does_not_walk_the_config_tree():
+    source = (BACKEND / "routers" / "interfaces" / "geneve.py").read_text()
+    assert "full_config.get(" not in source and "full_config[" not in source
+    assert "GeneveInterfacesConfigResponse(**mapper.parse_config(full_config))" in source
