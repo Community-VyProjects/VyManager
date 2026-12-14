@@ -14,7 +14,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
@@ -55,7 +54,7 @@ import {
   type InterfaceIpForm,
   type InterfaceIpv6Form,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
@@ -125,7 +124,7 @@ export function InterfaceModal({
       update({ privateKey: result.private_key });
       setGeneratedPublicKey(result.public_key);
     } catch (err) {
-      setError(thrownMessage(err, t("interfaceModal.generateKeypairFailed")));
+      setError(answeredMessage(err, t("interfaceModal.generateKeypairFailed")));
     } finally {
       setGenerating(false);
     }
@@ -157,7 +156,7 @@ export function InterfaceModal({
         await wireguardService.createInterface(saved, capabilities);
       }
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed")));
       return;
     } finally {
       setLoading(false);
@@ -264,7 +263,7 @@ export function InterfaceModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
-          <ScrollArea className="flex-1 min-h-0 pr-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <Tabs defaultValue="basic" className="w-full">
               <TabsList className="grid w-full grid-cols-3">
                 <TabsTrigger value="basic">{t("interfaceModal.tabBasic")}</TabsTrigger>
@@ -532,7 +531,7 @@ export function InterfaceModal({
                 </div>
               </TabsContent>
             </Tabs>
-          </ScrollArea>
+          </div>
 
           {peerRequired && (
             <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">

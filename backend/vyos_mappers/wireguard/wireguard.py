@@ -40,7 +40,8 @@ SOURCE_VALIDATION_VALUES = ("strict", "loose", "disable")
 ACCEPT_DAD_VALUES = ("0", "1", "2")
 
 # Lab `numeric --range` validators both labs share. ``dad_transmits`` is
-# ``numeric --non-negative`` with a u32 val_help.
+# ``numeric --non-negative``; the kernel sysctl is a signed int, so both labs
+# fail at apply above 2147483647.
 RANGES: Dict[str, Dict[str, int]] = {
     "port": {"min": 1, "max": 65535},
     "mtu": {"min": 68, "max": 16000},
@@ -48,7 +49,7 @@ RANGES: Dict[str, Dict[str, int]] = {
     "adjust_mss": {"min": 536, "max": 65535},
     "arp_cache_timeout": {"min": 1, "max": 86400},
     "base_reachable_time": {"min": 1, "max": 86400},
-    "dad_transmits": {"min": 0, "max": 4294967295},
+    "dad_transmits": {"min": 0, "max": 2147483647},
     "peer_port": {"min": 1, "max": 65535},
     "persistent_keepalive": {"min": 1, "max": 65535},
 }

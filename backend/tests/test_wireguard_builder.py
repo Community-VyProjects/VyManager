@@ -241,7 +241,7 @@ def test_a_missing_path_method_drops_the_node(monkeypatch, node, missing):
     ("set_interface_ip_arp_cache_timeout", ("86401",), "ARP cache timeout must be 1-86400"),
     ("set_interface_ipv6_base_reachable_time", ("0",), "Base reachable time must be 1-86400"),
     ("set_interface_ipv6_dup_addr_detect_transmits", ("-1",), "Invalid dad transmits"),
-    ("set_interface_ipv6_dup_addr_detect_transmits", ("4294967296",), "DAD transmits must be 0-4294967295"),
+    ("set_interface_ipv6_dup_addr_detect_transmits", ("2147483648",), "DAD transmits must be 0-2147483647"),
     ("set_interface_ip_source_validation", ("on",), "Source validation must be one of strict, loose, disable"),
     ("set_interface_ipv6_source_validation", ("Strict",), "Source validation must be one of strict, loose, disable"),
     ("set_interface_ipv6_accept_dad", ("3",), "Accept DAD must be one of 0, 1, 2"),
@@ -297,7 +297,7 @@ def test_v14_capabilities(version):
     assert caps["ranges"]["mtu"] == {"min": 68, "max": 16000}
     assert caps["ranges"]["arp_cache_timeout"] == {"min": 1, "max": 86400}
     assert caps["ranges"]["base_reachable_time"] == {"min": 1, "max": 86400}
-    assert caps["ranges"]["dad_transmits"] == {"min": 0, "max": 4294967295}
+    assert caps["ranges"]["dad_transmits"] == {"min": 0, "max": 2147483647}
     assert caps["limits"] == {"description_max": 255, "peer_name_max": 100, "ipv6_min_mtu": 1280, "key_bytes": 32}
 
 

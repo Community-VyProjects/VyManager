@@ -34,7 +34,7 @@ function ipv4Allowed(ip: string, prefix: number): boolean {
 }
 
 /** The eight 16-bit groups of a valid IPv6 address with no dotted tail. */
-function ipv6Groups(ip: string): number[] {
+export function ipv6Groups(ip: string): number[] {
   const part = (s: string) => (s ? s.split(":").map((g) => parseInt(g, 16)) : []);
   const [head, rest] = ip.includes("::") ? ip.split("::") : [ip, null];
   const left = part(head);

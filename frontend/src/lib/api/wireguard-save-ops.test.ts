@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   MASKED_SECRET,
   MSS_CUSTOM,
@@ -47,6 +50,7 @@ import {
   type WireGuardPeer,
 } from "./wireguard";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 // Capabilities as the backend returns them on each lab.
 function caps(v15: boolean): WireGuardCapabilities {
@@ -71,7 +75,7 @@ function caps(v15: boolean): WireGuardCapabilities {
       adjust_mss: range(536, 65535),
       arp_cache_timeout: range(1, 86400),
       base_reachable_time: range(1, 86400),
-      dad_transmits: range(0, 4294967295),
+      dad_transmits: range(0, 2147483647),
       peer_port: range(1, 65535),
       persistent_keepalive: range(1, 65535),
       ...(v15 ? { max_dns_retry: range(1, 15) } : {}),
@@ -499,6 +503,21 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
     ]);
     // A bare mirror with nothing else changing is left alone.
     assert.deepEqual(interfaceUpdateBatch(bare, interfaceForm(bare, CAPS15), CAPS15).operations, []);
+    // Switching from redirect to a mirror clears redirect in the same batch.
+    const redirecting = iface({ redirect: "eth3" });
+    const mirrored = editInterface(redirecting, CAPS15, (f) => {
+      f.redirect = "";
+      f.mirrorEgress = "eth2";
+    });
+    assert.deepEqual(interfaceUpdateBatch(redirecting, mirrored, CAPS15).operations, [
+      { op: "set_interface_mirror_egress", value: "eth2" },
+      { op: "delete_interface_redirect" },
+    ]);
+    // One mirror leaf cleared while the other stays is a leaf delete.
+    const oneLeft = editInterface(options(), CAPS15, (f) => (f.mirrorEgress = ""));
+    assert.deepEqual(interfaceUpdateBatch(options(), oneLeft, CAPS15).operations, [
+      { op: "delete_interface_mirror_egress" },
+    ]);
   });
 
   it("checks mirror with redirect, the option ranges and added eui64 prefixes", () => {
@@ -509,11 +528,18 @@ describe("vrf, mirror, redirect, ip and ipv6 options", () => {
       f.mirrorEgress = "eth1";
       f.redirect = "eth2";
     }), { key: "mirrorWithRedirect" });
+    assert.deepEqual(check((f) => (f.mirrorIngress = " wg0 ")), { key: "mirrorSelf", values: { name: "wg0" } });
+    const created = editInterface(null, CAPS15, (f) => {
+      f.name = "wg5";
+      f.privateKey = K1;
+      f.mirrorEgress = "wg5";
+    });
+    assert.deepEqual(interfaceProblem(null, created, CAPS15, others), { key: "mirrorSelf", values: { name: "wg5" } });
     assert.deepEqual(check((f) => (f.ip.arpCacheTimeout = "0")), { key: "arpCacheTimeoutRange", values: { min: 1, max: 86400 } });
     assert.deepEqual(check((f) => (f.ipv6.baseReachableTime = "86401")),
       { key: "baseReachableTimeRange", values: { min: 1, max: 86400 } });
     assert.deepEqual(check((f) => (f.ipv6.dadTransmits = "-1")),
-      { key: "dadTransmitsRange", values: { min: 0, max: 4294967295 } });
+      { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
     assert.deepEqual(check((f) => (f.ipv6.mssMode = MSS_CUSTOM)), { key: "ipv6MssCustomRequired" });
     assert.deepEqual(check((f) => {
       f.ipv6.mssMode = MSS_CUSTOM;
@@ -538,6 +564,14 @@ describe("drafts", () => {
     assert.deepEqual(interfaceWithDrafts(form, NO_INTERFACE_DRAFTS), form);
     assert.deepEqual(peerWithDraft(peerForm(peer()), " 10.0.0.9/32").allowedIps, ["10.0.0.2/32", " 10.0.0.9/32"]);
     assert.deepEqual(peerWithDraft(peerForm(peer()), "  ").allowedIps, ["10.0.0.2/32"]);
+  });
+
+  it("splits a comma-separated client or server address into list values", () => {
+    const batch = peerCreateBatch("wg0", clientPeerForm("c", K2, "10.0.0.5/32, fd00::5/128"), CAPS15);
+    assert.deepEqual(
+      batch.peers[0].operations.filter((o) => o.op === "set_peer_allowed_ips").map((o) => o.value),
+      ["10.0.0.5/32", "fd00::5/128"],
+    );
   });
 });
 
@@ -1155,8 +1189,35 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit", async () => {
     await withPost(async () => ({ success: false, error: "Commit failed" }), async (posts) => {
-      await assert.rejects(wireguardService.batchConfigure("wg0", [{ op: "delete_interface" }]), { message: "Commit failed" });
+      await assert.rejects(wireguardService.batchConfigure("wg0", [{ op: "delete_interface" }]), (err) => {
+        assert.ok(err instanceof Error);
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
+      });
       assert.equal(posts.length, 1);
     });
+  });
+
+  it("gives the translated fallback when the device rejects with no text", async () => {
+    await withPost(async () => ({ success: false }), async () => {
+      await assert.rejects(wireguardService.batchConfigure("wg0", [{ op: "delete_interface" }]), (err) => {
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
+        return true;
+      });
+    });
+  });
+});
+
+describe("dialogs", () => {
+  const FRONTEND = fileURLToPath(new URL("../../..", import.meta.url));
+  const read = (file: string) => readFileSync(join(FRONTEND, "src/components/vpn", file), "utf8");
+
+  it("scroll their body inside the 90vh frame and show the backend's text, not client English", () => {
+    for (const file of ["InterfaceModal.tsx", "PeerModal.tsx", "GenerateClientConfigModal.tsx"]) {
+      const src = read(file);
+      assert.doesNotMatch(src, /ScrollArea|thrownMessage/, file);
+      assert.match(src, /<div className="flex-1 min-h-0 overflow-y-auto pr-4">/, file);
+      assert.match(src, /caughtMessage\(err, /, file);
+    }
   });
 });

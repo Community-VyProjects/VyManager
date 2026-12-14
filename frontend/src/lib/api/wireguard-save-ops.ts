@@ -4,8 +4,8 @@
  *
  * A create diffs the form against nothing, an edit against the loaded record.
  * A changed leaf is set (a set replaces it), a cleared leaf is deleted, an
- * untouched leaf emits nothing. `multi:` leaves (interface address, peer
- * allowed-ips) are diffed by value. The save check and the emit read every
+ * untouched leaf emits nothing. `multi:` leaves (interface address, `ipv6
+ * address eui64`, peer allowed-ips) are diffed by value. The save check and the emit read every
  * value through the same normalizer (trim, mask rule).
  *
  * Lab rules the screen keeps (VyOS 1.4 and 1.5):
@@ -150,7 +150,7 @@ export interface PeerForm {
 
 const s = (value: string | null | undefined): string => value ?? "";
 
-/** Select mode and custom text of a stored `ip adjust-mss` value. */
+/** Select mode and custom text of a stored `ip` or `ipv6 adjust-mss` value. */
 export function mssMode(value: string | null | undefined, caps: Caps): { mode: string; custom: string } {
   const v = s(value);
   if (!v) return { mode: MSS_NONE, custom: "" };
@@ -577,7 +577,7 @@ export function peerDeleteBatch(interfaceName: string, peerName: string): WireGu
 
 /** The peer a generated client config adds on the router. */
 export function clientPeerForm(name: string, publicKey: string, address: string): PeerForm {
-  return { ...peerForm(null), name, publicKey, allowedIps: [address], persistentKeepalive: CLIENT_KEEPALIVE };
+  return { ...peerForm(null), name, publicKey, allowedIps: address.split(","), persistentKeepalive: CLIENT_KEEPALIVE };
 }
 
 // ============================================================================
@@ -784,7 +784,7 @@ export function quickSetupForms(
   const iface: InterfaceForm = {
     ...interfaceForm(null, caps),
     name: input.interfaceName,
-    addresses: [input.serverAddress],
+    addresses: input.serverAddress.split(","),
     port: input.listenPort,
     privateKey: serverPrivateKey,
   };
@@ -818,6 +818,7 @@ export type WireGuardProblemKey =
   | "mssRange"
   | "maxDnsRetryRange"
   | "mirrorWithRedirect"
+  | "mirrorSelf"
   | "arpCacheTimeoutRange"
   | "ipv6MssCustomRequired"
   | "ipv6MssRange"
@@ -965,6 +966,8 @@ export function interfaceProblem(
     if (range) return problem("maxDnsRetryRange", { ...range });
   }
   if ((n.mirrorIngress || n.mirrorEgress) && n.redirect) return problem("mirrorWithRedirect");
+  // Both labs refuse mirroring an interface's traffic back to itself.
+  if (n.name && (n.mirrorIngress === n.name || n.mirrorEgress === n.name)) return problem("mirrorSelf", { name: n.name });
   const options = ipOptionsProblem(n, stored, caps);
   if (options) return options;
   if (!original && peerRequiredOnCreate(caps) && peerCount === 0) return problem("peerRequired");
@@ -973,18 +976,25 @@ export function interfaceProblem(
 
 /** The `ip` and `ipv6` option checks of an interface save. */
 function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): WireGuardProblem | null {
-  const arp = outOfRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
-  if (arp) return problem("arpCacheTimeoutRange", { ...arp });
+  // A value the user changed is range-checked; an untouched stored one never blocks a save.
+  if (n.ip.arpCacheTimeout !== stored.ip.arpCacheTimeout) {
+    const arp = outOfRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
+    if (arp) return problem("arpCacheTimeoutRange", { ...arp });
+  }
   const v6 = n.ipv6;
   if (v6.mssMode === MSS_CUSTOM && !v6.mss) return problem("ipv6MssCustomRequired");
   if (v6.mssMode === MSS_CUSTOM && v6.mss !== stored.ipv6.mss) {
     const range = outOfRange(v6.mss, caps, "adjust_mss");
     if (range) return problem("ipv6MssRange", { ...range });
   }
-  const reachable = outOfRange(v6.baseReachableTime, caps, "base_reachable_time");
-  if (reachable) return problem("baseReachableTimeRange", { ...reachable });
-  const dad = outOfRange(v6.dadTransmits, caps, "dad_transmits");
-  if (dad) return problem("dadTransmitsRange", { ...dad });
+  if (v6.baseReachableTime !== stored.ipv6.baseReachableTime) {
+    const reachable = outOfRange(v6.baseReachableTime, caps, "base_reachable_time");
+    if (reachable) return problem("baseReachableTimeRange", { ...reachable });
+  }
+  if (v6.dadTransmits !== stored.ipv6.dadTransmits) {
+    const dad = outOfRange(v6.dadTransmits, caps, "dad_transmits");
+    if (dad) return problem("dadTransmitsRange", { ...dad });
+  }
   // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
   // added prefix is checked.
   for (const prefix of v6.eui64) {

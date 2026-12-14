@@ -221,8 +221,9 @@ class WireGuardService {
 
   /**
    * Commit interface ops and per-peer ops in one batch; a rejected commit
-   * throws its error as an ApiError. A batch with no ops has nothing to send,
-   * so no POST is made (the backend refuses an empty batch).
+   * throws an Error carrying the device's error text (empty when it gave
+   * none). A batch with no ops has nothing to send, so no POST is made (the
+   * backend refuses an empty batch).
    */
   async batchConfigure(
     interfaceName: string,
@@ -236,10 +237,7 @@ class WireGuardService {
       operations,
       peers: groups,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    if (!result.success) throw new Error(result.error || "");
     // The commit result stands when the cache refresh fails.
     await this.refreshConfig().catch(() => undefined);
     return result;

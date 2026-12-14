@@ -13,7 +13,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -43,7 +42,7 @@ import {
   wireguardRange,
   type PeerForm,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
@@ -102,7 +101,7 @@ export function PeerModal({
         update({ presharedKey: result.preshared_key });
       }
     } catch (err) {
-      setError(thrownMessage(err, t("peerModal.generatePskFailed")));
+      setError(answeredMessage(err, t("peerModal.generatePskFailed")));
     } finally {
       setGenerating(false);
     }
@@ -128,7 +127,7 @@ export function PeerModal({
         await wireguardService.createPeer(interfaceData.name, saved, capabilities);
       }
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("peerModal.updateFailed") : t("peerModal.addFailed")));
+      setError(caughtMessage(err, isEdit ? t("peerModal.updateFailed") : t("peerModal.addFailed")));
       return;
     } finally {
       setLoading(false);
@@ -159,7 +158,7 @@ export function PeerModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
-          <ScrollArea className="flex-1 min-h-0 pr-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <Tabs defaultValue="basic" className="w-full">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="basic">{t("peerModal.tabBasic")}</TabsTrigger>
@@ -178,11 +177,6 @@ export function PeerModal({
                     className={lockedName.disabled ? "bg-muted" : undefined}
                     maxLength={capabilities?.limits.peer_name_max}
                   />
-                  {!isEdit && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("peerModal.nameHint")}
-                    </p>
-                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -209,11 +203,6 @@ export function PeerModal({
                     }
                     className="font-mono text-sm"
                   />
-                  {!isEdit && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("peerModal.publicKeyHint")}
-                    </p>
-                  )}
                 </div>
 
                 <MultiValueInput
@@ -275,11 +264,6 @@ export function PeerModal({
                       {form.presharedKey === MASKED_SECRET ? t("peerModal.replace") : t("peerModal.generate")}
                     </Button>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.pskHintEdit")
-                      : t("peerModal.pskHint")}
-                  </p>
                 </div>
               </TabsContent>
 
@@ -334,11 +318,6 @@ export function PeerModal({
                     onChange={(e) => update({ persistentKeepalive: e.target.value })}
                     placeholder={rangeHint(wireguardRange(capabilities, "persistent_keepalive"))}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.keepaliveHintEdit")
-                      : t("peerModal.keepaliveHint")}
-                  </p>
                 </div>
 
                 <div className="flex items-center space-x-3 pt-2">
@@ -354,7 +333,7 @@ export function PeerModal({
                 </div>
               </TabsContent>
             </Tabs>
-          </ScrollArea>
+          </div>
 
           <FormErrorLine message={error} />
 
