@@ -117,11 +117,14 @@ export function ComprehensiveEthernetModal({
         if (cancelled) return;
         const names = res.interfaces.filter((name) => !configured.has(name));
         setAvailable({ loading: false, names });
-        setForm((f) => (f.name ? f : { ...f, name: names[0] ?? "" }));
+        setAvailableError(null);
+        // A pick made before the configured names arrived may be a configured port.
+        setForm((f) => (names.includes(f.name) ? f : { ...f, name: names[0] ?? "" }));
       })
       .catch((err) => {
         if (cancelled) return;
         setAvailable({ loading: false, names: [] });
+        setForm((f) => ({ ...f, name: "" }));
         setAvailableError(answeredMessage(err, t("modal.availableLoadFailed")));
       });
     return () => {
