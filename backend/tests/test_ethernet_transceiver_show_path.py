@@ -136,13 +136,12 @@ def test_refused_reply_is_502(client, stub, reply, detail):
     assert response.json()["detail"] == detail
 
 
-def test_non_text_result_reads_as_empty_output(client, stub):
+def test_non_text_result_is_502(client, stub):
+    # A reply pyvyos did not unwrap to text is a failed read, not an empty cage.
     stub["reply"] = SimpleNamespace(status=200, result={"data": MODULE}, error=False)
     response = client.get("/vyos/ethernet/eth0/transceiver")
-    assert response.status_code == 200
-    body = response.json()
-    assert body["present"] is False
-    assert body["transceiver"] is None
+    assert response.status_code == 502
+    assert response.json()["detail"] == "Unable to read transceiver diagnostics"
 
 
 def test_device_exception_is_500(client, stub):
@@ -153,9 +152,8 @@ def test_device_exception_is_500(client, stub):
 
 
 def test_config_keeps_the_1_4_directed_broadcast_leaf(client, stub):
-    # The 1.4 lab has ``ip enable-directed-broadcast``; the 1.4 factory class
-    # still nulls it in parse (#1619), so the config route keeps the shared
-    # parse until that override is gone.
+    # The 1.4 lab has ``ip enable-directed-broadcast`` (#1619); the 1.4
+    # registry mapper parses it like 1.5.
     response = client.get("/vyos/ethernet/config")
     assert response.status_code == 200
     (eth0,) = response.json()["interfaces"]

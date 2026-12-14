@@ -46,7 +46,7 @@ ROUTES = [
     (
         "routers.interfaces.ethernet",
         "/vyos/ethernet/batch",
-        {"interface": "eth1", "operations": [{"op": "set_description", "value": "uplink"}]},
+        {"interface": "eth1", "operations": [{"op": "set_interface_description", "value": "uplink"}]},
     ),
 ]
 IDS = [f"{module}:{path}" for module, path, _body in ROUTES]
@@ -241,7 +241,7 @@ def test_no_router_catches_the_409_around_a_commit():
         "igmp_proxy_batch_configure",
         "reorder_rules",
         "system_batch_configure",
-        "configure_interface_batch",
+        "run_interface_batch",
         "confirm_commit",
     } <= inspected_functions
     assert len(inspected) >= 50
