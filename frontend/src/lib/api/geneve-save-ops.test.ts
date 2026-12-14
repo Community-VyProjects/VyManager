@@ -539,7 +539,7 @@ describe("geneveProblem", () => {
     assert.equal(key(null, newForm((f) => (f.parameters_ip_innerproto = true))), null);
   });
 
-  it("takes a hex flow label with an IPv6 remote only", () => {
+  it("takes a 0x-hex, octal or decimal flow label with an IPv6 remote only", () => {
     const v6 = (label: string) =>
       newForm((f) => {
         f.remote = "2001:db8::10";
