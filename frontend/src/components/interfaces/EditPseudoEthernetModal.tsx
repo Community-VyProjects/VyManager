@@ -47,7 +47,8 @@ import {
 } from "@/lib/api/pseudo-ethernet";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingAddress, withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 const MAC_RE = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
@@ -72,11 +73,6 @@ interface EditPseudoEthernetModalProps {
   interfaceData: PseudoEthernetInterface | null;
   availableInterfaces: EthernetInterface[];
   capabilities: PseudoEthernetCapabilities | null;
-}
-
-/** A VIF form as it is kept: an address typed but not added with + is kept too, not dropped. */
-function withPendingAddress<T extends { addresses: string[]; addressInput: string }>(form: T): T {
-  return { ...form, addresses: withPendingValue(form.addresses, form.addressInput), addressInput: "" };
 }
 
 /** The chip lists as one save sends them, add-box text included. */
@@ -124,7 +120,7 @@ function vifFormToInput(f: VifFormState): PseudoEthernetVifInput {
   };
 }
 
-function VifForm({ form, onChange }: { form: VifFormState; onChange: (patch: Partial<VifFormState>) => void }) {
+function VifForm({ form, onChange, disabled }: { form: VifFormState; onChange: (patch: Partial<VifFormState>) => void; disabled: boolean }) {
   const t = useTranslations("pseudoEthernet");
   const tc = useTranslations("common");
   return (
@@ -178,6 +174,8 @@ function VifForm({ form, onChange }: { form: VifFormState; onChange: (patch: Par
         draft={form.addressInput}
         onDraftChange={(addressInput) => onChange({ addressInput })}
         placeholder="192.0.2.1/24"
+        suggestions={INTERFACE_ADDRESS_KEYWORDS}
+        disabled={disabled}
       />
       <div className="flex items-center gap-2">
         <Checkbox checked={form.disabled} onCheckedChange={(c) => onChange({ disabled: !!c })} id="vif-disabled" />
@@ -743,6 +741,7 @@ export function EditPseudoEthernetModal({
               draft={addressInput}
               onDraftChange={editList(setAddressInput)}
               placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
               disabled={loading}
             />
 
@@ -986,7 +985,7 @@ export function EditPseudoEthernetModal({
             </div>
             {showVifForm && (
               <>
-                <VifForm form={newVif} onChange={(patch) => setNewVif((p) => ({ ...p, ...patch }))} />
+                <VifForm form={newVif} onChange={(patch) => setNewVif((p) => ({ ...p, ...patch }))} disabled={loading} />
                 <div className="flex gap-2">
                   <Button type="button" size="sm" onClick={saveVif}>{t("vif.save")}</Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => { setShowVifForm(false); setEditingVifIdx(null); setNewVif(emptyVif()); }}>{tc("cancel")}</Button>

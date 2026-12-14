@@ -186,7 +186,7 @@ export function VrrpGroupModal({
 
   return (
     <Dialog open onOpenChange={close}>
-      <DialogContent className="max-w-2xl max-h-[88vh] flex flex-col overflow-hidden">
+      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader className="shrink-0">
           <DialogTitle>{isEdit ? t("vrrpModal.editTitle") : t("vrrp.add")}</DialogTitle>
           <DialogDescription>

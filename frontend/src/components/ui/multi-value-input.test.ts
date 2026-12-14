@@ -3,7 +3,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
-import { withPendingValue } from "../../lib/multi-value-pending";
+import { withPendingAddress, withPendingValue } from "../../lib/multi-value-pending";
 
 // The multi-value chip editor is one shared control. These checks catch a screen
 // growing its own copy again, or the control moving back into a feature folder.
@@ -149,12 +149,10 @@ describe("multi-value input", () => {
       ["src/components/interfaces/EditPseudoEthernetModal.tsx", "addresses", "addressInput"],
       ["src/components/interfaces/EditPseudoEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
       ["src/components/interfaces/EditPseudoEthernetModal.tsx", "ipv6Eui64", "ipv6Eui64Input"],
-      ["src/components/interfaces/EditPseudoEthernetModal.tsx", "form.addresses", "form.addressInput"],
       ["src/components/interfaces/CreateVirtualEthernetModal.tsx", "addresses", "addressInput"],
       ["src/components/interfaces/CreateVirtualEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
       ["src/components/interfaces/EditVirtualEthernetModal.tsx", "addresses", "addressInput"],
       ["src/components/interfaces/EditVirtualEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
-      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.addresses", "form.addressInput"],
       ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.dhcpReject", "form.dhcpRejectInput"],
       ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.ipv6Eui64", "form.ipv6Eui64Input"],
     ];
@@ -176,9 +174,22 @@ describe("multi-value input", () => {
     assert.equal(veth.match(/withPendingVifLists\(newVif\)/g)?.length, 2);
     assert.equal(veth.match(/withPendingVifLists\(newVifS\)/g)?.length, 2);
     assert.ok(veth.includes("vif_c: [...vs.vif_c, withPendingAddress(newVifC)]"));
+    // The sub-form address chips are merged by the shared `withPendingAddress`.
+    for (const src of [peth, veth]) {
+      assert.ok(src.includes("values={form.addresses}"));
+      assert.ok(src.includes("draft={form.addressInput}"));
+    }
     assert.ok(veth.includes("values={newVifC.addresses}"));
     assert.ok(veth.includes("draft={newVifC.addressInput}"));
     assert.ok(veth.includes("...withPendingAddress(form),"));
+    // One shared merge, not a copy per modal.
+    for (const src of [peth, veth]) {
+      assert.ok(src.includes('import { withPendingAddress, withPendingValue } from "@/lib/multi-value-pending";'));
+      assert.ok(!src.includes("function withPendingAddress"));
+    }
+    const form = { vlan_id: "10", addresses: ["192.0.2.1/24"], addressInput: " dhcp " };
+    assert.deepEqual(withPendingAddress(form), { vlan_id: "10", addresses: ["192.0.2.1/24", "dhcp"], addressInput: "" });
+    assert.deepEqual(withPendingAddress({ ...form, addressInput: "192.0.2.1/24" }).addresses, ["192.0.2.1/24"]);
   });
 
   it("lets the interface pickers of the WWAN and pseudo-ethernet modals load and report their own list", () => {
@@ -196,6 +207,37 @@ describe("multi-value input", () => {
       assert.ok(!src.includes("AlertCircle"), file);
       assert.ok(!src.includes("err instanceof Error"), file);
       assert.ok(!src.includes("ScrollArea"), file);
+      // Esc or an overlay click cannot close the dialog while its save runs, and Cancel goes the same way.
+      assert.match(src, /<Dialog open(=\{open\})? onOpenChange=\{(handleOpenChange|close)\}>|<Dialog open=\{open\} onOpenChange=\{\(o\) => \{ if \(!loading\) \{/, file);
+      assert.match(src, /if \(!next && loading\) return;|if \(!loading\) onOpenChange\((open|next)\);|if \(!loading\) \{ if \(!o && !isEdit\) resetForm\(\);/, file);
+      assert.ok(!src.includes("onOpenChange={onOpenChange}"), file);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\]/, file);
+    }
+  });
+
+  it("offers the address keywords on every interface address chip list from one list", () => {
+    const counts: [string, number][] = [
+      ["WwanModal", 1], ["WirelessModal", 1], ["CreatePseudoEthernetModal", 1], ["EditPseudoEthernetModal", 2],
+      ["CreateVirtualEthernetModal", 1], ["EditVirtualEthernetModal", 3],
+    ];
+    for (const [file, count] of counts) {
+      const src = read(`src/components/interfaces/${file}.tsx`);
+      assert.equal(src.match(/suggestions=\{INTERFACE_ADDRESS_KEYWORDS\}/g)?.length, count, file);
+      assert.ok(!/suggestions=\{\[/.test(src), file);
+    }
+  });
+
+  it("disables the chip editors of a VLAN sub-interface form with the rest of the dialog", () => {
+    const peth = read("src/components/interfaces/EditPseudoEthernetModal.tsx");
+    assert.equal(peth.match(/disabled=\{disabled\}/g)?.length, 1);
+    assert.equal(peth.match(/<VifForm [^\n]*disabled=\{loading\} \/>/g)?.length, 1);
+    const veth = read("src/components/interfaces/EditVirtualEthernetModal.tsx");
+    assert.equal(veth.match(/disabled=\{disabled\}/g)?.length, 3);
+    assert.equal(veth.match(/<VifForm\s(?:(?!\/>)[\s\S])*disabled=\{loading\}/g)?.length, 2);
+    for (const src of [peth, veth]) {
+      const editors = src.match(/<MultiValueInput\n[\s\S]*?\n\s*\/>/g) ?? [];
+      assert.ok(editors.length >= 4);
+      for (const editor of editors) assert.match(editor, /disabled=\{(loading|disabled)\}/);
     }
   });
 

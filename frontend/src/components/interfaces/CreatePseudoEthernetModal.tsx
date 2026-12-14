@@ -30,6 +30,7 @@ import { Loader2, Plus, X } from "lucide-react";
 import { pseudoEthernetService, type PseudoEthernetCapabilities, type PseudoEthernetCreateConfig, type PseudoEthernetDhcpv6PdInterfaceInput } from "@/lib/api/pseudo-ethernet";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
@@ -469,6 +470,7 @@ export function CreatePseudoEthernetModal({
               draft={addressInput}
               onDraftChange={editList(setAddressInput)}
               placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
               disabled={loading}
             />
 

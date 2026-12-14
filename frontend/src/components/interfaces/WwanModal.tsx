@@ -28,6 +28,7 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { useTranslations } from "next-intl";
 import { wwanService, type WwanInterface, type WwanCapabilities } from "@/lib/api/wwan";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
@@ -447,8 +448,7 @@ export function WwanModal({
         );
       }
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError((err as ApiError).message || (isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -630,7 +630,7 @@ export function WwanModal({
               draft={pendingAddress}
               onDraftChange={editList(setPendingAddress)}
               placeholder="10.0.0.1/32"
-              suggestions={["dhcp", "dhcpv6"]}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
               disabled={loading}
             />
 

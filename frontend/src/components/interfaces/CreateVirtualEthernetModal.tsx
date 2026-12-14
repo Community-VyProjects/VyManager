@@ -27,6 +27,7 @@ import {
   type VirtualEthernetCreateConfig,
   type VirtualEthernetDhcpv6PdInterfaceInput,
 } from "@/lib/api/virtual-ethernet";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
@@ -323,6 +324,7 @@ export function CreateVirtualEthernetModal({
               draft={addressInput}
               onDraftChange={editList(setAddressInput)}
               placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
               disabled={loading}
             />
 

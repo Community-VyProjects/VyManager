@@ -46,7 +46,8 @@ import {
   type VirtualEthernetVifSInput,
   type VirtualEthernetVifCInput,
 } from "@/lib/api/virtual-ethernet";
-import { withPendingValue } from "@/lib/multi-value-pending";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingAddress, withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 const SOURCE_VALIDATION_OPTIONS = [
@@ -129,11 +130,6 @@ interface VifFormState {
   showDhcpv6: boolean;
   showIp: boolean;
   showIpv6: boolean;
-}
-
-/** A VIF form as it is kept: an address typed but not added with + is kept too, not dropped. */
-function withPendingAddress<T extends { addresses: string[]; addressInput: string }>(form: T): T {
-  return { ...form, addresses: withPendingValue(form.addresses, form.addressInput), addressInput: "" };
 }
 
 /** A VIF form as it is kept, with the text of all three add boxes. */
@@ -307,12 +303,14 @@ function VifForm({
   capabilities,
   showQos = false,
   showProtocol = false,
+  disabled,
 }: {
   form: VifFormLike;
   onChange: (patch: Partial<VifFormLike>) => void;
   capabilities: VirtualEthernetCapabilities | null;
   showQos?: boolean;
   showProtocol?: boolean;
+  disabled: boolean;
 }) {
   const feat = (key: string) => capabilities?.features?.[key]?.supported ?? false;
   const t = useTranslations("virtualEthernet");
@@ -388,6 +386,8 @@ function VifForm({
         draft={form.addressInput}
         onDraftChange={(addressInput) => onChange({ addressInput })}
         placeholder="192.0.2.1/24"
+        suggestions={INTERFACE_ADDRESS_KEYWORDS}
+        disabled={disabled}
       />
 
       <div className="flex items-center gap-4">
@@ -427,6 +427,7 @@ function VifForm({
               draft={form.dhcpRejectInput}
               onDraftChange={(dhcpRejectInput) => onChange({ dhcpRejectInput })}
               placeholder={t("form.rejectServerIpPlaceholder")}
+              disabled={disabled}
             />
           </div>
         )}
@@ -536,6 +537,7 @@ function VifForm({
               draft={form.ipv6Eui64Input}
               onDraftChange={(ipv6Eui64Input) => onChange({ ipv6Eui64Input })}
               placeholder={t("form.ipv6PrefixPlaceholder")}
+              disabled={disabled}
             />
             {feat("ipv6_address_interface_identifier") && (
               <div className="space-y-1"><Label className="text-xs">{t("form.interfaceIdentifier")}</Label><Input value={form.ipv6InterfaceIdentifier} onChange={(e) => onChange({ ipv6InterfaceIdentifier: e.target.value })} /></div>
@@ -987,6 +989,7 @@ export function EditVirtualEthernetModal({
               draft={addressInput}
               onDraftChange={editList(setAddressInput)}
               placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
               disabled={loading}
             />
 
@@ -1041,7 +1044,7 @@ export function EditVirtualEthernetModal({
             </div>
             {showVifForm && (
               <>
-                <VifForm form={newVif} onChange={(patch) => setNewVif((p) => ({ ...p, ...patch }))} capabilities={capabilities} showQos />
+                <VifForm form={newVif} onChange={(patch) => setNewVif((p) => ({ ...p, ...patch }))} capabilities={capabilities} showQos disabled={loading} />
                 <div className="flex gap-2">
                   <Button type="button" size="sm" onClick={saveVif}>{t("vif.save")}</Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => { setShowVifForm(false); setEditingVifIdx(null); setNewVif(emptyVif()); }}>{tc("cancel")}</Button>
@@ -1112,6 +1115,7 @@ export function EditVirtualEthernetModal({
                   onChange={(patch) => setNewVifS((p) => ({ ...p, ...patch }))}
                   capabilities={capabilities}
                   showProtocol
+                  disabled={loading}
                 />
                 <div className="flex gap-2">
                   <Button type="button" size="sm" onClick={saveVifS}>{t("qinq.saveVifS")}</Button>
@@ -1174,6 +1178,7 @@ export function EditVirtualEthernetModal({
                               draft={newVifC.addressInput}
                               onDraftChange={(addressInput) => setNewVifC((p) => ({ ...p, addressInput }))}
                               placeholder="192.0.2.1/24"
+                              suggestions={INTERFACE_ADDRESS_KEYWORDS}
                               disabled={loading}
                             />
                             <div className="flex gap-2">

@@ -30,6 +30,7 @@ import { Eye, EyeOff, Loader2, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { wirelessService, type WirelessInterface, type WirelessCapabilitiesResponse, type WpaRadiusServer } from "@/lib/api/wireless";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
@@ -650,7 +651,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!loading) { if (!o && !isEdit) resetForm(); setError(null); onOpenChange(o); } }}>
-      <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t.rich("editTitle", { name: existing.name, code: (chunks) => <code className="font-mono">{chunks}</code> }) : t("createTitle")}
@@ -1176,6 +1177,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
                 draft={pending.address}
                 onDraftChange={setPendingValue("address")}
                 placeholder={t("addresses.placeholder")}
+                suggestions={INTERFACE_ADDRESS_KEYWORDS}
                 disabled={loading}
               />
               <div className="grid grid-cols-2 gap-4">
