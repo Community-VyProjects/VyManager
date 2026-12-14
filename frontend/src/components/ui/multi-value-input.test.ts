@@ -211,6 +211,8 @@ describe("multi-value input", () => {
       assert.match(src, /<Dialog open(=\{open\})? onOpenChange=\{(handleOpenChange|close)\}>|<Dialog open=\{open\} onOpenChange=\{\(o\) => \{ if \(!loading\) \{/, file);
       assert.match(src, /if \(!next && loading\) return;|if \(!loading\) onOpenChange\((open|next)\);|if \(!loading\) \{ if \(!o && !isEdit\) resetForm\(\);/, file);
       assert.ok(!src.includes("onOpenChange={onOpenChange}"), file);
+      // The footer Cancel is disabled while the save runs.
+      assert.match(src, /<Button variant="outline" onClick=\{\(\) => (\{ if \(!isEdit\) resetForm\(\); onOpenChange\(false\); \}|(handleOpenChange|close)\(false\))\} disabled=\{loading\}>/, file);
       assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\]/, file);
     }
   });
