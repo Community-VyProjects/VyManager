@@ -70,6 +70,12 @@ export function IgmpProxySetupModal({
     handleClose();
   };
 
+  /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
+  };
+
   const validateForm = (upAlt: string[], upWl: string[], downWl: string[]): string | null => {
     if (!upstreamName) {
       return t("setupModal.upstreamRequired");
@@ -156,10 +162,10 @@ export function IgmpProxySetupModal({
           {/* ============================================================ */}
           {/* Upstream Interface */}
           {/* ============================================================ */}
-          <div className="space-y-4">
+          <div className="space-y-4" role="group" aria-labelledby="setup-upstream-heading">
             <div className="flex items-center gap-2">
               <ArrowUpFromLine className="h-4 w-4 text-blue-500" />
-              <h4 className="text-sm font-semibold">{t("setupModal.upstreamInterface")}</h4>
+              <h4 id="setup-upstream-heading" className="text-sm font-semibold">{t("setupModal.upstreamInterface")}</h4>
             </div>
 
             <div className="space-y-2">
@@ -191,9 +197,9 @@ export function IgmpProxySetupModal({
             <MultiValueInput
               label={t("alternateSubnets")}
               values={upstreamAltSubnets}
-              onChange={setUpstreamAltSubnets}
+              onChange={editList(setUpstreamAltSubnets)}
               draft={pendingUpstreamAltSubnet}
-              onDraftChange={setPendingUpstreamAltSubnet}
+              onDraftChange={editList(setPendingUpstreamAltSubnet)}
               placeholder={t("altSubnetPlaceholder")}
               disabled={loading}
             />
@@ -201,9 +207,9 @@ export function IgmpProxySetupModal({
             <MultiValueInput
               label={t("whitelist")}
               values={upstreamWhitelists}
-              onChange={setUpstreamWhitelists}
+              onChange={editList(setUpstreamWhitelists)}
               draft={pendingUpstreamWhitelist}
-              onDraftChange={setPendingUpstreamWhitelist}
+              onDraftChange={editList(setPendingUpstreamWhitelist)}
               placeholder={t("whitelistPlaceholder")}
               disabled={loading}
             />
@@ -214,10 +220,10 @@ export function IgmpProxySetupModal({
           {/* ============================================================ */}
           {/* Downstream Interface */}
           {/* ============================================================ */}
-          <div className="space-y-4">
+          <div className="space-y-4" role="group" aria-labelledby="setup-downstream-heading">
             <div className="flex items-center gap-2">
               <ArrowDownToLine className="h-4 w-4 text-green-500" />
-              <h4 className="text-sm font-semibold">{t("setupModal.downstreamInterface")}</h4>
+              <h4 id="setup-downstream-heading" className="text-sm font-semibold">{t("setupModal.downstreamInterface")}</h4>
             </div>
 
             <div className="space-y-2">
@@ -249,9 +255,9 @@ export function IgmpProxySetupModal({
             <MultiValueInput
               label={t("whitelist")}
               values={downstreamWhitelists}
-              onChange={setDownstreamWhitelists}
+              onChange={editList(setDownstreamWhitelists)}
               draft={pendingDownstreamWhitelist}
-              onDraftChange={setPendingDownstreamWhitelist}
+              onDraftChange={editList(setPendingDownstreamWhitelist)}
               placeholder={t("whitelistPlaceholder")}
               disabled={loading}
             />

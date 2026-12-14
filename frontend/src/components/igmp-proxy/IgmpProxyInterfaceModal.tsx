@@ -88,6 +88,12 @@ export function IgmpProxyInterfaceModal({
     handleClose();
   };
 
+  /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
+  };
+
   const validateForm = (alt: string[], wl: string[]): string | null => {
     if (!name) {
       return t("interfaceModal.interfaceRequired");
@@ -216,9 +222,9 @@ export function IgmpProxyInterfaceModal({
           <MultiValueInput
             label={t("alternateSubnets")}
             values={altSubnets}
-            onChange={setAltSubnets}
+            onChange={editList(setAltSubnets)}
             draft={pendingAltSubnet}
-            onDraftChange={setPendingAltSubnet}
+            onDraftChange={editList(setPendingAltSubnet)}
             placeholder={t("altSubnetPlaceholder")}
             disabled={loading}
           />
@@ -226,9 +232,9 @@ export function IgmpProxyInterfaceModal({
           <MultiValueInput
             label={t("whitelist")}
             values={whitelists}
-            onChange={setWhitelists}
+            onChange={editList(setWhitelists)}
             draft={pendingWhitelist}
-            onDraftChange={setPendingWhitelist}
+            onDraftChange={editList(setPendingWhitelist)}
             placeholder={t("whitelistPlaceholder")}
             disabled={loading}
           />
