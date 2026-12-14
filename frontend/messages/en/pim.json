@@ -52,7 +52,6 @@
     "loadBfdProfilesFailed": "Failed to load BFD profiles"
   },
   "deleteModal": {
-    "removing": "Removing...",
     "interface": {
       "title": "Remove Interface",
       "description": "Are you sure you want to remove this PIM interface? This will remove all PIM and IGMP settings for this interface.",
@@ -95,7 +94,7 @@
     "igmpVersion": "IGMP Version",
     "version": "Version {version}",
     "joinGroups": "IGMP Join Groups",
-    "sourceAddresses": "Source Addresses:",
+    "joinSources": "Source addresses for {group}",
     "addSourcePlaceholder": "Add source address",
     "groupPlaceholder": "e.g. 239.1.1.1"
   },

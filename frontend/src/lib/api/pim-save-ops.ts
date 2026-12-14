@@ -335,25 +335,11 @@ export function pimInterfaceProblem(
 }
 
 /**
- * Fold a typed-but-not-added join group into the list. A blank draft leaves
- * the list as is; a bad or duplicate group returns the keyed problem instead.
+ * The joins for an edited list of join groups: a kept group keeps its source
+ * addresses, a new group starts with none, and a removed group is dropped.
  */
-export function pimJoinsWithDraft(joins: PimIgmpJoin[], draft: string): { joins: PimIgmpJoin[]; problem: PimProblem | null } {
-  const group = pimText(draft);
-  if (!group) return { joins, problem: null };
-  if (!isIpv4(group)) return { joins, problem: { key: "joinGroupInvalid" } };
-  if (isReservedJoinGroup(group)) return { joins, problem: { key: "joinGroupReserved" } };
-  if (joins.some((j) => pimText(j.group) === group)) return { joins, problem: { key: "joinExists" } };
-  return { joins: [...joins, { group, source_addresses: [] }], problem: null };
-}
-
-/** Fold a typed-but-not-added source address into one join. */
-export function pimJoinSourcesWithDraft(join: PimIgmpJoin, draft: string): { join: PimIgmpJoin; problem: PimProblem | null } {
-  const source = pimText(draft);
-  if (!source) return { join, problem: null };
-  if (!isIpv4(source)) return { join, problem: { key: "joinSourceInvalid" } };
-  if (join.source_addresses.map(pimText).includes(source)) return { join, problem: { key: "joinSourceExists" } };
-  return { join: { ...join, source_addresses: [...join.source_addresses, source] }, problem: null };
+export function pimJoinsForGroups(joins: PimIgmpJoin[], groups: string[]): PimIgmpJoin[] {
+  return groups.map((group) => joins.find((j) => j.group === group) ?? { group, source_addresses: [] });
 }
 
 function joinMap(joins: PimIgmpJoin[] | undefined): Map<string, Set<string>> {
@@ -453,15 +439,6 @@ export function pimRpProblem(
     seen.add(group);
   }
   return null;
-}
-
-/** Fold a typed-but-not-added group into the list, or return the keyed problem. */
-export function pimRpGroupsWithDraft(groups: string[], draft: string): { groups: string[]; problem: PimProblem | null } {
-  const group = pimText(draft);
-  if (!group) return { groups, problem: null };
-  if (!isIpv4MulticastPrefix(group)) return { groups, problem: { key: "groupInvalid" } };
-  if (groups.map(pimText).includes(group)) return { groups, problem: { key: "groupExists" } };
-  return { groups: [...groups, group], problem: null };
 }
 
 /**

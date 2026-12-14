@@ -14,10 +14,8 @@ import {
   pimInterfaceDeleteProblem,
   pimInterfaceOps,
   pimInterfaceProblem,
-  pimJoinSourcesWithDraft,
-  pimJoinsWithDraft,
+  pimJoinsForGroups,
   pimProblemArgs,
-  pimRpGroupsWithDraft,
   pimRpDeleteOps,
   pimRpOps,
   pimRpProblem,
@@ -324,21 +322,38 @@ describe("interfaces", () => {
     assert.equal(pimInterfaceProblem(null, ifaceDraft({ igmp: null }), CAPS), null);
   });
 
-  it("folds a typed join group or source, or blocks with the keyed problem", () => {
-    const joins = [{ group: "239.1.1.1", source_addresses: [] as string[] }];
-    assert.deepEqual(pimJoinsWithDraft(joins, " "), { joins, problem: null });
-    assert.deepEqual(pimJoinsWithDraft(joins, " 239.2.2.2 ").joins.map((j) => j.group), ["239.1.1.1", "239.2.2.2"]);
-    assert.deepEqual(pimJoinsWithDraft(joins, "239.1.1.1").problem, { key: "joinExists" });
-    assert.deepEqual(pimJoinsWithDraft(joins, "192.0.2.256").problem, { key: "joinGroupInvalid" });
-    assert.equal(pimJoinsWithDraft(joins, "192.0.2.1").problem, null);
+  it("checks every join the chip editors hand over, typed text included", () => {
+    const withIgmp = (joins: { group: string; source_addresses: string[] }[]) =>
+      ifaceDraft({ igmp: { disabled: false, joins, query_interval: "", query_max_response_time: "", version: "" } });
     // 224.0.0.0/24 is reserved on both labs.
     for (const reserved of ["224.0.0.1", "224.0.0.22", "224.0.0.255"]) {
-      assert.deepEqual(pimJoinsWithDraft(joins, reserved).problem, { key: "joinGroupReserved" }, reserved);
+      assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: reserved, source_addresses: [] }]), CAPS), { key: "joinGroupReserved" }, reserved);
     }
-    assert.equal(pimJoinsWithDraft(joins, "224.0.1.1").problem, null);
-    assert.deepEqual(pimJoinSourcesWithDraft(joins[0], "192.0.2.1").join.source_addresses, ["192.0.2.1"]);
-    assert.deepEqual(pimJoinSourcesWithDraft({ ...joins[0], source_addresses: ["192.0.2.1"] }, "192.0.2.1").problem, { key: "joinSourceExists" });
-    assert.deepEqual(pimJoinSourcesWithDraft(joins[0], "192.0.2.01").problem, { key: "joinSourceInvalid" });
+    assert.equal(pimInterfaceProblem(null, withIgmp([{ group: "224.0.1.1", source_addresses: [] }]), CAPS), null);
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "192.0.2.256", source_addresses: [] }]), CAPS), { key: "joinGroupInvalid" });
+    assert.deepEqual(pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.01"] }]), CAPS), { key: "joinSourceInvalid" });
+    assert.deepEqual(
+      pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: [] }, { group: " 239.1.1.1", source_addresses: [] }]), CAPS),
+      { key: "joinExists" },
+    );
+    assert.deepEqual(
+      pimInterfaceProblem(null, withIgmp([{ group: "239.1.1.1", source_addresses: ["192.0.2.1", "192.0.2.1 "] }]), CAPS),
+      { key: "joinSourceExists" },
+    );
+  });
+
+  it("maps an edited join group list onto the joins, keeping the sources of a kept group", () => {
+    const joins = [
+      { group: "239.1.1.1", source_addresses: ["192.0.2.1"] },
+      { group: "239.2.2.2", source_addresses: [] as string[] },
+    ];
+    assert.deepEqual(pimJoinsForGroups(joins, ["239.1.1.1", "239.2.2.2"]), joins);
+    assert.deepEqual(pimJoinsForGroups(joins, ["239.2.2.2", "239.3.3.3"]), [
+      { group: "239.2.2.2", source_addresses: [] },
+      { group: "239.3.3.3", source_addresses: [] },
+    ]);
+    assert.equal(pimJoinsForGroups(joins, ["239.1.1.1"])[0], joins[0]);
+    assert.deepEqual(pimJoinsForGroups(joins, []), []);
   });
 });
 
@@ -391,9 +406,7 @@ describe("rp addresses", () => {
     assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["10.0.0.0/8"] }), { key: "groupInvalid" });
     assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["224.0.0.0/4", "224.0.0.0/4"] }), { key: "groupExists" });
     assert.deepEqual(pimRpProblem(null, { address: "192.0.2.51", groups: ["224.0.0.0/4"] }, [RP]), { key: "groupUsed" });
-    assert.deepEqual(pimRpGroupsWithDraft([], " 239.0.0.0/8 "), { groups: ["239.0.0.0/8"], problem: null });
-    assert.deepEqual(pimRpGroupsWithDraft(["239.0.0.0/8"], "239.0.0.0/8").problem, { key: "groupExists" });
-    assert.deepEqual(pimRpGroupsWithDraft([], "239.0.0.1/8").problem, { key: "groupInvalid" });
+    assert.deepEqual(pimRpProblem(null, { ...RP, groups: ["239.0.0.1/8"] }), { key: "groupInvalid" });
   });
 
   it("tells multicast addresses and prefixes apart", () => {
@@ -506,27 +519,30 @@ describe("screens", () => {
     assert.doesNotMatch(client, /config\/refresh|refreshConfig|version_info|Operation failed/);
   });
 
-  it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["PimInterfaceModal.tsx", "PimRpAddressModal.tsx", "DeletePimItemModal.tsx"]) {
-      const src = read(file);
-      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
-      assert.match(src, /if \((!next && )?loading\) return;/, file);
-    }
+  it("dialogs cannot close mid-save and scroll as a whole inside an 85vh frame", () => {
     for (const file of ["PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
       const src = read(file);
-      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
+      assert.match(src, /if \(!next && loading\) return;/, file);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea|overflow-hidden/, file);
+      assert.match(src, /<FormErrorLine message=\{error\} \/>/, file);
+      assert.doesNotMatch(src, /AlertCircle/, file);
     }
   });
 
-  it("the delete dialog stays open with the device error", () => {
-    const src = read("DeletePimItemModal.tsx");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /setError\(\(err as ApiError\)\.message \|\| t\(`deleteModal\.\$\{itemType\}\.failed`\)\)/);
+  it("deletes through the shared page confirm, which stays open with the device error", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /await DELETE_ACTIONS\[deleteTarget\.kind\]\(deleteTarget\.name, config\);\n[^\n]*\n\s*setDeleteOpen\(false\);/);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{deleteOpen\}\n\s*onOpenChange=\{setDeleteOpen\}\n\s*action=\{deleteTarget && deleteAction\(deleteTarget\)\}/);
+    const action = page.slice(page.indexOf("const deleteAction = "), page.indexOf("// Derived data"));
+    assert.match(action, /failedMessage: t\(`deleteModal\.\$\{target\.kind\}\.failed`\),/);
+    assert.match(action, /destructive: true,/);
     // The last-interface block throws before the commit, so it shows in the open dialog.
-    assert.match(page, /if \(problem\) throw \{ message: problemText\(problem\) \} satisfies ApiError;/);
+    assert.match(action, /if \(problem\) throw \{ message: problemText\(problem\) \} satisfies ApiError;\n\s*await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
+    // The re-read runs after the dialog closed, so it cannot hold it open.
+    assert.match(action, /onSuccess: \(\) => void reload\(\),/);
+    assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
+    assert.equal(page.match(/<FormErrorLine/g)?.length, 4);
   });
 
   it("every write control waits while a commit runs", () => {
@@ -534,9 +550,10 @@ describe("screens", () => {
     assert.match(page, /const writeBusy = refreshing \|\| generalSaving \|\| rpTimerSaving;/);
     // header delete, general edit, rp-timer edit, 2 interface adds, 2 rp adds, edit/delete on each table row
     assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 11);
-    for (const file of ["PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
-      assert.match(read(file), /if \(loading\) return;/, file);
-    }
+    // Every chip editor is disabled with the rest of its form.
+    assert.equal(read("PimRpAddressModal.tsx").match(/<MultiValueInput[^>]*disabled=\{loading\}/g)?.length, 1);
+    assert.equal(read("PimInterfaceModal.tsx").match(/<MultiValueInput[^>]*disabled=\{igmpOff\}/g)?.length, 2);
+    assert.match(read("PimInterfaceModal.tsx"), /const igmpOff = loading \|\| !igmpEnabled;/);
   });
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
@@ -553,13 +570,27 @@ describe("screens", () => {
   });
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
-    assert.match(read("PimInterfaceModal.tsx"), /const folded = igmpEnabled \? foldJoinDrafts\(\)/);
-    assert.match(read("PimRpAddressModal.tsx"), /const folded = pimRpGroupsWithDraft\(groups, newGroup\);/);
+    const modal = read("PimInterfaceModal.tsx");
+    assert.ok(modal.includes("pimJoinsForGroups(igmpJoins, withPendingValue(joinGroups, pendingJoinGroup))"));
+    assert.ok(modal.includes("source_addresses: withPendingValue(join.source_addresses, pendingSource(join.group)),"));
+    assert.ok(modal.includes("values={join.source_addresses}"));
+    assert.ok(modal.includes("draft={pendingSource(join.group)}"));
+    assert.ok(read("PimRpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup);"));
+    // A list edit clears the last save-check error.
+    assert.equal(modal.match(/on(Draft)?Change=\{editList\(/g)?.length, 4);
+    assert.equal(read("PimRpAddressModal.tsx").match(/on(Draft)?Change=\{editList\(/g)?.length, 2);
+  });
+
+  it("offers the IGMP versions of the served range", () => {
+    const modal = read("PimInterfaceModal.tsx");
+    assert.match(modal, /const versionRange = pimRange\(capabilities, "igmp_version"\);/);
+    assert.match(modal, /<NamedListSelect\n\s*id="igmp-version"\n\s*value=\{igmpVersion\}\n\s*names=\{igmpVersions\}/);
+    assert.doesNotMatch(modal, /<SelectItem|NONE_SENTINEL/);
   });
 
   it("switches to the tab of any problem's field", () => {
     const modal = read("PimInterfaceModal.tsx");
-    assert.equal(modal.match(/setActiveTab\(pimProblemTab\(/g)?.length, 2);
+    assert.equal(modal.match(/setActiveTab\(pimProblemTab\(/g)?.length, 1);
     assert.doesNotMatch(modal, /setActiveTab\("igmp"\)/);
     for (const key of ["queryIntervalRange", "queryMaxResponseRange", "igmpVersionRange", "joinGroupInvalid",
       "joinGroupReserved", "joinExists", "joinSourceInvalid", "joinSourceExists"]) {
@@ -569,8 +600,9 @@ describe("screens", () => {
 
   it("the last RP address delete says it clears the keep-alive timer", () => {
     const page = read("PimContent.tsx");
-    assert.match(page, /clearsRpTimer=\{deleteTarget\?\.kind === "rpAddress" && lastRpWithTimer\}/);
-    assert.match(read("DeletePimItemModal.tsx"), /t\("deleteModal\.rpAddress\.descriptionLast"\)/);
+    // Decided when the dialog opens, so the text does not change while it closes over the re-read config.
+    assert.match(page, /const clearsRpTimer = kind === "rpAddress" && config\?\.rp\?\.addresses\.length === 1 && config\.rp\.keep_alive_timer != null;\n\s*setDeleteTarget\(\{ kind, name, clearsRpTimer \}\);/);
+    assert.match(page, /target\.clearsRpTimer \? t\("deleteModal\.rpAddress\.descriptionLast"\)/);
   });
 
   it("the search clear button has an accessible name and RP rows with no group show a dash", () => {
@@ -587,6 +619,9 @@ describe("screens", () => {
       }
       assert.equal(messages.validation.timerRange, undefined, locale);
       assert.ok(messages.deleteModal.rpAddress.descriptionLast, locale);
+      assert.equal(messages.deleteModal.removing, undefined, locale);
+      assert.equal(messages.interfaceModal.sourceAddresses, undefined, locale);
+      assert.match(messages.interfaceModal.joinSources, /\{group\}/, locale);
     }
   });
 
@@ -597,7 +632,7 @@ describe("screens", () => {
   });
 
   it("has no parseInt or English error fallback in the save path", () => {
-    for (const file of ["PimContent.tsx", "PimInterfaceModal.tsx", "PimRpAddressModal.tsx", "DeletePimItemModal.tsx"]) {
+    for (const file of ["PimContent.tsx", "PimInterfaceModal.tsx", "PimRpAddressModal.tsx"]) {
       const src = read(file);
       assert.doesNotMatch(src, /parseInt|err instanceof Error/, file);
     }
