@@ -42,7 +42,7 @@ class GeneveInterfaceConfig(BaseModel):
     vrf: Optional[str] = None
     mtu: Optional[str] = None
     mac: Optional[str] = None
-    disable: Optional[bool] = None
+    disable: bool = False
     # GENEVE-specific
     remote: Optional[str] = None
     vni: Optional[str] = None
@@ -51,33 +51,34 @@ class GeneveInterfaceConfig(BaseModel):
     parameters_ip_df: Optional[str] = None
     parameters_ip_tos: Optional[str] = None
     parameters_ip_ttl: Optional[str] = None
-    parameters_ip_innerproto: Optional[bool] = None
+    parameters_ip_innerproto: bool = False
     # Parameters: IPv6
     parameters_ipv6_flowlabel: Optional[str] = None
     # IP settings
     ip_adjust_mss: Optional[str] = None
     ip_arp_cache_timeout: Optional[str] = None
-    ip_disable_arp_filter: Optional[bool] = None
-    ip_disable_forwarding: Optional[bool] = None
-    ip_enable_arp_accept: Optional[bool] = None
-    ip_enable_arp_announce: Optional[bool] = None
-    ip_enable_arp_ignore: Optional[bool] = None
-    ip_enable_directed_broadcast: Optional[bool] = None
-    ip_enable_proxy_arp: Optional[bool] = None
-    ip_proxy_arp_pvlan: Optional[bool] = None
+    ip_disable_arp_filter: bool = False
+    ip_disable_forwarding: bool = False
+    ip_enable_arp_accept: bool = False
+    ip_enable_arp_announce: bool = False
+    ip_enable_arp_ignore: bool = False
+    ip_enable_directed_broadcast: bool = False
+    ip_enable_proxy_arp: bool = False
+    ip_proxy_arp_pvlan: bool = False
     ip_source_validation: Optional[str] = None
     # IPv6 settings
     ipv6_accept_dad: Optional[str] = None
     ipv6_adjust_mss: Optional[str] = None
     ipv6_base_reachable_time: Optional[str] = None
-    ipv6_disable_forwarding: Optional[bool] = None
+    ipv6_disable_forwarding: bool = False
     ipv6_dup_addr_detect_transmits: Optional[str] = None
     ipv6_source_validation: Optional[str] = None
-    ipv6_address_autoconf: Optional[bool] = None
+    ipv6_address_autoconf: bool = False
     ipv6_address_eui64: List[str] = Field(default_factory=list)
-    ipv6_address_no_default_link_local: Optional[bool] = None
+    ipv6_address_no_default_link_local: bool = False
     ipv6_address_interface_identifier: Optional[str] = None
     # Mirror
+    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
     # Redirect
@@ -202,6 +203,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_ipv6_address_eui64` | Yes | Remove EUI-64 prefix |
     | `set_ipv6_address_no_default_link_local` | No | Remove default link-local |
     | `delete_ipv6_address_no_default_link_local` | No | Restore default link-local |
+    | `delete_mirror` | No | Remove the whole mirror node |
     | `set_mirror_ingress` | Yes | Mirror ingress to interface |
     | `delete_mirror_ingress` | No | Remove ingress mirror |
     | `set_mirror_egress` | Yes | Mirror egress to interface |

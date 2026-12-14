@@ -40,6 +40,19 @@ class GeneveInterfaceMapper(BaseFeatureMapper):
         return ["interfaces", self.interface_type, interface]
 
     # ========================================================================
+    # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def parameters_ip_df_values(self) -> List[str]:
+        return ["set", "unset", "inherit"]
+
+    def ipv6_accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    # ========================================================================
     # Config Parsing (for READ operations)
     # ========================================================================
 
@@ -226,6 +239,9 @@ class GeneveInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["ipv6", "address", "no-default-link-local"]
 
     # --- Mirror ---
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress", destination]
 

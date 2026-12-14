@@ -1,11 +1,10 @@
 """Config walk for ``interfaces geneve``.
 
 Returns plain dicts in the shape the geneve client type declares; the router
-builds its response models from them. A valueless flag is ``True`` when set
-and ``None`` when absent.
+builds its response models from them.
 """
 
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List
 
 if TYPE_CHECKING:
     from .geneve import GeneveInterfaceMapper
@@ -25,10 +24,6 @@ def _section(config: Dict[str, Any], key: str) -> Dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def _flag(config: Dict[str, Any], key: str) -> Optional[bool]:
-    return True if key in config else None
-
-
 def _parse_interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
     ip = _section(config, "ip")
     ipv6 = _section(config, "ipv6")
@@ -45,37 +40,40 @@ def _parse_interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         "vrf": config.get("vrf"),
         "mtu": config.get("mtu"),
         "mac": config.get("mac"),
-        "disable": _flag(config, "disable"),
+        "disable": "disable" in config,
         "remote": config.get("remote"),
         "vni": config.get("vni"),
         "port": config.get("port"),
         "parameters_ip_df": parameters_ip.get("df"),
         "parameters_ip_tos": parameters_ip.get("tos"),
         "parameters_ip_ttl": parameters_ip.get("ttl"),
-        "parameters_ip_innerproto": _flag(parameters_ip, "innerproto"),
+        "parameters_ip_innerproto": "innerproto" in parameters_ip,
         "parameters_ipv6_flowlabel": parameters_ipv6.get("flowlabel"),
         "ip_adjust_mss": ip.get("adjust-mss"),
         "ip_arp_cache_timeout": ip.get("arp-cache-timeout"),
-        "ip_disable_arp_filter": _flag(ip, "disable-arp-filter"),
-        "ip_disable_forwarding": _flag(ip, "disable-forwarding"),
-        "ip_enable_arp_accept": _flag(ip, "enable-arp-accept"),
-        "ip_enable_arp_announce": _flag(ip, "enable-arp-announce"),
-        "ip_enable_arp_ignore": _flag(ip, "enable-arp-ignore"),
-        "ip_enable_directed_broadcast": _flag(ip, "enable-directed-broadcast"),
-        "ip_enable_proxy_arp": _flag(ip, "enable-proxy-arp"),
-        "ip_proxy_arp_pvlan": _flag(ip, "proxy-arp-pvlan"),
+        "ip_disable_arp_filter": "disable-arp-filter" in ip,
+        "ip_disable_forwarding": "disable-forwarding" in ip,
+        "ip_enable_arp_accept": "enable-arp-accept" in ip,
+        "ip_enable_arp_announce": "enable-arp-announce" in ip,
+        "ip_enable_arp_ignore": "enable-arp-ignore" in ip,
+        "ip_enable_directed_broadcast": "enable-directed-broadcast" in ip,
+        "ip_enable_proxy_arp": "enable-proxy-arp" in ip,
+        "ip_proxy_arp_pvlan": "proxy-arp-pvlan" in ip,
         "ip_source_validation": ip.get("source-validation"),
         "ipv6_accept_dad": ipv6.get("accept-dad"),
         "ipv6_adjust_mss": ipv6.get("adjust-mss"),
         "ipv6_base_reachable_time": ipv6.get("base-reachable-time"),
-        "ipv6_disable_forwarding": _flag(ipv6, "disable-forwarding"),
+        "ipv6_disable_forwarding": "disable-forwarding" in ipv6,
         "ipv6_dup_addr_detect_transmits": ipv6.get("dup-addr-detect-transmits"),
         "ipv6_source_validation": ipv6.get("source-validation"),
-        "ipv6_address_autoconf": _flag(ipv6_address, "autoconf"),
+        "ipv6_address_autoconf": "autoconf" in ipv6_address,
         "ipv6_address_eui64": _as_list(ipv6_address.get("eui64")),
-        "ipv6_address_no_default_link_local": _flag(ipv6_address, "no-default-link-local"),
+        "ipv6_address_no_default_link_local": "no-default-link-local" in ipv6_address,
         # VyOS 1.5 only; absent on 1.4.
         "ipv6_address_interface_identifier": ipv6_address.get("interface-identifier"),
+        # Deleting both mirror leaves leaves a bare `mirror {}` that still
+        # blocks redirect; the screen deletes that node by this flag.
+        "mirror_configured": "mirror" in config,
         "mirror_ingress": mirror.get("ingress"),
         "mirror_egress": mirror.get("egress"),
         "redirect": config.get("redirect"),

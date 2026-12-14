@@ -298,7 +298,6 @@ GENEVE_TREE = {
         },
     },
     "mirror": {"ingress": "eth1", "egress": "eth2"},
-    "redirect": "ifb0",
 }
 
 
@@ -348,9 +347,10 @@ def test_geneve_config_parses_every_leaf_through_the_response_model(monkeypatch,
             "ipv6_address_eui64": ["2001:db8:1::/64"],
             "ipv6_address_no_default_link_local": True,
             "ipv6_address_interface_identifier": "::1",
+            "mirror_configured": True,
             "mirror_ingress": "eth1",
             "mirror_egress": "eth2",
-            "redirect": "ifb0",
+            "redirect": None,
         }],
         "total": 1,
         "by_type": {"geneve": 1},
@@ -358,23 +358,42 @@ def test_geneve_config_parses_every_leaf_through_the_response_model(monkeypatch,
     }
 
 
-def test_geneve_config_leaves_unset_flags_null(monkeypatch, commit):
+def test_geneve_config_leaves_unset_flags_false(monkeypatch, commit):
     row = ROUTERS[IDS.index("geneve")]
-    app, _state = _client(monkeypatch, commit, row, iface={"remote": "198.51.100.7", "vni": "100"})
+    app, _state = _client(
+        monkeypatch, commit, row,
+        iface={"remote": "198.51.100.7", "vni": "100", "redirect": "ifb0"},
+    )
     with TestClient(app) as http:
         resp = http.get("/vyos/geneve/config")
     assert resp.status_code == 200, resp.text
     iface = resp.json()["interfaces"][0]
-    assert iface["remote"] == "198.51.100.7"
+    assert (iface["remote"], iface["vni"], iface["redirect"]) == ("198.51.100.7", "100", "ifb0")
     assert iface["addresses"] == [] and iface["ipv6_address_eui64"] == []
     for key in (
         "disable", "parameters_ip_innerproto", "ip_disable_arp_filter",
         "ip_disable_forwarding", "ip_enable_arp_accept", "ip_enable_arp_announce",
         "ip_enable_arp_ignore", "ip_enable_directed_broadcast", "ip_enable_proxy_arp",
         "ip_proxy_arp_pvlan", "ipv6_disable_forwarding", "ipv6_address_autoconf",
-        "ipv6_address_no_default_link_local", "ipv6_address_interface_identifier",
+        "ipv6_address_no_default_link_local", "mirror_configured",
     ):
-        assert iface[key] is None, key
+        assert iface[key] is False, key
+    assert iface["ipv6_address_interface_identifier"] is None
+
+
+def test_geneve_config_reports_a_bare_mirror_node(monkeypatch, commit):
+    """Deleting both mirror leaves leaves `mirror {}`; it still blocks redirect."""
+    row = ROUTERS[IDS.index("geneve")]
+    app, _state = _client(
+        monkeypatch, commit, row,
+        iface={"remote": "198.51.100.7", "vni": "100", "mirror": {}},
+    )
+    with TestClient(app) as http:
+        resp = http.get("/vyos/geneve/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert iface["mirror_configured"] is True
+    assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
 
 
 @pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"geneve": {}}}])
@@ -389,3 +408,18 @@ def test_geneve_router_does_not_walk_the_config_tree():
     source = (BACKEND / "routers" / "interfaces" / "geneve.py").read_text()
     assert "full_config.get(" not in source and "full_config[" not in source
     assert "GeneveInterfacesConfigResponse(**mapper.parse_config(full_config))" in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_geneve_capabilities_serve_the_lab_value_lists(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("geneve")]
+    app, _state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/geneve/capabilities")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["values"] == {
+        "source_validation": ["strict", "loose", "disable"],
+        "parameters_ip_df": ["set", "unset", "inherit"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+    }
