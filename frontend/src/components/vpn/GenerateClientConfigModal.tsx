@@ -174,7 +174,7 @@ export function GenerateClientConfigModal({
     }
     setAdded((list) => [
       ...list,
-      { name: peer.name.trim(), public_key: peer.publicKey.trim(), allowed_ips: [peer.allowedIps.trim()] },
+      { name: peer.name.trim(), public_key: peer.publicKey.trim(), allowed_ips: peer.allowedIps.map((ip) => ip.trim()) },
     ]);
     setConfig(
       clientConfigText({

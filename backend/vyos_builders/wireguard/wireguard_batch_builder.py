@@ -57,6 +57,8 @@ class WireGuardBatchBuilder(BatchBuilder):
             },
             "values": {
                 "adjust_mss": m.adjust_mss_values(),
+                "source_validation": m.source_validation_values(),
+                "accept_dad": m.accept_dad_values(),
             },
             "ranges": m.ranges(),
             "limits": m.limits(),
@@ -136,6 +138,160 @@ class WireGuardBatchBuilder(BatchBuilder):
 
     def delete_interface_disable(self, interface: str) -> "WireGuardBatchBuilder":
         return self.add_delete(self.m.get_interface_disable(interface))
+
+    def set_interface_vrf(self, interface: str, vrf: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_vrf(interface, vrf))
+
+    def delete_interface_vrf(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_vrf_delete(interface))
+
+    def set_interface_redirect(self, interface: str, target: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_redirect(interface, target))
+
+    def delete_interface_redirect(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_redirect_delete(interface))
+
+    # ========================================================================
+    # Mirror
+    # ========================================================================
+
+    def delete_interface_mirror(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_mirror_delete(interface))
+
+    def set_interface_mirror_ingress(self, interface: str, target: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_mirror_ingress(interface, target))
+
+    def delete_interface_mirror_ingress(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_mirror_ingress_delete(interface))
+
+    def set_interface_mirror_egress(self, interface: str, target: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_mirror_egress(interface, target))
+
+    def delete_interface_mirror_egress(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_mirror_egress_delete(interface))
+
+    # ========================================================================
+    # IPv4 options
+    # ========================================================================
+
+    def set_interface_ip_arp_cache_timeout(self, interface: str, seconds: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_arp_cache_timeout(interface, seconds))
+
+    def delete_interface_ip_arp_cache_timeout(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_arp_cache_timeout_delete(interface))
+
+    def set_interface_ip_disable_arp_filter(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_disable_arp_filter(interface))
+
+    def delete_interface_ip_disable_arp_filter(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_disable_arp_filter(interface))
+
+    def set_interface_ip_disable_forwarding(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_disable_forwarding(interface))
+
+    def delete_interface_ip_disable_forwarding(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_disable_forwarding(interface))
+
+    def set_interface_ip_enable_arp_accept(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_enable_arp_accept(interface))
+
+    def delete_interface_ip_enable_arp_accept(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_enable_arp_accept(interface))
+
+    def set_interface_ip_enable_arp_announce(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_enable_arp_announce(interface))
+
+    def delete_interface_ip_enable_arp_announce(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_enable_arp_announce(interface))
+
+    def set_interface_ip_enable_arp_ignore(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_enable_arp_ignore(interface))
+
+    def delete_interface_ip_enable_arp_ignore(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_enable_arp_ignore(interface))
+
+    def set_interface_ip_enable_directed_broadcast(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_enable_directed_broadcast(interface))
+
+    def delete_interface_ip_enable_directed_broadcast(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_enable_directed_broadcast(interface))
+
+    def set_interface_ip_enable_proxy_arp(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_enable_proxy_arp(interface))
+
+    def delete_interface_ip_enable_proxy_arp(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_enable_proxy_arp(interface))
+
+    def set_interface_ip_proxy_arp_pvlan(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_proxy_arp_pvlan(interface))
+
+    def delete_interface_ip_proxy_arp_pvlan(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_proxy_arp_pvlan(interface))
+
+    def set_interface_ip_source_validation(self, interface: str, mode: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ip_source_validation(interface, mode))
+
+    def delete_interface_ip_source_validation(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ip_source_validation_delete(interface))
+
+    # ========================================================================
+    # IPv6 options
+    # ========================================================================
+
+    def set_interface_ipv6_accept_dad(self, interface: str, value: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_accept_dad(interface, value))
+
+    def delete_interface_ipv6_accept_dad(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_accept_dad_delete(interface))
+
+    def set_interface_ipv6_address_autoconf(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_address_autoconf(interface))
+
+    def delete_interface_ipv6_address_autoconf(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_address_autoconf(interface))
+
+    def set_interface_ipv6_address_eui64(self, interface: str, prefix: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_address_eui64(interface, prefix))
+
+    def delete_interface_ipv6_address_eui64(self, interface: str, prefix: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_address_eui64(interface, prefix))
+
+    def set_interface_ipv6_address_no_default_link_local(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_address_no_default_link_local(interface))
+
+    def delete_interface_ipv6_address_no_default_link_local(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_address_no_default_link_local(interface))
+
+    def set_interface_ipv6_adjust_mss(self, interface: str, value: str) -> "WireGuardBatchBuilder":
+        """``ipv6 adjust-mss``: ``clamp-mss-to-pmtu`` or 536-65535."""
+        return self.add_set(self.m.get_interface_ipv6_adjust_mss(interface, value))
+
+    def delete_interface_ipv6_adjust_mss(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_adjust_mss_delete(interface))
+
+    def set_interface_ipv6_base_reachable_time(self, interface: str, seconds: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_base_reachable_time(interface, seconds))
+
+    def delete_interface_ipv6_base_reachable_time(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_base_reachable_time_delete(interface))
+
+    def set_interface_ipv6_disable_forwarding(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_disable_forwarding(interface))
+
+    def delete_interface_ipv6_disable_forwarding(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_disable_forwarding(interface))
+
+    def set_interface_ipv6_dup_addr_detect_transmits(self, interface: str, count: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_dup_addr_detect_transmits(interface, count))
+
+    def delete_interface_ipv6_dup_addr_detect_transmits(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_dup_addr_detect_transmits_delete(interface))
+
+    def set_interface_ipv6_source_validation(self, interface: str, mode: str) -> "WireGuardBatchBuilder":
+        return self.add_set(self.m.get_interface_ipv6_source_validation(interface, mode))
+
+    def delete_interface_ipv6_source_validation(self, interface: str) -> "WireGuardBatchBuilder":
+        return self.add_delete(self.m.get_interface_ipv6_source_validation_delete(interface))
 
     # ========================================================================
     # Peer

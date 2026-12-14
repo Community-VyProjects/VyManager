@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import {
   UserPlus,
   UserCog,
@@ -38,6 +39,7 @@ import {
   hostNameSupported,
   peerForm,
   peerProblem,
+  peerWithDraft,
   wireguardRange,
   type PeerForm,
 } from "@/lib/api/wireguard-save-ops";
@@ -73,6 +75,7 @@ export function PeerModal({
   const showHostName = hostNameSupported(capabilities);
 
   const [form, setForm] = useState<PeerForm>(() => peerForm(existing ?? null));
+  const [allowedIpsDraft, setAllowedIpsDraft] = useState("");
   const update = (patch: Partial<PeerForm>) => setForm((f) => ({ ...f, ...patch }));
   const name = form.name;
 
@@ -109,7 +112,8 @@ export function PeerModal({
     event.preventDefault();
     if (!interfaceData) return;
     const write = modalWriteKind(existing);
-    const issue = peerProblem(existing ?? null, form, capabilities, interfaceData.peers, interfacePublicKey);
+    const saved = peerWithDraft(form, allowedIpsDraft);
+    const issue = peerProblem(existing ?? null, saved, capabilities, interfaceData.peers, interfacePublicKey);
     if (issue) {
       setError(problemText(issue));
       return;
@@ -119,9 +123,9 @@ export function PeerModal({
     setError(null);
     try {
       if (write.kind === "update" && existing) {
-        await wireguardService.updatePeer(interfaceData.name, existing, form, capabilities);
+        await wireguardService.updatePeer(interfaceData.name, existing, saved, capabilities);
       } else {
-        await wireguardService.createPeer(interfaceData.name, form, capabilities);
+        await wireguardService.createPeer(interfaceData.name, saved, capabilities);
       }
     } catch (err) {
       setError(thrownMessage(err, isEdit ? t("peerModal.updateFailed") : t("peerModal.addFailed")));
@@ -212,20 +216,15 @@ export function PeerModal({
                   )}
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="peer-allowed-ips">{t("peerModal.allowedIps")}</Label>
-                  <Input
-                    id="peer-allowed-ips"
-                    value={form.allowedIps}
-                    onChange={(e) => update({ allowedIps: e.target.value })}
-                    placeholder="10.0.0.2/32, 192.168.1.0/24"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.allowedIpsHintEdit")
-                      : t("peerModal.allowedIpsHint")}
-                  </p>
-                </div>
+                <MultiValueInput
+                  id="peer-allowed-ips"
+                  label={t("peerModal.allowedIps")}
+                  values={form.allowedIps}
+                  onChange={(allowedIps) => update({ allowedIps })}
+                  draft={allowedIpsDraft}
+                  onDraftChange={setAllowedIpsDraft}
+                  placeholder="10.0.0.2/32"
+                />
 
                 <div className="space-y-2">
                   <Label htmlFor="peer-psk">

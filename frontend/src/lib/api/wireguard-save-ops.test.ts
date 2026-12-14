@@ -4,6 +4,7 @@ import {
   MASKED_SECRET,
   MSS_CUSTOM,
   MSS_NONE,
+  NO_INTERFACE_DRAFTS,
   clientConfigProblem,
   clientConfigText,
   clientPeerForm,
@@ -16,6 +17,7 @@ import {
   interfaceForm,
   interfaceProblem,
   interfaceUpdateBatch,
+  interfaceWithDrafts,
   isWireGuardKey,
   mssMode,
   nextClientAddress,
@@ -27,6 +29,7 @@ import {
   peerForm,
   peerProblem,
   peerUpdateBatch,
+  peerWithDraft,
   quickSetupClientProblem,
   quickSetupForms,
   quickSetupServerProblem,
@@ -56,12 +59,19 @@ function caps(v15: boolean): WireGuardCapabilities {
       max_dns_retry: f(v15),
       peer_required_on_create: f(!v15),
     },
-    values: { adjust_mss: ["clamp-mss-to-pmtu"] },
+    values: {
+      adjust_mss: ["clamp-mss-to-pmtu"],
+      source_validation: ["strict", "loose", "disable"],
+      accept_dad: ["0", "1", "2"],
+    },
     ranges: {
       port: range(1, 65535),
       mtu: range(68, 16000),
       fwmark: range(0, 4294967295),
       adjust_mss: range(536, 65535),
+      arp_cache_timeout: range(1, 86400),
+      base_reachable_time: range(1, 86400),
+      dad_transmits: range(0, 4294967295),
       peer_port: range(1, 65535),
       persistent_keepalive: range(1, 65535),
       ...(v15 ? { max_dns_retry: range(1, 15) } : {}),
@@ -106,6 +116,31 @@ function iface(over: Partial<WireGuardInterface> = {}): WireGuardInterface {
     mss_clamping: null,
     max_dns_retry: null,
     disabled: false,
+    vrf: null,
+    redirect: null,
+    mirror: { ingress: null, egress: null },
+    mirror_configured: false,
+    ip: {
+      arp_cache_timeout: null,
+      disable_arp_filter: false,
+      disable_forwarding: false,
+      enable_arp_accept: false,
+      enable_arp_announce: false,
+      enable_arp_ignore: false,
+      enable_directed_broadcast: false,
+      enable_proxy_arp: false,
+      proxy_arp_pvlan: false,
+      source_validation: null,
+    },
+    ipv6: {
+      accept_dad: null,
+      address: { autoconf: false, eui64: [], no_default_link_local: false },
+      adjust_mss: null,
+      base_reachable_time: null,
+      disable_forwarding: false,
+      dup_addr_detect_transmits: null,
+      source_validation: null,
+    },
     peers: [peer()],
     peer_count: 1,
     ...over,
@@ -149,7 +184,7 @@ describe("interfaceCreateBatch", () => {
     const form = editInterface(null, CAPS15, (f) => {
       f.name = " wg3 ";
       f.description = "  office ";
-      f.addresses = " 10.0.0.1/24 , fd00::1/64, 10.0.0.1/24, ";
+      f.addresses = [" 10.0.0.1/24 ", " fd00::1/64", " 10.0.0.1/24", " "];
       f.port = " 51821 ";
       f.privateKey = ` ${K1} `;
       f.mtu = "1420";
@@ -161,7 +196,7 @@ describe("interfaceCreateBatch", () => {
     const p = editPeer(null, (f) => {
       f.name = " laptop ";
       f.publicKey = ` ${K2}`;
-      f.allowedIps = "10.0.0.2/32, fd00::2/128";
+      f.allowedIps = ["10.0.0.2/32", " fd00::2/128"];
       f.presharedKey = K3;
       f.hostName = " vpn.example.com ";
       f.port = "51820";
@@ -212,7 +247,7 @@ describe("interfaceCreateBatch", () => {
     const p = editPeer(null, (f) => {
       f.name = "a";
       f.publicKey = K2;
-      f.allowedIps = "10.0.0.2/32";
+      f.allowedIps = ["10.0.0.2/32"];
       f.hostName = "vpn.example.com";
     });
     const batch = interfaceCreateBatch(form, CAPS14, [p]);
@@ -256,7 +291,7 @@ describe("interfaceUpdateBatch", () => {
 
   it("diffs addresses by value and sets a changed leaf without deleting it", () => {
     const form = editInterface(full(), CAPS15, (f) => {
-      f.addresses = "fd00::1/64, 10.0.1.1/24";
+      f.addresses = ["fd00::1/64", " 10.0.1.1/24"];
       f.mtu = " 1400 ";
       f.mssMode = MSS_CUSTOM;
       f.mssCustom = " 1360 ";
@@ -274,7 +309,7 @@ describe("interfaceUpdateBatch", () => {
   it("deletes every cleared leaf", () => {
     const form = editInterface(full(), CAPS15, (f) => {
       f.description = "  ";
-      f.addresses = "";
+      f.addresses = [];
       f.port = "";
       f.mtu = "";
       f.fwmark = "";
@@ -318,6 +353,194 @@ describe("interfaceUpdateBatch", () => {
   });
 });
 
+describe("vrf, mirror, redirect, ip and ipv6 options", () => {
+  const options = () =>
+    iface({
+      vrf: "RED",
+      mirror: { ingress: "eth1", egress: "eth2" },
+      mirror_configured: true,
+      ip: {
+        arp_cache_timeout: "30",
+        disable_arp_filter: true,
+        disable_forwarding: true,
+        enable_arp_accept: true,
+        enable_arp_announce: true,
+        enable_arp_ignore: true,
+        enable_directed_broadcast: true,
+        enable_proxy_arp: true,
+        proxy_arp_pvlan: true,
+        source_validation: "loose",
+      },
+      ipv6: {
+        accept_dad: "2",
+        address: { autoconf: true, eui64: ["2001:db8:1::/64", "2001:db8:2::/64"], no_default_link_local: true },
+        adjust_mss: "1400",
+        base_reachable_time: "30",
+        disable_forwarding: true,
+        dup_addr_detect_transmits: "0",
+        source_validation: "strict",
+      },
+    });
+
+  it("creates every option leaf, trimmed", () => {
+    const form = editInterface(null, CAPS14, (f) => {
+      f.privateKey = K1;
+      f.vrf = " RED ";
+      f.mirrorIngress = "eth1";
+      f.mirrorEgress = " eth2 ";
+      f.ip = {
+        arpCacheTimeout: " 30 ",
+        disableArpFilter: true,
+        disableForwarding: true,
+        enableArpAccept: true,
+        enableArpAnnounce: true,
+        enableArpIgnore: true,
+        enableDirectedBroadcast: true,
+        enableProxyArp: true,
+        proxyArpPvlan: true,
+        sourceValidation: "loose",
+      };
+      f.ipv6 = {
+        acceptDad: "2",
+        autoconf: true,
+        eui64: [" 2001:db8:1::/64 ", "", "2001:db8:1::/64"],
+        noDefaultLinkLocal: true,
+        mssMode: "clamp-mss-to-pmtu",
+        mssCustom: "",
+        baseReachableTime: "30",
+        disableForwarding: true,
+        dadTransmits: " 0 ",
+        sourceValidation: "strict",
+      };
+    });
+    assert.deepEqual(interfaceCreateBatch(form, CAPS14).operations, [
+      { op: "create_interface" },
+      { op: "set_interface_private_key", value: K1 },
+      { op: "set_interface_vrf", value: "RED" },
+      { op: "set_interface_mirror_ingress", value: "eth1" },
+      { op: "set_interface_mirror_egress", value: "eth2" },
+      { op: "set_interface_ip_arp_cache_timeout", value: "30" },
+      { op: "set_interface_ip_disable_arp_filter" },
+      { op: "set_interface_ip_disable_forwarding" },
+      { op: "set_interface_ip_enable_arp_accept" },
+      { op: "set_interface_ip_enable_arp_announce" },
+      { op: "set_interface_ip_enable_arp_ignore" },
+      { op: "set_interface_ip_enable_directed_broadcast" },
+      { op: "set_interface_ip_enable_proxy_arp" },
+      { op: "set_interface_ip_proxy_arp_pvlan" },
+      { op: "set_interface_ip_source_validation", value: "loose" },
+      { op: "set_interface_ipv6_accept_dad", value: "2" },
+      { op: "set_interface_ipv6_address_autoconf" },
+      { op: "set_interface_ipv6_address_eui64", value: "2001:db8:1::/64" },
+      { op: "set_interface_ipv6_address_no_default_link_local" },
+      { op: "set_interface_ipv6_adjust_mss", value: "clamp-mss-to-pmtu" },
+      { op: "set_interface_ipv6_base_reachable_time", value: "30" },
+      { op: "set_interface_ipv6_disable_forwarding" },
+      { op: "set_interface_ipv6_dup_addr_detect_transmits", value: "0" },
+      { op: "set_interface_ipv6_source_validation", value: "strict" },
+    ]);
+  });
+
+  it("reads every option back and emits nothing for an untouched form", () => {
+    assert.deepEqual(interfaceUpdateBatch(options(), interfaceForm(options(), CAPS15), CAPS15).operations, []);
+    const f = interfaceForm(options(), CAPS15);
+    assert.equal(f.ipv6.mssMode, MSS_CUSTOM);
+    assert.equal(f.ipv6.mssCustom, "1400");
+  });
+
+  it("deletes every cleared option leaf and diffs eui64 by value", () => {
+    const form = editInterface(options(), CAPS15, (f) => {
+      f.vrf = "";
+      f.mirrorIngress = "";
+      f.ip = { ...interfaceForm(null, CAPS15).ip };
+      f.ipv6 = { ...interfaceForm(null, CAPS15).ipv6, eui64: ["2001:db8:2::/64", "2001:db8:3::/64"] };
+    });
+    assert.deepEqual(interfaceUpdateBatch(options(), form, CAPS15).operations, [
+      { op: "delete_interface_vrf" },
+      { op: "delete_interface_mirror_ingress" },
+      { op: "delete_interface_ip_arp_cache_timeout" },
+      { op: "delete_interface_ip_disable_arp_filter" },
+      { op: "delete_interface_ip_disable_forwarding" },
+      { op: "delete_interface_ip_enable_arp_accept" },
+      { op: "delete_interface_ip_enable_arp_announce" },
+      { op: "delete_interface_ip_enable_arp_ignore" },
+      { op: "delete_interface_ip_enable_directed_broadcast" },
+      { op: "delete_interface_ip_enable_proxy_arp" },
+      { op: "delete_interface_ip_proxy_arp_pvlan" },
+      { op: "delete_interface_ip_source_validation" },
+      { op: "delete_interface_ipv6_accept_dad" },
+      { op: "delete_interface_ipv6_address_autoconf" },
+      { op: "delete_interface_ipv6_address_eui64", value: "2001:db8:1::/64" },
+      { op: "set_interface_ipv6_address_eui64", value: "2001:db8:3::/64" },
+      { op: "delete_interface_ipv6_address_no_default_link_local" },
+      { op: "delete_interface_ipv6_adjust_mss" },
+      { op: "delete_interface_ipv6_base_reachable_time" },
+      { op: "delete_interface_ipv6_disable_forwarding" },
+      { op: "delete_interface_ipv6_dup_addr_detect_transmits" },
+      { op: "delete_interface_ipv6_source_validation" },
+    ]);
+  });
+
+  it("removes an emptied or bare mirror as one node, so redirect can be set in the same batch", () => {
+    const cleared = editInterface(options(), CAPS15, (f) => {
+      f.mirrorIngress = "";
+      f.mirrorEgress = " ";
+      f.redirect = "eth3";
+    });
+    assert.deepEqual(interfaceUpdateBatch(options(), cleared, CAPS15).operations, [
+      { op: "delete_interface_mirror" },
+      { op: "set_interface_redirect", value: "eth3" },
+    ]);
+    const bare = iface({ mirror_configured: true });
+    const redirected = editInterface(bare, CAPS15, (f) => (f.redirect = "eth3"));
+    assert.deepEqual(interfaceUpdateBatch(bare, redirected, CAPS15).operations, [
+      { op: "delete_interface_mirror" },
+      { op: "set_interface_redirect", value: "eth3" },
+    ]);
+    // A bare mirror with nothing else changing is left alone.
+    assert.deepEqual(interfaceUpdateBatch(bare, interfaceForm(bare, CAPS15), CAPS15).operations, []);
+  });
+
+  it("checks mirror with redirect, the option ranges and added eui64 prefixes", () => {
+    const others: WireGuardInterface[] = [];
+    const check = (change: (f: InterfaceForm) => void, loaded = iface()) =>
+      interfaceProblem(loaded, editInterface(loaded, CAPS15, change), CAPS15, others);
+    assert.deepEqual(check((f) => {
+      f.mirrorEgress = "eth1";
+      f.redirect = "eth2";
+    }), { key: "mirrorWithRedirect" });
+    assert.deepEqual(check((f) => (f.ip.arpCacheTimeout = "0")), { key: "arpCacheTimeoutRange", values: { min: 1, max: 86400 } });
+    assert.deepEqual(check((f) => (f.ipv6.baseReachableTime = "86401")),
+      { key: "baseReachableTimeRange", values: { min: 1, max: 86400 } });
+    assert.deepEqual(check((f) => (f.ipv6.dadTransmits = "-1")),
+      { key: "dadTransmitsRange", values: { min: 0, max: 4294967295 } });
+    assert.deepEqual(check((f) => (f.ipv6.mssMode = MSS_CUSTOM)), { key: "ipv6MssCustomRequired" });
+    assert.deepEqual(check((f) => {
+      f.ipv6.mssMode = MSS_CUSTOM;
+      f.ipv6.mssCustom = "100";
+    }), { key: "ipv6MssRange", values: { min: 536, max: 65535 } });
+    assert.deepEqual(check((f) => (f.ipv6.eui64 = [" 2001:db8::1/64 "])),
+      { key: "eui64Invalid", values: { value: "2001:db8::1/64" } });
+    assert.deepEqual(check((f) => (f.ipv6.eui64 = ["2001:db8::/48"])), { key: "eui64Invalid", values: { value: "2001:db8::/48" } });
+    // A stored prefix with interface bits (1.4 commits it) does not block a save.
+    const v6 = iface().ipv6;
+    const stored = iface({ ipv6: { ...v6, address: { ...v6.address, eui64: ["2001:db8::1/64"] } } });
+    assert.equal(check((f) => (f.description = "x"), stored), null);
+  });
+});
+
+describe("drafts", () => {
+  it("merges the text left in an add box into the saved list", () => {
+    const form = interfaceForm(iface(), CAPS15);
+    const merged = interfaceWithDrafts(form, { addresses: " 10.0.9.1/24 ", eui64: "2001:db8::/64" });
+    assert.deepEqual(merged.addresses, ["10.0.0.1/24", " 10.0.9.1/24 "]);
+    assert.deepEqual(merged.ipv6.eui64, ["2001:db8::/64"]);
+    assert.deepEqual(interfaceWithDrafts(form, NO_INTERFACE_DRAFTS), form);
+    assert.deepEqual(peerWithDraft(peerForm(peer()), " 10.0.0.9/32").allowedIps, ["10.0.0.2/32", " 10.0.0.9/32"]);
+    assert.deepEqual(peerWithDraft(peerForm(peer()), "  ").allowedIps, ["10.0.0.2/32"]);
+  });
+});
+
 describe("peer batches", () => {
   it("emits nothing for an untouched peer, masked preshared key included", () => {
     const loaded = peer({ preshared_key: MASKED_SECRET, address: "203.0.113.1", port: "51820" });
@@ -327,7 +550,7 @@ describe("peer batches", () => {
   it("diffs allowed-ips by value in one batch and never deletes them all", () => {
     const loaded = peer({ allowed_ips: ["10.0.0.2/32", "10.0.0.3/32"] });
     const form = editPeer(loaded, (f) => {
-      f.allowedIps = " 10.0.0.3/32 , 10.0.0.4/32 ";
+      f.allowedIps = [" 10.0.0.3/32 ", " 10.0.0.4/32 "];
     });
     assert.deepEqual(peerUpdateBatch("wg0", loaded, form, CAPS14).peers[0].operations, [
       { op: "delete_peer_allowed_ips", value: "10.0.0.2/32" },
@@ -405,7 +628,7 @@ describe("peer batches", () => {
     const form = editPeer(null, (f) => {
       f.name = "tab";
       f.publicKey = K3;
-      f.allowedIps = "10.0.0.9/32";
+      f.allowedIps = ["10.0.0.9/32"];
     });
     assert.deepEqual(peerCreateBatch("wg1", form, CAPS14), {
       interface: "wg1",
@@ -485,13 +708,25 @@ describe("interfaceProblem", () => {
     assert.equal(check((f) => (f.description = "\u4e2d".repeat(255))), null);
   });
 
-  it("blocks an MTU the user lowered under the IPv6 floor, never a stored one", () => {
-    const changed = editInterface(iface(), CAPS15, (f) => (f.mtu = "1200"));
-    assert.deepEqual(interfaceProblem(iface(), changed, CAPS15, others), { key: "mtuBelowIpv6Min", values: { min: 1280 } });
-    const stored = iface({ mtu: "1200" });
+  it("allows an MTU under the IPv6 floor only with IPv6 off (both labs)", () => {
+    const lowered = editInterface(iface(), CAPS15, (f) => (f.mtu = "1200"));
+    assert.deepEqual(interfaceProblem(iface(), lowered, CAPS15, others), { key: "mtuBelowIpv6Min", values: { min: 1280 } });
+    const off = editInterface(iface(), CAPS15, (f) => {
+      f.mtu = "1200";
+      f.ipv6.noDefaultLinkLocal = true;
+    });
+    assert.equal(interfaceProblem(iface(), off, CAPS15, others), null);
+    const v6 = iface().ipv6;
+    const stored = iface({ mtu: "1200", ipv6: { ...v6, address: { ...v6.address, no_default_link_local: true } } });
     assert.equal(interfaceProblem(stored, interfaceForm(stored, CAPS15), CAPS15, others), null);
-    const addedV6 = editInterface(stored, CAPS15, (f) => (f.addresses = "10.0.0.1/24, fd00::1/64"));
-    assert.deepEqual(interfaceProblem(stored, addedV6, CAPS15, others), { key: "mtuIpv6Address", values: { min: 1280 } });
+    for (const change of [
+      (f: InterfaceForm) => (f.addresses = ["10.0.0.1/24", " fd00::1/64"]),
+      (f: InterfaceForm) => (f.ipv6.autoconf = true),
+      (f: InterfaceForm) => (f.ipv6.eui64 = ["2001:db8::/64"]),
+    ]) {
+      const edited = editInterface(stored, CAPS15, change);
+      assert.deepEqual(interfaceProblem(stored, edited, CAPS15, others), { key: "mtuIpv6Address", values: { min: 1280 } });
+    }
   });
 });
 
@@ -501,7 +736,7 @@ describe("peerProblem", () => {
     const f = editPeer(null, (g) => {
       g.name = "laptop";
       g.publicKey = K4;
-      g.allowedIps = "10.0.0.5/32";
+      g.allowedIps = ["10.0.0.5/32"];
     });
     change(f);
     return peerProblem(null, f, c, peers);
@@ -517,7 +752,7 @@ describe("peerProblem", () => {
     assert.equal(key(fresh((f) => (f.publicKey = ""))), "publicKeyRequired");
     assert.equal(key(fresh((f) => (f.publicKey = "AAAA"))), "publicKeyInvalid");
     assert.deepEqual(fresh((f) => (f.publicKey = ` ${K3} `)), { key: "publicKeyDuplicate", values: { name: "laptop", other: "tab" } });
-    assert.equal(key(fresh((f) => (f.allowedIps = " , "))), "allowedIpsRequired");
+    assert.equal(key(fresh((f) => (f.allowedIps = [" ", " "]))), "allowedIpsRequired");
     assert.equal(key(fresh((f) => (f.presharedKey = MASKED_SECRET))), "presharedKeyMask");
     assert.equal(key(fresh((f) => (f.presharedKey = "short"))), "presharedKeyInvalid");
   });
@@ -552,7 +787,7 @@ describe("peerProblem", () => {
       const f = editPeer(null, (g) => {
         g.name = "self";
         g.publicKey = ` ${K1} `;
-        g.allowedIps = "10.0.0.5/32";
+        g.allowedIps = ["10.0.0.5/32"];
       });
       assert.deepEqual(peerProblem(null, f, c, peers, K1), { key: "publicKeyIsInterface", values: { name: "self" } });
       assert.equal(peerProblem(null, { ...f, disabled: true }, c, peers, K1), null);
@@ -571,7 +806,7 @@ describe("peerProblem", () => {
   it("lets an edited peer keep its own key and mask", () => {
     const loaded = peer({ preshared_key: MASKED_SECRET });
     assert.equal(peerProblem(loaded, peerForm(loaded), CAPS15, [loaded, peers[1]]), null);
-    const emptied = editPeer(loaded, (f) => (f.allowedIps = ""));
+    const emptied = editPeer(loaded, (f) => (f.allowedIps = []));
     assert.deepEqual(peerProblem(loaded, emptied, CAPS15, [loaded]), { key: "allowedIpsRequired", values: { name: "phone" } });
   });
 
@@ -809,7 +1044,7 @@ describe("service", () => {
       editInterface(loaded, CAPS15, (f) => {
         f.description = "  ";
         f.privateKey = ` ${MASKED_SECRET} `;
-        f.addresses = " 10.0.0.1/24 , 10.0.0.9/24 ";
+        f.addresses = [" 10.0.0.1/24 ", " 10.0.0.9/24 "];
       }),
       CAPS15,
     );
@@ -822,7 +1057,7 @@ describe("service", () => {
       [editPeer(null, (f) => {
         f.name = "a";
         f.publicKey = K2;
-        f.allowedIps = "10.0.0.2/32";
+        f.allowedIps = ["10.0.0.2/32"];
       })],
     );
     await service.deleteInterface("wg0");
@@ -831,7 +1066,7 @@ describe("service", () => {
     await service.createPeer("wg0", editPeer(null, (f) => {
       f.name = " b ";
       f.publicKey = K3;
-      f.allowedIps = "10.0.0.3/32";
+      f.allowedIps = ["10.0.0.3/32"];
     }), CAPS15);
     await service.deletePeer("wg0", "phone");
     assert.deepEqual(sent, [

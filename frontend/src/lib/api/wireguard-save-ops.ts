@@ -15,6 +15,11 @@
  *   the old one, and an emptied allowed-ips list is a save problem.
  * - On 1.4 an interface needs a peer in the same commit as its creation, and
  *   its last peer cannot be deleted (`peer_required_on_create`).
+ * - `mirror` and `redirect` cannot be set together, and a bare `mirror {}`
+ *   left by deleting both mirror leaves still counts, so an emptied mirror
+ *   is removed with `delete_interface_mirror`.
+ * - Below the IPv6 minimum MTU the interface needs `ipv6 address
+ *   no-default-link-local` and no IPv6 address, SLAAC or EUI-64 prefix.
  *
  * The router binds the interface (and, in a peer group, the peer) from the
  * request; every op takes at most one value.
@@ -27,6 +32,7 @@ import type {
   WireGuardPeer,
 } from "./wireguard";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { isEui64Prefix } from "../validators/eui64-prefix";
 
 /** Placeholder the API returns instead of a stored secret. */
 export const MASKED_SECRET = "***";
@@ -72,29 +78,66 @@ export function nextInterfaceName(existingNames: string[]): string {
 // Forms (what the dialogs edit)
 // ============================================================================
 
+export interface InterfaceIpForm {
+  arpCacheTimeout: string;
+  disableArpFilter: boolean;
+  disableForwarding: boolean;
+  enableArpAccept: boolean;
+  enableArpAnnounce: boolean;
+  enableArpIgnore: boolean;
+  enableDirectedBroadcast: boolean;
+  enableProxyArp: boolean;
+  proxyArpPvlan: boolean;
+  /** "" or a `values.source_validation` value. */
+  sourceValidation: string;
+}
+
+export interface InterfaceIpv6Form {
+  /** "" or a `values.accept_dad` value. */
+  acceptDad: string;
+  autoconf: boolean;
+  /** `ipv6 address eui64` prefixes. */
+  eui64: string[];
+  noDefaultLinkLocal: boolean;
+  /** MSS_NONE, MSS_CUSTOM or a `values.adjust_mss` keyword (`ipv6 adjust-mss`). */
+  mssMode: string;
+  mssCustom: string;
+  baseReachableTime: string;
+  disableForwarding: boolean;
+  dadTransmits: string;
+  /** "" or a `values.source_validation` value. */
+  sourceValidation: string;
+}
+
 export interface InterfaceForm {
   name: string;
   description: string;
-  /** Comma-separated `address` values. */
-  addresses: string;
+  /** `address` values. */
+  addresses: string[];
   port: string;
   /** The loaded mask, a new key, or blank. */
   privateKey: string;
   mtu: string;
   fwmark: string;
   perClientThread: boolean;
-  /** MSS_NONE, MSS_CUSTOM or a `values.adjust_mss` keyword. */
+  /** MSS_NONE, MSS_CUSTOM or a `values.adjust_mss` keyword (`ip adjust-mss`). */
   mssMode: string;
   mssCustom: string;
   maxDnsRetry: string;
   disabled: boolean;
+  vrf: string;
+  redirect: string;
+  mirrorIngress: string;
+  mirrorEgress: string;
+  ip: InterfaceIpForm;
+  ipv6: InterfaceIpv6Form;
 }
 
 export interface PeerForm {
   name: string;
   publicKey: string;
-  /** Comma-separated `allowed-ips` values. */
-  allowedIps: string;
+  /** `allowed-ips` values. */
+  allowedIps: string[];
   /** The loaded mask, a new key, or blank. */
   presharedKey: string;
   address: string;
@@ -118,10 +161,13 @@ export function mssMode(value: string | null | undefined, caps: Caps): { mode: s
 /** The interface dialog's starting form: the loaded interface, or a new one. */
 export function interfaceForm(existing: WireGuardInterface | null, caps: Caps, existingNames: string[] = []): InterfaceForm {
   const mss = mssMode(existing?.mss_clamping, caps);
+  const ip = existing?.ip;
+  const v6 = existing?.ipv6;
+  const mss6 = mssMode(v6?.adjust_mss, caps);
   return {
     name: existing ? existing.name : nextInterfaceName(existingNames),
     description: s(existing?.description),
-    addresses: (existing?.addresses ?? []).join(", "),
+    addresses: [...(existing?.addresses ?? [])],
     port: s(existing?.port),
     privateKey: s(existing?.private_key),
     mtu: s(existing?.mtu),
@@ -131,6 +177,34 @@ export function interfaceForm(existing: WireGuardInterface | null, caps: Caps, e
     mssCustom: mss.custom,
     maxDnsRetry: s(existing?.max_dns_retry),
     disabled: existing?.disabled ?? false,
+    vrf: s(existing?.vrf),
+    redirect: s(existing?.redirect),
+    mirrorIngress: s(existing?.mirror?.ingress),
+    mirrorEgress: s(existing?.mirror?.egress),
+    ip: {
+      arpCacheTimeout: s(ip?.arp_cache_timeout),
+      disableArpFilter: ip?.disable_arp_filter ?? false,
+      disableForwarding: ip?.disable_forwarding ?? false,
+      enableArpAccept: ip?.enable_arp_accept ?? false,
+      enableArpAnnounce: ip?.enable_arp_announce ?? false,
+      enableArpIgnore: ip?.enable_arp_ignore ?? false,
+      enableDirectedBroadcast: ip?.enable_directed_broadcast ?? false,
+      enableProxyArp: ip?.enable_proxy_arp ?? false,
+      proxyArpPvlan: ip?.proxy_arp_pvlan ?? false,
+      sourceValidation: s(ip?.source_validation),
+    },
+    ipv6: {
+      acceptDad: s(v6?.accept_dad),
+      autoconf: v6?.address?.autoconf ?? false,
+      eui64: [...(v6?.address?.eui64 ?? [])],
+      noDefaultLinkLocal: v6?.address?.no_default_link_local ?? false,
+      mssMode: mss6.mode,
+      mssCustom: mss6.custom,
+      baseReachableTime: s(v6?.base_reachable_time),
+      disableForwarding: v6?.disable_forwarding ?? false,
+      dadTransmits: s(v6?.dup_addr_detect_transmits),
+      sourceValidation: s(v6?.source_validation),
+    },
   };
 }
 
@@ -139,7 +213,7 @@ export function peerForm(existing: WireGuardPeer | null): PeerForm {
   return {
     name: s(existing?.name),
     publicKey: s(existing?.public_key),
-    allowedIps: (existing?.allowed_ips ?? []).join(", "),
+    allowedIps: [...(existing?.allowed_ips ?? [])],
     presharedKey: s(existing?.preshared_key),
     address: s(existing?.address),
     port: s(existing?.port),
@@ -150,6 +224,30 @@ export function peerForm(existing: WireGuardPeer | null): PeerForm {
   };
 }
 
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface InterfaceDrafts {
+  addresses: string;
+  eui64: string;
+}
+
+export const NO_INTERFACE_DRAFTS: InterfaceDrafts = { addresses: "", eui64: "" };
+
+const withDraft = (values: string[], draft: string) => (draft.trim() ? [...values, draft] : values);
+
+/** The interface form with each pending add-box text appended to its list. */
+export function interfaceWithDrafts(form: InterfaceForm, drafts: InterfaceDrafts): InterfaceForm {
+  return {
+    ...form,
+    addresses: withDraft(form.addresses, drafts.addresses),
+    ipv6: { ...form.ipv6, eui64: withDraft(form.ipv6.eui64, drafts.eui64) },
+  };
+}
+
+/** The peer form with the pending allowed-ips add-box text appended. */
+export function peerWithDraft(form: PeerForm, allowedIpsDraft: string): PeerForm {
+  return { ...form, allowedIps: withDraft(form.allowedIps, allowedIpsDraft) };
+}
+
 // ============================================================================
 // Normalizer (read by both the save check and the emit)
 // ============================================================================
@@ -158,14 +256,23 @@ function text(value: string | null | undefined): string {
   return (value ?? "").trim();
 }
 
-/** Comma-separated text to a trimmed, non-empty, de-duplicated list. */
-function list(value: string): string[] {
+/** Trimmed, non-empty, de-duplicated list in input order. */
+function list(values: string[]): string[] {
   const out: string[] = [];
-  for (const part of value.split(",")) {
-    const v = part.trim();
+  for (const value of values) {
+    const v = text(value);
     if (v && !out.includes(v)) out.push(v);
   }
   return out;
+}
+
+/** The `adjust-mss` value a Select mode and its custom text stand for. */
+function mssValue(mode: string, custom: string): string {
+  return mode === MSS_NONE ? "" : mode === MSS_CUSTOM ? text(custom) : mode;
+}
+
+interface NormIpv6 extends Omit<InterfaceIpv6Form, "mssCustom"> {
+  mss: string;
 }
 
 interface NormInterface {
@@ -181,10 +288,15 @@ interface NormInterface {
   mss: string;
   maxDnsRetry: string;
   disabled: boolean;
+  vrf: string;
+  redirect: string;
+  mirrorIngress: string;
+  mirrorEgress: string;
+  ip: InterfaceIpForm;
+  ipv6: NormIpv6;
 }
 
 function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
-  const mss = f.mssMode === MSS_NONE ? "" : f.mssMode === MSS_CUSTOM ? text(f.mssCustom) : f.mssMode;
   return {
     name: text(f.name),
     description: text(f.description),
@@ -195,27 +307,36 @@ function normInterface(f: InterfaceForm, caps: Caps): NormInterface {
     fwmark: text(f.fwmark),
     perClientThread: f.perClientThread,
     mssMode: f.mssMode,
-    mss,
+    mss: mssValue(f.mssMode, f.mssCustom),
     // A 1.5-only leaf the device lacks is never read or sent.
     maxDnsRetry: maxDnsRetrySupported(caps) ? text(f.maxDnsRetry) : "",
     disabled: f.disabled,
+    vrf: text(f.vrf),
+    redirect: text(f.redirect),
+    mirrorIngress: text(f.mirrorIngress),
+    mirrorEgress: text(f.mirrorEgress),
+    ip: {
+      ...f.ip,
+      arpCacheTimeout: text(f.ip.arpCacheTimeout),
+      sourceValidation: text(f.ip.sourceValidation),
+    },
+    ipv6: {
+      acceptDad: text(f.ipv6.acceptDad),
+      autoconf: f.ipv6.autoconf,
+      eui64: list(f.ipv6.eui64),
+      noDefaultLinkLocal: f.ipv6.noDefaultLinkLocal,
+      mssMode: f.ipv6.mssMode,
+      mss: mssValue(f.ipv6.mssMode, f.ipv6.mssCustom),
+      baseReachableTime: text(f.ipv6.baseReachableTime),
+      disableForwarding: f.ipv6.disableForwarding,
+      dadTransmits: text(f.ipv6.dadTransmits),
+      sourceValidation: text(f.ipv6.sourceValidation),
+    },
   };
 }
 
-const EMPTY_INTERFACE: NormInterface = {
-  name: "",
-  description: "",
-  addresses: [],
-  port: "",
-  privateKey: "",
-  mtu: "",
-  fwmark: "",
-  perClientThread: false,
-  mssMode: MSS_NONE,
-  mss: "",
-  maxDnsRetry: "",
-  disabled: false,
-};
+/** Nothing configured: what a create diffs against. */
+const EMPTY_INTERFACE: NormInterface = { ...normInterface(interfaceForm(null, null), null), name: "" };
 
 interface NormPeer {
   name: string;
@@ -309,7 +430,61 @@ function optionalSecret(ops: Ops, setOp: string, deleteOp: string, stored: boole
   ops.push(op(setOp, typed));
 }
 
-function interfaceDiff(before: NormInterface, after: NormInterface): Ops {
+/** Diff the mirror leaves; `mirrorNode` is true when the device holds a `mirror` node (maybe bare). */
+function mirrorOps(ops: Ops, before: NormInterface, after: NormInterface, mirrorNode: boolean): void {
+  const leavesBefore = Boolean(before.mirrorIngress || before.mirrorEgress);
+  const leavesAfter = Boolean(after.mirrorIngress || after.mirrorEgress);
+  // Deleting both leaves leaves a bare `mirror {}` that still blocks redirect
+  // (both labs), so a mirror that ends empty is removed as one node.
+  if (mirrorNode && !leavesAfter && (leavesBefore || after.redirect)) {
+    ops.push(op("delete_interface_mirror"));
+    return;
+  }
+  leaf(ops, "set_interface_mirror_ingress", "delete_interface_mirror_ingress", before.mirrorIngress, after.mirrorIngress);
+  leaf(ops, "set_interface_mirror_egress", "delete_interface_mirror_egress", before.mirrorEgress, after.mirrorEgress);
+}
+
+function ipOps(ops: Ops, b: InterfaceIpForm, a: InterfaceIpForm): void {
+  leaf(ops, "set_interface_ip_arp_cache_timeout", "delete_interface_ip_arp_cache_timeout",
+    b.arpCacheTimeout, a.arpCacheTimeout);
+  flag(ops, "set_interface_ip_disable_arp_filter", "delete_interface_ip_disable_arp_filter",
+    b.disableArpFilter, a.disableArpFilter);
+  flag(ops, "set_interface_ip_disable_forwarding", "delete_interface_ip_disable_forwarding",
+    b.disableForwarding, a.disableForwarding);
+  flag(ops, "set_interface_ip_enable_arp_accept", "delete_interface_ip_enable_arp_accept",
+    b.enableArpAccept, a.enableArpAccept);
+  flag(ops, "set_interface_ip_enable_arp_announce", "delete_interface_ip_enable_arp_announce",
+    b.enableArpAnnounce, a.enableArpAnnounce);
+  flag(ops, "set_interface_ip_enable_arp_ignore", "delete_interface_ip_enable_arp_ignore",
+    b.enableArpIgnore, a.enableArpIgnore);
+  flag(ops, "set_interface_ip_enable_directed_broadcast", "delete_interface_ip_enable_directed_broadcast",
+    b.enableDirectedBroadcast, a.enableDirectedBroadcast);
+  flag(ops, "set_interface_ip_enable_proxy_arp", "delete_interface_ip_enable_proxy_arp",
+    b.enableProxyArp, a.enableProxyArp);
+  flag(ops, "set_interface_ip_proxy_arp_pvlan", "delete_interface_ip_proxy_arp_pvlan",
+    b.proxyArpPvlan, a.proxyArpPvlan);
+  leaf(ops, "set_interface_ip_source_validation", "delete_interface_ip_source_validation",
+    b.sourceValidation, a.sourceValidation);
+}
+
+function ipv6Ops(ops: Ops, b: NormIpv6, a: NormIpv6): void {
+  leaf(ops, "set_interface_ipv6_accept_dad", "delete_interface_ipv6_accept_dad", b.acceptDad, a.acceptDad);
+  flag(ops, "set_interface_ipv6_address_autoconf", "delete_interface_ipv6_address_autoconf", b.autoconf, a.autoconf);
+  multi(ops, "set_interface_ipv6_address_eui64", "delete_interface_ipv6_address_eui64", b.eui64, a.eui64);
+  flag(ops, "set_interface_ipv6_address_no_default_link_local", "delete_interface_ipv6_address_no_default_link_local",
+    b.noDefaultLinkLocal, a.noDefaultLinkLocal);
+  leaf(ops, "set_interface_ipv6_adjust_mss", "delete_interface_ipv6_adjust_mss", b.mss, a.mss);
+  leaf(ops, "set_interface_ipv6_base_reachable_time", "delete_interface_ipv6_base_reachable_time",
+    b.baseReachableTime, a.baseReachableTime);
+  flag(ops, "set_interface_ipv6_disable_forwarding", "delete_interface_ipv6_disable_forwarding",
+    b.disableForwarding, a.disableForwarding);
+  leaf(ops, "set_interface_ipv6_dup_addr_detect_transmits", "delete_interface_ipv6_dup_addr_detect_transmits",
+    b.dadTransmits, a.dadTransmits);
+  leaf(ops, "set_interface_ipv6_source_validation", "delete_interface_ipv6_source_validation",
+    b.sourceValidation, a.sourceValidation);
+}
+
+function interfaceDiff(before: NormInterface, after: NormInterface, mirrorNode: boolean): Ops {
   const ops: Ops = [];
   leaf(ops, "set_interface_description", "delete_interface_description", before.description, after.description);
   multi(ops, "set_interface_address", "delete_interface_address", before.addresses, after.addresses);
@@ -322,6 +497,11 @@ function interfaceDiff(before: NormInterface, after: NormInterface): Ops {
   flag(ops, "set_interface_per_client_thread", "delete_interface_per_client_thread",
     before.perClientThread, after.perClientThread);
   flag(ops, "set_interface_disable", "delete_interface_disable", before.disabled, after.disabled);
+  leaf(ops, "set_interface_vrf", "delete_interface_vrf", before.vrf, after.vrf);
+  mirrorOps(ops, before, after, mirrorNode);
+  leaf(ops, "set_interface_redirect", "delete_interface_redirect", before.redirect, after.redirect);
+  ipOps(ops, before.ip, after.ip);
+  ipv6Ops(ops, before.ipv6, after.ipv6);
   return ops;
 }
 
@@ -363,7 +543,7 @@ export function interfaceCreateBatch(form: InterfaceForm, caps: Caps, peers: Pee
   const n = normInterface(form, caps);
   return {
     interface: n.name,
-    operations: [op("create_interface"), ...interfaceDiff(EMPTY_INTERFACE, n)],
+    operations: [op("create_interface"), ...interfaceDiff(EMPTY_INTERFACE, n, false)],
     peers: peers.map((p) => peerCreateGroup(p, caps)),
   };
 }
@@ -371,7 +551,8 @@ export function interfaceCreateBatch(form: InterfaceForm, caps: Caps, peers: Pee
 /** Turn the loaded interface into the form. Run `interfaceProblem` first. */
 export function interfaceUpdateBatch(original: WireGuardInterface, form: InterfaceForm, caps: Caps): WireGuardBatch {
   const before = normInterface(interfaceForm(original, caps), caps);
-  return { interface: original.name, operations: interfaceDiff(before, normInterface(form, caps)), peers: [] };
+  const ops = interfaceDiff(before, normInterface(form, caps), original.mirror_configured);
+  return { interface: original.name, operations: ops, peers: [] };
 }
 
 export function interfaceDeleteBatch(name: string): WireGuardBatch {
@@ -396,7 +577,7 @@ export function peerDeleteBatch(interfaceName: string, peerName: string): WireGu
 
 /** The peer a generated client config adds on the router. */
 export function clientPeerForm(name: string, publicKey: string, address: string): PeerForm {
-  return { ...peerForm(null), name, publicKey, allowedIps: address, persistentKeepalive: CLIENT_KEEPALIVE };
+  return { ...peerForm(null), name, publicKey, allowedIps: [address], persistentKeepalive: CLIENT_KEEPALIVE };
 }
 
 // ============================================================================
@@ -544,7 +725,7 @@ export function importForms(
   const iface: InterfaceForm = {
     ...interfaceForm(null, caps),
     name: interfaceName,
-    addresses: parsed.interface.addresses.join(", "),
+    addresses: [...parsed.interface.addresses],
     port: s(parsed.interface.listen_port),
     privateKey: s(parsed.interface.private_key),
     mtu: s(parsed.interface.mtu),
@@ -554,7 +735,7 @@ export function importForms(
     ...peerForm(null),
     name: s(peerNames[idx]),
     publicKey: s(p.public_key),
-    allowedIps: p.allowed_ips.join(", "),
+    allowedIps: [...p.allowed_ips],
     presharedKey: s(p.preshared_key),
     address: s(p.endpoint_address),
     hostName: s(p.endpoint_hostname),
@@ -603,7 +784,7 @@ export function quickSetupForms(
   const iface: InterfaceForm = {
     ...interfaceForm(null, caps),
     name: input.interfaceName,
-    addresses: input.serverAddress,
+    addresses: [input.serverAddress],
     port: input.listenPort,
     privateKey: serverPrivateKey,
   };
@@ -636,6 +817,13 @@ export type WireGuardProblemKey =
   | "mssCustomRequired"
   | "mssRange"
   | "maxDnsRetryRange"
+  | "mirrorWithRedirect"
+  | "arpCacheTimeoutRange"
+  | "ipv6MssCustomRequired"
+  | "ipv6MssRange"
+  | "baseReachableTimeRange"
+  | "dadTransmitsRange"
+  | "eui64Invalid"
   | "peerRequired"
   | "peerNameRequired"
   | "peerNameSpaces"
@@ -750,16 +938,18 @@ export function interfaceProblem(
     const port = listenPortProblem(n.port, caps, others);
     if (port) return port;
   }
-  // An MTU the user changed is checked; an untouched stored one never blocks a save.
-  const ipv6Min = caps?.limits?.ipv6_min_mtu;
+  // An MTU the user changed is range-checked; an untouched stored one never blocks a save.
   if (n.mtu !== stored.mtu) {
     const range = outOfRange(n.mtu, caps, "mtu");
     if (range) return problem("mtuRange", { ...range });
-    if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min) return problem("mtuBelowIpv6Min", { min: ipv6Min });
   }
-  const addedIpv6 = n.addresses.some((a) => a.includes(":") && !stored.addresses.includes(a));
-  if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min && addedIpv6) {
-    return problem("mtuIpv6Address", { min: ipv6Min });
+  // Both labs: below the IPv6 minimum MTU the interface needs IPv6 off, that
+  // is no default link-local and no IPv6 address, SLAAC or EUI-64 prefix.
+  const ipv6Min = caps?.limits?.ipv6_min_mtu;
+  if (n.mtu && ipv6Min !== undefined && Number(n.mtu) < ipv6Min) {
+    if (!n.ipv6.noDefaultLinkLocal) return problem("mtuBelowIpv6Min", { min: ipv6Min });
+    const v6 = n.addresses.some((a) => a.includes(":")) || n.ipv6.autoconf || n.ipv6.eui64.length > 0;
+    if (v6) return problem("mtuIpv6Address", { min: ipv6Min });
   }
   if (n.fwmark !== stored.fwmark) {
     const range = outOfRange(n.fwmark, caps, "fwmark");
@@ -774,7 +964,32 @@ export function interfaceProblem(
     const range = outOfRange(n.maxDnsRetry, caps, "max_dns_retry");
     if (range) return problem("maxDnsRetryRange", { ...range });
   }
+  if ((n.mirrorIngress || n.mirrorEgress) && n.redirect) return problem("mirrorWithRedirect");
+  const options = ipOptionsProblem(n, stored, caps);
+  if (options) return options;
   if (!original && peerRequiredOnCreate(caps) && peerCount === 0) return problem("peerRequired");
+  return null;
+}
+
+/** The `ip` and `ipv6` option checks of an interface save. */
+function ipOptionsProblem(n: NormInterface, stored: NormInterface, caps: Caps): WireGuardProblem | null {
+  const arp = outOfRange(n.ip.arpCacheTimeout, caps, "arp_cache_timeout");
+  if (arp) return problem("arpCacheTimeoutRange", { ...arp });
+  const v6 = n.ipv6;
+  if (v6.mssMode === MSS_CUSTOM && !v6.mss) return problem("ipv6MssCustomRequired");
+  if (v6.mssMode === MSS_CUSTOM && v6.mss !== stored.ipv6.mss) {
+    const range = outOfRange(v6.mss, caps, "adjust_mss");
+    if (range) return problem("ipv6MssRange", { ...range });
+  }
+  const reachable = outOfRange(v6.baseReachableTime, caps, "base_reachable_time");
+  if (reachable) return problem("baseReachableTimeRange", { ...reachable });
+  const dad = outOfRange(v6.dadTransmits, caps, "dad_transmits");
+  if (dad) return problem("dadTransmitsRange", { ...dad });
+  // 1.4 commits a prefix with interface-id bits that 1.5 refuses, so only an
+  // added prefix is checked.
+  for (const prefix of v6.eui64) {
+    if (!stored.ipv6.eui64.includes(prefix) && !isEui64Prefix(prefix)) return problem("eui64Invalid", { value: prefix });
+  }
   return null;
 }
 
