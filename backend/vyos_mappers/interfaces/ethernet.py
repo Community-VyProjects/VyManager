@@ -114,7 +114,7 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
             if all(callable(getattr(self, method, None)) for method in methods)
         )
 
-    def require_interface_node(self, node: str) -> None:
+    def _require_interface_node(self, node: str) -> None:
         if node not in self.versioned_interface_nodes():
             raise ValueError(f"ethernet {node} is not supported on this device")
 
@@ -383,6 +383,9 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
 
     def get_ipv6_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6"]
+
+    def get_ipv6_address_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address"]
 
     def get_ipv6_accept_dad(self, interface: str, count: str) -> List[str]:
         return self._base(interface) + ["ipv6", "accept-dad", count]
@@ -706,6 +709,9 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
     def get_vif_ipv6_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["ipv6"]
 
+    def get_vif_ipv6_address_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "address"]
+
     def get_vif_ipv6_accept_dad(self, interface: str, vlan_id: str, count: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["ipv6", "accept-dad", count]
 
@@ -953,6 +959,9 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
     def get_vif_s_ipv6_path(self, interface: str, s_vlan_id: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["ipv6"]
 
+    def get_vif_s_ipv6_address_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "address"]
+
     def get_vif_s_ipv6_accept_dad(self, interface: str, s_vlan_id: str, count: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "accept-dad", count]
 
@@ -1193,6 +1202,9 @@ class EthernetInterfaceMapper(BaseFeatureMapper):
 
     def get_vif_c_ipv6_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6"]
+
+    def get_vif_c_ipv6_address_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "address"]
 
     def get_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str, count: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "accept-dad", count]

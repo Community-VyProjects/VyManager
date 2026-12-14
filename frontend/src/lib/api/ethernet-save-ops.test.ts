@@ -22,7 +22,7 @@ import {
   type VlanForm,
 } from "./ethernet-save-ops";
 import { ethernetService, rejectedCommit } from "./ethernet";
-import { bondAsVlanParent, bondVifSToVlanShape, bondVifToVlanShape, bondingService, bondingVlanCapabilities, bondingVlanService, type BondingInterface, type BondingVifConfig } from "./bonding";
+import { bondAsVlanParent, bondVifSToVlanShape, bondVifToVlanShape, bondingVlanCapabilities, bondingVlanService, type BondingInterface, type BondingVifConfig } from "./bonding";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import type {
@@ -329,6 +329,24 @@ describe("ethernetSaveOps", () => {
     ]);
   });
 
+  it("deletes an emptied ipv6 address group as one node while other ipv6 leaves stay", () => {
+    const loaded = eth();
+    loaded.ipv6.address_autoconf = true;
+    loaded.ipv6.address_eui64 = ["2001:db8::/64"];
+    loaded.ipv6.accept_dad = "1";
+    assert.deepEqual(
+      ethernetSaveOps(loaded, edit(loaded, (f) => {
+        f.ipv6.address_autoconf = false;
+        f.ipv6.address_eui64 = [];
+      })),
+      [op("delete_ipv6_address")],
+    );
+    assert.deepEqual(
+      ethernetSaveOps(loaded, edit(loaded, (f) => { f.ipv6.address_autoconf = false; })),
+      [op("delete_ipv6_address_autoconf")],
+    );
+  });
+
   it("deletes single leaves while the section keeps others", () => {
     const loaded = eth();
     loaded.ip.adjust_mss = "1400";
@@ -489,6 +507,14 @@ describe("prefix delegation", () => {
     );
   });
 
+  it("removes the whole dhcpv6-options when its only PD loses its last interface", () => {
+    const loaded = withPd();
+    assert.deepEqual(
+      ethernetSaveOps(loaded, edit(loaded, (f) => { f.dhcpv6_options.pd[0].interfaces = []; })),
+      [op("delete_dhcpv6_options")],
+    );
+  });
+
   it("checks PD rows and names them", () => {
     const check = (change: (f: EthernetForm) => void) => ethernetProblem(eth(), edit(eth(), change), CAPS15);
     const row = (over: object) => ({ id: "0", length: "", interfaces: [{ name: "eth2", address: "", sla_id: "" }], ...over });
@@ -496,6 +522,7 @@ describe("prefix delegation", () => {
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({ length: "65" })]; })), "pdLengthRange");
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({}), row({})]; })), "pdIdDuplicate");
     assert.equal(key(check((f) => { f.dhcpv6_options.pd = [row({ id: "x" })]; })), "pdIdInvalid");
+    assert.equal(check((f) => { f.dhcpv6_options.pd = [row({}), row({ id: "" })]; })?.values?.position, 2);
     assert.equal(
       key(check((f) => {
         f.dhcpv6_options.pd = [row({ interfaces: [{ name: "", address: "1", sla_id: "" }] })];
@@ -630,6 +657,10 @@ describe("ethernetProblem", () => {
       area: "basic",
       values: { vlan: "eth1.10", mtu: "9000" },
     });
+    // A vif-c under a vif-s without an MTU is capped by the parent too.
+    const qinq = eth({ mtu: "9000", vif_s: [vifS({ mtu: null, vif_c: [vifC({ mtu: "2000" })] })] });
+    assert.deepEqual(check((f) => { f.mtu = "1500"; }, qinq)?.values, { vlan: "eth1.200.30", mtu: "2000" });
+    assert.equal(check((f) => { f.mtu = "2000"; }, qinq), null);
   });
 });
 
@@ -715,7 +746,10 @@ describe("vlanProblem", () => {
     description: null,
     mtu: "9000",
     vif: [{ vlan_id: "10", mtu: null }],
-    vif_s: [{ vlan_id: "200", mtu: "1600", vif_c: [{ vlan_id: "30", mtu: null }] }],
+    vif_s: [
+      { vlan_id: "200", mtu: "1600", vif_c: [{ vlan_id: "30", mtu: null }] },
+      { vlan_id: "202", mtu: null, vif_c: [] },
+    ],
   };
   const create = (level: "vif" | "vif-s" | "vif-c", change: (v: VlanForm) => void, sub: SubInterfaceCapabilities | null = SUB15) =>
     vlanProblem(level, null, editVlan(vlanForm(null, { parent: "eth1", sVlanId: "200" }), change), sub, [parent]);
@@ -747,6 +781,9 @@ describe("vlanProblem", () => {
     });
     assert.equal(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "9000"; }), null);
     assert.equal(create("vif-c", (v) => { v.vlan_id = "31"; v.mtu = "1700"; })?.values?.parent, "eth1.200");
+    // A vif-s without an MTU does not cap its vif-c; the parent does.
+    assert.equal(create("vif-c", (v) => { v.s_vlan_id = "202"; v.vlan_id = "31"; v.mtu = "1700"; }), null);
+    assert.equal(create("vif-c", (v) => { v.s_vlan_id = "202"; v.vlan_id = "31"; v.mtu = "9001"; })?.values?.parent, "eth1");
   });
 
   it("checks QoS mappings on a vif", () => {
@@ -836,6 +873,7 @@ describe("bond VLAN adapter", () => {
       ipv6_interface_identifier: true,
       dhcpv6_no_request_dns: false,
       dhcpv6_no_request_domain_name: false,
+      ipv6_address_node: false,
       prefix_delegation: false,
     });
     assert.equal(sub.separator, ",");
@@ -860,22 +898,25 @@ describe("bond VLAN adapter", () => {
     assert.equal(s.vif_c[0].dhcp_options.mtu, false);
   });
 
-  it("posts comma-joined values and throws a rejected commit", async () => {
-    const sent: unknown[] = [];
-    const original = bondingService.batchConfigure;
-    bondingService.batchConfigure = async (name, operations) => {
-      sent.push([name, operations]);
-      return { success: false, error: "VLAN exists" };
-    };
-    try {
+  it("posts comma-joined values once, with no config refresh, and throws a rejected commit", async () => {
+    await withPost({ success: false, error: "VLAN exists" }, async (posts) => {
       assert.deepEqual(await bondingVlanService.batchConfigure("bond0", []), { success: true });
       await assert.rejects(bondingVlanService.batchConfigure("bond0", vlanDeleteOps("vif-c", ["200", "30"])), (err: unknown) => {
         assert.equal(caughtMessage(err, "fallback"), "VLAN exists");
         return true;
       });
-      assert.deepEqual(sent, [["bond0", [{ op: "delete_vif_c", value: "200,30" }]]]);
-    } finally {
-      bondingService.batchConfigure = original;
-    }
+      assert.deepEqual(posts, [
+        ["/vyos/bonding/batch", { interface_name: "bond0", operations: [{ op: "delete_vif_c", value: "200,30" }] }],
+      ]);
+    });
+  });
+
+  it("clears a bond VLAN's emptied ipv6 address group leaf by leaf (no node delete op)", () => {
+    const loaded = bondVifToVlanShape(bondVif());
+    loaded.ipv6.address_autoconf = true;
+    loaded.ipv6.disable_forwarding = true;
+    const f = editVlan(vlanForm(loaded, { parent: "bond0" }), (v) => { v.ipv6.address_autoconf = false; });
+    assert.deepEqual(vlanSaveOps("vif", loaded, f, false), [op("delete_vif_ipv6_address_autoconf", "10")]);
+    assert.deepEqual(vlanSaveOps("vif", loaded, f), [op("delete_vif_ipv6_address", "10")]);
   });
 });

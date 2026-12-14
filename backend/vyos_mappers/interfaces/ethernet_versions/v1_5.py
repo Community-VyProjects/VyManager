@@ -4,7 +4,7 @@ Holds the path methods for the leaves only 1.5 has (lab ``node.def``):
 ``interrupt-coalescing`` (whole tree), ``switchdev``, ``offload rx``, and
 ``dhcpv6-options no-request-dns`` / ``no-request-domain-name`` and
 ``ipv6 address interface-identifier`` on the interface and every vif, vif-s
-and vif-c. The builder already called ``require_interface_node`` before it
+and vif-c. The builder already called ``_require_interface_node`` before it
 reaches these, so they do not check again.
 """
 

@@ -10,7 +10,7 @@ import logging
 from typing import Any, Dict, List, Optional, cast
 
 from fastapi import APIRouter, HTTPException, Path, Request
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
 from fastapi_permissions import require_read_permission, require_write_permission
@@ -26,6 +26,9 @@ from vyos_mappers.interfaces.ethernet import EthernetInterfaceMapper
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/ethernet", tags=["ethernet-interface"])
+
+# ``interfaces ethernet`` tag syntax on both labs (node.def validate-value regex).
+ETHERNET_NAME_PATTERN = r"(eth|lan)[0-9]+|(eno|ens|enp|enx).+"
 
 
 # ============================================================================
@@ -209,8 +212,6 @@ class EthernetInterfaceConfig(SubInterfaceConfig):
     vif: List[VIFConfig] = Field(default_factory=list)
     vif_s: List[VIFSConfig] = Field(default_factory=list)
 
-    model_config = ConfigDict(populate_by_name=True)
-
 
 class EthernetInterfacesConfigResponse(BaseModel):
     interfaces: List[EthernetInterfaceConfig] = Field(default_factory=list)
@@ -226,8 +227,22 @@ class EthernetInterfacesConfigResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_ethernet_capabilities(request: Request) -> Dict[str, Any]:
-    """Version-gated ethernet features, value lists and numeric ranges."""
-    await require_read_permission(request, FeatureGroup.ETHERNET)
+    """Version-gated ethernet features, value lists and numeric ranges.
+
+    Bond VLANs share these vif value lists and ranges, so BONDING read is
+    enough as well.
+    """
+    try:
+        await require_read_permission(request, FeatureGroup.ETHERNET)
+    except HTTPException as ethernet_denied:
+        if ethernet_denied.status_code != 403:
+            raise
+        try:
+            await require_read_permission(request, FeatureGroup.BONDING)
+        except HTTPException as bonding_denied:
+            if bonding_denied.status_code != 403:
+                raise
+            raise ethernet_denied from None
     service = get_session_vyos_service(request)
     builder = EthernetInterfaceBuilderMixin(version=service.get_version())
     return builder.get_capabilities()
@@ -255,7 +270,7 @@ async def get_ethernet_config(http_request: Request, refresh: bool = False) -> E
 @router.get("/{interface}/transceiver", response_model=TransceiverStatus)
 async def get_ethernet_transceiver(
     http_request: Request,
-    interface: str = Path(..., pattern=r"^eth\d+$"),
+    interface: str = Path(..., pattern=rf"^(?:{ETHERNET_NAME_PATTERN})$"),
 ) -> TransceiverStatus:
     """Return live SFP/SFP+ DDM diagnostics for one physical Ethernet port.
 
@@ -304,4 +319,6 @@ async def configure_interface_batch(http_request: Request, request: BatchRequest
     await require_write_permission(http_request, FeatureGroup.ETHERNET)
     service = get_session_vyos_service(http_request)
     batch = service.create_ethernet_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=ETHERNET_NAME_PATTERN
+    )

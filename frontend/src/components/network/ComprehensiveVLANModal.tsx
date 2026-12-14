@@ -123,7 +123,10 @@ export function ComprehensiveVLANModal({
     setLoading(true);
     setError(null);
     try {
-      await service.batchConfigure(saved.parent.trim(), vlanSaveOps(level, original, saved));
+      await service.batchConfigure(
+        saved.parent.trim(),
+        vlanSaveOps(level, original, saved, capabilities?.supports.ipv6_address_node === true),
+      );
       onOpenChange(false);
       onSuccess();
     } catch (err) {

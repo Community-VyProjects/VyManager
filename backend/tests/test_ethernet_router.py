@@ -312,6 +312,9 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
     [
         ("set_interface_mtu", None, "Operation 'set_interface_mtu' requires a value"),
         ("set_vif_c_mtu", "200:1500", "Operation 'set_vif_c_mtu' requires value in 'param1:param2:param3' format"),
+        ("set_eapol_passphrase", "", "Operation 'set_eapol_passphrase' requires a value"),
+        ("delete_vif", "", "Operation 'delete_vif' requires a value"),
+        ("delete_vif_c", "200:", "Operation 'delete_vif_c' requires value in 'param1:param2' format"),
         ("set_nope", "1", "Unknown operation: set_nope"),
         ("_mapper", None, "Invalid operation: _mapper"),
         ("get_capabilities", None, "Invalid operation: get_capabilities"),
@@ -399,3 +402,69 @@ def test_router_builds_no_paths_and_has_no_op_ladder():
     assert "ethernet_versions" not in source
     assert 'CommandMapperRegistry.get_mapper("interface_ethernet"' in source
     assert "run_interface_batch" in source
+
+
+@pytest.mark.parametrize("name", ["", " ", "eth1.100", "bond0", "eth", "lan"])
+def test_batch_rejects_a_name_the_lab_regex_refuses(monkeypatch, commit, name):
+    client, executed, _ = _client(monkeypatch, commit, ROLLING)
+    response = client.post("/vyos/ethernet/batch", json={
+        "interface": name,
+        "operations": [{"op": "delete_interface"}],
+    })
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Invalid interface name"
+    assert executed == []
+
+
+@pytest.mark.parametrize("name", ["eth1", "lan0", "eno1", "ens3", "enp0s3", "enx001122334455"])
+def test_batch_accepts_every_lab_name_form(monkeypatch, commit, name):
+    client, executed, _ = _client(monkeypatch, commit, ROLLING)
+    response = client.post("/vyos/ethernet/batch", json={
+        "interface": name,
+        "operations": [{"op": "set_interface"}],
+    })
+    assert response.status_code == 200
+    assert executed == [[("set", ["interfaces", "ethernet", name])]]
+
+
+@pytest.mark.parametrize("name", ["lan0", "eno1", "ens3", "enp0s3", "enx001122334455"])
+def test_transceiver_route_accepts_every_lab_name_form(name):
+    import re as _re
+    from routers.interfaces.ethernet import ETHERNET_NAME_PATTERN
+
+    assert _re.fullmatch(ETHERNET_NAME_PATTERN, name)
+
+
+def _capabilities_status(monkeypatch, commit, granted):
+    client, _, _ = _client(monkeypatch, commit, ROLLING)
+
+    async def gate(_request, feature):
+        if feature.value not in granted:
+            raise HTTPException(status_code=403, detail=f"no {feature.value}")
+
+    monkeypatch.setattr(f"{MODULE}.require_read_permission", gate)
+    response = client.get("/vyos/ethernet/capabilities")
+    return response.status_code, response.json()
+
+
+@pytest.mark.parametrize("granted", [{"ETHERNET"}, {"BONDING"}, {"ETHERNET", "BONDING"}])
+def test_capabilities_allow_ethernet_or_bonding_read(monkeypatch, commit, granted):
+    status, _ = _capabilities_status(monkeypatch, commit, granted)
+    assert status == 200
+
+
+def test_capabilities_without_either_read_is_the_ethernet_403(monkeypatch, commit):
+    status, body = _capabilities_status(monkeypatch, commit, set())
+    assert status == 403
+    assert body["detail"] == "no ETHERNET"
+
+
+def test_capabilities_keep_a_non_403_failure(monkeypatch, commit):
+    client, _, _ = _client(monkeypatch, commit, ROLLING)
+
+    async def gate(_request, feature):
+        raise HTTPException(status_code=404, detail="No active VyOS instance")
+
+    monkeypatch.setattr(f"{MODULE}.require_read_permission", gate)
+    response = client.get("/vyos/ethernet/capabilities")
+    assert response.status_code == 404

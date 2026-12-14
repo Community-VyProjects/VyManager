@@ -213,7 +213,6 @@
   "table": {
     "parent": "Parent",
     "addresses": "Addresses",
-    "extra": "Extra",
     "macHwId": "MAC / HW ID",
     "vlans": "VLANs",
     "optic": "Optic",

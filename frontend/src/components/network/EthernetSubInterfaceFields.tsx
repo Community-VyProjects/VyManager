@@ -39,12 +39,15 @@ type T = ReturnType<typeof useTranslations<"ethernet">>;
 export function useEthernetProblemText(): (p: EthernetProblem) => string {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
+  const tv = useTranslations("vlan");
   const rangeLabel = (field: RangeField): string => {
     switch (field) {
       case "mtu":
         return "MTU";
       case "vlanId":
         return t("fields.vlanId");
+      case "customerVlanId":
+        return tv("vifC.customerVlanId");
       case "defaultRouteDistance":
         return t("fields.defaultRouteDistance");
       case "arpCacheTimeout":
@@ -54,9 +57,9 @@ export function useEthernetProblemText(): (p: EthernetProblem) => string {
       case "dadTransmits":
         return t("fields.dadTransmits");
       case "ringBufferRx":
-        return `${t("modal.ringBuffer")} ${t("modal.rxBuffer")}`;
+        return t("modal.ringBufferRx");
       case "ringBufferTx":
-        return `${t("modal.ringBuffer")} ${t("modal.txBuffer")}`;
+        return t("modal.ringBufferTx");
       default:
         return t(`modal.coalesce.${field}`);
     }
@@ -378,14 +381,18 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
       {rows.map((row, index) => (
         <div key={index} className="space-y-3 rounded-md border p-3">
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">{t("fields.pdTitle", { id: row.id })}</span>
+            <span className="text-sm font-medium">
+              {row.id ? t("fields.pdTitle", { id: row.id }) : t("fields.pdTitleRow", { position: index + 1 })}
+            </span>
             <Button
               type="button"
               variant="ghost"
               size="icon"
               className="h-7 w-7 text-destructive"
               onClick={() => onChange(rows.filter((_, i) => i !== index))}
-              aria-label={t("fields.removePd", { id: row.id })}
+              aria-label={
+                row.id ? t("fields.removePd", { id: row.id }) : t("fields.removePdRow", { position: index + 1 })
+              }
               disabled={disabled}
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -445,7 +452,7 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
                   variant="ghost"
                   size="icon"
                   onClick={() => setRow(index, { interfaces: row.interfaces.filter((_, j) => j !== ii) })}
-                  aria-label={t("fields.removePdInterface", { id: row.id, name: iface.name || "—" })}
+                  aria-label={t("fields.removePdInterface", { id: row.id || index + 1, name: iface.name || "—" })}
                   disabled={disabled}
                 >
                   <X className="h-4 w-4" />

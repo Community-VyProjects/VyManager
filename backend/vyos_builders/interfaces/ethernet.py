@@ -51,7 +51,7 @@ class EthernetInterfaceBuilderMixin(BatchBuilder):
     def _versioned_path(self, node: str, method: str, *args: str) -> List[str]:
         """Path of a leaf under a version-only node; ValueError when the device lacks it."""
         mapper = self._mapper()
-        mapper.require_interface_node(node)
+        mapper._require_interface_node(node)
         return getattr(mapper, method)(*args)
 
     # ========================================================================
@@ -362,6 +362,9 @@ class EthernetInterfaceBuilderMixin(BatchBuilder):
 
     def delete_ipv6(self, interface: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ipv6_path(interface))
+
+    def delete_ipv6_address(self, interface: str) -> "EthernetInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_ipv6_address_path(interface))
 
     def set_ipv6_accept_dad(self, interface: str, count: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ipv6_accept_dad(interface, count))
@@ -988,6 +991,9 @@ class EthernetInterfaceBuilderMixin(BatchBuilder):
     def delete_vif_ipv6(self, interface: str, vlan_id: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_vif_ipv6_path(interface, vlan_id))
 
+    def delete_vif_ipv6_address(self, interface: str, vlan_id: str) -> "EthernetInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_ipv6_address_path(interface, vlan_id))
+
     def set_vif_ipv6_accept_dad(self, interface: str, vlan_id: str, count: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_vif_ipv6_accept_dad(interface, vlan_id, count))
 
@@ -1328,6 +1334,9 @@ class EthernetInterfaceBuilderMixin(BatchBuilder):
     def delete_vif_s_ipv6(self, interface: str, s_vlan_id: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_vif_s_ipv6_path(interface, s_vlan_id))
 
+    def delete_vif_s_ipv6_address(self, interface: str, s_vlan_id: str) -> "EthernetInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_s_ipv6_address_path(interface, s_vlan_id))
+
     def set_vif_s_ipv6_accept_dad(self, interface: str, s_vlan_id: str, count: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_vif_s_ipv6_accept_dad(interface, s_vlan_id, count))
 
@@ -1661,6 +1670,9 @@ class EthernetInterfaceBuilderMixin(BatchBuilder):
 
     def delete_vif_c_ipv6(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_vif_c_ipv6_path(interface, s_vlan_id, c_vlan_id))
+
+    def delete_vif_c_ipv6_address(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> "EthernetInterfaceBuilderMixin":
+        return self.add_delete(self._mapper().get_vif_c_ipv6_address_path(interface, s_vlan_id, c_vlan_id))
 
     def set_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str, count: str) -> "EthernetInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_vif_c_ipv6_accept_dad(interface, s_vlan_id, c_vlan_id, count))

@@ -520,8 +520,13 @@ function InterfacesPageInner() {
     const overtaken = loads.begin();
     try {
       const reads = new RefusedReads<InterfaceType>();
+      const ethernetConfig = ethernetService.getConfig(refresh);
+      const ethernetRead = ethernetConfig.then(
+        () => true,
+        () => false,
+      );
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
-        reads.read("ethernet", ethernetService.getConfig(refresh)),
+        reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
         reads.read("wireguard", wireguardService.getConfig()),
         reads.read("vxlan", vxlanService.getConfig()),
@@ -540,7 +545,9 @@ function InterfacesPageInner() {
         reads.read("loopback", loopbackService.getCapabilities()),
         reads.read("macsec", macsecService.getConfig()),
         reads.read("macsec", macsecService.getCapabilities()),
-        reads.read("bonding", bondingService.getConfig(refresh)),
+        // After the ethernet read has re-read the device, so a reload re-reads it once;
+        // the bonding read re-reads it itself only when the ethernet read was refused.
+        reads.read("bonding", ethernetRead.then((ok) => bondingService.getConfig(refresh && !ok))),
         reads.read("bonding", bondingService.getCapabilities()),
         reads.read("bridge", bridgeService.getConfig()),
         reads.read("bridge", bridgeService.getCapabilities()),
@@ -841,11 +848,7 @@ function InterfacesPageInner() {
   };
 
   // Shared VLAN table renderer
-  const renderVlanTable = <T extends VlanRow & { fullName: string }>(
-    items: T[],
-    type: VlanLevel,
-    extraColumns?: (item: T) => React.ReactNode,
-  ) => {
+  const renderVlanTable = <T extends VlanRow & { fullName: string; sVlanId?: string }>(items: T[], type: VlanLevel) => {
     if (items.length === 0) {
       return (
         <Card className="border-border">
@@ -877,7 +880,6 @@ function InterfacesPageInner() {
                 <TableHead>{t("table.addresses")}</TableHead>
                 <TableHead>VRF</TableHead>
                 <TableHead>{tc("status")}</TableHead>
-                {extraColumns && <TableHead>{t("table.extra")}</TableHead>}
                 <TableHead className="w-[80px]"></TableHead>
               </TableRow>
             </TableHeader>
@@ -898,7 +900,7 @@ function InterfacesPageInner() {
                   {type === "vif-c" && (
                     <TableCell>
                       <Badge variant="outline" className="text-xs">
-                        {(item as unknown as VIFCWithParent).sVlanId}
+                        {item.sVlanId}
                       </Badge>
                     </TableCell>
                   )}
@@ -939,7 +941,6 @@ function InterfacesPageInner() {
                       <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
                     )}
                   </TableCell>
-                  {extraColumns && <TableCell>{extraColumns(item)}</TableCell>}
                   <TableCell>
                     <div className="flex gap-1 justify-end">
                       <Button

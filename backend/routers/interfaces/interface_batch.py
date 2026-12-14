@@ -10,10 +10,13 @@ A router obtains its own builder (``service.create_<type>_batch()`` or the
 type's builder mixin), then hands it here. Builder methods take ``interface``
 plus zero or more extra parameters; extra parameters are supplied by the client
 as a colon-separated ``value``, one segment per parameter after ``interface``.
+An empty ``value`` or an empty segment is a 400: it would end the device path
+in an empty tag or leaf value.
 """
 
 import inspect
 import logging
+import re
 from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import HTTPException
@@ -55,7 +58,7 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
         method(interface)
         return
 
-    if value is None:
+    if not value:
         raise HTTPException(status_code=400, detail=f"Operation '{op}' requires a value")
 
     # interface + one value.
@@ -66,7 +69,7 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
     # interface + N extra parameters packed colon-separated into value.
     extra = len(params) - 1
     parts = value.split(":", extra - 1)
-    if len(parts) != extra:
+    if len(parts) != extra or not all(parts):
         fmt = ":".join(f"param{i + 1}" for i in range(extra))
         raise HTTPException(
             status_code=400,
@@ -75,8 +78,19 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
     method(interface, *parts)
 
 
-def run_interface_batch(service: Any, batch: Any, request: BatchRequest) -> VyOSResponse:
-    """Dispatch every operation in ``request`` onto ``batch`` and execute it."""
+def run_interface_batch(
+    service: Any,
+    batch: Any,
+    request: BatchRequest,
+    name_pattern: Optional[str] = None,
+) -> VyOSResponse:
+    """Dispatch every operation in ``request`` onto ``batch`` and execute it.
+
+    ``name_pattern`` is the interface type's tag regex; a name it does not
+    fully match is a 400 before any op runs.
+    """
+    if name_pattern is not None and not re.fullmatch(name_pattern, request.interface):
+        raise HTTPException(status_code=400, detail="Invalid interface name")
     try:
         for op in request.operations:
             method = resolve_batch_method(batch, op.op)

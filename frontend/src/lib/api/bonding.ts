@@ -827,14 +827,20 @@ export const bondingService = new BondingService();
 // names match the ethernet builder's; this router splits `value` on every
 // comma, and the bonding builder has no op to add a prefix-delegation
 // interface (nor the pd length/address/sla-id deletes), so the PD editor is
-// off for bond VLANs.
+// off for bond VLANs. It has no `ipv6 address` node delete either, so an
+// emptied address group is cleared leaf by leaf.
 // ============================================================================
 
 /** The VLAN modals' batch contract over bondingService: arguments joined by `,`; a rejected commit throws. */
 export const bondingVlanService: VlanBatchService = {
   async batchConfigure(parent: string, operations: EthernetOp[]): Promise<VyOSResponse> {
     if (operations.length === 0) return { success: true };
-    const result = await bondingService.batchConfigure(parent, wireOperations(operations, ","));
+    // Posted directly: BondingService.batchConfigure also forces a config
+    // refresh, which needs CONFIGURATION read; the page reloads afterwards.
+    const result = await apiClient.post<VyOSResponse>("/vyos/bonding/batch", {
+      interface_name: parent,
+      operations: wireOperations(operations, ","),
+    });
     if (!result.success) throw rejectedCommit(result);
     return result;
   },
@@ -856,6 +862,7 @@ export function bondingVlanCapabilities(
       ipv6_interface_identifier: supported("ipv6_address_interface_identifier"),
       dhcpv6_no_request_dns: supported("dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: supported("dhcpv6_no_request_domain_name"),
+      ipv6_address_node: false,
       prefix_delegation: false,
     },
     values: ethernetCaps.values,

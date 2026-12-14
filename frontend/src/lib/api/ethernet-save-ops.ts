@@ -46,12 +46,12 @@ import { withPendingValue } from "../multi-value-pending";
 /** The masked value GET /config returns for a stored EAPoL passphrase. */
 export const MASKED_SECRET = "***";
 
-/** MTU a parent or vif-s has when its `mtu` leaf is unset (lab default). */
-export const DEFAULT_MTU = 1500;
+/** MTU an interface (ethernet or bond parent) has when its `mtu` leaf is unset. A VLAN has no default. */
+const PARENT_DEFAULT_MTU = 1500;
 
-export const DHCP_FLAGS = ["mtu", "no_default_route"] as const;
-export const DHCP_VALUES = ["client_id", "default_route_distance", "host_name", "user_class", "vendor_class_id"] as const;
-export const DHCPV6_FLAGS = [
+const DHCP_FLAGS = ["mtu", "no_default_route"] as const;
+const DHCP_VALUES = ["client_id", "default_route_distance", "host_name", "user_class", "vendor_class_id"] as const;
+const DHCPV6_FLAGS = [
   "no_release",
   "no_request_dns",
   "no_request_domain_name",
@@ -59,7 +59,7 @@ export const DHCPV6_FLAGS = [
   "rapid_commit",
   "temporary",
 ] as const;
-export const IP_FLAGS = [
+const IP_FLAGS = [
   "disable_arp_filter",
   "disable_forwarding",
   "enable_arp_accept",
@@ -69,9 +69,9 @@ export const IP_FLAGS = [
   "enable_proxy_arp",
   "proxy_arp_pvlan",
 ] as const;
-export const IP_VALUES = ["adjust_mss", "arp_cache_timeout", "source_validation"] as const;
-export const IPV6_FLAGS = ["address_autoconf", "address_no_default_link_local", "disable_forwarding"] as const;
-export const IPV6_VALUES = [
+const IP_VALUES = ["adjust_mss", "arp_cache_timeout", "source_validation"] as const;
+const IPV6_FLAGS = ["address_autoconf", "address_no_default_link_local", "disable_forwarding"] as const;
+const IPV6_VALUES = [
   "accept_dad",
   "address_interface_identifier",
   "adjust_mss",
@@ -107,16 +107,16 @@ export const COALESCE_VALUES = [
   "tx_usecs_low",
 ] as const;
 
-export type DhcpFlag = (typeof DHCP_FLAGS)[number];
-export type DhcpValue = (typeof DHCP_VALUES)[number];
+type DhcpFlag = (typeof DHCP_FLAGS)[number];
+type DhcpValue = (typeof DHCP_VALUES)[number];
 export type Dhcpv6Flag = (typeof DHCPV6_FLAGS)[number];
-export type IpFlag = (typeof IP_FLAGS)[number];
-export type IpValue = (typeof IP_VALUES)[number];
-export type Ipv6Flag = (typeof IPV6_FLAGS)[number];
-export type Ipv6Value = (typeof IPV6_VALUES)[number];
+type IpFlag = (typeof IP_FLAGS)[number];
+type IpValue = (typeof IP_VALUES)[number];
+type Ipv6Flag = (typeof IPV6_FLAGS)[number];
+type Ipv6Value = (typeof IPV6_VALUES)[number];
 export type OffloadFlag = (typeof OFFLOAD_FLAGS)[number];
-export type CoalesceFlag = (typeof COALESCE_FLAGS)[number];
-export type CoalesceValue = (typeof COALESCE_VALUES)[number];
+type CoalesceFlag = (typeof COALESCE_FLAGS)[number];
+type CoalesceValue = (typeof COALESCE_VALUES)[number];
 
 /** The served range a coalescing value is checked against: `*-usecs` timers, else counts. */
 export function coalesceRangeKey(field: CoalesceValue): "coalesce_usecs" | "coalesce_count" {
@@ -128,10 +128,11 @@ export function coalesceRangeKey(field: CoalesceValue): "coalesce_usecs" | "coal
 // ============================================================================
 
 /** Leaves or editors one parent type or version may lack. */
-export type SubFeature =
+type SubFeature =
   | "dhcpv6_no_request_dns"
   | "dhcpv6_no_request_domain_name"
   | "ipv6_interface_identifier"
+  | "ipv6_address_node"
   | "prefix_delegation";
 
 /**
@@ -164,6 +165,7 @@ export function ethernetSubCapabilities(caps: Caps): SubInterfaceCapabilities | 
       dhcpv6_no_request_dns: ethernetSupports(caps, "dhcpv6_no_request_dns"),
       dhcpv6_no_request_domain_name: ethernetSupports(caps, "dhcpv6_no_request_domain_name"),
       ipv6_interface_identifier: ethernetSupports(caps, "ipv6_interface_identifier"),
+      ipv6_address_node: true,
       prefix_delegation: true,
     },
     values: caps.values,
@@ -176,7 +178,7 @@ export function ethernetSubCapabilities(caps: Caps): SubInterfaceCapabilities | 
 // Forms
 // ============================================================================
 
-export interface PdInterfaceForm {
+interface PdInterfaceForm {
   name: string;
   address: string;
   sla_id: string;
@@ -275,7 +277,7 @@ function ipv6Form(d: IPv6Config | null | undefined): Ipv6Form {
 }
 
 /** The shared leaves of a loaded interface or VLAN, or the empty form. */
-export function subForm(c: SubInterfaceConfig | null): SubForm {
+function subForm(c: SubInterfaceConfig | null): SubForm {
   return {
     description: s(c?.description),
     addresses: [...(c?.addresses ?? [])],
@@ -318,7 +320,7 @@ export function ethernetForm(existing: EthernetInterface | null, name = ""): Eth
 }
 
 /** Where a VLAN sits: its parent, and for a vif-c the vif-s above it. */
-export interface VlanPlace {
+interface VlanPlace {
   parent: string;
   sVlanId?: string;
 }
@@ -496,7 +498,8 @@ function dhcpEmpty(d: DhcpForm): boolean {
 }
 
 function dhcpv6Empty(d: Dhcpv6Form): boolean {
-  return noFlags(d, DHCPV6_FLAGS) && !d.duid && d.pd.length === 0;
+  // A stored PD whose last interface the edit removed is deleted, so it does not keep the section.
+  return noFlags(d, DHCPV6_FLAGS) && !d.duid && d.pd.every((p) => p.interfaces.length === 0);
 }
 
 function ipEmpty(d: IpForm): boolean {
@@ -506,6 +509,13 @@ function ipEmpty(d: IpForm): boolean {
 function ipv6Empty(d: Ipv6Form): boolean {
   return noFlags(d, IPV6_FLAGS) && noValues(d, IPV6_VALUES) && d.address_eui64.length === 0;
 }
+
+/** The `ipv6 address` group: autoconf, eui64, interface-identifier, no-default-link-local. */
+function ipv6AddressEmpty(d: Ipv6Form): boolean {
+  return !d.address_autoconf && !d.address_no_default_link_local && !d.address_interface_identifier && d.address_eui64.length === 0;
+}
+
+const IPV6_ADDRESS_LEAVES: readonly string[] = ["address_autoconf", "address_no_default_link_local", "address_interface_identifier"];
 
 function pdOps(e: Emitter, before: PdForm[], after: PdForm[]): void {
   const stored = new Map(before.map((p) => [p.id, p]));
@@ -551,7 +561,11 @@ function pdOps(e: Emitter, before: PdForm[], after: PdForm[]): void {
   }
 }
 
-function subOps(e: Emitter, b: SubForm, a: SubForm, mirrorNode: boolean): void {
+/**
+ * `addressNode`: the parent's builder can delete the whole `ipv6 address`
+ * node (the bonding builder cannot; it clears the leaves one by one).
+ */
+function subOps(e: Emitter, b: SubForm, a: SubForm, mirrorNode: boolean, addressNode: boolean): void {
   e.leaf("description", b.description, a.description);
   e.multi("address", b.addresses, a.addresses);
   e.leaf("mtu", b.mtu, a.mtu);
@@ -594,9 +608,13 @@ function subOps(e: Emitter, b: SubForm, a: SubForm, mirrorNode: boolean): void {
   });
 
   e.section("ipv6", ipv6Empty(b.ipv6), ipv6Empty(a.ipv6), () => {
-    for (const k of IPV6_VALUES) e.leaf(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
-    for (const k of IPV6_FLAGS) e.flag(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
-    e.multi("ipv6_address_eui64", b.ipv6.address_eui64, a.ipv6.address_eui64);
+    // Clearing the last address leaf leaves a bare `ipv6 address {}`, so an emptied group goes as one node.
+    const addressCleared = addressNode && !ipv6AddressEmpty(b.ipv6) && ipv6AddressEmpty(a.ipv6);
+    if (addressCleared) e.del("ipv6_address");
+    const keep = (k: string) => !(addressCleared && IPV6_ADDRESS_LEAVES.includes(k));
+    for (const k of IPV6_VALUES) if (keep(k)) e.leaf(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
+    for (const k of IPV6_FLAGS) if (keep(k)) e.flag(`ipv6_${k}`, b.ipv6[k], a.ipv6[k]);
+    if (!addressCleared) e.multi("ipv6_address_eui64", b.ipv6.address_eui64, a.ipv6.address_eui64);
   });
 }
 
@@ -614,7 +632,7 @@ export function ethernetSaveOps(original: EthernetInterface | null, form: Ethern
   const a = normalizeEthernet(form);
   const e = new Emitter("", []);
   if (!original) e.ops.push({ op: "set_interface", args: [] });
-  subOps(e, b, a, original?.mirror.configured ?? false);
+  subOps(e, b, a, original?.mirror.configured ?? false, true);
   e.leaf("hw_id", b.hw_id, a.hw_id);
   e.leaf("speed", b.speed, a.speed);
   e.leaf("duplex", b.duplex, a.duplex);
@@ -668,13 +686,18 @@ function vlanIds(level: VlanLevel, f: VlanForm): string[] {
  * with the bare `set_vif` / `set_vif_s` / `set_vif_c`; an edit never deletes
  * and re-creates the VLAN. Run `vlanProblem` first.
  */
-export function vlanSaveOps(level: VlanLevel, original: VlanConfig | null, form: VlanForm): EthernetOp[] {
+export function vlanSaveOps(
+  level: VlanLevel,
+  original: VlanConfig | null,
+  form: VlanForm,
+  addressNode = true,
+): EthernetOp[] {
   const a = normalizeVlan(form);
   const b = normalizeVlan(vlanForm(original, { parent: a.parent, sVlanId: a.s_vlan_id }));
   const ids = vlanIds(level, a);
   const e = new Emitter(LEVEL_PREFIX[level], ids);
   if (!original) e.ops.push({ op: `set_${LEVEL_TAG[level]}`, args: ids });
-  subOps(e, b, a, original?.mirror.configured ?? false);
+  subOps(e, b, a, original?.mirror.configured ?? false, addressNode);
   if (level === "vif") {
     e.leaf("egress_qos", b.egress_qos, a.egress_qos);
     e.leaf("ingress_qos", b.ingress_qos, a.ingress_qos);
@@ -712,6 +735,7 @@ export type ProblemArea = "basic" | "ip" | "dhcp" | "advanced" | "eapol";
 export type RangeField =
   | "mtu"
   | "vlanId"
+  | "customerVlanId"
   | "defaultRouteDistance"
   | "arpCacheTimeout"
   | "baseReachableTime"
@@ -796,9 +820,14 @@ function adjustMssOk(value: string, caps: SubInterfaceCapabilities): boolean {
   return !value || caps.values.adjust_mss_keywords.includes(value) || (/^\d+$/.test(value) && inRange(value, caps.ranges.adjust_mss));
 }
 
-/** Effective MTU of a node whose `mtu` may be unset. */
-function effectiveMtu(mtu: string | null | undefined): number {
-  return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : DEFAULT_MTU;
+/** Effective MTU of an interface (ethernet or bond parent) whose `mtu` may be unset. */
+function parentMtu(mtu: string | null | undefined): number {
+  return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : PARENT_DEFAULT_MTU;
+}
+
+/** A set VLAN MTU as a number; null when unset (a VLAN has no default). */
+function setMtu(mtu: string | null | undefined): number | null {
+  return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : null;
 }
 
 /**
@@ -864,9 +893,9 @@ function subProblem(stored: SubForm | null, n: SubForm, caps: SubInterfaceCapabi
   if (d6.temporary && d6.parameters_only) return problem("temporaryWithParametersOnly", "dhcp");
   const storedPds = new Set((stored?.dhcpv6_options.pd ?? []).map((p) => p.id));
   const seenPds = new Set<string>();
-  for (const p of d6.pd) {
+  for (const [index, p] of d6.pd.entries()) {
     if (!p.id || !/^\d+$/.test(p.id) || !inRange(p.id, r.pd_id)) {
-      return problem("pdIdInvalid", "dhcp", { id: p.id, min: r.pd_id.min, max: r.pd_id.max });
+      return problem("pdIdInvalid", "dhcp", { position: index + 1, min: r.pd_id.min, max: r.pd_id.max });
     }
     if (seenPds.has(p.id)) return problem("pdIdDuplicate", "dhcp", { id: p.id });
     seenPds.add(p.id);
@@ -919,11 +948,19 @@ export function ethernetProblem(
   if (((n.speed || "auto") === "auto") !== ((n.duplex || "auto") === "auto")) {
     return problem("speedDuplexMismatch", "basic");
   }
-  const parentMtu = effectiveMtu(n.mtu);
-  for (const v of [...(original?.vif ?? []), ...(original?.vif_s ?? [])]) {
-    if (v.mtu && effectiveMtu(v.mtu) > parentMtu) {
-      return problem("mtuBelowVlan", "basic", { vlan: `${original!.name}.${v.vlan_id}`, mtu: v.mtu });
+  // Every VLAN the interface caps: each vif and vif-s, and each vif-c of a vif-s without its own MTU.
+  const own = parentMtu(n.mtu);
+  const capped: { vlan: string; mtu: string | null }[] = [];
+  for (const v of original?.vif ?? []) capped.push({ vlan: `${original!.name}.${v.vlan_id}`, mtu: v.mtu });
+  for (const s of original?.vif_s ?? []) {
+    capped.push({ vlan: `${original!.name}.${s.vlan_id}`, mtu: s.mtu });
+    if (setMtu(s.mtu) === null) {
+      for (const c of s.vif_c) capped.push({ vlan: `${original!.name}.${s.vlan_id}.${c.vlan_id}`, mtu: c.mtu });
     }
+  }
+  for (const v of capped) {
+    const mtu = setMtu(v.mtu);
+    if (mtu !== null && mtu > own) return problem("mtuBelowVlan", "basic", { vlan: v.vlan, mtu: v.mtu ?? "" });
   }
   const rb = caps.ranges.ring_buffer;
   if (!inRange(n.ring_buffer.rx, rb)) return rangeProblem("ringBufferRx", "advanced", rb);
@@ -959,7 +996,9 @@ export function vlanProblem(
   const sVlan = level === "vif-c" ? parent.vif_s.find((v) => v.vlan_id === n.s_vlan_id) : undefined;
   if (level === "vif-c" && !sVlan) return problem("sVlanRequired", "basic");
   const idRange = caps.ranges.vlan_id;
-  if (!n.vlan_id || !inRange(n.vlan_id, idRange)) return rangeProblem("vlanId", "basic", idRange);
+  if (!n.vlan_id || !inRange(n.vlan_id, idRange)) {
+    return rangeProblem(level === "vif-c" ? "customerVlanId" : "vlanId", "basic", idRange);
+  }
   if (!original) {
     // vif and vif-s share one VLAN id space on the parent.
     const taken =
@@ -974,19 +1013,23 @@ export function vlanProblem(
   const shared = subProblem(stored, n, caps);
   if (shared) return shared;
   if (n.mtu) {
-    const limits = [{ name: parent.name, mtu: effectiveMtu(parent.mtu) }];
-    if (sVlan) limits.push({ name: `${parent.name}.${sVlan.vlan_id}`, mtu: effectiveMtu(sVlan.mtu) });
-    for (const limit of limits) {
-      if (Number(n.mtu) > limit.mtu) {
-        return problem("mtuAboveParent", "basic", { vlan: vlanFullName(level, n), parent: limit.name, mtu: limit.mtu });
-      }
+    // A vif-c is capped by its vif-s only when the vif-s sets an MTU; otherwise by the parent.
+    const sMtu = setMtu(sVlan?.mtu);
+    const limit =
+      sVlan && sMtu !== null
+        ? { name: `${parent.name}.${sVlan.vlan_id}`, mtu: sMtu }
+        : { name: parent.name, mtu: parentMtu(parent.mtu) };
+    if (Number(n.mtu) > limit.mtu) {
+      return problem("mtuAboveParent", "basic", { vlan: vlanFullName(level, n), parent: limit.name, mtu: limit.mtu });
     }
   }
-  if (level === "vif-s" && original && "vif_c" in original) {
-    const own = effectiveMtu(n.mtu);
+  // A vif-s MTU caps its vif-c; cleared, only the parent caps them.
+  const ownSMtu = setMtu(n.mtu);
+  if (level === "vif-s" && original && "vif_c" in original && ownSMtu !== null) {
     for (const c of original.vif_c) {
-      if (c.mtu && effectiveMtu(c.mtu) > own) {
-        return problem("mtuBelowVlan", "basic", { vlan: `${n.parent}.${n.vlan_id}.${c.vlan_id}`, mtu: c.mtu });
+      const mtu = setMtu(c.mtu);
+      if (mtu !== null && mtu > ownSMtu) {
+        return problem("mtuBelowVlan", "basic", { vlan: `${n.parent}.${n.vlan_id}.${c.vlan_id}`, mtu: c.mtu ?? "" });
       }
     }
   }

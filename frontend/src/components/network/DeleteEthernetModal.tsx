@@ -56,7 +56,10 @@ export function DeleteEthernetModal({ open, onOpenChange, onSuccess, interfaceDa
   };
 
   if (!interfaceData) return null;
-  const vlanCount = interfaceData.vif.length + interfaceData.vif_s.length;
+  const vlanCount =
+    interfaceData.vif.length +
+    interfaceData.vif_s.length +
+    interfaceData.vif_s.reduce((n, s) => n + s.vif_c.length, 0);
   const details = [
     interfaceData.addresses.length > 0 ? t("delete.addressCount", { count: interfaceData.addresses.length }) : null,
     vlanCount > 0 ? t("delete.vlanCount", { count: vlanCount }) : null,
