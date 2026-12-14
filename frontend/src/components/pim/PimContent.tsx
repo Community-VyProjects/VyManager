@@ -10,6 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 
 import {
   Table,
@@ -19,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, RefreshCw, Pencil, Trash2, Save, Loader2, Search, X, AlertCircle, Network, MapPin, Zap } from "lucide-react";
+import { Plus, RefreshCw, Pencil, Trash2, Save, Loader2, Search, X, Network, MapPin, Zap } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   pimService,
@@ -46,9 +48,17 @@ import { bfdService } from "@/lib/api/bfd";
 import type { ApiError } from "@/lib/types/api";
 import { PimInterfaceModal } from "./PimInterfaceModal";
 import { PimRpAddressModal } from "./PimRpAddressModal";
-import { DeletePimItemModal, type PimDeleteKind } from "./DeletePimItemModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+type PimDeleteKind = "interface" | "rpAddress" | "pim";
+
+/** What a page delete was opened for; `clearsRpTimer` is the last RP address with a keep-alive timer. */
+interface PimDeleteTarget {
+  kind: PimDeleteKind;
+  name: string;
+  clearsRpTimer: boolean;
+}
 
 const DELETE_ACTIONS: Record<PimDeleteKind, (name: string, config: PimConfig) => Promise<unknown>> = {
   interface: (name, config) => pimService.deleteInterface(config, name),
@@ -90,7 +100,7 @@ export function PimContent() {
   const [rpModalOpen, setRpModalOpen] = useState(false);
   const [editingRp, setEditingRp] = useState<PimRpAddress | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: PimDeleteKind; name: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<PimDeleteTarget | null>(null);
 
   // General tab inline edit
   const [generalEditing, setGeneralEditing] = useState(false);
@@ -257,21 +267,37 @@ export function PimContent() {
   };
 
   const openDelete = (kind: PimDeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
+    // The last RP address deletes the whole `rp` node, keep-alive timer included.
+    const clearsRpTimer = kind === "rpAddress" && config?.rp?.addresses.length === 1 && config.rp.keep_alive_timer != null;
+    setDeleteTarget({ kind, name, clearsRpTimer });
     setDeleteOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget || !config) return;
-    // The last interface cannot go while other PIM config remains; the dialog shows why.
-    const problem = deleteTarget.kind === "interface" ? pimInterfaceDeleteProblem(config, deleteTarget.name) : null;
-    if (problem) throw { message: problemText(problem) } satisfies ApiError;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name, config);
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    setDeleteOpen(false);
-    void reload();
-  };
+  const deleteAction = (target: PimDeleteTarget): PageConfirmAction => ({
+    title: t(`deleteModal.${target.kind}.title`),
+    description: (
+      <>
+        {target.clearsRpTimer ? t("deleteModal.rpAddress.descriptionLast") : t(`deleteModal.${target.kind}.description`)}
+        {target.kind !== "pim" && (
+          <>
+            <br />
+            <span className="font-mono font-semibold">{target.name}</span>
+          </>
+        )}
+      </>
+    ),
+    confirmLabel: t(`deleteModal.${target.kind}.title`),
+    failedMessage: t(`deleteModal.${target.kind}.failed`),
+    destructive: true,
+    run: async () => {
+      if (!config) return;
+      // The last interface cannot go while other PIM config remains; the dialog shows why.
+      const problem = target.kind === "interface" ? pimInterfaceDeleteProblem(config, target.name) : null;
+      if (problem) throw { message: problemText(problem) } satisfies ApiError;
+      await DELETE_ACTIONS[target.kind](target.name, config);
+    },
+    onSuccess: () => void reload(),
+  });
 
   // -------------------------------------------------------------------------
   // Derived data
@@ -286,8 +312,6 @@ export function PimContent() {
     ) ?? [];
 
   const ifaceCount = config?.interfaces.length ?? 0;
-  // The last RP address deletes the whole `rp` node, keep-alive timer included.
-  const lastRpWithTimer = (config?.rp?.addresses.length ?? 0) === 1 && config?.rp?.keep_alive_timer != null;
   const rpCount = config?.rp?.addresses.length ?? 0;
   const shown = generalEditing && draft ? draft : config ? pimGlobalDraft(config) : null;
   const generalDisabled = !generalEditing || generalSaving;
@@ -372,18 +396,10 @@ export function PimContent() {
             </div>
           </div>
 
-          {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              {error}
-            </div>
-          )}
-
-          {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+          {(error || listErrors.length > 0) && (
+            <div className="mb-4 space-y-2">
+              <FormErrorLine message={error} />
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -476,12 +492,7 @@ export function PimContent() {
                   </div>
                 )}
 
-                {generalError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                    <span className="whitespace-pre-wrap">{generalError}</span>
-                  </div>
-                )}
+                <FormErrorLine message={generalError} />
 
                 {/* Multicast Settings */}
                 <Card>
@@ -614,6 +625,7 @@ export function PimContent() {
                       value={ifaceSearch}
                       onChange={(e) => setIfaceSearch(e.target.value)}
                       placeholder={t("content.searchInterfaces")}
+                      aria-label={t("content.searchInterfaces")}
                       className="pl-9"
                     />
                     {ifaceSearch && (
@@ -791,9 +803,8 @@ export function PimContent() {
                       )}
                     </div>
                     {rpTimerError && (
-                      <div className="mt-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                        <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                        <span className="whitespace-pre-wrap">{rpTimerError}</span>
+                      <div className="mt-3">
+                        <FormErrorLine message={rpTimerError} />
                       </div>
                     )}
                   </CardContent>
@@ -913,14 +924,10 @@ export function PimContent() {
         configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
       />
 
-      <DeletePimItemModal
-        key={`delete-${modalKey}`}
+      <PageConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        clearsRpTimer={deleteTarget?.kind === "rpAddress" && lastRpWithTimer}
-        onConfirm={confirmDelete}
+        action={deleteTarget && deleteAction(deleteTarget)}
       />
     </>
   );

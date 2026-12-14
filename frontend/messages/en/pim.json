@@ -52,7 +52,6 @@
     "loadBfdProfilesFailed": "Failed to load BFD profiles"
   },
   "deleteModal": {
-    "removing": "Removing...",
     "interface": {
       "title": "Remove Interface",
       "description": "Are you sure you want to remove this PIM interface? This will remove all PIM and IGMP settings for this interface.",
@@ -62,7 +61,7 @@
       "title": "Remove RP Address",
       "description": "Are you sure you want to remove this Rendezvous Point address? This will remove all associated multicast groups.",
       "descriptionLast": "Are you sure you want to remove this rendezvous point (RP) address? It is the last RP address, so this also clears the RP keep alive timer.",
-      "failed": "Failed to delete rp-address"
+      "failed": "Failed to delete RP address"
     },
     "pim": {
       "title": "Delete PIM",
@@ -95,7 +94,7 @@
     "igmpVersion": "IGMP Version",
     "version": "Version {version}",
     "joinGroups": "IGMP Join Groups",
-    "sourceAddresses": "Source Addresses:",
+    "joinSources": "Source addresses for {group}",
     "addSourcePlaceholder": "Add source address",
     "groupPlaceholder": "e.g. 239.1.1.1"
   },
