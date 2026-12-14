@@ -14,10 +14,14 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { Separator } from "@/components/ui/separator";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { VrfSelect } from "@/components/ui/vrf-select";
 import {
   AlertCircle,
   Key,
@@ -38,14 +42,19 @@ import {
 import {
   MSS_CUSTOM,
   MSS_NONE,
+  NO_INTERFACE_DRAFTS,
   interfaceForm,
   interfaceProblem,
+  interfaceWithDrafts,
   maxDnsRetrySupported,
   peerRequiredOnCreate,
   wireguardRange,
+  type InterfaceDrafts,
   type InterfaceForm,
+  type InterfaceIpForm,
+  type InterfaceIpv6Form,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
@@ -78,6 +87,9 @@ export function InterfaceModal({
     interfaceForm(existing ?? null, capabilities, interfaces.map((i) => i.name))
   );
   const update = (patch: Partial<InterfaceForm>) => setForm((f) => ({ ...f, ...patch }));
+  const updateIp = (patch: Partial<InterfaceIpForm>) => setForm((f) => ({ ...f, ip: { ...f.ip, ...patch } }));
+  const updateIpv6 = (patch: Partial<InterfaceIpv6Form>) => setForm((f) => ({ ...f, ipv6: { ...f.ipv6, ...patch } }));
+  const [drafts, setDrafts] = useState<InterfaceDrafts>(NO_INTERFACE_DRAFTS);
   const name = form.name;
 
   const [loading, setLoading] = useState(false);
@@ -90,6 +102,12 @@ export function InterfaceModal({
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
   const peerRequired = !isEdit && peerRequiredOnCreate(capabilities);
   const mssKeywords = capabilities?.values.adjust_mss ?? [];
+  const sourceValidationValues = capabilities?.values.source_validation ?? [];
+  const acceptDadValues = capabilities?.values.accept_dad ?? [];
+  const noneItem = { label: tc("none"), value: "" };
+  // An interface cannot mirror to itself.
+  const ownName = lockedName.value.trim();
+  const notSelf = (iface: { name: string }) => iface.name !== ownName;
   const rangeHint = (range: WireGuardRange | undefined) => (range ? tc("rangePlaceholder", { ...range }) : undefined);
 
   // A close while the save runs would drop a failed save's error.
@@ -106,7 +124,7 @@ export function InterfaceModal({
       update({ privateKey: result.private_key });
       setGeneratedPublicKey(result.public_key);
     } catch (err) {
-      setError(thrownMessage(err, t("interfaceModal.generateKeypairFailed")));
+      setError(answeredMessage(err, t("interfaceModal.generateKeypairFailed")));
     } finally {
       setGenerating(false);
     }
@@ -122,7 +140,8 @@ export function InterfaceModal({
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
     const write = modalWriteKind(existing);
-    const issue = interfaceProblem(existing ?? null, form, capabilities, interfaces);
+    const saved = interfaceWithDrafts(form, drafts);
+    const issue = interfaceProblem(existing ?? null, saved, capabilities, interfaces);
     if (issue) {
       setError(problemText(issue));
       return;
@@ -132,12 +151,12 @@ export function InterfaceModal({
     setError(null);
     try {
       if (write.kind === "update" && existing) {
-        await wireguardService.updateInterface(existing, form, capabilities);
+        await wireguardService.updateInterface(existing, saved, capabilities);
       } else {
-        await wireguardService.createInterface(form, capabilities);
+        await wireguardService.createInterface(saved, capabilities);
       }
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed")));
+      setError(caughtMessage(err, isEdit ? t("interfaceModal.updateFailed") : t("interfaceModal.createFailed")));
       return;
     } finally {
       setLoading(false);
@@ -154,6 +173,74 @@ export function InterfaceModal({
       onChange={(e) => onChange(e.target.value)}
       placeholder={rangeHint(range)}
     />
+  );
+
+  const numberField = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    range?: WireGuardRange,
+  ) => (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      {numberInput(id, value, onChange, range)}
+    </div>
+  );
+
+  const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
+    <div className="flex items-center space-x-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(c) => onChange(c === true)} />
+      <Label htmlFor={id} className="font-normal cursor-pointer">{label}</Label>
+    </div>
+  );
+
+  /** `adjust-mss`: default, a capability keyword, or a number in `ranges.adjust_mss`. */
+  const mssField = (
+    id: string,
+    mode: string,
+    custom: string,
+    onChange: (patch: { mssMode?: string; mssCustom?: string }) => void,
+  ) => (
+    <div className="space-y-2 rounded-lg border p-3">
+      <Label htmlFor={id}>{t("interfaceModal.mssClamping")}</Label>
+      <Select value={mode} onValueChange={(mssMode) => onChange({ mssMode })}>
+        <SelectTrigger id={id}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={MSS_NONE}>{tc("default")}</SelectItem>
+          {mssKeywords.map((keyword) => (
+            <SelectItem key={keyword} value={keyword}>{keyword}</SelectItem>
+          ))}
+          <SelectItem value={MSS_CUSTOM}>{t("interfaceModal.mssCustom")}</SelectItem>
+        </SelectContent>
+      </Select>
+      {mode === MSS_CUSTOM && (
+        <Input
+          id={`${id}Value`}
+          aria-label={t("interfaceModal.mssCustom")}
+          inputMode="numeric"
+          value={custom}
+          onChange={(e) => onChange({ mssCustom: e.target.value })}
+          placeholder={rangeHint(wireguardRange(capabilities, "adjust_mss"))}
+        />
+      )}
+    </div>
+  );
+
+  const valueSelect = (id: string, label: string, value: string, names: string[], onChange: (value: string) => void) => (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <NamedListSelect id={id} value={value} names={names} noneLabel={tc("default")} onValueChange={onChange} />
+    </div>
+  );
+
+  const interfacePick = (id: string, label: string, value: string, onChange: (value: string) => void) => (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <InterfaceSelect id={id} value={value} onValueChange={onChange} filter={notSelf} noneOption={noneItem} />
+    </div>
   );
 
   return (
@@ -176,11 +263,12 @@ export function InterfaceModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
-          <ScrollArea className="flex-1 min-h-0 pr-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <Tabs defaultValue="basic" className="w-full">
-              <TabsList className="grid w-full grid-cols-2">
+              <TabsList className="grid w-full grid-cols-3">
                 <TabsTrigger value="basic">{t("interfaceModal.tabBasic")}</TabsTrigger>
                 <TabsTrigger value="advanced">{t("interfaceModal.tabAdvanced")}</TabsTrigger>
+                <TabsTrigger value="ip">{t("interfaceModal.tabIp")}</TabsTrigger>
               </TabsList>
 
               <TabsContent value="basic" className="space-y-4 mt-4">
@@ -191,14 +279,9 @@ export function InterfaceModal({
                       checked={form.disabled}
                       onCheckedChange={(checked) => update({ disabled: checked === true })}
                     />
-                    <div className="flex-1">
-                      <Label htmlFor="wg-disabled" className="cursor-pointer">
-                        {t("interfaceModal.disableInterface")}
-                      </Label>
-                      <p className="text-xs text-muted-foreground">
-                        {t("interfaceModal.disableInterfaceHint")}
-                      </p>
-                    </div>
+                    <Label htmlFor="wg-disabled" className="cursor-pointer">
+                      {t("interfaceModal.disableInterface")}
+                    </Label>
                   </div>
                 )}
 
@@ -212,11 +295,6 @@ export function InterfaceModal({
                     disabled={lockedName.disabled}
                     className={lockedName.disabled ? "bg-muted" : undefined}
                   />
-                  {!isEdit && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("interfaceModal.nameFormat")}
-                    </p>
-                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -280,11 +358,6 @@ export function InterfaceModal({
                       {isEdit ? t("interfaceModal.regenerate") : t("interfaceModal.generate")}
                     </Button>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("interfaceModal.privateKeyEditHint")
-                      : t("interfaceModal.privateKeyCreateHint")}
-                  </p>
                 </div>
 
                 {generatedPublicKey && (
@@ -321,20 +394,15 @@ export function InterfaceModal({
                   </div>
                 )}
 
-                <div className="space-y-2">
-                  <Label htmlFor="wg-addresses">
-                    {isEdit ? t("interfaceModal.addresses") : t("interfaceModal.addressesOptional")}
-                  </Label>
-                  <Input
-                    id="wg-addresses"
-                    value={form.addresses}
-                    onChange={(e) => update({ addresses: e.target.value })}
-                    placeholder="10.0.0.1/24, fd00::1/64"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {t("interfaceModal.addressesHint")}
-                  </p>
-                </div>
+                <MultiValueInput
+                  id="wg-addresses"
+                  label={isEdit ? t("interfaceModal.addresses") : t("interfaceModal.addressesOptional")}
+                  values={form.addresses}
+                  onChange={(addresses) => update({ addresses })}
+                  draft={drafts.addresses}
+                  onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
+                  placeholder="10.0.0.1/24"
+                />
 
                 <div className="space-y-2">
                   <Label htmlFor="wg-port">{t("interfaceModal.listenPort")}</Label>
@@ -376,34 +444,94 @@ export function InterfaceModal({
                   </Label>
                 </div>
 
-                <div className="space-y-2 rounded-lg border p-3">
-                  <Label htmlFor="wg-mss">{t("interfaceModal.mssClamping")}</Label>
-                  <Select value={form.mssMode} onValueChange={(mssMode) => update({ mssMode })}>
-                    <SelectTrigger id="wg-mss">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={MSS_NONE}>{tc("default")}</SelectItem>
-                      {mssKeywords.map((keyword) => (
-                        <SelectItem key={keyword} value={keyword}>{keyword}</SelectItem>
-                      ))}
-                      <SelectItem value={MSS_CUSTOM}>{t("interfaceModal.mssCustom")}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {form.mssMode === MSS_CUSTOM && (
-                    <Input
-                      id="wg-mssValue"
-                      aria-label={t("interfaceModal.mssCustom")}
-                      inputMode="numeric"
-                      value={form.mssCustom}
-                      onChange={(e) => update({ mssCustom: e.target.value })}
-                      placeholder={rangeHint(wireguardRange(capabilities, "adjust_mss"))}
-                    />
-                  )}
+                <div className="space-y-2">
+                  <Label htmlFor="wg-vrf">{tc("vrf")}</Label>
+                  <VrfSelect id="wg-vrf" value={form.vrf} onValueChange={(vrf) => update({ vrf })} />
+                </div>
+
+                <Separator />
+
+                <h4 className="text-sm font-medium">{t("interfaceModal.mirror")}</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  {interfacePick("wg-mirrorIngress", t("interfaceModal.mirrorIngress"), form.mirrorIngress,
+                    (mirrorIngress) => update({ mirrorIngress }))}
+                  {interfacePick("wg-mirrorEgress", t("interfaceModal.mirrorEgress"), form.mirrorEgress,
+                    (mirrorEgress) => update({ mirrorEgress }))}
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="wg-redirect">{t("interfaceModal.redirect")}</Label>
+                  <InterfaceSelect
+                    id="wg-redirect"
+                    value={form.redirect}
+                    onValueChange={(redirect) => update({ redirect })}
+                    noneOption={noneItem}
+                  />
+                </div>
+              </TabsContent>
+
+              <TabsContent value="ip" className="space-y-4 mt-4">
+                <h4 className="text-sm font-medium">{t("interfaceModal.ipv4Settings")}</h4>
+                {mssField("wg-mss", form.mssMode, form.mssCustom, update)}
+                <div className="grid grid-cols-2 gap-4">
+                  {numberField("wg-arpCacheTimeout", t("interfaceModal.arpCacheTimeout"), form.ip.arpCacheTimeout,
+                    (arpCacheTimeout) => updateIp({ arpCacheTimeout }), wireguardRange(capabilities, "arp_cache_timeout"))}
+                  {valueSelect("wg-ipSourceValidation", t("interfaceModal.sourceValidation"), form.ip.sourceValidation,
+                    sourceValidationValues, (sourceValidation) => updateIp({ sourceValidation }))}
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  {checkField("wg-ipDisableArpFilter", t("interfaceModal.disableArpFilter"), form.ip.disableArpFilter,
+                    (disableArpFilter) => updateIp({ disableArpFilter }))}
+                  {checkField("wg-ipDisableForwarding", t("interfaceModal.disableForwarding"), form.ip.disableForwarding,
+                    (disableForwarding) => updateIp({ disableForwarding }))}
+                  {checkField("wg-ipEnableArpAccept", t("interfaceModal.enableArpAccept"), form.ip.enableArpAccept,
+                    (enableArpAccept) => updateIp({ enableArpAccept }))}
+                  {checkField("wg-ipEnableArpAnnounce", t("interfaceModal.enableArpAnnounce"), form.ip.enableArpAnnounce,
+                    (enableArpAnnounce) => updateIp({ enableArpAnnounce }))}
+                  {checkField("wg-ipEnableArpIgnore", t("interfaceModal.enableArpIgnore"), form.ip.enableArpIgnore,
+                    (enableArpIgnore) => updateIp({ enableArpIgnore }))}
+                  {checkField("wg-ipEnableDirectedBroadcast", t("interfaceModal.enableDirectedBroadcast"),
+                    form.ip.enableDirectedBroadcast, (enableDirectedBroadcast) => updateIp({ enableDirectedBroadcast }))}
+                  {checkField("wg-ipEnableProxyArp", t("interfaceModal.enableProxyArp"), form.ip.enableProxyArp,
+                    (enableProxyArp) => updateIp({ enableProxyArp }))}
+                  {checkField("wg-ipProxyArpPvlan", t("interfaceModal.proxyArpPvlan"), form.ip.proxyArpPvlan,
+                    (proxyArpPvlan) => updateIp({ proxyArpPvlan }))}
+                </div>
+
+                <Separator />
+
+                <h4 className="text-sm font-medium">{t("interfaceModal.ipv6Settings")}</h4>
+                {mssField("wg-ipv6Mss", form.ipv6.mssMode, form.ipv6.mssCustom, updateIpv6)}
+                <div className="grid grid-cols-2 gap-4">
+                  {valueSelect("wg-ipv6AcceptDad", t("interfaceModal.acceptDad"), form.ipv6.acceptDad, acceptDadValues,
+                    (acceptDad) => updateIpv6({ acceptDad }))}
+                  {numberField("wg-ipv6DadTransmits", t("interfaceModal.dadTransmits"), form.ipv6.dadTransmits,
+                    (dadTransmits) => updateIpv6({ dadTransmits }), wireguardRange(capabilities, "dad_transmits"))}
+                  {numberField("wg-ipv6BaseReachableTime", t("interfaceModal.baseReachableTime"),
+                    form.ipv6.baseReachableTime, (baseReachableTime) => updateIpv6({ baseReachableTime }),
+                    wireguardRange(capabilities, "base_reachable_time"))}
+                  {valueSelect("wg-ipv6SourceValidation", t("interfaceModal.sourceValidation"), form.ipv6.sourceValidation,
+                    sourceValidationValues, (sourceValidation) => updateIpv6({ sourceValidation }))}
+                </div>
+                <MultiValueInput
+                  id="wg-ipv6Eui64"
+                  label={t("interfaceModal.eui64Prefix")}
+                  values={form.ipv6.eui64}
+                  onChange={(eui64) => updateIpv6({ eui64 })}
+                  draft={drafts.eui64}
+                  onDraftChange={(eui64) => setDrafts((d) => ({ ...d, eui64 }))}
+                  placeholder="2001:db8::/64"
+                />
+                <div className="grid grid-cols-2 gap-x-4 gap-y-2">
+                  {checkField("wg-ipv6Autoconf", t("interfaceModal.addressAutoconf"), form.ipv6.autoconf,
+                    (autoconf) => updateIpv6({ autoconf }))}
+                  {checkField("wg-ipv6NoDefaultLinkLocal", t("interfaceModal.noDefaultLinkLocal"),
+                    form.ipv6.noDefaultLinkLocal, (noDefaultLinkLocal) => updateIpv6({ noDefaultLinkLocal }))}
+                  {checkField("wg-ipv6DisableForwarding", t("interfaceModal.disableForwarding"), form.ipv6.disableForwarding,
+                    (disableForwarding) => updateIpv6({ disableForwarding }))}
                 </div>
               </TabsContent>
             </Tabs>
-          </ScrollArea>
+          </div>
 
           {peerRequired && (
             <div className="flex items-start gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 p-3">

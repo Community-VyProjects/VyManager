@@ -29,6 +29,34 @@ export interface WireGuardPeer {
   host_name?: string | null; // Endpoint hostname (alternative to address)
 }
 
+/** `ip` options; `ip adjust-mss` is `mss_clamping` on the interface. */
+export interface WireGuardIpOptions {
+  arp_cache_timeout?: string | null;
+  disable_arp_filter: boolean;
+  disable_forwarding: boolean;
+  enable_arp_accept: boolean;
+  enable_arp_announce: boolean;
+  enable_arp_ignore: boolean;
+  enable_directed_broadcast: boolean;
+  enable_proxy_arp: boolean;
+  proxy_arp_pvlan: boolean;
+  source_validation?: string | null;
+}
+
+export interface WireGuardIpv6Options {
+  accept_dad?: string | null;
+  address: {
+    autoconf: boolean;
+    eui64: string[];
+    no_default_link_local: boolean;
+  };
+  adjust_mss?: string | null;
+  base_reachable_time?: string | null;
+  disable_forwarding: boolean;
+  dup_addr_detect_transmits?: string | null;
+  source_validation?: string | null;
+}
+
 export interface WireGuardInterface {
   name: string;
   description?: string | null;
@@ -41,6 +69,13 @@ export interface WireGuardInterface {
   mss_clamping?: string | null;
   max_dns_retry?: string | null; // 1.5 only
   disabled?: boolean;
+  vrf?: string | null;
+  redirect?: string | null;
+  mirror: { ingress?: string | null; egress?: string | null };
+  /** True when a `mirror` node exists, even a bare one left by leaf deletes. */
+  mirror_configured: boolean;
+  ip: WireGuardIpOptions;
+  ipv6: WireGuardIpv6Options;
   peers: WireGuardPeer[];
   peer_count: number;
 }
@@ -69,14 +104,21 @@ export interface WireGuardCapabilities {
     peer_required_on_create: WireGuardFeature;
   };
   values: {
-    /** `ip adjust-mss` keywords; a number in `ranges.adjust_mss` is the other form. */
+    /** `ip`/`ipv6 adjust-mss` keywords; a number in `ranges.adjust_mss` is the other form. */
     adjust_mss: string[];
+    /** `ip`/`ipv6 source-validation` values. */
+    source_validation: string[];
+    /** `ipv6 accept-dad` values. */
+    accept_dad: string[];
   };
   ranges: {
     port: WireGuardRange;
     mtu: WireGuardRange;
     fwmark: WireGuardRange;
     adjust_mss: WireGuardRange;
+    arp_cache_timeout: WireGuardRange;
+    base_reachable_time: WireGuardRange;
+    dad_transmits: WireGuardRange;
     peer_port: WireGuardRange;
     persistent_keepalive: WireGuardRange;
     /** 1.5 only. */
@@ -179,8 +221,9 @@ class WireGuardService {
 
   /**
    * Commit interface ops and per-peer ops in one batch; a rejected commit
-   * throws its error as an ApiError. A batch with no ops has nothing to send,
-   * so no POST is made (the backend refuses an empty batch).
+   * throws an Error carrying the device's error text (empty when it gave
+   * none). A batch with no ops has nothing to send, so no POST is made (the
+   * backend refuses an empty batch).
    */
   async batchConfigure(
     interfaceName: string,
@@ -194,10 +237,7 @@ class WireGuardService {
       operations,
       peers: groups,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    if (!result.success) throw new Error(result.error || "");
     // The commit result stands when the cache refresh fails.
     await this.refreshConfig().catch(() => undefined);
     return result;

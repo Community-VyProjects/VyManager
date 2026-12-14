@@ -9,7 +9,9 @@ mapper and holds every path both versions have. The 1.5-only leaves
 
 Value checks follow the lab validators: numeric leaves take ASCII digits in
 the lab range, keys are Base64 of 32 bytes, descriptions and peer names keep
-the lab length regex. Addresses and host names are left to the device.
+the lab length regex, enumerated leaves take their lab values (`allowed:` or
+the ``accept-dad`` val_help). Addresses, host names, interface and VRF names
+are left to the device.
 """
 
 from __future__ import annotations
@@ -27,15 +29,27 @@ BASE = ["interfaces", "wireguard"]
 PEER_HOST_NAME_NODE = "peer host-name"
 MAX_DNS_RETRY_NODE = "max-dns-retry"
 
-# ``ip adjust-mss`` `allowed:` keyword (both labs); a number is the other form.
+# ``ip adjust-mss`` / ``ipv6 adjust-mss`` `allowed:` keyword (both labs); a
+# number is the other form.
 ADJUST_MSS_VALUES = ("clamp-mss-to-pmtu",)
 
-# Lab `numeric --range` validators both labs share.
+# ``ip source-validation`` / ``ipv6 source-validation`` `allowed:` (both labs).
+SOURCE_VALIDATION_VALUES = ("strict", "loose", "disable")
+
+# ``ipv6 accept-dad`` val_help values (both labs; the leaf has no validator).
+ACCEPT_DAD_VALUES = ("0", "1", "2")
+
+# Lab `numeric --range` validators both labs share. ``dad_transmits`` is
+# ``numeric --non-negative``; the kernel sysctl is a signed int, so both labs
+# fail at apply above 2147483647.
 RANGES: Dict[str, Dict[str, int]] = {
     "port": {"min": 1, "max": 65535},
     "mtu": {"min": 68, "max": 16000},
     "fwmark": {"min": 0, "max": 4294967295},
     "adjust_mss": {"min": 536, "max": 65535},
+    "arp_cache_timeout": {"min": 1, "max": 86400},
+    "base_reachable_time": {"min": 1, "max": 86400},
+    "dad_transmits": {"min": 0, "max": 2147483647},
     "peer_port": {"min": 1, "max": 65535},
     "persistent_keepalive": {"min": 1, "max": 65535},
 }
@@ -58,6 +72,9 @@ _LABELS: Dict[str, str] = {
     "mtu": "MTU",
     "fwmark": "Firewall mark",
     "adjust_mss": "Adjust MSS",
+    "arp_cache_timeout": "ARP cache timeout",
+    "base_reachable_time": "Base reachable time",
+    "dad_transmits": "DAD transmits",
     "peer_port": "Peer port",
     "persistent_keepalive": "Persistent keepalive",
 }
@@ -83,6 +100,19 @@ def _key(value: str, label: str) -> str:
         raise ValueError(f"{label} must be Base64 of {KEY_BYTES} bytes") from None
     if len(decoded) != KEY_BYTES:
         raise ValueError(f"{label} must be Base64 of {KEY_BYTES} bytes")
+    return value
+
+
+def _adjust_mss(value: str) -> str:
+    """``clamp-mss-to-pmtu`` or a number in the lab range."""
+    if value not in ADJUST_MSS_VALUES:
+        _n(value, "adjust_mss")
+    return value
+
+
+def _choice(value: str, label: str, allowed: Tuple[str, ...]) -> str:
+    if value not in allowed:
+        raise ValueError(f"{label} must be one of {', '.join(allowed)}")
     return value
 
 
@@ -141,6 +171,12 @@ class WireGuardMapper(BaseFeatureMapper):
     def adjust_mss_values(self) -> List[str]:
         return list(ADJUST_MSS_VALUES)
 
+    def source_validation_values(self) -> List[str]:
+        return list(SOURCE_VALIDATION_VALUES)
+
+    def accept_dad_values(self) -> List[str]:
+        return list(ACCEPT_DAD_VALUES)
+
     def ranges(self) -> Dict[str, Dict[str, int]]:
         return {key: dict(bounds) for key, bounds in RANGES.items()}
 
@@ -195,9 +231,7 @@ class WireGuardMapper(BaseFeatureMapper):
         return BASE + [interface, "fwmark"]
 
     def get_interface_adjust_mss(self, interface: str, value: str) -> List[str]:
-        if value not in ADJUST_MSS_VALUES:
-            _n(value, "adjust_mss")
-        return BASE + [interface, "ip", "adjust-mss", value]
+        return BASE + [interface, "ip", "adjust-mss", _adjust_mss(value)]
 
     def get_interface_adjust_mss_delete(self, interface: str) -> List[str]:
         return BASE + [interface, "ip", "adjust-mss"]
@@ -207,6 +241,131 @@ class WireGuardMapper(BaseFeatureMapper):
 
     def get_interface_disable(self, interface: str) -> List[str]:
         return BASE + [interface, "disable"]
+
+    def get_interface_vrf(self, interface: str, vrf: str) -> List[str]:
+        return BASE + [interface, "vrf", vrf]
+
+    def get_interface_vrf_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "vrf"]
+
+    def get_interface_redirect(self, interface: str, target: str) -> List[str]:
+        return BASE + [interface, "redirect", target]
+
+    def get_interface_redirect_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "redirect"]
+
+    # ========================================================================
+    # Mirror
+    # ========================================================================
+
+    def get_interface_mirror_delete(self, interface: str) -> List[str]:
+        """The whole ``mirror`` node (a bare one still blocks ``redirect``)."""
+        return BASE + [interface, "mirror"]
+
+    def get_interface_mirror_ingress(self, interface: str, target: str) -> List[str]:
+        return BASE + [interface, "mirror", "ingress", target]
+
+    def get_interface_mirror_ingress_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "mirror", "ingress"]
+
+    def get_interface_mirror_egress(self, interface: str, target: str) -> List[str]:
+        return BASE + [interface, "mirror", "egress", target]
+
+    def get_interface_mirror_egress_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "mirror", "egress"]
+
+    # ========================================================================
+    # IPv4 options (``ip``; ``adjust-mss`` is above)
+    # ========================================================================
+
+    def get_interface_ip_arp_cache_timeout(self, interface: str, seconds: str) -> List[str]:
+        return BASE + [interface, "ip", "arp-cache-timeout", _n(seconds, "arp_cache_timeout")]
+
+    def get_interface_ip_arp_cache_timeout_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "arp-cache-timeout"]
+
+    def get_interface_ip_disable_arp_filter(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "disable-arp-filter"]
+
+    def get_interface_ip_disable_forwarding(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "disable-forwarding"]
+
+    def get_interface_ip_enable_arp_accept(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "enable-arp-accept"]
+
+    def get_interface_ip_enable_arp_announce(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "enable-arp-announce"]
+
+    def get_interface_ip_enable_arp_ignore(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "enable-arp-ignore"]
+
+    def get_interface_ip_enable_directed_broadcast(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "enable-directed-broadcast"]
+
+    def get_interface_ip_enable_proxy_arp(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "enable-proxy-arp"]
+
+    def get_interface_ip_proxy_arp_pvlan(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "proxy-arp-pvlan"]
+
+    def get_interface_ip_source_validation(self, interface: str, mode: str) -> List[str]:
+        return BASE + [
+            interface, "ip", "source-validation",
+            _choice(mode, "Source validation", SOURCE_VALIDATION_VALUES),
+        ]
+
+    def get_interface_ip_source_validation_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ip", "source-validation"]
+
+    # ========================================================================
+    # IPv6 options (``ipv6``)
+    # ========================================================================
+
+    def get_interface_ipv6_accept_dad(self, interface: str, value: str) -> List[str]:
+        return BASE + [interface, "ipv6", "accept-dad", _choice(value, "Accept DAD", ACCEPT_DAD_VALUES)]
+
+    def get_interface_ipv6_accept_dad_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "accept-dad"]
+
+    def get_interface_ipv6_address_autoconf(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "address", "autoconf"]
+
+    def get_interface_ipv6_address_eui64(self, interface: str, prefix: str) -> List[str]:
+        """One ``ipv6 address eui64`` prefix (``multi:``)."""
+        return BASE + [interface, "ipv6", "address", "eui64", prefix]
+
+    def get_interface_ipv6_address_no_default_link_local(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "address", "no-default-link-local"]
+
+    def get_interface_ipv6_adjust_mss(self, interface: str, value: str) -> List[str]:
+        return BASE + [interface, "ipv6", "adjust-mss", _adjust_mss(value)]
+
+    def get_interface_ipv6_adjust_mss_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "adjust-mss"]
+
+    def get_interface_ipv6_base_reachable_time(self, interface: str, seconds: str) -> List[str]:
+        return BASE + [interface, "ipv6", "base-reachable-time", _n(seconds, "base_reachable_time")]
+
+    def get_interface_ipv6_base_reachable_time_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "base-reachable-time"]
+
+    def get_interface_ipv6_disable_forwarding(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "disable-forwarding"]
+
+    def get_interface_ipv6_dup_addr_detect_transmits(self, interface: str, count: str) -> List[str]:
+        return BASE + [interface, "ipv6", "dup-addr-detect-transmits", _n(count, "dad_transmits")]
+
+    def get_interface_ipv6_dup_addr_detect_transmits_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "dup-addr-detect-transmits"]
+
+    def get_interface_ipv6_source_validation(self, interface: str, mode: str) -> List[str]:
+        return BASE + [
+            interface, "ipv6", "source-validation",
+            _choice(mode, "Source validation", SOURCE_VALIDATION_VALUES),
+        ]
+
+    def get_interface_ipv6_source_validation_delete(self, interface: str) -> List[str]:
+        return BASE + [interface, "ipv6", "source-validation"]
 
     # ========================================================================
     # Peer

@@ -13,9 +13,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import {
   UserPlus,
   UserCog,
@@ -38,10 +38,11 @@ import {
   hostNameSupported,
   peerForm,
   peerProblem,
+  peerWithDraft,
   wireguardRange,
   type PeerForm,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
 import { useWireGuardProblemText } from "./wireguard-problem";
 
@@ -73,6 +74,7 @@ export function PeerModal({
   const showHostName = hostNameSupported(capabilities);
 
   const [form, setForm] = useState<PeerForm>(() => peerForm(existing ?? null));
+  const [allowedIpsDraft, setAllowedIpsDraft] = useState("");
   const update = (patch: Partial<PeerForm>) => setForm((f) => ({ ...f, ...patch }));
   const name = form.name;
 
@@ -99,7 +101,7 @@ export function PeerModal({
         update({ presharedKey: result.preshared_key });
       }
     } catch (err) {
-      setError(thrownMessage(err, t("peerModal.generatePskFailed")));
+      setError(answeredMessage(err, t("peerModal.generatePskFailed")));
     } finally {
       setGenerating(false);
     }
@@ -109,7 +111,8 @@ export function PeerModal({
     event.preventDefault();
     if (!interfaceData) return;
     const write = modalWriteKind(existing);
-    const issue = peerProblem(existing ?? null, form, capabilities, interfaceData.peers, interfacePublicKey);
+    const saved = peerWithDraft(form, allowedIpsDraft);
+    const issue = peerProblem(existing ?? null, saved, capabilities, interfaceData.peers, interfacePublicKey);
     if (issue) {
       setError(problemText(issue));
       return;
@@ -119,12 +122,12 @@ export function PeerModal({
     setError(null);
     try {
       if (write.kind === "update" && existing) {
-        await wireguardService.updatePeer(interfaceData.name, existing, form, capabilities);
+        await wireguardService.updatePeer(interfaceData.name, existing, saved, capabilities);
       } else {
-        await wireguardService.createPeer(interfaceData.name, form, capabilities);
+        await wireguardService.createPeer(interfaceData.name, saved, capabilities);
       }
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("peerModal.updateFailed") : t("peerModal.addFailed")));
+      setError(caughtMessage(err, isEdit ? t("peerModal.updateFailed") : t("peerModal.addFailed")));
       return;
     } finally {
       setLoading(false);
@@ -155,7 +158,7 @@ export function PeerModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 gap-4">
-          <ScrollArea className="flex-1 min-h-0 pr-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             <Tabs defaultValue="basic" className="w-full">
               <TabsList className="grid w-full grid-cols-2">
                 <TabsTrigger value="basic">{t("peerModal.tabBasic")}</TabsTrigger>
@@ -174,11 +177,6 @@ export function PeerModal({
                     className={lockedName.disabled ? "bg-muted" : undefined}
                     maxLength={capabilities?.limits.peer_name_max}
                   />
-                  {!isEdit && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("peerModal.nameHint")}
-                    </p>
-                  )}
                 </div>
 
                 <div className="space-y-2">
@@ -205,27 +203,17 @@ export function PeerModal({
                     }
                     className="font-mono text-sm"
                   />
-                  {!isEdit && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("peerModal.publicKeyHint")}
-                    </p>
-                  )}
                 </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="peer-allowed-ips">{t("peerModal.allowedIps")}</Label>
-                  <Input
-                    id="peer-allowed-ips"
-                    value={form.allowedIps}
-                    onChange={(e) => update({ allowedIps: e.target.value })}
-                    placeholder="10.0.0.2/32, 192.168.1.0/24"
-                  />
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.allowedIpsHintEdit")
-                      : t("peerModal.allowedIpsHint")}
-                  </p>
-                </div>
+                <MultiValueInput
+                  id="peer-allowed-ips"
+                  label={t("peerModal.allowedIps")}
+                  values={form.allowedIps}
+                  onChange={(allowedIps) => update({ allowedIps })}
+                  draft={allowedIpsDraft}
+                  onDraftChange={setAllowedIpsDraft}
+                  placeholder="10.0.0.2/32"
+                />
 
                 <div className="space-y-2">
                   <Label htmlFor="peer-psk">
@@ -276,11 +264,6 @@ export function PeerModal({
                       {form.presharedKey === MASKED_SECRET ? t("peerModal.replace") : t("peerModal.generate")}
                     </Button>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.pskHintEdit")
-                      : t("peerModal.pskHint")}
-                  </p>
                 </div>
               </TabsContent>
 
@@ -335,11 +318,6 @@ export function PeerModal({
                     onChange={(e) => update({ persistentKeepalive: e.target.value })}
                     placeholder={rangeHint(wireguardRange(capabilities, "persistent_keepalive"))}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {isEdit
-                      ? t("peerModal.keepaliveHintEdit")
-                      : t("peerModal.keepaliveHint")}
-                  </p>
                 </div>
 
                 <div className="flex items-center space-x-3 pt-2">
@@ -355,7 +333,7 @@ export function PeerModal({
                 </div>
               </TabsContent>
             </Tabs>
-          </ScrollArea>
+          </div>
 
           <FormErrorLine message={error} />
 

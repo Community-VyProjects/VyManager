@@ -14,7 +14,6 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import {
   AlertCircle,
@@ -43,7 +42,7 @@ import {
   wireguardRange,
   type ClientConfigInput,
 } from "@/lib/api/wireguard-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { copyText } from "@/lib/clipboard";
 import { downloadText } from "@/lib/download";
 import { useWireGuardProblemText } from "./wireguard-problem";
@@ -123,7 +122,7 @@ export function GenerateClientConfigModal({
       .catch((err) => {
         if (cancelled) return;
         setServerPublicKey(null);
-        setServerKeyError(thrownMessage(err, t("generateClient.serverKeyLoadFailed")));
+        setServerKeyError(answeredMessage(err, t("generateClient.serverKeyLoadFailed")));
       })
       .finally(() => {
         if (!cancelled) setLoadingServerKey(false);
@@ -146,7 +145,7 @@ export function GenerateClientConfigModal({
       const result = await wireguardService.generateKeypair();
       update({ privateKey: result.private_key, publicKey: result.public_key });
     } catch (err) {
-      setError(thrownMessage(err, t("generateClient.generateKeypairFailed")));
+      setError(answeredMessage(err, t("generateClient.generateKeypairFailed")));
     } finally {
       setGenerating(false);
     }
@@ -167,14 +166,14 @@ export function GenerateClientConfigModal({
     try {
       await wireguardService.createPeer(iface.name, peer, capabilities);
     } catch (err) {
-      setError(thrownMessage(err, t("generateClient.createPeerFailed")));
+      setError(caughtMessage(err, t("generateClient.createPeerFailed")));
       return;
     } finally {
       setLoading(false);
     }
     setAdded((list) => [
       ...list,
-      { name: peer.name.trim(), public_key: peer.publicKey.trim(), allowed_ips: [peer.allowedIps.trim()] },
+      { name: peer.name.trim(), public_key: peer.publicKey.trim(), allowed_ips: peer.allowedIps.map((ip) => ip.trim()) },
     ]);
     setConfig(
       clientConfigText({
@@ -230,7 +229,7 @@ export function GenerateClientConfigModal({
         </DialogHeader>
 
         <form noValidate onSubmit={handleGenerate} className="flex flex-col flex-1 min-h-0 gap-4">
-          <ScrollArea className="flex-1 min-h-0 pr-4">
+          <div className="flex-1 min-h-0 overflow-y-auto pr-4">
             {step === "input" ? (
               <div className="space-y-4">
                 <div className="space-y-2">
@@ -242,9 +241,6 @@ export function GenerateClientConfigModal({
                     placeholder="my-phone"
                     maxLength={capabilities?.limits.peer_name_max}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("generateClient.clientNameHint")}
-                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -340,9 +336,6 @@ export function GenerateClientConfigModal({
                     onChange={(e) => setDns(e.target.value)}
                     placeholder="1.1.1.1, 8.8.8.8"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("generateClient.dnsServersHint")}
-                  </p>
                 </div>
 
                 <div className="rounded-lg border p-3 bg-muted/30">
@@ -441,7 +434,7 @@ export function GenerateClientConfigModal({
                 </div>
               </div>
             )}
-          </ScrollArea>
+          </div>
 
           <FormErrorLine message={error} />
 

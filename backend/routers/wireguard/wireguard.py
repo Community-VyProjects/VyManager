@@ -86,6 +86,41 @@ class WireGuardPeerConfig(BaseModel):
     host_name: Optional[str] = None
 
 
+class WireGuardMirrorConfig(BaseModel):
+    ingress: Optional[str] = None
+    egress: Optional[str] = None
+
+
+class WireGuardIpConfig(BaseModel):
+    """``ip`` options; ``adjust-mss`` is ``mss_clamping`` on the interface."""
+    arp_cache_timeout: Optional[str] = None
+    disable_arp_filter: bool
+    disable_forwarding: bool
+    enable_arp_accept: bool
+    enable_arp_announce: bool
+    enable_arp_ignore: bool
+    enable_directed_broadcast: bool
+    enable_proxy_arp: bool
+    proxy_arp_pvlan: bool
+    source_validation: Optional[str] = None
+
+
+class WireGuardIpv6AddressConfig(BaseModel):
+    autoconf: bool
+    eui64: List[str]
+    no_default_link_local: bool
+
+
+class WireGuardIpv6Config(BaseModel):
+    accept_dad: Optional[str] = None
+    address: WireGuardIpv6AddressConfig
+    adjust_mss: Optional[str] = None
+    base_reachable_time: Optional[str] = None
+    disable_forwarding: bool
+    dup_addr_detect_transmits: Optional[str] = None
+    source_validation: Optional[str] = None
+
+
 class WireGuardInterfaceConfig(BaseModel):
     """One configured interface. ``private_key`` is masked."""
     name: str
@@ -99,6 +134,12 @@ class WireGuardInterfaceConfig(BaseModel):
     disabled: bool
     mss_clamping: Optional[str] = None
     max_dns_retry: Optional[str] = None
+    vrf: Optional[str] = None
+    redirect: Optional[str] = None
+    mirror: WireGuardMirrorConfig
+    mirror_configured: bool
+    ip: WireGuardIpConfig
+    ipv6: WireGuardIpv6Config
     peers: List[WireGuardPeerConfig]
     peer_count: int
 
