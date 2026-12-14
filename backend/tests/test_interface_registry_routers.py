@@ -1,4 +1,4 @@
-"""Input, loopback, MACsec, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
+"""GENEVE, input, loopback, MACsec, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -15,6 +15,7 @@ import pytest
 from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
+from vyos_builders.interfaces.geneve import GeneveInterfaceBuilderMixin
 from vyos_builders.interfaces.input import InputInterfaceBuilderMixin
 from vyos_builders.interfaces.loopback import LoopbackInterfaceBuilderMixin
 from vyos_builders.interfaces.macsec import MacsecInterfaceBuilderMixin
@@ -27,6 +28,8 @@ ROLLING = "2026.09.23-0027-rolling"
 # (module, url prefix, CLI type, sample name, service batch factory or None when
 #  the router builds the mixin itself, builder, feature group)
 ROUTERS = [
+    ("geneve", "/vyos/geneve", "geneve", "gnv0", "create_geneve_batch",
+     GeneveInterfaceBuilderMixin, "GENEVE"),
     ("input", "/vyos/input", "input", "ifb0", "create_input_batch",
      InputInterfaceBuilderMixin, "INPUT_IFACE"),
     ("loopback", "/vyos/loopback", "loopback", "lo", "create_loopback_batch",
