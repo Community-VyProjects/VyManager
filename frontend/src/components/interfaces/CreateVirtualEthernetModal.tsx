@@ -18,15 +18,18 @@ import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { Loader2, Plus, X } from "lucide-react";
 import {
   virtualEthernetService,
   type VirtualEthernetCapabilities,
   type VirtualEthernetCreateConfig,
   type VirtualEthernetDhcpv6PdInterfaceInput,
 } from "@/lib/api/virtual-ethernet";
-import { ApiError } from "@/lib/types/api";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 const VETH_NAME_RE = /^[a-zA-Z][a-zA-Z0-9_.-]{0,14}$/;
 
@@ -34,6 +37,12 @@ interface PdInstanceForm {
   instance: string;
   length: string;
   interfaces: VirtualEthernetDhcpv6PdInterfaceInput[];
+}
+
+/** The chip lists as one save sends them, add-box text included. */
+interface SavedLists {
+  addresses: string[];
+  dhcpReject: string[];
 }
 
 interface CreateVirtualEthernetModalProps {
@@ -111,16 +120,15 @@ export function CreateVirtualEthernetModal({
     setError(null);
   }, [open]);
 
-  const addAddress = () => {
-    const v = addressInput.trim();
-    if (v && !addresses.includes(v)) setAddresses((p) => [...p, v]);
-    setAddressInput("");
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
   };
 
-  const addDhcpReject = () => {
-    const v = dhcpRejectInput.trim();
-    if (v && !dhcpReject.includes(v)) setDhcpReject((p) => [...p, v]);
-    setDhcpRejectInput("");
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const validate = (): string | null => {
@@ -137,9 +145,9 @@ export function CreateVirtualEthernetModal({
     return null;
   };
 
-  const buildConfig = (): VirtualEthernetCreateConfig => {
+  const buildConfig = (lists: SavedLists): VirtualEthernetCreateConfig => {
     const hasDhcp = dhcpClientId || dhcpHostName || dhcpVendorClassId || dhcpUserClass ||
-      dhcpNoDefaultRoute || dhcpDefaultRouteDistance || dhcpReject.length > 0 || dhcpMtu;
+      dhcpNoDefaultRoute || dhcpDefaultRouteDistance || lists.dhcpReject.length > 0 || dhcpMtu;
 
     const hasDhcpv6 = dhcpv6Duid || dhcpv6NoRelease || dhcpv6NoRequestDns ||
       dhcpv6NoRequestDomainName || dhcpv6ParametersOnly || dhcpv6RapidCommit ||
@@ -153,7 +161,7 @@ export function CreateVirtualEthernetModal({
       netns: netns.trim() || undefined,
       mtu: mtu.trim() || undefined,
       vrf: vrf.trim() || undefined,
-      addresses,
+      addresses: lists.addresses,
       dhcp_options: hasDhcp ? {
         client_id: dhcpClientId.trim() || undefined,
         host_name: dhcpHostName.trim() || undefined,
@@ -161,7 +169,7 @@ export function CreateVirtualEthernetModal({
         user_class: dhcpUserClass.trim() || undefined,
         no_default_route: dhcpNoDefaultRoute,
         default_route_distance: dhcpDefaultRouteDistance.trim() || undefined,
-        reject: dhcpReject,
+        reject: lists.dhcpReject,
         mtu: dhcpMtu,
       } : undefined,
       dhcpv6_options: hasDhcpv6 ? {
@@ -188,10 +196,17 @@ export function CreateVirtualEthernetModal({
   const handleSubmit = async () => {
     const validationError = validate();
     if (validationError) { setError(validationError); return; }
+    // A value typed but not added with + is saved too, not dropped.
+    const lists: SavedLists = {
+      addresses: withPendingValue(addresses, addressInput),
+      dhcpReject: withPendingValue(dhcpReject, dhcpRejectInput),
+    };
+    setAddresses(lists.addresses); setAddressInput("");
+    setDhcpReject(lists.dhcpReject); setDhcpRejectInput("");
     setLoading(true);
     setError(null);
     try {
-      const result = await virtualEthernetService.createInterface(buildConfig());
+      const result = await virtualEthernetService.createInterface(buildConfig(lists));
       if (result.success) {
         onOpenChange(false);
         onSuccess();
@@ -208,8 +223,8 @@ export function CreateVirtualEthernetModal({
   const hasDhcpAddress = addresses.some((a) => a === "dhcp" || a === "dhcpv6");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("create.title")}</DialogTitle>
           <DialogDescription>
@@ -301,30 +316,17 @@ export function CreateVirtualEthernetModal({
 
           {/* Addresses Tab */}
           <TabsContent value="addresses" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("form.ipAddresses")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={addressInput}
-                  onChange={(e) => setAddressInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addAddress())}
-                  placeholder={t("form.addressPlaceholder")}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={addAddress}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {addresses.map((addr) => (
-                  <Badge key={addr} variant="secondary" className="gap-1 pr-1">
-                    {addr}
-                    <button onClick={() => setAddresses((p) => p.filter((a) => a !== addr))}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            </div>
+            <MultiValueInput
+              id="veth-address"
+              label={t("form.ipAddresses")}
+              values={addresses}
+              onChange={editList(setAddresses)}
+              draft={addressInput}
+              onDraftChange={editList(setAddressInput)}
+              placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
+              disabled={loading}
+            />
 
             {(hasDhcpAddress || dhcpClientId || dhcpHostName || dhcpVendorClassId || dhcpUserClass || dhcpNoDefaultRoute || dhcpReject.length > 0 || dhcpMtu) && (
               <>
@@ -362,30 +364,16 @@ export function CreateVirtualEthernetModal({
                   <Checkbox checked={dhcpMtu} onCheckedChange={(c) => setDhcpMtu(!!c)} id="dhcpMtu" />
                   <Label htmlFor="dhcpMtu">{t("form.requestMtuFromDhcp")}</Label>
                 </div>
-                <div className="space-y-2">
-                  <Label>{t("form.rejectServers")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={dhcpRejectInput}
-                      onChange={(e) => setDhcpRejectInput(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addDhcpReject())}
-                      placeholder={t("form.rejectServerPlaceholder")}
-                    />
-                    <Button type="button" variant="outline" size="sm" onClick={addDhcpReject}>
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {dhcpReject.map((s) => (
-                      <Badge key={s} variant="secondary" className="gap-1 pr-1">
-                        {s}
-                        <button onClick={() => setDhcpReject((p) => p.filter((x) => x !== s))}>
-                          <X className="h-3 w-3" />
-                        </button>
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
+                <MultiValueInput
+                  id="veth-dhcp-reject"
+                  label={t("form.rejectServers")}
+                  values={dhcpReject}
+                  onChange={editList(setDhcpReject)}
+                  draft={dhcpRejectInput}
+                  onDraftChange={editList(setDhcpRejectInput)}
+                  placeholder={t("form.rejectServerPlaceholder")}
+                  disabled={loading}
+                />
               </>
             )}
             {!hasDhcpAddress && !dhcpClientId && (
@@ -474,15 +462,10 @@ export function CreateVirtualEthernetModal({
           </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

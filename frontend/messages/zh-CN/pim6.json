@@ -43,7 +43,6 @@
     "loadPrefixListsFailed": "加载 IPv6 前缀列表失败"
   },
   "deleteModal": {
-    "removing": "正在移除...",
     "interface": {
       "title": "移除接口",
       "description": "确定要移除此 PIMv6 接口吗？这将移除该接口的所有 PIMv6 和 MLD 设置。",
@@ -82,7 +81,7 @@
     "queryInterval": "查询间隔（秒）",
     "lastMemberQueryCount": "最后成员查询次数",
     "joinGroups": "MLD 加入组",
-    "sourceAddresses": "源地址：",
+    "joinSources": "{group} 的源地址",
     "addSourcePlaceholder": "添加 IPv6 源地址",
     "groupPlaceholder": "例如 ff3e::1234",
     "lastMemberQueryIntervalReadOnly": "最后成员查询间隔：{value} 毫秒",

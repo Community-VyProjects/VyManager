@@ -25,6 +25,8 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import {
   Table,
   TableBody,
@@ -33,7 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { AlertCircle, Loader2, Plus, Pencil, Trash2, X, ChevronDown, ChevronRight } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, ChevronDown, ChevronRight } from "lucide-react";
 import {
   pseudoEthernetService,
   type PseudoEthernetCapabilities,
@@ -43,10 +45,11 @@ import {
   type PseudoEthernetVifSInput,
   type PseudoEthernetVifCInput,
 } from "@/lib/api/pseudo-ethernet";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
-import { ApiError } from "@/lib/types/api";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingAddress, withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 const MAC_RE = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
 
@@ -70,6 +73,12 @@ interface EditPseudoEthernetModalProps {
   interfaceData: PseudoEthernetInterface | null;
   availableInterfaces: EthernetInterface[];
   capabilities: PseudoEthernetCapabilities | null;
+}
+
+/** The chip lists as one save sends them, add-box text included. */
+interface SavedLists {
+  addresses: string[];
+  dhcpReject: string[];
 }
 
 // ── VIF inline form ──────────────────────────────────────────────────────────
@@ -111,7 +120,7 @@ function vifFormToInput(f: VifFormState): PseudoEthernetVifInput {
   };
 }
 
-function VifForm({ form, onChange }: { form: VifFormState; onChange: (patch: Partial<VifFormState>) => void }) {
+function VifForm({ form, onChange, disabled }: { form: VifFormState; onChange: (patch: Partial<VifFormState>) => void; disabled: boolean }) {
   const t = useTranslations("pseudoEthernet");
   const tc = useTranslations("common");
   return (
@@ -158,40 +167,16 @@ function VifForm({ form, onChange }: { form: VifFormState; onChange: (patch: Par
           <InterfaceSelect value={form.mirror_egress} onValueChange={(v) => onChange({ mirror_egress: v })} noneOption={{ label: tc("none"), value: "" }} />
         </div>
       </div>
-      <div className="space-y-1">
-        <Label className="text-xs">{t("form.addresses")}</Label>
-        <div className="flex gap-2">
-          <Input
-            value={form.addressInput}
-            onChange={(e) => onChange({ addressInput: e.target.value })}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                const v = form.addressInput.trim();
-                if (v && !form.addresses.includes(v)) onChange({ addresses: [...form.addresses, v], addressInput: "" });
-                else onChange({ addressInput: "" });
-              }
-            }}
-            placeholder="192.0.2.1/24"
-          />
-          <Button type="button" variant="outline" size="sm" onClick={() => {
-            const v = form.addressInput.trim();
-            if (v && !form.addresses.includes(v)) onChange({ addresses: [...form.addresses, v], addressInput: "" });
-          }}>
-            <Plus className="h-4 w-4" />
-          </Button>
-        </div>
-        <div className="flex flex-wrap gap-1">
-          {form.addresses.map((a) => (
-            <Badge key={a} variant="secondary" className="gap-1 pr-1">
-              {a}
-              <button onClick={() => onChange({ addresses: form.addresses.filter((x) => x !== a) })}>
-                <X className="h-3 w-3" />
-              </button>
-            </Badge>
-          ))}
-        </div>
-      </div>
+      <MultiValueInput
+        label={t("form.addresses")}
+        values={form.addresses}
+        onChange={(addresses) => onChange({ addresses })}
+        draft={form.addressInput}
+        onDraftChange={(addressInput) => onChange({ addressInput })}
+        placeholder="192.0.2.1/24"
+        suggestions={INTERFACE_ADDRESS_KEYWORDS}
+        disabled={disabled}
+      />
       <div className="flex items-center gap-2">
         <Checkbox checked={form.disabled} onCheckedChange={(c) => onChange({ disabled: !!c })} id="vif-disabled" />
         <Label htmlFor="vif-disabled" className="text-xs font-normal">{t("form.disabled")}</Label>
@@ -360,13 +345,11 @@ export function EditPseudoEthernetModal({
   const [showVifCFormForS, setShowVifCFormForS] = useState<number | null>(null);
   const [newVifC, setNewVifC] = useState<VifCFormState>(emptyVifC());
 
-  const [allInterfaces, setAllInterfaces] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !interfaceData) return;
-    showService.getAllInterfaces().then((r) => setAllInterfaces(r.interfaces)).catch(() => {});
     const d = interfaceData;
     setSourceInterface(d.source_interface ?? "");
     setMode(d.mode ?? "private");
@@ -488,10 +471,15 @@ export function EditPseudoEthernetModal({
     setError(null);
   }, [open, interfaceData]);
 
-  const addAddress = () => {
-    const v = addressInput.trim();
-    if (v && !addresses.includes(v)) setAddresses((p) => [...p, v]);
-    setAddressInput("");
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const validate = (): string | null => {
@@ -518,7 +506,7 @@ export function EditPseudoEthernetModal({
     return null;
   };
 
-  const buildUpdate = (): Partial<PseudoEthernetCreateConfig> => {
+  const buildUpdate = (lists: SavedLists): Partial<PseudoEthernetCreateConfig> => {
     if (!interfaceData) return {};
     const d = interfaceData;
     const upd: Partial<PseudoEthernetCreateConfig> = {};
@@ -533,8 +521,8 @@ export function EditPseudoEthernetModal({
     if (disabled !== d.disabled) upd.disabled = disabled;
     if (disableLinkDetect !== d.disable_link_detect) upd.disable_link_detect = disableLinkDetect;
 
-    const addrChanged = JSON.stringify([...addresses].sort()) !== JSON.stringify([...d.addresses].sort());
-    if (addrChanged) upd.addresses = addresses;
+    const addrChanged = JSON.stringify([...lists.addresses].sort()) !== JSON.stringify([...d.addresses].sort());
+    if (addrChanged) upd.addresses = lists.addresses;
 
     const dhcpChanged = dhcpClientId !== (d.dhcp_options?.client_id ?? "") ||
       dhcpHostName !== (d.dhcp_options?.host_name ?? "") ||
@@ -542,7 +530,7 @@ export function EditPseudoEthernetModal({
       dhcpUserClass !== (d.dhcp_options?.user_class ?? "") ||
       dhcpNoDefaultRoute !== (d.dhcp_options?.no_default_route ?? false) ||
       dhcpDefaultRouteDistance !== (d.dhcp_options?.default_route_distance ?? "") ||
-      JSON.stringify(dhcpReject.sort()) !== JSON.stringify([...(d.dhcp_options?.reject ?? [])].sort()) ||
+      JSON.stringify([...lists.dhcpReject].sort()) !== JSON.stringify([...(d.dhcp_options?.reject ?? [])].sort()) ||
       dhcpMtu !== (d.dhcp_options?.mtu ?? false);
     if (dhcpChanged) {
       upd.dhcp_options = {
@@ -552,7 +540,7 @@ export function EditPseudoEthernetModal({
         user_class: dhcpUserClass || undefined,
         no_default_route: dhcpNoDefaultRoute,
         default_route_distance: dhcpDefaultRouteDistance || undefined,
-        reject: dhcpReject,
+        reject: lists.dhcpReject,
         mtu: dhcpMtu,
       };
     }
@@ -591,10 +579,18 @@ export function EditPseudoEthernetModal({
     if (!interfaceData) return;
     const validationError = validate();
     if (validationError) { setError(validationError); return; }
+    // A value typed but not added with + is saved too, not dropped.
+    const lists: SavedLists = {
+      addresses: withPendingValue(addresses, addressInput),
+      dhcpReject: withPendingValue(dhcpReject, dhcpRejectInput),
+    };
+    setAddresses(lists.addresses); setAddressInput("");
+    setDhcpReject(lists.dhcpReject); setDhcpRejectInput("");
+    setIpv6Eui64(withPendingValue(ipv6Eui64, ipv6Eui64Input)); setIpv6Eui64Input("");
     setLoading(true);
     setError(null);
     try {
-      const upd = buildUpdate();
+      const upd = buildUpdate(lists);
       const result = await pseudoEthernetService.updateInterface(interfaceData.name, interfaceData, upd);
       if (result.success) {
         onOpenChange(false);
@@ -615,10 +611,10 @@ export function EditPseudoEthernetModal({
   const saveVif = () => {
     if (!newVif.vlan_id) { setError(t("validation.vifVlanRequired")); return; }
     if (editingVifIdx !== null) {
-      setVifs((p) => p.map((v, i) => i === editingVifIdx ? newVif : v));
+      setVifs((p) => p.map((v, i) => i === editingVifIdx ? withPendingAddress(newVif) : v));
       setEditingVifIdx(null);
     } else {
-      setVifs((p) => [...p, newVif]);
+      setVifs((p) => [...p, withPendingAddress(newVif)]);
     }
     setNewVif(emptyVif());
     setShowVifForm(false);
@@ -646,8 +642,8 @@ export function EditPseudoEthernetModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("edit.title", { name: interfaceData.name })}</DialogTitle>
           <DialogDescription>
@@ -719,7 +715,7 @@ export function EditPseudoEthernetModal({
               </div>
               <div className="space-y-2">
                 <Label>{t("form.redirect")}</Label>
-                <InterfaceSelect value={redirect} onValueChange={setRedirect} interfaces={allInterfaces} noneOption={{ label: tc("none"), value: "" }} />
+                <InterfaceSelect value={redirect} onValueChange={setRedirect} noneOption={{ label: tc("none"), value: "" }} />
               </div>
             </div>
 
@@ -737,30 +733,17 @@ export function EditPseudoEthernetModal({
 
           {/* Addresses Tab */}
           <TabsContent value="addresses" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("form.ipAddresses")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={addressInput}
-                  onChange={(e) => setAddressInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addAddress())}
-                  placeholder={t("form.addressPlaceholder")}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={addAddress}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {addresses.map((addr) => (
-                  <Badge key={addr} variant="secondary" className="gap-1 pr-1">
-                    {addr}
-                    <button onClick={() => setAddresses((p) => p.filter((a) => a !== addr))}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            </div>
+            <MultiValueInput
+              id="peth-edit-address"
+              label={t("form.ipAddresses")}
+              values={addresses}
+              onChange={editList(setAddresses)}
+              draft={addressInput}
+              onDraftChange={editList(setAddressInput)}
+              placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
+              disabled={loading}
+            />
 
             <Separator />
             <p className="text-sm font-medium">{t("form.dhcpOptions")}</p>
@@ -796,41 +779,16 @@ export function EditPseudoEthernetModal({
                 <Label htmlFor="e-dhcpMtu" className="text-sm font-normal">{t("form.requestMtu")}</Label>
               </div>
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{t("form.rejectServers")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={dhcpRejectInput}
-                  onChange={(e) => setDhcpRejectInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      const v = dhcpRejectInput.trim();
-                      if (v && !dhcpReject.includes(v)) setDhcpReject((p) => [...p, v]);
-                      setDhcpRejectInput("");
-                    }
-                  }}
-                  placeholder={t("form.serverIpPlaceholder")}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={() => {
-                  const v = dhcpRejectInput.trim();
-                  if (v && !dhcpReject.includes(v)) setDhcpReject((p) => [...p, v]);
-                  setDhcpRejectInput("");
-                }}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {dhcpReject.map((s) => (
-                  <Badge key={s} variant="secondary" className="gap-1 pr-1">
-                    {s}
-                    <button onClick={() => setDhcpReject((p) => p.filter((x) => x !== s))}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            </div>
+            <MultiValueInput
+              id="peth-edit-dhcp-reject"
+              label={t("form.rejectServers")}
+              values={dhcpReject}
+              onChange={editList(setDhcpReject)}
+              draft={dhcpRejectInput}
+              onDraftChange={editList(setDhcpRejectInput)}
+              placeholder={t("form.serverIpPlaceholder")}
+              disabled={loading}
+            />
           </TabsContent>
 
           {/* IPv4 Tab */}
@@ -946,18 +904,16 @@ export function EditPseudoEthernetModal({
                 </div>
               ))}
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{t("form.eui64Prefixes")}</Label>
-              <div className="flex gap-2">
-                <Input value={ipv6Eui64Input} onChange={(e) => setIpv6Eui64Input(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const v = ipv6Eui64Input.trim(); if (v && !ipv6Eui64.includes(v)) setIpv6Eui64((p) => [...p, v]); setIpv6Eui64Input(""); } }} placeholder={t("form.ipv6PrefixPlaceholder")} />
-                <Button type="button" variant="outline" size="sm" onClick={() => { const v = ipv6Eui64Input.trim(); if (v && !ipv6Eui64.includes(v)) setIpv6Eui64((p) => [...p, v]); setIpv6Eui64Input(""); }}><Plus className="h-4 w-4" /></Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {ipv6Eui64.map((p) => (
-                  <Badge key={p} variant="secondary" className="gap-1 pr-1">{p}<button onClick={() => setIpv6Eui64((prev) => prev.filter((x) => x !== p))}><X className="h-3 w-3" /></button></Badge>
-                ))}
-              </div>
-            </div>
+            <MultiValueInput
+              id="peth-edit-ipv6-eui64"
+              label={t("form.eui64Prefixes")}
+              values={ipv6Eui64}
+              onChange={editList(setIpv6Eui64)}
+              draft={ipv6Eui64Input}
+              onDraftChange={editList(setIpv6Eui64Input)}
+              placeholder={t("form.ipv6PrefixPlaceholder")}
+              disabled={loading}
+            />
             {feat("ipv6_address_interface_identifier") && (
               <div className="space-y-1">
                 <Label className="text-xs">{t("form.interfaceIdentifier")}</Label>
@@ -1004,7 +960,6 @@ export function EditPseudoEthernetModal({
               <InterfaceSelect
                 value={mirrorIngress || "__none__"}
                 onValueChange={(v) => setMirrorIngress(v === "__none__" ? "" : v)}
-                interfaces={allInterfaces}
                 noneOption={{ label: tc("none"), value: "__none__" }}
                 placeholder={t("form.selectDestinationInterface")}
               />
@@ -1014,7 +969,6 @@ export function EditPseudoEthernetModal({
               <InterfaceSelect
                 value={mirrorEgress || "__none__"}
                 onValueChange={(v) => setMirrorEgress(v === "__none__" ? "" : v)}
-                interfaces={allInterfaces}
                 noneOption={{ label: tc("none"), value: "__none__" }}
                 placeholder={t("form.selectDestinationInterface")}
               />
@@ -1031,7 +985,7 @@ export function EditPseudoEthernetModal({
             </div>
             {showVifForm && (
               <>
-                <VifForm form={newVif} onChange={(patch) => setNewVif((p) => ({ ...p, ...patch }))} />
+                <VifForm form={newVif} onChange={(patch) => setNewVif((p) => ({ ...p, ...patch }))} disabled={loading} />
                 <div className="flex gap-2">
                   <Button type="button" size="sm" onClick={saveVif}>{t("vif.save")}</Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => { setShowVifForm(false); setEditingVifIdx(null); setNewVif(emptyVif()); }}>{tc("cancel")}</Button>
@@ -1223,15 +1177,10 @@ export function EditPseudoEthernetModal({
           </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

@@ -14,10 +14,8 @@ import {
   pim6GlobalProblem,
   pim6InterfaceOps,
   pim6InterfaceProblem,
-  pim6JoinSourcesWithDraft,
-  pim6JoinsWithDraft,
+  pim6JoinsForGroups,
   pim6RpDeleteOps,
-  pim6RpGroupsWithDraft,
   pim6RpOps,
   pim6RpProblem,
   pim6RpTimerOps,
@@ -292,15 +290,28 @@ describe("interfaces", () => {
     assert.equal(pim6InterfaceProblem(IFACE, ifaceDraft({ mld: null }), CAPS), null);
   });
 
-  it("folds typed joins and sources or returns the problem", () => {
-    assert.deepEqual(pim6JoinsWithDraft([], " ff02::1 "), { joins: [{ group: "ff02::1", sources: [] }], problem: null });
-    assert.deepEqual(pim6JoinsWithDraft([], "").problem, null);
-    assert.deepEqual(pim6JoinsWithDraft([], "2001:db8::1").problem, { key: "joinGroupInvalid" });
-    assert.deepEqual(pim6JoinsWithDraft([{ group: G, sources: [] }], G).problem, { key: "joinExists" });
-    const join = { group: G, sources: [S1] };
-    assert.deepEqual(pim6JoinSourcesWithDraft(join, S2).join.sources, [S1, S2]);
-    assert.deepEqual(pim6JoinSourcesWithDraft(join, S1).problem, { key: "joinSourceExists" });
-    assert.deepEqual(pim6JoinSourcesWithDraft(join, "fe80::1%eth0").problem, { key: "joinSourceInvalid" });
+  it("checks every join the chip editors hand over, typed text included", () => {
+    const base = ifaceDraft().mld!;
+    const withJoins = (joins: { group: string; sources: string[] }[]) => ifaceDraft({ mld: { ...base, joins } });
+    assert.equal(pim6InterfaceProblem(IFACE, withJoins([{ group: "ff02::1", sources: [S1, S2] }]), CAPS), null);
+    assert.deepEqual(pim6InterfaceProblem(IFACE, withJoins([{ group: "2001:db8::1", sources: [] }]), CAPS), { key: "joinGroupInvalid" });
+    assert.deepEqual(pim6InterfaceProblem(IFACE, withJoins([{ group: G, sources: ["fe80::1%eth0"] }]), CAPS), { key: "joinSourceInvalid" });
+    assert.deepEqual(pim6InterfaceProblem(IFACE, withJoins([{ group: G, sources: [] }, { group: ` ${G}`, sources: [] }]), CAPS), { key: "joinExists" });
+    assert.deepEqual(pim6InterfaceProblem(IFACE, withJoins([{ group: G, sources: [S1, `${S1} `] }]), CAPS), { key: "joinSourceExists" });
+  });
+
+  it("maps an edited join group list onto the joins, keeping the sources of a kept group", () => {
+    const joins = [
+      { group: "ff0e::1", sources: [S1] },
+      { group: "ff0e::2", sources: [] as string[] },
+    ];
+    assert.deepEqual(pim6JoinsForGroups(joins, ["ff0e::1", "ff0e::2"]), joins);
+    assert.deepEqual(pim6JoinsForGroups(joins, ["ff0e::2", "ff0e::3"]), [
+      { group: "ff0e::2", sources: [] },
+      { group: "ff0e::3", sources: [] },
+    ]);
+    assert.equal(pim6JoinsForGroups(joins, ["ff0e::1"])[0], joins[0]);
+    assert.deepEqual(pim6JoinsForGroups(joins, []), []);
   });
 });
 
@@ -358,12 +369,6 @@ describe("rp addresses", () => {
     assert.deepEqual(pim6RpProblem(null, RP_GROUPS, [other]), { key: "groupUsed" });
   });
 
-  it("folds a typed group or returns the problem", () => {
-    assert.deepEqual(pim6RpGroupsWithDraft([], " ff0e::/16 "), { groups: ["ff0e::/16"], problem: null });
-    assert.deepEqual(pim6RpGroupsWithDraft(["ff0e::/16"], "ff0e::/16").problem, { key: "groupExists" });
-    assert.deepEqual(pim6RpGroupsWithDraft([], "ff0e::1/16").problem, { key: "groupInvalid" });
-  });
-
   it("the last RP address deletes the rp node", () => {
     const one = config({ rp: { addresses: [RP_GROUPS], keep_alive_timer: 180 } });
     assert.deepEqual(pim6RpDeleteOps(one, RP), [{ op: "delete_rp" }]);
@@ -401,10 +406,6 @@ describe("IPv6 compare keys", () => {
     // The same RP written another way is not "another" RP.
     assert.equal(pim6RpProblem(upper, lower, [upper]), null);
     assert.deepEqual(pim6RpProblem(null, { ...RP_GROUPS, groups: ["FF0E::/16", "ff0e::/16"] }), { key: "groupExists" });
-    assert.deepEqual(pim6RpGroupsWithDraft(["FF0E::/16"], "ff0e::/16").problem, { key: "groupExists" });
-    assert.deepEqual(pim6JoinsWithDraft([{ group: "FF0E::1:3", sources: [] }], "ff0e::1:3").problem, { key: "joinExists" });
-    assert.deepEqual(pim6JoinSourcesWithDraft({ group: G, sources: ["2001:DB8::1"] }, "2001:db8::1").problem,
-      { key: "joinSourceExists" });
     const base = ifaceDraft().mld!;
     assert.equal(pim6InterfaceProblem(IFACE, ifaceDraft({ mld: { ...base,
       joins: [{ group: "FF0E::1:3", sources: [] }, { group: "ff0e::1:3", sources: [] }] } }), CAPS)?.key, "joinExists");
@@ -512,25 +513,29 @@ describe("screens", () => {
     assert.doesNotMatch(client, /config\/refresh|refreshConfig|version_info|Operation failed|groups: \[/);
   });
 
-  it("dialogs cannot close mid-save and scroll inside an 85vh frame", () => {
-    for (const file of ["Pim6InterfaceModal.tsx", "Pim6RpAddressModal.tsx", "DeletePim6ItemModal.tsx"]) {
-      const src = read(file);
-      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
-      assert.match(src, /if \((!next && )?loading\) return;/, file);
-    }
+  it("dialogs cannot close mid-save and scroll as a whole inside an 85vh frame", () => {
     for (const file of ["Pim6InterfaceModal.tsx", "Pim6RpAddressModal.tsx"]) {
       const src = read(file);
-      assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      assert.match(src, /onOpenChange=\{handleOpenChange\}/, file);
+      assert.match(src, /if \(!next && loading\) return;/, file);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+      assert.doesNotMatch(src, /ScrollArea|overflow-hidden/, file);
+      assert.match(src, /<FormErrorLine message=\{error\} \/>/, file);
+      assert.doesNotMatch(src, /AlertCircle/, file);
     }
   });
 
-  it("the delete dialog stays open with the device error", () => {
-    const src = read("DeletePim6ItemModal.tsx");
-    assert.match(src, /event\.preventDefault\(\)/);
-    assert.match(src, /setError\(\(err as ApiError\)\.message \|\| t\(`deleteModal\.\$\{itemType\}\.failed`\)\)/);
+  it("deletes through the shared page confirm, which stays open with the device error", () => {
     const page = read("Pim6Content.tsx");
-    assert.match(page, /await DELETE_ACTIONS\[deleteTarget\.kind\]\(deleteTarget\.name, config\);\n[^\n]*\n\s*setDeleteOpen\(false\);/);
+    assert.match(page, /<PageConfirmDialog\n\s*open=\{deleteOpen\}\n\s*onOpenChange=\{setDeleteOpen\}\n\s*action=\{deleteTarget && deleteAction\(deleteTarget\)\}/);
+    const action = page.slice(page.indexOf("const deleteAction = "), page.indexOf("// Derived data"));
+    assert.match(action, /failedMessage: t\(`deleteModal\.\$\{target\.kind\}\.failed`\),/);
+    assert.match(action, /destructive: true,/);
+    assert.match(action, /await DELETE_ACTIONS\[target\.kind\]\(target\.name, config\);/);
+    // The re-read runs after the dialog closed, so it cannot hold it open.
+    assert.match(action, /onSuccess: \(\) => void reload\(\),/);
+    assert.doesNotMatch(page, /AlertCircle|setDeleteOpen\(false\)/);
+    assert.equal(page.match(/<FormErrorLine/g)?.length, 4);
   });
 
   it("every write control waits while a commit runs", () => {
@@ -538,9 +543,10 @@ describe("screens", () => {
     assert.match(page, /const writeBusy = refreshing \|\| generalSaving \|\| rpTimerSaving;/);
     // header delete, general edit, rp-timer edit, 2 interface adds, 2 rp adds, edit/delete on each table row
     assert.equal(page.match(/disabled=\{writeBusy\}/g)?.length, 11);
-    for (const file of ["Pim6InterfaceModal.tsx", "Pim6RpAddressModal.tsx"]) {
-      assert.match(read(file), /if \(loading\) return;/, file);
-    }
+    // Every chip editor is disabled with the rest of its form.
+    assert.equal(read("Pim6RpAddressModal.tsx").match(/<MultiValueInput[^>]*disabled=\{loading\}/g)?.length, 1);
+    assert.equal(read("Pim6InterfaceModal.tsx").match(/<MultiValueInput[^>]*disabled=\{mldOff\}/g)?.length, 2);
+    assert.match(read("Pim6InterfaceModal.tsx"), /const mldOff = loading \|\| !mldEnabled;/);
   });
 
   it("uses the shared pickers and reports a failed picker load unless it is a 403", () => {
@@ -558,13 +564,32 @@ describe("screens", () => {
   });
 
   it("adds a typed-but-not-added value on save or blocks it", () => {
-    assert.match(read("Pim6InterfaceModal.tsx"), /const folded = mldEnabled \? foldJoinDrafts\(\)/);
-    assert.match(read("Pim6RpAddressModal.tsx"), /pim6RpGroupsWithDraft\(groups, newGroup\)/);
+    const modal = read("Pim6InterfaceModal.tsx");
+    assert.ok(modal.includes("pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup))"));
+    assert.ok(modal.includes("sources: withPendingValue(join.sources, pendingSource(join.group)),"));
+    assert.ok(modal.includes("values={join.sources}"));
+    assert.ok(modal.includes("draft={pendingSource(join.group)}"));
+    assert.ok(read("Pim6RpAddressModal.tsx").includes("const saved = withPendingValue(groups, pendingGroup);"));
+    // A removed join group takes its source add-box text with it, so adding it back starts empty.
+    assert.ok(modal.includes("setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));"));
+    // A join group is free text (`constructor`), so its add-box text is only read as an own key.
+    assert.ok(modal.includes('const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");'));
+    assert.doesNotMatch(modal, /pendingSources\[join\.group\]/);
+    // A list edit clears the last save-check error.
+    assert.equal(modal.match(/on(Draft)?Change=\{editList\(/g)?.length, 4);
+    assert.equal(read("Pim6RpAddressModal.tsx").match(/on(Draft)?Change=\{editList\(/g)?.length, 2);
+  });
+
+  it("offers the MLD versions of the served range", () => {
+    const modal = read("Pim6InterfaceModal.tsx");
+    assert.match(modal, /const versionRange = pimRange\(capabilities, "mld_version"\);/);
+    assert.match(modal, /<NamedListSelect\n\s*id="mld-version"\n\s*value=\{mldVersion\}\n\s*names=\{mldVersions\}/);
+    assert.doesNotMatch(modal, /<SelectItem|NONE_SENTINEL/);
   });
 
   it("switches to the tab of any problem's field", () => {
     const modal = read("Pim6InterfaceModal.tsx");
-    assert.equal(modal.match(/setActiveTab\(pim6ProblemTab\(/g)?.length, 2);
+    assert.equal(modal.match(/setActiveTab\(pim6ProblemTab\(/g)?.length, 1);
     for (const key of ["mldIntervalRange", "lastMemberQueryCountRange", "mldVersionRange", "joinGroupInvalid",
       "joinExists", "joinSourceInvalid", "joinSourceExists"]) {
       assert.match(modal, new RegExp(`"${key}",`), key);
@@ -573,8 +598,13 @@ describe("screens", () => {
 
   it("the last RP address delete says it clears the keep-alive timer", () => {
     const page = read("Pim6Content.tsx");
-    assert.match(page, /clearsRpTimer=\{deleteTarget\?\.kind === "rpAddress" && lastRpWithTimer\}/);
-    assert.match(read("DeletePim6ItemModal.tsx"), /t\("deleteModal\.rpAddress\.descriptionLast"\)/);
+    // Decided when the dialog opens, so the text does not change while it closes over the re-read config.
+    assert.match(page, /const clearsRpTimer = kind === "rpAddress" && config\?\.rp\?\.addresses\.length === 1 && config\.rp\.keep_alive_timer != null;\n\s*setDeleteTarget\(\{ kind, name, clearsRpTimer \}\);/);
+    assert.match(page, /target\.clearsRpTimer \? t\("deleteModal\.rpAddress\.descriptionLast"\)/);
+  });
+
+  it("names the interface search by its placeholder", () => {
+    assert.match(read("Pim6Content.tsx"), /placeholder=\{t\("content\.searchInterfaces"\)\}\n\s*aria-label=\{t\("content\.searchInterfaces"\)\}/);
   });
 
   it("labels carry no hardcoded ranges and both locales hold the same keys", () => {
@@ -588,6 +618,10 @@ describe("screens", () => {
         assert.doesNotMatch(messages.content[key], /\d+-\d+/, key);
       }
       assert.ok(messages.deleteModal.rpAddress.descriptionLast);
+      assert.equal(messages.deleteModal.removing, undefined);
+      assert.doesNotMatch(messages.deleteModal.rpAddress.failed, /rp-address/);
+      assert.equal(messages.interfaceModal.sourceAddresses, undefined);
+      assert.match(messages.interfaceModal.joinSources, /\{group\}/);
       assert.equal(messages.content.allGroups, undefined);
       assert.equal(messages.validation.groupOrPrefixList, undefined);
       assert.equal(messages.rpModal.modePrefixList, undefined);
@@ -613,7 +647,7 @@ describe("screens", () => {
   });
 
   it("has no parseInt or English error fallback in the save path", () => {
-    for (const file of ["Pim6Content.tsx", "Pim6InterfaceModal.tsx", "Pim6RpAddressModal.tsx", "DeletePim6ItemModal.tsx"]) {
+    for (const file of ["Pim6Content.tsx", "Pim6InterfaceModal.tsx", "Pim6RpAddressModal.tsx"]) {
       assert.doesNotMatch(read(file), /parseInt|err instanceof Error/, file);
     }
   });

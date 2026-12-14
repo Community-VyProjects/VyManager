@@ -24,11 +24,15 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Eye, EyeOff, Loader2, Plus, Trash2, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { Eye, EyeOff, Loader2, Plus, Trash2 } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { wirelessService, type WirelessInterface, type WirelessCapabilitiesResponse, type WpaRadiusServer } from "@/lib/api/wireless";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 interface WirelessModalProps {
   open: boolean;
@@ -71,30 +75,24 @@ function TagToggle({ options, selected, onChange }: { options: string[]; selecte
   );
 }
 
-function BadgeArray({ values, onAdd, onRemove, placeholder }: { values: string[]; onAdd: (v: string) => void; onRemove: (v: string) => void; placeholder?: string }) {
-  const [input, setInput] = useState("");
-  const add = () => {
-    const v = input.trim();
-    if (v && !values.includes(v)) { onAdd(v); setInput(""); }
-  };
-  return (
-    <div className="space-y-2">
-      <div className="flex gap-2">
-        <Input value={input} onChange={(e) => setInput(e.target.value)} placeholder={placeholder} onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), add())} className="h-8 text-sm" />
-        <Button type="button" size="sm" variant="outline" onClick={add} className="h-8 px-2"><Plus className="h-3.5 w-3.5" /></Button>
-      </div>
-      {values.length > 0 && (
-        <div className="flex flex-wrap gap-1.5">
-          {values.map((v) => (
-            <Badge key={v} variant="secondary" className="text-xs gap-1 pr-1">
-              <code>{v}</code>
-              <button type="button" onClick={() => onRemove(v)} className="hover:text-destructive"><X className="h-3 w-3" /></button>
-            </Badge>
-          ))}
-        </div>
-      )}
-    </div>
-  );
+/** Text in each chip list's add box; a save merges it into its list. */
+interface PendingValues {
+  wepKey: string;
+  acceptMac: string;
+  denyMac: string;
+  address: string;
+  eui64: string;
+}
+
+const NO_PENDING: PendingValues = { wepKey: "", acceptMac: "", denyMac: "", address: "", eui64: "" };
+
+/** The chip lists as one save sends them, add-box text included. */
+interface SavedLists {
+  wepKeys: string[];
+  acceptMacs: string[];
+  denyMacs: string[];
+  addresses: string[];
+  ipv6Eui64: string[];
 }
 
 function RadiusServerRow({ server, onChange, onRemove }: { server: WpaRadiusServer; onChange: (s: WpaRadiusServer) => void; onRemove: () => void }) {
@@ -257,6 +255,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
   const [redirect, setRedirect] = useState("");
 
   const [loading, setLoading] = useState(false);
+  const [pending, setPending] = useState<PendingValues>(NO_PENDING);
   const [error, setError] = useState<string | null>(null);
 
   const getNextInterfaceName = (): string => {
@@ -288,7 +287,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
     setAddresses([]); setMtu(""); setVrf("");
     setIpSourceValidation(""); setIpArpCacheTimeout(""); setIpDisableForwarding(false); setIpEnableProxyArp(false);
     setIpv6Eui64([]); setIpv6DisableForwarding(false); setIpv6NoDefaultLinkLocal(false);
-    setMirrorIngress(""); setMirrorEgress(""); setRedirect(""); setError(null);
+    setMirrorIngress(""); setMirrorEgress(""); setRedirect(""); setPending(NO_PENDING); setError(null);
   };
 
   const populateForm = (d: WirelessInterface) => {
@@ -394,6 +393,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
     setMirrorIngress(d.mirror_ingress ?? "");
     setMirrorEgress(d.mirror_egress ?? "");
     setRedirect(d.redirect ?? "");
+    setPending(NO_PENDING);
     setError(null);
   };
 
@@ -409,7 +409,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
 
   const lockedName = lockedIdentity(existing, (i) => i.name, name);
 
-  const submitCreate = async () => {
+  const submitCreate = async (lists: SavedLists) => {
     return wirelessService.createInterface({
       name: name.trim(),
       wireless_type: wirelessType || undefined,
@@ -423,7 +423,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       physical_device: physicalDevice || undefined,
       vrf: vrf || undefined,
       mtu: mtu || undefined,
-      addresses: addresses.length > 0 ? addresses : undefined,
+      addresses: lists.addresses.length > 0 ? lists.addresses : undefined,
       disable_broadcast_ssid: disableBroadcastSsid || undefined,
       expunge_failing_stations: expungeFailingStations || undefined,
       isolate_stations: isolateStations || undefined,
@@ -440,10 +440,10 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       wpa_group_mgmt_cipher: wpaGroupMgmtCipher || undefined,
       wpa_radius_source_address: wpaRadiusSource || undefined,
       wpa_radius_servers: wpaRadiusServers.length > 0 ? wpaRadiusServers : undefined,
-      wep_keys: wepKeys.length > 0 ? wepKeys : undefined,
+      wep_keys: lists.wepKeys.length > 0 ? lists.wepKeys : undefined,
       station_address_mode: stationAddressMode || undefined,
-      station_accept_macs: acceptMacs.length > 0 ? acceptMacs : undefined,
-      station_deny_macs: denyMacs.length > 0 ? denyMacs : undefined,
+      station_accept_macs: lists.acceptMacs.length > 0 ? lists.acceptMacs : undefined,
+      station_deny_macs: lists.denyMacs.length > 0 ? lists.denyMacs : undefined,
       // HT
       ...(htEnabled ? {
         ht_channel_set_width: htChannelSetWidth.length > 0 ? htChannelSetWidth : undefined,
@@ -497,7 +497,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       ip_arp_cache_timeout: ipArpCacheTimeout || undefined,
       ip_disable_forwarding: ipDisableForwarding || undefined,
       ip_enable_proxy_arp: ipEnableProxyArp || undefined,
-      ipv6_address_eui64: ipv6Eui64.length > 0 ? ipv6Eui64 : undefined,
+      ipv6_address_eui64: lists.ipv6Eui64.length > 0 ? lists.ipv6Eui64 : undefined,
       ipv6_disable_forwarding: ipv6DisableForwarding || undefined,
       ipv6_address_no_default_link_local: ipv6NoDefaultLinkLocal || undefined,
       mirror_ingress: mirrorIngress || undefined,
@@ -508,7 +508,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
     });
   };
 
-  const submitUpdate = async (current: WirelessInterface, targetName: string) => {
+  const submitUpdate = async (current: WirelessInterface, targetName: string, lists: SavedLists) => {
     return wirelessService.updateInterface(targetName, current, {
       wireless_type: wirelessType || null,
       mode: radioMode || null,
@@ -521,7 +521,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       physical_device: physicalDevice || null,
       vrf: vrf || null,
       mtu: mtu || null,
-      addresses,
+      addresses: lists.addresses,
       disable_broadcast_ssid: disableBroadcastSsid,
       expunge_failing_stations: expungeFailingStations,
       isolate_stations: isolateStations,
@@ -538,10 +538,10 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       wpa_group_mgmt_cipher: wpaGroupMgmtCipher || null,
       wpa_radius_source_address: wpaRadiusSource || null,
       wpa_radius_servers: wpaRadiusServers,
-      wep_keys: wepKeys,
+      wep_keys: lists.wepKeys,
       station_address_mode: stationAddressMode || null,
-      station_accept_macs: acceptMacs,
-      station_deny_macs: denyMacs,
+      station_accept_macs: lists.acceptMacs,
+      station_deny_macs: lists.denyMacs,
       ht_channel_set_width: htEnabled ? htChannelSetWidth : [],
       ht_short_gi: htEnabled ? htShortGi : [],
       ht_smps: htEnabled ? (htSmps || null) : null,
@@ -586,7 +586,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       ip_arp_cache_timeout: ipArpCacheTimeout || null,
       ip_disable_forwarding: ipDisableForwarding,
       ip_enable_proxy_arp: ipEnableProxyArp,
-      ipv6_address_eui64: ipv6Eui64,
+      ipv6_address_eui64: lists.ipv6Eui64,
       ipv6_disable_forwarding: ipv6DisableForwarding,
       ipv6_address_no_default_link_local: ipv6NoDefaultLinkLocal,
       mirror_ingress: mirrorIngress || null,
@@ -597,6 +597,17 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
     });
   };
 
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const editList = (set: (values: string[]) => void) => (values: string[]) => {
+    set(values);
+    setError(null);
+  };
+
+  const setPendingValue = (key: keyof PendingValues) => (text: string) => {
+    setPending((prev) => ({ ...prev, [key]: text }));
+    setError(null);
+  };
+
   const handleSubmit = async () => {
     const write = modalWriteKind(existing);
     if (write.kind === "create" && !name.trim()) {
@@ -604,13 +615,25 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       return;
     }
 
+    // A value typed but not added with + is saved too, not dropped.
+    const lists: SavedLists = {
+      wepKeys: withPendingValue(wepKeys, pending.wepKey),
+      acceptMacs: withPendingValue(acceptMacs, pending.acceptMac),
+      denyMacs: withPendingValue(denyMacs, pending.denyMac),
+      addresses: withPendingValue(addresses, pending.address),
+      ipv6Eui64: withPendingValue(ipv6Eui64, pending.eui64),
+    };
+    setWepKeys(lists.wepKeys); setAcceptMacs(lists.acceptMacs); setDenyMacs(lists.denyMacs);
+    setAddresses(lists.addresses); setIpv6Eui64(lists.ipv6Eui64);
+    setPending(NO_PENDING);
+
     setLoading(true);
     setError(null);
     try {
       const result =
         write.kind === "update" && existing
-          ? await submitUpdate(existing, write.name)
-          : await submitCreate();
+          ? await submitUpdate(existing, write.name, lists)
+          : await submitCreate(lists);
 
       if (!result.success) {
         setError(result.error ?? (isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
@@ -620,7 +643,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
       if (!isEdit) resetForm();
       onSuccess();
     } catch (err) {
-      setError(err instanceof Error ? err.message : isEdit ? t("errors.updateFailed") : t("errors.createFailed"));
+      setError((err as ApiError).message || (isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -628,7 +651,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
 
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!loading) { if (!o && !isEdit) resetForm(); setError(null); onOpenChange(o); } }}>
-      <DialogContent className="max-w-3xl max-h-[90vh] flex flex-col">
+      <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
         <DialogHeader>
           <DialogTitle>
             {isEdit ? t.rich("editTitle", { name: existing.name, code: (chunks) => <code className="font-mono">{chunks}</code> }) : t("createTitle")}
@@ -854,10 +877,16 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
               {/* WEP */}
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold text-amber-600">{t("security.wepLegacy")}</h4>
-                <div className="space-y-1.5">
-                  <Label>{t("security.wepKeys")}</Label>
-                  <BadgeArray values={wepKeys} onAdd={(v) => setWepKeys([...wepKeys, v])} onRemove={(v) => setWepKeys(wepKeys.filter((k) => k !== v))} placeholder={t("security.addWepKey")} />
-                </div>
+                <MultiValueInput
+                  id="wireless-wep-key"
+                  label={t("security.wepKeys")}
+                  values={wepKeys}
+                  onChange={editList(setWepKeys)}
+                  draft={pending.wepKey}
+                  onDraftChange={setPendingValue("wepKey")}
+                  placeholder={t("security.addWepKey")}
+                  disabled={loading}
+                />
               </div>
 
               <Separator />
@@ -875,14 +904,26 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
-                  <Label>{t("security.acceptMacs")}</Label>
-                  <BadgeArray values={acceptMacs} onAdd={(v) => setAcceptMacs([...acceptMacs, v])} onRemove={(v) => setAcceptMacs(acceptMacs.filter((m) => m !== v))} placeholder="aa:bb:cc:dd:ee:ff" />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>{t("security.denyMacs")}</Label>
-                  <BadgeArray values={denyMacs} onAdd={(v) => setDenyMacs([...denyMacs, v])} onRemove={(v) => setDenyMacs(denyMacs.filter((m) => m !== v))} placeholder="aa:bb:cc:dd:ee:ff" />
-                </div>
+                <MultiValueInput
+                  id="wireless-accept-mac"
+                  label={t("security.acceptMacs")}
+                  values={acceptMacs}
+                  onChange={editList(setAcceptMacs)}
+                  draft={pending.acceptMac}
+                  onDraftChange={setPendingValue("acceptMac")}
+                  placeholder="aa:bb:cc:dd:ee:ff"
+                  disabled={loading}
+                />
+                <MultiValueInput
+                  id="wireless-deny-mac"
+                  label={t("security.denyMacs")}
+                  values={denyMacs}
+                  onChange={editList(setDenyMacs)}
+                  draft={pending.denyMac}
+                  onDraftChange={setPendingValue("denyMac")}
+                  placeholder="aa:bb:cc:dd:ee:ff"
+                  disabled={loading}
+                />
               </div>
             </TabsContent>
 
@@ -1128,11 +1169,17 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
 
             {/* ── Addresses ── */}
             <TabsContent value="addresses" className="space-y-4">
-              <div className="space-y-1.5">
-                <Label>{t("addresses.ipAddresses")}</Label>
-                <BadgeArray values={addresses} onAdd={(v) => setAddresses([...addresses, v])} onRemove={(v) => setAddresses(addresses.filter((a) => a !== v))} placeholder={t("addresses.placeholder")} />
-                <p className="text-xs text-muted-foreground">{t("addresses.help")}</p>
-              </div>
+              <MultiValueInput
+                id="wireless-address"
+                label={t("addresses.ipAddresses")}
+                values={addresses}
+                onChange={editList(setAddresses)}
+                draft={pending.address}
+                onDraftChange={setPendingValue("address")}
+                placeholder={t("addresses.placeholder")}
+                suggestions={INTERFACE_ADDRESS_KEYWORDS}
+                disabled={loading}
+              />
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1.5">
                   <Label>MTU</Label>
@@ -1184,10 +1231,16 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
               {/* IPv6 Settings */}
               <div className="space-y-3">
                 <h4 className="text-sm font-semibold">{t("advanced.ipv6Settings")}</h4>
-                <div className="space-y-1.5">
-                  <Label>{t("advanced.eui64Prefixes")}</Label>
-                  <BadgeArray values={ipv6Eui64} onAdd={(v) => setIpv6Eui64([...ipv6Eui64, v])} onRemove={(v) => setIpv6Eui64(ipv6Eui64.filter((p) => p !== v))} placeholder="2001:db8::/64" />
-                </div>
+                <MultiValueInput
+                  id="wireless-ipv6-eui64"
+                  label={t("advanced.eui64Prefixes")}
+                  values={ipv6Eui64}
+                  onChange={editList(setIpv6Eui64)}
+                  draft={pending.eui64}
+                  onDraftChange={setPendingValue("eui64")}
+                  placeholder="2001:db8::/64"
+                  disabled={loading}
+                />
                 <div className="flex gap-6">
                   <label className="flex items-center gap-2 text-sm cursor-pointer">
                     <Checkbox checked={ipv6DisableForwarding} onCheckedChange={(v) => setIpv6DisableForwarding(!!v)} />
@@ -1225,9 +1278,8 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, exi
         </div>
 
         {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2 mx-1">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
+          <div className="mx-1">
+            <FormErrorLine message={error} />
           </div>
         )}
 

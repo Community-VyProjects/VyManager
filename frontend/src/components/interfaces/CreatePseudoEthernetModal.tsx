@@ -24,13 +24,15 @@ import {
 } from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
-import { Badge } from "@/components/ui/badge";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { Loader2, Plus, X } from "lucide-react";
 import { pseudoEthernetService, type PseudoEthernetCapabilities, type PseudoEthernetCreateConfig, type PseudoEthernetDhcpv6PdInterfaceInput } from "@/lib/api/pseudo-ethernet";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
-import { ApiError } from "@/lib/types/api";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 const PETH_NAME_RE = /^peth[0-9]+$/;
 const MAC_RE = /^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/;
@@ -47,6 +49,13 @@ const SOURCE_VALIDATION_OPTIONS = [
   { value: "loose", labelKey: "loose" },
   { value: "disable", labelKey: "disable" },
 ] as const;
+
+/** The chip lists as one save sends them, add-box text included. */
+interface SavedLists {
+  addresses: string[];
+  dhcpReject: string[];
+  ipv6Eui64: string[];
+}
 
 interface PdInstanceForm {
   instance: string;
@@ -144,13 +153,11 @@ export function CreatePseudoEthernetModal({
   const [mirrorIngress, setMirrorIngress] = useState("");
   const [mirrorEgress, setMirrorEgress] = useState("");
 
-  const [allInterfaces, setAllInterfaces] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    showService.getAllInterfaces().then((r) => setAllInterfaces(r.interfaces)).catch(() => {});
     setName("peth0");
     setSourceInterface("");
     setMode("private");
@@ -180,22 +187,15 @@ export function CreatePseudoEthernetModal({
     setError(null);
   }, [open]);
 
-  const addAddress = () => {
-    const v = addressInput.trim();
-    if (v && !addresses.includes(v)) setAddresses((p) => [...p, v]);
-    setAddressInput("");
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
   };
 
-  const addDhcpReject = () => {
-    const v = dhcpRejectInput.trim();
-    if (v && !dhcpReject.includes(v)) setDhcpReject((p) => [...p, v]);
-    setDhcpRejectInput("");
-  };
-
-  const addEui64 = () => {
-    const v = ipv6Eui64Input.trim();
-    if (v && !ipv6Eui64.includes(v)) setIpv6Eui64((p) => [...p, v]);
-    setIpv6Eui64Input("");
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
   const validate = (): string | null => {
@@ -212,9 +212,9 @@ export function CreatePseudoEthernetModal({
     return null;
   };
 
-  const buildConfig = (): PseudoEthernetCreateConfig => {
+  const buildConfig = (lists: SavedLists): PseudoEthernetCreateConfig => {
     const hasDhcp = dhcpClientId || dhcpHostName || dhcpVendorClassId || dhcpUserClass ||
-      dhcpNoDefaultRoute || dhcpDefaultRouteDistance || dhcpReject.length > 0 || dhcpMtu;
+      dhcpNoDefaultRoute || dhcpDefaultRouteDistance || lists.dhcpReject.length > 0 || dhcpMtu;
 
     const hasDhcpv6 = dhcpv6Duid || dhcpv6NoRelease || dhcpv6NoRequestDns ||
       dhcpv6NoRequestDomainName || dhcpv6ParametersOnly || dhcpv6RapidCommit ||
@@ -227,7 +227,7 @@ export function CreatePseudoEthernetModal({
 
     const hasIpv6 = ipv6AcceptDad || ipv6AdjustMss || ipv6AdjustMssClamp ||
       ipv6BaseReachableTime || ipv6DisableForwarding || ipv6DupAddrDetect ||
-      ipv6SourceValidation || ipv6AddressAutoconf || ipv6Eui64.length > 0 ||
+      ipv6SourceValidation || ipv6AddressAutoconf || lists.ipv6Eui64.length > 0 ||
       ipv6NoDefaultLinkLocal || ipv6InterfaceIdentifier;
 
     return {
@@ -241,7 +241,7 @@ export function CreatePseudoEthernetModal({
       mtu: mtu.trim() || undefined,
       vrf: vrf.trim() || undefined,
       redirect: redirect.trim() || undefined,
-      addresses,
+      addresses: lists.addresses,
       dhcp_options: hasDhcp ? {
         client_id: dhcpClientId.trim() || undefined,
         host_name: dhcpHostName.trim() || undefined,
@@ -249,7 +249,7 @@ export function CreatePseudoEthernetModal({
         user_class: dhcpUserClass.trim() || undefined,
         no_default_route: dhcpNoDefaultRoute,
         default_route_distance: dhcpDefaultRouteDistance.trim() || undefined,
-        reject: dhcpReject,
+        reject: lists.dhcpReject,
         mtu: dhcpMtu,
       } : undefined,
       dhcpv6_options: hasDhcpv6 ? {
@@ -293,7 +293,7 @@ export function CreatePseudoEthernetModal({
         dup_addr_detect_transmits: ipv6DupAddrDetect.trim() || undefined,
         source_validation: ipv6SourceValidation || undefined,
         address_autoconf: ipv6AddressAutoconf,
-        address_eui64: ipv6Eui64,
+        address_eui64: lists.ipv6Eui64,
         address_no_default_link_local: ipv6NoDefaultLinkLocal,
         address_interface_identifier: ipv6InterfaceIdentifier.trim() || undefined,
       } : undefined,
@@ -305,10 +305,19 @@ export function CreatePseudoEthernetModal({
   const handleSubmit = async () => {
     const validationError = validate();
     if (validationError) { setError(validationError); return; }
+    // A value typed but not added with + is saved too, not dropped.
+    const lists: SavedLists = {
+      addresses: withPendingValue(addresses, addressInput),
+      dhcpReject: withPendingValue(dhcpReject, dhcpRejectInput),
+      ipv6Eui64: withPendingValue(ipv6Eui64, ipv6Eui64Input),
+    };
+    setAddresses(lists.addresses); setAddressInput("");
+    setDhcpReject(lists.dhcpReject); setDhcpRejectInput("");
+    setIpv6Eui64(lists.ipv6Eui64); setIpv6Eui64Input("");
     setLoading(true);
     setError(null);
     try {
-      const result = await pseudoEthernetService.createInterface(buildConfig());
+      const result = await pseudoEthernetService.createInterface(buildConfig(lists));
       if (result.success) {
         onOpenChange(false);
         onSuccess();
@@ -325,8 +334,8 @@ export function CreatePseudoEthernetModal({
   const hasDhcpAddress = addresses.some((a) => a === "dhcp" || a === "dhcpv6");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{t("create.title")}</DialogTitle>
           <DialogDescription>
@@ -434,7 +443,6 @@ export function CreatePseudoEthernetModal({
                   id="redirect"
                   value={redirect}
                   onValueChange={setRedirect}
-                  interfaces={allInterfaces}
                   noneOption={{ label: tc("none"), value: "" }}
                 />
               </div>
@@ -454,30 +462,17 @@ export function CreatePseudoEthernetModal({
 
           {/* Addresses Tab */}
           <TabsContent value="addresses" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label>{t("form.ipAddresses")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={addressInput}
-                  onChange={(e) => setAddressInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addAddress())}
-                  placeholder={t("form.addressPlaceholder")}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={addAddress}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {addresses.map((addr) => (
-                  <Badge key={addr} variant="secondary" className="gap-1 pr-1">
-                    {addr}
-                    <button onClick={() => setAddresses((p) => p.filter((a) => a !== addr))}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            </div>
+            <MultiValueInput
+              id="peth-address"
+              label={t("form.ipAddresses")}
+              values={addresses}
+              onChange={editList(setAddresses)}
+              draft={addressInput}
+              onDraftChange={editList(setAddressInput)}
+              placeholder={t("form.addressPlaceholder")}
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
+              disabled={loading}
+            />
 
             {(hasDhcpAddress || dhcpClientId || dhcpHostName || dhcpVendorClassId || dhcpUserClass || dhcpNoDefaultRoute || dhcpReject.length > 0 || dhcpMtu) && (
               <>
@@ -515,30 +510,16 @@ export function CreatePseudoEthernetModal({
                   <Checkbox checked={dhcpMtu} onCheckedChange={(c) => setDhcpMtu(!!c)} id="dhcpMtu" />
                   <Label htmlFor="dhcpMtu">{t("form.requestMtuFromDhcp")}</Label>
                 </div>
-                <div className="space-y-2">
-                  <Label>{t("form.rejectServers")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={dhcpRejectInput}
-                      onChange={(e) => setDhcpRejectInput(e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addDhcpReject())}
-                      placeholder={t("form.rejectServerPlaceholder")}
-                    />
-                    <Button type="button" variant="outline" size="sm" onClick={addDhcpReject}>
-                      <Plus className="h-4 w-4" />
-                    </Button>
-                  </div>
-                  <div className="flex flex-wrap gap-1">
-                    {dhcpReject.map((s) => (
-                      <Badge key={s} variant="secondary" className="gap-1 pr-1">
-                        {s}
-                        <button onClick={() => setDhcpReject((p) => p.filter((x) => x !== s))}>
-                          <X className="h-3 w-3" />
-                        </button>
-                      </Badge>
-                    ))}
-                  </div>
-                </div>
+                <MultiValueInput
+                  id="peth-dhcp-reject"
+                  label={t("form.rejectServers")}
+                  values={dhcpReject}
+                  onChange={editList(setDhcpReject)}
+                  draft={dhcpRejectInput}
+                  onDraftChange={editList(setDhcpRejectInput)}
+                  placeholder={t("form.rejectServerPlaceholder")}
+                  disabled={loading}
+                />
               </>
             )}
             {!hasDhcpAddress && (
@@ -687,30 +668,16 @@ export function CreatePseudoEthernetModal({
               ))}
             </div>
 
-            <div className="space-y-2">
-              <Label>{t("form.eui64Prefixes")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={ipv6Eui64Input}
-                  onChange={(e) => setIpv6Eui64Input(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addEui64())}
-                  placeholder={t("form.eui64PrefixPlaceholder")}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={addEui64}>
-                  <Plus className="h-4 w-4" />
-                </Button>
-              </div>
-              <div className="flex flex-wrap gap-1">
-                {ipv6Eui64.map((p) => (
-                  <Badge key={p} variant="secondary" className="gap-1 pr-1">
-                    {p}
-                    <button onClick={() => setIpv6Eui64((prev) => prev.filter((x) => x !== p))}>
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            </div>
+            <MultiValueInput
+              id="peth-ipv6-eui64"
+              label={t("form.eui64Prefixes")}
+              values={ipv6Eui64}
+              onChange={editList(setIpv6Eui64)}
+              draft={ipv6Eui64Input}
+              onDraftChange={editList(setIpv6Eui64Input)}
+              placeholder={t("form.eui64PrefixPlaceholder")}
+              disabled={loading}
+            />
 
             {feat("ipv6_address_interface_identifier") && (
               <div className="space-y-2">
@@ -800,7 +767,7 @@ export function CreatePseudoEthernetModal({
                     </div>
                     {pd.interfaces.map((di, k) => (
                       <div key={k} className="flex gap-2 items-center">
-                        <InterfaceSelect className="flex-1" placeholder={t("form.interfacePlaceholder")} value={di.name ?? ""} onValueChange={(v) => setPdInstances((p) => p.map((r, j) => j === i ? { ...r, interfaces: r.interfaces.map((x, l) => l === k ? { ...x, name: v } : x) } : r))} interfaces={allInterfaces} />
+                        <InterfaceSelect className="flex-1" placeholder={t("form.interfacePlaceholder")} value={di.name ?? ""} onValueChange={(v) => setPdInstances((p) => p.map((r, j) => j === i ? { ...r, interfaces: r.interfaces.map((x, l) => l === k ? { ...x, name: v } : x) } : r))} />
                         <Input className="flex-1" placeholder={t("form.addressPlaceholderShort")} value={di.address ?? ""} onChange={(e) => setPdInstances((p) => p.map((r, j) => j === i ? { ...r, interfaces: r.interfaces.map((x, l) => l === k ? { ...x, address: e.target.value } : x) } : r))} />
                         <Input className="w-20" placeholder="SLA ID" value={di.sla_id ?? ""} onChange={(e) => setPdInstances((p) => p.map((r, j) => j === i ? { ...r, interfaces: r.interfaces.map((x, l) => l === k ? { ...x, sla_id: e.target.value } : x) } : r))} />
                         <Button type="button" variant="ghost" size="sm" className="h-8 w-8 p-0" onClick={() => setPdInstances((p) => p.map((r, j) => j === i ? { ...r, interfaces: r.interfaces.filter((_, l) => l !== k) } : r))}>
@@ -821,7 +788,6 @@ export function CreatePseudoEthernetModal({
               <InterfaceSelect
                 value={mirrorIngress || "__none__"}
                 onValueChange={(v) => setMirrorIngress(v === "__none__" ? "" : v)}
-                interfaces={allInterfaces}
                 noneOption={{ label: tc("none"), value: "__none__" }}
                 placeholder={t("form.selectDestinationInterface")}
               />
@@ -831,7 +797,6 @@ export function CreatePseudoEthernetModal({
               <InterfaceSelect
                 value={mirrorEgress || "__none__"}
                 onValueChange={(v) => setMirrorEgress(v === "__none__" ? "" : v)}
-                interfaces={allInterfaces}
                 noneOption={{ label: tc("none"), value: "__none__" }}
                 placeholder={t("form.selectDestinationInterface")}
               />
@@ -839,15 +804,10 @@ export function CreatePseudoEthernetModal({
           </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 flex items-start gap-2">
-            <AlertCircle className="h-4 w-4 text-destructive mt-0.5 flex-shrink-0" />
-            <pre className="text-sm text-destructive whitespace-pre-wrap flex-1">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>

@@ -31,7 +31,6 @@
   },
   "addresses": {
     "ipAddresses": "IP 地址",
-    "help": "每行一个 — CIDR、dhcp 或 dhcpv6",
     "dhcpOptions": "DHCP 选项",
     "clientId": "客户端 ID",
     "hostName": "主机名",
@@ -52,7 +51,6 @@
     "pdPlaceholder": "实例 ID（例如 0）",
     "ipv6Options": "IPv6 地址选项",
     "eui64Prefixes": "EUI-64 前缀",
-    "eui64Help": "每行一个 /64 前缀",
     "autoconf": "自动配置 (SLAAC)",
     "noDefaultLinkLocal": "不使用默认链路本地地址",
     "interfaceIdentifier": "接口标识符",

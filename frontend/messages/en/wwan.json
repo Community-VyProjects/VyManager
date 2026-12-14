@@ -31,7 +31,6 @@
   },
   "addresses": {
     "ipAddresses": "IP Addresses",
-    "help": "One per line — CIDR, dhcp, or dhcpv6",
     "dhcpOptions": "DHCP Options",
     "clientId": "Client ID",
     "hostName": "Host Name",
@@ -52,7 +51,6 @@
     "pdPlaceholder": "Instance ID (e.g. 0)",
     "ipv6Options": "IPv6 Address Options",
     "eui64Prefixes": "EUI-64 Prefixes",
-    "eui64Help": "One /64 prefix per line",
     "autoconf": "Autoconf (SLAAC)",
     "noDefaultLinkLocal": "No Default Link-Local",
     "interfaceIdentifier": "Interface Identifier",

@@ -115,8 +115,7 @@
   },
   "addresses": {
     "ipAddresses": "IP Addresses",
-    "placeholder": "192.168.1.1/24 or dhcp",
-    "help": "CIDR notation, or use 'dhcp' / 'dhcpv6'"
+    "placeholder": "192.168.1.1/24 or dhcp"
   },
   "advanced": {
     "ipSettings": "IP Settings",

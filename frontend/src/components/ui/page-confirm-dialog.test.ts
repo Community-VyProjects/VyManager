@@ -16,6 +16,7 @@ const CALLERS = [
   "src/components/igmp-proxy/IgmpProxyContent.tsx",
   "src/components/isis/IsisContent.tsx",
   "src/components/pim/PimContent.tsx",
+  "src/components/pim6/Pim6Content.tsx",
   "src/components/service/dhcpv6-server/DHCPv6ServerContent.tsx",
   "src/components/service/dns-forwarding/DNSForwardingContent.tsx",
   "src/components/service/suricata/SuricataContent.tsx",
@@ -29,6 +30,7 @@ const REMOVED_COPIES = [
   "src/components/bgp/DeleteBgpPeerGroupModal.tsx",
   "src/components/igmp-proxy/DeleteIgmpProxyInterfaceModal.tsx",
   "src/components/pim/DeletePimItemModal.tsx",
+  "src/components/pim6/DeletePim6ItemModal.tsx",
 ];
 
 describe("page confirm dialog", () => {

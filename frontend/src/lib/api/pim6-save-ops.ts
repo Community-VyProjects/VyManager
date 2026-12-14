@@ -249,24 +249,11 @@ export function pim6InterfaceProblem(
 }
 
 /**
- * Fold a typed-but-not-added join group into the list. A blank draft leaves
- * the list as is; a bad or duplicate group returns the keyed problem instead.
+ * The joins for an edited list of join groups: a kept group keeps its sources,
+ * a new group starts with none, and a removed group is dropped.
  */
-export function pim6JoinsWithDraft(joins: Pim6MldJoin[], draft: string): { joins: Pim6MldJoin[]; problem: Pim6Problem | null } {
-  const group = pimText(draft);
-  if (!group) return { joins, problem: null };
-  if (!isIpv6Multicast(group)) return { joins, problem: { key: "joinGroupInvalid" } };
-  if (joins.some((j) => ipv6Key(j.group) === ipv6Key(group))) return { joins, problem: { key: "joinExists" } };
-  return { joins: [...joins, { group, sources: [] }], problem: null };
-}
-
-/** Fold a typed-but-not-added source address into one join. */
-export function pim6JoinSourcesWithDraft(join: Pim6MldJoin, draft: string): { join: Pim6MldJoin; problem: Pim6Problem | null } {
-  const source = pimText(draft);
-  if (!source) return { join, problem: null };
-  if (!isIpv6Address(source)) return { join, problem: { key: "joinSourceInvalid" } };
-  if (join.sources.some((s) => ipv6Key(s) === ipv6Key(source))) return { join, problem: { key: "joinSourceExists" } };
-  return { join: { ...join, sources: [...join.sources, source] }, problem: null };
+export function pim6JoinsForGroups(joins: Pim6MldJoin[], groups: string[]): Pim6MldJoin[] {
+  return groups.map((group) => joins.find((j) => j.group === group) ?? { group, sources: [] });
 }
 
 /** Joins by group compare key: the group text and its sources (compare key to text). */
@@ -382,15 +369,6 @@ export function pim6RpProblem(
     seen.add(ipv6Key(group));
   }
   return null;
-}
-
-/** Fold a typed-but-not-added group into the list, or return the keyed problem. */
-export function pim6RpGroupsWithDraft(groups: string[], draft: string): { groups: string[]; problem: Pim6Problem | null } {
-  const group = pimText(draft);
-  if (!group) return { groups, problem: null };
-  if (!isIpv6MulticastPrefix(group)) return { groups, problem: { key: "groupInvalid" } };
-  if (groups.some((g) => ipv6Key(g) === ipv6Key(group))) return { groups, problem: { key: "groupExists" } };
-  return { groups: [...groups, group], problem: null };
 }
 
 /**

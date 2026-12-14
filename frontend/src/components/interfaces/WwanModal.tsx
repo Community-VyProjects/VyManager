@@ -22,14 +22,24 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
-import { Signal, Loader2, Eye, EyeOff, X, Plus } from "lucide-react";
+import { Signal, Loader2, Eye, EyeOff } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { useTranslations } from "next-intl";
 import { wwanService, type WwanInterface, type WwanCapabilities } from "@/lib/api/wwan";
-import { showService, type InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { ApiError } from "@/lib/types/api";
+import { INTERFACE_ADDRESS_KEYWORDS } from "@/lib/interface-address-keywords";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 import { lockedIdentity, modalIsEdit, modalWriteKind } from "@/lib/modal-mode";
+
+/** The chip lists as one save sends them, add-box text included. */
+interface SavedLists {
+  addresses: string[];
+  dhcpReject: string[];
+  dhcpv6Pd: string[];
+  eui64: string[];
+}
 
 interface WwanModalProps {
   open: boolean;
@@ -78,14 +88,15 @@ export function WwanModal({
   const [vrf, setVrf] = useState("");
 
   // Addresses
-  const [addresses, setAddresses] = useState("");
+  const [addresses, setAddresses] = useState<string[]>([]);
+  const [pendingAddress, setPendingAddress] = useState("");
   const [dhcpClientId, setDhcpClientId] = useState("");
   const [dhcpDefaultRouteDistance, setDhcpDefaultRouteDistance] = useState("");
   const [dhcpHostName, setDhcpHostName] = useState("");
   const [dhcpMtu, setDhcpMtu] = useState("");
   const [dhcpNoDefaultRoute, setDhcpNoDefaultRoute] = useState(false);
   const [dhcpReject, setDhcpReject] = useState<string[]>([]);
-  const [dhcpRejectInput, setDhcpRejectInput] = useState("");
+  const [pendingReject, setPendingReject] = useState("");
   const [dhcpUserClass, setDhcpUserClass] = useState("");
   const [dhcpVendorClassId, setDhcpVendorClassId] = useState("");
   const [dhcpv6Duid, setDhcpv6Duid] = useState("");
@@ -96,8 +107,9 @@ export function WwanModal({
   const [dhcpv6NoRequestDns, setDhcpv6NoRequestDns] = useState(false);
   const [dhcpv6NoRequestDomainName, setDhcpv6NoRequestDomainName] = useState(false);
   const [dhcpv6Pd, setDhcpv6Pd] = useState<string[]>([]);
-  const [dhcpv6PdInput, setDhcpv6PdInput] = useState("");
-  const [ipv6AddressEui64, setIpv6AddressEui64] = useState("");
+  const [pendingPd, setPendingPd] = useState("");
+  const [ipv6AddressEui64, setIpv6AddressEui64] = useState<string[]>([]);
+  const [pendingEui64, setPendingEui64] = useState("");
   const [ipv6AddressAutoconf, setIpv6AddressAutoconf] = useState(false);
   const [ipv6AddressNoDefaultLinkLocal, setIpv6AddressNoDefaultLinkLocal] = useState(false);
   const [ipv6AddressInterfaceIdentifier, setIpv6AddressInterfaceIdentifier] = useState("");
@@ -133,7 +145,6 @@ export function WwanModal({
   const [mirrorEgress, setMirrorEgress] = useState("");
   const [redirect, setRedirect] = useState("");
 
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -159,15 +170,15 @@ export function WwanModal({
     setApn(""); setAuthUsername(""); setAuthPassword(""); setShowPassword(false);
     setConnectOnDemand(false); setDisableLinkDetect(false); setDisable(false);
     setDescription(""); setMtu(""); setMtuIsCustom(false); setVrf("");
-    setAddresses("");
+    setAddresses([]); setPendingAddress("");
     setDhcpClientId(""); setDhcpDefaultRouteDistance(""); setDhcpHostName(""); setDhcpMtu("");
-    setDhcpNoDefaultRoute(false); setDhcpReject([]); setDhcpRejectInput("");
+    setDhcpNoDefaultRoute(false); setDhcpReject([]); setPendingReject("");
     setDhcpUserClass(""); setDhcpVendorClassId("");
     setDhcpv6Duid(""); setDhcpv6NoRelease(false); setDhcpv6ParametersOnly(false);
     setDhcpv6RapidCommit(false); setDhcpv6Temporary(false);
     setDhcpv6NoRequestDns(false); setDhcpv6NoRequestDomainName(false);
-    setDhcpv6Pd([]); setDhcpv6PdInput("");
-    setIpv6AddressEui64(""); setIpv6AddressAutoconf(false);
+    setDhcpv6Pd([]); setPendingPd("");
+    setIpv6AddressEui64([]); setPendingEui64(""); setIpv6AddressAutoconf(false);
     setIpv6AddressNoDefaultLinkLocal(false); setIpv6AddressInterfaceIdentifier("");
     setIpAdjustMss(""); setIpAdjustMssIsCustom(false);
     setIpArpCacheTimeout(""); setIpArpCacheTimeoutIsCustom(false);
@@ -199,14 +210,15 @@ export function WwanModal({
     setMtu(iMtu);
     setMtuIsCustom(getMtuMode(iMtu) === "custom");
     setVrf(d.vrf ?? "");
-    setAddresses(d.addresses.join("\n"));
+    setAddresses([...d.addresses]);
+    setPendingAddress("");
     setDhcpClientId(d.dhcp_client_id ?? "");
     setDhcpDefaultRouteDistance(d.dhcp_default_route_distance ?? "");
     setDhcpHostName(d.dhcp_host_name ?? "");
     setDhcpMtu(d.dhcp_mtu ?? "");
     setDhcpNoDefaultRoute(d.dhcp_no_default_route);
     setDhcpReject([...(d.dhcp_reject ?? [])]);
-    setDhcpRejectInput("");
+    setPendingReject("");
     setDhcpUserClass(d.dhcp_user_class ?? "");
     setDhcpVendorClassId(d.dhcp_vendor_class_id ?? "");
     setDhcpv6Duid(d.dhcpv6_duid ?? "");
@@ -217,8 +229,9 @@ export function WwanModal({
     setDhcpv6NoRequestDns(d.dhcpv6_no_request_dns ?? false);
     setDhcpv6NoRequestDomainName(d.dhcpv6_no_request_domain_name ?? false);
     setDhcpv6Pd((d.dhcpv6_pd ?? []).map((pd) => pd.id));
-    setDhcpv6PdInput("");
-    setIpv6AddressEui64(d.ipv6_address_eui64.join("\n"));
+    setPendingPd("");
+    setIpv6AddressEui64([...d.ipv6_address_eui64]);
+    setPendingEui64("");
     setIpv6AddressAutoconf(d.ipv6_address_autoconf);
     setIpv6AddressNoDefaultLinkLocal(d.ipv6_address_no_default_link_local);
     setIpv6AddressInterfaceIdentifier(d.ipv6_address_interface_identifier ?? "");
@@ -257,7 +270,6 @@ export function WwanModal({
 
   useEffect(() => {
     if (!open) return;
-    showService.getAllInterfaces().then((res) => setAvailableInterfaces(res.interfaces)).catch(() => {});
     if (existing) {
       populateForm(existing);
     } else {
@@ -277,12 +289,19 @@ export function WwanModal({
     return null;
   };
 
-  const splitList = (val: string) => val.split(/[\n,]/).map((a) => a.trim()).filter(Boolean);
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
+  };
 
-  const submitCreate = async () => {
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
+  const submitCreate = async (lists: SavedLists) => {
     const config: Parameters<typeof wwanService.createInterface>[0] = { name };
-    const addrList = splitList(addresses);
-    const eui64List = splitList(ipv6AddressEui64);
 
     if (apn.trim()) config.apn = apn.trim();
     if (authUsername.trim()) config.auth_username = authUsername.trim();
@@ -293,7 +312,7 @@ export function WwanModal({
     if (description.trim()) config.description = description.trim();
     if (mtu) config.mtu = mtu;
     if (vrf.trim()) config.vrf = vrf.trim();
-    if (addrList.length > 0) config.addresses = addrList;
+    if (lists.addresses.length > 0) config.addresses = lists.addresses;
     if (mirrorIngress.trim()) config.mirror_ingress = mirrorIngress.trim();
     if (mirrorEgress.trim()) config.mirror_egress = mirrorEgress.trim();
     if (redirect.trim()) config.redirect = redirect.trim();
@@ -302,7 +321,7 @@ export function WwanModal({
     if (dhcpHostName.trim()) config.dhcp_host_name = dhcpHostName.trim();
     if (dhcpMtu.trim()) config.dhcp_mtu = dhcpMtu.trim();
     if (dhcpNoDefaultRoute) config.dhcp_no_default_route = true;
-    if (dhcpReject.length > 0) config.dhcp_reject = dhcpReject;
+    if (lists.dhcpReject.length > 0) config.dhcp_reject = lists.dhcpReject;
     if (dhcpUserClass.trim()) config.dhcp_user_class = dhcpUserClass.trim();
     if (dhcpVendorClassId.trim()) config.dhcp_vendor_class_id = dhcpVendorClassId.trim();
     if (dhcpv6Duid.trim()) config.dhcpv6_duid = dhcpv6Duid.trim();
@@ -312,7 +331,7 @@ export function WwanModal({
     if (dhcpv6Temporary) config.dhcpv6_temporary = true;
     if (supportsNoRequestDns && dhcpv6NoRequestDns) config.dhcpv6_no_request_dns = true;
     if (supportsNoRequestDomainName && dhcpv6NoRequestDomainName) config.dhcpv6_no_request_domain_name = true;
-    if (dhcpv6Pd.length > 0) config.dhcpv6_pd = dhcpv6Pd;
+    if (lists.dhcpv6Pd.length > 0) config.dhcpv6_pd = lists.dhcpv6Pd;
     if (ipAdjustMss) config.ip_adjust_mss = ipAdjustMss;
     if (ipArpCacheTimeout) config.ip_arp_cache_timeout = ipArpCacheTimeout;
     if (ipDisableArpFilter) config.ip_disable_arp_filter = true;
@@ -326,7 +345,7 @@ export function WwanModal({
     if (ipSourceValidation) config.ip_source_validation = ipSourceValidation;
     if (ipv6AcceptDad) config.ipv6_accept_dad = ipv6AcceptDad;
     if (ipv6AddressAutoconf) config.ipv6_address_autoconf = true;
-    if (eui64List.length > 0) config.ipv6_address_eui64 = eui64List;
+    if (lists.eui64.length > 0) config.ipv6_address_eui64 = lists.eui64;
     if (ipv6AddressNoDefaultLinkLocal) config.ipv6_address_no_default_link_local = true;
     if (supportsInterfaceIdentifier && ipv6AddressInterfaceIdentifier.trim()) config.ipv6_address_interface_identifier = ipv6AddressInterfaceIdentifier.trim();
     if (ipv6AdjustMss) config.ipv6_adjust_mss = ipv6AdjustMss;
@@ -338,7 +357,7 @@ export function WwanModal({
     return wwanService.createInterface(config);
   };
 
-  const submitUpdate = async (current: WwanInterface, targetName: string) => {
+  const submitUpdate = async (current: WwanInterface, targetName: string, lists: SavedLists) => {
     return wwanService.updateInterface(targetName, current, {
       description: description.trim() || null,
       apn: apn.trim() || null,
@@ -349,7 +368,7 @@ export function WwanModal({
       disable_link_detect: disableLinkDetect,
       mtu: mtu || null,
       vrf: vrf.trim() || null,
-      addresses: splitList(addresses),
+      addresses: lists.addresses,
       redirect: redirect.trim() || null,
       mirror_ingress: mirrorIngress.trim() || null,
       mirror_egress: mirrorEgress.trim() || null,
@@ -358,7 +377,7 @@ export function WwanModal({
       dhcp_host_name: dhcpHostName.trim() || null,
       dhcp_mtu: dhcpMtu.trim() || null,
       dhcp_no_default_route: dhcpNoDefaultRoute,
-      dhcp_reject: dhcpReject,
+      dhcp_reject: lists.dhcpReject,
       dhcp_user_class: dhcpUserClass.trim() || null,
       dhcp_vendor_class_id: dhcpVendorClassId.trim() || null,
       dhcpv6_duid: dhcpv6Duid.trim() || null,
@@ -368,7 +387,7 @@ export function WwanModal({
       dhcpv6_temporary: dhcpv6Temporary,
       ...(supportsNoRequestDns ? { dhcpv6_no_request_dns: dhcpv6NoRequestDns } : {}),
       ...(supportsNoRequestDomainName ? { dhcpv6_no_request_domain_name: dhcpv6NoRequestDomainName } : {}),
-      dhcpv6_pd: dhcpv6Pd,
+      dhcpv6_pd: lists.dhcpv6Pd,
       ip_adjust_mss: ipAdjustMss || null,
       ip_arp_cache_timeout: ipArpCacheTimeout || null,
       ip_disable_arp_filter: ipDisableArpFilter,
@@ -382,7 +401,7 @@ export function WwanModal({
       ip_source_validation: ipSourceValidation || null,
       ipv6_accept_dad: ipv6AcceptDad || null,
       ipv6_address_autoconf: ipv6AddressAutoconf,
-      ipv6_address_eui64: splitList(ipv6AddressEui64),
+      ipv6_address_eui64: lists.eui64,
       ipv6_address_no_default_link_local: ipv6AddressNoDefaultLinkLocal,
       ...(supportsInterfaceIdentifier ? { ipv6_address_interface_identifier: ipv6AddressInterfaceIdentifier.trim() || null } : {}),
       ipv6_adjust_mss: ipv6AdjustMss || null,
@@ -399,14 +418,26 @@ export function WwanModal({
     const validationError = validateForm();
     if (validationError) { setError(validationError); return; }
 
+    // A value typed but not added with + is saved too, not dropped.
+    const lists: SavedLists = {
+      addresses: withPendingValue(addresses, pendingAddress),
+      dhcpReject: withPendingValue(dhcpReject, pendingReject),
+      dhcpv6Pd: withPendingValue(dhcpv6Pd, pendingPd),
+      eui64: withPendingValue(ipv6AddressEui64, pendingEui64),
+    };
+    setAddresses(lists.addresses); setPendingAddress("");
+    setDhcpReject(lists.dhcpReject); setPendingReject("");
+    setDhcpv6Pd(lists.dhcpv6Pd); setPendingPd("");
+    setIpv6AddressEui64(lists.eui64); setPendingEui64("");
+
     setLoading(true);
     setError(null);
 
     try {
       const result =
         write.kind === "update" && existing
-          ? await submitUpdate(existing, write.name)
-          : await submitCreate();
+          ? await submitUpdate(existing, write.name, lists)
+          : await submitCreate(lists);
 
       if (result.success) {
         onOpenChange(false);
@@ -417,15 +448,14 @@ export function WwanModal({
         );
       }
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError((err as ApiError).message || (isEdit ? t("errors.updateFailed") : t("errors.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -592,17 +622,17 @@ export function WwanModal({
 
           {/* Addresses Tab */}
           <TabsContent value="addresses" className="space-y-5 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="addresses">{t("addresses.ipAddresses")}</Label>
-              <Textarea
-                id="addresses"
-                value={addresses}
-                onChange={(e) => setAddresses(e.target.value)}
-                placeholder={"10.0.0.1/32\ndhcp\ndhcpv6"}
-                rows={4}
-              />
-              <p className="text-xs text-muted-foreground">{t("addresses.help")}</p>
-            </div>
+            <MultiValueInput
+              id="wwan-address"
+              label={t("addresses.ipAddresses")}
+              values={addresses}
+              onChange={editList(setAddresses)}
+              draft={pendingAddress}
+              onDraftChange={editList(setPendingAddress)}
+              placeholder="10.0.0.1/32"
+              suggestions={INTERFACE_ADDRESS_KEYWORDS}
+              disabled={loading}
+            />
 
             <div className="border rounded-lg p-4 space-y-3">
               <h4 className="text-sm font-medium">{t("addresses.dhcpOptions")}</h4>
@@ -636,41 +666,16 @@ export function WwanModal({
                 <Checkbox id="dhcpNoDefaultRoute" checked={dhcpNoDefaultRoute} onCheckedChange={(c) => setDhcpNoDefaultRoute(c === true)} />
                 <Label htmlFor="dhcpNoDefaultRoute" className="font-normal text-sm">{t("addresses.noDefaultRoute")}</Label>
               </div>
-              <div className="space-y-2">
-                <Label className="text-xs">{t("addresses.rejectEntries")}</Label>
-                <div className="flex gap-2">
-                  <Input
-                    value={dhcpRejectInput}
-                    onChange={(e) => setDhcpRejectInput(e.target.value)}
-                    placeholder={t("addresses.rejectPlaceholder")}
-                    className="h-8 text-sm"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && dhcpRejectInput.trim()) {
-                        setDhcpReject([...dhcpReject, dhcpRejectInput.trim()]);
-                        setDhcpRejectInput("");
-                        e.preventDefault();
-                      }
-                    }}
-                  />
-                  <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => {
-                    if (dhcpRejectInput.trim()) { setDhcpReject([...dhcpReject, dhcpRejectInput.trim()]); setDhcpRejectInput(""); }
-                  }}>
-                    <Plus className="h-3 w-3" />
-                  </Button>
-                </div>
-                {dhcpReject.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {dhcpReject.map((r, i) => (
-                      <span key={i} className="inline-flex items-center gap-1 text-xs bg-accent px-2 py-0.5 rounded">
-                        {r}
-                        <button onClick={() => setDhcpReject(dhcpReject.filter((_, idx) => idx !== i))} className="hover:text-destructive">
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <MultiValueInput
+                id="wwan-dhcp-reject"
+                label={t("addresses.rejectEntries")}
+                values={dhcpReject}
+                onChange={editList(setDhcpReject)}
+                draft={pendingReject}
+                onDraftChange={editList(setPendingReject)}
+                placeholder={t("addresses.rejectPlaceholder")}
+                disabled={loading}
+              />
             </div>
 
             <div className="border rounded-lg p-4 space-y-3">
@@ -709,57 +714,30 @@ export function WwanModal({
                   </div>
                 )}
               </div>
-              <div className="space-y-2">
-                <Label className="text-xs">{t("addresses.pdInstances")}</Label>
-                <div className="flex gap-2">
-                  <Input
-                    value={dhcpv6PdInput}
-                    onChange={(e) => setDhcpv6PdInput(e.target.value)}
-                    placeholder={t("addresses.pdPlaceholder")}
-                    className="h-8 text-sm"
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" && dhcpv6PdInput.trim()) {
-                        setDhcpv6Pd([...dhcpv6Pd, dhcpv6PdInput.trim()]);
-                        setDhcpv6PdInput("");
-                        e.preventDefault();
-                      }
-                    }}
-                  />
-                  <Button type="button" variant="outline" size="sm" className="h-8" onClick={() => {
-                    if (dhcpv6PdInput.trim()) { setDhcpv6Pd([...dhcpv6Pd, dhcpv6PdInput.trim()]); setDhcpv6PdInput(""); }
-                  }}>
-                    <Plus className="h-3 w-3" />
-                  </Button>
-                </div>
-                {dhcpv6Pd.length > 0 && (
-                  <div className="flex flex-wrap gap-1">
-                    {dhcpv6Pd.map((pd, i) => (
-                      <span key={i} className="inline-flex items-center gap-1 text-xs bg-accent px-2 py-0.5 rounded">
-                        pd{pd}
-                        <button onClick={() => setDhcpv6Pd(dhcpv6Pd.filter((_, idx) => idx !== i))} className="hover:text-destructive">
-                          <X className="h-3 w-3" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <MultiValueInput
+                id="wwan-dhcpv6-pd"
+                label={t("addresses.pdInstances")}
+                values={dhcpv6Pd}
+                onChange={editList(setDhcpv6Pd)}
+                draft={pendingPd}
+                onDraftChange={editList(setPendingPd)}
+                placeholder={t("addresses.pdPlaceholder")}
+                disabled={loading}
+              />
             </div>
 
             <div className="border rounded-lg p-4 space-y-3">
               <h4 className="text-sm font-medium">{t("addresses.ipv6Options")}</h4>
-              <div className="space-y-2">
-                <Label htmlFor="ipv6Eui64" className="text-xs">{t("addresses.eui64Prefixes")}</Label>
-                <Textarea
-                  id="ipv6Eui64"
-                  value={ipv6AddressEui64}
-                  onChange={(e) => setIpv6AddressEui64(e.target.value)}
-                  placeholder="2001:db8::/64"
-                  rows={2}
-                  className="text-sm"
-                />
-                <p className="text-xs text-muted-foreground">{t("addresses.eui64Help")}</p>
-              </div>
+              <MultiValueInput
+                id="wwan-ipv6-eui64"
+                label={t("addresses.eui64Prefixes")}
+                values={ipv6AddressEui64}
+                onChange={editList(setIpv6AddressEui64)}
+                draft={pendingEui64}
+                onDraftChange={editList(setPendingEui64)}
+                placeholder="2001:db8::/64"
+                disabled={loading}
+              />
               <div className="grid grid-cols-2 gap-2">
                 <div className="flex items-center gap-2">
                   <Checkbox id="ipv6Autoconf" checked={ipv6AddressAutoconf} onCheckedChange={(c) => setIpv6AddressAutoconf(c === true)} />
@@ -976,31 +954,31 @@ export function WwanModal({
           <TabsContent value="advanced" className="space-y-4 mt-4">
             <h4 className="text-sm font-medium text-foreground">{t("advanced.title")}</h4>
             <div className="space-y-2">
-              <Label>{t("advanced.mirrorIngress")}</Label>
+              <Label htmlFor="wwan-mirror-ingress">{t("advanced.mirrorIngress")}</Label>
               <InterfaceSelect
+                id="wwan-mirror-ingress"
                 value={mirrorIngress || "none"}
                 onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
-                interfaces={availableInterfaces}
                 noneOption={{ label: tc("none"), value: "none" }}
                 placeholder={tc("none")}
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("advanced.mirrorEgress")}</Label>
+              <Label htmlFor="wwan-mirror-egress">{t("advanced.mirrorEgress")}</Label>
               <InterfaceSelect
+                id="wwan-mirror-egress"
                 value={mirrorEgress || "none"}
                 onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
-                interfaces={availableInterfaces}
                 noneOption={{ label: tc("none"), value: "none" }}
                 placeholder={tc("none")}
               />
             </div>
             <div className="space-y-2">
-              <Label>{t("advanced.redirectTo")}</Label>
+              <Label htmlFor="wwan-redirect">{t("advanced.redirectTo")}</Label>
               <InterfaceSelect
+                id="wwan-redirect"
                 value={redirect || "none"}
                 onValueChange={(v) => setRedirect(v === "none" ? "" : v)}
-                interfaces={availableInterfaces}
                 noneOption={{ label: tc("none"), value: "none" }}
                 placeholder={tc("none")}
               />
@@ -1009,13 +987,13 @@ export function WwanModal({
         </Tabs>
 
         {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-4">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
+          <div className="mt-4">
+            <FormErrorLine message={error} />
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button onClick={handleSubmit} disabled={loading}>
