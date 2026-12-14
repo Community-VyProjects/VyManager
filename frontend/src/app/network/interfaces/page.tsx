@@ -521,7 +521,7 @@ function InterfacesPageInner() {
     try {
       const reads = new RefusedReads<InterfaceType>();
       const ethernetConfig = ethernetService.getConfig(refresh);
-      const ethernetRead = ethernetConfig.then(
+      const ethernetRead: Promise<boolean> = ethernetConfig.then(
         () => true,
         () => false,
       );
@@ -545,9 +545,12 @@ function InterfacesPageInner() {
         reads.read("loopback", loopbackService.getCapabilities()),
         reads.read("macsec", macsecService.getConfig()),
         reads.read("macsec", macsecService.getCapabilities()),
-        // After the ethernet read has re-read the device, so a reload re-reads it once;
-        // the bonding read re-reads it itself only when the ethernet read was refused.
-        reads.read("bonding", ethernetRead.then((ok) => bondingService.getConfig(refresh && !ok))),
+        // On a reload, after the ethernet read has re-read the device, so the device is read
+        // once; the bonding read re-reads it itself only when the ethernet read was refused.
+        reads.read(
+          "bonding",
+          refresh ? ethernetRead.then((ok) => bondingService.getConfig(!ok)) : bondingService.getConfig(),
+        ),
         reads.read("bonding", bondingService.getCapabilities()),
         reads.read("bridge", bridgeService.getConfig()),
         reads.read("bridge", bridgeService.getCapabilities()),

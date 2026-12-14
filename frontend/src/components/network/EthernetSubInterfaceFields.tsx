@@ -452,7 +452,11 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
                   variant="ghost"
                   size="icon"
                   onClick={() => setRow(index, { interfaces: row.interfaces.filter((_, j) => j !== ii) })}
-                  aria-label={t("fields.removePdInterface", { id: row.id || index + 1, name: iface.name || "—" })}
+                  aria-label={
+                    row.id
+                      ? t("fields.removePdInterface", { id: row.id, name: iface.name || "—" })
+                      : t("fields.removePdInterfaceRow", { position: index + 1, name: iface.name || "—" })
+                  }
                   disabled={disabled}
                 >
                   <X className="h-4 w-4" />

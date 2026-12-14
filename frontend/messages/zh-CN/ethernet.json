@@ -132,6 +132,7 @@
     "removePd": "移除前缀委派 {id}",
     "removePdRow": "移除前缀委派（第 {position} 行）",
     "removePdInterface": "从前缀委派 {id} 中移除 {name}",
+    "removePdInterfaceRow": "从前缀委派（第 {position} 行）中移除 {name}",
     "trafficMirroring": "镜像与重定向",
     "mirrorIngress": "入站流量镜像到",
     "mirrorEgress": "出站流量镜像到",

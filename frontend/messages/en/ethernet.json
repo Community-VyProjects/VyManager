@@ -132,6 +132,7 @@
     "removePd": "Remove prefix delegation {id}",
     "removePdRow": "Remove prefix delegation (row {position})",
     "removePdInterface": "Remove {name} from prefix delegation {id}",
+    "removePdInterfaceRow": "Remove {name} from prefix delegation (row {position})",
     "trafficMirroring": "Mirroring and redirect",
     "mirrorIngress": "Mirror ingress to",
     "mirrorEgress": "Mirror egress to",
