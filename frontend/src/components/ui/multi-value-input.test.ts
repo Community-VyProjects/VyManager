@@ -23,6 +23,8 @@ const CALLERS = [
   "src/components/service/monitoring/ZabbixModal.tsx",
   "src/components/service/monitoring/TelegrafPrometheusClientModal.tsx",
   "src/components/service/monitoring/PrometheusExporterModal.tsx",
+  "src/components/igmp-proxy/IgmpProxySetupModal.tsx",
+  "src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx",
 ];
 
 function sources(dir: string): string[] {
@@ -76,7 +78,7 @@ describe("multi-value input", () => {
     assert.ok(!src.includes("<InterfaceSelect"));
   });
 
-  it("gives every service chip list an editor and saves its pending text", () => {
+  it("gives every chip list an editor and saves its pending text", () => {
     const lists: [string, string, string][] = [
       ["src/components/service/conntrack-sync/ConntrackSyncModal.tsx", "draft.listen_addresses", "pendingListen"],
       ["src/components/service/conntrack-sync/ConntrackSyncModal.tsx", "draft.ignore_addresses", "pendingIgnore"],
@@ -90,13 +92,18 @@ describe("multi-value input", () => {
       ["src/components/service/monitoring/TelegrafPrometheusClientModal.tsx", "allowFrom", "pendingAllowFrom"],
       ["src/components/service/monitoring/PrometheusExporterModal.tsx", "listenAddresses", "pendingListen"],
       ["src/components/service/monitoring/PrometheusExporterModal.tsx", "ospfInstances", "pendingOspf"],
+      ["src/components/igmp-proxy/IgmpProxySetupModal.tsx", "upstreamAltSubnets", "pendingUpstreamAltSubnet"],
+      ["src/components/igmp-proxy/IgmpProxySetupModal.tsx", "upstreamWhitelists", "pendingUpstreamWhitelist"],
+      ["src/components/igmp-proxy/IgmpProxySetupModal.tsx", "downstreamWhitelists", "pendingDownstreamWhitelist"],
+      ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "altSubnets", "pendingAltSubnet"],
+      ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "whitelists", "pendingWhitelist"],
     ];
     for (const [file, values, pending] of lists) {
       const src = read(file);
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
       assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);
-      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance/.test(src), file);
+      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry/.test(src), file);
     }
   });
 
