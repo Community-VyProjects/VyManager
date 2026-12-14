@@ -43,7 +43,6 @@
     "loadPrefixListsFailed": "Failed to load IPv6 prefix lists"
   },
   "deleteModal": {
-    "removing": "Removing...",
     "interface": {
       "title": "Remove Interface",
       "description": "Are you sure you want to remove this PIMv6 interface? This will remove all PIMv6 and MLD settings for this interface.",
@@ -53,7 +52,7 @@
       "title": "Remove RP Address",
       "description": "Are you sure you want to remove this Rendezvous Point address? This will remove all associated multicast groups and prefix-list6 bindings.",
       "descriptionLast": "Are you sure you want to remove this rendezvous point (RP) address? It is the last RP address, so this also clears the RP keep alive timer.",
-      "failed": "Failed to delete rp-address"
+      "failed": "Failed to delete RP address"
     },
     "pim6": {
       "title": "Delete PIMv6",
@@ -82,7 +81,7 @@
     "queryInterval": "Query Interval (seconds)",
     "lastMemberQueryCount": "Last Member Query Count",
     "joinGroups": "MLD Join Groups",
-    "sourceAddresses": "Source Addresses:",
+    "joinSources": "Source addresses for {group}",
     "addSourcePlaceholder": "Add IPv6 source address",
     "groupPlaceholder": "e.g. ff3e::1234",
     "lastMemberQueryIntervalReadOnly": "Last member query interval: {value} ms",

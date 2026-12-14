@@ -15,26 +15,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { ScrollArea } from "@/components/ui/scroll-area";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import type { Pim6Capabilities, Pim6Interface, Pim6MldJoin, Pim6RangeKey } from "@/lib/api/pim6";
 import { pimProblemArgs, pimRange, pimText } from "@/lib/api/pim-save-ops";
 import {
   pim6InterfaceProblem,
-  pim6JoinSourcesWithDraft,
-  pim6JoinsWithDraft,
+  pim6JoinsForGroups,
   type Pim6InterfaceDraft,
   type Pim6Problem,
 } from "@/lib/api/pim6-save-ops";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import { NONE_SENTINEL } from "@/lib/named-list-select-options";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import type { ApiError } from "@/lib/types/api";
 
 interface Pim6InterfaceModalProps {
@@ -102,9 +96,9 @@ export function Pim6InterfaceModal({
   const [mldJoins, setMldJoins] = useState<Pim6MldJoin[]>(
     mld?.joins.map((j) => ({ group: j.group, sources: [...j.sources] })) ?? [],
   );
-  const [newJoinGroup, setNewJoinGroup] = useState("");
-  // Typed source address per join row (by row index).
-  const [sourceDrafts, setSourceDrafts] = useState<Record<number, string>>({});
+  const [pendingJoinGroup, setPendingJoinGroup] = useState("");
+  // Text in each join's source add box, by join group.
+  const [pendingSources, setPendingSources] = useState<Record<string, string>>({});
 
   // UI state
   const [loading, setLoading] = useState(false);
@@ -116,6 +110,11 @@ export function Pim6InterfaceModal({
     return range ? `${range.min}-${range.max}` : "";
   };
 
+  const versionRange = pimRange(capabilities, "mld_version");
+  const mldVersions = versionRange
+    ? Array.from({ length: versionRange.max - versionRange.min + 1 }, (_, i) => String(versionRange.min + i))
+    : [];
+
   const problemText = (problem: Pim6Problem) => t(`validation.${problem.key}`, pimProblemArgs(problem));
 
   const handleOpenChange = (next: boolean) => {
@@ -123,71 +122,36 @@ export function Pim6InterfaceModal({
     onOpenChange(next);
   };
 
-  // MLD join management (draft edits, saved with the form)
-  const handleAddJoin = () => {
-    if (loading) return;
-    const { joins, problem } = pim6JoinsWithDraft(mldJoins, newJoinGroup);
-    if (problem) {
-      setError(problemText(problem));
-      return;
-    }
-    setMldJoins(joins);
-    setNewJoinGroup("");
+  /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
     setError(null);
   };
 
-  const handleRemoveJoin = (index: number) => {
-    if (loading) return;
-    setMldJoins(mldJoins.filter((_, i) => i !== index));
-    // Row drafts follow their row.
-    setSourceDrafts((prev) => {
-      const next: Record<number, string> = {};
-      for (const [key, value] of Object.entries(prev)) {
-        const i = Number(key);
-        if (i < index) next[i] = value;
-        else if (i > index) next[i - 1] = value;
-      }
-      return next;
-    });
+  // MLD joins (draft edits, saved with the form). A join group is a tag with its own source list.
+  const joinGroups = mldJoins.map((j) => j.group);
+
+  const setJoinGroups = (groups: string[]) => {
+    setMldJoins(pim6JoinsForGroups(mldJoins, groups));
+    // A removed group takes the text of its source add box with it.
+    setPendingSources((prev) => Object.fromEntries(Object.entries(prev).filter(([group]) => groups.includes(group))));
   };
 
-  const handleAddJoinSource = (joinIndex: number) => {
-    if (loading) return;
-    const { join, problem } = pim6JoinSourcesWithDraft(mldJoins[joinIndex], sourceDrafts[joinIndex] ?? "");
-    if (problem) {
-      setError(problemText(problem));
-      return;
-    }
-    setMldJoins(mldJoins.map((j, i) => (i === joinIndex ? join : j)));
-    setSourceDrafts((prev) => ({ ...prev, [joinIndex]: "" }));
-    setError(null);
-  };
+  const setJoinSources = (group: string) => (sources: string[]) =>
+    setMldJoins(mldJoins.map((j) => (j.group === group ? { ...j, sources } : j)));
 
-  const handleRemoveJoinSource = (joinIndex: number, sourceIndex: number) => {
-    if (loading) return;
-    setMldJoins(mldJoins.map((j, i) => (
-      i === joinIndex ? { ...j, sources: j.sources.filter((_, s) => s !== sourceIndex) } : j
-    )));
-  };
+  // A join group is free text until the save check, so it is only read as an own key.
+  const pendingSource = (group: string) => (Object.hasOwn(pendingSources, group) ? pendingSources[group] : "");
 
-  /** The joins with every typed-but-not-added value folded in, or the keyed problem. */
-  const foldJoinDrafts = (): { joins: Pim6MldJoin[]; problem: Pim6Problem | null } => {
-    let joins: Pim6MldJoin[] = [];
-    for (const [index, join] of mldJoins.entries()) {
-      const folded = pim6JoinSourcesWithDraft(join, sourceDrafts[index] ?? "");
-      if (folded.problem) return { joins: mldJoins, problem: folded.problem };
-      joins = [...joins, folded.join];
-    }
-    return pim6JoinsWithDraft(joins, newJoinGroup);
-  };
+  const setPendingSource = (group: string) => (text: string) =>
+    setPendingSources((prev) => ({ ...prev, [group]: text }));
 
   const handleSubmit = async () => {
-    const folded = mldEnabled ? foldJoinDrafts() : { joins: mldJoins, problem: null };
-    if (folded.problem) {
-      setActiveTab(pim6ProblemTab(folded.problem));
-      setError(problemText(folded.problem));
-      return;
-    }
+    // A group or source typed but not added with + is saved too, not dropped.
+    const joins = pim6JoinsForGroups(mldJoins, withPendingValue(joinGroups, pendingJoinGroup)).map((join) => ({
+      ...join,
+      sources: withPendingValue(join.sources, pendingSource(join.group)),
+    }));
     const iface: Pim6InterfaceDraft = {
       name,
       dr_priority: drPriority,
@@ -203,7 +167,7 @@ export function Pim6InterfaceModal({
             last_member_query_interval: removeLmqi ? "" : loadedLmqi,
             max_response_time: removeMaxResponse ? "" : loadedMaxResponse,
             version: mldVersion,
-            joins: folded.joins,
+            joins,
           }
         : null,
     };
@@ -216,9 +180,9 @@ export function Pim6InterfaceModal({
     try {
       setLoading(true);
       setError(null);
-      setMldJoins(folded.joins);
-      setNewJoinGroup("");
-      setSourceDrafts({});
+      setMldJoins(joins);
+      setPendingJoinGroup("");
+      setPendingSources({});
       await onSubmit(iface);
       onOpenChange(false);
     } catch (err) {
@@ -257,7 +221,7 @@ export function Pim6InterfaceModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col overflow-hidden">
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("interfaceModal.editTitle") : t("interfaceModal.addTitle")}
@@ -269,231 +233,137 @@ export function Pim6InterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="flex flex-col flex-1 min-h-0">
+        <Tabs value={activeTab} onValueChange={setActiveTab}>
           <TabsList className="grid w-full grid-cols-2">
             <TabsTrigger value="pim6">{t("interfaceModal.tabPim6")}</TabsTrigger>
             <TabsTrigger value="mld">{t("interfaceModal.tabMld")}</TabsTrigger>
           </TabsList>
 
-          <ScrollArea className="flex-1 min-h-0 pr-4 mt-2">
-            {/* PIMv6 Settings Tab */}
-            <TabsContent value="pim6" className="mt-0">
-              <div className="space-y-5 pb-2">
-                {/* Interface Name */}
-                <div className="space-y-2">
-                  <Label htmlFor="pim6-iface-name">{t("interfaceModal.interface")}</Label>
-                  <InterfaceSelect
-                    id="pim6-iface-name"
-                    value={name}
-                    onValueChange={setName}
-                    disabled={isEditMode || loading}
-                    className={isEditMode ? "bg-muted" : ""}
-                    placeholder={tc("selectInterface")}
-                    filter={(item) => isEditMode || !configuredInterfaces.includes(item.name)}
-                  />
-                </div>
-
-                {numberInput("pim6-dr-priority", t("interfaceModal.drPriority"), drPriority, setDrPriority, "dr_priority", loading)}
-                {numberInput("pim6-hello", t("interfaceModal.helloInterval"), hello, setHello, "hello", loading)}
-
-                {/* Flags */}
-                <div className="space-y-3">
-                  <Label>{t("interfaceModal.flags")}</Label>
-                  <div className="space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="pim6-passive" checked={passive} disabled={loading} onCheckedChange={(c) => setPassive(!!c)} />
-                      <Label htmlFor="pim6-passive">{t("interfaceModal.passive")}</Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox id="pim6-no-bsm" checked={noBsm} disabled={loading} onCheckedChange={(c) => setNoBsm(!!c)} />
-                      <Label htmlFor="pim6-no-bsm">{t("interfaceModal.noBsm")}</Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="pim6-no-unicast-bsm"
-                        checked={noUnicastBsm}
-                        disabled={loading}
-                        onCheckedChange={(c) => setNoUnicastBsm(!!c)}
-                      />
-                      <Label htmlFor="pim6-no-unicast-bsm">{t("interfaceModal.noUnicastBsm")}</Label>
-                    </div>
-                  </div>
-                </div>
+          {/* PIMv6 Settings Tab */}
+          <TabsContent value="pim6" className="mt-2">
+            <div className="space-y-5 pb-2">
+              {/* Interface Name */}
+              <div className="space-y-2">
+                <Label htmlFor="pim6-iface-name">{t("interfaceModal.interface")}</Label>
+                <InterfaceSelect
+                  id="pim6-iface-name"
+                  value={name}
+                  onValueChange={setName}
+                  disabled={isEditMode || loading}
+                  className={isEditMode ? "bg-muted" : ""}
+                  placeholder={tc("selectInterface")}
+                  filter={(item) => isEditMode || !configuredInterfaces.includes(item.name)}
+                />
               </div>
-            </TabsContent>
 
-            {/* MLD Settings Tab */}
-            <TabsContent value="mld" className="mt-0">
-              <div className="space-y-5 pb-2">
-                {/* MLD node */}
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="mld-enable"
-                    checked={mldEnabled}
-                    disabled={loading}
-                    onCheckedChange={(c) => setMldEnabled(!!c)}
-                  />
-                  <Label htmlFor="mld-enable">{t("interfaceModal.enableMld")}</Label>
-                </div>
+              {numberInput("pim6-dr-priority", t("interfaceModal.drPriority"), drPriority, setDrPriority, "dr_priority", loading)}
+              {numberInput("pim6-hello", t("interfaceModal.helloInterval"), hello, setHello, "hello", loading)}
 
-                {/* Disable MLD */}
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="mld-disable"
-                    checked={mldDisabled}
-                    disabled={mldOff}
-                    onCheckedChange={(c) => setMldDisabled(!!c)}
-                  />
-                  <Label htmlFor="mld-disable">{t("interfaceModal.disableMld")}</Label>
-                </div>
-
-                {/* MLD Version */}
+              {/* Flags */}
+              <div className="space-y-3" role="group" aria-labelledby="pim6-iface-flags">
+                <p id="pim6-iface-flags" className="text-sm font-medium leading-none">{t("interfaceModal.flags")}</p>
                 <div className="space-y-2">
-                  <Label htmlFor="mld-version">{t("interfaceModal.mldVersion")}</Label>
-                  <Select
-                    value={mldVersion || NONE_SENTINEL}
-                    onValueChange={(v) => setMldVersion(v === NONE_SENTINEL ? "" : v)}
-                    disabled={mldOff}
-                  >
-                    <SelectTrigger id="mld-version">
-                      <SelectValue placeholder={tc("default")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value={NONE_SENTINEL}>{tc("default")}</SelectItem>
-                      <SelectItem value="1">{t("interfaceModal.version", { version: "1" })}</SelectItem>
-                      <SelectItem value="2">{t("interfaceModal.version", { version: "2" })}</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {numberInput("mld-interval", t("interfaceModal.queryInterval"), mldInterval, setMldInterval,
-                    "mld_interval", mldOff)}
-                  {numberInput("mld-lmqc", t("interfaceModal.lastMemberQueryCount"), mldLastMemberQueryCount,
-                    setMldLastMemberQueryCount, "last_member_query_count", mldOff)}
-                </div>
-
-                {loadedLmqi && readOnlyLeaf("mld-lmqi-remove", t("interfaceModal.lastMemberQueryIntervalReadOnly",
-                  { value: loadedLmqi }), t("interfaceModal.removeLastMemberQueryInterval"), removeLmqi, setRemoveLmqi)}
-                {loadedMaxResponse && readOnlyLeaf("mld-max-response-remove", t("interfaceModal.maxResponseTimeReadOnly",
-                  { value: loadedMaxResponse }), t("interfaceModal.removeMaxResponseTime"), removeMaxResponse, setRemoveMaxResponse)}
-
-                {/* MLD Joins */}
-                <div className="space-y-3">
-                  <div>
-                    <Label htmlFor="mld-join-group">{t("interfaceModal.joinGroups")}</Label>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox id="pim6-passive" checked={passive} disabled={loading} onCheckedChange={(c) => setPassive(!!c)} />
+                    <Label htmlFor="pim6-passive">{t("interfaceModal.passive")}</Label>
                   </div>
-
-                  {mldJoins.map((join, joinIndex) => (
-                    <div key={joinIndex} className="rounded-lg border p-3 space-y-2">
-                      <div className="flex items-center justify-between">
-                        <span className="font-mono text-sm font-medium">{join.group}</span>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-7 w-7 text-destructive hover:text-destructive"
-                          aria-label={tc("delete")}
-                          disabled={mldOff}
-                          onClick={() => handleRemoveJoin(joinIndex)}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </div>
-
-                      {/* Sources for this join */}
-                      {join.sources.length > 0 && (
-                        <div className="ml-2 space-y-1">
-                          <p className="text-xs text-muted-foreground">{t("interfaceModal.sourceAddresses")}</p>
-                          {join.sources.map((src, srcIndex) => (
-                            <div key={srcIndex} className="flex items-center gap-2">
-                              <span className="flex-1 px-2 py-1 rounded border bg-muted font-mono text-xs">{src}</span>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                className="h-6 w-6 text-destructive hover:text-destructive"
-                                aria-label={tc("delete")}
-                                disabled={mldOff}
-                                onClick={() => handleRemoveJoinSource(joinIndex, srcIndex)}
-                              >
-                                <X className="h-3 w-3" />
-                              </Button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {/* Add source to this join */}
-                      <div className="flex items-center gap-2 ml-2">
-                        <Input
-                          value={sourceDrafts[joinIndex] ?? ""}
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            setSourceDrafts((prev) => ({ ...prev, [joinIndex]: value }));
-                            setError(null);
-                          }}
-                          placeholder={t("interfaceModal.addSourcePlaceholder")}
-                          className="h-8 text-xs font-mono"
-                          disabled={mldOff}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter") {
-                              e.preventDefault();
-                              handleAddJoinSource(joinIndex);
-                            }
-                          }}
-                        />
-                        <Button
-                          variant="outline"
-                          size="icon"
-                          className="h-8 w-8 shrink-0"
-                          aria-label={tc("add")}
-                          disabled={mldOff || !(sourceDrafts[joinIndex] ?? "").trim()}
-                          onClick={() => handleAddJoinSource(joinIndex)}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {/* Add new join group */}
-                  <div className="flex items-center gap-2">
-                    <Input
-                      id="mld-join-group"
-                      value={newJoinGroup}
-                      onChange={(e) => { setNewJoinGroup(e.target.value); setError(null); }}
-                      placeholder={t("interfaceModal.groupPlaceholder")}
-                      className="font-mono"
-                      disabled={mldOff}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          handleAddJoin();
-                        }
-                      }}
+                  <div className="flex items-center space-x-2">
+                    <Checkbox id="pim6-no-bsm" checked={noBsm} disabled={loading} onCheckedChange={(c) => setNoBsm(!!c)} />
+                    <Label htmlFor="pim6-no-bsm">{t("interfaceModal.noBsm")}</Label>
+                  </div>
+                  <div className="flex items-center space-x-2">
+                    <Checkbox
+                      id="pim6-no-unicast-bsm"
+                      checked={noUnicastBsm}
+                      disabled={loading}
+                      onCheckedChange={(c) => setNoUnicastBsm(!!c)}
                     />
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="shrink-0"
-                      aria-label={tc("add")}
-                      disabled={mldOff || !newJoinGroup.trim()}
-                      onClick={handleAddJoin}
-                    >
-                      <Plus className="h-4 w-4" />
-                    </Button>
+                    <Label htmlFor="pim6-no-unicast-bsm">{t("interfaceModal.noUnicastBsm")}</Label>
                   </div>
                 </div>
               </div>
-            </TabsContent>
-          </ScrollArea>
+            </div>
+          </TabsContent>
+
+          {/* MLD Settings Tab */}
+          <TabsContent value="mld" className="mt-2">
+            <div className="space-y-5 pb-2">
+              {/* MLD node */}
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="mld-enable"
+                  checked={mldEnabled}
+                  disabled={loading}
+                  onCheckedChange={(c) => setMldEnabled(!!c)}
+                />
+                <Label htmlFor="mld-enable">{t("interfaceModal.enableMld")}</Label>
+              </div>
+
+              {/* Disable MLD */}
+              <div className="flex items-center space-x-2">
+                <Checkbox
+                  id="mld-disable"
+                  checked={mldDisabled}
+                  disabled={mldOff}
+                  onCheckedChange={(c) => setMldDisabled(!!c)}
+                />
+                <Label htmlFor="mld-disable">{t("interfaceModal.disableMld")}</Label>
+              </div>
+
+              {/* MLD Version */}
+              <div className="space-y-2">
+                <Label htmlFor="mld-version">{t("interfaceModal.mldVersion")}</Label>
+                <NamedListSelect
+                  id="mld-version"
+                  value={mldVersion}
+                  names={mldVersions}
+                  labels={Object.fromEntries(mldVersions.map((v) => [v, t("interfaceModal.version", { version: v })]))}
+                  noneLabel={tc("default")}
+                  disabled={mldOff}
+                  onValueChange={setMldVersion}
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {numberInput("mld-interval", t("interfaceModal.queryInterval"), mldInterval, setMldInterval,
+                  "mld_interval", mldOff)}
+                {numberInput("mld-lmqc", t("interfaceModal.lastMemberQueryCount"), mldLastMemberQueryCount,
+                  setMldLastMemberQueryCount, "last_member_query_count", mldOff)}
+              </div>
+
+              {loadedLmqi && readOnlyLeaf("mld-lmqi-remove", t("interfaceModal.lastMemberQueryIntervalReadOnly",
+                { value: loadedLmqi }), t("interfaceModal.removeLastMemberQueryInterval"), removeLmqi, setRemoveLmqi)}
+              {loadedMaxResponse && readOnlyLeaf("mld-max-response-remove", t("interfaceModal.maxResponseTimeReadOnly",
+                { value: loadedMaxResponse }), t("interfaceModal.removeMaxResponseTime"), removeMaxResponse, setRemoveMaxResponse)}
+
+              {/* MLD Joins */}
+              <MultiValueInput
+                id="mld-join-group"
+                label={t("interfaceModal.joinGroups")}
+                values={joinGroups}
+                onChange={editList(setJoinGroups)}
+                draft={pendingJoinGroup}
+                onDraftChange={editList(setPendingJoinGroup)}
+                placeholder={t("interfaceModal.groupPlaceholder")}
+                disabled={mldOff}
+              />
+              {mldJoins.map((join) => (
+                <MultiValueInput
+                  key={join.group}
+                  label={t("interfaceModal.joinSources", { group: join.group })}
+                  values={join.sources}
+                  onChange={editList(setJoinSources(join.group))}
+                  draft={pendingSource(join.group)}
+                  onDraftChange={editList(setPendingSource(join.group))}
+                  placeholder={t("interfaceModal.addSourcePlaceholder")}
+                  disabled={mldOff}
+                />
+              ))}
+            </div>
+          </TabsContent>
         </Tabs>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>

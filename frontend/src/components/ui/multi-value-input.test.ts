@@ -27,6 +27,21 @@ const CALLERS = [
   "src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx",
   "src/components/pim/PimRpAddressModal.tsx",
   "src/components/pim/PimInterfaceModal.tsx",
+  "src/components/pim6/Pim6RpAddressModal.tsx",
+  "src/components/pim6/Pim6InterfaceModal.tsx",
+  "src/components/vpn/l2tp/IPPoolModal.tsx",
+  "src/components/high-availability/VrrpGroupModal.tsx",
+  "src/components/load-balancing/HAProxyRuleModal.tsx",
+  "src/components/interfaces/WwanModal.tsx",
+  "src/components/interfaces/WirelessModal.tsx",
+  "src/components/interfaces/CreatePseudoEthernetModal.tsx",
+  "src/components/interfaces/CreateVirtualEthernetModal.tsx",
+];
+// Screens that also draw badges which are not chips (a backend's mode, a VLAN id in a table).
+const CALLERS_WITH_OTHER_BADGES = [
+  "src/components/load-balancing/HAProxyServiceModal.tsx",
+  "src/components/interfaces/EditPseudoEthernetModal.tsx",
+  "src/components/interfaces/EditVirtualEthernetModal.tsx",
 ];
 
 function sources(dir: string): string[] {
@@ -72,6 +87,13 @@ describe("multi-value input", () => {
       // Chips are drawn only by the shared editors, never by the screen itself.
       assert.ok(!src.includes("<Badge"), file);
     }
+    for (const file of CALLERS_WITH_OTHER_BADGES) {
+      const src = read(file);
+      assert.ok(src.includes('import { MultiValueInput } from "@/components/ui/multi-value-input";'), file);
+      assert.ok(src.includes("<MultiValueInput"), file);
+      // A chip is a badge holding a remove button; the badges left here hold none.
+      assert.doesNotMatch(src, /<Badge\b[^>]*>(?:(?!<\/Badge>)[\s\S])*<button/, file);
+    }
   });
 
   it("picks listen interfaces with the shared interface multi-select", () => {
@@ -101,13 +123,79 @@ describe("multi-value input", () => {
       ["src/components/igmp-proxy/IgmpProxyInterfaceModal.tsx", "whitelists", "pendingWhitelist"],
       ["src/components/pim/PimRpAddressModal.tsx", "groups", "pendingGroup"],
       ["src/components/pim/PimInterfaceModal.tsx", "joinGroups", "pendingJoinGroup"],
+      ["src/components/pim6/Pim6RpAddressModal.tsx", "groups", "pendingGroup"],
+      ["src/components/pim6/Pim6InterfaceModal.tsx", "joinGroups", "pendingJoinGroup"],
+      ["src/components/vpn/l2tp/IPPoolModal.tsx", "ranges", "pendingRange"],
+      ["src/components/high-availability/VrrpGroupModal.tsx", "draft.peer_addresses", "pendingPeer"],
+      ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.domain_names", "pending.domain"],
+      ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_begin", "pending.begin"],
+      ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_end", "pending.end"],
+      ["src/components/load-balancing/HAProxyRuleModal.tsx", "form.url_path_exact", "pending.exact"],
+      ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "pending.address"],
+      ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.ssl_certificates", "pending.cert"],
+      ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.http_compression_mime_types", "pending.mime"],
+      ["src/components/interfaces/WwanModal.tsx", "addresses", "pendingAddress"],
+      ["src/components/interfaces/WwanModal.tsx", "dhcpReject", "pendingReject"],
+      ["src/components/interfaces/WwanModal.tsx", "dhcpv6Pd", "pendingPd"],
+      ["src/components/interfaces/WwanModal.tsx", "ipv6AddressEui64", "pendingEui64"],
+      ["src/components/interfaces/WirelessModal.tsx", "wepKeys", "pending.wepKey"],
+      ["src/components/interfaces/WirelessModal.tsx", "acceptMacs", "pending.acceptMac"],
+      ["src/components/interfaces/WirelessModal.tsx", "denyMacs", "pending.denyMac"],
+      ["src/components/interfaces/WirelessModal.tsx", "addresses", "pending.address"],
+      ["src/components/interfaces/WirelessModal.tsx", "ipv6Eui64", "pending.eui64"],
+      ["src/components/interfaces/CreatePseudoEthernetModal.tsx", "addresses", "addressInput"],
+      ["src/components/interfaces/CreatePseudoEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
+      ["src/components/interfaces/CreatePseudoEthernetModal.tsx", "ipv6Eui64", "ipv6Eui64Input"],
+      ["src/components/interfaces/EditPseudoEthernetModal.tsx", "addresses", "addressInput"],
+      ["src/components/interfaces/EditPseudoEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
+      ["src/components/interfaces/EditPseudoEthernetModal.tsx", "ipv6Eui64", "ipv6Eui64Input"],
+      ["src/components/interfaces/EditPseudoEthernetModal.tsx", "form.addresses", "form.addressInput"],
+      ["src/components/interfaces/CreateVirtualEthernetModal.tsx", "addresses", "addressInput"],
+      ["src/components/interfaces/CreateVirtualEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
+      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "addresses", "addressInput"],
+      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
+      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.addresses", "form.addressInput"],
+      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.dhcpReject", "form.dhcpRejectInput"],
+      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.ipv6Eui64", "form.ipv6Eui64Input"],
     ];
     for (const [file, values, pending] of lists) {
       const src = read(file);
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
       assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);
-      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts/.test(src), file);
+      // The wireless RADIUS server rows are objects with their own Add button and message key.
+      const code = src.replaceAll('t("security.addServer")', "");
+      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(code), file);
+    }
+  });
+
+  it("keeps the add-box text of a VLAN sub-interface form when the form is kept", () => {
+    const peth = read("src/components/interfaces/EditPseudoEthernetModal.tsx");
+    assert.equal(peth.match(/withPendingAddress\(newVif\)/g)?.length, 2);
+    const veth = read("src/components/interfaces/EditVirtualEthernetModal.tsx");
+    assert.equal(veth.match(/withPendingVifLists\(newVif\)/g)?.length, 2);
+    assert.equal(veth.match(/withPendingVifLists\(newVifS\)/g)?.length, 2);
+    assert.ok(veth.includes("vif_c: [...vs.vif_c, withPendingAddress(newVifC)]"));
+    assert.ok(veth.includes("values={newVifC.addresses}"));
+    assert.ok(veth.includes("draft={newVifC.addressInput}"));
+    assert.ok(veth.includes("...withPendingAddress(form),"));
+  });
+
+  it("lets the interface pickers of the WWAN and pseudo-ethernet modals load and report their own list", () => {
+    for (const file of ["WwanModal", "CreatePseudoEthernetModal", "EditPseudoEthernetModal"]) {
+      const src = read(`src/components/interfaces/${file}.tsx`);
+      assert.ok(!src.includes("getAllInterfaces"), file);
+      assert.ok(!src.includes("allInterfaces") && !src.includes("interfaces={availableInterfaces}"), file);
+    }
+  });
+
+  it("shows the save error of every converted dialog through the shared error line and keeps it open mid-save", () => {
+    for (const file of [...CALLERS.slice(CALLERS.indexOf("src/components/pim6/Pim6RpAddressModal.tsx")), ...CALLERS_WITH_OTHER_BADGES]) {
+      const src = read(file);
+      assert.ok(src.includes("<FormErrorLine message={error} />"), file);
+      assert.ok(!src.includes("AlertCircle"), file);
+      assert.ok(!src.includes("err instanceof Error"), file);
+      assert.ok(!src.includes("ScrollArea"), file);
     }
   });
 

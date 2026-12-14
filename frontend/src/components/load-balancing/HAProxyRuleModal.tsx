@@ -9,16 +9,19 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Separator } from "@/components/ui/separator";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
-import { AlertCircle, Loader2, Plus, X } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import {
   lbService, LBServiceRule, LBBackendRule, LBCapabilities,
 } from "@/lib/api/load-balancing";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 // ============================================================================
 // Shared form type (covers both service and backend rules)
@@ -34,18 +37,25 @@ interface RuleForm {
   url_path_exact: string[];
   set_action: "" | "backend" | "server" | "redirect";
   set_value: string;  // backend name, server name, or redirect URL
-  new_domain: string;
-  new_url_begin: string;
-  new_url_end: string;
-  new_url_exact: string;
 }
+
+/** Text in each chip list's add box; a save merges it into its list. */
+interface PendingValues {
+  domain: string;
+  begin: string;
+  end: string;
+  exact: string;
+}
+
+// Example paths shown in the empty add boxes; path text, the same in every locale.
+const URL_PATH_EXAMPLES = { begin: "/api", end: ".php", exact: "/login" } as const;
+
+const NO_PENDING: PendingValues = { domain: "", begin: "", end: "", exact: "" };
 
 const emptyForm = (): RuleForm => ({
   rule_id: "", domain_names: [], wildcard_domain: false, ssl: "",
   url_path_begin: [], url_path_end: [], url_path_exact: [],
   set_action: "", set_value: "",
-  new_domain: "",
-  new_url_begin: "", new_url_end: "", new_url_exact: "",
 });
 
 function serviceRuleToForm(r: LBServiceRule): RuleForm {
@@ -59,8 +69,6 @@ function serviceRuleToForm(r: LBServiceRule): RuleForm {
     url_path_exact: [...r.url_path.exact],
     set_action: r.set.backend ? "backend" : r.set.redirect_location ? "redirect" : "",
     set_value: r.set.backend ?? r.set.redirect_location ?? "",
-    new_domain: "",
-    new_url_begin: "", new_url_end: "", new_url_exact: "",
   };
 }
 
@@ -75,8 +83,6 @@ function backendRuleToForm(r: LBBackendRule): RuleForm {
     url_path_exact: [...r.url_path.exact],
     set_action: r.set.server ? "server" : r.set.redirect_location ? "redirect" : "",
     set_value: r.set.server ?? r.set.redirect_location ?? "",
-    new_domain: "",
-    new_url_begin: "", new_url_end: "", new_url_exact: "",
   };
 }
 
@@ -141,6 +147,7 @@ export function HAProxyRuleModal({
   const wildcardSupported = capabilities?.features.backend_rule_wildcard_domain.supported ?? false;
 
   const [form, setForm] = useState<RuleForm>(emptyForm);
+  const [pending, setPending] = useState<PendingValues>(NO_PENDING);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -154,6 +161,7 @@ export function HAProxyRuleModal({
       } else {
         setForm({ ...emptyForm(), rule_id: String(nextRuleId) });
       }
+      setPending(NO_PENDING);
       setError(null);
     }
   }, [open, rule, type, nextRuleId]);
@@ -161,40 +169,46 @@ export function HAProxyRuleModal({
   const set = <K extends keyof RuleForm>(key: K, val: RuleForm[K]) =>
     setForm((f) => ({ ...f, [key]: val }));
 
-  // ---- Array field helpers ----
-  const addItem = (
-    field: "domain_names" | "url_path_begin" | "url_path_end" | "url_path_exact",
-    tempKey: "new_domain" | "new_url_begin" | "new_url_end" | "new_url_exact",
-  ) => {
-    const val = form[tempKey].trim();
-    if (!val || (form[field] as string[]).includes(val)) return;
-    setForm((f) => ({
-      ...f,
-      [field]: [...(f[field] as string[]), val],
-      [tempKey]: "",
-    }));
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const setList = (key: "domain_names" | "url_path_begin" | "url_path_end" | "url_path_exact") => (values: string[]) => {
+    set(key, values);
+    setError(null);
   };
 
-  const removeItem = (
-    field: "domain_names" | "url_path_begin" | "url_path_end" | "url_path_exact",
-    val: string,
-  ) =>
-    setForm((f) => ({ ...f, [field]: (f[field] as string[]).filter((v) => v !== val) }));
+  const setPendingValue = (key: keyof PendingValues) => (text: string) => {
+    setPending((prev) => ({ ...prev, [key]: text }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
   // ---- Submit ----
   const handleSubmit = async () => {
+    // A value typed but not added with + is saved too, not dropped.
+    const saved: RuleForm = {
+      ...form,
+      domain_names: withPendingValue(form.domain_names, pending.domain),
+      url_path_begin: withPendingValue(form.url_path_begin, pending.begin),
+      url_path_end: withPendingValue(form.url_path_end, pending.end),
+      url_path_exact: withPendingValue(form.url_path_exact, pending.exact),
+    };
     setLoading(true);
     setError(null);
+    setForm(saved);
+    setPending(NO_PENDING);
     try {
       if (type === "service") {
-        const newRule = formToServiceRule(form);
+        const newRule = formToServiceRule(saved);
         if (isEdit) {
           await lbService.updateServiceRule(entityName, rule as LBServiceRule, newRule);
         } else {
           await lbService.addServiceRule(entityName, newRule);
         }
       } else {
-        const newRule = formToBackendRule(form);
+        const newRule = formToBackendRule(saved);
         if (isEdit) {
           await lbService.updateBackendRule(entityName, rule as LBBackendRule, newRule);
         } else {
@@ -204,7 +218,7 @@ export function HAProxyRuleModal({
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError((err as ApiError).message || tc("operationFailed"));
     } finally {
       setLoading(false);
     }
@@ -214,8 +228,8 @@ export function HAProxyRuleModal({
   const actionPlaceholder = type === "service" ? t("ruleModal.backendName") : t("ruleModal.serverName");
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("ruleModal.editTitle", { id: String(rule?.rule_id) }) : t("ruleModal.addTitle")}</DialogTitle>
           <DialogDescription>
@@ -228,38 +242,22 @@ export function HAProxyRuleModal({
           <div className="space-y-4">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{t("matchConditions")}</p>
 
-            {/* Domain Names */}
-            <div className="space-y-1.5">
-              <Label className="text-sm">{t("ruleModal.domainNames")}</Label>
-              <div className="flex gap-2">
-                <Input
-                  value={form.new_domain}
-                  onChange={(e) => set("new_domain", e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addItem("domain_names", "new_domain"))}
-                  placeholder="example.com"
-                />
-                <Button type="button" variant="outline" size="sm" onClick={() => addItem("domain_names", "new_domain")}>
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-              {form.domain_names.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {form.domain_names.map((d) => (
-                    <Badge key={d} variant="secondary" className="gap-1 pr-1">
-                      {d}
-                      <button onClick={() => removeItem("domain_names", d)} className="hover:text-destructive">
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              )}
-            </div>
+            <MultiValueInput
+              id="haproxy-rule-domain"
+              label={t("ruleModal.domainNames")}
+              values={form.domain_names}
+              onChange={setList("domain_names")}
+              draft={pending.domain}
+              onDraftChange={setPendingValue("domain")}
+              placeholder="example.com"
+              disabled={loading}
+            />
 
             {wildcardSupported && (
               <label className="flex items-center gap-2 text-sm cursor-pointer">
                 <Checkbox
                   checked={form.wildcard_domain}
+                  disabled={loading}
                   onCheckedChange={(c) => set("wildcard_domain", !!c)}
                 />
                 {t("ruleModal.matchSubdomains")}
@@ -268,12 +266,13 @@ export function HAProxyRuleModal({
 
             {/* SSL Match */}
             <div className="space-y-1.5">
-              <Label className="text-sm">{t("ruleModal.sslMatch")}</Label>
+              <Label htmlFor="haproxy-rule-ssl" className="text-sm">{t("ruleModal.sslMatch")}</Label>
               <Select
                 value={form.ssl || "_none"}
                 onValueChange={(v) => set("ssl", v === "_none" ? "" : v)}
+                disabled={loading}
               >
-                <SelectTrigger><SelectValue placeholder={tc("none")} /></SelectTrigger>
+                <SelectTrigger id="haproxy-rule-ssl"><SelectValue placeholder={tc("none")} /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="_none">{tc("none")}</SelectItem>
                   <SelectItem value="hello">{t("ruleModal.sslHello")}</SelectItem>
@@ -282,51 +281,48 @@ export function HAProxyRuleModal({
             </div>
 
             {/* URL Path */}
-            <div className="space-y-3">
-              <Label className="text-sm">{t("ruleModal.urlPath")}</Label>
-              {(
-                [
-                  { kind: "begin", tempKey: "new_url_begin", field: "url_path_begin", label: "beginsWith", placeholder: "/api" },
-                  { kind: "end",   tempKey: "new_url_end",   field: "url_path_end",   label: "endsWith",   placeholder: ".php" },
-                  { kind: "exact", tempKey: "new_url_exact", field: "url_path_exact", label: "exactMatch", placeholder: "/login" },
-                ] as const
-              ).map(({ tempKey, field, label, placeholder }) => (
-                <div key={field} className="space-y-1">
-                  <span className="text-xs text-muted-foreground">{t(`ruleModal.${label}`)}</span>
-                  <div className="flex gap-2">
-                    <Input
-                      value={form[tempKey]}
-                      onChange={(e) => set(tempKey, e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addItem(field, tempKey))}
-                      placeholder={placeholder}
-                    />
-                    <Button type="button" variant="outline" size="sm" onClick={() => addItem(field, tempKey)}>
-                      <Plus className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  {(form[field] as string[]).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {(form[field] as string[]).map((p) => (
-                        <Badge key={p} variant="secondary" className="gap-1 pr-1">
-                          {p}
-                          <button onClick={() => removeItem(field, p)} className="hover:text-destructive">
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ))}
+            <div className="space-y-3" role="group" aria-labelledby="haproxy-rule-url-path">
+              <p id="haproxy-rule-url-path" className="text-sm font-medium leading-none">{t("ruleModal.urlPath")}</p>
+              <MultiValueInput
+                id="haproxy-rule-url-begin"
+                label={t("ruleModal.beginsWith")}
+                values={form.url_path_begin}
+                onChange={setList("url_path_begin")}
+                draft={pending.begin}
+                onDraftChange={setPendingValue("begin")}
+                placeholder={URL_PATH_EXAMPLES.begin}
+                disabled={loading}
+              />
+              <MultiValueInput
+                id="haproxy-rule-url-end"
+                label={t("ruleModal.endsWith")}
+                values={form.url_path_end}
+                onChange={setList("url_path_end")}
+                draft={pending.end}
+                onDraftChange={setPendingValue("end")}
+                placeholder={URL_PATH_EXAMPLES.end}
+                disabled={loading}
+              />
+              <MultiValueInput
+                id="haproxy-rule-url-exact"
+                label={t("ruleModal.exactMatch")}
+                values={form.url_path_exact}
+                onChange={setList("url_path_exact")}
+                draft={pending.exact}
+                onDraftChange={setPendingValue("exact")}
+                placeholder={URL_PATH_EXAMPLES.exact}
+                disabled={loading}
+              />
             </div>
           </div>
 
           <Separator />
 
           {/* Action */}
-          <div className="space-y-3">
-            <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{t("action")}</p>
+          <div className="space-y-3" role="group" aria-labelledby="haproxy-rule-action">
+            <p id="haproxy-rule-action" className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">{t("action")}</p>
             <Select
+              disabled={loading}
               value={form.set_action || "_none"}
               onValueChange={(v) => setForm((f) => ({
                 ...f,
@@ -334,7 +330,7 @@ export function HAProxyRuleModal({
                 set_value: "",
               }))}
             >
-              <SelectTrigger><SelectValue placeholder={t("noAction")} /></SelectTrigger>
+              <SelectTrigger aria-labelledby="haproxy-rule-action"><SelectValue placeholder={t("noAction")} /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="_none">{t("noAction")}</SelectItem>
                 <SelectItem value={type === "service" ? "backend" : "server"}>{actionLabel}</SelectItem>
@@ -345,10 +341,11 @@ export function HAProxyRuleModal({
             {(form.set_action === "backend" || form.set_action === "server") && (
               entityOptions.length > 0 ? (
                 <Select
+                  disabled={loading}
                   value={form.set_value || "_none"}
                   onValueChange={(v) => set("set_value", v === "_none" ? "" : v)}
                 >
-                  <SelectTrigger><SelectValue placeholder={t("ruleModal.selectEntity", { name: actionPlaceholder })} /></SelectTrigger>
+                  <SelectTrigger aria-label={actionPlaceholder}><SelectValue placeholder={t("ruleModal.selectEntity", { name: actionPlaceholder })} /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="_none">{t("ruleModal.selectEntityEllipsis", { name: actionPlaceholder })}</SelectItem>
                     {entityOptions.map((opt) => (
@@ -361,6 +358,8 @@ export function HAProxyRuleModal({
                   value={form.set_value}
                   onChange={(e) => set("set_value", e.target.value)}
                   placeholder={actionPlaceholder}
+                  aria-label={actionPlaceholder}
+                  disabled={loading}
                 />
               )
             )}
@@ -370,20 +369,17 @@ export function HAProxyRuleModal({
                 value={form.set_value}
                 onChange={(e) => set("set_value", e.target.value)}
                 placeholder="https://new-location.example.com"
+                aria-label={t("ruleModal.redirectToUrl")}
+                disabled={loading}
               />
             )}
           </div>
         </div>
 
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
             {isEdit ? t("ruleModal.saveRule") : t("addRule")}

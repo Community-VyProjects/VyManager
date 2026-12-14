@@ -7,6 +7,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { Label } from "@/components/ui/label";
 import {
   Table,
@@ -16,7 +18,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { Plus, RefreshCw, Pencil, Trash2, Save, Loader2, Search, X, AlertCircle, Network, MapPin, Users } from "lucide-react";
+import { Plus, RefreshCw, Pencil, Trash2, Save, Loader2, Search, X, Network, MapPin, Users } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   pim6Service,
@@ -39,9 +41,17 @@ import { prefixListService } from "@/lib/api/prefix-list";
 import type { ApiError } from "@/lib/types/api";
 import { Pim6InterfaceModal } from "./Pim6InterfaceModal";
 import { Pim6RpAddressModal } from "./Pim6RpAddressModal";
-import { DeletePim6ItemModal, type Pim6DeleteKind } from "./DeletePim6ItemModal";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
+
+type Pim6DeleteKind = "interface" | "rpAddress" | "pim6";
+
+/** What a page delete was opened for; `clearsRpTimer` is the last RP address with a keep-alive timer. */
+interface Pim6DeleteTarget {
+  kind: Pim6DeleteKind;
+  name: string;
+  clearsRpTimer: boolean;
+}
 
 const DELETE_ACTIONS: Record<Pim6DeleteKind, (name: string, config: Pim6Config) => Promise<unknown>> = {
   interface: (name) => pim6Service.deleteInterface(name),
@@ -82,7 +92,7 @@ export function Pim6Content() {
   const [rpModalOpen, setRpModalOpen] = useState(false);
   const [editingRp, setEditingRp] = useState<Pim6RpAddress | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [deleteTarget, setDeleteTarget] = useState<{ kind: Pim6DeleteKind; name: string } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Pim6DeleteTarget | null>(null);
 
   // General tab inline edit
   const [generalEditing, setGeneralEditing] = useState(false);
@@ -245,18 +255,34 @@ export function Pim6Content() {
   };
 
   const openDelete = (kind: Pim6DeleteKind, name: string) => {
-    setDeleteTarget({ kind, name });
-    setModalKey((k) => k + 1);
+    // The last RP address deletes the whole `rp` node, keep-alive timer included.
+    const clearsRpTimer = kind === "rpAddress" && config?.rp?.addresses.length === 1 && config.rp.keep_alive_timer != null;
+    setDeleteTarget({ kind, name, clearsRpTimer });
     setDeleteOpen(true);
   };
 
-  const confirmDelete = async () => {
-    if (!deleteTarget || !config) return;
-    await DELETE_ACTIONS[deleteTarget.kind](deleteTarget.name, config);
-    // The commit runs before the close, so a failed commit leaves the dialog open.
-    setDeleteOpen(false);
-    void reload();
-  };
+  const deleteAction = (target: Pim6DeleteTarget): PageConfirmAction => ({
+    title: t(`deleteModal.${target.kind}.title`),
+    description: (
+      <>
+        {target.clearsRpTimer ? t("deleteModal.rpAddress.descriptionLast") : t(`deleteModal.${target.kind}.description`)}
+        {target.kind !== "pim6" && (
+          <>
+            <br />
+            <span className="font-mono font-semibold">{target.name}</span>
+          </>
+        )}
+      </>
+    ),
+    confirmLabel: t(`deleteModal.${target.kind}.title`),
+    failedMessage: t(`deleteModal.${target.kind}.failed`),
+    destructive: true,
+    run: async () => {
+      if (!config) return;
+      await DELETE_ACTIONS[target.kind](target.name, config);
+    },
+    onSuccess: () => void reload(),
+  });
 
   // -------------------------------------------------------------------------
   // Derived data
@@ -272,8 +298,6 @@ export function Pim6Content() {
 
   const ifaceCount = config?.interfaces.length ?? 0;
   const mldJoinCount = (config?.interfaces ?? []).reduce((sum, i) => sum + (i.mld?.joins.length ?? 0), 0);
-  // The last RP address deletes the whole `rp` node, keep-alive timer included.
-  const lastRpWithTimer = (config?.rp?.addresses.length ?? 0) === 1 && config?.rp?.keep_alive_timer != null;
   const rpCount = config?.rp?.addresses.length ?? 0;
   const shown = generalEditing && draft ? draft : config ? pim6GlobalDraft(config) : null;
   const generalDisabled = !generalEditing || generalSaving;
@@ -357,18 +381,10 @@ export function Pim6Content() {
             </div>
           </div>
 
-          {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-              <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-              {error}
-            </div>
-          )}
-
-          {listErrors.length > 0 && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
-              {listErrors.map((message) => (
-                <p key={message}>{message}</p>
-              ))}
+          {(error || listErrors.length > 0) && (
+            <div className="mb-4 space-y-2">
+              <FormErrorLine message={error} />
+              <FormErrorLine message={listErrors.join("\n")} />
             </div>
           )}
 
@@ -457,12 +473,7 @@ export function Pim6Content() {
                   </div>
                 )}
 
-                {generalError && (
-                  <div className="p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                    <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                    <span className="whitespace-pre-wrap">{generalError}</span>
-                  </div>
-                )}
+                <FormErrorLine message={generalError} />
 
                 {/* Timers */}
                 <Card>
@@ -489,6 +500,7 @@ export function Pim6Content() {
                       value={ifaceSearch}
                       onChange={(e) => setIfaceSearch(e.target.value)}
                       placeholder={t("content.searchInterfaces")}
+                      aria-label={t("content.searchInterfaces")}
                       className="pl-9"
                     />
                     {ifaceSearch && (
@@ -656,9 +668,8 @@ export function Pim6Content() {
                       )}
                     </div>
                     {rpTimerError && (
-                      <div className="mt-3 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
-                        <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
-                        <span className="whitespace-pre-wrap">{rpTimerError}</span>
+                      <div className="mt-3">
+                        <FormErrorLine message={rpTimerError} />
                       </div>
                     )}
                   </CardContent>
@@ -781,14 +792,10 @@ export function Pim6Content() {
         prefixListNames={prefixListNames}
       />
 
-      <DeletePim6ItemModal
-        key={`delete-${modalKey}`}
+      <PageConfirmDialog
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
-        itemType={deleteTarget?.kind ?? "interface"}
-        itemName={deleteTarget?.name ?? ""}
-        clearsRpTimer={deleteTarget?.kind === "rpAddress" && lastRpWithTimer}
-        onConfirm={confirmDelete}
+        action={deleteTarget && deleteAction(deleteTarget)}
       />
     </>
   );

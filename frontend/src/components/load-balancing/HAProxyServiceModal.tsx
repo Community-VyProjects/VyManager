@@ -18,9 +18,13 @@ import {
 import {
   Collapsible, CollapsibleContent, CollapsibleTrigger,
 } from "@/components/ui/collapsible";
-import { AlertCircle, ChevronDown, Loader2, Plus, X } from "lucide-react";
+import { ChevronDown, Loader2 } from "lucide-react";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { cn } from "@/lib/utils";
 import { lbService, LBService, LBBackend, LBCapabilities } from "@/lib/api/load-balancing";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 interface FormState {
   name: string;
@@ -33,16 +37,21 @@ interface FormState {
   ssl_certificates: string[];
   http_compression_algorithm: string;
   http_compression_mime_types: string[];
-  new_address: string;
-  new_cert: string;
-  new_mime: string;
 }
+
+/** Text in each chip list's add box; a save merges it into its list. */
+interface PendingValues {
+  address: string;
+  cert: string;
+  mime: string;
+}
+
+const NO_PENDING: PendingValues = { address: "", cert: "", mime: "" };
 
 const emptyForm = (): FormState => ({
   name: "", description: "", mode: "http", port: "", listen_addresses: [],
   backends: [], redirect_http_to_https: false, ssl_certificates: [],
   http_compression_algorithm: "", http_compression_mime_types: [],
-  new_address: "", new_cert: "", new_mime: "",
 });
 
 function serviceToForm(s: LBService): FormState {
@@ -57,7 +66,6 @@ function serviceToForm(s: LBService): FormState {
     ssl_certificates: s.ssl?.certificates ?? [],
     http_compression_algorithm: s.http_compression?.algorithm ?? "",
     http_compression_mime_types: s.http_compression?.mime_types ?? [],
-    new_address: "", new_cert: "", new_mime: "",
   };
 }
 
@@ -101,6 +109,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
   const isV15 = capabilities?.features.http_compression.supported ?? false;
 
   const [form, setForm] = useState<FormState>(emptyForm);
+  const [pending, setPending] = useState<PendingValues>(NO_PENDING);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sslOpen, setSslOpen] = useState(false);
@@ -109,6 +118,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
   useEffect(() => {
     if (open) {
       setForm(service ? serviceToForm(service) : emptyForm());
+      setPending(NO_PENDING);
       setError(null);
       setSslOpen(false);
       setCompressionOpen(false);
@@ -118,13 +128,21 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
   const set = <K extends keyof FormState>(key: K, val: FormState[K]) =>
     setForm((f) => ({ ...f, [key]: val }));
 
-  const addAddress = () => {
-    const addr = form.new_address.trim();
-    if (!addr || form.listen_addresses.includes(addr)) return;
-    setForm((f) => ({ ...f, listen_addresses: [...f.listen_addresses, addr], new_address: "" }));
+  /** A list edit (chip added or removed, add-box text typed) clears the last save error. */
+  const setList = (key: "listen_addresses" | "ssl_certificates" | "http_compression_mime_types") => (values: string[]) => {
+    set(key, values);
+    setError(null);
   };
-  const removeAddress = (addr: string) =>
-    setForm((f) => ({ ...f, listen_addresses: f.listen_addresses.filter((a) => a !== addr) }));
+
+  const setPendingValue = (key: keyof PendingValues) => (text: string) => {
+    setPending((prev) => ({ ...prev, [key]: text }));
+    setError(null);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
 
   const toggleBackend = (name: string) =>
     setForm((f) => ({
@@ -134,37 +152,23 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
         : [...f.backends, name],
     }));
 
-  const addCert = () => {
-    const cert = form.new_cert.trim();
-    if (!cert || form.ssl_certificates.includes(cert)) return;
-    setForm((f) => ({ ...f, ssl_certificates: [...f.ssl_certificates, cert], new_cert: "" }));
-  };
-  const removeCert = (cert: string) =>
-    setForm((f) => ({ ...f, ssl_certificates: f.ssl_certificates.filter((c) => c !== cert) }));
-
-  const addMime = () => {
-    const mt = form.new_mime.trim();
-    if (!mt || form.http_compression_mime_types.includes(mt)) return;
-    setForm((f) => ({
-      ...f,
-      http_compression_mime_types: [...f.http_compression_mime_types, mt],
-      new_mime: "",
-    }));
-  };
-  const removeMime = (mt: string) =>
-    setForm((f) => ({
-      ...f,
-      http_compression_mime_types: f.http_compression_mime_types.filter((m) => m !== mt),
-    }));
-
   const handleSubmit = async () => {
     if (!form.name.trim()) { setError(t("serviceModal.nameRequired")); return; }
     if (!form.port) { setError(t("portRequired")); return; }
 
+    // A value typed but not added with + is saved too, not dropped.
+    const saved: FormState = {
+      ...form,
+      listen_addresses: withPendingValue(form.listen_addresses, pending.address),
+      ssl_certificates: withPendingValue(form.ssl_certificates, pending.cert),
+      http_compression_mime_types: withPendingValue(form.http_compression_mime_types, pending.mime),
+    };
     setLoading(true);
     setError(null);
+    setForm(saved);
+    setPending(NO_PENDING);
     try {
-      const data = formToService(form, service?.rules ?? []);
+      const data = formToService(saved, service?.rules ?? []);
       if (isEdit && service) {
         await lbService.updateService(service, data);
       } else {
@@ -173,15 +177,15 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
       onSuccess();
       onOpenChange(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : tc("operationFailed"));
+      setError((err as ApiError).message || tc("operationFailed"));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{isEdit ? t("serviceModal.editTitle") : t("serviceModal.addTitle")}</DialogTitle>
           <DialogDescription>
@@ -193,17 +197,20 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
         <div className="space-y-5 py-2">
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>{tc("name")} <span className="text-destructive">*</span></Label>
+              <Label htmlFor="haproxy-service-name">{tc("name")} <span className="text-destructive">*</span></Label>
               <Input
+                id="haproxy-service-name"
                 value={form.name}
                 onChange={(e) => set("name", e.target.value)}
                 placeholder="https-frontend"
-                disabled={isEdit}
+                disabled={isEdit || loading}
               />
             </div>
             <div className="space-y-1.5">
-              <Label>{tc("description")}</Label>
+              <Label htmlFor="haproxy-service-description">{tc("description")}</Label>
               <Input
+                id="haproxy-service-description"
+                disabled={loading}
                 value={form.description}
                 onChange={(e) => set("description", e.target.value)}
                 placeholder={tc("optionalDescription")}
@@ -213,9 +220,9 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
 
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <Label>{t("mode")}</Label>
-              <Select value={form.mode} onValueChange={(v) => set("mode", v)}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+              <Label htmlFor="haproxy-service-mode">{t("mode")}</Label>
+              <Select value={form.mode} onValueChange={(v) => set("mode", v)} disabled={loading}>
+                <SelectTrigger id="haproxy-service-mode"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="http">HTTP</SelectItem>
                   <SelectItem value="tcp">TCP</SelectItem>
@@ -223,8 +230,10 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
               </Select>
             </div>
             <div className="space-y-1.5">
-              <Label>{t("port")} <span className="text-destructive">*</span></Label>
+              <Label htmlFor="haproxy-service-port">{t("port")} <span className="text-destructive">*</span></Label>
               <Input
+                id="haproxy-service-port"
+                disabled={loading}
                 value={form.port}
                 onChange={(e) => set("port", e.target.value)}
                 placeholder="443"
@@ -233,35 +242,19 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
             </div>
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("serviceDetail.listenAddresses")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={form.new_address}
-                onChange={(e) => set("new_address", e.target.value)}
-                onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addAddress())}
-                placeholder={t("serviceModal.listenAddressPlaceholder")}
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addAddress}>
-                <Plus className="h-3.5 w-3.5" />
-              </Button>
-            </div>
-            {form.listen_addresses.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {form.listen_addresses.map((addr) => (
-                  <Badge key={addr} variant="secondary" className="gap-1 pr-1">
-                    {addr}
-                    <button onClick={() => removeAddress(addr)} className="hover:text-destructive ml-0.5">
-                      <X className="h-3 w-3" />
-                    </button>
-                  </Badge>
-                ))}
-              </div>
-            )}
-          </div>
+          <MultiValueInput
+            id="haproxy-service-listen-address"
+            label={t("serviceDetail.listenAddresses")}
+            values={form.listen_addresses}
+            onChange={setList("listen_addresses")}
+            draft={pending.address}
+            onDraftChange={setPendingValue("address")}
+            placeholder={t("serviceModal.listenAddressPlaceholder")}
+            disabled={loading}
+          />
 
-          <div className="space-y-2">
-            <Label>{t("backends")}</Label>
+          <div className="space-y-2" role="group" aria-labelledby="haproxy-service-backends">
+            <p id="haproxy-service-backends" className="text-sm font-medium leading-none">{t("backends")}</p>
             {backends.length === 0 ? (
               <p className="text-sm text-muted-foreground">{t("serviceModal.noBackendsYet")}</p>
             ) : (
@@ -270,6 +263,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
                   <label key={be.name} className="flex items-center gap-2 text-sm cursor-pointer rounded-md border border-border p-2 hover:bg-accent/50">
                     <Checkbox
                       checked={form.backends.includes(be.name)}
+                      disabled={loading}
                       onCheckedChange={() => toggleBackend(be.name)}
                     />
                     <span>{be.name}</span>
@@ -283,6 +277,7 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
           <label className="flex items-center gap-2 text-sm cursor-pointer">
             <Checkbox
               checked={form.redirect_http_to_https}
+              disabled={loading}
               onCheckedChange={(c) => set("redirect_http_to_https", !!c)}
             />
             {t("redirectHttpToHttps")}
@@ -296,29 +291,16 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
               <ChevronDown className={cn("h-4 w-4 transition-transform", sslOpen && "rotate-180")} />
             </CollapsibleTrigger>
             <CollapsibleContent className="space-y-3 pt-3">
-              <div className="flex gap-2">
-                <Input
-                  value={form.new_cert}
-                  onChange={(e) => set("new_cert", e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addCert())}
-                  placeholder={t("certNamePlaceholder")}
-                />
-                <Button type="button" variant="outline" size="sm" onClick={addCert}>
-                  <Plus className="h-3.5 w-3.5" />
-                </Button>
-              </div>
-              {form.ssl_certificates.length > 0 && (
-                <div className="flex flex-wrap gap-1.5">
-                  {form.ssl_certificates.map((cert) => (
-                    <Badge key={cert} variant="secondary" className="gap-1 pr-1">
-                      {cert}
-                      <button onClick={() => removeCert(cert)} className="hover:text-destructive ml-0.5">
-                        <X className="h-3 w-3" />
-                      </button>
-                    </Badge>
-                  ))}
-                </div>
-              )}
+              <MultiValueInput
+                id="haproxy-service-certificate"
+                label={t("serviceDetail.sslCertificates")}
+                values={form.ssl_certificates}
+                onChange={setList("ssl_certificates")}
+                draft={pending.cert}
+                onDraftChange={setPendingValue("cert")}
+                placeholder={t("certNamePlaceholder")}
+                disabled={loading}
+              />
             </CollapsibleContent>
           </Collapsible>
 
@@ -332,12 +314,13 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
               </CollapsibleTrigger>
               <CollapsibleContent className="space-y-3 pt-3">
                 <div className="space-y-1.5">
-                  <Label className="text-sm">{t("serviceModal.algorithm")}</Label>
+                  <Label htmlFor="haproxy-service-compression" className="text-sm">{t("serviceModal.algorithm")}</Label>
                   <Select
                     value={form.http_compression_algorithm || "_none"}
                     onValueChange={(v) => set("http_compression_algorithm", v === "_none" ? "" : v)}
+                    disabled={loading}
                   >
-                    <SelectTrigger><SelectValue placeholder={tc("none")} /></SelectTrigger>
+                    <SelectTrigger id="haproxy-service-compression"><SelectValue placeholder={tc("none")} /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="_none">{tc("none")}</SelectItem>
                       <SelectItem value="gzip">gzip</SelectItem>
@@ -348,46 +331,25 @@ export function HAProxyServiceModal({ open, onOpenChange, service, backends, cap
                     </SelectContent>
                   </Select>
                 </div>
-                <div className="space-y-1.5">
-                  <Label className="text-sm">{t("serviceModal.mimeTypes")}</Label>
-                  <div className="flex gap-2">
-                    <Input
-                      value={form.new_mime}
-                      onChange={(e) => set("new_mime", e.target.value)}
-                      onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), addMime())}
-                      placeholder="text/html"
-                    />
-                    <Button type="button" variant="outline" size="sm" onClick={addMime}>
-                      <Plus className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  {form.http_compression_mime_types.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {form.http_compression_mime_types.map((mt) => (
-                        <Badge key={mt} variant="secondary" className="gap-1 pr-1">
-                          {mt}
-                          <button onClick={() => removeMime(mt)} className="hover:text-destructive ml-0.5">
-                            <X className="h-3 w-3" />
-                          </button>
-                        </Badge>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <MultiValueInput
+                  id="haproxy-service-mime-type"
+                  label={t("serviceModal.mimeTypes")}
+                  values={form.http_compression_mime_types}
+                  onChange={setList("http_compression_mime_types")}
+                  draft={pending.mime}
+                  onDraftChange={setPendingValue("mime")}
+                  placeholder="text/html"
+                  disabled={loading}
+                />
               </CollapsibleContent>
             </Collapsible>
           )}
         </div>
 
-        {error && (
-          <div className="flex gap-2 rounded-md bg-destructive/10 border border-destructive/20 p-3 text-sm text-destructive">
-            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-            <pre className="whitespace-pre-wrap font-sans">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
             {isEdit ? tc("saveChanges") : t("serviceModal.create")}

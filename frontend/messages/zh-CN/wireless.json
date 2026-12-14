@@ -115,8 +115,7 @@
   },
   "addresses": {
     "ipAddresses": "IP 地址",
-    "placeholder": "192.168.1.1/24 或 dhcp",
-    "help": "CIDR 格式，或使用 'dhcp' / 'dhcpv6'"
+    "placeholder": "192.168.1.1/24 或 dhcp"
   },
   "advanced": {
     "ipSettings": "IP 设置",

@@ -13,12 +13,14 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { NamedListSelect } from "@/components/ui/named-list-select";
-import { AlertCircle, Loader2, Network, X } from "lucide-react";
+import { Loader2, Network } from "lucide-react";
 import { l2tpService, L2TPClientIPPool } from "@/lib/api/l2tp";
 import { ipPoolProblem, type L2TPIPPoolDraft } from "@/lib/api/l2tp-pool-save-ops";
-import { ApiError } from "@/lib/types/api";
+import { withPendingValue } from "@/lib/multi-value-pending";
+import type { ApiError } from "@/lib/types/api";
 
 interface IPPoolModalProps {
   open: boolean;
@@ -36,7 +38,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   const [name, setName] = useState("");
   const [ranges, setRanges] = useState<string[]>([]);
-  const [rangeInput, setRangeInput] = useState("");
+  const [pendingRange, setPendingRange] = useState("");
   const [nextPool, setNextPool] = useState("");
 
   const [loading, setLoading] = useState(false);
@@ -47,7 +49,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
       setName(existingPool?.name || "");
       setRanges(existingPool?.ranges || []);
       setNextPool(existingPool?.next_pool || "");
-      setRangeInput("");
+      setPendingRange("");
       setError(null);
     }
   }, [open, existingPool]);
@@ -56,22 +58,15 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
     if (!loading) onOpenChange(next);
   };
 
-  const addRange = () => {
-    const val = rangeInput.trim();
-    if (val && !ranges.includes(val)) {
-      setRanges([...ranges, val]);
-      setRangeInput("");
-    }
+  /** A list edit (chip added or removed, add-box text typed) clears the last save-check error. */
+  const editList = <T,>(set: (value: T) => void) => (value: T) => {
+    set(value);
+    setError(null);
   };
 
   const handleSubmit = async () => {
-    // A range typed but not added yet is saved too.
-    const typed = rangeInput.trim();
-    const draft: L2TPIPPoolDraft = {
-      name,
-      ranges: typed && !ranges.includes(typed) ? [...ranges, typed] : ranges,
-      next_pool: nextPool,
-    };
+    // A range typed but not added with + is saved too, not dropped.
+    const draft: L2TPIPPoolDraft = { name, ranges: withPendingValue(ranges, pendingRange), next_pool: nextPool };
     const problem = ipPoolProblem(existingPool, draft, poolNames);
     if (problem) {
       setError(problem === "nextPoolSelf" || problem === "nextPoolWithoutRange" ? t(`ipPool.${problem}`) : t(`shared.${problem}`));
@@ -97,7 +92,7 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-md">
+      <DialogContent className="max-w-md max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Network className="h-5 w-5 text-primary" />
@@ -108,53 +103,43 @@ export function IPPoolModal({ open, onOpenChange, onSuccess, existingPool, poolN
 
         <div className="space-y-4">
           <div className="space-y-2">
-            <Label>{t("shared.poolName")}</Label>
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="pool1" disabled={isEdit} />
+            <Label htmlFor="l2tp-pool-name">{t("shared.poolName")}</Label>
+            <Input
+              id="l2tp-pool-name"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="pool1"
+              disabled={isEdit || loading}
+            />
           </div>
 
-          <div className="space-y-2">
-            <Label>{t("ipPool.ranges")}</Label>
-            <div className="flex gap-2">
-              <Input
-                value={rangeInput}
-                onChange={(e) => setRangeInput(e.target.value)}
-                placeholder={t("ipPool.rangePlaceholder")}
-                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); addRange(); } }}
-                className="flex-1"
-              />
-              <Button type="button" variant="outline" size="sm" onClick={addRange}>{tc("add")}</Button>
-            </div>
-            <div className="flex flex-wrap gap-1">
-              {ranges.map((r) => (
-                <Badge key={r} variant="secondary" className="gap-1 font-mono text-xs">
-                  {r}
-                  <button type="button" onClick={() => setRanges(ranges.filter((x) => x !== r))}>
-                    <X className="h-3 w-3" />
-                  </button>
-                </Badge>
-              ))}
-            </div>
-          </div>
+          <MultiValueInput
+            id="l2tp-pool-range"
+            label={t("ipPool.ranges")}
+            values={ranges}
+            onChange={editList(setRanges)}
+            draft={pendingRange}
+            onDraftChange={editList(setPendingRange)}
+            placeholder={t("ipPool.rangePlaceholder")}
+            disabled={loading}
+          />
 
           <div className="space-y-2">
-            <Label>{t("ipPool.nextPool")}</Label>
+            <Label htmlFor="l2tp-pool-next">{t("ipPool.nextPool")}</Label>
             <NamedListSelect
+              id="l2tp-pool-next"
               value={nextPool}
               names={poolNames.filter((pool) => pool !== (existingPool?.name ?? name.trim()))}
+              disabled={loading}
               onValueChange={setNextPool}
             />
           </div>
         </div>
 
-        {error && (
-          <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>{tc("cancel")}</Button>
           <Button onClick={handleSubmit} disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />{isEdit ? tc("saving") : tc("creating")}</> : isEdit ? tc("saveChanges") : t("shared.createPool")}
           </Button>
