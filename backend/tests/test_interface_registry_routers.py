@@ -423,3 +423,17 @@ def test_geneve_capabilities_serve_the_lab_value_lists(monkeypatch, commit, vers
         "parameters_ip_df": ["set", "unset", "inherit"],
         "ipv6_accept_dad": ["0", "1", "2"],
     }
+
+
+@pytest.mark.parametrize("name", ["eth0", "gnv", "gnv0 ", "gnv0\n", "gnv0;x", "GNV0"])
+def test_geneve_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, name):
+    row = ROUTERS[IDS.index("geneve")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/geneve/batch", json={
+            "interface": name,
+            "operations": [{"op": "set_interface_description", "value": "uplink"}],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Invalid interface name"}
+    assert state.executed == []
