@@ -270,9 +270,24 @@ function InterfacesPageInner() {
   const [geneveCapabilities, setGeneveCapabilities] = useState<GeneveCapabilities | null>(null);
 
   // GENEVE Modal states
-  const [isCreateGeneveModalOpen, setIsCreateGeneveModalOpen] = useState(false);
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [geneveModalOpen, setGeneveModalOpen] = useState(false);
+  const [geneveModalKey, setGeneveModalKey] = useState(0);
   const [editingGeneve, setEditingGeneve] = useState<GeneveInterface | null>(null);
+  const [deleteGeneveOpen, setDeleteGeneveOpen] = useState(false);
+  const [deleteGeneveKey, setDeleteGeneveKey] = useState(0);
   const [deletingGeneve, setDeletingGeneve] = useState<GeneveInterface | null>(null);
+  const openGeneveModal = (iface: GeneveInterface | null) => {
+    setEditingGeneve(iface);
+    setGeneveModalKey((key) => key + 1);
+    setGeneveModalOpen(true);
+  };
+  const openDeleteGeneve = (iface: GeneveInterface) => {
+    setDeletingGeneve(iface);
+    setDeleteGeneveKey((key) => key + 1);
+    setDeleteGeneveOpen(true);
+  };
 
   // Input state
   const [inputInterfaces, setInputInterfaces] = useState<InputInterface[]>([]);
@@ -2122,7 +2137,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "dummy") {
                     openDummyModal(null);
                   } else if (selectedType === "geneve") {
-                    setIsCreateGeneveModalOpen(true);
+                    openGeneveModal(null);
                   } else if (selectedType === "input") {
                     setIsCreateInputModalOpen(true);
                   } else if (selectedType === "l2tpv3") {
@@ -2747,10 +2762,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.GENEVE) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingGeneve(gnv)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openGeneveModal(gnv)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingGeneve(gnv)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteGeneve(gnv)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4333,28 +4348,20 @@ function InterfacesPageInner() {
       />
       {/* GENEVE Modals */}
       <GeneveModal
-        open={isCreateGeneveModalOpen || !!editingGeneve}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateGeneveModalOpen(false);
-            setEditingGeneve(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingGeneve(null);
-          loadData();
-        }}
+        key={geneveModalKey}
+        open={geneveModalOpen}
+        onOpenChange={setGeneveModalOpen}
+        onSuccess={loadData}
         capabilities={geneveCapabilities}
-        existingInterfaces={geneveInterfaces.map((i) => i.name)}
+        others={geneveInterfaces.filter((i) => i.name !== editingGeneve?.name)}
+        bridgeMember={!!editingGeneve && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingGeneve.name))}
         existing={editingGeneve}
       />
       <DeleteGeneveModal
-        open={!!deletingGeneve}
-        onOpenChange={(open) => !open && setDeletingGeneve(null)}
-        onSuccess={() => {
-          setDeletingGeneve(null);
-          loadData();
-        }}
+        key={deleteGeneveKey}
+        open={deleteGeneveOpen}
+        onOpenChange={setDeleteGeneveOpen}
+        onSuccess={loadData}
         interfaceData={deletingGeneve}
       />
       {/* Input Modals */}

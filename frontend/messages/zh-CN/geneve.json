@@ -4,6 +4,7 @@
     "confirm": "确定要删除此 GENEVE 接口吗？此操作无法撤销。",
     "addressCount": "{count} 个地址",
     "remote": "远端地址：{remote}",
+    "vni": "VNI：{vni}",
     "failed": "删除 GENEVE 接口失败"
   },
   "modal": {
@@ -12,8 +13,39 @@
     "createDescription": "创建新的 GENEVE 隧道接口，用于网络虚拟化封装。",
     "editDescription": "正在编辑接口 <code>{name}</code>",
     "createInterface": "创建接口",
-    "createFailed": "创建 GENEVE 接口失败",
-    "updateFailed": "更新 GENEVE 接口失败"
+    "minPlaceholder": "不小于 {min}",
+    "errors": {
+      "namePattern": "名称必须为 gnv0、gnv1 等",
+      "nameExists": "接口 {name} 已存在",
+      "descriptionTooLong": "描述最多 {max} 个字符",
+      "remoteRequired": "远端地址为必填项",
+      "remoteInvalid": "远端 {value} 不是 IPv4 或 IPv6 地址",
+      "vniRequired": "VNI 为必填项",
+      "vniRange": "VNI 必须介于 {min} 到 {max} 之间",
+      "portRange": "端口必须介于 {min} 到 {max} 之间",
+      "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
+      "macInvalid": "MAC 地址无效",
+      "bridgeMemberVrf": "网桥成员不能设置 VRF",
+      "addressInvalid": "{value} 不是带前缀长度的 IPv4 或 IPv6 主机地址",
+      "bridgeMemberAddress": "网桥成员不能设置 IP 地址",
+      "eui64Invalid": "EUI-64 前缀 {value} 必须为不含主机位的 IPv6 /64 前缀",
+      "interfaceIdentifierInvalid": "接口标识符格式必须为 ::h[:h[:h[:h]]]",
+      "mtuNeedsIpv6Off": "MTU 小于 {min} 时需关闭 IPv6：启用无默认链路本地地址，并移除 IPv6 地址、EUI-64 前缀和 SLAAC",
+      "ipAdjustMssRange": "IPv4 调整 MSS 必须介于 {min} 到 {max} 之间",
+      "arpCacheTimeoutRange": "ARP 缓存超时必须介于 {min} 到 {max} 之间",
+      "ipv6AdjustMssRange": "IPv6 调整 MSS 必须介于 {min} 到 {max} 之间",
+      "baseReachableTimeRange": "基础可达时间必须介于 {min} 到 {max} 之间",
+      "dadTransmitsRange": "DAD 发送次数必须不小于 {min}",
+      "tosRange": "TOS 必须介于 {min} 到 {max} 之间",
+      "ttlRange": "TTL 必须介于 {min} 到 {max} 之间",
+      "flowlabelInvalid": "流标签必须为不大于 {max} 的十六进制值",
+      "flowlabelNeedsIpv6Remote": "流标签需要 IPv6 远端地址",
+      "innerprotoWithNoLinkLocal": "使用 IPv4 作为内层协议时不能启用无默认链路本地地址",
+      "mirrorSelf": "接口不能将流量镜像到自身",
+      "mirrorWithRedirect": "镜像与重定向不能同时启用",
+      "createFailed": "创建 GENEVE 接口失败",
+      "updateFailed": "更新 GENEVE 接口失败"
+    }
   },
   "tabs": {
     "general": "常规",
@@ -22,40 +54,26 @@
     "ipv6Settings": "IPv6 设置",
     "advanced": "高级"
   },
-  "validation": {
-    "remoteRequired": "远端地址为必填项",
-    "mtuRange": "MTU 必须在 1200 到 16000 之间",
-    "vniRange": "VNI 必须在 0 到 16777214 之间",
-    "portRange": "端口必须在 1 到 65535 之间",
-    "nameFormat": "名称必须为 gnv0、gnv1 等",
-    "nameExists": "接口 {name} 已存在"
-  },
   "general": {
     "interfaceName": "接口名称",
     "nameLocked": "接口名称不可更改。",
-    "nameHint": "必须符合格式：gnv0、gnv1、gnv2 ...",
     "remoteAddress": "远端地址",
     "remoteAddressPlaceholder": "10.0.0.1 或 2001:db8::1",
-    "remoteAddressHint": "远端隧道端点的 IPv4 或 IPv6 地址",
-    "vniHint": "虚拟网络标识符",
-    "port": "端口",
-    "portHint": "默认：6081",
-    "mtuHint": "有效范围：1200-16000",
+    "portPlaceholder": "{port}（默认）",
     "macAddress": "MAC 地址",
     "disableInterface": "禁用接口"
   },
   "addresses": {
     "ipAddresses": "IP 地址",
-    "ipAddressesHint": "每行一个地址，使用 IPv4 或 IPv6 CIDR 格式",
     "eui64Prefixes": "IPv6 EUI-64 前缀",
-    "eui64Hint": "每行一个 /64 前缀",
     "autoconf": "IPv6 SLAAC 自动配置",
     "noDefaultLinkLocal": "无默认链路本地地址",
     "interfaceIdentifier": "接口标识符（SLAAC）"
   },
   "ip": {
     "adjustMss": "调整 MSS",
-    "adjustMssPlaceholder": "例如 1360",
+    "mssClamp": "按路径 MTU 钳制",
+    "mssCustom": "自定义 MSS 值",
     "arpCacheTimeout": "ARP 缓存超时",
     "sourceValidation": "源地址验证",
     "strict": "严格",
@@ -75,10 +93,8 @@
     "acceptDad0": "0 - 禁用 DAD",
     "acceptDad1": "1 - 启用 DAD",
     "acceptDad2": "2 - 启用 DAD，发现基于 MAC 的重复链路本地地址时禁用",
-    "adjustMssPlaceholder": "例如 1340",
     "baseReachableTime": "基础可达时间",
     "dadTransmitCount": "DAD 发送次数",
-    "dadTransmitCountPlaceholder": "NS 消息数量",
     "disableIpv6Forwarding": "禁用 IPv6 转发"
   },
   "advanced": {
@@ -88,7 +104,6 @@
     "dfUnset": "取消设置",
     "dfInherit": "继承",
     "flowLabel": "流标签",
-    "flowLabelPlaceholder": "inherit 或十六进制值",
     "innerProto": "使用 IPv4 作为内层协议",
     "trafficMirroring": "流量镜像",
     "mirrorIngress": "镜像入站 →",

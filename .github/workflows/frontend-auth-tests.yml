@@ -207,6 +207,10 @@ jobs:
         working-directory: frontend
         run: npm run test:dummy-save
 
+      - name: Run GENEVE interface save op tests
+        working-directory: frontend
+        run: npm run test:geneve-save
+
       - name: Run ethernet interface save op tests
         working-directory: frontend
         run: npm run test:ethernet-save
