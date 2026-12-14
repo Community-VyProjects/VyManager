@@ -155,9 +155,11 @@ def test_batch_rejects_interface_identifier_on_1_4_without_commit():
 
 def test_modal_gates_interface_identifier_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.ipv6_address_interface_identifier?.supported" in text
+    assert 'geneveSupports(capabilities, "ipv6_address_interface_identifier")' in text
     assert "identifierSupported && (" in text
-    assert "identifierSupported && ipv6AddressInterfaceIdentifier.trim()" in text
-    assert "identifierSupported\n          ? { ipv6_address_interface_identifier:" in text
-    assert "version_info" not in text
-    assert "is_1_5" not in text
+    # The save ops drop the leaf from the form when the device lacks it.
+    save_ops = (REPO / "frontend/src/lib/api/geneve-save-ops.ts").read_text()
+    assert 'geneveSupports(caps, "ipv6_address_interface_identifier")' in save_ops
+    for source in (text, save_ops):
+        assert "version_info" not in source
+        assert "is_1_5" not in source
