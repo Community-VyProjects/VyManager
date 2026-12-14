@@ -1,175 +1,192 @@
 /**
- * TypeScript types for Ethernet Interface API
- * Based on OpenAPI specification
+ * Types for the ethernet interface API (`/vyos/ethernet`). The config shapes
+ * mirror the router's response models: every section is always present, flags
+ * are plain booleans, and `multi:` leaves are string arrays.
  */
+import type { NumberRange } from "../../validators/number-range";
 
-// Basic config types
+// ============================================================================
+// Config (GET /vyos/ethernet/config)
+// ============================================================================
+
+export interface MirrorConfig {
+  /** True when the `mirror` node exists, even with no leaf under it. */
+  configured: boolean;
+  ingress: string | null;
+  egress: string | null;
+}
+
 export interface DHCPOptionsConfig {
-  client_id?: string | null;
-  host_name?: string | null;
-  vendor_class_id?: string | null;
-  no_default_route?: boolean | null;
-  default_route_distance?: string | null;
-  reject?: string | string[] | null;
-  user_class?: string | null;
-  mtu?: boolean | null;
+  client_id: string | null;
+  default_route_distance: string | null;
+  host_name: string | null;
+  mtu: boolean;
+  no_default_route: boolean;
+  reject: string[];
+  user_class: string | null;
+  vendor_class_id: string | null;
+}
+
+export interface PrefixDelegationInterface {
+  name: string;
+  address: string | null;
+  sla_id: string | null;
+}
+
+export interface PrefixDelegation {
+  id: string;
+  length: string | null;
+  interfaces: PrefixDelegationInterface[];
 }
 
 export interface DHCPv6OptionsConfig {
-  duid?: string | null;
-  rapid_commit?: boolean | null;
-  pd?: Record<string, unknown> | null;
-  no_release?: boolean | null;
-  parameters_only?: boolean | null;
-  temporary?: boolean | null;
-  no_request_dns?: boolean | null;
-  no_request_domain_name?: boolean | null;
-}
-
-export interface OffloadConfig {
-  gro?: string | null;
-  gso?: string | null;
-  lro?: string | null;
-  rps?: string | null;
-  sg?: string | null;
-  tso?: string | null;
-  hw_tc_offload?: string | null;
-  rfs?: string | null;
-}
-
-export interface RingBufferConfig {
-  rx?: string | null;
-  tx?: string | null;
+  duid: string | null;
+  no_release: boolean;
+  no_request_dns: boolean;
+  no_request_domain_name: boolean;
+  parameters_only: boolean;
+  rapid_commit: boolean;
+  temporary: boolean;
+  pd: PrefixDelegation[];
 }
 
 export interface IPConfig {
-  adjust_mss?: string | null;
-  arp_cache_timeout?: string | null;
-  disable_arp_filter?: boolean | null;
-  enable_arp_accept?: boolean | null;
-  enable_arp_announce?: boolean | null;
-  enable_arp_ignore?: boolean | null;
-  enable_proxy_arp?: boolean | null;
-  proxy_arp_pvlan?: boolean | null;
-  source_validation?: string | null;
-  enable_directed_broadcast?: boolean | null;
-  disable_forwarding?: boolean | null;
+  adjust_mss: string | null;
+  arp_cache_timeout: string | null;
+  disable_arp_filter: boolean;
+  disable_forwarding: boolean;
+  enable_arp_accept: boolean;
+  enable_arp_announce: boolean;
+  enable_arp_ignore: boolean;
+  enable_directed_broadcast: boolean;
+  enable_proxy_arp: boolean;
+  proxy_arp_pvlan: boolean;
+  source_validation: string | null;
 }
 
 export interface IPv6Config {
-  address?: string[] | null;
-  adjust_mss?: string | null;
-  disable_forwarding?: boolean | null;
-  dup_addr_detect_transmits?: string | null;
-  accept_dad?: string | null;
-  no_default_link_local?: boolean | null;
-  base_reachable_time?: string | null;
-  source_validation?: string | null;
+  accept_dad: string | null;
+  address_autoconf: boolean;
+  address_eui64: string[];
+  address_interface_identifier: string | null;
+  address_no_default_link_local: boolean;
+  adjust_mss: string | null;
+  base_reachable_time: string | null;
+  disable_forwarding: boolean;
+  dup_addr_detect_transmits: string | null;
+  source_validation: string | null;
 }
 
-export interface VIFConfig {
-  vlan_id: string;
+/** Leaves the interface and every vif, vif-s and vif-c share. */
+export interface SubInterfaceConfig {
   addresses: string[];
-  description?: string | null;
-  mtu?: string | null;
-  mac?: string | null;
-  vrf?: string | null;
-  disable?: boolean | null;
-  mss_clamping?: boolean | null;
-  disable_link_detect?: boolean | null;
-  dhcp_options?: DHCPOptionsConfig | null;
-  dhcpv6_options?: DHCPv6OptionsConfig | null;
-  ip?: IPConfig | null;
-  ipv6?: IPv6Config | null;
-  mirror?: MirrorConfig | null;
-  redirect?: string | null;
-  egress_qos?: string | null;
-  ingress_qos?: string | null;
+  description: string | null;
+  mtu: string | null;
+  mac: string | null;
+  vrf: string | null;
+  disable: boolean;
+  disable_link_detect: boolean;
+  redirect: string | null;
+  mirror: MirrorConfig;
+  dhcp_options: DHCPOptionsConfig;
+  dhcpv6_options: DHCPv6OptionsConfig;
+  ip: IPConfig;
+  ipv6: IPv6Config;
 }
 
-export interface VIFSConfig extends VIFConfig {
-  vif_c?: VIFConfig[] | null;
-  protocol?: string | null;
+export interface VIFCConfig extends SubInterfaceConfig {
+  vlan_id: string;
 }
 
-export interface MirrorConfig {
-  ingress?: string | null;
-  egress?: string | null;
+export interface VIFConfig extends SubInterfaceConfig {
+  vlan_id: string;
+  egress_qos: string | null;
+  ingress_qos: string | null;
 }
 
-export interface EAPoLConfig {
-  ca_cert_file?: string | null;
-  cert_file?: string | null;
-  key_file?: string | null;
-  passphrase?: string | null;
+export interface VIFSConfig extends SubInterfaceConfig {
+  vlan_id: string;
+  protocol: string | null;
+  vif_c: VIFCConfig[];
 }
 
-export interface EVPNConfig {
-  uplink?: boolean | null;
+export interface OffloadConfig {
+  gro: boolean;
+  gso: boolean;
+  hw_tc_offload: boolean;
+  lro: boolean;
+  rfs: boolean;
+  rps: boolean;
+  rx: boolean;
+  sg: boolean;
+  tso: boolean;
+}
+
+export interface RingBufferConfig {
+  rx: string | null;
+  tx: string | null;
 }
 
 export interface InterruptCoalescingConfig {
-  adaptive_rx?: boolean | null;
-  adaptive_tx?: boolean | null;
-  cqe_mode_rx?: boolean | null;
-  cqe_mode_tx?: boolean | null;
-  rx_usecs?: string | null;
-  rx_frames?: string | null;
-  tx_usecs?: string | null;
-  tx_frames?: string | null;
-  rx_usecs_irq?: string | null;
-  rx_usecs_low?: string | null;
-  rx_usecs_high?: string | null;
-  tx_usecs_irq?: string | null;
-  tx_usecs_low?: string | null;
-  tx_usecs_high?: string | null;
-  rx_frames_irq?: string | null;
-  rx_frame_low?: string | null;
-  rx_frame_high?: string | null;
-  tx_frames_irq?: string | null;
-  tx_frame_low?: string | null;
-  tx_frame_high?: string | null;
-  pkt_rate_low?: string | null;
-  pkt_rate_high?: string | null;
-  sample_interval?: string | null;
-  stats_block_usecs?: string | null;
-  tx_aggr_max_bytes?: string | null;
-  tx_aggr_max_frames?: string | null;
-  tx_aggr_time_usecs?: string | null;
+  adaptive_rx: boolean;
+  adaptive_tx: boolean;
+  cqe_mode_rx: boolean;
+  cqe_mode_tx: boolean;
+  pkt_rate_high: string | null;
+  pkt_rate_low: string | null;
+  rx_frame_high: string | null;
+  rx_frame_low: string | null;
+  rx_frames: string | null;
+  rx_frames_irq: string | null;
+  rx_usecs: string | null;
+  rx_usecs_high: string | null;
+  rx_usecs_irq: string | null;
+  rx_usecs_low: string | null;
+  sample_interval: string | null;
+  stats_block_usecs: string | null;
+  tx_aggr_max_bytes: string | null;
+  tx_aggr_max_frames: string | null;
+  tx_aggr_time_usecs: string | null;
+  tx_frame_high: string | null;
+  tx_frame_low: string | null;
+  tx_frames: string | null;
+  tx_frames_irq: string | null;
+  tx_usecs: string | null;
+  tx_usecs_high: string | null;
+  tx_usecs_irq: string | null;
+  tx_usecs_low: string | null;
 }
 
-// Main Ethernet Interface type
-export interface EthernetInterface {
+export interface EAPoLConfig {
+  /** True when the `eapol` node exists. */
+  configured: boolean;
+  ca_certificate: string[];
+  certificate: string | null;
+  /** `"***"` when the device holds a passphrase; the value is never returned. */
+  passphrase: string | null;
+}
+
+export interface EVPNConfig {
+  uplink: boolean;
+}
+
+export interface EthernetInterface extends SubInterfaceConfig {
   name: string;
   type: string;
-  addresses: string[];
-  description?: string | null;
-  vrf?: string | null;
-  mtu?: string | null;
-  hw_id?: string | null;
-  mac?: string | null;
-  duplex?: string | null;
-  speed?: string | null;
-  disable?: boolean | null;
-  disable_flow_control?: boolean | null;
-  disable_link_detect?: boolean | null;
-  offload?: OffloadConfig | null;
-  ring_buffer?: RingBufferConfig | null;
-  ip?: IPConfig | null;
-  ipv6?: IPv6Config | null;
-  dhcp_options?: DHCPOptionsConfig | null;
-  dhcpv6_options?: DHCPv6OptionsConfig | null;
-  vif?: VIFConfig[] | null;
-  vif_s?: VIFSConfig[] | null;
-  mirror?: MirrorConfig | null;
-  eapol?: EAPoLConfig | null;
-  evpn?: EVPNConfig | null;
-  redirect?: string | null;
-  interrupt_coalescing?: InterruptCoalescingConfig | null;
-  switchdev?: boolean | null;
+  hw_id: string | null;
+  duplex: string | null;
+  speed: string | null;
+  disable_flow_control: boolean;
+  offload: OffloadConfig;
+  ring_buffer: RingBufferConfig;
+  switchdev: boolean;
+  interrupt_coalescing: InterruptCoalescingConfig;
+  eapol: EAPoLConfig;
+  evpn: EVPNConfig;
+  vif: VIFConfig[];
+  vif_s: VIFSConfig[];
 }
 
-// API Response types
 export interface EthernetConfigResponse {
   interfaces: EthernetInterface[];
   total: number;
@@ -177,42 +194,56 @@ export interface EthernetConfigResponse {
   by_vrf: Record<string, number>;
 }
 
+// ============================================================================
+// Capabilities (GET /vyos/ethernet/capabilities)
+// ============================================================================
+
+/** Leaves only some VyOS versions have; every other leaf exists on both. */
+export type EthernetFeature =
+  | "interrupt_coalescing"
+  | "switchdev"
+  | "offload_rx"
+  | "dhcpv6_no_request_dns"
+  | "dhcpv6_no_request_domain_name"
+  | "ipv6_interface_identifier";
+
+export interface EthernetValueLists {
+  duplex: string[];
+  speed: string[];
+  source_validation: string[];
+  accept_dad: string[];
+  address_keywords: string[];
+  adjust_mss_keywords: string[];
+  vif_s_protocol: string[];
+}
+
+export type EthernetRangeKey =
+  | "mtu"
+  | "vlan_id"
+  | "description_bytes"
+  | "ring_buffer"
+  | "adjust_mss"
+  | "arp_cache_timeout"
+  | "base_reachable_time"
+  | "dup_addr_detect_transmits"
+  | "dhcp_default_route_distance"
+  | "pd_id"
+  | "pd_length"
+  | "pd_interface_address"
+  | "pd_sla_id"
+  | "coalesce_usecs"
+  | "coalesce_count";
+
 export interface EthernetCapabilities {
   version: string;
-  version_number: number;
-  device_name: string;
-  features: {
-    basic: Record<string, boolean>;
-    ethernet: Record<string, boolean>;
-    offload: Record<string, boolean>;
-    ring_buffer: Record<string, boolean>;
-    tcp_mss: Record<string, boolean>;
-    arp: Record<string, boolean>;
-    ip: Record<string, boolean>;
-    ipv6: Record<string, boolean>;
-    flow_control: boolean;
-    link_detect: boolean;
-    dhcp: Record<string, boolean>;
-    dhcpv6: Record<string, boolean>;
-    vlan: Record<string, boolean>;
-    port_mirror: Record<string, boolean>;
-    eapol: Record<string, boolean>;
-    evpn: Record<string, boolean>;
-    redirect: boolean;
-    interrupt_coalescing: Record<string, boolean>;
-    switchdev: Record<string, boolean>;
-  };
-  operations: Record<string, string[]>;
-  version_info: {
-    current: string;
-    supported_versions: string[];
-    differences: Record<string, unknown>;
-  };
-  statistics: {
-    total_operations: number;
-    version_specific_operations: number;
-  };
+  features: Record<EthernetFeature, { supported: boolean; description: string }>;
+  values: EthernetValueLists;
+  ranges: Record<EthernetRangeKey, NumberRange>;
 }
+
+// ============================================================================
+// Transceiver diagnostics
+// ============================================================================
 
 export interface TransceiverMeasurement {
   value?: string | null;
@@ -237,15 +268,23 @@ export interface TransceiverStatus {
   raw: string;
 }
 
-// Batch operation types
-export interface BatchOperation {
+// ============================================================================
+// Batch (POST /vyos/ethernet/batch)
+// ============================================================================
+
+/**
+ * One builder op with the arguments that follow `interface` in its signature.
+ * Each service packs `args` into the wire `value` with its own separator.
+ */
+export interface EthernetOp {
   op: string;
-  value?: string;
+  args: string[];
 }
 
-export interface BatchRequest {
-  interface: string;
-  operations: BatchOperation[];
+/** An op as the batch routers take it. */
+export interface WireBatchOperation {
+  op: string;
+  value?: string;
 }
 
 export interface VyOSResponse {
@@ -255,19 +294,19 @@ export interface VyOSResponse {
 }
 
 /**
- * Minimal service contract the shared VLAN modals depend on. Implemented by
- * `ethernetService` (default) and by the bonding VLAN adapter, so the same
- * Comprehensive VLAN/VIF-S/VIF-C modals can drive either parent interface type.
+ * What the shared VLAN modals need from the parent's service: `ethernetService`
+ * for ethernet VLANs, the bonding adapter for bond VLANs. A rejected commit
+ * throws; an empty op list posts nothing.
  */
 export interface VlanBatchService {
-  batchConfigure(request: BatchRequest): Promise<VyOSResponse>;
-  refreshConfig(): Promise<unknown>;
+  batchConfigure(parent: string, operations: EthernetOp[]): Promise<VyOSResponse>;
 }
 
-/** Parent interface entry shown in the VLAN modals' parent dropdown. */
-export interface VlanParentInterface {
+/** A parent interface as the VLAN modals read it (ethernet or bond). */
+export interface VlanParent {
   name: string;
-  description?: string | null;
-  /** Existing service VLANs, used by the VIF-C modal to pick a parent S-VLAN. */
-  vif_s?: { vlan_id: string; description?: string | null }[] | null;
+  description: string | null;
+  mtu: string | null;
+  vif: { vlan_id: string; mtu: string | null }[];
+  vif_s: { vlan_id: string; mtu: string | null; vif_c: { vlan_id: string; mtu: string | null }[] }[];
 }

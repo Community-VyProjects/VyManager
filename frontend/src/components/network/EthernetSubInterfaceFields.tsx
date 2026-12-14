@@ -1,0 +1,667 @@
+"use client";
+
+/**
+ * Fields every ethernet level shares (the interface and its vif, vif-s and
+ * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
+ * prefix delegation, and mirroring/redirect. The ethernet and VLAN dialogs
+ * render them; strings come from the `ethernet` catalog.
+ */
+
+import { useTranslations } from "next-intl";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { Plus, Trash2, X } from "lucide-react";
+import type { NumberRange } from "@/lib/validators/number-range";
+import {
+  newPdRow,
+  type DhcpForm,
+  type Dhcpv6Flag,
+  type Dhcpv6Form,
+  type EthernetProblem,
+  type EthernetProblemKey,
+  type IpForm,
+  type Ipv6Form,
+  type PdForm,
+  type RangeField,
+  type SubDrafts,
+  type SubForm,
+  type SubInterfaceCapabilities,
+} from "@/lib/api/ethernet-save-ops";
+
+type T = ReturnType<typeof useTranslations<"ethernet">>;
+
+/** The text of a save problem, with `{field}` filled for the shared range line. */
+export function useEthernetProblemText(): (p: EthernetProblem) => string {
+  const t = useTranslations("ethernet");
+  const tc = useTranslations("common");
+  const tv = useTranslations("vlan");
+  const rangeLabel = (field: RangeField): string => {
+    switch (field) {
+      case "mtu":
+        return "MTU";
+      case "vlanId":
+        return t("fields.vlanId");
+      case "customerVlanId":
+        return tv("vifC.customerVlanId");
+      case "defaultRouteDistance":
+        return t("fields.defaultRouteDistance");
+      case "arpCacheTimeout":
+        return t("fields.arpCacheTimeout");
+      case "baseReachableTime":
+        return t("fields.baseReachableTime");
+      case "dadTransmits":
+        return t("fields.dadTransmits");
+      case "ringBufferRx":
+        return t("modal.ringBufferRx");
+      case "ringBufferTx":
+        return t("modal.ringBufferTx");
+      default:
+        return t(`modal.coalesce.${field}`);
+    }
+  };
+  return (p) => {
+    if (p.key === "range" && p.field) {
+      return tc("rangeError", { field: rangeLabel(p.field), min: p.values?.min ?? "", max: p.values?.max ?? "" });
+    }
+    if (p.key === "nameRequired") return tc("interfaceNameRequired");
+    return t(`errors.${p.key as Exclude<EthernetProblemKey, "range" | "nameRequired">}`, p.values);
+  };
+}
+
+// ============================================================================
+// Small controls
+// ============================================================================
+
+export function CheckField({
+  id,
+  label,
+  checked,
+  onChange,
+  disabled,
+}: {
+  id: string;
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div className="flex items-center gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(c) => onChange(c === true)} disabled={disabled} />
+      <Label htmlFor={id} className="font-normal">
+        {label}
+      </Label>
+    </div>
+  );
+}
+
+/** A text leaf; `range` makes it a numeric field with the served bounds as placeholder. */
+export function TextField({
+  id,
+  label,
+  value,
+  onChange,
+  range,
+  placeholder,
+  disabled,
+  mono,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  range?: NumberRange;
+  placeholder?: string;
+  disabled?: boolean;
+  mono?: boolean;
+}) {
+  const tc = useTranslations("common");
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label}</Label>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
+        inputMode={range ? "numeric" : undefined}
+        disabled={disabled}
+        className={mono ? "font-mono" : undefined}
+      />
+    </div>
+  );
+}
+
+function SectionTitle({ children }: { children: React.ReactNode }) {
+  return <h4 className="text-sm font-medium text-foreground">{children}</h4>;
+}
+
+interface SectionProps {
+  idPrefix: string;
+  form: SubForm;
+  onChange: (patch: Partial<SubForm>) => void;
+  caps: SubInterfaceCapabilities | null;
+  disabled: boolean;
+}
+
+interface DraftProps {
+  drafts: SubDrafts;
+  onDraftsChange: (patch: Partial<SubDrafts>) => void;
+}
+
+// ============================================================================
+// Addresses
+// ============================================================================
+
+export function AddressField({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange }: SectionProps & DraftProps) {
+  const t = useTranslations("ethernet");
+  const tc = useTranslations("common");
+  const label = t("fields.ipAddresses");
+  return (
+    <MultiValueInput
+      id={`${idPrefix}-addresses`}
+      label={label}
+      values={form.addresses}
+      onChange={(addresses) => onChange({ addresses })}
+      draft={drafts.addresses}
+      onDraftChange={(addresses) => onDraftsChange({ addresses })}
+      placeholder="192.0.2.1/24"
+      suggestions={caps?.values.address_keywords}
+      addLabel={tc("addValue", { label })}
+      removeLabel={(value) => tc("removeValue", { value })}
+      disabled={disabled}
+    />
+  );
+}
+
+// ============================================================================
+// IPv4 / IPv6
+// ============================================================================
+
+const IP_FLAG_LABELS = {
+  disable_arp_filter: "disableArpFilter",
+  disable_forwarding: "disableForwarding",
+  enable_arp_accept: "enableArpAccept",
+  enable_arp_announce: "enableArpAnnounce",
+  enable_arp_ignore: "enableArpIgnore",
+  enable_directed_broadcast: "enableDirectedBroadcast",
+  enable_proxy_arp: "enableProxyArp",
+  proxy_arp_pvlan: "proxyArpPvlan",
+} as const;
+
+const IPV6_FLAG_LABELS = {
+  address_autoconf: "addressAutoconf",
+  address_no_default_link_local: "noDefaultLinkLocal",
+  disable_forwarding: "disableForwarding",
+} as const;
+
+function adjustMssPlaceholder(t: T, caps: SubInterfaceCapabilities | null): string | undefined {
+  if (!caps) return undefined;
+  return t("fields.adjustMssPlaceholder", {
+    min: caps.ranges.adjust_mss.min,
+    max: caps.ranges.adjust_mss.max,
+    keyword: caps.values.adjust_mss_keywords.join(", "),
+  });
+}
+
+export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange }: SectionProps & DraftProps) {
+  const t = useTranslations("ethernet");
+  const tc = useTranslations("common");
+  const ip = form.ip;
+  const ipv6 = form.ipv6;
+  const setIp = (patch: Partial<IpForm>) => onChange({ ip: { ...ip, ...patch } });
+  const setIpv6 = (patch: Partial<Ipv6Form>) => onChange({ ipv6: { ...ipv6, ...patch } });
+  const eui64Label = t("fields.eui64Prefixes");
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <SectionTitle>{t("fields.ipv4Settings")}</SectionTitle>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            id={`${idPrefix}-ip-adjust-mss`}
+            label={t("fields.adjustMss")}
+            value={ip.adjust_mss}
+            onChange={(adjust_mss) => setIp({ adjust_mss })}
+            placeholder={adjustMssPlaceholder(t, caps)}
+            disabled={disabled}
+          />
+          <TextField
+            id={`${idPrefix}-ip-arp-cache-timeout`}
+            label={t("fields.arpCacheTimeout")}
+            value={ip.arp_cache_timeout}
+            onChange={(arp_cache_timeout) => setIp({ arp_cache_timeout })}
+            range={caps?.ranges.arp_cache_timeout}
+            disabled={disabled}
+          />
+          <div className="space-y-2">
+            <Label htmlFor={`${idPrefix}-ip-source-validation`}>{t("fields.sourceValidation")}</Label>
+            <NamedListSelect
+              id={`${idPrefix}-ip-source-validation`}
+              value={ip.source_validation}
+              names={caps?.values.source_validation ?? []}
+              onValueChange={(source_validation) => setIp({ source_validation })}
+              noneLabel={tc("default")}
+              disabled={disabled}
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {(Object.keys(IP_FLAG_LABELS) as (keyof typeof IP_FLAG_LABELS)[]).map((k) => (
+            <CheckField
+              key={k}
+              id={`${idPrefix}-ip-${k}`}
+              label={t(`fields.${IP_FLAG_LABELS[k]}`)}
+              checked={ip[k]}
+              onChange={(v) => setIp({ [k]: v })}
+              disabled={disabled}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <SectionTitle>{t("fields.ipv6Settings")}</SectionTitle>
+        <MultiValueInput
+          id={`${idPrefix}-ipv6-eui64`}
+          label={eui64Label}
+          values={ipv6.address_eui64}
+          onChange={(address_eui64) => setIpv6({ address_eui64 })}
+          draft={drafts.eui64}
+          onDraftChange={(eui64) => onDraftsChange({ eui64 })}
+          placeholder="2001:db8::/64"
+          addLabel={tc("addValue", { label: eui64Label })}
+          removeLabel={(value) => tc("removeValue", { value })}
+          disabled={disabled}
+        />
+        <div className="grid grid-cols-2 gap-4">
+          {caps?.supports.ipv6_interface_identifier && (
+            <TextField
+              id={`${idPrefix}-ipv6-interface-identifier`}
+              label={t("fields.interfaceIdentifier")}
+              value={ipv6.address_interface_identifier}
+              onChange={(address_interface_identifier) => setIpv6({ address_interface_identifier })}
+              placeholder="::1:2"
+              disabled={disabled}
+              mono
+            />
+          )}
+          <TextField
+            id={`${idPrefix}-ipv6-adjust-mss`}
+            label={t("fields.adjustMss")}
+            value={ipv6.adjust_mss}
+            onChange={(adjust_mss) => setIpv6({ adjust_mss })}
+            placeholder={adjustMssPlaceholder(t, caps)}
+            disabled={disabled}
+          />
+          <div className="space-y-2">
+            <Label htmlFor={`${idPrefix}-ipv6-accept-dad`}>{t("fields.acceptDad")}</Label>
+            <NamedListSelect
+              id={`${idPrefix}-ipv6-accept-dad`}
+              value={ipv6.accept_dad}
+              names={caps?.values.accept_dad ?? []}
+              onValueChange={(accept_dad) => setIpv6({ accept_dad })}
+              noneLabel={tc("default")}
+              disabled={disabled}
+            />
+          </div>
+          <TextField
+            id={`${idPrefix}-ipv6-base-reachable-time`}
+            label={t("fields.baseReachableTime")}
+            value={ipv6.base_reachable_time}
+            onChange={(base_reachable_time) => setIpv6({ base_reachable_time })}
+            range={caps?.ranges.base_reachable_time}
+            disabled={disabled}
+          />
+          <TextField
+            id={`${idPrefix}-ipv6-dad-transmits`}
+            label={t("fields.dadTransmits")}
+            value={ipv6.dup_addr_detect_transmits}
+            onChange={(dup_addr_detect_transmits) => setIpv6({ dup_addr_detect_transmits })}
+            range={caps?.ranges.dup_addr_detect_transmits}
+            disabled={disabled}
+          />
+          <div className="space-y-2">
+            <Label htmlFor={`${idPrefix}-ipv6-source-validation`}>{t("fields.sourceValidation")}</Label>
+            <NamedListSelect
+              id={`${idPrefix}-ipv6-source-validation`}
+              value={ipv6.source_validation}
+              names={caps?.values.source_validation ?? []}
+              onValueChange={(source_validation) => setIpv6({ source_validation })}
+              noneLabel={tc("default")}
+              disabled={disabled}
+            />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {(Object.keys(IPV6_FLAG_LABELS) as (keyof typeof IPV6_FLAG_LABELS)[]).map((k) => (
+            <CheckField
+              key={k}
+              id={`${idPrefix}-ipv6-${k}`}
+              label={t(`fields.${IPV6_FLAG_LABELS[k]}`)}
+              checked={ipv6[k]}
+              onChange={(v) => setIpv6({ [k]: v })}
+              disabled={disabled}
+            />
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// DHCP / DHCPv6 / prefix delegation
+// ============================================================================
+
+interface PdProps {
+  idPrefix: string;
+  rows: PdForm[];
+  /** The loaded PDs, so a new row never takes the id of one removed in this edit. */
+  stored: PdForm[];
+  onChange: (rows: PdForm[]) => void;
+  /** Names the PD interface picker leaves out (the interface itself). */
+  ownName: string;
+  caps: SubInterfaceCapabilities | null;
+  disabled: boolean;
+}
+
+function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, caps, disabled }: PdProps) {
+  const t = useTranslations("ethernet");
+  const tc = useTranslations("common");
+  const setRow = (index: number, patch: Partial<PdForm>) =>
+    onChange(rows.map((row, i) => (i === index ? { ...row, ...patch } : row)));
+  return (
+    <div className="space-y-3">
+      <SectionTitle>{t("fields.prefixDelegation")}</SectionTitle>
+      {rows.map((row, index) => (
+        <div key={index} className="space-y-3 rounded-md border p-3">
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium">
+              {row.id ? t("fields.pdTitle", { id: row.id }) : t("fields.pdTitleRow", { position: index + 1 })}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7 text-destructive"
+              onClick={() => onChange(rows.filter((_, i) => i !== index))}
+              aria-label={
+                row.id ? t("fields.removePd", { id: row.id }) : t("fields.removePdRow", { position: index + 1 })
+              }
+              disabled={disabled}
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </Button>
+          </div>
+          <div className="grid grid-cols-2 gap-4">
+            <TextField
+              id={`${idPrefix}-pd-${index}-id`}
+              label={t("fields.pdId")}
+              value={row.id}
+              onChange={(id) => setRow(index, { id })}
+              range={caps?.ranges.pd_id}
+              disabled={disabled}
+            />
+            <TextField
+              id={`${idPrefix}-pd-${index}-length`}
+              label={t("fields.pdLength")}
+              value={row.length}
+              onChange={(length) => setRow(index, { length })}
+              range={caps?.ranges.pd_length}
+              disabled={disabled}
+            />
+          </div>
+          {row.interfaces.map((iface, ii) => {
+            const setIface = (patch: Partial<PdForm["interfaces"][number]>) =>
+              setRow(index, { interfaces: row.interfaces.map((x, j) => (j === ii ? { ...x, ...patch } : x)) });
+            return (
+              <div key={ii} className="grid grid-cols-[1fr_1fr_1fr_auto] items-end gap-2">
+                <div className="space-y-2">
+                  <Label htmlFor={`${idPrefix}-pd-${index}-if-${ii}`}>{t("fields.pdInterface")}</Label>
+                  <InterfaceSelect
+                    id={`${idPrefix}-pd-${index}-if-${ii}`}
+                    value={iface.name}
+                    onValueChange={(name) => setIface({ name })}
+                    filter={(i) => i.name !== ownName}
+                    disabled={disabled}
+                  />
+                </div>
+                <TextField
+                  id={`${idPrefix}-pd-${index}-if-${ii}-address`}
+                  label={t("fields.pdAddress")}
+                  value={iface.address}
+                  onChange={(address) => setIface({ address })}
+                  range={caps?.ranges.pd_interface_address}
+                  disabled={disabled}
+                />
+                <TextField
+                  id={`${idPrefix}-pd-${index}-if-${ii}-sla`}
+                  label={t("fields.pdSlaId")}
+                  value={iface.sla_id}
+                  onChange={(sla_id) => setIface({ sla_id })}
+                  range={caps?.ranges.pd_sla_id}
+                  disabled={disabled}
+                />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  onClick={() => setRow(index, { interfaces: row.interfaces.filter((_, j) => j !== ii) })}
+                  aria-label={
+                    row.id
+                      ? t("fields.removePdInterface", { id: row.id, name: iface.name || "—" })
+                      : t("fields.removePdInterfaceRow", { position: index + 1, name: iface.name || "—" })
+                  }
+                  disabled={disabled}
+                >
+                  <X className="h-4 w-4" />
+                </Button>
+              </div>
+            );
+          })}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setRow(index, { interfaces: [...row.interfaces, { name: "", address: "", sla_id: "" }] })}
+            disabled={disabled}
+          >
+            <Plus className="mr-1 h-3.5 w-3.5" />
+            {tc("addInterface")}
+          </Button>
+        </div>
+      ))}
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() => onChange([...rows, newPdRow(rows, stored)])}
+        disabled={disabled}
+      >
+        <Plus className="mr-1 h-3.5 w-3.5" />
+        {t("fields.addPd")}
+      </Button>
+    </div>
+  );
+}
+
+const DHCP_FLAG_LABELS = { mtu: "requestMtu", no_default_route: "noDefaultRoute" } as const;
+
+export function DhcpFields({
+  idPrefix,
+  form,
+  onChange,
+  caps,
+  disabled,
+  drafts,
+  onDraftsChange,
+  storedPd,
+  ownName,
+}: SectionProps & DraftProps & { storedPd: PdForm[]; ownName: string }) {
+  const t = useTranslations("ethernet");
+  const tc = useTranslations("common");
+  const d = form.dhcp_options;
+  const d6 = form.dhcpv6_options;
+  const setDhcp = (patch: Partial<DhcpForm>) => onChange({ dhcp_options: { ...d, ...patch } });
+  const setDhcpv6 = (patch: Partial<Dhcpv6Form>) => onChange({ dhcpv6_options: { ...d6, ...patch } });
+  const rejectLabel = t("fields.rejectServers");
+  const v6Flags: { key: Dhcpv6Flag; label: string; shown: boolean }[] = [
+    { key: "no_release", label: t("fields.noRelease"), shown: true },
+    { key: "parameters_only", label: t("fields.parametersOnly"), shown: true },
+    { key: "rapid_commit", label: t("fields.rapidCommit"), shown: true },
+    { key: "temporary", label: t("fields.temporary"), shown: true },
+    { key: "no_request_dns", label: t("fields.noRequestDns"), shown: caps?.supports.dhcpv6_no_request_dns === true },
+    {
+      key: "no_request_domain_name",
+      label: t("fields.noRequestDomainName"),
+      shown: caps?.supports.dhcpv6_no_request_domain_name === true,
+    },
+  ];
+  return (
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <SectionTitle>{t("fields.dhcpOptions")}</SectionTitle>
+        <div className="grid grid-cols-2 gap-4">
+          <TextField
+            id={`${idPrefix}-dhcp-client-id`}
+            label={t("fields.clientId")}
+            value={d.client_id}
+            onChange={(client_id) => setDhcp({ client_id })}
+            disabled={disabled}
+          />
+          <TextField
+            id={`${idPrefix}-dhcp-host-name`}
+            label={t("fields.hostName")}
+            value={d.host_name}
+            onChange={(host_name) => setDhcp({ host_name })}
+            disabled={disabled}
+          />
+          <TextField
+            id={`${idPrefix}-dhcp-vendor-class-id`}
+            label={t("fields.vendorClassId")}
+            value={d.vendor_class_id}
+            onChange={(vendor_class_id) => setDhcp({ vendor_class_id })}
+            disabled={disabled}
+          />
+          <TextField
+            id={`${idPrefix}-dhcp-user-class`}
+            label={t("fields.userClass")}
+            value={d.user_class}
+            onChange={(user_class) => setDhcp({ user_class })}
+            disabled={disabled}
+          />
+          <TextField
+            id={`${idPrefix}-dhcp-default-route-distance`}
+            label={t("fields.defaultRouteDistance")}
+            value={d.default_route_distance}
+            onChange={(default_route_distance) => setDhcp({ default_route_distance })}
+            range={caps?.ranges.dhcp_default_route_distance}
+            disabled={disabled}
+          />
+        </div>
+        <MultiValueInput
+          id={`${idPrefix}-dhcp-reject`}
+          label={rejectLabel}
+          values={d.reject}
+          onChange={(reject) => setDhcp({ reject })}
+          draft={drafts.reject}
+          onDraftChange={(reject) => onDraftsChange({ reject })}
+          placeholder="192.0.2.1"
+          addLabel={tc("addValue", { label: rejectLabel })}
+          removeLabel={(value) => tc("removeValue", { value })}
+          disabled={disabled}
+        />
+        <div className="grid grid-cols-2 gap-2">
+          {(Object.keys(DHCP_FLAG_LABELS) as (keyof typeof DHCP_FLAG_LABELS)[]).map((k) => (
+            <CheckField
+              key={k}
+              id={`${idPrefix}-dhcp-${k}`}
+              label={t(`fields.${DHCP_FLAG_LABELS[k]}`)}
+              checked={d[k]}
+              onChange={(v) => setDhcp({ [k]: v })}
+              disabled={disabled}
+            />
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <SectionTitle>{t("fields.dhcpv6Options")}</SectionTitle>
+        <TextField
+          id={`${idPrefix}-dhcpv6-duid`}
+          label="DUID"
+          value={d6.duid}
+          onChange={(duid) => setDhcpv6({ duid })}
+          placeholder="00:01:00:01"
+          disabled={disabled}
+          mono
+        />
+        <div className="grid grid-cols-2 gap-2">
+          {v6Flags
+            .filter((f) => f.shown)
+            .map((f) => (
+              <CheckField
+                key={f.key}
+                id={`${idPrefix}-dhcpv6-${f.key}`}
+                label={f.label}
+                checked={Boolean(d6[f.key])}
+                onChange={(v) => setDhcpv6({ [f.key]: v })}
+                disabled={disabled}
+              />
+            ))}
+        </div>
+        {caps?.supports.prefix_delegation && (
+          <PrefixDelegationEditor
+            idPrefix={idPrefix}
+            rows={d6.pd}
+            stored={storedPd}
+            onChange={(pd) => setDhcpv6({ pd })}
+            ownName={ownName}
+            caps={caps}
+            disabled={disabled}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ============================================================================
+// Mirroring and redirect
+// ============================================================================
+
+/** Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not offered. */
+export function MirrorFields({ idPrefix, form, onChange, disabled, ownName }: Omit<SectionProps, "caps"> & { ownName: string }) {
+  const t = useTranslations("ethernet");
+  const tc = useTranslations("common");
+  const none = { label: tc("none"), value: "" };
+  const notSelf = (iface: { name: string }) => iface.name !== ownName;
+  const picks = [
+    { key: "mirror_ingress", label: t("fields.mirrorIngress") },
+    { key: "mirror_egress", label: t("fields.mirrorEgress") },
+    { key: "redirect", label: t("fields.redirect") },
+  ] as const;
+  return (
+    <div className="space-y-3">
+      <SectionTitle>{t("fields.trafficMirroring")}</SectionTitle>
+      {picks.map((p) => (
+        <div key={p.key} className="space-y-2">
+          <Label htmlFor={`${idPrefix}-${p.key}`}>{p.label}</Label>
+          <InterfaceSelect
+            id={`${idPrefix}-${p.key}`}
+            value={form[p.key]}
+            onValueChange={(value) => onChange({ [p.key]: value })}
+            filter={notSelf}
+            noneOption={none}
+            disabled={disabled}
+          />
+        </div>
+      ))}
+    </div>
+  );
+}

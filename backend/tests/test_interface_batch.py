@@ -195,3 +195,45 @@ def test_execute_batch_value_error_stays_500():
     with pytest.raises(HTTPException) as ei:
         run_interface_batch(Empty(), FakeBuilder(), req)
     assert ei.value.status_code == 500
+
+
+@pytest.mark.parametrize(
+    "op,value",
+    [
+        ("set_interface_description", ""),
+        ("set_vif_address", ""),
+        ("set_vif_address", "100:"),
+        ("set_vif_address", ":10.0.0.1/24"),
+        ("set_vif_c_address", "100::10.0.0.1/24"),
+    ],
+)
+def test_empty_value_or_segment_is_400_without_commit(op, value):
+    service = FakeService()
+    builder = FakeBuilder()
+    req = BatchRequest(interface="eth0", operations=[BatchOperation(op=op, value=value)])
+    with pytest.raises(HTTPException) as ei:
+        run_interface_batch(service, builder, req)
+    assert ei.value.status_code == 400
+    assert builder.calls == []
+    assert service.executed is None
+
+
+@pytest.mark.parametrize("name", ["", " ", "eth0 ", "eth0.100", "bond0"])
+def test_name_pattern_rejects_before_any_op(name):
+    service = FakeService()
+    builder = FakeBuilder()
+    req = BatchRequest(interface=name, operations=[BatchOperation(op="set_interface_disable")])
+    with pytest.raises(HTTPException) as ei:
+        run_interface_batch(service, builder, req, name_pattern=r"eth[0-9]+")
+    assert ei.value.status_code == 400
+    assert ei.value.detail == "Invalid interface name"
+    assert builder.calls == []
+    assert service.executed is None
+
+
+def test_name_pattern_accepts_a_matching_name():
+    service = FakeService()
+    builder = FakeBuilder()
+    req = BatchRequest(interface="eth7", operations=[BatchOperation(op="set_interface_disable")])
+    assert run_interface_batch(service, builder, req, name_pattern=r"eth[0-9]+").success is True
+    assert builder.calls == [("set_interface_disable", "eth7")]

@@ -213,7 +213,6 @@
   "table": {
     "parent": "Parent",
     "addresses": "Addresses",
-    "extra": "Extra",
     "macHwId": "MAC / HW ID",
     "vlans": "VLANs",
     "optic": "Optic",
@@ -267,7 +266,8 @@
     "absentTitle": "No transceiver detected"
   },
   "actions": {
-    "viewDiagnostics": "View transceiver diagnostics"
+    "viewDiagnostics": "View transceiver diagnostics",
+    "showVlans": "Show the VLANs of {name}"
   },
   "macsec": {
     "static": "Static"

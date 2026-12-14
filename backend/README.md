@@ -63,9 +63,9 @@ curl -X POST "http://localhost:8000/vyos/ethernet/batch" \
   -d '{
     "interface": "eth0",
     "operations": [
-      {"op": "set_description", "value": "WAN Interface"},
-      {"op": "set_address", "value": "10.0.0.1/24"},
-      {"op": "set_mtu", "value": "1500"}
+      {"op": "set_interface_description", "value": "WAN Interface"},
+      {"op": "set_interface_address", "value": "10.0.0.1/24"},
+      {"op": "set_interface_mtu", "value": "1500"}
     ]
   }'
 ```
@@ -78,8 +78,8 @@ curl -X POST "http://localhost:8000/vyos/ethernet/batch" \
     "interface": "eth0",
     "operations": [
       {"op": "set_vif", "value": "100"},
-      {"op": "set_vif_description", "value": "100,VLAN 100"},
-      {"op": "set_vif_address", "value": "100,192.168.100.1/24"}
+      {"op": "set_vif_description", "value": "100:VLAN 100"},
+      {"op": "set_vif_address", "value": "100:192.168.100.1/24"}
     ]
   }'
 ```
@@ -185,10 +185,10 @@ backend/
     │       ├── v1_4.py                 # v1.4 overrides
     │       └── v1_5.py                 # v1.5 implementation
     └── interfaces/
-        ├── ethernet.py                 # Base mapper (v1.5 features)
+        ├── ethernet.py                 # Shared mapper (leaves on both versions)
+        ├── ethernet_config_parse.py    # GET /config walk
         └── ethernet_versions/
-            ├── v1_4.py                 # v1.4 overrides
-            └── v1_5.py                 # v1.5 implementation
+            └── v1_5.py                 # 1.5-only leaves (subclass)
 ```
 
 ### Key Architecture Principles
@@ -717,7 +717,7 @@ def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str,
 {
     "interface": "eth0",
     "operations": [
-        {"op": "set_description", "value": "WAN"}
+        {"op": "set_interface_description", "value": "WAN"}
     ]
 }
 
@@ -725,10 +725,10 @@ def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str,
 {
     "interface": "eth0",
     "operations": [
-        {"op": "set_description", "value": "WAN"},
-        {"op": "set_address", "value": "10.0.0.1/24"},
-        {"op": "set_mtu", "value": "9000"},
-        {"op": "enable"}
+        {"op": "set_interface_description", "value": "WAN"},
+        {"op": "set_interface_address", "value": "10.0.0.1/24"},
+        {"op": "set_interface_mtu", "value": "9000"},
+        {"op": "delete_interface_disable"}
     ]
 }
 ```
