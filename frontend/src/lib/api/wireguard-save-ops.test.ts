@@ -1055,6 +1055,12 @@ describe("client config and quick setup", () => {
     const batch = interfaceCreateBatch(form, CAPS14, peers);
     assert.equal(batch.interface, "wg1");
     assert.deepEqual(batch.peers.map((g) => g.peer), ["my-device"]);
+    const dual = quickSetupForms({ ...setup, serverAddress: "10.10.0.1/24, fd10::1/64" }, K1, K2, CAPS14);
+    assert.deepEqual(
+      interfaceCreateBatch(dual.iface, CAPS14, dual.peers).operations
+        .filter((o) => o.op === "set_interface_address").map((o) => o.value),
+      ["10.10.0.1/24", "fd10::1/64"],
+    );
   });
 });
 

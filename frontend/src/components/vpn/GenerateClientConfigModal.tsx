@@ -241,9 +241,6 @@ export function GenerateClientConfigModal({
                     placeholder="my-phone"
                     maxLength={capabilities?.limits.peer_name_max}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("generateClient.clientNameHint")}
-                  </p>
                 </div>
 
                 <div className="space-y-2">
@@ -339,9 +336,6 @@ export function GenerateClientConfigModal({
                     onChange={(e) => setDns(e.target.value)}
                     placeholder="1.1.1.1, 8.8.8.8"
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {t("generateClient.dnsServersHint")}
-                  </p>
                 </div>
 
                 <div className="rounded-lg border p-3 bg-muted/30">
