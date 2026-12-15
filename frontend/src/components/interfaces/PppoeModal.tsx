@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -15,56 +15,100 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Loader2, Plus, Trash2 } from "lucide-react";
+import { pppoeService, type PppoeCapabilities, type PppoeInterface } from "@/lib/api/pppoe";
 import {
-  pppoeService,
-  type PppoeCapabilities,
-  type PppoeCreateConfig,
-  type PppoeInterface,
-  type PppoePdInstanceInput,
-  type PppoePdInterfaceInput,
-} from "@/lib/api/pppoe";
-import { ApiError } from "@/lib/types/api";
-import {
-  pppoeLockedName,
-  pppoeModalIsEdit,
-  pppoeWriteKind,
-} from "./pppoe-modal-mode";
+  ADJUST_MSS_RANGE,
+  CLAMP_MSS_TO_PMTU,
+  DEFAULT_ROUTE_DISTANCE_RANGE,
+  DESCRIPTION_MAX,
+  HOLDOFF_RANGE,
+  IDLE_TIMEOUT_RANGE,
+  MASKED_SECRET,
+  MRU_RANGE,
+  MTU_RANGE,
+  PD_LENGTH_RANGE,
+  SLA_ID_RANGE,
+  nextPdInstance,
+  pppoeDefault,
+  pppoeDhcpv6Address,
+  pppoeForm,
+  pppoeProblem,
+  pppoeSupports,
+  pppoeValues,
+  type PppoeForm,
+  type PppoePdInstanceForm,
+  type PppoePdInterfaceForm,
+  type PppoeProblem,
+  type PppoeProblemKey,
+} from "@/lib/api/pppoe-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+import type { NumberRange } from "@/lib/validators/number-range";
+
+type PppoeTab = "basic" | "ppp" | "routing" | "ip" | "ipv6" | "dhcpv6" | "mirror";
+
+/** The tab holding the field a save problem names. */
+const PROBLEM_TAB: Record<PppoeProblemKey, PppoeTab> = {
+  nameRequired: "basic",
+  namePattern: "basic",
+  nameExists: "basic",
+  descriptionTooLong: "basic",
+  sourceInterfaceRequired: "basic",
+  accessConcentratorInvalid: "basic",
+  serviceNameInvalid: "basic",
+  redirectSelf: "basic",
+  authenticationIncomplete: "ppp",
+  usernameNotAscii: "ppp",
+  usernameTooLong: "ppp",
+  passwordMask: "ppp",
+  passwordContainsMask: "ppp",
+  passwordNotAscii: "ppp",
+  passwordTooLong: "ppp",
+  mtuRange: "ppp",
+  mruRange: "ppp",
+  mruAboveMtu: "ppp",
+  localAddressInvalid: "ppp",
+  remoteAddressInvalid: "ppp",
+  holdoffRange: "ppp",
+  idleTimeoutRange: "ppp",
+  hostUniqInvalid: "ppp",
+  onDemandWithVrf: "routing",
+  defaultRouteDistanceRange: "routing",
+  ipAdjustMssRange: "ip",
+  ipv6AdjustMssRange: "ipv6",
+  interfaceIdentifierInvalid: "ipv6",
+  duidInvalid: "dhcpv6",
+  pdInstanceRequired: "dhcpv6",
+  pdInstanceInvalid: "dhcpv6",
+  pdInstanceDuplicate: "dhcpv6",
+  pdLengthRange: "dhcpv6",
+  pdInterfaceRequired: "dhcpv6",
+  pdInterfaceDuplicate: "dhcpv6",
+  pdAddressInvalid: "dhcpv6",
+  pdSlaIdRange: "dhcpv6",
+  mirrorSelf: "mirror",
+  mirrorWithRedirect: "mirror",
+};
 
 interface PppoeModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: PppoeCapabilities | null;
+  /** Names of the configured PPPoE interfaces. */
   existingInterfaces: string[];
-  availableEthernet?: string[];
+  /** The interfaces a session can run over (ethernet, bonding and their VLANs). */
+  availableEthernet: string[];
   existing?: PppoeInterface | null;
 }
 
-interface PdInstanceForm {
-  instance: string;
-  length: string;
-  interfaces: PppoePdInterfaceInput[];
-}
-
-const SOURCE_VALIDATION_OPTIONS = [
-  { value: "strict" },
-  { value: "loose" },
-  { value: "disable" },
-] as const;
-
-const PPPOE_NAME_RE = /^pppoe[0-9]+$/;
-
+/** The page passes a `key` that changes per open, so the form is seeded from props here. */
 export function PppoeModal({
   open,
   onOpenChange,
@@ -76,1137 +120,555 @@ export function PppoeModal({
 }: PppoeModalProps) {
   const t = useTranslations("pppoe");
   const tc = useTranslations("common");
-  const isEdit = pppoeModalIsEdit(existing);
-  const feat = (key: string) =>
-    capabilities?.features?.[key]?.supported ?? false;
+  const isEdit = !!existing;
+  const original = existing ?? null;
 
-  // Basic
-  const [name, setName] = useState("pppoe0");
-  const [description, setDescription] = useState("");
-  const [disabled, setDisabled] = useState(false);
-  const [sourceInterface, setSourceInterface] = useState("");
-  const [accessConcentrator, setAccessConcentrator] = useState("");
-  const [serviceName, setServiceName] = useState("");
-  const [vrf, setVrf] = useState("");
-  const [redirect, setRedirect] = useState("");
-
-  // PPP
-  const [username, setUsername] = useState("");
-  const [password, setPassword] = useState("");
-  const [mtu, setMtu] = useState("");
-  const [mru, setMru] = useState("");
-  const [localAddress, setLocalAddress] = useState("");
-  const [remoteAddress, setRemoteAddress] = useState("");
-  const [holdoff, setHoldoff] = useState("");
-  const [idleTimeout, setIdleTimeout] = useState("");
-  const [hostUniq, setHostUniq] = useState("");
-
-  // Routing
-  const [connectOnDemand, setConnectOnDemand] = useState(false);
-  const [noDefaultRoute, setNoDefaultRoute] = useState(false);
-  const [defaultRouteDistance, setDefaultRouteDistance] = useState("");
-  const [noPeerDns, setNoPeerDns] = useState(false);
-
-  // IP
-  const [ipAdjustMss, setIpAdjustMss] = useState("");
-  const [ipAdjustMssClamp, setIpAdjustMssClamp] = useState(false);
-  const [ipDisableForwarding, setIpDisableForwarding] = useState(false);
-  const [ipSourceValidation, setIpSourceValidation] = useState("");
-
-  // IPv6
-  const [ipv6AddressAutoconf, setIpv6AddressAutoconf] = useState(false);
-  const [ipv6AddressDhcpv6, setIpv6AddressDhcpv6] = useState(false);
-  const [ipv6AdjustMss, setIpv6AdjustMss] = useState("");
-  const [ipv6AdjustMssClamp, setIpv6AdjustMssClamp] = useState(false);
-  const [ipv6DisableForwarding, setIpv6DisableForwarding] = useState(false);
-  const [ipv6InterfaceIdentifier, setIpv6InterfaceIdentifier] = useState("");
-
-  // DHCPv6
-  const [dhcpv6Duid, setDhcpv6Duid] = useState("");
-  const [dhcpv6NoRelease, setDhcpv6NoRelease] = useState(false);
-  const [dhcpv6NoRequestDns, setDhcpv6NoRequestDns] = useState(false);
-  const [dhcpv6NoRequestDomainName, setDhcpv6NoRequestDomainName] = useState(false);
-  const [dhcpv6ParametersOnly, setDhcpv6ParametersOnly] = useState(false);
-  const [dhcpv6RapidCommit, setDhcpv6RapidCommit] = useState(false);
-  const [dhcpv6Temporary, setDhcpv6Temporary] = useState(false);
-  const [pdInstances, setPdInstances] = useState<PdInstanceForm[]>([]);
-
-  // Mirror
-  const [mirrorIngress, setMirrorIngress] = useState("");
-  const [mirrorEgress, setMirrorEgress] = useState("");
-
+  // The form as loaded: its prefix-delegation ids stay reserved while the edit lasts.
+  const [loaded] = useState<PppoeForm>(() => pppoeForm(original, existingInterfaces));
+  const [form, setForm] = useState<PppoeForm>(loaded);
+  const [tab, setTab] = useState<PppoeTab>("basic");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const resetForm = () => {
-    setName("pppoe0");
-    setDescription("");
-    setDisabled(false);
-    setSourceInterface("");
-    setAccessConcentrator("");
-    setServiceName("");
-    setVrf("");
-    setRedirect("");
-    setUsername("");
-    setPassword("");
-    setMtu("");
-    setMru("");
-    setLocalAddress("");
-    setRemoteAddress("");
-    setHoldoff("");
-    setIdleTimeout("");
-    setHostUniq("");
-    setConnectOnDemand(false);
-    setNoDefaultRoute(false);
-    setDefaultRouteDistance("");
-    setNoPeerDns(false);
-    setIpAdjustMss("");
-    setIpAdjustMssClamp(false);
-    setIpDisableForwarding(false);
-    setIpSourceValidation("");
-    setIpv6AddressAutoconf(false);
-    setIpv6AddressDhcpv6(false);
-    setIpv6AdjustMss("");
-    setIpv6AdjustMssClamp(false);
-    setIpv6DisableForwarding(false);
-    setIpv6InterfaceIdentifier("");
-    setDhcpv6Duid("");
-    setDhcpv6NoRelease(false);
-    setDhcpv6NoRequestDns(false);
-    setDhcpv6NoRequestDomainName(false);
-    setDhcpv6ParametersOnly(false);
-    setDhcpv6RapidCommit(false);
-    setDhcpv6Temporary(false);
-    setPdInstances([]);
-    setMirrorIngress("");
-    setMirrorEgress("");
-    setError(null);
-  };
+  const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
+  // An interface cannot mirror or redirect to itself.
+  const ownName = lockedName.value.trim();
+  const notSelf = (iface: { name: string }) => iface.name !== ownName;
 
-  const populateForm = (interfaceData: PppoeInterface) => {
-    setName(interfaceData.name);
-    setDescription(interfaceData.description ?? "");
-    setDisabled(!!interfaceData.disabled);
-    setSourceInterface(interfaceData.source_interface ?? "");
-    setAccessConcentrator(interfaceData.access_concentrator ?? "");
-    setServiceName(interfaceData.service_name ?? "");
-    setVrf(interfaceData.vrf ?? "");
-    setRedirect(interfaceData.redirect ?? "");
+  const update = (patch: Partial<PppoeForm>) => setForm((f) => ({ ...f, ...patch }));
 
-    setUsername(interfaceData.authentication?.username ?? "");
-    setPassword(interfaceData.authentication?.password ?? "");
-    setMtu(interfaceData.mtu ?? "");
-    setMru(interfaceData.mru ?? "");
-    setLocalAddress(interfaceData.local_address ?? "");
-    setRemoteAddress(interfaceData.remote_address ?? "");
-    setHoldoff(interfaceData.holdoff ?? "");
-    setIdleTimeout(interfaceData.idle_timeout ?? "");
-    setHostUniq(interfaceData.host_uniq ?? "");
+  const updatePd = (index: number, patch: Partial<PppoePdInstanceForm>) =>
+    setForm((f) => ({ ...f, pd: f.pd.map((row, i) => (i === index ? { ...row, ...patch } : row)) }));
 
-    setConnectOnDemand(!!interfaceData.connect_on_demand);
-    setNoDefaultRoute(!!interfaceData.no_default_route);
-    setDefaultRouteDistance(interfaceData.default_route_distance ?? "");
-    setNoPeerDns(!!interfaceData.no_peer_dns);
-
-    const ip = interfaceData.ip;
-    setIpAdjustMss(
-      ip?.adjust_mss && ip.adjust_mss !== "clamp-mss-to-pmtu" ? ip.adjust_mss : "",
-    );
-    setIpAdjustMssClamp(ip?.adjust_mss === "clamp-mss-to-pmtu");
-    setIpDisableForwarding(!!ip?.disable_forwarding);
-    setIpSourceValidation(ip?.source_validation ?? "");
-
-    const ipv6 = interfaceData.ipv6;
-    setIpv6AddressAutoconf(!!ipv6?.address_autoconf);
-    setIpv6AddressDhcpv6(interfaceData.addresses?.includes("dhcpv6") ?? false);
-    setIpv6AdjustMss(
-      ipv6?.adjust_mss && ipv6.adjust_mss !== "clamp-mss-to-pmtu"
-        ? ipv6.adjust_mss
-        : "",
-    );
-    setIpv6AdjustMssClamp(ipv6?.adjust_mss === "clamp-mss-to-pmtu");
-    setIpv6DisableForwarding(!!ipv6?.disable_forwarding);
-    setIpv6InterfaceIdentifier(ipv6?.address_interface_identifier ?? "");
-
-    const d6 = interfaceData.dhcpv6_options;
-    setDhcpv6Duid(d6?.duid ?? "");
-    setDhcpv6NoRelease(!!d6?.no_release);
-    setDhcpv6NoRequestDns(!!d6?.no_request_dns);
-    setDhcpv6NoRequestDomainName(!!d6?.no_request_domain_name);
-    setDhcpv6ParametersOnly(!!d6?.parameters_only);
-    setDhcpv6RapidCommit(!!d6?.rapid_commit);
-    setDhcpv6Temporary(!!d6?.temporary);
-    setPdInstances(
-      (d6?.pd ?? []).map((pd) => ({
-        instance: pd.instance,
-        length: pd.length ?? "",
-        interfaces: (pd.interfaces ?? []).map((di) => ({
-          name: di.name,
-          address: di.address ?? "",
-          sla_id: di.sla_id ?? "",
-        })),
-      })),
-    );
-
-    setMirrorIngress(interfaceData.mirror_ingress ?? "");
-    setMirrorEgress(interfaceData.mirror_egress ?? "");
-
-    setError(null);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    if (existing) {
-      populateForm(existing);
-    } else {
-      resetForm();
-    }
-  }, [open, existing]);
-
-  const addPdInstance = () => {
-    setPdInstances((prev) => [
-      ...prev,
-      { instance: String(prev.length + 1), length: "", interfaces: [] },
-    ]);
-  };
-
-  const removePdInstance = (index: number) => {
-    setPdInstances((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const updatePdInstance = (index: number, patch: Partial<PdInstanceForm>) => {
-    setPdInstances((prev) =>
-      prev.map((row, i) => (i === index ? { ...row, ...patch } : row)),
-    );
-  };
-
-  const addPdDelegatedIface = (instanceIdx: number) => {
-    setPdInstances((prev) =>
-      prev.map((row, i) =>
-        i === instanceIdx
-          ? {
-              ...row,
-              interfaces: [...row.interfaces, { name: "", address: "", sla_id: "" }],
-            }
+  const updatePdInterface = (index: number, ifaceIndex: number, patch: Partial<PppoePdInterfaceForm>) =>
+    setForm((f) => ({
+      ...f,
+      pd: f.pd.map((row, i) =>
+        i === index
+          ? { ...row, interfaces: row.interfaces.map((iface, j) => (j === ifaceIndex ? { ...iface, ...patch } : iface)) }
           : row,
       ),
-    );
-  };
-
-  const removePdDelegatedIface = (instanceIdx: number, ifaceIdx: number) => {
-    setPdInstances((prev) =>
-      prev.map((row, i) =>
-        i === instanceIdx
-          ? {
-              ...row,
-              interfaces: row.interfaces.filter((_, j) => j !== ifaceIdx),
-            }
-          : row,
-      ),
-    );
-  };
-
-  const updatePdDelegatedIface = (
-    instanceIdx: number,
-    ifaceIdx: number,
-    patch: Partial<PppoePdInterfaceInput>,
-  ) => {
-    setPdInstances((prev) =>
-      prev.map((row, i) =>
-        i === instanceIdx
-          ? {
-              ...row,
-              interfaces: row.interfaces.map((iface, j) =>
-                j === ifaceIdx ? { ...iface, ...patch } : iface,
-              ),
-            }
-          : row,
-      ),
-    );
-  };
-
-  const validateShared = (): string | null => {
-    if (mtu) {
-      const n = Number(mtu);
-      if (!Number.isInteger(n) || n < 68 || n > 1500) {
-        return t("validation.mtuRange");
-      }
-    }
-    if (mru) {
-      const n = Number(mru);
-      if (!Number.isInteger(n) || n < 128 || n > 16384) {
-        return t("validation.mruRange");
-      }
-    }
-    if (defaultRouteDistance) {
-      const n = Number(defaultRouteDistance);
-      if (!Number.isInteger(n) || n < 1 || n > 255) {
-        return t("validation.defaultRouteDistanceRange");
-      }
-    }
-    for (const pd of pdInstances) {
-      if (!pd.instance.trim()) {
-        return t("validation.pdInstanceRequired");
-      }
-      if (pd.length) {
-        const n = Number(pd.length);
-        if (!Number.isInteger(n) || n < 32 || n > 64) {
-          return t("validation.pdLengthRange");
-        }
-      }
-      for (const di of pd.interfaces) {
-        if (!di.name?.trim()) {
-          return t("validation.delegatedNameRequired");
-        }
-      }
-    }
-    return null;
-  };
-
-  const validateCreate = (): string | null => {
-    const trimmed = name.trim();
-    if (!trimmed) return t("validation.nameRequired");
-    if (!PPPOE_NAME_RE.test(trimmed)) {
-      return t("validation.namePattern");
-    }
-    if (existingInterfaces.includes(trimmed)) {
-      return t("validation.nameExists", { name: trimmed });
-    }
-    return validateShared();
-  };
-
-  const buildConfig = (): PppoeCreateConfig => {
-    const pd: PppoePdInstanceInput[] = pdInstances.map((row) => ({
-      instance: row.instance.trim(),
-      length: row.length || undefined,
-      interfaces: row.interfaces
-        .filter((di) => di.name?.trim())
-        .map((di) => ({
-          name: di.name.trim(),
-          address: di.address?.trim() || undefined,
-          sla_id: di.sla_id?.trim() || undefined,
-        })),
     }));
 
-    const auth =
-      username.trim() || password
-        ? { username: username.trim() || undefined, password: password || undefined }
-        : undefined;
-
-    const hasDhcpv6 =
-      dhcpv6Duid.trim() ||
-      dhcpv6NoRelease ||
-      dhcpv6NoRequestDns ||
-      dhcpv6NoRequestDomainName ||
-      dhcpv6ParametersOnly ||
-      dhcpv6RapidCommit ||
-      dhcpv6Temporary ||
-      pd.length > 0;
-
-    const hasIp =
-      ipAdjustMss.trim() ||
-      ipAdjustMssClamp ||
-      ipDisableForwarding ||
-      !!ipSourceValidation;
-
-    const hasIpv6 =
-      ipv6AddressAutoconf ||
-      ipv6AddressDhcpv6 ||
-      ipv6AdjustMss.trim() ||
-      ipv6AdjustMssClamp ||
-      ipv6DisableForwarding ||
-      ipv6InterfaceIdentifier.trim();
-
-    return {
-      name: name.trim(),
-      description: description.trim() || undefined,
-      disabled: disabled || undefined,
-      source_interface: sourceInterface || undefined,
-      access_concentrator: accessConcentrator.trim() || undefined,
-      service_name: serviceName.trim() || undefined,
-      vrf: vrf.trim() || undefined,
-      redirect: redirect.trim() || undefined,
-      connect_on_demand: connectOnDemand || undefined,
-      default_route_distance: defaultRouteDistance.trim() || undefined,
-      no_default_route: noDefaultRoute || undefined,
-      no_peer_dns: noPeerDns || undefined,
-      holdoff: holdoff.trim() || undefined,
-      idle_timeout: idleTimeout.trim() || undefined,
-      host_uniq: hostUniq.trim() || undefined,
-      mtu: mtu.trim() || undefined,
-      mru: mru.trim() || undefined,
-      local_address: localAddress.trim() || undefined,
-      remote_address: remoteAddress.trim() || undefined,
-      authentication: auth,
-      dhcpv6_options: hasDhcpv6
-        ? {
-            duid: dhcpv6Duid.trim() || undefined,
-            no_release: dhcpv6NoRelease || undefined,
-            no_request_dns: dhcpv6NoRequestDns || undefined,
-            no_request_domain_name: dhcpv6NoRequestDomainName || undefined,
-            parameters_only: dhcpv6ParametersOnly || undefined,
-            rapid_commit: dhcpv6RapidCommit || undefined,
-            temporary: dhcpv6Temporary || undefined,
-            pd: pd.length > 0 ? pd : undefined,
-          }
-        : undefined,
-      ip: hasIp
-        ? {
-            adjust_mss: ipAdjustMssClamp ? undefined : ipAdjustMss.trim() || undefined,
-            adjust_mss_clamp_to_pmtu: ipAdjustMssClamp || undefined,
-            disable_forwarding: ipDisableForwarding || undefined,
-            source_validation: ipSourceValidation || undefined,
-          }
-        : undefined,
-      ipv6: hasIpv6
-        ? {
-            address_autoconf: ipv6AddressAutoconf || undefined,
-            address_dhcpv6: ipv6AddressDhcpv6 || undefined,
-            adjust_mss: ipv6AdjustMssClamp ? undefined : ipv6AdjustMss.trim() || undefined,
-            adjust_mss_clamp_to_pmtu: ipv6AdjustMssClamp || undefined,
-            disable_forwarding: ipv6DisableForwarding || undefined,
-            address_interface_identifier: ipv6InterfaceIdentifier.trim() || undefined,
-          }
-        : undefined,
-      mirror_ingress: mirrorIngress || undefined,
-      mirror_egress: mirrorEgress || undefined,
-    };
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
-  const buildUpdate = (): Partial<PppoeCreateConfig> => {
-    const pd: PppoePdInstanceInput[] = pdInstances.map((row) => ({
-      instance: row.instance.trim(),
-      length: row.length || undefined,
-      interfaces: row.interfaces
-        .filter((di) => di.name?.trim())
-        .map((di) => ({
-          name: di.name.trim(),
-          address: di.address?.trim() || undefined,
-          sla_id: di.sla_id?.trim() || undefined,
-        })),
-    }));
+  // An empty name reuses the shared common message.
+  const problemText = (p: PppoeProblem) =>
+    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
 
-    return {
-      description,
-      disabled,
-      source_interface: sourceInterface,
-      access_concentrator: accessConcentrator,
-      service_name: serviceName,
-      vrf,
-      redirect,
-      connect_on_demand: connectOnDemand,
-      default_route_distance: defaultRouteDistance,
-      no_default_route: noDefaultRoute,
-      no_peer_dns: noPeerDns,
-      holdoff,
-      idle_timeout: idleTimeout,
-      host_uniq: hostUniq,
-      mtu,
-      mru,
-      local_address: localAddress,
-      remote_address: remoteAddress,
-      authentication: { username, password },
-      dhcpv6_options: {
-        duid: dhcpv6Duid,
-        no_release: dhcpv6NoRelease,
-        no_request_dns: dhcpv6NoRequestDns,
-        no_request_domain_name: dhcpv6NoRequestDomainName,
-        parameters_only: dhcpv6ParametersOnly,
-        rapid_commit: dhcpv6RapidCommit,
-        temporary: dhcpv6Temporary,
-        pd,
-      },
-      ip: {
-        adjust_mss: ipAdjustMssClamp ? undefined : ipAdjustMss,
-        adjust_mss_clamp_to_pmtu: ipAdjustMssClamp,
-        disable_forwarding: ipDisableForwarding,
-        source_validation: ipSourceValidation,
-      },
-      ipv6: {
-        address_autoconf: ipv6AddressAutoconf,
-        address_dhcpv6: ipv6AddressDhcpv6,
-        adjust_mss: ipv6AdjustMssClamp ? undefined : ipv6AdjustMss,
-        adjust_mss_clamp_to_pmtu: ipv6AdjustMssClamp,
-        disable_forwarding: ipv6DisableForwarding,
-        address_interface_identifier: ipv6InterfaceIdentifier,
-      },
-      mirror_ingress: mirrorIngress,
-      mirror_egress: mirrorEgress,
-    };
-  };
-
-  const handleSubmit = async () => {
-    const write = pppoeWriteKind(existing);
-    if (write.kind === "update") {
-      if (!existing) return;
-      const clientError = validateShared();
-      if (clientError) {
-        setError(clientError);
-        return;
-      }
-      setError(null);
-      setLoading(true);
-      try {
-        const result = await pppoeService.updateInterface(
-          write.name,
-          existing,
-          buildUpdate(),
-        );
-        if (result.success) {
-          onOpenChange(false);
-          onSuccess();
-        } else {
-          setError(result.error || t("modal.updateFailed"));
-        }
-      } catch (err) {
-        setError((err as ApiError).message || t("modal.updateFailed"));
-      } finally {
-        setLoading(false);
-      }
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const issue = pppoeProblem(original, form, capabilities, { existingNames: existingInterfaces });
+    if (issue) {
+      setTab(PROBLEM_TAB[issue.key]);
+      setError(problemText(issue));
       return;
     }
-
-    const clientError = validateCreate();
-    if (clientError) {
-      setError(clientError);
-      return;
-    }
-    setError(null);
+    const write = modalWriteKind(existing);
     setLoading(true);
+    setError(null);
     try {
-      const result = await pppoeService.createInterface(buildConfig());
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.createFailed"));
-      }
+      if (write.kind === "update" && original) await pppoeService.updateInterface(original, form, capabilities);
+      else await pppoeService.createInterface(form, capabilities);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("modal.createFailed"));
+      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const sourceOptions = availableEthernet ?? [];
-  const lockedName = pppoeLockedName(existing, name);
+  const dhcpv6Address = pppoeDhcpv6Address(capabilities);
+  const identifierSupported = pppoeSupports(capabilities, "ipv6_address_interface_identifier");
+  const noRequestDnsSupported = pppoeSupports(capabilities, "dhcpv6_no_request_dns");
+  const noRequestDomainNameSupported = pppoeSupports(capabilities, "dhcpv6_no_request_domain_name");
+  const none = { label: tc("none"), value: "" };
+  const sourceValidationLabels = {
+    strict: t("ip.sourceValidationOptions.strict"),
+    loose: t("ip.sourceValidationOptions.loose"),
+    disable: t("ip.sourceValidationOptions.disable"),
+  };
+  const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  /** The device default as the placeholder, or the range until capabilities load. */
+  const defaultText = (leaf: keyof PppoeCapabilities["defaults"], range: NumberRange) => {
+    const value = pppoeDefault(capabilities, leaf);
+    return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
+  };
+
+  const numberField = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    placeholder: string,
+    labelClassName?: string,
+  ) => (
+    <div className="space-y-2">
+      <Label htmlFor={id} className={labelClassName}>{label}</Label>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={placeholder}
+        inputMode="numeric"
+      />
+    </div>
+  );
+
+  const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
+    <div className="flex items-center gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(c) => onChange(c === true)} />
+      <Label htmlFor={id} className="font-normal">{label}</Label>
+    </div>
+  );
+
+  /** adjust-mss is one leaf: a number in ADJUST_MSS_RANGE, or the clamp keyword. */
+  const adjustMssField = (id: string, label: string, value: string, onChange: (value: string) => void) => {
+    const clamp = value.trim() === CLAMP_MSS_TO_PMTU;
+    return (
+      <div className="space-y-2">
+        <Label htmlFor={id}>{label}</Label>
+        <div className="flex items-center gap-3">
+          <Input
+            id={id}
+            value={clamp ? "" : value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={rangeText(ADJUST_MSS_RANGE)}
+            disabled={clamp}
+            inputMode="numeric"
+            className="max-w-xs"
+          />
+          {checkField(`${id}-clamp`, t("ip.clampToPmtu"), clamp, (on) => onChange(on ? CLAMP_MSS_TO_PMTU : ""))}
+        </div>
+      </div>
+    );
+  };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>
-            {isEdit ? t("modal.editTitle") : t("modal.createTitle")}
-          </DialogTitle>
-          <DialogDescription>
-            {isEdit ? (
-              <>
-                {t("modal.editing")}{" "}
-                <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
-                  {existing.name}
-                </code>
-              </>
-            ) : (
-              t("modal.createDescription")
-            )}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
+        <form noValidate onSubmit={handleSubmit}>
+          <DialogHeader>
+            <DialogTitle>{isEdit ? t("modal.editTitle") : t("modal.createTitle")}</DialogTitle>
+            <DialogDescription>
+              {isEdit ? (
+                t.rich("modal.editDescription", {
+                  name: existing.name,
+                  code: (chunks) => (
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
+                      {chunks}
+                    </code>
+                  ),
+                })
+              ) : (
+                t("modal.createDescription")
+              )}
+            </DialogDescription>
+          </DialogHeader>
 
-        <Tabs defaultValue="basic" className="w-full">
-          <TabsList className="grid grid-cols-7 w-full">
-            <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
-            <TabsTrigger value="ppp">PPP</TabsTrigger>
-            <TabsTrigger value="routing">{t("tabs.routing")}</TabsTrigger>
-            <TabsTrigger value="ip">IP</TabsTrigger>
-            <TabsTrigger value="ipv6">IPv6</TabsTrigger>
-            <TabsTrigger value="dhcpv6">DHCPv6</TabsTrigger>
-            <TabsTrigger value="mirror">{t("tabs.mirror")}</TabsTrigger>
-          </TabsList>
+          <div className="mt-4">
+            <FormErrorLine message={error} />
+          </div>
 
-          {/* Basic */}
-          <TabsContent value="basic" className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="pppoe-name">
-                  {t("basic.interfaceName")} {isEdit ? null : "*"}
+          <Tabs value={tab} onValueChange={(v) => setTab(v as PppoeTab)} className="mt-2">
+            <TabsList className="grid w-full grid-cols-7">
+              <TabsTrigger value="basic">{t("tabs.basic")}</TabsTrigger>
+              <TabsTrigger value="ppp">PPP</TabsTrigger>
+              <TabsTrigger value="routing">{t("tabs.routing")}</TabsTrigger>
+              <TabsTrigger value="ip">IP</TabsTrigger>
+              <TabsTrigger value="ipv6">IPv6</TabsTrigger>
+              <TabsTrigger value="dhcpv6">DHCPv6</TabsTrigger>
+              <TabsTrigger value="mirror">{t("tabs.mirror")}</TabsTrigger>
+            </TabsList>
+
+            {/* Basic */}
+            <TabsContent value="basic" className="space-y-4 mt-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-name">
+                    {t("basic.interfaceName")} {isEdit ? null : <span className="text-destructive">*</span>}
+                  </Label>
+                  <Input
+                    id="pppoe-name"
+                    value={lockedName.value}
+                    onChange={(e) => update({ name: e.target.value })}
+                    placeholder="pppoe0"
+                    disabled={lockedName.disabled}
+                    className={lockedName.disabled ? "bg-muted" : undefined}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-desc">{tc("description")}</Label>
+                  <Input
+                    id="pppoe-desc"
+                    value={form.description}
+                    onChange={(e) => update({ description: e.target.value })}
+                    placeholder={tc("optionalDescription")}
+                    maxLength={DESCRIPTION_MAX}
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="pppoe-source">
+                  {tc("sourceInterface")} <span className="text-destructive">*</span>
                 </Label>
-                <Input
-                  id="pppoe-name"
-                  value={lockedName.value}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="pppoe0"
-                  disabled={lockedName.disabled}
+                <InterfaceSelect
+                  id="pppoe-source"
+                  value={form.source_interface}
+                  onValueChange={(source_interface) => update({ source_interface })}
+                  interfaces={availableEthernet.map((name) => ({ name, type: "", description: null }))}
+                  placeholder={t("basic.sourcePlaceholder")}
                 />
-                {isEdit ? (
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t("basic.nameLocked")}
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t("basic.namePatternHint")}
-                  </p>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-ac">{t("basic.accessConcentrator")}</Label>
+                  <Input
+                    id="pppoe-ac"
+                    value={form.access_concentrator}
+                    onChange={(e) => update({ access_concentrator: e.target.value })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-service">{t("basic.serviceName")}</Label>
+                  <Input
+                    id="pppoe-service"
+                    value={form.service_name}
+                    onChange={(e) => update({ service_name: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-vrf">VRF</Label>
+                  <VrfSelect id="pppoe-vrf" value={form.vrf} onValueChange={(vrf) => update({ vrf })} />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-redirect">{t("basic.redirectInterface")}</Label>
+                  <InterfaceSelect
+                    id="pppoe-redirect"
+                    value={form.redirect}
+                    onValueChange={(redirect) => update({ redirect })}
+                    filter={notSelf}
+                    noneOption={none}
+                  />
+                </div>
+              </div>
+
+              {checkField("pppoe-disable", t("basic.disableInterface"), form.disabled, (disabled) => update({ disabled }))}
+            </TabsContent>
+
+            {/* PPP */}
+            <TabsContent value="ppp" className="space-y-4 mt-4">
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-user">{t("ppp.username")}</Label>
+                  <Input
+                    id="pppoe-user"
+                    value={form.username}
+                    onChange={(e) => update({ username: e.target.value })}
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-pass">{t("ppp.password")}</Label>
+                  <Input
+                    id="pppoe-pass"
+                    type="password"
+                    autoComplete="new-password"
+                    value={form.password}
+                    onFocus={(e) => {
+                      // Typing or pasting over the mask replaces it.
+                      if (e.target.value === MASKED_SECRET) e.target.select();
+                    }}
+                    onChange={(e) => update({ password: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <Separator />
+
+              <div className="grid grid-cols-2 gap-4">
+                {numberField("pppoe-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), defaultText("mtu", MTU_RANGE))}
+                {numberField("pppoe-mru", "MRU", form.mru, (mru) => update({ mru }), rangeText(MRU_RANGE))}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-local">{t("ppp.localAddress")}</Label>
+                  <Input
+                    id="pppoe-local"
+                    value={form.local_address}
+                    onChange={(e) => update({ local_address: e.target.value })}
+                    placeholder={t("modal.examplePlaceholder", { value: "10.0.0.1" })}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-remote">{t("ppp.remoteAddress")}</Label>
+                  <Input
+                    id="pppoe-remote"
+                    value={form.remote_address}
+                    onChange={(e) => update({ remote_address: e.target.value })}
+                    placeholder={t("modal.examplePlaceholder", { value: "10.0.0.2" })}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                {numberField("pppoe-holdoff", t("ppp.holdoff"), form.holdoff, (holdoff) => update({ holdoff }),
+                  rangeText(HOLDOFF_RANGE))}
+                {numberField("pppoe-idle", t("ppp.idleTimeout"), form.idle_timeout,
+                  (idle_timeout) => update({ idle_timeout }), rangeText(IDLE_TIMEOUT_RANGE))}
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-hostuniq">{t("ppp.hostUniq")}</Label>
+                  <Input
+                    id="pppoe-hostuniq"
+                    value={form.host_uniq}
+                    onChange={(e) => update({ host_uniq: e.target.value })}
+                    className="font-mono"
+                  />
+                </div>
+              </div>
+            </TabsContent>
+
+            {/* Routing */}
+            <TabsContent value="routing" className="space-y-4 mt-4">
+              {checkField("pppoe-on-demand", t("routing.connectOnDemand"), form.connect_on_demand,
+                (connect_on_demand) => update({ connect_on_demand }))}
+              {checkField("pppoe-no-default-route", t("routing.noDefaultRoute"), form.no_default_route,
+                (no_default_route) => update({ no_default_route }))}
+              {numberField("pppoe-drd", t("routing.defaultRouteDistance"), form.default_route_distance,
+                (default_route_distance) => update({ default_route_distance }),
+                defaultText("default_route_distance", DEFAULT_ROUTE_DISTANCE_RANGE))}
+              {checkField("pppoe-no-peer-dns", t("routing.noPeerDns"), form.no_peer_dns,
+                (no_peer_dns) => update({ no_peer_dns }))}
+            </TabsContent>
+
+            {/* IP */}
+            <TabsContent value="ip" className="space-y-4 mt-4">
+              {adjustMssField("pppoe-ip-mss", t("ip.adjustMss"), form.ip_adjust_mss,
+                (ip_adjust_mss) => update({ ip_adjust_mss }))}
+              {checkField("pppoe-ip-disable-forwarding", t("ip.disableIpv4Forwarding"), form.ip_disable_forwarding,
+                (ip_disable_forwarding) => update({ ip_disable_forwarding }))}
+              <div className="space-y-2">
+                <Label htmlFor="pppoe-srcval">{t("ip.sourceValidation")}</Label>
+                <NamedListSelect
+                  id="pppoe-srcval"
+                  value={form.ip_source_validation}
+                  names={pppoeValues(capabilities, "source_validation")}
+                  labels={sourceValidationLabels}
+                  noneLabel={tc("notSet")}
+                  onValueChange={(ip_source_validation) => update({ ip_source_validation })}
+                />
+              </div>
+            </TabsContent>
+
+            {/* IPv6 */}
+            <TabsContent value="ipv6" className="space-y-4 mt-4">
+              {checkField("pppoe-ipv6-autoconf", t("ipv6.addressAutoconf"), form.ipv6_address_autoconf,
+                (ipv6_address_autoconf) => update({ ipv6_address_autoconf }))}
+              {dhcpv6Address && checkField(
+                "pppoe-address-dhcpv6",
+                t("ipv6.requestDhcpv6Address"),
+                form.addresses.includes(dhcpv6Address),
+                (on) => update({
+                  addresses: on
+                    ? [...form.addresses, dhcpv6Address]
+                    : form.addresses.filter((value) => value !== dhcpv6Address),
+                }),
+              )}
+              {adjustMssField("pppoe-ipv6-mss", t("ip.adjustMssIpv6"), form.ipv6_adjust_mss,
+                (ipv6_adjust_mss) => update({ ipv6_adjust_mss }))}
+              {checkField("pppoe-ipv6-disable-forwarding", t("ipv6.disableIpv6Forwarding"), form.ipv6_disable_forwarding,
+                (ipv6_disable_forwarding) => update({ ipv6_disable_forwarding }))}
+              {identifierSupported && (
+                <div className="space-y-2">
+                  <Label htmlFor="pppoe-ipv6-iid">{t("ipv6.interfaceIdentifier")}</Label>
+                  <Input
+                    id="pppoe-ipv6-iid"
+                    value={form.ipv6_address_interface_identifier}
+                    onChange={(e) => update({ ipv6_address_interface_identifier: e.target.value })}
+                    placeholder="::1"
+                    className="font-mono"
+                  />
+                </div>
+              )}
+            </TabsContent>
+
+            {/* DHCPv6 */}
+            <TabsContent value="dhcpv6" className="space-y-4 mt-4">
+              <div className="space-y-2">
+                <Label htmlFor="pppoe-duid">DUID</Label>
+                <Input
+                  id="pppoe-duid"
+                  value={form.dhcpv6_duid}
+                  onChange={(e) => update({ dhcpv6_duid: e.target.value })}
+                  placeholder={t("modal.examplePlaceholder", { value: "00:01:00:01:27:71:db:f0:00:50:56:bf:c5:6d" })}
+                  className="font-mono"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                {checkField("pppoe-dhcpv6-no-release", t("dhcpv6.noRelease"), form.dhcpv6_no_release,
+                  (dhcpv6_no_release) => update({ dhcpv6_no_release }))}
+                {checkField("pppoe-dhcpv6-rapid-commit", t("dhcpv6.rapidCommit"), form.dhcpv6_rapid_commit,
+                  (dhcpv6_rapid_commit) => update({ dhcpv6_rapid_commit }))}
+                {checkField("pppoe-dhcpv6-temporary", t("dhcpv6.temporaryAddress"), form.dhcpv6_temporary,
+                  (dhcpv6_temporary) => update({ dhcpv6_temporary }))}
+                {checkField("pppoe-dhcpv6-parameters-only", t("dhcpv6.parametersOnly"), form.dhcpv6_parameters_only,
+                  (dhcpv6_parameters_only) => update({ dhcpv6_parameters_only }))}
+                {noRequestDnsSupported && checkField("pppoe-dhcpv6-no-request-dns", t("dhcpv6.noRequestDns"),
+                  form.dhcpv6_no_request_dns, (dhcpv6_no_request_dns) => update({ dhcpv6_no_request_dns }))}
+                {noRequestDomainNameSupported && checkField(
+                  "pppoe-dhcpv6-no-request-domain-name",
+                  t("dhcpv6.noRequestDomainName"),
+                  form.dhcpv6_no_request_domain_name,
+                  (dhcpv6_no_request_domain_name) => update({ dhcpv6_no_request_domain_name }),
                 )}
               </div>
-              <div>
-                <Label htmlFor="pppoe-desc">{tc("description")}</Label>
-                <Input
-                  id="pppoe-desc"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  placeholder={t("basic.descriptionPlaceholder")}
-                />
-              </div>
-            </div>
 
-            <div>
-              <Label htmlFor="pppoe-source">{t("basic.sourceInterface")} {isEdit ? null : "*"}</Label>
-              <InterfaceSelect
-                value={sourceInterface || "__none__"}
-                onValueChange={(v) => setSourceInterface(v === "__none__" ? "" : v)}
-                id="pppoe-source"
-                interfaces={sourceOptions.map((n) => ({ name: n, type: "", description: null }))}
-                noneOption={{ label: tc("none"), value: "__none__" }}
-                placeholder={t("basic.sourcePlaceholder")}
-              />
-              <p className="text-xs text-muted-foreground mt-1">
-                {t("basic.sourceHint")}
-              </p>
-            </div>
+              <Separator />
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="pppoe-ac">{t("basic.accessConcentrator")}</Label>
-                <Input
-                  id="pppoe-ac"
-                  value={accessConcentrator}
-                  onChange={(e) => setAccessConcentrator(e.target.value)}
-                  placeholder={t("basic.accessConcentratorPlaceholder")}
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-service">{t("basic.serviceName")}</Label>
-                <Input
-                  id="pppoe-service"
-                  value={serviceName}
-                  onChange={(e) => setServiceName(e.target.value)}
-                  placeholder={t("basic.serviceNamePlaceholder")}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="pppoe-vrf">VRF</Label>
-                <VrfSelect
-                  id="pppoe-vrf"
-                  value={vrf}
-                  onValueChange={setVrf}
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-redirect">{t("basic.redirectInterface")}</Label>
-                <InterfaceSelect id="pppoe-redirect" value={redirect} onValueChange={setRedirect} noneOption={{ label: tc("none"), value: "" }} />
-              </div>
-            </div>
-
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={disabled}
-                onCheckedChange={(v) => setDisabled(!!v)}
-              />
-              <span>{t("basic.disableInterface")}</span>
-            </label>
-          </TabsContent>
-
-          {/* PPP */}
-          <TabsContent value="ppp" className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="pppoe-user">{t("ppp.username")}</Label>
-                <Input
-                  id="pppoe-user"
-                  value={username}
-                  onChange={(e) => setUsername(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-pass">{t("ppp.password")}</Label>
-                <Input
-                  id="pppoe-pass"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  autoComplete="new-password"
-                />
-              </div>
-            </div>
-
-            <Separator />
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="pppoe-mtu">MTU</Label>
-                <Input
-                  id="pppoe-mtu"
-                  value={mtu}
-                  onChange={(e) => setMtu(e.target.value)}
-                  placeholder="68-1500"
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-mru">MRU</Label>
-                <Input
-                  id="pppoe-mru"
-                  value={mru}
-                  onChange={(e) => setMru(e.target.value)}
-                  placeholder="128-16384"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <Label htmlFor="pppoe-local">{t("ppp.localAddress")}</Label>
-                <Input
-                  id="pppoe-local"
-                  value={localAddress}
-                  onChange={(e) => setLocalAddress(e.target.value)}
-                  placeholder={t("ppp.examplePlaceholder", { value: "10.0.0.1" })}
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-remote">{t("ppp.remoteAddress")}</Label>
-                <Input
-                  id="pppoe-remote"
-                  value={remoteAddress}
-                  onChange={(e) => setRemoteAddress(e.target.value)}
-                  placeholder={t("ppp.examplePlaceholder", { value: "10.0.0.2" })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <Label htmlFor="pppoe-holdoff">{t("ppp.holdoff")}</Label>
-                <Input
-                  id="pppoe-holdoff"
-                  value={holdoff}
-                  onChange={(e) => setHoldoff(e.target.value)}
-                  placeholder={t("ppp.holdoffPlaceholder")}
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-idle">{t("ppp.idleTimeout")}</Label>
-                <Input
-                  id="pppoe-idle"
-                  value={idleTimeout}
-                  onChange={(e) => setIdleTimeout(e.target.value)}
-                />
-              </div>
-              <div>
-                <Label htmlFor="pppoe-hostuniq">{t("ppp.hostUniq")}</Label>
-                <Input
-                  id="pppoe-hostuniq"
-                  value={hostUniq}
-                  onChange={(e) => setHostUniq(e.target.value)}
-                  // eslint-disable-next-line vymanager/no-untranslated-text -- example value
-                  placeholder="RFC2516 host-uniq"
-                />
-              </div>
-            </div>
-          </TabsContent>
-
-          {/* Routing */}
-          <TabsContent value="routing" className="space-y-4">
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={connectOnDemand}
-                onCheckedChange={(v) => setConnectOnDemand(!!v)}
-              />
-              <span>{t("routing.connectOnDemand")}</span>
-            </label>
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={noDefaultRoute}
-                onCheckedChange={(v) => setNoDefaultRoute(!!v)}
-              />
-              <span>{t("routing.noDefaultRoute")}</span>
-            </label>
-            <div>
-              <Label htmlFor="pppoe-drd">{t("routing.defaultRouteDistance")}</Label>
-              <Input
-                id="pppoe-drd"
-                value={defaultRouteDistance}
-                onChange={(e) => setDefaultRouteDistance(e.target.value)}
-                placeholder="1-255"
-              />
-            </div>
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={noPeerDns}
-                onCheckedChange={(v) => setNoPeerDns(!!v)}
-              />
-              <span>{t("routing.noPeerDns")}</span>
-            </label>
-          </TabsContent>
-
-          {/* IP */}
-          <TabsContent value="ip" className="space-y-4">
-            <div className="space-y-2">
-              <Label>{t("ip.adjustMss")}</Label>
-              <div className="flex items-center gap-3">
-                <Input
-                  value={ipAdjustMss}
-                  onChange={(e) => setIpAdjustMss(e.target.value)}
-                  placeholder={t("ip.mssPlaceholder")}
-                  disabled={ipAdjustMssClamp}
-                  className="max-w-xs"
-                />
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={ipAdjustMssClamp}
-                    onCheckedChange={(v) => setIpAdjustMssClamp(!!v)}
-                  />
-                  <span>{t("ip.clampToPmtu")}</span>
-                </label>
-              </div>
-            </div>
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={ipDisableForwarding}
-                onCheckedChange={(v) => setIpDisableForwarding(!!v)}
-              />
-              <span>{t("ip.disableIpv4Forwarding")}</span>
-            </label>
-            <div>
-              <Label htmlFor="pppoe-srcval">{t("ip.sourceValidation")}</Label>
-              <Select
-                value={ipSourceValidation || "__none__"}
-                onValueChange={(v) =>
-                  setIpSourceValidation(v === "__none__" ? "" : v)
-                }
-              >
-                <SelectTrigger id="pppoe-srcval">
-                  <SelectValue placeholder={tc("notSet")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">{tc("notSet")}</SelectItem>
-                  {SOURCE_VALIDATION_OPTIONS.map((o) => (
-                    <SelectItem key={o.value} value={o.value}>
-                      {t(`ip.sourceValidationOptions.${o.value}`)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </TabsContent>
-
-          {/* IPv6 */}
-          <TabsContent value="ipv6" className="space-y-4">
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={ipv6AddressAutoconf}
-                onCheckedChange={(v) => setIpv6AddressAutoconf(!!v)}
-              />
-              <span>{t("ipv6.addressAutoconf")}</span>
-            </label>
-            {feat("address_dhcpv6") && (
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={ipv6AddressDhcpv6}
-                  onCheckedChange={(v) => setIpv6AddressDhcpv6(!!v)}
-                />
-                <span>{t("ipv6.requestDhcpv6Address")}</span>
-              </label>
-            )}
-            <div className="space-y-2">
-              <Label>{t("ip.adjustMssIpv6")}</Label>
-              <div className="flex items-center gap-3">
-                <Input
-                  value={ipv6AdjustMss}
-                  onChange={(e) => setIpv6AdjustMss(e.target.value)}
-                  placeholder={t("ip.mssPlaceholder")}
-                  disabled={ipv6AdjustMssClamp}
-                  className="max-w-xs"
-                />
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={ipv6AdjustMssClamp}
-                    onCheckedChange={(v) => setIpv6AdjustMssClamp(!!v)}
-                  />
-                  <span>{t("ip.clampToPmtu")}</span>
-                </label>
-              </div>
-            </div>
-            <label className="flex items-center gap-2">
-              <Checkbox
-                checked={ipv6DisableForwarding}
-                onCheckedChange={(v) => setIpv6DisableForwarding(!!v)}
-              />
-              <span>{t("ipv6.disableIpv6Forwarding")}</span>
-            </label>
-            {feat("ipv6_address_interface_identifier") && (
-              <div>
-                <Label htmlFor="pppoe-ipv6-iid">{t("ipv6.interfaceIdentifier")}</Label>
-                <Input
-                  id="pppoe-ipv6-iid"
-                  value={ipv6InterfaceIdentifier}
-                  onChange={(e) => setIpv6InterfaceIdentifier(e.target.value)}
-                  placeholder={t("ipv6.interfaceIdentifierPlaceholder")}
-                />
-              </div>
-            )}
-          </TabsContent>
-
-          {/* DHCPv6 */}
-          <TabsContent value="dhcpv6" className="space-y-4">
-            <div>
-              <Label htmlFor="pppoe-duid">DUID</Label>
-              <Input
-                id="pppoe-duid"
-                value={dhcpv6Duid}
-                onChange={(e) => setDhcpv6Duid(e.target.value)}
-                placeholder={t("dhcpv6.duidPlaceholder")}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-3">
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={dhcpv6NoRelease}
-                  onCheckedChange={(v) => setDhcpv6NoRelease(!!v)}
-                />
-                <span>{t("dhcpv6.noRelease")}</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={dhcpv6RapidCommit}
-                  onCheckedChange={(v) => setDhcpv6RapidCommit(!!v)}
-                />
-                <span>{t("dhcpv6.rapidCommit")}</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={dhcpv6Temporary}
-                  onCheckedChange={(v) => setDhcpv6Temporary(!!v)}
-                />
-                <span>{t("dhcpv6.temporaryAddress")}</span>
-              </label>
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={dhcpv6ParametersOnly}
-                  onCheckedChange={(v) => setDhcpv6ParametersOnly(!!v)}
-                />
-                <span>{t("dhcpv6.parametersOnly")}</span>
-              </label>
-              {feat("dhcpv6_no_request_dns") && (
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={dhcpv6NoRequestDns}
-                    onCheckedChange={(v) => setDhcpv6NoRequestDns(!!v)}
-                  />
-                  <span>{t("dhcpv6.noRequestDns")}</span>
-                </label>
-              )}
-              {feat("dhcpv6_no_request_domain_name") && (
-                <label className="flex items-center gap-2">
-                  <Checkbox
-                    checked={dhcpv6NoRequestDomainName}
-                    onCheckedChange={(v) => setDhcpv6NoRequestDomainName(!!v)}
-                  />
-                  <span>{t("dhcpv6.noRequestDomainName")}</span>
-                </label>
-              )}
-            </div>
-
-            <Separator />
-
-            <div className="flex items-center justify-between">
-              <div>
+              <div className="flex items-center justify-between">
                 <p className="font-medium">{t("dhcpv6.prefixDelegation")}</p>
-                <p className="text-xs text-muted-foreground">
-                  {t("dhcpv6.prefixDelegationHint")}
-                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    setForm((f) => ({
+                      ...f,
+                      pd: [...f.pd, { instance: nextPdInstance(f.pd, loaded.pd), length: "", interfaces: [] }],
+                    }))
+                  }
+                >
+                  <Plus className="h-4 w-4 mr-1" /> {t("dhcpv6.addPdInstance")}
+                </Button>
               </div>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={addPdInstance}
-              >
-                <Plus className="h-4 w-4 mr-1" /> {t("dhcpv6.addPdInstance")}
-              </Button>
-            </div>
 
-            {pdInstances.length === 0 && (
-              <p className="text-xs text-muted-foreground">
-                {t("dhcpv6.noPdInstances")}
-              </p>
-            )}
+              {form.pd.length === 0 && (
+                <p className="text-xs text-muted-foreground">{t("dhcpv6.noPdInstances")}</p>
+              )}
 
-            {pdInstances.map((pd, idx) => (
-              <div
-                key={idx}
-                className="rounded-lg border p-3 space-y-3 bg-muted/20"
-              >
-                <div className="grid grid-cols-[1fr_1fr_auto] gap-3 items-end">
-                  <div>
-                    <Label>{t("dhcpv6.instance")}</Label>
-                    <Input
-                      value={pd.instance}
-                      onChange={(e) =>
-                        updatePdInstance(idx, { instance: e.target.value })
-                      }
-                      placeholder={t("dhcpv6.instancePlaceholder")}
-                    />
-                  </div>
-                  <div>
-                    <Label>{t("dhcpv6.prefixLength")}</Label>
-                    <Input
-                      value={pd.length}
-                      onChange={(e) =>
-                        updatePdInstance(idx, { length: e.target.value })
-                      }
-                      placeholder="32-64"
-                    />
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    onClick={() => removePdInstance(idx)}
-                    aria-label={t("dhcpv6.removePdInstance")}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
-
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <Label className="text-sm">{t("dhcpv6.delegatedInterfaces")}</Label>
+              {form.pd.map((pd, idx) => (
+                <div key={idx} className="rounded-lg border p-3 space-y-3 bg-muted/20">
+                  <div className="grid grid-cols-[1fr_1fr_auto] gap-3 items-end">
+                    {numberField(`pppoe-pd-${idx}-instance`, t("dhcpv6.instance"), pd.instance,
+                      (instance) => updatePd(idx, { instance }), "")}
+                    {numberField(`pppoe-pd-${idx}-length`, t("dhcpv6.prefixLength"), pd.length,
+                      (length) => updatePd(idx, { length }), defaultText("dhcpv6_pd_length", PD_LENGTH_RANGE))}
                     <Button
                       type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={() => addPdDelegatedIface(idx)}
+                      variant="ghost"
+                      size="icon"
+                      onClick={() => setForm((f) => ({ ...f, pd: f.pd.filter((_, i) => i !== idx) }))}
+                      aria-label={t("dhcpv6.removePdInstance")}
                     >
-                      <Plus className="h-3 w-3 mr-1" /> {tc("addInterface")}
+                      <Trash2 className="h-4 w-4" />
                     </Button>
                   </div>
-                  {pd.interfaces.length === 0 && (
-                    <p className="text-xs text-muted-foreground">
-                      {t("dhcpv6.noDelegatedInterfaces")}
-                    </p>
-                  )}
-                  {pd.interfaces.map((di, ifaceIdx) => (
-                    <div
-                      key={ifaceIdx}
-                      className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end"
-                    >
-                      <div>
-                        <Label className="text-xs">{t("dhcpv6.interface")}</Label>
-                        <InterfaceSelect
-                          value={di.name ?? ""}
-                          onValueChange={(v) =>
-                            updatePdDelegatedIface(idx, ifaceIdx, { name: v })
-                          }
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-xs">{t("dhcpv6.address")}</Label>
-                        <Input
-                          value={di.address ?? ""}
-                          onChange={(e) =>
-                            updatePdDelegatedIface(idx, ifaceIdx, {
-                              address: e.target.value,
-                            })
-                          }
-                          placeholder={t("dhcpv6.optionalPlaceholder")}
-                        />
-                      </div>
-                      <div>
-                        <Label className="text-xs">SLA ID</Label>
-                        <Input
-                          value={di.sla_id ?? ""}
-                          onChange={(e) =>
-                            updatePdDelegatedIface(idx, ifaceIdx, {
-                              sla_id: e.target.value,
-                            })
-                          }
-                          placeholder={t("dhcpv6.optionalPlaceholder")}
-                        />
-                      </div>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <p className="text-sm font-medium">{t("dhcpv6.delegatedInterfaces")}</p>
                       <Button
                         type="button"
-                        variant="ghost"
-                        size="icon"
-                        onClick={() => removePdDelegatedIface(idx, ifaceIdx)}
-                        aria-label={t("dhcpv6.removeDelegatedInterface")}
+                        variant="outline"
+                        size="sm"
+                        onClick={() =>
+                          updatePd(idx, { interfaces: [...pd.interfaces, { name: "", address: "", sla_id: "" }] })
+                        }
                       >
-                        <Trash2 className="h-4 w-4" />
+                        <Plus className="h-3 w-3 mr-1" /> {tc("addInterface")}
                       </Button>
                     </div>
-                  ))}
+                    {pd.interfaces.length === 0 && (
+                      <p className="text-xs text-muted-foreground">{t("dhcpv6.noDelegatedInterfaces")}</p>
+                    )}
+                    {pd.interfaces.map((di, ifaceIdx) => (
+                      <div key={ifaceIdx} className="grid grid-cols-[1fr_1fr_1fr_auto] gap-2 items-end">
+                        <div className="space-y-2">
+                          <Label htmlFor={`pppoe-pd-${idx}-if-${ifaceIdx}-name`} className="text-xs">
+                            {t("dhcpv6.interface")}
+                          </Label>
+                          <InterfaceSelect
+                            id={`pppoe-pd-${idx}-if-${ifaceIdx}-name`}
+                            value={di.name}
+                            onValueChange={(name) => updatePdInterface(idx, ifaceIdx, { name })}
+                          />
+                        </div>
+                        {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-address`, t("dhcpv6.address"), di.address,
+                          (address) => updatePdInterface(idx, ifaceIdx, { address }), "", "text-xs")}
+                        {numberField(`pppoe-pd-${idx}-if-${ifaceIdx}-sla`, "SLA ID", di.sla_id,
+                          (sla_id) => updatePdInterface(idx, ifaceIdx, { sla_id }), rangeText(SLA_ID_RANGE), "text-xs")}
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          onClick={() =>
+                            updatePd(idx, { interfaces: pd.interfaces.filter((_, j) => j !== ifaceIdx) })
+                          }
+                          aria-label={t("dhcpv6.removeDelegatedInterface")}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
                 </div>
+              ))}
+            </TabsContent>
+
+            {/* Mirror */}
+            <TabsContent value="mirror" className="space-y-4 mt-4">
+              <div className="space-y-2">
+                <Label htmlFor="pppoe-mirror-in">{t("mirror.ingress")}</Label>
+                <InterfaceSelect
+                  id="pppoe-mirror-in"
+                  value={form.mirror_ingress}
+                  onValueChange={(mirror_ingress) => update({ mirror_ingress })}
+                  filter={notSelf}
+                  noneOption={none}
+                />
               </div>
-            ))}
-          </TabsContent>
+              <div className="space-y-2">
+                <Label htmlFor="pppoe-mirror-out">{t("mirror.egress")}</Label>
+                <InterfaceSelect
+                  id="pppoe-mirror-out"
+                  value={form.mirror_egress}
+                  onValueChange={(mirror_egress) => update({ mirror_egress })}
+                  filter={notSelf}
+                  noneOption={none}
+                />
+              </div>
+            </TabsContent>
+          </Tabs>
 
-          {/* Mirror */}
-          <TabsContent value="mirror" className="space-y-4">
-            <div>
-              <Label htmlFor="pppoe-mirror-in">{t("mirror.ingress")}</Label>
-              <InterfaceSelect
-                value={mirrorIngress || "__none__"}
-                onValueChange={(v) => setMirrorIngress(v === "__none__" ? "" : v)}
-                id="pppoe-mirror-in"
-                interfaces={sourceOptions.map((n) => ({ name: n, type: "", description: null }))}
-                noneOption={{ label: tc("none"), value: "__none__" }}
-                placeholder={tc("selectInterface")}
-              />
-            </div>
-            <div>
-              <Label htmlFor="pppoe-mirror-out">{t("mirror.egress")}</Label>
-              <InterfaceSelect
-                value={mirrorEgress || "__none__"}
-                onValueChange={(v) => setMirrorEgress(v === "__none__" ? "" : v)}
-                id="pppoe-mirror-out"
-                interfaces={sourceOptions.map((n) => ({ name: n, type: "", description: null }))}
-                noneOption={{ label: tc("none"), value: "__none__" }}
-                placeholder={tc("selectInterface")}
-              />
-            </div>
-          </TabsContent>
-        </Tabs>
-
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
-
-        <DialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={loading}
-          >
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEdit ? tc("saving") : tc("creating")}
-              </>
-            ) : isEdit ? (
-              tc("saveChanges")
-            ) : (
-              t("modal.createInterface")
-            )}
-          </Button>
-        </DialogFooter>
+          <DialogFooter className="mt-4">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {isEdit ? tc("saving") : tc("creating")}
+                </>
+              ) : isEdit ? (
+                tc("saveChanges")
+              ) : (
+                t("modal.createInterface")
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

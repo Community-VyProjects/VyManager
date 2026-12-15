@@ -215,6 +215,10 @@ jobs:
         working-directory: frontend
         run: npm run test:l2tpv3-save
 
+      - name: Run PPPoE interface save op tests
+        working-directory: frontend
+        run: npm run test:pppoe-save
+
       - name: Run ethernet interface save op tests
         working-directory: frontend
         run: npm run test:ethernet-save
