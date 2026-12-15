@@ -110,10 +110,10 @@ def test_interface_identifier_capability_reads_the_mapper(monkeypatch):
 
 def test_parse_reads_interface_identifier():
     """The shared parse reads the leaf; on 1.4 it is absent and stays None."""
-    raw = {IFACE: {"ipv6": {"address": {"interface-identifier": IID}}}}
-    parsed = get_l2tpv3_mapper("1.5").parse_interfaces_of_type(raw)
+    raw = {"interfaces": {"l2tpv3": {IFACE: {"ipv6": {"address": {"interface-identifier": IID}}}}}}
+    parsed = get_l2tpv3_mapper("1.5").parse_config(raw)
     assert parsed["interfaces"][0]["ipv6_address_interface_identifier"] == IID
-    parsed = get_l2tpv3_mapper("1.4").parse_interfaces_of_type({IFACE: {}})
+    parsed = get_l2tpv3_mapper("1.4").parse_config({"interfaces": {"l2tpv3": {IFACE: {}}}})
     assert parsed["interfaces"][0]["ipv6_address_interface_identifier"] is None
 
 

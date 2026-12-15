@@ -49,11 +49,16 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        nodes = self._mapper().versioned_interface_nodes()
+        mapper = self._mapper()
+        nodes = mapper.versioned_interface_nodes()
         return {
             "version": self.version,
             "features": {
                 "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
                 "mtu": {"supported": True, "description": "MTU configuration (68-16000, default 1488)"},
@@ -90,6 +95,12 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
                 "ipv6_source_validation": {"supported": True, "description": "IPv6 source validation (strict/loose/disable)"},
                 "mirror": {"supported": True, "description": "Mirror ingress/egress traffic"},
             },
+            "values": {
+                "encapsulation": mapper.encapsulation_values(),
+                "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+            },
+            "defaults": mapper.default_values(),
         }
 
     # ========================================================================
@@ -401,6 +412,11 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
     def set_mirror_ingress(self, interface: str, destination: str) -> "L2TPv3InterfaceBuilderMixin":
         path = self._mapper().get_mirror_ingress(interface, destination)
         return self.add_set(path)
+
+    def delete_mirror(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
+        """Delete the whole ``mirror`` node; deleting both leaves leaves a bare ``mirror {}``."""
+        path = self._mapper().get_mirror_path(interface)
+        return self.add_delete(path)
 
     def delete_mirror_ingress(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
         path = self._mapper().get_mirror_ingress_path(interface)

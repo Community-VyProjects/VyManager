@@ -46,6 +46,7 @@ COMMON_CASES = [
     ('delete_ipv6_disable_forwarding', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'ipv6', 'disable-forwarding']),
     ('delete_ipv6_dup_addr_detect_transmits', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'ipv6', 'dup-addr-detect-transmits']),
     ('delete_ipv6_source_validation', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'ipv6', 'source-validation']),
+    ('delete_mirror', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'mirror']),
     ('delete_mirror_egress', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'mirror', 'egress']),
     ('delete_mirror_ingress', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'mirror', 'ingress']),
     ('delete_peer_session_id', ('l2tpeth0',), 'delete', ['interfaces', 'l2tpv3', 'l2tpeth0', 'peer-session-id']),
