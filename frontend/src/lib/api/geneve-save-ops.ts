@@ -11,7 +11,7 @@
  */
 import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "./geneve";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6Groups, isInterfaceAddress } from "../validators/interface-address";
+import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { inRange as inBoundedRange } from "../validators/number-range";
 
@@ -459,19 +459,6 @@ function flowlabelValid(value: string): boolean {
   else if (/^[1-9][0-9]*$/.test(value)) n = parseInt(value, 10);
   else return false;
   return n <= FLOWLABEL_MAX;
-}
-
-/** An IPv6 `address/prefix` whose host bits are all zero (a network address). */
-function ipv6Network(value: string): { prefix: number } | null {
-  const slash = value.lastIndexOf("/");
-  const ip = value.slice(0, slash);
-  if (slash < 0 || !ip.includes(":")) return null;
-  const prefix = Number(value.slice(slash + 1));
-  const groups = ipv6Groups(ip);
-  for (let bit = prefix; bit < 128; bit += 1) {
-    if ((groups[Math.floor(bit / 16)] >> (15 - (bit % 16))) & 1) return null;
-  }
-  return { prefix };
 }
 
 /**

@@ -78,7 +78,6 @@ class L2TPv3InterfaceConfig(BaseModel):
     ipv6_dup_addr_detect_transmits: Optional[str] = None
     ipv6_source_validation: Optional[str] = None
     # Mirror
-    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
 

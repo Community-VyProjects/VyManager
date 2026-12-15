@@ -62,3 +62,16 @@ export function isInterfaceAddress(value: string): boolean {
   if (ip.includes(":")) return prefix <= 128 && ipv6Allowed(ip, prefix);
   return prefix <= 32 && ipv4Allowed(ip, prefix);
 }
+
+/** An IPv6 `address/prefix` whose host bits are all zero (a network address). */
+export function ipv6Network(value: string): { prefix: number } | null {
+  const slash = value.lastIndexOf("/");
+  const ip = value.slice(0, slash);
+  if (slash < 0 || !ip.includes(":")) return null;
+  const prefix = Number(value.slice(slash + 1));
+  const groups = ipv6Groups(ip);
+  for (let bit = prefix; bit < 128; bit += 1) {
+    if ((groups[Math.floor(bit / 16)] >> (15 - (bit % 16))) & 1) return null;
+  }
+  return { prefix };
+}

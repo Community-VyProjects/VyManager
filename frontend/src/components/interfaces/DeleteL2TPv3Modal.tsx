@@ -11,9 +11,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { l2tpv3Service, type L2TPv3Interface } from "@/lib/api/l2tpv3";
-import { ApiError } from "@/lib/types/api";
+import { thrownMessage } from "@/lib/api-error";
 
 interface DeleteL2TPv3ModalProps {
   open: boolean;
@@ -22,6 +23,7 @@ interface DeleteL2TPv3ModalProps {
   interfaceData: L2TPv3Interface | null;
 }
 
+/** The page passes a `key` that changes per open, so no error survives from the last open. */
 export function DeleteL2TPv3Modal({
   open,
   onOpenChange,
@@ -33,24 +35,22 @@ export function DeleteL2TPv3Modal({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const handleDelete = async () => {
     if (!interfaceData) return;
-
     setLoading(true);
     setError(null);
-
     try {
-      const result = await l2tpv3Service.deleteInterface(interfaceData.name);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("delete.failed"));
-      }
+      // A rejected commit throws, so the dialog stays open with the device error.
+      await l2tpv3Service.deleteInterface(interfaceData.name);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(thrownMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -58,49 +58,40 @@ export function DeleteL2TPv3Modal({
 
   if (!interfaceData) return null;
 
+  const details = [
+    interfaceData.addresses.length > 0 ? t("delete.addressCount", { count: interfaceData.addresses.length }) : null,
+    interfaceData.remote ? t("delete.remote", { remote: interfaceData.remote }) : null,
+    interfaceData.tunnel_id ? t("delete.tunnelId", { id: interfaceData.tunnel_id }) : null,
+    interfaceData.description,
+  ].filter((d): d is string => !!d);
+
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-destructive" />
             {t("delete.title", { name: interfaceData.name })}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
-            <p>
-              {t("delete.confirm")}
-            </p>
-            <div className="rounded-lg bg-muted/50 border p-3 mt-2">
-              <p className="text-sm text-muted-foreground">
-                {interfaceData.addresses.length > 0 && (
-                  <>{t("delete.addressCount", { count: interfaceData.addresses.length })}</>
-                )}
-                {interfaceData.remote && (
-                  <> &middot; {t("delete.remote", { remote: interfaceData.remote })}</>
-                )}
-                {interfaceData.tunnel_id && (
-                  <> &middot; {t("delete.tunnelId", { id: interfaceData.tunnel_id })}</>
-                )}
-                {interfaceData.description && (
-                  <> &middot; {interfaceData.description}</>
-                )}
-              </p>
-            </div>
+            <span className="block">{t("delete.confirm")}</span>
+            {details.length > 0 && (
+              <span className="block rounded-lg bg-muted/50 border p-3 mt-2 text-sm text-muted-foreground">
+                {details.map((detail, i) => (
+                  <span key={i}>
+                    {i > 0 && <> &middot; </>}
+                    {detail}
+                  </span>
+                ))}
+              </span>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={loading}
-          >
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button variant="destructive" onClick={handleDelete} disabled={loading}>

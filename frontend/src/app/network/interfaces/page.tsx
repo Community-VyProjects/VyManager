@@ -303,9 +303,24 @@ function InterfacesPageInner() {
   const [l2tpv3Capabilities, setL2tpv3Capabilities] = useState<L2TPv3Capabilities | null>(null);
 
   // L2TPv3 Modal states
+  // The subject stays set after close so the dialog does not flip mode while it animates out;
+  // the key changes per open so the modal seeds its form from props.
+  const [l2tpv3ModalOpen, setL2tpv3ModalOpen] = useState(false);
+  const [l2tpv3ModalKey, setL2tpv3ModalKey] = useState(0);
   const [editingL2tpv3, setEditingL2tpv3] = useState<L2TPv3Interface | null>(null);
+  const [deleteL2tpv3Open, setDeleteL2tpv3Open] = useState(false);
+  const [deleteL2tpv3Key, setDeleteL2tpv3Key] = useState(0);
   const [deletingL2tpv3, setDeletingL2tpv3] = useState<L2TPv3Interface | null>(null);
-  const [isCreateL2tpv3ModalOpen, setIsCreateL2tpv3ModalOpen] = useState(false);
+  const openL2tpv3Modal = (iface: L2TPv3Interface | null) => {
+    setEditingL2tpv3(iface);
+    setL2tpv3ModalKey((key) => key + 1);
+    setL2tpv3ModalOpen(true);
+  };
+  const openDeleteL2tpv3 = (iface: L2TPv3Interface) => {
+    setDeletingL2tpv3(iface);
+    setDeleteL2tpv3Key((key) => key + 1);
+    setDeleteL2tpv3Open(true);
+  };
 
   // Loopback state
   const [loopbackInterfaces, setLoopbackInterfaces] = useState<LoopbackInterface[]>([]);
@@ -2141,7 +2156,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "input") {
                     setIsCreateInputModalOpen(true);
                   } else if (selectedType === "l2tpv3") {
-                    setIsCreateL2tpv3ModalOpen(true);
+                    openL2tpv3Modal(null);
                   } else if (selectedType === "loopback") {
                     const existingLo = loopbackInterfaces.find((i) => i.name === "lo");
                     if (existingLo) {
@@ -2820,7 +2835,7 @@ function InterfacesPageInner() {
                             <TableCell>
                               {iface.encapsulation ? (
                                 <code className="text-xs font-mono px-1.5 py-0.5 rounded bg-accent text-foreground">{iface.encapsulation}</code>
-                              ) : <span className="text-muted-foreground">udp</span>}
+                              ) : <span className="text-muted-foreground">{l2tpv3Capabilities?.defaults?.encapsulation || "—"}</span>}
                             </TableCell>
                             <TableCell>
                               {iface.disable ? (
@@ -2833,10 +2848,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {canWrite(FeatureGroup.INTERFACES) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingL2tpv3(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openL2tpv3Modal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingL2tpv3(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteL2tpv3(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4392,28 +4407,20 @@ function InterfacesPageInner() {
       />
       {/* L2TPv3 Modals */}
       <L2TPv3Modal
-        open={isCreateL2tpv3ModalOpen || !!editingL2tpv3}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateL2tpv3ModalOpen(false);
-            setEditingL2tpv3(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingL2tpv3(null);
-          loadData();
-        }}
+        key={l2tpv3ModalKey}
+        open={l2tpv3ModalOpen}
+        onOpenChange={setL2tpv3ModalOpen}
+        onSuccess={loadData}
         capabilities={l2tpv3Capabilities}
-        existingInterfaces={l2tpv3Interfaces.map((i) => i.name)}
+        others={l2tpv3Interfaces.filter((i) => i.name !== editingL2tpv3?.name)}
+        bridgeMember={!!editingL2tpv3 && bridgeInterfaces.some((b) => b.members.some((m) => m.name === editingL2tpv3.name))}
         existing={editingL2tpv3}
       />
       <DeleteL2TPv3Modal
-        open={!!deletingL2tpv3}
-        onOpenChange={(open) => !open && setDeletingL2tpv3(null)}
-        onSuccess={() => {
-          setDeletingL2tpv3(null);
-          loadData();
-        }}
+        key={deleteL2tpv3Key}
+        open={deleteL2tpv3Open}
+        onOpenChange={setDeleteL2tpv3Open}
+        onSuccess={loadData}
         interfaceData={deletingL2tpv3}
       />
       {/* Loopback Modals */}

@@ -414,7 +414,7 @@ class L2TPv3InterfaceBuilderMixin(BatchBuilder):
         return self.add_set(path)
 
     def delete_mirror(self, interface: str) -> "L2TPv3InterfaceBuilderMixin":
-        """Delete the whole ``mirror`` node; deleting both leaves leaves a bare ``mirror {}``."""
+        """Delete the whole ``mirror`` node; deleting both leaves would leave a bare ``mirror {}``."""
         path = self._mapper().get_mirror_path(interface)
         return self.add_delete(path)
 

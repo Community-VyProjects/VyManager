@@ -537,7 +537,6 @@ def test_l2tpv3_config_parses_every_leaf_through_the_response_model(monkeypatch,
             "ipv6_disable_forwarding": True,
             "ipv6_dup_addr_detect_transmits": "2",
             "ipv6_source_validation": "loose",
-            "mirror_configured": True,
             "mirror_ingress": "eth1",
             "mirror_egress": "eth2",
         }],
@@ -573,23 +572,11 @@ def test_l2tpv3_config_leaves_unset_flags_false(monkeypatch, commit):
         "ip_enable_arp_accept", "ip_enable_arp_announce", "ip_enable_arp_ignore",
         "ip_enable_directed_broadcast", "ip_enable_proxy_arp", "ip_proxy_arp_pvlan",
         "ipv6_disable_forwarding", "ipv6_address_autoconf",
-        "ipv6_address_no_default_link_local", "mirror_configured",
+        "ipv6_address_no_default_link_local",
     ):
         assert iface[key] is False, key
     for key in ("encapsulation", "destination_port", "source_port", "ipv6_address_interface_identifier"):
         assert iface[key] is None, key
-
-
-def test_l2tpv3_config_reports_a_bare_mirror_node(monkeypatch, commit):
-    """Deleting both mirror leaves leaves `mirror {}`; the screen deletes it by this flag."""
-    row = ROUTERS[IDS.index("l2tpv3")]
-    app, _state = _client(monkeypatch, commit, row, iface={**L2TPV3_REQUIRED, "mirror": {}})
-    with TestClient(app) as http:
-        resp = http.get("/vyos/l2tpv3/config")
-    assert resp.status_code == 200, resp.text
-    iface = resp.json()["interfaces"][0]
-    assert iface["mirror_configured"] is True
-    assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
 
 
 @pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"l2tpv3": {}}}])

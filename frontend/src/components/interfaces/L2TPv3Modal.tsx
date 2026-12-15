@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -23,831 +23,571 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Textarea } from "@/components/ui/textarea";
+import { NamedListSelect } from "@/components/ui/named-list-select";
+import { InterfaceSelect } from "@/components/ui/interface-select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Cable, Loader2 } from "lucide-react";
 import { l2tpv3Service, type L2TPv3Interface, type L2TPv3Capabilities } from "@/lib/api/l2tpv3";
-import { showService, type InterfaceName } from "@/lib/api/show";
-import { InterfaceSelect } from "@/components/ui/interface-select";
-import { ApiError } from "@/lib/types/api";
+import {
+  ADJUST_MSS_RANGE,
+  ARP_CACHE_TIMEOUT_RANGE,
+  BASE_REACHABLE_TIME_RANGE,
+  CLAMP_MSS_TO_PMTU,
+  DAD_TRANSMITS_RANGE,
+  DESCRIPTION_MAX,
+  ID_RANGE,
+  MTU_RANGE,
+  NO_DRAFTS,
+  PORT_RANGE,
+  l2tpv3Default,
+  l2tpv3Form,
+  l2tpv3Problem,
+  l2tpv3Supports,
+  l2tpv3Values,
+  withDrafts,
+  type L2TPv3Drafts,
+  type L2TPv3Form,
+  type L2TPv3Problem,
+  type L2TPv3ProblemKey,
+  type NumericRange,
+} from "@/lib/api/l2tpv3-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
+
+type L2TPv3Tab = "general" | "addresses" | "ip" | "ipv6" | "advanced";
+
+/** The tab holding the field a save problem names. */
+const PROBLEM_TAB: Record<L2TPv3ProblemKey, L2TPv3Tab> = {
+  nameRequired: "general",
+  namePattern: "general",
+  nameExists: "general",
+  descriptionTooLong: "general",
+  remoteRequired: "general",
+  remoteInvalid: "general",
+  sourceAddressRequired: "general",
+  sourceAddressInvalid: "general",
+  addressFamilyMixed: "general",
+  tunnelIdRequired: "general",
+  tunnelIdRange: "general",
+  tunnelIdInUse: "general",
+  peerTunnelIdRequired: "general",
+  peerTunnelIdRange: "general",
+  sessionIdRequired: "general",
+  sessionIdRange: "general",
+  peerSessionIdRequired: "general",
+  peerSessionIdRange: "general",
+  destinationPortRange: "general",
+  sourcePortRange: "general",
+  sourceEndpointInUse: "general",
+  mtuRange: "general",
+  bridgeMemberVrf: "general",
+  addressInvalid: "addresses",
+  bridgeMemberAddress: "addresses",
+  eui64Invalid: "addresses",
+  interfaceIdentifierInvalid: "addresses",
+  mtuNeedsIpv6Off: "general",
+  ipAdjustMssRange: "ip",
+  arpCacheTimeoutRange: "ip",
+  ipv6AdjustMssRange: "ipv6",
+  baseReachableTimeRange: "ipv6",
+  dadTransmitsRange: "ipv6",
+  mirrorSelf: "advanced",
+};
+
+/** adjust-mss mode: none, the clamp keyword, or a typed number. */
+const mssMode = (value: string) => (!value ? "none" : value === CLAMP_MSS_TO_PMTU ? "keyword" : "custom");
 
 interface L2TPv3ModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: L2TPv3Capabilities | null;
-  existingInterfaces: string[];
+  /** The other configured L2TPv3 interfaces (all of them on create). */
+  others: L2TPv3Interface[];
+  /** True when the edited interface is a bridge member (false on create). */
+  bridgeMember: boolean;
   existing?: L2TPv3Interface | null;
 }
 
+/** The page passes a `key` that changes per open, so the form is seeded from props here. */
 export function L2TPv3Modal({
   open,
   onOpenChange,
   onSuccess,
   capabilities,
-  existingInterfaces,
+  others,
+  bridgeMember,
   existing,
 }: L2TPv3ModalProps) {
   const t = useTranslations("l2tpv3");
   const tc = useTranslations("common");
   const isEdit = !!existing;
-  // General
-  const [name, setName] = useState("l2tpeth0");
-  const [description, setDescription] = useState("");
-  const [remote, setRemote] = useState("");
-  const [sourceAddress, setSourceAddress] = useState("");
-  const [tunnelId, setTunnelId] = useState("");
-  const [peerTunnelId, setPeerTunnelId] = useState("");
-  const [sessionId, setSessionId] = useState("");
-  const [peerSessionId, setPeerSessionId] = useState("");
-  const [encapsulation, setEncapsulation] = useState("");
-  const [destinationPort, setDestinationPort] = useState("");
-  const [sourcePort, setSourcePort] = useState("");
-  const [mtu, setMtu] = useState("");
-  const [vrf, setVrf] = useState("");
-  const [disabled, setDisabled] = useState(false);
+  const original = existing ?? null;
 
-  // Addresses
-  const [addresses, setAddresses] = useState("");
-  const [ipv6AddressEui64, setIpv6AddressEui64] = useState("");
-  const [ipv6AddressAutoconf, setIpv6AddressAutoconf] = useState(false);
-  const [ipv6AddressNoDefaultLinkLocal, setIpv6AddressNoDefaultLinkLocal] = useState(false);
-  const [ipv6AddressInterfaceIdentifier, setIpv6AddressInterfaceIdentifier] = useState("");
-
-  // IP Settings
-  const [ipAdjustMss, setIpAdjustMss] = useState("");
-  const [ipArpCacheTimeout, setIpArpCacheTimeout] = useState("");
-  const [ipDisableArpFilter, setIpDisableArpFilter] = useState(false);
-  const [ipDisableForwarding, setIpDisableForwarding] = useState(false);
-  const [ipEnableArpAccept, setIpEnableArpAccept] = useState(false);
-  const [ipEnableArpAnnounce, setIpEnableArpAnnounce] = useState(false);
-  const [ipEnableArpIgnore, setIpEnableArpIgnore] = useState(false);
-  const [ipEnableDirectedBroadcast, setIpEnableDirectedBroadcast] = useState(false);
-  const [ipEnableProxyArp, setIpEnableProxyArp] = useState(false);
-  const [ipProxyArpPvlan, setIpProxyArpPvlan] = useState(false);
-  const [ipSourceValidation, setIpSourceValidation] = useState("");
-
-  // IPv6 Settings
-  const [ipv6AcceptDad, setIpv6AcceptDad] = useState("");
-  const [ipv6AdjustMss, setIpv6AdjustMss] = useState("");
-  const [ipv6BaseReachableTime, setIpv6BaseReachableTime] = useState("");
-  const [ipv6DisableForwarding, setIpv6DisableForwarding] = useState(false);
-  const [ipv6DupAddrDetectTransmits, setIpv6DupAddrDetectTransmits] = useState("");
-  const [ipv6SourceValidation, setIpv6SourceValidation] = useState("");
-
-  // Advanced - Traffic Mirroring
-  const [mirrorIngress, setMirrorIngress] = useState("");
-  const [mirrorEgress, setMirrorEgress] = useState("");
-
-  // Available interfaces for dropdowns
-  const [availableInterfaces, setAvailableInterfaces] = useState<InterfaceName[]>([]);
-
-  // UI state
+  const [form, setForm] = useState<L2TPv3Form>(() => l2tpv3Form(original, others.map((i) => i.name)));
+  const [drafts, setDrafts] = useState<L2TPv3Drafts>(NO_DRAFTS);
+  const [tab, setTab] = useState<L2TPv3Tab>("general");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // "Custom" with a still-empty value would read back as "none" without these.
+  const [ipMssCustom, setIpMssCustom] = useState(() => mssMode(form.ip_adjust_mss) === "custom");
+  const [ipv6MssCustom, setIpv6MssCustom] = useState(() => mssMode(form.ipv6_adjust_mss) === "custom");
 
-  const getNextInterfaceName = (): string => {
-    let i = 0;
-    while (existingInterfaces.includes(`l2tpeth${i}`)) {
-      i++;
-    }
-    return `l2tpeth${i}`;
+  const lockedName = lockedIdentity(existing, (i) => i.name, form.name);
+  // The device cannot change these two ids of an existing interface.
+  const lockedTunnelId = lockedIdentity(existing, (i) => i.tunnel_id, form.tunnel_id);
+  const lockedSessionId = lockedIdentity(existing, (i) => i.session_id, form.session_id);
+  // An interface cannot mirror to itself.
+  const ownName = lockedName.value.trim();
+  const notSelf = (iface: { name: string }) => iface.name !== ownName;
+
+  const update = (patch: Partial<L2TPv3Form>) => setForm((f) => ({ ...f, ...patch }));
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
-  const resetForm = () => {
-    setName(getNextInterfaceName());
-    setDescription("");
-    setRemote("");
-    setSourceAddress("");
-    setTunnelId("");
-    setPeerTunnelId("");
-    setSessionId("");
-    setPeerSessionId("");
-    setEncapsulation("");
-    setDestinationPort("");
-    setSourcePort("");
-    setMtu("");
-    setVrf("");
-    setDisabled(false);
-    setAddresses("");
-    setIpv6AddressEui64("");
-    setIpv6AddressAutoconf(false);
-    setIpv6AddressNoDefaultLinkLocal(false);
-    setIpv6AddressInterfaceIdentifier("");
-    setIpAdjustMss("");
-    setIpArpCacheTimeout("");
-    setIpDisableArpFilter(false);
-    setIpDisableForwarding(false);
-    setIpEnableArpAccept(false);
-    setIpEnableArpAnnounce(false);
-    setIpEnableArpIgnore(false);
-    setIpEnableDirectedBroadcast(false);
-    setIpEnableProxyArp(false);
-    setIpProxyArpPvlan(false);
-    setIpSourceValidation("");
-    setIpv6AcceptDad("");
-    setIpv6AdjustMss("");
-    setIpv6BaseReachableTime("");
-    setIpv6DisableForwarding(false);
-    setIpv6DupAddrDetectTransmits("");
-    setIpv6SourceValidation("");
-    setMirrorIngress("");
-    setMirrorEgress("");
-    setError(null);
-  };
+  // An empty name reuses the shared common message.
+  const problemText = (p: L2TPv3Problem) =>
+    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`modal.errors.${p.key}`, p.values);
 
-  const populateForm = (interfaceData: L2TPv3Interface) => {
-    setName(interfaceData.name);
-    setDescription(interfaceData.description ?? "");
-    setRemote(interfaceData.remote ?? "");
-    setSourceAddress(interfaceData.source_address ?? "");
-    setTunnelId(interfaceData.tunnel_id ?? "");
-    setPeerTunnelId(interfaceData.peer_tunnel_id ?? "");
-    setSessionId(interfaceData.session_id ?? "");
-    setPeerSessionId(interfaceData.peer_session_id ?? "");
-    setEncapsulation(interfaceData.encapsulation ?? "");
-    setDestinationPort(interfaceData.destination_port ?? "");
-    setSourcePort(interfaceData.source_port ?? "");
-    setMtu(interfaceData.mtu ?? "");
-    setVrf(interfaceData.vrf ?? "");
-    setDisabled(interfaceData.disable ?? false);
-    setAddresses(interfaceData.addresses.join("\n"));
-    setIpv6AddressEui64(interfaceData.ipv6_address_eui64.join("\n"));
-    setIpv6AddressAutoconf(interfaceData.ipv6_address_autoconf ?? false);
-    setIpv6AddressNoDefaultLinkLocal(interfaceData.ipv6_address_no_default_link_local ?? false);
-    setIpv6AddressInterfaceIdentifier(interfaceData.ipv6_address_interface_identifier ?? "");
-    setIpAdjustMss(interfaceData.ip_adjust_mss ?? "");
-    setIpArpCacheTimeout(interfaceData.ip_arp_cache_timeout ?? "");
-    setIpDisableArpFilter(interfaceData.ip_disable_arp_filter ?? false);
-    setIpDisableForwarding(interfaceData.ip_disable_forwarding ?? false);
-    setIpEnableArpAccept(interfaceData.ip_enable_arp_accept ?? false);
-    setIpEnableArpAnnounce(interfaceData.ip_enable_arp_announce ?? false);
-    setIpEnableArpIgnore(interfaceData.ip_enable_arp_ignore ?? false);
-    setIpEnableDirectedBroadcast(interfaceData.ip_enable_directed_broadcast ?? false);
-    setIpEnableProxyArp(interfaceData.ip_enable_proxy_arp ?? false);
-    setIpProxyArpPvlan(interfaceData.ip_proxy_arp_pvlan ?? false);
-    setIpSourceValidation(interfaceData.ip_source_validation ?? "");
-    setIpv6AcceptDad(interfaceData.ipv6_accept_dad ?? "");
-    setIpv6AdjustMss(interfaceData.ipv6_adjust_mss ?? "");
-    setIpv6BaseReachableTime(interfaceData.ipv6_base_reachable_time ?? "");
-    setIpv6DisableForwarding(interfaceData.ipv6_disable_forwarding ?? false);
-    setIpv6DupAddrDetectTransmits(interfaceData.ipv6_dup_addr_detect_transmits ?? "");
-    setIpv6SourceValidation(interfaceData.ipv6_source_validation ?? "");
-    setMirrorIngress(interfaceData.mirror_ingress ?? "");
-    setMirrorEgress(interfaceData.mirror_egress ?? "");
-    setError(null);
-  };
-
-  useEffect(() => {
-    if (!open) return;
-    showService.getAllInterfaces().then((res) => setAvailableInterfaces(res.interfaces)).catch(() => {});
-    if (existing) {
-      populateForm(existing);
-    } else {
-      resetForm();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, existing]);
-
-  const validateShared = (): string | null => {
-    if (!remote.trim()) return t("modal.errors.remoteRequired");
-    if (mtu.trim()) {
-      const mtuNum = parseInt(mtu.trim(), 10);
-      if (isNaN(mtuNum) || mtuNum < 68 || mtuNum > 16000) {
-        return t("modal.errors.mtuRange");
-      }
-    }
-    if (tunnelId.trim()) {
-      const tid = parseInt(tunnelId.trim(), 10);
-      if (isNaN(tid) || tid < 1 || tid > 429496729) return t("modal.errors.tunnelIdRange");
-    }
-    if (peerTunnelId.trim()) {
-      const ptid = parseInt(peerTunnelId.trim(), 10);
-      if (isNaN(ptid) || ptid < 1 || ptid > 429496729) return t("modal.errors.peerTunnelIdRange");
-    }
-    if (sessionId.trim()) {
-      const sid = parseInt(sessionId.trim(), 10);
-      if (isNaN(sid) || sid < 1 || sid > 429496729) return t("modal.errors.sessionIdRange");
-    }
-    if (peerSessionId.trim()) {
-      const psid = parseInt(peerSessionId.trim(), 10);
-      if (isNaN(psid) || psid < 1 || psid > 429496729) return t("modal.errors.peerSessionIdRange");
-    }
-    if (destinationPort.trim()) {
-      const dp = parseInt(destinationPort.trim(), 10);
-      if (isNaN(dp) || dp < 1 || dp > 65535) return t("modal.errors.destinationPortRange");
-    }
-    if (sourcePort.trim()) {
-      const sp = parseInt(sourcePort.trim(), 10);
-      if (isNaN(sp) || sp < 1 || sp > 65535) return t("modal.errors.sourcePortRange");
-    }
-    return null;
-  };
-
-  const validateForm = (): string | null => {
-    if (!name.trim()) return tc("interfaceNameRequired");
-    if (!/^l2tpeth\d+$/.test(name)) return t("modal.errors.nameFormat");
-    if (existingInterfaces.includes(name)) return t("modal.errors.nameExists", { name });
-    return validateShared();
-  };
-
-  const submitUpdate = async () => {
-    if (!existing) return;
-
-    const validationError = validateShared();
-    if (validationError) {
-      setError(validationError);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    const saved = withDrafts(form, drafts);
+    const issue = l2tpv3Problem(original, saved, capabilities, { others, bridgeMember });
+    if (issue) {
+      setTab(PROBLEM_TAB[issue.key]);
+      setError(problemText(issue));
       return;
     }
-
+    const write = modalWriteKind(existing);
     setLoading(true);
     setError(null);
-
     try {
-      const addrList = addresses.split(/[\n,]/).map((a) => a.trim()).filter(Boolean);
-      const eui64List = ipv6AddressEui64.split(/[\n,]/).map((a) => a.trim()).filter(Boolean);
-
-      const result = await l2tpv3Service.updateInterface(existing.name, existing, {
-        description: description.trim() || null,
-        addresses: addrList,
-        mtu: mtu.trim() || null,
-        vrf: vrf.trim() || null,
-        disabled,
-        remote: remote.trim() || null,
-        source_address: sourceAddress.trim() || null,
-        tunnel_id: tunnelId.trim() || null,
-        peer_tunnel_id: peerTunnelId.trim() || null,
-        session_id: sessionId.trim() || null,
-        peer_session_id: peerSessionId.trim() || null,
-        encapsulation: encapsulation || null,
-        destination_port: destinationPort.trim() || null,
-        source_port: sourcePort.trim() || null,
-        ip_adjust_mss: ipAdjustMss.trim() || null,
-        ip_arp_cache_timeout: ipArpCacheTimeout.trim() || null,
-        ip_disable_arp_filter: ipDisableArpFilter,
-        ip_disable_forwarding: ipDisableForwarding,
-        ip_enable_arp_accept: ipEnableArpAccept,
-        ip_enable_arp_announce: ipEnableArpAnnounce,
-        ip_enable_arp_ignore: ipEnableArpIgnore,
-        ip_enable_directed_broadcast: ipEnableDirectedBroadcast,
-        ip_enable_proxy_arp: ipEnableProxyArp,
-        ip_proxy_arp_pvlan: ipProxyArpPvlan,
-        ip_source_validation: ipSourceValidation || null,
-        ipv6_accept_dad: ipv6AcceptDad || null,
-        ipv6_adjust_mss: ipv6AdjustMss.trim() || null,
-        ipv6_base_reachable_time: ipv6BaseReachableTime.trim() || null,
-        ipv6_disable_forwarding: ipv6DisableForwarding,
-        ipv6_dup_addr_detect_transmits: ipv6DupAddrDetectTransmits.trim() || null,
-        ipv6_source_validation: ipv6SourceValidation || null,
-        ipv6_address_autoconf: ipv6AddressAutoconf,
-        ipv6_address_eui64: eui64List,
-        ipv6_address_no_default_link_local: ipv6AddressNoDefaultLinkLocal,
-        ipv6_address_interface_identifier: ipv6AddressInterfaceIdentifier.trim() || null,
-        mirror_ingress: mirrorIngress.trim() || null,
-        mirror_egress: mirrorEgress.trim() || null,
-      });
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.errors.updateFailed"));
-      }
+      if (write.kind === "update" && original) await l2tpv3Service.updateInterface(original, saved, capabilities);
+      else await l2tpv3Service.createInterface(saved, capabilities);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
+      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSubmit = async () => {
-    if (isEdit) {
-      await submitUpdate();
-      return;
-    }
+  const identifierSupported = l2tpv3Supports(capabilities, "ipv6_address_interface_identifier");
+  const none = { label: tc("none"), value: "" };
+  const sourceValidationLabels = { strict: t("modal.ip.strict"), loose: t("modal.ip.loose"), disable: t("modal.ip.disable") };
+  const acceptDadLabels = { "0": t("modal.ipv6.dad0"), "1": t("modal.ipv6.dad1"), "2": t("modal.ipv6.dad2") };
+  const defaultEncapsulation = l2tpv3Default(capabilities, "encapsulation");
+  const rangeText = (range: NumericRange) =>
+    range.max === undefined ? t("modal.minPlaceholder", { min: range.min }) : tc("rangePlaceholder", { min: range.min, max: range.max });
+  /** The device default when it is known, else the range. */
+  const defaultText = (leaf: "mtu" | "destination_port" | "source_port", range: NumericRange) => {
+    const value = l2tpv3Default(capabilities, leaf);
+    return value ? t("modal.defaultPlaceholder", { value }) : rangeText(range);
+  };
 
-    const validationError = validateForm();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
+  const numberField = (
+    id: string,
+    label: string,
+    value: string,
+    onChange: (value: string) => void,
+    range: NumericRange,
+    opts: { required?: boolean; placeholder?: string; disabled?: boolean } = {},
+  ) => (
+    <div className="space-y-2">
+      <Label htmlFor={id}>{label} {opts.required ? <span className="text-destructive">*</span> : null}</Label>
+      <Input
+        id={id}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        placeholder={opts.placeholder ?? rangeText(range)}
+        inputMode="numeric"
+        disabled={opts.disabled}
+        className={opts.disabled ? "bg-muted" : undefined}
+      />
+    </div>
+  );
 
-    setLoading(true);
-    setError(null);
+  const checkField = (id: string, label: string, checked: boolean, onChange: (checked: boolean) => void) => (
+    <div className="flex items-center gap-2">
+      <Checkbox id={id} checked={checked} onCheckedChange={(c) => onChange(c === true)} />
+      <Label htmlFor={id} className="font-normal">{label}</Label>
+    </div>
+  );
 
-    try {
-      const addrList = addresses.split(/[\n,]/).map((a) => a.trim()).filter(Boolean);
-      const eui64List = ipv6AddressEui64.split(/[\n,]/).map((a) => a.trim()).filter(Boolean);
-
-      const config: Parameters<typeof l2tpv3Service.createInterface>[0] = {
-        name,
-        remote: remote.trim(),
-      };
-
-      // L2TPv3-specific
-      if (sourceAddress.trim()) config.source_address = sourceAddress.trim();
-      if (tunnelId.trim()) config.tunnel_id = tunnelId.trim();
-      if (peerTunnelId.trim()) config.peer_tunnel_id = peerTunnelId.trim();
-      if (sessionId.trim()) config.session_id = sessionId.trim();
-      if (peerSessionId.trim()) config.peer_session_id = peerSessionId.trim();
-      if (encapsulation) config.encapsulation = encapsulation;
-      if (destinationPort.trim()) config.destination_port = destinationPort.trim();
-      if (sourcePort.trim()) config.source_port = sourcePort.trim();
-
-      // General
-      if (description.trim()) config.description = description.trim();
-      if (mtu.trim()) config.mtu = mtu.trim();
-      if (vrf.trim()) config.vrf = vrf.trim();
-      if (disabled) config.disabled = true;
-
-      // Addresses
-      if (addrList.length > 0) config.addresses = addrList;
-      if (eui64List.length > 0) config.ipv6_address_eui64 = eui64List;
-      if (ipv6AddressAutoconf) config.ipv6_address_autoconf = true;
-      if (ipv6AddressNoDefaultLinkLocal) config.ipv6_address_no_default_link_local = true;
-      if (ipv6AddressInterfaceIdentifier.trim()) config.ipv6_address_interface_identifier = ipv6AddressInterfaceIdentifier.trim();
-
-      // IP Settings
-      if (ipAdjustMss.trim()) config.ip_adjust_mss = ipAdjustMss.trim();
-      if (ipArpCacheTimeout.trim()) config.ip_arp_cache_timeout = ipArpCacheTimeout.trim();
-      if (ipDisableArpFilter) config.ip_disable_arp_filter = true;
-      if (ipDisableForwarding) config.ip_disable_forwarding = true;
-      if (ipEnableArpAccept) config.ip_enable_arp_accept = true;
-      if (ipEnableArpAnnounce) config.ip_enable_arp_announce = true;
-      if (ipEnableArpIgnore) config.ip_enable_arp_ignore = true;
-      if (ipEnableDirectedBroadcast) config.ip_enable_directed_broadcast = true;
-      if (ipEnableProxyArp) config.ip_enable_proxy_arp = true;
-      if (ipProxyArpPvlan) config.ip_proxy_arp_pvlan = true;
-      if (ipSourceValidation) config.ip_source_validation = ipSourceValidation;
-
-      // IPv6 Settings
-      if (ipv6AcceptDad) config.ipv6_accept_dad = ipv6AcceptDad;
-      if (ipv6AdjustMss.trim()) config.ipv6_adjust_mss = ipv6AdjustMss.trim();
-      if (ipv6BaseReachableTime.trim()) config.ipv6_base_reachable_time = ipv6BaseReachableTime.trim();
-      if (ipv6DisableForwarding) config.ipv6_disable_forwarding = true;
-      if (ipv6DupAddrDetectTransmits.trim()) config.ipv6_dup_addr_detect_transmits = ipv6DupAddrDetectTransmits.trim();
-      if (ipv6SourceValidation) config.ipv6_source_validation = ipv6SourceValidation;
-
-      // Traffic Mirroring
-      if (mirrorIngress.trim()) config.mirror_ingress = mirrorIngress.trim();
-      if (mirrorEgress.trim()) config.mirror_egress = mirrorEgress.trim();
-
-      const result = await l2tpv3Service.createInterface(config);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("modal.errors.createFailed"));
-      }
-    } catch (err) {
-      const msg = (err as ApiError).message;
-      setError(typeof msg === "string" ? msg : JSON.stringify(msg, null, 2));
-    } finally {
-      setLoading(false);
-    }
+  /** adjust-mss: none, clamp-mss-to-pmtu, or a number in ADJUST_MSS_RANGE. */
+  const adjustMssField = (
+    id: string,
+    value: string,
+    custom: boolean,
+    setCustom: (custom: boolean) => void,
+    onChange: (value: string) => void,
+  ) => {
+    const mode = custom ? "custom" : mssMode(value.trim());
+    return (
+      <div className="space-y-2">
+        <Label htmlFor={id}>{t("modal.ip.adjustMss")}</Label>
+        <Select
+          value={mode}
+          onValueChange={(v) => {
+            setCustom(v === "custom");
+            onChange(v === "keyword" ? CLAMP_MSS_TO_PMTU : "");
+          }}
+        >
+          <SelectTrigger id={id}><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">{tc("none")}</SelectItem>
+            <SelectItem value="keyword">{t("modal.ip.mssClamp")}</SelectItem>
+            <SelectItem value="custom">{t("modal.ip.mssCustom")}</SelectItem>
+          </SelectContent>
+        </Select>
+        {mode === "custom" && (
+          <Input
+            id={`${id}Value`}
+            aria-label={t("modal.ip.mssCustom")}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            placeholder={rangeText(ADJUST_MSS_RANGE)}
+            inputMode="numeric"
+          />
+        )}
+      </div>
+    );
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-3xl max-h-[85vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <Cable className="h-5 w-5" />
-            {isEdit ? t("modal.editTitle") : t("modal.createTitle")}
-          </DialogTitle>
-          <DialogDescription>
-            {isEdit ? (
-              t.rich("modal.editDescription", {
-                name: existing.name,
-                code: (chunks) => (
-                  <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
-                    {chunks}
-                  </code>
-                ),
-              })
-            ) : (
-              t("modal.createDescription")
-            )}
-          </DialogDescription>
-        </DialogHeader>
+        <form noValidate onSubmit={handleSubmit}>
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Cable className="h-5 w-5" />
+              {isEdit ? t("modal.editTitle") : t("modal.createTitle")}
+            </DialogTitle>
+            <DialogDescription>
+              {isEdit ? (
+                t.rich("modal.editDescription", {
+                  name: existing.name,
+                  code: (chunks) => (
+                    <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
+                      {chunks}
+                    </code>
+                  ),
+                })
+              ) : (
+                t("modal.createDescription")
+              )}
+            </DialogDescription>
+          </DialogHeader>
 
-        <Tabs defaultValue="general" className="mt-2">
-          <TabsList className="grid w-full grid-cols-5">
-            <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
-            <TabsTrigger value="addresses">{t("modal.tabs.addresses")}</TabsTrigger>
-            <TabsTrigger value="ip">{t("modal.tabs.ip")}</TabsTrigger>
-            <TabsTrigger value="ipv6">{t("modal.tabs.ipv6")}</TabsTrigger>
-            <TabsTrigger value="advanced">{t("modal.tabs.advanced")}</TabsTrigger>
-          </TabsList>
-
-          {/* General Tab */}
-          <TabsContent value="general" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">{t("modal.general.interfaceName")} {isEdit ? null : <span className="text-destructive">*</span>}</Label>
-              <Input
-                id="name"
-                value={isEdit ? existing.name : name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="l2tpeth0"
-                disabled={isEdit}
-              />
-              <p className="text-xs text-muted-foreground">
-                {isEdit
-                  ? t("modal.general.nameLocked")
-                  : t("modal.general.nameFormatHint")}
-              </p>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="description">{tc("description")}</Label>
-              <Input
-                id="description"
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-                placeholder={tc("optionalDescription")}
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="remote">{t("modal.general.remoteAddress")} <span className="text-destructive">*</span></Label>
-                <Input
-                  id="remote"
-                  value={remote}
-                  onChange={(e) => setRemote(e.target.value)}
-                  placeholder={t("modal.general.remotePlaceholder")}
-                />
-                <p className="text-xs text-muted-foreground">{t("modal.general.remoteHint")}</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="sourceAddress">{t("modal.general.sourceAddress")}</Label>
-                <Input
-                  id="sourceAddress"
-                  value={sourceAddress}
-                  onChange={(e) => setSourceAddress(e.target.value)}
-                  placeholder={t("modal.general.sourcePlaceholder")}
-                />
-                <p className="text-xs text-muted-foreground">{t("modal.general.sourceHint")}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="tunnelId">{t("modal.general.tunnelId")}</Label>
-                <Input
-                  id="tunnelId"
-                  value={tunnelId}
-                  onChange={(e) => setTunnelId(e.target.value)}
-                  placeholder="1-429496729"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="peerTunnelId">{t("modal.general.peerTunnelId")}</Label>
-                <Input
-                  id="peerTunnelId"
-                  value={peerTunnelId}
-                  onChange={(e) => setPeerTunnelId(e.target.value)}
-                  placeholder="1-429496729"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="sessionId">{t("modal.general.sessionId")}</Label>
-                <Input
-                  id="sessionId"
-                  value={sessionId}
-                  onChange={(e) => setSessionId(e.target.value)}
-                  placeholder="1-429496729"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="peerSessionId">{t("modal.general.peerSessionId")}</Label>
-                <Input
-                  id="peerSessionId"
-                  value={peerSessionId}
-                  onChange={(e) => setPeerSessionId(e.target.value)}
-                  placeholder="1-429496729"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="encapsulation">{t("modal.general.encapsulation")}</Label>
-                <Select value={encapsulation || "default"} onValueChange={(v) => setEncapsulation(v === "default" ? "" : v)}>
-                  <SelectTrigger id="encapsulation">
-                    <SelectValue placeholder={t("modal.general.encapsulationDefault")} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="default">{t("modal.general.encapsulationDefault")}</SelectItem>
-                    <SelectItem value="udp">UDP</SelectItem>
-                    <SelectItem value="ip">IP</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="destinationPort">{t("modal.general.destinationPort")}</Label>
-                <Input
-                  id="destinationPort"
-                  value={destinationPort}
-                  onChange={(e) => setDestinationPort(e.target.value)}
-                  placeholder="5000"
-                />
-                <p className="text-xs text-muted-foreground">{t("modal.general.portDefaultHint")}</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="sourcePort">{t("modal.general.sourcePort")}</Label>
-                <Input
-                  id="sourcePort"
-                  value={sourcePort}
-                  onChange={(e) => setSourcePort(e.target.value)}
-                  placeholder="5000"
-                />
-                <p className="text-xs text-muted-foreground">{t("modal.general.portDefaultHint")}</p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="mtu">MTU</Label>
-                <Input
-                  id="mtu"
-                  value={mtu}
-                  onChange={(e) => setMtu(e.target.value)}
-                  placeholder="1488"
-                />
-                <p className="text-xs text-muted-foreground">{t("modal.general.mtuHint")}</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="vrf">VRF</Label>
-                <VrfSelect
-                  id="vrf"
-                  value={vrf}
-                  onValueChange={setVrf}
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox checked={disabled} onCheckedChange={(c) => setDisabled(c === true)} id="disabled" />
-              <Label htmlFor="disabled" className="font-normal">{t("modal.general.disableInterface")}</Label>
-            </div>
-          </TabsContent>
-
-          {/* Addresses Tab */}
-          <TabsContent value="addresses" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="addresses">{t("modal.addresses.ipAddresses")}</Label>
-              <Textarea
-                id="addresses"
-                value={addresses}
-                onChange={(e) => setAddresses(e.target.value)}
-                placeholder={"10.0.0.1/32\n192.168.1.1/24"}
-                rows={4}
-              />
-              <p className="text-xs text-muted-foreground">{t("modal.addresses.ipAddressesHint")}</p>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="eui64">{t("modal.addresses.eui64Prefixes")}</Label>
-              <Textarea
-                id="eui64"
-                value={ipv6AddressEui64}
-                onChange={(e) => setIpv6AddressEui64(e.target.value)}
-                placeholder={"2001:db8::/64"}
-                rows={3}
-              />
-              <p className="text-xs text-muted-foreground">{t("modal.addresses.eui64Hint")}</p>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="autoconf"
-                checked={ipv6AddressAutoconf}
-                onCheckedChange={(c) => setIpv6AddressAutoconf(c === true)}
-              />
-              <Label htmlFor="autoconf" className="font-normal">{t("modal.addresses.autoconf")}</Label>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox
-                id="noDefaultLinkLocal"
-                checked={ipv6AddressNoDefaultLinkLocal}
-                onCheckedChange={(c) => setIpv6AddressNoDefaultLinkLocal(c === true)}
-              />
-              <Label htmlFor="noDefaultLinkLocal" className="font-normal">{t("modal.addresses.noDefaultLinkLocal")}</Label>
-            </div>
-
-            {capabilities?.features.ipv6_address_interface_identifier?.supported && (
-              <div className="space-y-2">
-                <Label htmlFor="interfaceIdentifier">{t("modal.addresses.interfaceIdentifier")}</Label>
-                <Input
-                  id="interfaceIdentifier"
-                  value={ipv6AddressInterfaceIdentifier}
-                  onChange={(e) => setIpv6AddressInterfaceIdentifier(e.target.value)}
-                  placeholder="::1"
-                />
-              </div>
-            )}
-          </TabsContent>
-
-          {/* IP Settings Tab */}
-          <TabsContent value="ip" className="space-y-4 mt-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="ipAdjustMss">{t("modal.ip.adjustMss")}</Label>
-                <Input
-                  id="ipAdjustMss"
-                  value={ipAdjustMss}
-                  onChange={(e) => setIpAdjustMss(e.target.value)}
-                  placeholder={t("modal.ip.adjustMssPlaceholder")}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ipArpCacheTimeout">{t("modal.ip.arpCacheTimeout")}</Label>
-                <Input
-                  id="ipArpCacheTimeout"
-                  value={ipArpCacheTimeout}
-                  onChange={(e) => setIpArpCacheTimeout(e.target.value)}
-                  placeholder="1-86400"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="sourceValidation">{t("modal.ip.sourceValidation")}</Label>
-              <Select value={ipSourceValidation || "none"} onValueChange={(v) => setIpSourceValidation(v === "none" ? "" : v)}>
-                <SelectTrigger id="sourceValidation">
-                  <SelectValue placeholder={tc("none")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{tc("none")}</SelectItem>
-                  <SelectItem value="strict">{t("modal.ip.strict")}</SelectItem>
-                  <SelectItem value="loose">{t("modal.ip.loose")}</SelectItem>
-                  <SelectItem value="disable">{t("modal.ip.disable")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipDisableArpFilter" checked={ipDisableArpFilter} onCheckedChange={(c) => setIpDisableArpFilter(c === true)} />
-                <Label htmlFor="ipDisableArpFilter" className="font-normal">{t("modal.ip.disableArpFilter")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipDisableForwarding" checked={ipDisableForwarding} onCheckedChange={(c) => setIpDisableForwarding(c === true)} />
-                <Label htmlFor="ipDisableForwarding" className="font-normal">{t("modal.ip.disableForwarding")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipEnableArpAccept" checked={ipEnableArpAccept} onCheckedChange={(c) => setIpEnableArpAccept(c === true)} />
-                <Label htmlFor="ipEnableArpAccept" className="font-normal">{t("modal.ip.enableArpAccept")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipEnableArpAnnounce" checked={ipEnableArpAnnounce} onCheckedChange={(c) => setIpEnableArpAnnounce(c === true)} />
-                <Label htmlFor="ipEnableArpAnnounce" className="font-normal">{t("modal.ip.enableArpAnnounce")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipEnableArpIgnore" checked={ipEnableArpIgnore} onCheckedChange={(c) => setIpEnableArpIgnore(c === true)} />
-                <Label htmlFor="ipEnableArpIgnore" className="font-normal">{t("modal.ip.enableArpIgnore")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipEnableDirectedBroadcast" checked={ipEnableDirectedBroadcast} onCheckedChange={(c) => setIpEnableDirectedBroadcast(c === true)} />
-                <Label htmlFor="ipEnableDirectedBroadcast" className="font-normal">{t("modal.ip.enableDirectedBroadcast")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipEnableProxyArp" checked={ipEnableProxyArp} onCheckedChange={(c) => setIpEnableProxyArp(c === true)} />
-                <Label htmlFor="ipEnableProxyArp" className="font-normal">{t("modal.ip.enableProxyArp")}</Label>
-              </div>
-              <div className="flex items-center gap-2">
-                <Checkbox id="ipProxyArpPvlan" checked={ipProxyArpPvlan} onCheckedChange={(c) => setIpProxyArpPvlan(c === true)} />
-                <Label htmlFor="ipProxyArpPvlan" className="font-normal">{t("modal.ip.proxyArpPvlan")}</Label>
-              </div>
-            </div>
-          </TabsContent>
-
-          {/* IPv6 Settings Tab */}
-          <TabsContent value="ipv6" className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="ipv6AcceptDad">{t("modal.ipv6.acceptDad")}</Label>
-              <Select value={ipv6AcceptDad || "default"} onValueChange={(v) => setIpv6AcceptDad(v === "default" ? "" : v)}>
-                <SelectTrigger id="ipv6AcceptDad">
-                  <SelectValue placeholder={tc("default")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="default">{tc("default")}</SelectItem>
-                  <SelectItem value="0">{t("modal.ipv6.dad0")}</SelectItem>
-                  <SelectItem value="1">{t("modal.ipv6.dad1")}</SelectItem>
-                  <SelectItem value="2">{t("modal.ipv6.dad2")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="ipv6AdjustMss">{t("modal.ip.adjustMss")}</Label>
-                <Input
-                  id="ipv6AdjustMss"
-                  value={ipv6AdjustMss}
-                  onChange={(e) => setIpv6AdjustMss(e.target.value)}
-                  placeholder={t("modal.ip.adjustMssPlaceholder")}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="ipv6BaseReachableTime">{t("modal.ipv6.baseReachableTime")}</Label>
-                <Input
-                  id="ipv6BaseReachableTime"
-                  value={ipv6BaseReachableTime}
-                  onChange={(e) => setIpv6BaseReachableTime(e.target.value)}
-                  placeholder="1-86400"
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="ipv6DupAddrDetectTransmits">{t("modal.ipv6.dadTransmits")}</Label>
-              <Input
-                id="ipv6DupAddrDetectTransmits"
-                value={ipv6DupAddrDetectTransmits}
-                onChange={(e) => setIpv6DupAddrDetectTransmits(e.target.value)}
-                placeholder={t("modal.ipv6.dadTransmitsPlaceholder")}
-              />
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="ipv6SourceValidation">{t("modal.ip.sourceValidation")}</Label>
-              <Select value={ipv6SourceValidation || "none"} onValueChange={(v) => setIpv6SourceValidation(v === "none" ? "" : v)}>
-                <SelectTrigger id="ipv6SourceValidation">
-                  <SelectValue placeholder={tc("none")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">{tc("none")}</SelectItem>
-                  <SelectItem value="strict">{t("modal.ip.strict")}</SelectItem>
-                  <SelectItem value="loose">{t("modal.ip.loose")}</SelectItem>
-                  <SelectItem value="disable">{t("modal.ip.disable")}</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <Checkbox id="ipv6DisableForwarding" checked={ipv6DisableForwarding} onCheckedChange={(c) => setIpv6DisableForwarding(c === true)} />
-              <Label htmlFor="ipv6DisableForwarding" className="font-normal">{t("modal.ipv6.disableForwarding")}</Label>
-            </div>
-          </TabsContent>
-
-          {/* Advanced Tab */}
-          <TabsContent value="advanced" className="space-y-4 mt-4">
-            <div className="space-y-3">
-              <h4 className="text-sm font-medium text-foreground">{t("modal.advanced.trafficMirroring")}</h4>
-              <div className="space-y-2">
-                <Label>{t("modal.advanced.mirrorIngress")}</Label>
-                <InterfaceSelect
-                  value={mirrorIngress || "none"}
-                  onValueChange={(v) => setMirrorIngress(v === "none" ? "" : v)}
-                  interfaces={availableInterfaces}
-                  noneOption={{ label: tc("none"), value: "none" }}
-                  placeholder={tc("none")}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>{t("modal.advanced.mirrorEgress")}</Label>
-                <InterfaceSelect
-                  value={mirrorEgress || "none"}
-                  onValueChange={(v) => setMirrorEgress(v === "none" ? "" : v)}
-                  interfaces={availableInterfaces}
-                  noneOption={{ label: tc("none"), value: "none" }}
-                  placeholder={tc("none")}
-                />
-              </div>
-            </div>
-          </TabsContent>
-        </Tabs>
-
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3 mt-4">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
+          <div className="mt-4">
+            <FormErrorLine message={error} />
           </div>
-        )}
 
-        <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
-            {tc("cancel")}
-          </Button>
-          <Button onClick={handleSubmit} disabled={loading}>
-            {loading ? (
-              <>
-                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                {isEdit ? tc("saving") : tc("creating")}
-              </>
-            ) : isEdit ? (
-              tc("saveChanges")
-            ) : (
-              t("modal.createInterface")
-            )}
-          </Button>
-        </DialogFooter>
+          <Tabs value={tab} onValueChange={(v) => setTab(v as L2TPv3Tab)} className="mt-2">
+            <TabsList className="grid w-full grid-cols-5">
+              <TabsTrigger value="general">{t("modal.tabs.general")}</TabsTrigger>
+              <TabsTrigger value="addresses">{t("modal.tabs.addresses")}</TabsTrigger>
+              <TabsTrigger value="ip">{t("modal.tabs.ip")}</TabsTrigger>
+              <TabsTrigger value="ipv6">{t("modal.tabs.ipv6")}</TabsTrigger>
+              <TabsTrigger value="advanced">{t("modal.tabs.advanced")}</TabsTrigger>
+            </TabsList>
+
+            {/* General Tab */}
+            <TabsContent value="general" className="space-y-4 mt-4">
+              <div className="space-y-2">
+                <Label htmlFor="l2tpv3-name">{t("modal.general.interfaceName")} {isEdit ? null : <span className="text-destructive">*</span>}</Label>
+                <Input
+                  id="l2tpv3-name"
+                  value={lockedName.value}
+                  onChange={(e) => update({ name: e.target.value })}
+                  placeholder="l2tpeth0"
+                  disabled={lockedName.disabled}
+                  className={lockedName.disabled ? "bg-muted" : undefined}
+                />
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="l2tpv3-description">{tc("description")}</Label>
+                <Input
+                  id="l2tpv3-description"
+                  value={form.description}
+                  onChange={(e) => update({ description: e.target.value })}
+                  placeholder={tc("optionalDescription")}
+                  maxLength={DESCRIPTION_MAX}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-remote">{t("modal.general.remoteAddress")} <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="l2tpv3-remote"
+                    value={form.remote}
+                    onChange={(e) => update({ remote: e.target.value })}
+                    placeholder={t("modal.general.remotePlaceholder")}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-sourceAddress">{t("modal.general.sourceAddress")} <span className="text-destructive">*</span></Label>
+                  <Input
+                    id="l2tpv3-sourceAddress"
+                    value={form.source_address}
+                    onChange={(e) => update({ source_address: e.target.value })}
+                    placeholder={t("modal.general.sourcePlaceholder")}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                {numberField("l2tpv3-tunnelId", t("modal.general.tunnelId"), lockedTunnelId.value,
+                  (tunnel_id) => update({ tunnel_id }), ID_RANGE,
+                  { required: !isEdit, disabled: lockedTunnelId.disabled })}
+                {numberField("l2tpv3-peerTunnelId", t("modal.general.peerTunnelId"), form.peer_tunnel_id,
+                  (peer_tunnel_id) => update({ peer_tunnel_id }), ID_RANGE, { required: true })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                {numberField("l2tpv3-sessionId", t("modal.general.sessionId"), lockedSessionId.value,
+                  (session_id) => update({ session_id }), ID_RANGE,
+                  { required: !isEdit, disabled: lockedSessionId.disabled })}
+                {numberField("l2tpv3-peerSessionId", t("modal.general.peerSessionId"), form.peer_session_id,
+                  (peer_session_id) => update({ peer_session_id }), ID_RANGE, { required: true })}
+              </div>
+
+              <div className="grid grid-cols-3 gap-4">
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-encapsulation">{t("modal.general.encapsulation")}</Label>
+                  <NamedListSelect
+                    id="l2tpv3-encapsulation"
+                    value={form.encapsulation}
+                    names={l2tpv3Values(capabilities, "encapsulation")}
+                    noneLabel={
+                      defaultEncapsulation
+                        ? t("modal.general.encapsulationDefault", { value: defaultEncapsulation })
+                        : tc("default")
+                    }
+                    onValueChange={(encapsulation) => update({ encapsulation })}
+                  />
+                </div>
+                {numberField("l2tpv3-destinationPort", t("modal.general.destinationPort"), form.destination_port,
+                  (destination_port) => update({ destination_port }), PORT_RANGE,
+                  { placeholder: defaultText("destination_port", PORT_RANGE) })}
+                {numberField("l2tpv3-sourcePort", t("modal.general.sourcePort"), form.source_port,
+                  (source_port) => update({ source_port }), PORT_RANGE,
+                  { placeholder: defaultText("source_port", PORT_RANGE) })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                {numberField("l2tpv3-mtu", "MTU", form.mtu, (mtu) => update({ mtu }), MTU_RANGE,
+                  { placeholder: defaultText("mtu", MTU_RANGE) })}
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-vrf">VRF</Label>
+                  <VrfSelect id="l2tpv3-vrf" value={form.vrf} onValueChange={(vrf) => update({ vrf })} />
+                </div>
+              </div>
+
+              {checkField("l2tpv3-disable", t("modal.general.disableInterface"), form.disable, (disable) => update({ disable }))}
+            </TabsContent>
+
+            {/* Addresses Tab */}
+            <TabsContent value="addresses" className="space-y-4 mt-4">
+              <MultiValueInput
+                id="l2tpv3-addresses"
+                label={t("modal.addresses.ipAddresses")}
+                values={form.addresses}
+                onChange={(addresses) => update({ addresses })}
+                draft={drafts.addresses}
+                onDraftChange={(addresses) => setDrafts((d) => ({ ...d, addresses }))}
+                placeholder="192.0.2.1/24"
+                addLabel={tc("addValue", { label: t("modal.addresses.ipAddresses") })}
+                removeLabel={(value) => tc("removeValue", { value })}
+              />
+
+              <MultiValueInput
+                id="l2tpv3-eui64"
+                label={t("modal.addresses.eui64Prefixes")}
+                values={form.ipv6_address_eui64}
+                onChange={(ipv6_address_eui64) => update({ ipv6_address_eui64 })}
+                draft={drafts.ipv6_address_eui64}
+                onDraftChange={(ipv6_address_eui64) => setDrafts((d) => ({ ...d, ipv6_address_eui64 }))}
+                placeholder="2001:db8::/64"
+                addLabel={tc("addValue", { label: t("modal.addresses.eui64Prefixes") })}
+                removeLabel={(value) => tc("removeValue", { value })}
+              />
+
+              {checkField(
+                "l2tpv3-autoconf",
+                t("modal.addresses.autoconf"),
+                form.ipv6_address_autoconf,
+                (ipv6_address_autoconf) => update({ ipv6_address_autoconf }),
+              )}
+              {checkField(
+                "l2tpv3-noDefaultLinkLocal",
+                t("modal.addresses.noDefaultLinkLocal"),
+                form.ipv6_address_no_default_link_local,
+                (ipv6_address_no_default_link_local) => update({ ipv6_address_no_default_link_local }),
+              )}
+
+              {identifierSupported && (
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-interfaceIdentifier">{t("modal.addresses.interfaceIdentifier")}</Label>
+                  <Input
+                    id="l2tpv3-interfaceIdentifier"
+                    value={form.ipv6_address_interface_identifier}
+                    onChange={(e) => update({ ipv6_address_interface_identifier: e.target.value })}
+                    placeholder="::1"
+                    className="font-mono"
+                  />
+                </div>
+              )}
+            </TabsContent>
+
+            {/* IP Settings Tab */}
+            <TabsContent value="ip" className="space-y-4 mt-4">
+              <div className="grid grid-cols-2 gap-4">
+                {adjustMssField("l2tpv3-ipAdjustMss", form.ip_adjust_mss, ipMssCustom, setIpMssCustom,
+                  (ip_adjust_mss) => update({ ip_adjust_mss }))}
+                {numberField(
+                  "l2tpv3-ipArpCacheTimeout",
+                  t("modal.ip.arpCacheTimeout"),
+                  form.ip_arp_cache_timeout,
+                  (ip_arp_cache_timeout) => update({ ip_arp_cache_timeout }),
+                  ARP_CACHE_TIMEOUT_RANGE,
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="l2tpv3-ipSourceValidation">{t("modal.ip.sourceValidation")}</Label>
+                <NamedListSelect
+                  id="l2tpv3-ipSourceValidation"
+                  value={form.ip_source_validation}
+                  names={l2tpv3Values(capabilities, "source_validation")}
+                  labels={sourceValidationLabels}
+                  onValueChange={(ip_source_validation) => update({ ip_source_validation })}
+                />
+              </div>
+
+              <div className="space-y-3">
+                {checkField("l2tpv3-ipDisableArpFilter", t("modal.ip.disableArpFilter"), form.ip_disable_arp_filter,
+                  (ip_disable_arp_filter) => update({ ip_disable_arp_filter }))}
+                {checkField("l2tpv3-ipDisableForwarding", t("modal.ip.disableForwarding"), form.ip_disable_forwarding,
+                  (ip_disable_forwarding) => update({ ip_disable_forwarding }))}
+                {checkField("l2tpv3-ipEnableArpAccept", t("modal.ip.enableArpAccept"), form.ip_enable_arp_accept,
+                  (ip_enable_arp_accept) => update({ ip_enable_arp_accept }))}
+                {checkField("l2tpv3-ipEnableArpAnnounce", t("modal.ip.enableArpAnnounce"), form.ip_enable_arp_announce,
+                  (ip_enable_arp_announce) => update({ ip_enable_arp_announce }))}
+                {checkField("l2tpv3-ipEnableArpIgnore", t("modal.ip.enableArpIgnore"), form.ip_enable_arp_ignore,
+                  (ip_enable_arp_ignore) => update({ ip_enable_arp_ignore }))}
+                {checkField("l2tpv3-ipEnableDirectedBroadcast", t("modal.ip.enableDirectedBroadcast"),
+                  form.ip_enable_directed_broadcast,
+                  (ip_enable_directed_broadcast) => update({ ip_enable_directed_broadcast }))}
+                {checkField("l2tpv3-ipEnableProxyArp", t("modal.ip.enableProxyArp"), form.ip_enable_proxy_arp,
+                  (ip_enable_proxy_arp) => update({ ip_enable_proxy_arp }))}
+                {checkField("l2tpv3-ipProxyArpPvlan", t("modal.ip.proxyArpPvlan"), form.ip_proxy_arp_pvlan,
+                  (ip_proxy_arp_pvlan) => update({ ip_proxy_arp_pvlan }))}
+              </div>
+            </TabsContent>
+
+            {/* IPv6 Settings Tab */}
+            <TabsContent value="ipv6" className="space-y-4 mt-4">
+              <div className="space-y-2">
+                <Label htmlFor="l2tpv3-ipv6AcceptDad">{t("modal.ipv6.acceptDad")}</Label>
+                <NamedListSelect
+                  id="l2tpv3-ipv6AcceptDad"
+                  value={form.ipv6_accept_dad}
+                  names={l2tpv3Values(capabilities, "ipv6_accept_dad")}
+                  labels={acceptDadLabels}
+                  noneLabel={tc("default")}
+                  onValueChange={(ipv6_accept_dad) => update({ ipv6_accept_dad })}
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                {adjustMssField("l2tpv3-ipv6AdjustMss", form.ipv6_adjust_mss, ipv6MssCustom, setIpv6MssCustom,
+                  (ipv6_adjust_mss) => update({ ipv6_adjust_mss }))}
+                {numberField(
+                  "l2tpv3-ipv6BaseReachableTime",
+                  t("modal.ipv6.baseReachableTime"),
+                  form.ipv6_base_reachable_time,
+                  (ipv6_base_reachable_time) => update({ ipv6_base_reachable_time }),
+                  BASE_REACHABLE_TIME_RANGE,
+                )}
+              </div>
+
+              {numberField(
+                "l2tpv3-ipv6DupAddrDetectTransmits",
+                t("modal.ipv6.dadTransmits"),
+                form.ipv6_dup_addr_detect_transmits,
+                (ipv6_dup_addr_detect_transmits) => update({ ipv6_dup_addr_detect_transmits }),
+                DAD_TRANSMITS_RANGE,
+              )}
+
+              <div className="space-y-2">
+                <Label htmlFor="l2tpv3-ipv6SourceValidation">{t("modal.ip.sourceValidation")}</Label>
+                <NamedListSelect
+                  id="l2tpv3-ipv6SourceValidation"
+                  value={form.ipv6_source_validation}
+                  names={l2tpv3Values(capabilities, "source_validation")}
+                  labels={sourceValidationLabels}
+                  onValueChange={(ipv6_source_validation) => update({ ipv6_source_validation })}
+                />
+              </div>
+
+              {checkField("l2tpv3-ipv6DisableForwarding", t("modal.ipv6.disableForwarding"), form.ipv6_disable_forwarding,
+                (ipv6_disable_forwarding) => update({ ipv6_disable_forwarding }))}
+            </TabsContent>
+
+            {/* Advanced Tab */}
+            <TabsContent value="advanced" className="space-y-4 mt-4">
+              <div className="space-y-3">
+                <h4 className="text-sm font-medium text-foreground">{t("modal.advanced.trafficMirroring")}</h4>
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-mirrorIngress">{t("modal.advanced.mirrorIngress")}</Label>
+                  <InterfaceSelect
+                    id="l2tpv3-mirrorIngress"
+                    value={form.mirror_ingress}
+                    onValueChange={(mirror_ingress) => update({ mirror_ingress })}
+                    filter={notSelf}
+                    noneOption={none}
+                  />
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="l2tpv3-mirrorEgress">{t("modal.advanced.mirrorEgress")}</Label>
+                  <InterfaceSelect
+                    id="l2tpv3-mirrorEgress"
+                    value={form.mirror_egress}
+                    onValueChange={(mirror_egress) => update({ mirror_egress })}
+                    filter={notSelf}
+                    noneOption={none}
+                  />
+                </div>
+              </div>
+            </TabsContent>
+          </Tabs>
+
+          <DialogFooter className="mt-4">
+            <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+              {tc("cancel")}
+            </Button>
+            <Button type="submit" disabled={loading}>
+              {loading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  {isEdit ? tc("saving") : tc("creating")}
+                </>
+              ) : isEdit ? (
+                tc("saveChanges")
+              ) : (
+                t("modal.createInterface")
+              )}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );

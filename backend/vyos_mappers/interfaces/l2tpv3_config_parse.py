@@ -68,9 +68,6 @@ def _parse_interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
         "ipv6_disable_forwarding": "disable-forwarding" in ipv6,
         "ipv6_dup_addr_detect_transmits": ipv6.get("dup-addr-detect-transmits"),
         "ipv6_source_validation": ipv6.get("source-validation"),
-        # Deleting both mirror leaves leaves a bare `mirror {}`; the screen
-        # deletes that node by this flag.
-        "mirror_configured": "mirror" in config,
         "mirror_ingress": mirror.get("ingress"),
         "mirror_egress": mirror.get("egress"),
     }
