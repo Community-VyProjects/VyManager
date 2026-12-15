@@ -1,20 +1,23 @@
-"""
-Pseudo-Ethernet Interface Mapper - VyOS 1.5
+"""VyOS 1.5 pseudo-ethernet interface mapper.
 
-Adds the 1.5-only command paths:
-  - `dhcpv6-options no-request-dns` and `no-request-domain-name` at all levels
-  - `ipv6 address interface-identifier` at all levels (interface, vif, vif-s, vif-c)
+Holds the path methods for the leaves only 1.5 has (lab ``node.def``):
+``anycast-gateway`` on the interface, and ``dhcpv6-options no-request-dns`` /
+``no-request-domain-name`` and ``ipv6 address interface-identifier`` on the
+interface and every vif, vif-s and vif-c. The builder already called
+``_require_interface_node`` before it reaches these, so they do not check
+again.
 """
 
 from typing import List
+
 from ..pseudo_ethernet import PseudoEthernetInterfaceMapper
 
 
 class PseudoEthernetMapper_v1_5(PseudoEthernetInterfaceMapper):
-    """VyOS 1.5 pseudo-ethernet interface mapper."""
+    """Pseudo-ethernet interface mapper for VyOS 1.5 and rolling."""
 
     # ========================================================================
-    # Interface-level 1.5-only paths
+    # Interface paths
     # ========================================================================
 
     def get_dhcpv6_options_no_request_dns(self, interface: str) -> List[str]:
@@ -29,8 +32,11 @@ class PseudoEthernetMapper_v1_5(PseudoEthernetInterfaceMapper):
     def get_ipv6_address_interface_identifier_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "address", "interface-identifier"]
 
+    def get_anycast_gateway(self, interface: str) -> List[str]:
+        return self._base(interface) + ["anycast-gateway"]
+
     # ========================================================================
-    # VIF-level 1.5-only paths
+    # VIF (802.1q VLAN) paths
     # ========================================================================
 
     def get_vif_dhcpv6_options_no_request_dns(self, interface: str, vlan_id: str) -> List[str]:
@@ -46,7 +52,7 @@ class PseudoEthernetMapper_v1_5(PseudoEthernetInterfaceMapper):
         return self._vif_base(interface, vlan_id) + ["ipv6", "address", "interface-identifier"]
 
     # ========================================================================
-    # VIF-S-level 1.5-only paths
+    # VIF-S (QinQ service VLAN) paths
     # ========================================================================
 
     def get_vif_s_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str) -> List[str]:
@@ -62,7 +68,7 @@ class PseudoEthernetMapper_v1_5(PseudoEthernetInterfaceMapper):
         return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "address", "interface-identifier"]
 
     # ========================================================================
-    # VIF-C-level 1.5-only paths
+    # VIF-C (QinQ customer VLAN) paths
     # ========================================================================
 
     def get_vif_c_dhcpv6_options_no_request_dns(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:

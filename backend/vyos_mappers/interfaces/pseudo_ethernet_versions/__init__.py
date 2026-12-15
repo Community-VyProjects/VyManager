@@ -1,10 +1,7 @@
 """
-Pseudo-Ethernet Interface Version-Specific Mappers
+Pseudo-Ethernet Interface Mapper - Version-Specific Implementations
 
-Version differences:
-- 1.5 adds:
-  - `dhcpv6-options no-request-dns` and `no-request-domain-name` at all sub-levels
-  - `ipv6 address interface-identifier` at all sub-levels
+Factory returning the pseudo-ethernet mapper for a device version.
 """
 
 from ..pseudo_ethernet import PseudoEthernetInterfaceMapper
