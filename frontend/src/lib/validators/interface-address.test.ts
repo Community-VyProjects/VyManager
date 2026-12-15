@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { isInterfaceAddress } from "./interface-address";
+import { ipv6Network, isInterfaceAddress } from "./interface-address";
 
 // `/usr/libexec/vyos/validators/interface-address` on the 1.5 lab: true = exit 0 (accepted).
 const LAB: [string, boolean][] = [
@@ -59,5 +59,19 @@ describe("isInterfaceAddress", () => {
     assert.equal(isInterfaceAddress("FF02::1/64"), false);
     assert.equal(isInterfaceAddress("0:0:0:0:0:0:0:1/128"), false);
     assert.equal(isInterfaceAddress("0:0:0:0:0:0:0:1/127"), true);
+  });
+});
+
+describe("ipv6Network", () => {
+  it("returns the prefix of an IPv6 address whose host bits are all zero", () => {
+    assert.deepEqual(ipv6Network("2001:db8:5::/64"), { prefix: 64 });
+    assert.deepEqual(ipv6Network("2001:db8:5::/127"), { prefix: 127 });
+    assert.deepEqual(ipv6Network("2001:db8:5::1/128"), { prefix: 128 });
+  });
+
+  it("returns null for a host address, IPv4, and a value without a prefix", () => {
+    for (const value of ["2001:db8::5/64", "2001:db8:5::1/127", "192.0.2.0/24", "2001:db8::"]) {
+      assert.equal(ipv6Network(value), null, value);
+    }
   });
 });

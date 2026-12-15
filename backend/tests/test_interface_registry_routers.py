@@ -1,4 +1,4 @@
-"""GENEVE, input, loopback, MACsec, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
+"""GENEVE, input, L2TPv3, loopback, MACsec, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -18,12 +18,14 @@ from fastapi.testclient import TestClient
 
 from vyos_builders.interfaces.geneve import GeneveInterfaceBuilderMixin
 from vyos_builders.interfaces.input import InputInterfaceBuilderMixin
+from vyos_builders.interfaces.l2tpv3 import L2TPv3InterfaceBuilderMixin
 from vyos_builders.interfaces.loopback import LoopbackInterfaceBuilderMixin
 from vyos_builders.interfaces.macsec import MacsecInterfaceBuilderMixin
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
+from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROLLING = "2026.09.23-0027-rolling"
@@ -35,6 +37,8 @@ ROUTERS = [
      GeneveInterfaceBuilderMixin, "GENEVE"),
     ("input", "/vyos/input", "input", "ifb0", "create_input_batch",
      InputInterfaceBuilderMixin, "INPUT_IFACE"),
+    ("l2tpv3", "/vyos/l2tpv3", "l2tpv3", "l2tpeth0", "create_l2tpv3_batch",
+     L2TPv3InterfaceBuilderMixin, "INTERFACES"),
     ("loopback", "/vyos/loopback", "loopback", "lo", "create_loopback_batch",
      LoopbackInterfaceBuilderMixin, "LOOPBACK"),
     ("macsec", "/vyos/macsec", "macsec", "macsec0", None,
@@ -433,6 +437,193 @@ def test_geneve_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, 
     app, state = _client(monkeypatch, commit, row)
     with TestClient(app) as http:
         resp = http.post("/vyos/geneve/batch", json={
+            "interface": name,
+            "operations": [{"op": "set_interface_description", "value": "uplink"}],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Invalid interface name"}
+    assert state.executed == []
+
+
+L2TPV3_TREE = {
+    "address": ["192.0.2.1/24", "2001:db8::1/64"],
+    "description": "pseudowire",
+    "vrf": "blue",
+    "mtu": "1400",
+    "disable": {},
+    "remote": "198.51.100.7",
+    "source-address": "198.51.100.1",
+    "tunnel-id": "10",
+    "peer-tunnel-id": "20",
+    "session-id": "30",
+    "peer-session-id": "40",
+    "encapsulation": "udp",
+    "destination-port": "5001",
+    "source-port": "5002",
+    "ip": {
+        "adjust-mss": "clamp-mss-to-pmtu",
+        "arp-cache-timeout": "60",
+        "disable-arp-filter": {},
+        "disable-forwarding": {},
+        "enable-arp-accept": {},
+        "enable-arp-announce": {},
+        "enable-arp-ignore": {},
+        "enable-directed-broadcast": {},
+        "enable-proxy-arp": {},
+        "proxy-arp-pvlan": {},
+        "source-validation": "strict",
+    },
+    "ipv6": {
+        "accept-dad": "1",
+        "adjust-mss": "1400",
+        "base-reachable-time": "30",
+        "disable-forwarding": {},
+        "dup-addr-detect-transmits": "2",
+        "source-validation": "loose",
+        "address": {
+            "autoconf": {},
+            "eui64": "2001:db8:1::/64",
+            "interface-identifier": "::1",
+            "no-default-link-local": {},
+        },
+    },
+    "mirror": {"ingress": "eth1", "egress": "eth2"},
+}
+
+
+def test_l2tpv3_config_parses_every_leaf_through_the_response_model(monkeypatch, commit):
+    commit["version"] = ROLLING
+    row = ROUTERS[IDS.index("l2tpv3")]
+    app, _state = _client(monkeypatch, commit, row, iface=L2TPV3_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/l2tpv3/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "l2tpeth0",
+            "type": "l2tpv3",
+            "addresses": ["192.0.2.1/24", "2001:db8::1/64"],
+            "description": "pseudowire",
+            "vrf": "blue",
+            "mtu": "1400",
+            "disable": True,
+            "remote": "198.51.100.7",
+            "source_address": "198.51.100.1",
+            "tunnel_id": "10",
+            "peer_tunnel_id": "20",
+            "session_id": "30",
+            "peer_session_id": "40",
+            "encapsulation": "udp",
+            "destination_port": "5001",
+            "source_port": "5002",
+            "ip_adjust_mss": "clamp-mss-to-pmtu",
+            "ip_arp_cache_timeout": "60",
+            "ip_disable_arp_filter": True,
+            "ip_disable_forwarding": True,
+            "ip_enable_arp_accept": True,
+            "ip_enable_arp_announce": True,
+            "ip_enable_arp_ignore": True,
+            "ip_enable_directed_broadcast": True,
+            "ip_enable_proxy_arp": True,
+            "ip_proxy_arp_pvlan": True,
+            "ip_source_validation": "strict",
+            "ipv6_accept_dad": "1",
+            "ipv6_address_autoconf": True,
+            "ipv6_address_eui64": ["2001:db8:1::/64"],
+            "ipv6_address_interface_identifier": "::1",
+            "ipv6_address_no_default_link_local": True,
+            "ipv6_adjust_mss": "1400",
+            "ipv6_base_reachable_time": "30",
+            "ipv6_disable_forwarding": True,
+            "ipv6_dup_addr_detect_transmits": "2",
+            "ipv6_source_validation": "loose",
+            "mirror_ingress": "eth1",
+            "mirror_egress": "eth2",
+        }],
+        "total": 1,
+        "by_type": {"l2tpv3": 1},
+        "by_vrf": {"blue": 1},
+    }
+
+
+L2TPV3_REQUIRED = {
+    "remote": "198.51.100.7",
+    "source-address": "198.51.100.1",
+    "tunnel-id": "10",
+    "peer-tunnel-id": "20",
+    "session-id": "30",
+    "peer-session-id": "40",
+}
+
+
+def test_l2tpv3_config_leaves_unset_flags_false(monkeypatch, commit):
+    row = ROUTERS[IDS.index("l2tpv3")]
+    app, _state = _client(monkeypatch, commit, row, iface=L2TPV3_REQUIRED)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/l2tpv3/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert (iface["remote"], iface["source_address"]) == ("198.51.100.7", "198.51.100.1")
+    assert (iface["tunnel_id"], iface["peer_tunnel_id"]) == ("10", "20")
+    assert (iface["session_id"], iface["peer_session_id"]) == ("30", "40")
+    assert iface["addresses"] == [] and iface["ipv6_address_eui64"] == []
+    for key in (
+        "disable", "ip_disable_arp_filter", "ip_disable_forwarding",
+        "ip_enable_arp_accept", "ip_enable_arp_announce", "ip_enable_arp_ignore",
+        "ip_enable_directed_broadcast", "ip_enable_proxy_arp", "ip_proxy_arp_pvlan",
+        "ipv6_disable_forwarding", "ipv6_address_autoconf",
+        "ipv6_address_no_default_link_local",
+    ):
+        assert iface[key] is False, key
+    for key in ("encapsulation", "destination_port", "source_port", "ipv6_address_interface_identifier"):
+        assert iface[key] is None, key
+
+
+@pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"l2tpv3": {}}}])
+def test_l2tpv3_parse_config_without_interfaces(full_config):
+    mapper = cast(L2TPv3InterfaceMapper, CommandMapperRegistry.get_mapper("interface_l2tpv3", "1.4.3"))
+    assert mapper.parse_config(full_config) == {
+        "interfaces": [], "total": 0, "by_type": {"l2tpv3": 0}, "by_vrf": {},
+    }
+
+
+def test_l2tpv3_router_does_not_walk_the_config_tree():
+    source = (BACKEND / "routers" / "interfaces" / "l2tpv3.py").read_text()
+    assert "full_config.get(" not in source and "full_config[" not in source
+    assert "L2TPv3InterfacesConfigResponse(**mapper.parse_config(full_config))" in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_l2tpv3_capabilities_serve_the_lab_value_lists(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("l2tpv3")]
+    app, _state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/l2tpv3/capabilities")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["values"] == {
+        "encapsulation": ["udp", "ip"],
+        "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+    }
+    assert body["defaults"] == {
+        "mtu": "1488",
+        "encapsulation": "udp",
+        "destination_port": "5000",
+        "source_port": "5000",
+    }
+    # 1.4 validates `address` as ip-host (2001:db8::/64 rejected); 1.5 accepts it.
+    assert body["features"]["address_ipv6_network"]["supported"] is (version == ROLLING)
+    assert body["features"]["ipv6_address_interface_identifier"]["supported"] is (version == ROLLING)
+
+
+@pytest.mark.parametrize("name", ["eth0", "l2tpeth", "l2tpeth0 ", "l2tpeth0\n", "l2tpeth0;x", "L2TPETH0"])
+def test_l2tpv3_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, name):
+    row = ROUTERS[IDS.index("l2tpv3")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/l2tpv3/batch", json={
             "interface": name,
             "operations": [{"op": "set_interface_description", "value": "uplink"}],
         })

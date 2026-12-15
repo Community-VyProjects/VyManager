@@ -110,10 +110,10 @@ def test_interface_identifier_capability_reads_the_mapper(monkeypatch):
 
 def test_parse_reads_interface_identifier():
     """The shared parse reads the leaf; on 1.4 it is absent and stays None."""
-    raw = {IFACE: {"ipv6": {"address": {"interface-identifier": IID}}}}
-    parsed = get_l2tpv3_mapper("1.5").parse_interfaces_of_type(raw)
+    raw = {"interfaces": {"l2tpv3": {IFACE: {"ipv6": {"address": {"interface-identifier": IID}}}}}}
+    parsed = get_l2tpv3_mapper("1.5").parse_config(raw)
     assert parsed["interfaces"][0]["ipv6_address_interface_identifier"] == IID
-    parsed = get_l2tpv3_mapper("1.4").parse_interfaces_of_type({IFACE: {}})
+    parsed = get_l2tpv3_mapper("1.4").parse_config({"interfaces": {"l2tpv3": {IFACE: {}}}})
     assert parsed["interfaces"][0]["ipv6_address_interface_identifier"] is None
 
 
@@ -165,6 +165,11 @@ def test_batch_rejects_interface_identifier_on_1_4_without_commit():
 
 def test_modal_gates_interface_identifier_on_capability():
     text = MODAL.read_text()
-    assert "capabilities?.features.ipv6_address_interface_identifier?.supported" in text
-    assert "version_info" not in text
-    assert "is_1_5" not in text
+    assert 'l2tpv3Supports(capabilities, "ipv6_address_interface_identifier")' in text
+    assert "identifierSupported && (" in text
+    # The save ops drop the leaf from the form when the device lacks it.
+    save_ops = (REPO / "frontend/src/lib/api/l2tpv3-save-ops.ts").read_text()
+    assert 'l2tpv3Supports(caps, "ipv6_address_interface_identifier")' in save_ops
+    for source in (text, save_ops):
+        assert "version_info" not in source
+        assert "is_1_5" not in source
