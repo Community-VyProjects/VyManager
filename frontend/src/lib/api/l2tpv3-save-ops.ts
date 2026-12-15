@@ -13,6 +13,7 @@ import type { L2TPv3BatchOperation, L2TPv3Capabilities, L2TPv3Interface } from "
 import { isIPAddressLeaf } from "./ip-address-leaf";
 import { ipv6Groups, ipv6Network, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange as inBoundedRange } from "../validators/number-range";
 
 // ============================================================================
@@ -44,7 +45,6 @@ export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 const UDP_ENCAPSULATION = "udp";
 
 const INTERFACE_NAME_RE = /^l2tpeth[0-9]+$/;
-const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
 
 // ============================================================================
 // Capabilities
@@ -598,7 +598,7 @@ export function l2tpv3Problem(
   for (const value of n.ipv6_address_eui64) {
     if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
   }
-  if (n.ipv6_address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(n.ipv6_address_interface_identifier)) {
+  if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
     return problem("interfaceIdentifierInvalid");
   }
   const mtu = mtuIpv6Problem(n);

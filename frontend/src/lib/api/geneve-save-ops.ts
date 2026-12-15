@@ -13,6 +13,7 @@ import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "
 import { isIPAddressLeaf } from "./ip-address-leaf";
 import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange as inBoundedRange } from "../validators/number-range";
 
 // ============================================================================
@@ -47,7 +48,6 @@ export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 
 const INTERFACE_NAME_RE = /^gnv[0-9]+$/;
 const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
-const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
 /** The lab `flowlabel` regex (`inherit` aside: the device rejects it at apply). */
 const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 
@@ -536,7 +536,7 @@ export function geneveProblem(
   for (const value of n.ipv6_address_eui64) {
     if (added(value, stored?.ipv6_address_eui64) && !isEui64Prefix(value)) return problem("eui64Invalid", { value });
   }
-  if (n.ipv6_address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(n.ipv6_address_interface_identifier)) {
+  if (n.ipv6_address_interface_identifier && !isInterfaceIdentifier(n.ipv6_address_interface_identifier)) {
     return problem("interfaceIdentifierInvalid");
   }
   const mtu = mtuIpv6Problem(n);

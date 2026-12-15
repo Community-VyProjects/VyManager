@@ -364,9 +364,24 @@ function InterfacesPageInner() {
   const [pppoeCapabilities, setPppoeCapabilities] = useState<PppoeCapabilities | null>(null);
 
   // PPPoE Modal states
-  const [isCreatePppoeModalOpen, setIsCreatePppoeModalOpen] = useState(false);
+  // The edited or deleted interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [pppoeModalOpen, setPppoeModalOpen] = useState(false);
+  const [pppoeModalKey, setPppoeModalKey] = useState(0);
   const [editingPppoe, setEditingPppoe] = useState<PppoeInterface | null>(null);
+  const [deletePppoeOpen, setDeletePppoeOpen] = useState(false);
+  const [deletePppoeKey, setDeletePppoeKey] = useState(0);
   const [deletingPppoe, setDeletingPppoe] = useState<PppoeInterface | null>(null);
+  const openPppoeModal = (iface: PppoeInterface | null) => {
+    setEditingPppoe(iface);
+    setPppoeModalKey((key) => key + 1);
+    setPppoeModalOpen(true);
+  };
+  const openDeletePppoe = (iface: PppoeInterface) => {
+    setDeletingPppoe(iface);
+    setDeletePppoeKey((key) => key + 1);
+    setDeletePppoeOpen(true);
+  };
 
   // Pseudo-Ethernet state
   const [pseudoEthernetInterfaces, setPseudoEthernetInterfaces] = useState<PseudoEthernetInterface[]>([]);
@@ -854,17 +869,6 @@ function InterfacesPageInner() {
   const filteredVifs = filterVlan(activeVifs);
   const filteredVifS = filterVlan(activeVifS);
   const filteredVifC = filterVlan(activeVifC);
-
-  const pppoeSourceInterfaces = [
-    ...interfaces.map((iface) => iface.name),
-    ...allVifs.map((vif) => vif.fullName),
-    ...allVifS.map((vif) => vif.fullName),
-    ...allVifC.map((vif) => vif.fullName),
-    ...bondingInterfaces.map((iface) => iface.name),
-    ...bondVifs.map((vif) => vif.fullName),
-    ...bondVifS.map((vif) => vif.fullName),
-    ...bondVifC.map((vif) => vif.fullName),
-  ].filter((name, index, names) => names.indexOf(name) === index);
 
   const handleCreateVlan = () => openVlanModal(vlanSubTab, null);
 
@@ -2171,7 +2175,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "bridge") {
                     setIsCreateBridgeModalOpen(true);
                   } else if (selectedType === "pppoe") {
-                    setIsCreatePppoeModalOpen(true);
+                    openPppoeModal(null);
                   } else if (selectedType === "pseudo-ethernet") {
                     setIsCreatePseudoEthernetModalOpen(true);
                   } else if (selectedType === "sstpc") {
@@ -3162,10 +3166,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPppoe(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPppoeModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPppoe(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePppoe(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4493,29 +4497,19 @@ function InterfacesPageInner() {
       />
       {/* PPPoE Modals */}
       <PppoeModal
-        open={isCreatePppoeModalOpen || !!editingPppoe}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreatePppoeModalOpen(false);
-            setEditingPppoe(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingPppoe(null);
-          loadData();
-        }}
+        key={pppoeModalKey}
+        open={pppoeModalOpen}
+        onOpenChange={setPppoeModalOpen}
+        onSuccess={loadData}
         capabilities={pppoeCapabilities}
         existingInterfaces={pppoeInterfaces.map((i) => i.name)}
-        availableEthernet={pppoeSourceInterfaces}
         existing={editingPppoe}
       />
       <DeletePppoeModal
-        open={!!deletingPppoe}
-        onOpenChange={(open) => !open && setDeletingPppoe(null)}
-        onSuccess={() => {
-          setDeletingPppoe(null);
-          loadData();
-        }}
+        key={deletePppoeKey}
+        open={deletePppoeOpen}
+        onOpenChange={setDeletePppoeOpen}
+        onSuccess={loadData}
         interfaceData={deletingPppoe}
       />
       {/* Pseudo-Ethernet Modals */}
