@@ -201,7 +201,7 @@ def test_lab_value_lists_ranges_and_defaults(version):
         "adjust_mss_keywords": ["clamp-mss-to-pmtu"],
         "vif_s_protocol": ["802.1ad", "802.1q"],
     }
-    assert caps["defaults"] == {"mode": "private", "vif_s_protocol": "802.1ad"}
+    assert caps["defaults"] == {"mode": "private"}
     assert caps["ranges"]["mtu"] == {"min": 68, "max": 16000}
     assert caps["ranges"]["vlan_id"] == {"min": 0, "max": 4094}
     assert caps["ranges"]["adjust_mss"] == {"min": 536, "max": 65535}

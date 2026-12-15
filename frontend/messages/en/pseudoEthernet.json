@@ -1,7 +1,4 @@
 {
-  "tabs": {
-    "vlans": "VLANs"
-  },
   "form": {
     "mode": "Mode",
     "modeDefault": "Default ({value})",
@@ -27,7 +24,6 @@
     "failed": "Failed to update interface"
   },
   "vlans": {
-    "type": "Type",
     "empty": "No VLAN sub-interfaces are configured."
   },
   "delete": {

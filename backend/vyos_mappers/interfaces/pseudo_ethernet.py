@@ -86,7 +86,7 @@ class PseudoEthernetInterfaceMapper(BaseFeatureMapper):
 
     def default_values(self) -> Dict[str, str]:
         """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
-        return {"mode": "private", "vif_s_protocol": "802.1ad"}
+        return {"mode": "private"}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
         """Numeric bounds from the lab validators (identical on 1.4 and 1.5)."""

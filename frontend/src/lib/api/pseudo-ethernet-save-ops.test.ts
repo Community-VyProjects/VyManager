@@ -60,7 +60,7 @@ function caps(v15: boolean): PseudoEthernetCapabilities {
       pd_interface_address: r(0, 4294967295),
       pd_sla_id: r(0, 65535),
     },
-    defaults: { mode: "private", vif_s_protocol: "802.1ad" },
+    defaults: { mode: "private" },
   };
 }
 const CAPS14 = caps(false);

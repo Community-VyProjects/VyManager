@@ -3315,7 +3315,7 @@ function InterfacesPageInner() {
                     </Table>
                   </div>
                   <p className="text-sm text-muted-foreground text-center mt-3">
-                    {t("table.showingInterfaces", { shown: filteredPseudoEthernet.length, total: totalPseudoEthernet })}
+                    {t("table.showingInterfaces", { shown: filteredPseudoEthernet.length, total: pseudoEthernetInterfaces.length })}
                   </p>
                 </>
               )

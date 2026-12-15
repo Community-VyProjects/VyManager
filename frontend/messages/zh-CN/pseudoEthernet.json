@@ -1,7 +1,4 @@
 {
-  "tabs": {
-    "vlans": "VLAN"
-  },
   "form": {
     "mode": "模式",
     "modeDefault": "默认 ({value})",
@@ -27,7 +24,6 @@
     "failed": "更新接口失败"
   },
   "vlans": {
-    "type": "类型",
     "empty": "未配置 VLAN 子接口。"
   },
   "delete": {

@@ -64,7 +64,7 @@ export interface PseudoEthernetCapabilities {
   values: SubInterfaceValueLists & { mode: string[] };
   ranges: Record<SubInterfaceRangeKey, NumberRange>;
   /** The value the device uses while the leaf is unset. */
-  defaults: { mode: string; vif_s_protocol: string };
+  defaults: { mode: string };
 }
 
 // ============================================================================

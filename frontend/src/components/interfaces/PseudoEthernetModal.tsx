@@ -120,6 +120,7 @@ export function PseudoEthernetModal({
   const t = useTranslations("pseudoEthernet");
   const te = useTranslations("ethernet");
   const tv = useTranslations("vlan");
+  const ti = useTranslations("interfaces");
   const tc = useTranslations("common");
   const sharedProblemText = useEthernetProblemText();
 
@@ -233,7 +234,7 @@ export function PseudoEthernetModal({
                 <TabsTrigger value="ip">{te("modal.tabs.ip")}</TabsTrigger>
                 <TabsTrigger value="dhcp">{te("modal.tabs.dhcp")}</TabsTrigger>
                 <TabsTrigger value="advanced">{te("modal.tabs.advanced")}</TabsTrigger>
-                {isEdit && <TabsTrigger value="vlans">{t("tabs.vlans")}</TabsTrigger>}
+                {isEdit && <TabsTrigger value="vlans">{ti("table.vlans")}</TabsTrigger>}
               </TabsList>
 
               <TabsContent value="basic" className="mt-4 space-y-4">
@@ -399,7 +400,7 @@ export function PseudoEthernetModal({
                         <TableHeader>
                           <TableRow>
                             <TableHead>{tc("name")}</TableHead>
-                            <TableHead>{t("vlans.type")}</TableHead>
+                            <TableHead>{ti("table.type")}</TableHead>
                             <TableHead>{tc("description")}</TableHead>
                             <TableHead>{te("fields.ipAddresses")}</TableHead>
                             <TableHead className="w-[80px]">
