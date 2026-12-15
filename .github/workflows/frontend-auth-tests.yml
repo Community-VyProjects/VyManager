@@ -219,6 +219,10 @@ jobs:
         working-directory: frontend
         run: npm run test:pppoe-save
 
+      - name: Run pseudo-ethernet interface save op tests
+        working-directory: frontend
+        run: npm run test:pseudo-ethernet-save
+
       - name: Run ethernet interface save op tests
         working-directory: frontend
         run: npm run test:ethernet-save

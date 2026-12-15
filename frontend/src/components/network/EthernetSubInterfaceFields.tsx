@@ -3,8 +3,8 @@
 /**
  * Fields every ethernet level shares (the interface and its vif, vif-s and
  * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
- * prefix delegation, and mirroring/redirect. The ethernet and VLAN dialogs
- * render them; strings come from the `ethernet` catalog.
+ * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet and
+ * VLAN dialogs render them; strings come from the `ethernet` catalog.
  */
 
 import { useTranslations } from "next-intl";

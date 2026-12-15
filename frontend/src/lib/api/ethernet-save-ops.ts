@@ -1,6 +1,8 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
- * its vif, vif-s and vif-c sub-interfaces (ethernet or bond parent).
+ * its vif, vif-s and vif-c sub-interfaces (ethernet, bond or pseudo-ethernet
+ * parent). The pseudo-ethernet interface level reuses the shared sub-level
+ * form, normalizer, emit and checks from here.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
  * edit against the loaded config. A changed leaf is set, a cleared leaf is
@@ -20,12 +22,12 @@ import type {
   EthernetFeature,
   EthernetInterface,
   EthernetOp,
-  EthernetRangeKey,
-  EthernetValueLists,
   IPConfig,
   IPv6Config,
   InterruptCoalescingConfig,
   SubInterfaceConfig,
+  SubInterfaceRangeKey,
+  SubInterfaceValueLists,
   VIFCConfig,
   VIFConfig,
   VIFSConfig,
@@ -136,19 +138,34 @@ type SubFeature =
   | "prefix_delegation";
 
 /**
- * What the shared address/IP/DHCP/mirror fields need, for an ethernet
- * interface, an ethernet VLAN or a bond VLAN.
+ * What the shared address/IP/DHCP/mirror fields need, for an ethernet or
+ * pseudo-ethernet interface and for a VLAN of an ethernet, bond or
+ * pseudo-ethernet parent.
  */
 export interface SubInterfaceCapabilities {
   supports: Record<SubFeature, boolean>;
-  values: EthernetValueLists;
-  ranges: Record<EthernetRangeKey, NumberRange>;
+  values: SubInterfaceValueLists;
+  ranges: Record<SubInterfaceRangeKey, NumberRange>;
   /**
    * The separator the parent's batch router splits `value` on. With `,` every
    * comma splits, so a value may not hold one.
    */
   separator: ":" | ",";
 }
+
+/**
+ * Verify rules of the DHCPv6 client that one level may lack. Both hold on an
+ * ethernet interface and on every VLAN level; neither holds on the
+ * pseudo-ethernet interface itself.
+ */
+export interface SubRules {
+  /** `temporary` cannot be set together with `parameters-only`. */
+  temporaryExcludesParametersOnly: boolean;
+  /** A prefix delegation cannot exist without a delegated interface. */
+  pdNeedsInterface: boolean;
+}
+
+export const ETHERNET_SUB_RULES: SubRules = { temporaryExcludesParametersOnly: true, pdNeedsInterface: true };
 
 type Caps = EthernetCapabilities | null | undefined;
 
@@ -277,7 +294,7 @@ function ipv6Form(d: IPv6Config | null | undefined): Ipv6Form {
 }
 
 /** The shared leaves of a loaded interface or VLAN, or the empty form. */
-function subForm(c: SubInterfaceConfig | null): SubForm {
+export function subForm(c: SubInterfaceConfig | null): SubForm {
   return {
     description: s(c?.description),
     addresses: [...(c?.addresses ?? [])],
@@ -407,7 +424,8 @@ function normalizePd(rows: PdForm[]): PdForm[] {
   }));
 }
 
-function normalizeSub<F extends SubForm>(f: F): F {
+/** The form as both the save check and the emit read it: text trimmed, lists de-duplicated. */
+export function normalizeSub<F extends SubForm>(f: F): F {
   const trimmed: F = trimValues(f);
   return {
     ...trimmed,
@@ -446,7 +464,8 @@ type Prefix = "" | "vif_" | "vif_s_" | "vif_c_";
 const LEVEL_PREFIX: Record<VlanLevel, Prefix> = { vif: "vif_", "vif-s": "vif_s_", "vif-c": "vif_c_" };
 const LEVEL_TAG: Record<VlanLevel, string> = { vif: "vif", "vif-s": "vif_s", "vif-c": "vif_c" };
 
-class Emitter {
+/** Collects the ops of one level; `ids` are the VLAN ids that follow the interface in every op. */
+export class Emitter {
   readonly ops: EthernetOp[] = [];
 
   constructor(private readonly prefix: Prefix, private readonly ids: string[]) {}
@@ -497,9 +516,11 @@ function dhcpEmpty(d: DhcpForm): boolean {
   return noFlags(d, DHCP_FLAGS) && noValues(d, DHCP_VALUES) && d.reject.length === 0;
 }
 
-function dhcpv6Empty(d: Dhcpv6Form): boolean {
-  // A stored PD whose last interface the edit removed is deleted, so it does not keep the section.
-  return noFlags(d, DHCPV6_FLAGS) && !d.duid && d.pd.every((p) => p.interfaces.length === 0);
+function dhcpv6Empty(d: Dhcpv6Form, pdNeedsInterface: boolean): boolean {
+  // Where a PD needs an interface, a stored PD whose last interface the edit removed is
+  // deleted, so it does not keep the section. Elsewhere any PD row keeps it.
+  const noPd = pdNeedsInterface ? d.pd.every((p) => p.interfaces.length === 0) : d.pd.length === 0;
+  return noFlags(d, DHCPV6_FLAGS) && !d.duid && noPd;
 }
 
 function ipEmpty(d: IpForm): boolean {
@@ -517,24 +538,27 @@ function ipv6AddressEmpty(d: Ipv6Form): boolean {
 
 const IPV6_ADDRESS_LEAVES: readonly string[] = ["address_autoconf", "address_no_default_link_local", "address_interface_identifier"];
 
-function pdOps(e: Emitter, before: PdForm[], after: PdForm[]): void {
+function pdOps(e: Emitter, before: PdForm[], after: PdForm[], pdNeedsInterface: boolean): void {
   const stored = new Map(before.map((p) => [p.id, p]));
   const kept = new Set(after.map((p) => p.id));
   for (const p of before) if (!kept.has(p.id)) e.del("dhcpv6_options_pd", p.id);
   for (const p of after) {
     const old = stored.get(p.id);
     if (!old) {
-      // A PD exists only through an interface; set the interfaces first.
+      // Where a PD exists only through an interface, the interfaces are set first.
       for (const i of p.interfaces) {
         e.set("dhcpv6_options_pd_interface", p.id, i.name);
         if (i.address) e.set("dhcpv6_options_pd_interface_address", p.id, i.name, i.address);
         if (i.sla_id) e.set("dhcpv6_options_pd_interface_sla_id", p.id, i.name, i.sla_id);
       }
       if (p.length) e.set("dhcpv6_options_pd_length", p.id, p.length);
+      // A PD with neither an interface nor a length is the bare node (only where one may exist).
+      else if (p.interfaces.length === 0 && !pdNeedsInterface) e.set("dhcpv6_options_pd", p.id);
       continue;
     }
-    // A PD without an interface fails verify, so removing its last interface removes the PD.
-    if (p.interfaces.length === 0) {
+    // Where a PD without an interface fails verify, removing its last interface removes the PD;
+    // elsewhere the interface is deleted below and the PD stays.
+    if (p.interfaces.length === 0 && pdNeedsInterface) {
       e.del("dhcpv6_options_pd", p.id);
       continue;
     }
@@ -562,10 +586,19 @@ function pdOps(e: Emitter, before: PdForm[], after: PdForm[]): void {
 }
 
 /**
- * `addressNode`: the parent's builder can delete the whole `ipv6 address`
- * node (the bonding builder cannot; it clears the leaves one by one).
+ * The ops of the leaves every level shares. `mirrorNode`: the device holds a
+ * `mirror` node, even a bare one. `addressNode`: the parent's builder can
+ * delete the whole `ipv6 address` node (the bonding builder cannot; it clears
+ * the leaves one by one). `rules`: the level's DHCPv6 verify rules.
  */
-function subOps(e: Emitter, b: SubForm, a: SubForm, mirrorNode: boolean, addressNode: boolean): void {
+export function subOps(
+  e: Emitter,
+  b: SubForm,
+  a: SubForm,
+  mirrorNode: boolean,
+  addressNode: boolean,
+  rules: SubRules = ETHERNET_SUB_RULES,
+): void {
   e.leaf("description", b.description, a.description);
   e.multi("address", b.addresses, a.addresses);
   e.leaf("mtu", b.mtu, a.mtu);
@@ -596,10 +629,11 @@ function subOps(e: Emitter, b: SubForm, a: SubForm, mirrorNode: boolean, address
 
   const b6 = b.dhcpv6_options;
   const a6 = a.dhcpv6_options;
-  e.section("dhcpv6_options", dhcpv6Empty(b6), dhcpv6Empty(a6), () => {
+  const needsInterface = rules.pdNeedsInterface;
+  e.section("dhcpv6_options", dhcpv6Empty(b6, needsInterface), dhcpv6Empty(a6, needsInterface), () => {
     e.leaf("dhcpv6_options_duid", b6.duid, a6.duid);
     for (const k of DHCPV6_FLAGS) e.flag(`dhcpv6_options_${k}`, b6[k], a6[k]);
-    pdOps(e, b6.pd, a6.pd);
+    pdOps(e, b6.pd, a6.pd, needsInterface);
   });
 
   e.section("ip", ipEmpty(b.ip), ipEmpty(a.ip), () => {
@@ -793,7 +827,7 @@ export interface EthernetProblem {
   field?: RangeField;
 }
 
-function problem(
+export function problem(
   key: EthernetProblemKey,
   area: ProblemArea,
   values?: Record<string, string | number>,
@@ -833,9 +867,15 @@ function setMtu(mtu: string | null | undefined): number | null {
 /**
  * Checks of the leaves every level shares. `stored` is the loaded form
  * (normalized) or null on create: an address or EUI-64 prefix already on the
- * device is not re-checked by the stricter client rules.
+ * device is not re-checked by the stricter client rules. `rules`: the level's
+ * DHCPv6 verify rules.
  */
-function subProblem(stored: SubForm | null, n: SubForm, caps: SubInterfaceCapabilities): EthernetProblem | null {
+export function subProblem(
+  stored: SubForm | null,
+  n: SubForm,
+  caps: SubInterfaceCapabilities,
+  rules: SubRules = ETHERNET_SUB_RULES,
+): EthernetProblem | null {
   const r = caps.ranges;
   const added = (value: string, before: string[] | undefined) => !before?.includes(value);
   if (utf8Bytes(n.description) > r.description_bytes.max) {
@@ -890,7 +930,9 @@ function subProblem(stored: SubForm | null, n: SubForm, caps: SubInterfaceCapabi
   }
   const d6 = n.dhcpv6_options;
   if (d6.duid && !DUID_RE.test(d6.duid)) return problem("duidInvalid", "dhcp");
-  if (d6.temporary && d6.parameters_only) return problem("temporaryWithParametersOnly", "dhcp");
+  if (rules.temporaryExcludesParametersOnly && d6.temporary && d6.parameters_only) {
+    return problem("temporaryWithParametersOnly", "dhcp");
+  }
   const storedPds = new Set((stored?.dhcpv6_options.pd ?? []).map((p) => p.id));
   const seenPds = new Set<string>();
   for (const [index, p] of d6.pd.entries()) {
@@ -903,7 +945,9 @@ function subProblem(stored: SubForm | null, n: SubForm, caps: SubInterfaceCapabi
       return problem("pdLengthRange", "dhcp", { id: p.id, min: r.pd_length.min, max: r.pd_length.max });
     }
     // A stored PD emptied of interfaces is removed; a new one cannot exist without one.
-    if (p.interfaces.length === 0 && !storedPds.has(p.id)) return problem("pdInterfaceRequired", "dhcp", { id: p.id });
+    if (rules.pdNeedsInterface && p.interfaces.length === 0 && !storedPds.has(p.id)) {
+      return problem("pdInterfaceRequired", "dhcp", { id: p.id });
+    }
     const names = new Set<string>();
     const slaIds = new Set<string>();
     for (const i of p.interfaces) {
@@ -930,6 +974,28 @@ function subProblem(stored: SubForm | null, n: SubForm, caps: SubInterfaceCapabi
   return null;
 }
 
+/**
+ * The stored VLAN of `parent` whose MTU exceeds the parent's own `mtu` (unset:
+ * the parent default), as a problem. The parent caps each vif and vif-s, and
+ * each vif-c of a vif-s without its own MTU.
+ */
+export function mtuBelowVlanProblem(parent: VlanParent, mtu: string): EthernetProblem | null {
+  const own = parentMtu(mtu);
+  const capped: { vlan: string; mtu: string | null }[] = [];
+  for (const v of parent.vif) capped.push({ vlan: `${parent.name}.${v.vlan_id}`, mtu: v.mtu });
+  for (const s of parent.vif_s) {
+    capped.push({ vlan: `${parent.name}.${s.vlan_id}`, mtu: s.mtu });
+    if (setMtu(s.mtu) === null) {
+      for (const c of s.vif_c) capped.push({ vlan: `${parent.name}.${s.vlan_id}.${c.vlan_id}`, mtu: c.mtu });
+    }
+  }
+  for (const v of capped) {
+    const set = setMtu(v.mtu);
+    if (set !== null && set > own) return problem("mtuBelowVlan", "basic", { vlan: v.vlan, mtu: v.mtu ?? "" });
+  }
+  return null;
+}
+
 /** The first reason the lab would reject this ethernet save, or null. */
 export function ethernetProblem(
   original: EthernetInterface | null,
@@ -948,19 +1014,9 @@ export function ethernetProblem(
   if (((n.speed || "auto") === "auto") !== ((n.duplex || "auto") === "auto")) {
     return problem("speedDuplexMismatch", "basic");
   }
-  // Every VLAN the interface caps: each vif and vif-s, and each vif-c of a vif-s without its own MTU.
-  const own = parentMtu(n.mtu);
-  const capped: { vlan: string; mtu: string | null }[] = [];
-  for (const v of original?.vif ?? []) capped.push({ vlan: `${original!.name}.${v.vlan_id}`, mtu: v.mtu });
-  for (const s of original?.vif_s ?? []) {
-    capped.push({ vlan: `${original!.name}.${s.vlan_id}`, mtu: s.mtu });
-    if (setMtu(s.mtu) === null) {
-      for (const c of s.vif_c) capped.push({ vlan: `${original!.name}.${s.vlan_id}.${c.vlan_id}`, mtu: c.mtu });
-    }
-  }
-  for (const v of capped) {
-    const mtu = setMtu(v.mtu);
-    if (mtu !== null && mtu > own) return problem("mtuBelowVlan", "basic", { vlan: v.vlan, mtu: v.mtu ?? "" });
+  if (original) {
+    const below = mtuBelowVlanProblem(original, n.mtu);
+    if (below) return below;
   }
   const rb = caps.ranges.ring_buffer;
   if (!inRange(n.ring_buffer.rx, rb)) return rangeProblem("ringBufferRx", "advanced", rb);

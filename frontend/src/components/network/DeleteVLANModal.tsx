@@ -34,7 +34,7 @@ interface DeleteVLANModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   target: VlanDeleteTarget | null;
-  /** `ethernetService` for ethernet VLANs, the bonding adapter for bond VLANs. */
+  /** The parent type's service: `ethernetService`, the bonding adapter or `pseudoEthernetService`. */
   service: VlanBatchService;
 }
 
@@ -61,7 +61,7 @@ export function DeleteVLANModal({ open, onOpenChange, onSuccess, target, service
     setLoading(true);
     setError(null);
     try {
-      // A rejected commit throws (ethernet and bond alike), so the dialog stays open with the device error.
+      // A rejected commit throws (every parent type's service), so the dialog stays open with the device error.
       await service.batchConfigure(target.parentInterface, vlanDeleteOps(target.level, ids));
       onOpenChange(false);
       onSuccess();
