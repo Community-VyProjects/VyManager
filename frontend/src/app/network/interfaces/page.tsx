@@ -462,9 +462,24 @@ function InterfacesPageInner() {
   const [wwanCapabilities, setWwanCapabilities] = useState<WwanCapabilities | null>(null);
 
   // WWAN Modal states
-  const [isCreateWwanModalOpen, setIsCreateWwanModalOpen] = useState(false);
+  // The edited or deleted interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [wwanModalOpen, setWwanModalOpen] = useState(false);
+  const [wwanModalKey, setWwanModalKey] = useState(0);
   const [editingWwan, setEditingWwan] = useState<WwanInterface | null>(null);
+  const [deleteWwanOpen, setDeleteWwanOpen] = useState(false);
+  const [deleteWwanKey, setDeleteWwanKey] = useState(0);
   const [deletingWwan, setDeletingWwan] = useState<WwanInterface | null>(null);
+  const openWwanModal = (iface: WwanInterface | null) => {
+    setEditingWwan(iface);
+    setWwanModalKey((key) => key + 1);
+    setWwanModalOpen(true);
+  };
+  const openDeleteWwan = (iface: WwanInterface) => {
+    setDeletingWwan(iface);
+    setDeleteWwanKey((key) => key + 1);
+    setDeleteWwanOpen(true);
+  };
 
   // VPP state
   const [vppBonding, setVppBonding] = useState<VppBondingConfig[]>([]);
@@ -587,6 +602,8 @@ function InterfacesPageInner() {
         return canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES);
       case "vpp":
         return canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES);
+      case "wwan":
+        return canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES);
       case "vlan":
         return canWriteVlanParentType;
       default:
@@ -629,6 +646,23 @@ function InterfacesPageInner() {
             () => false,
           ),
       );
+      // On a reload (a virtual-ethernet or VLAN save just changed the device), after the reads
+      // above; it re-reads the device itself only when every one of them was refused.
+      const virtualEthernetConfig = refresh
+        ? deviceReadAgain.then((ok) => virtualEthernetService.getConfig(!ok))
+        : virtualEthernetService.getConfig();
+      // True once a read before the WWAN one has re-read the device.
+      const deviceReadOnce: Promise<boolean> = deviceReadAgain.then(
+        (ok) =>
+          ok ||
+          virtualEthernetConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a WWAN save just changed the device), after the reads above; it re-reads
+      // the device itself only when every one of them was refused.
+      const wwanConfig = refresh ? deviceReadOnce.then((ok) => wwanService.getConfig(!ok)) : wwanService.getConfig();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
@@ -659,14 +693,7 @@ function InterfacesPageInner() {
         reads.read("pseudo-ethernet", pseudoEthernetService.getCapabilities()),
         reads.read("sstpc", sstpcService.getConfig()),
         reads.read("sstpc", sstpcService.getCapabilities()),
-        // On a reload (a virtual-ethernet or VLAN save just changed the device), after the reads
-        // above; it re-reads the device itself only when every one of them was refused.
-        reads.read(
-          "virtual-ethernet",
-          refresh
-            ? deviceReadAgain.then((ok) => virtualEthernetService.getConfig(!ok))
-            : virtualEthernetService.getConfig(),
-        ),
+        reads.read("virtual-ethernet", virtualEthernetConfig),
         reads.read("virtual-ethernet", virtualEthernetService.getCapabilities()),
         reads.read("vpp", vppService.getConfig()),
         reads.read("vpp", vppService.getCapabilities()),
@@ -674,7 +701,7 @@ function InterfacesPageInner() {
         reads.read("vti", vtiService.getCapabilities()),
         reads.read("wireless", wirelessService.getConfig()),
         reads.read("wireless", wirelessService.getCapabilities()),
-        reads.read("wwan", wwanService.getConfig()),
+        reads.read("wwan", wwanConfig),
         reads.read("wwan", wwanService.getCapabilities()),
       ]);
       if (overtaken()) {
@@ -749,7 +776,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, pseudo-ethernet, virtual-ethernet or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, pseudo-ethernet, virtual-ethernet, WWAN or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -2253,7 +2280,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "wireless") {
                     setIsCreateWirelessModalOpen(true);
                   } else if (selectedType === "wwan") {
-                    setIsCreateWwanModalOpen(true);
+                    openWwanModal(null);
                   } else {
                     openEthernetModal(null);
                   }
@@ -4180,8 +4207,8 @@ function InterfacesPageInner() {
                       <p className="text-muted-foreground">
                         {searchQuery ? t("empty.wwan.noMatch") : t("empty.wwan.none")}
                       </p>
-                      {!searchQuery && canWrite(FeatureGroup.INTERFACES) && (
-                        <Button variant="outline" size="sm" onClick={() => setIsCreateWwanModalOpen(true)} className="mt-2 gap-2">
+                      {!searchQuery && (canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES)) && (
+                        <Button variant="outline" size="sm" onClick={() => openWwanModal(null)} className="mt-2 gap-2">
                           <Plus className="h-4 w-4" />
                           {t("create.wwanInterface")}
                         </Button>
@@ -4236,12 +4263,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {(canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWwan(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWwanModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWwan(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteWwan(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4718,28 +4745,19 @@ function InterfacesPageInner() {
       />
       {/* WWAN Modals */}
       <WwanModal
-        open={isCreateWwanModalOpen || !!editingWwan}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateWwanModalOpen(false);
-            setEditingWwan(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingWwan(null);
-          loadData();
-        }}
+        key={wwanModalKey}
+        open={wwanModalOpen}
+        onOpenChange={setWwanModalOpen}
+        onSuccess={reload}
         capabilities={wwanCapabilities}
-        existingInterfaces={wwanInterfaces.map((i) => i.name)}
+        others={wwanInterfaces.filter((i) => i.name !== editingWwan?.name).map((i) => i.name)}
         existing={editingWwan}
       />
       <DeleteWwanModal
-        open={!!deletingWwan}
-        onOpenChange={(open) => !open && setDeletingWwan(null)}
-        onSuccess={() => {
-          setDeletingWwan(null);
-          loadData();
-        }}
+        key={deleteWwanKey}
+        open={deleteWwanOpen}
+        onOpenChange={setDeleteWwanOpen}
+        onSuccess={reload}
         interfaceData={deletingWwan}
       />
       {/* Bridge Modals */}

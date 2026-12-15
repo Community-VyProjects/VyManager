@@ -4,8 +4,8 @@
  * Fields every ethernet level shares (the interface and its vif, vif-s and
  * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
  * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet,
- * virtual-ethernet and VLAN dialogs render the ones their level has; strings
- * come from the `ethernet` catalog.
+ * virtual-ethernet, WWAN and VLAN dialogs render the ones their level has;
+ * strings come from the `ethernet` catalog.
  */
 
 import { useTranslations } from "next-intl";
@@ -31,7 +31,7 @@ import {
   type RangeField,
   type SubDrafts,
   type SubForm,
-  type SubInterfaceCapabilities,
+  type SubLeafCapabilities,
 } from "@/lib/api/ethernet-save-ops";
 
 type T = ReturnType<typeof useTranslations<"ethernet">>;
@@ -146,7 +146,7 @@ interface SectionProps {
   idPrefix: string;
   form: SubForm;
   onChange: (patch: Partial<SubForm>) => void;
-  caps: SubInterfaceCapabilities | null;
+  caps: SubLeafCapabilities | null;
   disabled: boolean;
 }
 
@@ -201,7 +201,7 @@ const IPV6_FLAG_LABELS = {
   disable_forwarding: "disableForwarding",
 } as const;
 
-function adjustMssPlaceholder(t: T, caps: SubInterfaceCapabilities | null): string | undefined {
+function adjustMssPlaceholder(t: T, caps: SubLeafCapabilities | null): string | undefined {
   if (!caps) return undefined;
   return t("fields.adjustMssPlaceholder", {
     min: caps.ranges.adjust_mss.min,
@@ -367,11 +367,13 @@ interface PdProps {
   onChange: (rows: PdForm[]) => void;
   /** Names the PD interface picker leaves out (the interface itself). */
   ownName: string;
-  caps: SubInterfaceCapabilities | null;
+  caps: SubLeafCapabilities | null;
   disabled: boolean;
+  /** Shown in an empty length field (the device default); unset: the served range. */
+  lengthPlaceholder?: string;
 }
 
-function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, caps, disabled }: PdProps) {
+function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, caps, disabled, lengthPlaceholder }: PdProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const setRow = (index: number, patch: Partial<PdForm>) =>
@@ -414,6 +416,7 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
               value={row.length}
               onChange={(length) => setRow(index, { length })}
               range={caps?.ranges.pd_length}
+              placeholder={lengthPlaceholder}
               disabled={disabled}
             />
           </div>
@@ -503,7 +506,8 @@ export function DhcpFields({
   onDraftsChange,
   storedPd,
   ownName,
-}: SectionProps & DraftProps & { storedPd: PdForm[]; ownName: string }) {
+  pdLengthPlaceholder,
+}: SectionProps & DraftProps & { storedPd: PdForm[]; ownName: string; pdLengthPlaceholder?: string }) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const d = form.dhcp_options;
@@ -625,6 +629,7 @@ export function DhcpFields({
             ownName={ownName}
             caps={caps}
             disabled={disabled}
+            lengthPlaceholder={pdLengthPlaceholder}
           />
         )}
       </div>

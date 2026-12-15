@@ -1,8 +1,9 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
  * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent). The pseudo-ethernet and virtual-ethernet interface
- * levels reuse the shared sub-level form, normalizer, emit and checks from here.
+ * virtual-ethernet parent). The pseudo-ethernet, virtual-ethernet and WWAN
+ * interface levels reuse the shared sub-level form, normalizer, emit and checks
+ * from here.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
  * edit against the loaded config. A changed leaf is set, a cleared leaf is
@@ -28,6 +29,8 @@ import type {
   SubInterfaceConfig,
   SubInterfaceRangeKey,
   SubInterfaceValueLists,
+  SubLeafRangeKey,
+  SubLeafValueLists,
   VIFCConfig,
   VIFConfig,
   VIFSConfig,
@@ -138,14 +141,13 @@ type SubFeature =
   | "prefix_delegation";
 
 /**
- * What the shared address/IP/DHCP/mirror fields need, for an ethernet,
- * pseudo-ethernet or virtual-ethernet interface and for a VLAN of an ethernet,
- * bond, pseudo-ethernet or virtual-ethernet parent.
+ * What the shared address/IP/DHCP/mirror fields and their checks need: the
+ * whole of it for an interface type without VLAN levels (WWAN).
  */
-export interface SubInterfaceCapabilities {
+export interface SubLeafCapabilities {
   supports: Record<SubFeature, boolean>;
-  values: SubInterfaceValueLists;
-  ranges: Record<SubInterfaceRangeKey, NumberRange>;
+  values: SubLeafValueLists;
+  ranges: Record<SubLeafRangeKey, NumberRange>;
   /**
    * The separator the parent's batch router splits `value` on. With `,` every
    * comma splits, so a value may not hold one.
@@ -161,10 +163,21 @@ export interface SubInterfaceCapabilities {
 }
 
 /**
+ * The same with what the VLAN dialogs read on top (the vif-s protocols, the
+ * VLAN id range), for an ethernet, pseudo-ethernet or virtual-ethernet
+ * interface and for a VLAN of an ethernet, bond, pseudo-ethernet or
+ * virtual-ethernet parent.
+ */
+export interface SubInterfaceCapabilities extends SubLeafCapabilities {
+  values: SubInterfaceValueLists;
+  ranges: Record<SubInterfaceRangeKey, NumberRange>;
+}
+
+/**
  * Verify rules one level may lack. All hold on an ethernet interface and on
  * the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The DHCPv6
- * ones do not hold on the pseudo-ethernet interface itself; none holds on a
- * virtual-ethernet interface or its VLAN levels.
+ * ones do not hold on the pseudo-ethernet or the WWAN interface itself; none
+ * holds on a virtual-ethernet interface or its VLAN levels.
  */
 export interface SubRules {
   /** `temporary` cannot be set together with `parameters-only`. */
@@ -173,11 +186,27 @@ export interface SubRules {
   pdNeedsInterface: boolean;
   /** A mirror cannot be set together with a redirect, nor point at the interface itself. */
   mirrorVerified: boolean;
+  /**
+   * The delegated interfaces of one prefix delegation need distinct SLA ids.
+   * Unset: they do. The WWAN interface commits two interfaces with one SLA id.
+   */
+  pdSlaIdUnique?: boolean;
 }
 
 export const ETHERNET_SUB_RULES: SubRules = {
   temporaryExcludesParametersOnly: true,
   pdNeedsInterface: true,
+  mirrorVerified: true,
+};
+
+/**
+ * The rules of a pseudo-ethernet or WWAN interface itself: DHCPv6 `temporary`
+ * commits beside `parameters-only` and a prefix delegation commits without an
+ * interface; the mirror rules hold.
+ */
+export const MIRROR_ONLY_SUB_RULES: SubRules = {
+  temporaryExcludesParametersOnly: false,
+  pdNeedsInterface: false,
   mirrorVerified: true,
 };
 
@@ -335,20 +364,18 @@ export function subForm(c: SubFormSource | null): SubForm {
 }
 
 /** Leaf groups of the shared form that one level may lack. */
-export type SubLeafGroup = "link" | "mirror" | "ip" | "ipv6";
+export type SubLeafGroup = "mac" | "link" | "mirror" | "ip" | "ipv6";
 
 /**
  * The form with the leaf groups this level lacks left unset, so they are
- * neither checked nor sent: `link` is mac and disable-link-detect, `mirror`
- * is mirror and redirect.
+ * neither checked nor sent: `link` is mac and disable-link-detect (`mac`: the
+ * mac alone), `mirror` is mirror and redirect.
  */
 export function withoutSubLeaves<F extends SubForm>(form: F, lacks: readonly SubLeafGroup[]): F {
   const empty = subForm(null);
   const out = { ...form };
-  if (lacks.includes("link")) {
-    out.mac = empty.mac;
-    out.disable_link_detect = empty.disable_link_detect;
-  }
+  if (lacks.includes("mac") || lacks.includes("link")) out.mac = empty.mac;
+  if (lacks.includes("link")) out.disable_link_detect = empty.disable_link_detect;
   if (lacks.includes("mirror")) {
     out.mirror_ingress = empty.mirror_ingress;
     out.mirror_egress = empty.mirror_egress;
@@ -898,7 +925,7 @@ const QOS_RE = /^[:0-7 ]+$/;
 const dhcpText = (v: string) => DHCP_TEXT_RE.test(v) || DHCP_HEX_RE.test(v);
 const utf8Bytes = (v: string) => new TextEncoder().encode(v).length;
 
-function adjustMssOk(value: string, caps: SubInterfaceCapabilities): boolean {
+function adjustMssOk(value: string, caps: SubLeafCapabilities): boolean {
   return !value || caps.values.adjust_mss_keywords.includes(value) || (/^\d+$/.test(value) && inRange(value, caps.ranges.adjust_mss));
 }
 
@@ -927,7 +954,7 @@ function setMtu(mtu: string | null | undefined): number | null {
 export function subProblem(
   stored: SubForm | null,
   n: SubForm,
-  caps: SubInterfaceCapabilities,
+  caps: SubLeafCapabilities,
   rules: SubRules = ETHERNET_SUB_RULES,
 ): EthernetProblem | null {
   const r = caps.ranges;
@@ -1016,7 +1043,7 @@ export function subProblem(
       if (!inRange(i.sla_id, r.pd_sla_id)) {
         return problem("pdSlaIdRange", "dhcp", { ...at, min: r.pd_sla_id.min, max: r.pd_sla_id.max });
       }
-      if (i.sla_id) {
+      if (i.sla_id && rules.pdSlaIdUnique !== false) {
         const key = String(Number(i.sla_id));
         if (slaIds.has(key)) return problem("pdSlaIdDuplicate", "dhcp", { id: p.id, sla: i.sla_id });
         slaIds.add(key);
