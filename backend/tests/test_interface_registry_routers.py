@@ -1,4 +1,4 @@
-"""GENEVE, input, L2TPv3, loopback, MACsec, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
+"""GENEVE, input, L2TPv3, loopback, MACsec, PPPoE, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -21,11 +21,13 @@ from vyos_builders.interfaces.input import InputInterfaceBuilderMixin
 from vyos_builders.interfaces.l2tpv3 import L2TPv3InterfaceBuilderMixin
 from vyos_builders.interfaces.loopback import LoopbackInterfaceBuilderMixin
 from vyos_builders.interfaces.macsec import MacsecInterfaceBuilderMixin
+from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
+from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROLLING = "2026.09.23-0027-rolling"
@@ -43,6 +45,8 @@ ROUTERS = [
      LoopbackInterfaceBuilderMixin, "LOOPBACK"),
     ("macsec", "/vyos/macsec", "macsec", "macsec0", None,
      MacsecInterfaceBuilderMixin, "MACSEC"),
+    ("pppoe", "/vyos/pppoe", "pppoe", "pppoe0", "create_pppoe_batch",
+     PppoeInterfaceBuilderMixin, "PPPOE"),
     ("sstpc", "/vyos/sstpc", "sstpc", "sstpc0", None,
      SstpcInterfaceBuilderMixin, "SSTPC"),
     ("vti", "/vyos/vti", "vti", "vti0", "create_vti_batch",
@@ -630,3 +634,289 @@ def test_l2tpv3_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, 
     assert resp.status_code == 400
     assert resp.json() == {"detail": "Invalid interface name"}
     assert state.executed == []
+
+
+PPPOE_SECRET = "s3cret-pppoe"
+PPPOE_TREE = {
+    "description": "uplink",
+    "disable": {},
+    "access-concentrator": "ac-1_x",
+    "service-name": "svc1",
+    "source-interface": "eth1",
+    "vrf": "blue",
+    "redirect": "eth3",
+    "connect-on-demand": {},
+    "default-route-distance": "10",
+    "no-default-route": {},
+    "no-peer-dns": {},
+    "holdoff": "30",
+    "idle-timeout": "300",
+    "host-uniq": "cafe",
+    "mtu": "1492",
+    "mru": "1400",
+    "local-address": "192.0.2.1",
+    "remote-address": "192.0.2.2",
+    "address": ["dhcpv6"],
+    "authentication": {"username": "user1", "password": PPPOE_SECRET},
+    "dhcpv6-options": {
+        "duid": "00:01:00:01:27:71:db:f0:00:50:56:bf:c5:6d",
+        "no-release": {},
+        "no-request-dns": {},
+        "no-request-domain-name": {},
+        "parameters-only": {},
+        "rapid-commit": {},
+        "temporary": {},
+        "pd": {
+            "0": {"length": "56", "interface": {"eth2": {"address": "1", "sla-id": "2"}, "eth3": {}}},
+            "1": {},
+        },
+    },
+    "ip": {"adjust-mss": "clamp-mss-to-pmtu", "disable-forwarding": {}, "source-validation": "strict"},
+    "ipv6": {
+        "adjust-mss": "1400",
+        "disable-forwarding": {},
+        "address": {"autoconf": {}, "interface-identifier": "::1"},
+    },
+    "mirror": {"ingress": "eth1", "egress": "eth2"},
+}
+
+
+def test_pppoe_config_parses_every_leaf_through_the_response_model(monkeypatch, commit):
+    commit["version"] = ROLLING
+    row = ROUTERS[IDS.index("pppoe")]
+    app, _state = _client(monkeypatch, commit, row, iface=PPPOE_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/pppoe/config")
+    assert resp.status_code == 200, resp.text
+    assert PPPOE_SECRET not in resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "pppoe0",
+            "type": "pppoe",
+            "description": "uplink",
+            "disabled": True,
+            "access_concentrator": "ac-1_x",
+            "service_name": "svc1",
+            "source_interface": "eth1",
+            "vrf": "blue",
+            "redirect": "eth3",
+            "connect_on_demand": True,
+            "default_route_distance": "10",
+            "no_default_route": True,
+            "no_peer_dns": True,
+            "holdoff": "30",
+            "idle_timeout": "300",
+            "host_uniq": "cafe",
+            "mtu": "1492",
+            "mru": "1400",
+            "local_address": "192.0.2.1",
+            "remote_address": "192.0.2.2",
+            "addresses": ["dhcpv6"],
+            "authentication": {"username": "user1", "password": "***"},
+            "dhcpv6_options": {
+                "duid": "00:01:00:01:27:71:db:f0:00:50:56:bf:c5:6d",
+                "no_release": True,
+                "no_request_dns": True,
+                "no_request_domain_name": True,
+                "parameters_only": True,
+                "rapid_commit": True,
+                "temporary": True,
+                "pd": [
+                    {
+                        "instance": "0",
+                        "length": "56",
+                        "interfaces": [
+                            {"name": "eth2", "address": "1", "sla_id": "2"},
+                            {"name": "eth3", "address": None, "sla_id": None},
+                        ],
+                    },
+                    {"instance": "1", "length": None, "interfaces": []},
+                ],
+            },
+            "ip": {"adjust_mss": "clamp-mss-to-pmtu", "disable_forwarding": True, "source_validation": "strict"},
+            "ipv6": {
+                "adjust_mss": "1400",
+                "disable_forwarding": True,
+                "address_autoconf": True,
+                "address_interface_identifier": "::1",
+            },
+            "mirror_configured": True,
+            "mirror_ingress": "eth1",
+            "mirror_egress": "eth2",
+        }],
+        "total": 1,
+    }
+
+
+def test_pppoe_config_leaves_unset_leaves_empty(monkeypatch, commit):
+    row = ROUTERS[IDS.index("pppoe")]
+    app, _state = _client(monkeypatch, commit, row, iface={"source-interface": "eth1"})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/pppoe/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert iface["source_interface"] == "eth1"
+    assert iface["authentication"] is None and iface["dhcpv6_options"] is None
+    assert iface["addresses"] == []
+    assert iface["ip"] == {"adjust_mss": None, "disable_forwarding": False, "source_validation": None}
+    assert iface["ipv6"] == {
+        "adjust_mss": None, "disable_forwarding": False,
+        "address_autoconf": False, "address_interface_identifier": None,
+    }
+    for key in ("disabled", "connect_on_demand", "no_default_route", "no_peer_dns", "mirror_configured"):
+        assert iface[key] is False, key
+    for key in ("description", "vrf", "redirect", "mtu", "mru", "mirror_ingress", "mirror_egress"):
+        assert iface[key] is None, key
+
+
+@pytest.mark.parametrize("auth, expected", [
+    ({"username": "user1", "password": PPPOE_SECRET}, {"username": "user1", "password": "***"}),
+    ({"username": "user1"}, {"username": "user1", "password": None}),
+])
+def test_pppoe_config_masks_the_password(monkeypatch, commit, auth, expected):
+    row = ROUTERS[IDS.index("pppoe")]
+    app, _state = _client(
+        monkeypatch, commit, row,
+        iface={"source-interface": "eth1", "authentication": auth},
+    )
+    with TestClient(app) as http:
+        resp = http.get("/vyos/pppoe/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["interfaces"][0]["authentication"] == expected
+    assert PPPOE_SECRET not in resp.text
+
+
+def test_pppoe_config_reports_a_bare_mirror_node(monkeypatch, commit):
+    """Deleting both mirror leaves leaves `mirror {}`; it still blocks redirect."""
+    row = ROUTERS[IDS.index("pppoe")]
+    app, _state = _client(monkeypatch, commit, row, iface={"source-interface": "eth1", "mirror": {}})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/pppoe/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert iface["mirror_configured"] is True
+    assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
+
+
+@pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"pppoe": {}}}])
+def test_pppoe_parse_config_without_interfaces(full_config):
+    mapper = cast(PppoeInterfaceMapper, CommandMapperRegistry.get_mapper("interface_pppoe", "1.4.3"))
+    assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
+
+
+def test_pppoe_router_does_not_walk_the_config_tree():
+    source = (BACKEND / "routers" / "interfaces" / "pppoe.py").read_text()
+    assert "full_config.get(" not in source and "full_config[" not in source
+    assert "PppoeInterfacesConfigResponse(**mapper.parse_config(full_config))" in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_pppoe_capabilities_serve_the_lab_value_lists(monkeypatch, commit, version):
+    commit["version"] = version
+    rolling = version == ROLLING
+    row = ROUTERS[IDS.index("pppoe")]
+    app, _state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/pppoe/capabilities")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert "version_info" not in body
+    assert body["values"] == {
+        # `address` (its one value is dhcpv6) exists on 1.5 only.
+        "address": ["dhcpv6"] if rolling else [],
+        "source_validation": ["strict", "loose", "disable"],
+    }
+    assert body["defaults"] == {"mtu": "1492", "default_route_distance": "1", "dhcpv6_pd_length": "64"}
+    # The 1.4 password validator stops at 128 characters, the 1.5 one at 512.
+    assert body["limits"] == {
+        "authentication_username": 128,
+        "authentication_password": 512 if rolling else 128,
+    }
+    for flag in (
+        "address_dhcpv6", "dhcpv6_no_request_dns", "dhcpv6_no_request_domain_name",
+        "ipv6_address_interface_identifier",
+    ):
+        assert body["features"][flag]["supported"] is rolling, flag
+
+
+@pytest.mark.parametrize("name", ["eth0", "pppoe", "pppoe0 ", "pppoe0\n", "pppoe0;x", "PPPOE0"])
+def test_pppoe_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, name):
+    row = ROUTERS[IDS.index("pppoe")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/pppoe/batch", json={
+            "interface": name,
+            "operations": [{"op": "set_interface_description", "value": "uplink"}],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Invalid interface name"}
+    assert state.executed == []
+
+
+def test_pppoe_batch_binds_colon_packed_prefix_delegation_values(monkeypatch, commit):
+    row = ROUTERS[IDS.index("pppoe")]
+    app, state = _client(monkeypatch, commit, row)
+    base = ["interfaces", "pppoe", "pppoe0", "dhcpv6-options", "pd", "0"]
+    with TestClient(app) as http:
+        resp = http.post("/vyos/pppoe/batch", json={
+            "interface": "pppoe0",
+            "operations": [
+                {"op": "set_dhcpv6_pd_length", "value": "0:56"},
+                {"op": "set_dhcpv6_pd_interface_sla_id", "value": "0:eth1:2"},
+                {"op": "delete_dhcpv6_pd_interface", "value": "0:eth1"},
+                {"op": "set_authentication_password", "value": "a:b:c"},
+            ],
+        })
+    assert resp.status_code == 200, resp.text
+    assert state.executed == [[
+        {"op": "set", "path": base + ["length", "56"]},
+        {"op": "set", "path": base + ["interface", "eth1", "sla-id", "2"]},
+        {"op": "delete", "path": base + ["interface", "eth1"]},
+        {"op": "set", "path": ["interfaces", "pppoe", "pppoe0", "authentication", "password", "a:b:c"]},
+    ]]
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_dhcpv6_pd_length", "value": "0"},
+    {"op": "set_dhcpv6_pd_length", "value": "0:"},
+    {"op": "set_dhcpv6_pd_interface_sla_id", "value": "0:eth1"},
+    {"op": "set_mtu"},
+    {"op": "set_mtu", "value": ""},
+    {"op": "set_nothing", "value": "1"},
+    {"op": "_mapper"},
+])
+def test_pppoe_batch_rejects_a_malformed_op(monkeypatch, commit, operation):
+    row = ROUTERS[IDS.index("pppoe")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/pppoe/batch", json={"interface": "pppoe0", "operations": [operation]})
+    assert resp.status_code == 400, resp.text
+    assert state.executed == []
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_address", "value": "dhcpv6"},
+    {"op": "delete_address", "value": "dhcpv6"},
+    {"op": "delete_addresses"},
+    {"op": "set_dhcpv6_no_request_dns"},
+    {"op": "delete_dhcpv6_no_request_domain_name"},
+    {"op": "set_ipv6_address_interface_identifier", "value": "::1"},
+])
+def test_pppoe_batch_refuses_a_1_5_leaf_on_1_4_before_any_commit(monkeypatch, commit, operation):
+    row = ROUTERS[IDS.index("pppoe")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/pppoe/batch", json={
+            "interface": "pppoe0",
+            "operations": [{"op": "set_interface_description", "value": "uplink"}, operation],
+        })
+    assert resp.status_code == 400, resp.text
+    assert "is not supported on this device" in resp.json()["detail"]
+    assert state.executed == []
+    commit["version"] = ROLLING
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/pppoe/batch", json={"interface": "pppoe0", "operations": [operation]})
+    assert resp.status_code == 200, resp.text
+    assert len(state.executed) == 1
+

@@ -4,18 +4,47 @@ PPPoE Interface Command Mapper
 Handles PPPoE (Point-to-Point Protocol over Ethernet) interface commands for VyOS.
 PPPoE is used to dial up to an upstream access concentrator (typical consumer ISP
 uplink) over an Ethernet/source interface, obtaining an IPv4 and/or IPv6 address.
+Command paths live here; the config walk is ``pppoe_config_parse``.
 """
 
-from typing import List, Dict, Any
+from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
 
 class PppoeInterfaceMapper(BaseFeatureMapper):
-    """Base PPPoE interface mapper - common paths across all versions."""
+    """PPPoE interface mapper: the leaves both lab versions have."""
+
+    # 1.5-only leaf -> every path method under it (on the 1.5 subclass).
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "address": ("get_address", "get_address_path"),
+        "dhcpv6_no_request_dns": ("get_dhcpv6_no_request_dns",),
+        "dhcpv6_no_request_domain_name": ("get_dhcpv6_no_request_domain_name",),
+        "ipv6_address_interface_identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+    }
 
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_type = "pppoe"
+
+    def versioned_interface_nodes(self) -> FrozenSet[str]:
+        """1.5-only pppoe leaves this device has.
+
+        A leaf counts when every path method below it is on this mapper.
+        Capabilities and the builder read this set instead of the version
+        string.
+        """
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def _require_interface_node(self, node: str) -> None:
+        if node not in self.versioned_interface_nodes():
+            raise ValueError(f"pppoe {node} is not supported on this device")
 
     # ========================================================================
     # Internal helpers
@@ -23,6 +52,41 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
 
     def _base(self, interface: str) -> List[str]:
         return ["interfaces", self.interface_type, interface]
+
+    # ========================================================================
+    # Value lists, defaults and limits (lab ``allowed:`` / ``node.def`` values)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def address_values(self) -> List[str]:
+        """``address`` does not exist on 1.4; the 1.5 subclass lists its values."""
+        return []
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {
+            "mtu": "1492",
+            "default_route_distance": "1",
+            "dhcpv6_pd_length": "64",
+        }
+
+    def limits(self) -> Dict[str, int]:
+        """Longest value the lab validators take, in ASCII characters.
+
+        1.4 limits the password to 128; the 1.5 subclass raises it to 512.
+        """
+        return {"authentication_username": 128, "authentication_password": 128}
+
+    # ========================================================================
+    # Config Parsing (for READ operations)
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .pppoe_config_parse import parse_config as parse_pppoe_config
+
+        return parse_pppoe_config(self, full_config)
 
     # ========================================================================
     # Basic Interface
@@ -151,17 +215,6 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["authentication"]
 
     # ========================================================================
-    # Address (VyOS 1.5+ only — "dhcpv6" request-for-address marker).
-    # Overridden in version-specific mapper; base raises to signal unsupported.
-    # ========================================================================
-
-    def get_address(self, interface: str, address: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
-
-    def get_address_path(self, interface: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
-
-    # ========================================================================
     # DHCPv6 options
     # ========================================================================
 
@@ -176,13 +229,6 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
 
     def get_dhcpv6_no_release(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "no-release"]
-
-    # 1.5-only flags — overridden in v1_5 mapper
-    def get_dhcpv6_no_request_dns(self, interface: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
-
-    def get_dhcpv6_no_request_domain_name(self, interface: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
 
     def get_dhcpv6_parameters_only(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "parameters-only"]
@@ -234,9 +280,6 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
     def get_ip_adjust_mss(self, interface: str, mss: str) -> List[str]:
         return self._base(interface) + ["ip", "adjust-mss", mss]
 
-    def get_ip_adjust_mss_clamp_mss_to_pmtu(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "adjust-mss", "clamp-mss-to-pmtu"]
-
     def get_ip_adjust_mss_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ip", "adjust-mss"]
 
@@ -259,9 +302,6 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
     def get_ipv6_adjust_mss(self, interface: str, mss: str) -> List[str]:
         return self._base(interface) + ["ipv6", "adjust-mss", mss]
 
-    def get_ipv6_adjust_mss_clamp_mss_to_pmtu(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "adjust-mss", "clamp-mss-to-pmtu"]
-
     def get_ipv6_adjust_mss_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "adjust-mss"]
 
@@ -271,16 +311,15 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
     def get_ipv6_address_autoconf(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "address", "autoconf"]
 
-    # 1.5-only — overridden in v1_5
-    def get_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
-
-    def get_ipv6_address_interface_identifier_path(self, interface: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
+    def get_ipv6_address_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address"]
 
     # ========================================================================
     # Mirror
     # ========================================================================
+
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
 
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress", destination]
@@ -293,114 +332,3 @@ class PppoeInterfaceMapper(BaseFeatureMapper):
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
-
-    # ========================================================================
-    # Config Parsing (normalized for both versions)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single PPPoE interface. Normalizes 1.4/1.5 differences."""
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_address = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-        auth_config = config.get("authentication", {}) or {}
-        dhcpv6_config = config.get("dhcpv6-options", {}) or {}
-
-        def _as_list(val: Any) -> List[str]:
-            if isinstance(val, list):
-                return val
-            if isinstance(val, str):
-                return [val]
-            return []
-
-        # Address is only a valid node on 1.5+; treat missing gracefully.
-        addresses = _as_list(config.get("address"))
-
-        # Parse DHCPv6 prefix delegation (tag node keyed by instance id)
-        pd_instances: List[Dict[str, Any]] = []
-        raw_pd = dhcpv6_config.get("pd", {}) or {}
-        if isinstance(raw_pd, dict):
-            for instance_id, pd_cfg in raw_pd.items():
-                if not isinstance(pd_cfg, dict):
-                    continue
-                pd_interfaces: List[Dict[str, Any]] = []
-                raw_ifaces = pd_cfg.get("interface", {}) or {}
-                if isinstance(raw_ifaces, dict):
-                    for iface_name, iface_cfg in raw_ifaces.items():
-                        if not isinstance(iface_cfg, dict):
-                            iface_cfg = {}
-                        pd_interfaces.append({
-                            "name": iface_name,
-                            "address": iface_cfg.get("address"),
-                            "sla_id": iface_cfg.get("sla-id"),
-                        })
-                pd_instances.append({
-                    "instance": instance_id,
-                    "length": pd_cfg.get("length"),
-                    "interfaces": pd_interfaces,
-                })
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "description": config.get("description"),
-            "disabled": "disable" in config,
-            "access_concentrator": config.get("access-concentrator"),
-            "service_name": config.get("service-name"),
-            "source_interface": config.get("source-interface"),
-            "vrf": config.get("vrf"),
-            "redirect": config.get("redirect"),
-            "connect_on_demand": "connect-on-demand" in config,
-            "default_route_distance": config.get("default-route-distance"),
-            "no_default_route": "no-default-route" in config,
-            "no_peer_dns": "no-peer-dns" in config,
-            "holdoff": config.get("holdoff"),
-            "idle_timeout": config.get("idle-timeout"),
-            "host_uniq": config.get("host-uniq"),
-            "mtu": config.get("mtu"),
-            "mru": config.get("mru"),
-            "local_address": config.get("local-address"),
-            "remote_address": config.get("remote-address"),
-            "addresses": addresses,
-            "authentication": {
-                "username": auth_config.get("username"),
-                "password": auth_config.get("password"),
-            } if auth_config else None,
-            "dhcpv6_options": {
-                "duid": dhcpv6_config.get("duid"),
-                "no_release": "no-release" in dhcpv6_config,
-                "no_request_dns": "no-request-dns" in dhcpv6_config,
-                "no_request_domain_name": "no-request-domain-name" in dhcpv6_config,
-                "parameters_only": "parameters-only" in dhcpv6_config,
-                "rapid_commit": "rapid-commit" in dhcpv6_config,
-                "temporary": "temporary" in dhcpv6_config,
-                "pd": pd_instances,
-            } if dhcpv6_config else None,
-            "ip": {
-                "adjust_mss": ip_config.get("adjust-mss"),
-                "disable_forwarding": "disable-forwarding" in ip_config,
-                "source_validation": ip_config.get("source-validation"),
-            },
-            "ipv6": {
-                "adjust_mss": ipv6_config.get("adjust-mss"),
-                "disable_forwarding": "disable-forwarding" in ipv6_config,
-                "address_autoconf": "autoconf" in ipv6_address,
-                "address_interface_identifier": ipv6_address.get("interface-identifier"),
-            },
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all PPPoE interfaces from raw config dict."""
-        interfaces = []
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-            interfaces.append(self.parse_single_interface(iface_name, iface_config))
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-        }

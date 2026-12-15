@@ -7,7 +7,7 @@ over a source Ethernet interface and obtains IPv4 and/or IPv6 addresses.
 """
 
 import logging
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field, ConfigDict
@@ -16,6 +16,9 @@ from starlette.concurrency import run_in_threadpool
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
+from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -26,6 +29,9 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/pppoe", tags=["pppoe-interface"])
 
+# The lab tag regex for `interfaces pppoe <name>` (same on 1.4 and 1.5).
+PPPOE_NAME_PATTERN = r"pppoe[0-9]+"
+
 
 # ============================================================================
 # Request / Response Models
@@ -34,6 +40,7 @@ router = APIRouter(prefix="/vyos/pppoe", tags=["pppoe-interface"])
 
 class PppoeAuthentication(BaseModel):
     username: Optional[str] = None
+    # Masked as `***` when a password is stored; never the stored value.
     password: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
@@ -111,6 +118,7 @@ class PppoeInterfaceConfig(BaseModel):
     dhcpv6_options: Optional[PppoeDhcpv6Options] = None
     ip: Optional[PppoeIpConfig] = None
     ipv6: Optional[PppoeIpv6Config] = None
+    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
 
@@ -132,7 +140,6 @@ async def get_capabilities(request: Request) -> Dict[str, Any]:
     """Return version-aware feature capabilities for PPPoE interfaces."""
     await require_read_permission(request, FeatureGroup.PPPOE)
     service = get_session_vyos_service(request)
-    from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
     builder = PppoeInterfaceBuilderMixin(version=service.get_version())
     return builder.get_capabilities()
 
@@ -144,12 +151,13 @@ async def get_config(http_request: Request, refresh: bool = False) -> PppoeInter
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("pppoe", {})
-
-        from vyos_mappers.interfaces.pppoe_versions import get_pppoe_mapper
-        mapper = get_pppoe_mapper(service.get_version())
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return PppoeInterfacesConfigResponse(**parsed)
+        mapper = cast(
+            PppoeInterfaceMapper,
+            CommandMapperRegistry.get_mapper("interface_pppoe", service.get_version()),
+        )
+        return PppoeInterfacesConfigResponse(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -169,4 +177,6 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
 
     service = get_session_vyos_service(http_request)
     batch = service.create_pppoe_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=PPPOE_NAME_PATTERN
+    )
