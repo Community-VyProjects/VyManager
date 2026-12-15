@@ -1,9 +1,11 @@
 """Response models of the leaves every ethernet-like level shares.
 
 ``interfaces ethernet`` and ``interfaces pseudo-ethernet`` have the same leaf
-tree on the interface and on each vif, vif-s and vif-c, and one config walk
+tree on the interface and on each vif, vif-s and vif-c.
+``interfaces virtual-ethernet`` has that tree on each vif, vif-s and vif-c and
+only the DHCP sections of it on the interface. One config walk
 (``vyos_mappers/interfaces/ethernet_config_parse.py``) fills these models for
-both routers.
+the three routers.
 """
 
 from typing import List, Optional
