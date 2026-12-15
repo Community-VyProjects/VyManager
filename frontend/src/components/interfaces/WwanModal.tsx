@@ -59,7 +59,6 @@ interface WwanModalProps {
 export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others, existing }: WwanModalProps) {
   const t = useTranslations("wwan");
   const te = useTranslations("ethernet");
-  const tg = useTranslations("geneve");
   const ti = useTranslations("interfaces");
   const tp = useTranslations("pppoe");
   const tc = useTranslations("common");
@@ -93,8 +92,7 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
     if (!isOwnProblem(p)) return sharedProblemText(p);
     // The username and password texts are the ones the PPPoE dialog shows.
     if (p.source === "authentication") return tp(`modal.errors.${p.key}`, p.values);
-    // The MTU rule and its text are the ones the GENEVE dialog has.
-    if (p.source === "mtu") return tg(`modal.errors.${p.key}`, p.values);
+    if (p.source === "mtu") return t(`validation.${p.key}`, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
     return t(`validation.${p.key}`);

@@ -4207,12 +4207,6 @@ function InterfacesPageInner() {
                       <p className="text-muted-foreground">
                         {searchQuery ? t("empty.wwan.noMatch") : t("empty.wwan.none")}
                       </p>
-                      {!searchQuery && (canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES)) && (
-                        <Button variant="outline" size="sm" onClick={() => openWwanModal(null)} className="mt-2 gap-2">
-                          <Plus className="h-4 w-4" />
-                          {t("create.wwanInterface")}
-                        </Button>
-                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -4265,10 +4259,10 @@ function InterfacesPageInner() {
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                 {(canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWwanModal(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWwanModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteWwan(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteWwan(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>

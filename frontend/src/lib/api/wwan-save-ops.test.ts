@@ -785,7 +785,7 @@ describe("the WWAN screen's sources", () => {
     assert.ok(modal.includes("<form noValidate onSubmit={handleSubmit}>"));
     assert.ok(modal.includes("if (!next && loading) return;"));
     assert.ok(modal.includes("setTab(problemTab(issue));"));
-    assert.ok(modal.includes('if (p.source === "mtu") return tg(`modal.errors.${p.key}`, p.values);'));
+    assert.ok(modal.includes('if (p.source === "mtu") return t(`validation.${p.key}`, p.values);'));
     assert.ok(modal.includes("lockedIdentity(original, (i) => i.name, form.name)"));
     assert.ok(modal.includes("modalWriteKind(original)"));
     assert.ok(!modal.includes('type="number"'));
@@ -815,6 +815,7 @@ describe("the WWAN screen's sources", () => {
       ["wwan", "validation.namePattern", ""],
       ["wwan", "validation.apnRequired", ""],
       ["wwan", "validation.apnInvalid", ""],
+      ["wwan", "validation.mtuNeedsIpv6Off", "{min"],
       ["wwan", "create.description", ""],
       ["wwan", "edit.title", "{name"],
       ["wwan", "edit.description", ""],
@@ -831,7 +832,6 @@ describe("the WWAN screen's sources", () => {
       ["pppoe", "modal.errors.passwordContainsMask", "{mask"],
       ["pppoe", "modal.errors.passwordNotAscii", ""],
       ["pppoe", "modal.errors.passwordTooLong", "{max"],
-      ["geneve", "modal.errors.mtuNeedsIpv6Off", "{min"],
       ["ethernet", "modal.createFailed", ""],
       ["ethernet", "modal.editFailed", ""],
       ["ethernet", "delete.title", "{name"],

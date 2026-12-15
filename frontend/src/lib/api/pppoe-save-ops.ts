@@ -12,7 +12,7 @@
  * colon-separated (`<instance>:<interface>:<value>`).
  */
 import type { PppoeBatchOperation, PppoeCapabilities, PppoeInterface } from "./pppoe";
-import { authenticationOps, authenticationProblem } from "./authentication-save-ops";
+import { authenticationOps, authenticationProblem, type AuthenticationProblemKey } from "./authentication-save-ops";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -539,13 +539,7 @@ export type PppoeProblemKey =
   | "accessConcentratorInvalid"
   | "serviceNameInvalid"
   | "redirectSelf"
-  | "authenticationIncomplete"
-  | "usernameNotAscii"
-  | "usernameTooLong"
-  | "passwordMask"
-  | "passwordContainsMask"
-  | "passwordNotAscii"
-  | "passwordTooLong"
+  | AuthenticationProblemKey
   | "mtuRange"
   | "mruRange"
   | "mruAboveMtu"
