@@ -92,10 +92,9 @@ export function WwanModal({ open, onOpenChange, onSuccess, capabilities, others,
     if (!isOwnProblem(p)) return sharedProblemText(p);
     // The username and password texts are the ones the PPPoE dialog shows.
     if (p.source === "authentication") return tp(`modal.errors.${p.key}`, p.values);
-    if (p.source === "mtu") return t(`validation.${p.key}`, p.values);
     if (p.key === "nameRequired") return tc("interfaceNameRequired");
     if (p.key === "alreadyConfigured") return tc("alreadyConfigured", { name: p.values?.name ?? "" });
-    return t(`validation.${p.key}`);
+    return t(`validation.${p.key}`, p.values);
   };
 
   /** The tab holding the field a save problem names; unloaded capabilities belong to no tab. */

@@ -6,7 +6,7 @@
     "namePattern": "The interface name must be wwan followed by a number, such as wwan0.",
     "apnRequired": "Enter the APN.",
     "apnInvalid": "The APN cannot contain spaces.",
-    "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No default link-local address and remove IPv6 addresses, DHCPv6, EUI-64 prefixes and SLAAC"
+    "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No default link-local address and remove IPv6 addresses, DHCPv6, EUI-64 prefixes and SLAAC."
   },
   "create": {
     "description": "Configure a new cellular modem interface"

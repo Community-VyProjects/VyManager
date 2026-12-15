@@ -6,7 +6,7 @@
     "namePattern": "接口名称必须为 wwan 加数字，例如 wwan0。",
     "apnRequired": "请输入 APN。",
     "apnInvalid": "APN 不能包含空格。",
-    "mtuNeedsIpv6Off": "MTU 小于 {min} 时需关闭 IPv6：启用无默认链路本地地址，并移除 IPv6 地址、DHCPv6、EUI-64 前缀和 SLAAC"
+    "mtuNeedsIpv6Off": "MTU 小于 {min} 时需关闭 IPv6：启用不使用默认链路本地地址，并移除 IPv6 地址、DHCPv6、EUI-64 前缀和 SLAAC。"
   },
   "create": {
     "description": "配置一个新的蜂窝调制解调器接口"
