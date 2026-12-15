@@ -638,7 +638,8 @@ export function DhcpFields({
 
 /**
  * Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not
- * offered, unless `offerSelf` (a level whose device takes a mirror to itself).
+ * offered, unless `offerSelf` for the mirror picks (a level whose device takes a
+ * mirror to itself); a redirect never offers it.
  */
 export function MirrorFields({
   idPrefix,
@@ -651,11 +652,11 @@ export function MirrorFields({
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const none = { label: tc("none"), value: "" };
-  const notSelf = (iface: { name: string }) => offerSelf || iface.name !== ownName;
+  const notSelf = (iface: { name: string }) => iface.name !== ownName;
   const picks = [
-    { key: "mirror_ingress", label: t("fields.mirrorIngress") },
-    { key: "mirror_egress", label: t("fields.mirrorEgress") },
-    { key: "redirect", label: t("fields.redirect") },
+    { key: "mirror_ingress", label: t("fields.mirrorIngress"), self: offerSelf },
+    { key: "mirror_egress", label: t("fields.mirrorEgress"), self: offerSelf },
+    { key: "redirect", label: t("fields.redirect"), self: false },
   ] as const;
   return (
     <div className="space-y-3">
@@ -667,7 +668,7 @@ export function MirrorFields({
             id={`${idPrefix}-${p.key}`}
             value={form[p.key]}
             onValueChange={(value) => onChange({ [p.key]: value })}
-            filter={notSelf}
+            filter={p.self ? undefined : notSelf}
             noneOption={none}
             disabled={disabled}
           />

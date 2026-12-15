@@ -2,8 +2,9 @@
 
 ``interfaces ethernet`` and ``interfaces pseudo-ethernet`` have the same leaf
 tree on the interface and on each vif, vif-s and vif-c.
-``interfaces virtual-ethernet`` has that tree on each vif, vif-s and vif-c and
-only the DHCP sections of it on the interface. One config walk
+``interfaces virtual-ethernet`` has that tree on each vif, vif-s and vif-c; its
+interface has only address, description, mtu, vrf, disable and the DHCP
+sections of it. One config walk
 (``vyos_mappers/interfaces/ethernet_config_parse.py``) fills these models for
 the three routers.
 """

@@ -191,7 +191,7 @@ export function VirtualEthernetModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? t("edit.failed") : te("modal.createFailed")));
+      setError(thrownMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
     } finally {
       setLoading(false);
     }
