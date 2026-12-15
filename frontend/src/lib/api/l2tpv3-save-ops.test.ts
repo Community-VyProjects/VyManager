@@ -560,6 +560,22 @@ describe("l2tpv3Problem", () => {
     assert.equal(key(null, v6, { others: [other({ source_address: "2001:db8::1" })] }), "sourceEndpointInUse");
   });
 
+  it("skips the UDP endpoint check while the default source port is unknown", () => {
+    const sameSource = other({ source_address: "192.0.2.1" });
+    const explicitUdp = newForm((f) => (f.encapsulation = "udp"));
+    // No capabilities: an unset port has no known value, on either side.
+    assert.equal(l2tpv3Problem(null, explicitUdp, null, { others: [sameSource] }), null);
+    const explicitPort = other({ source_address: "192.0.2.1", source_port: "5000" });
+    assert.equal(l2tpv3Problem(null, explicitUdp, null, { others: [explicitPort] }), null);
+    // Both ports typed: the clash is known without the defaults.
+    const typed = newForm((f) => {
+      f.encapsulation = "udp";
+      f.source_port = "5000";
+    });
+    const typedOther = other({ source_address: "192.0.2.1", source_port: "5000", encapsulation: "udp" });
+    assert.equal(l2tpv3Problem(null, typed, null, { others: [typedOther] })?.key, "sourceEndpointInUse");
+  });
+
   it("checks the source endpoint on edit only when the save changes it", () => {
     const sameSource = other({ source_address: "192.0.2.1" });
     // A clash already stored does not block an unrelated edit.

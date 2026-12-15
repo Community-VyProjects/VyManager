@@ -485,6 +485,7 @@ function udpEndpoint(i: SourceEndpoint, caps: Caps): string | null {
   const address = text(i.source_address);
   if (encapsulation !== UDP_ENCAPSULATION || !address) return null;
   const port = text(i.source_port) || l2tpv3Default(caps, "source_port");
+  if (!port) return null;
   return `${addressKey(address)} ${Number(port)}`;
 }
 
