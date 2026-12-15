@@ -68,8 +68,7 @@ import { sstpcService, type SstpcInterface, type SstpcCapabilities } from "@/lib
 import { SstpcModal } from "@/components/interfaces/SstpcModal";
 import { DeleteSstpcModal } from "@/components/interfaces/DeleteSstpcModal";
 import { virtualEthernetService, type VirtualEthernetInterface, type VirtualEthernetCapabilities } from "@/lib/api/virtual-ethernet";
-import { CreateVirtualEthernetModal } from "@/components/interfaces/CreateVirtualEthernetModal";
-import { EditVirtualEthernetModal } from "@/components/interfaces/EditVirtualEthernetModal";
+import { VirtualEthernetModal } from "@/components/interfaces/VirtualEthernetModal";
 import { DeleteVirtualEthernetModal } from "@/components/interfaces/DeleteVirtualEthernetModal";
 import { vppService, type VppCapabilities, type VppBondingConfig, type VppBridgeConfig, type VppGreConfig, type VppIpipConfig, type VppLoopbackConfig, type VppVxlanConfig, type VppXconnectConfig, type VppSubType, type VppAnyConfig } from "@/lib/api/vpp";
 import { ALL_VPP_SUB_TYPES, vppRemovalHold, type VppRows } from "@/lib/api/vpp-save-ops";
@@ -417,12 +416,28 @@ function InterfacesPageInner() {
 
   // Virtual-Ethernet state
   const [virtualEthernetInterfaces, setVirtualEthernetInterfaces] = useState<VirtualEthernetInterface[]>([]);
+  const [virtualEthernetNetnsNames, setVirtualEthernetNetnsNames] = useState<string[]>([]);
   const [virtualEthernetCapabilities, setVirtualEthernetCapabilities] = useState<VirtualEthernetCapabilities | null>(null);
 
   // Virtual-Ethernet Modal states
-  const [isCreateVirtualEthernetModalOpen, setIsCreateVirtualEthernetModalOpen] = useState(false);
+  // The edited or deleted interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [virtualEthernetModalOpen, setVirtualEthernetModalOpen] = useState(false);
+  const [virtualEthernetModalKey, setVirtualEthernetModalKey] = useState(0);
   const [editingVirtualEthernet, setEditingVirtualEthernet] = useState<VirtualEthernetInterface | null>(null);
+  const [deleteVirtualEthernetOpen, setDeleteVirtualEthernetOpen] = useState(false);
+  const [deleteVirtualEthernetKey, setDeleteVirtualEthernetKey] = useState(0);
   const [deletingVirtualEthernet, setDeletingVirtualEthernet] = useState<VirtualEthernetInterface | null>(null);
+  const openVirtualEthernetModal = (iface: VirtualEthernetInterface | null) => {
+    setEditingVirtualEthernet(iface);
+    setVirtualEthernetModalKey((key) => key + 1);
+    setVirtualEthernetModalOpen(true);
+  };
+  const openDeleteVirtualEthernet = (iface: VirtualEthernetInterface) => {
+    setDeletingVirtualEthernet(iface);
+    setDeleteVirtualEthernetKey((key) => key + 1);
+    setDeleteVirtualEthernetOpen(true);
+  };
 
   // VTI state
   const [vtiInterfaces, setVtiInterfaces] = useState<VtiInterface[]>([]);
@@ -552,6 +567,8 @@ function InterfacesPageInner() {
         return canWrite(FeatureGroup.PSEUDO_ETHERNET) || canWrite(FeatureGroup.INTERFACES);
       case "sstpc":
         return canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES);
+      case "virtual-ethernet":
+        return canWrite(FeatureGroup.VIRTUAL_ETHERNET) || canWrite(FeatureGroup.INTERFACES);
       case "bonding":
         return canWrite(FeatureGroup.BONDING) || canWrite(FeatureGroup.INTERFACES);
       case "bridge":
@@ -598,6 +615,20 @@ function InterfacesPageInner() {
             () => false,
           ),
       );
+      // On a reload (a pseudo-ethernet or VLAN save just changed the device), after the reads
+      // above; it re-reads the device itself only when both of them were refused.
+      const pseudoEthernetConfig = refresh
+        ? deviceRead.then((ok) => pseudoEthernetService.getConfig(!ok))
+        : pseudoEthernetService.getConfig();
+      // True once a read before the virtual-ethernet one has re-read the device.
+      const deviceReadAgain: Promise<boolean> = deviceRead.then(
+        (ok) =>
+          ok ||
+          pseudoEthernetConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
@@ -624,16 +655,18 @@ function InterfacesPageInner() {
         reads.read("bridge", bridgeService.getCapabilities()),
         reads.read("pppoe", pppoeService.getConfig()),
         reads.read("pppoe", pppoeService.getCapabilities()),
-        // On a reload (a pseudo-ethernet or VLAN save just changed the device), after the reads
-        // above; it re-reads the device itself only when both of them were refused.
-        reads.read(
-          "pseudo-ethernet",
-          refresh ? deviceRead.then((ok) => pseudoEthernetService.getConfig(!ok)) : pseudoEthernetService.getConfig(),
-        ),
+        reads.read("pseudo-ethernet", pseudoEthernetConfig),
         reads.read("pseudo-ethernet", pseudoEthernetService.getCapabilities()),
         reads.read("sstpc", sstpcService.getConfig()),
         reads.read("sstpc", sstpcService.getCapabilities()),
-        reads.read("virtual-ethernet", virtualEthernetService.getConfig()),
+        // On a reload (a virtual-ethernet or VLAN save just changed the device), after the reads
+        // above; it re-reads the device itself only when every one of them was refused.
+        reads.read(
+          "virtual-ethernet",
+          refresh
+            ? deviceReadAgain.then((ok) => virtualEthernetService.getConfig(!ok))
+            : virtualEthernetService.getConfig(),
+        ),
         reads.read("virtual-ethernet", virtualEthernetService.getCapabilities()),
         reads.read("vpp", vppService.getConfig()),
         reads.read("vpp", vppService.getCapabilities()),
@@ -679,6 +712,7 @@ function InterfacesPageInner() {
       setSstpcInterfaces(sstpcData?.interfaces ?? []);
       setSstpcCapabilities(sstpcCapData);
       setVirtualEthernetInterfaces(virtualEthernetData?.interfaces ?? []);
+      setVirtualEthernetNetnsNames(virtualEthernetData?.netns_names ?? []);
       setVirtualEthernetCapabilities(virtualEthernetCapData);
       setVppCapabilities(vppCapData);
       // Unsupported or refused: nothing of an earlier load is left in the lists.
@@ -715,7 +749,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, pseudo-ethernet or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, pseudo-ethernet, virtual-ethernet or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -2211,7 +2245,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "sstpc") {
                     setIsCreateSstpcModalOpen(true);
                   } else if (selectedType === "virtual-ethernet") {
-                    setIsCreateVirtualEthernetModalOpen(true);
+                    openVirtualEthernetModal(null);
                   } else if (selectedType === "vpp") {
                     openVppModal(null);
                   } else if (selectedType === "vti") {
@@ -3427,7 +3461,7 @@ function InterfacesPageInner() {
                       </TableHeader>
                       <TableBody>
                         {filteredVirtualEthernet.map((iface) => {
-                          const subIfaceCount = iface.vif.length + iface.vif_s.length;
+                          const subIfaceCount = iface.vif.length + iface.vif_s.reduce((count, vifS) => count + 1 + vifS.vif_c.length, 0);
                           return (
                             <TableRow key={iface.name} className="group">
                               <TableCell>
@@ -3472,7 +3506,7 @@ function InterfacesPageInner() {
                                 {iface.description || "—"}
                               </TableCell>
                               <TableCell>
-                                {iface.disabled ? (
+                                {iface.disable ? (
                                   <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">{tc("disabled")}</Badge>
                                 ) : (
                                   <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
@@ -3480,12 +3514,12 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.INTERFACES) && (
+                                  {(canWrite(FeatureGroup.VIRTUAL_ETHERNET) || canWrite(FeatureGroup.INTERFACES)) && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVirtualEthernet(iface)} aria-label={tc("edit")}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVirtualEthernetModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVirtualEthernet(iface)} aria-label={tc("delete")}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVirtualEthernet(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -3499,7 +3533,7 @@ function InterfacesPageInner() {
                     </Table>
                   </div>
                   <p className="text-sm text-muted-foreground text-center mt-3">
-                    {t("table.showingInterfaces", { shown: filteredVirtualEthernet.length, total: totalVirtualEthernet })}
+                    {t("table.showingInterfaces", { shown: filteredVirtualEthernet.length, total: virtualEthernetInterfaces.length })}
                   </p>
                 </>
               )
@@ -4591,31 +4625,28 @@ function InterfacesPageInner() {
         interfaceData={deletingSstpc}
       />
       {/* Virtual Ethernet Modals */}
-      <CreateVirtualEthernetModal
-        open={isCreateVirtualEthernetModalOpen}
-        onOpenChange={setIsCreateVirtualEthernetModalOpen}
-        onSuccess={loadData}
+      <VirtualEthernetModal
+        key={virtualEthernetModalKey}
+        open={virtualEthernetModalOpen}
+        onOpenChange={setVirtualEthernetModalOpen}
+        onSuccess={reload}
+        onVlanChange={reload}
         capabilities={virtualEthernetCapabilities}
-        existingNames={virtualEthernetInterfaces.map((i) => i.name)}
-      />
-      <EditVirtualEthernetModal
-        open={!!editingVirtualEthernet}
-        onOpenChange={(o) => !o && setEditingVirtualEthernet(null)}
-        onSuccess={() => {
-          setEditingVirtualEthernet(null);
-          loadData();
-        }}
-        interfaceData={editingVirtualEthernet}
-        capabilities={virtualEthernetCapabilities}
+        netnsNames={virtualEthernetNetnsNames}
+        others={virtualEthernetInterfaces.filter((i) => i.name !== editingVirtualEthernet?.name)}
+        // As the last load has it, so the dialog's VLAN list follows a VLAN save.
+        existing={
+          editingVirtualEthernet &&
+          (virtualEthernetInterfaces.find((i) => i.name === editingVirtualEthernet.name) ?? editingVirtualEthernet)
+        }
       />
       <DeleteVirtualEthernetModal
-        open={!!deletingVirtualEthernet}
-        onOpenChange={(o) => !o && setDeletingVirtualEthernet(null)}
-        onSuccess={() => {
-          setDeletingVirtualEthernet(null);
-          loadData();
-        }}
+        key={deleteVirtualEthernetKey}
+        open={deleteVirtualEthernetOpen}
+        onOpenChange={setDeleteVirtualEthernetOpen}
+        onSuccess={reload}
         interfaceData={deletingVirtualEthernet}
+        others={virtualEthernetInterfaces.filter((i) => i.name !== deletingVirtualEthernet?.name)}
       />
       {/* VPP Modals */}
       <VppModal

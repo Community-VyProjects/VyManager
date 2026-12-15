@@ -1,8 +1,8 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
- * its vif, vif-s and vif-c sub-interfaces (ethernet, bond or pseudo-ethernet
- * parent). The pseudo-ethernet interface level reuses the shared sub-level
- * form, normalizer, emit and checks from here.
+ * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
+ * virtual-ethernet parent). The pseudo-ethernet and virtual-ethernet interface
+ * levels reuse the shared sub-level form, normalizer, emit and checks from here.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
  * edit against the loaded config. A changed leaf is set, a cleared leaf is
@@ -35,7 +35,7 @@ import type {
   WireBatchOperation,
 } from "./types/ethernet";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { isInterfaceAddress } from "../validators/interface-address";
+import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
@@ -138,9 +138,9 @@ type SubFeature =
   | "prefix_delegation";
 
 /**
- * What the shared address/IP/DHCP/mirror fields need, for an ethernet or
- * pseudo-ethernet interface and for a VLAN of an ethernet, bond or
- * pseudo-ethernet parent.
+ * What the shared address/IP/DHCP/mirror fields need, for an ethernet,
+ * pseudo-ethernet or virtual-ethernet interface and for a VLAN of an ethernet,
+ * bond, pseudo-ethernet or virtual-ethernet parent.
  */
 export interface SubInterfaceCapabilities {
   supports: Record<SubFeature, boolean>;
@@ -151,21 +151,35 @@ export interface SubInterfaceCapabilities {
    * comma splits, so a value may not hold one.
    */
   separator: ":" | ",";
+  /** The verify rules of the parent's VLAN levels; unset: the ethernet ones. */
+  rules?: SubRules;
+  /**
+   * Whether the device takes an IPv6 network address (all-zero host bits below
+   * /127) as an interface address. Unset: the address check does not ask.
+   */
+  addressIpv6Network?: boolean;
 }
 
 /**
- * Verify rules of the DHCPv6 client that one level may lack. Both hold on an
- * ethernet interface and on every VLAN level; neither holds on the
- * pseudo-ethernet interface itself.
+ * Verify rules one level may lack. All hold on an ethernet interface and on
+ * the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The DHCPv6
+ * ones do not hold on the pseudo-ethernet interface itself; none holds on a
+ * virtual-ethernet interface or its VLAN levels.
  */
 export interface SubRules {
   /** `temporary` cannot be set together with `parameters-only`. */
   temporaryExcludesParametersOnly: boolean;
   /** A prefix delegation cannot exist without a delegated interface. */
   pdNeedsInterface: boolean;
+  /** A mirror cannot be set together with a redirect, nor point at the interface itself. */
+  mirrorVerified: boolean;
 }
 
-export const ETHERNET_SUB_RULES: SubRules = { temporaryExcludesParametersOnly: true, pdNeedsInterface: true };
+export const ETHERNET_SUB_RULES: SubRules = {
+  temporaryExcludesParametersOnly: true,
+  pdNeedsInterface: true,
+  mirrorVerified: true,
+};
 
 type Caps = EthernetCapabilities | null | undefined;
 
@@ -293,8 +307,15 @@ function ipv6Form(d: IPv6Config | null | undefined): Ipv6Form {
   return { ...flagsOf(IPV6_FLAGS, d), ...valuesOf(IPV6_VALUES, d), address_eui64: [...(d?.address_eui64 ?? [])] };
 }
 
-/** The shared leaves of a loaded interface or VLAN, or the empty form. */
-export function subForm(c: SubInterfaceConfig | null): SubForm {
+/** The leaves every level has, with those a level may lack (mac, link detect, mirror, redirect, ip, ipv6) optional. */
+export type SubFormSource = Pick<
+  SubInterfaceConfig,
+  "addresses" | "description" | "mtu" | "vrf" | "disable" | "dhcp_options" | "dhcpv6_options"
+> &
+  Partial<SubInterfaceConfig>;
+
+/** The shared leaves of a loaded interface or VLAN, or the empty form. A leaf the level lacks stays unset. */
+export function subForm(c: SubFormSource | null): SubForm {
   return {
     description: s(c?.description),
     addresses: [...(c?.addresses ?? [])],
@@ -311,6 +332,31 @@ export function subForm(c: SubInterfaceConfig | null): SubForm {
     ip: ipForm(c?.ip),
     ipv6: ipv6Form(c?.ipv6),
   };
+}
+
+/** Leaf groups of the shared form that one level may lack. */
+export type SubLeafGroup = "link" | "mirror" | "ip" | "ipv6";
+
+/**
+ * The form with the leaf groups this level lacks left unset, so they are
+ * neither checked nor sent: `link` is mac and disable-link-detect, `mirror`
+ * is mirror and redirect.
+ */
+export function withoutSubLeaves<F extends SubForm>(form: F, lacks: readonly SubLeafGroup[]): F {
+  const empty = subForm(null);
+  const out = { ...form };
+  if (lacks.includes("link")) {
+    out.mac = empty.mac;
+    out.disable_link_detect = empty.disable_link_detect;
+  }
+  if (lacks.includes("mirror")) {
+    out.mirror_ingress = empty.mirror_ingress;
+    out.mirror_egress = empty.mirror_egress;
+    out.redirect = empty.redirect;
+  }
+  if (lacks.includes("ip")) out.ip = empty.ip;
+  if (lacks.includes("ipv6")) out.ipv6 = empty.ipv6;
+  return out;
 }
 
 /** The ethernet dialog's starting form: the loaded interface, or a new one named `name`. */
@@ -718,20 +764,22 @@ function vlanIds(level: VlanLevel, f: VlanForm): string[] {
 /**
  * Ops that turn the loaded VLAN (null: none) into the form. A create starts
  * with the bare `set_vif` / `set_vif_s` / `set_vif_c`; an edit never deletes
- * and re-creates the VLAN. Run `vlanProblem` first.
+ * and re-creates the VLAN. Run `vlanProblem` first. `rules`: the verify rules
+ * of the parent's VLAN levels (the capabilities' `rules`).
  */
 export function vlanSaveOps(
   level: VlanLevel,
   original: VlanConfig | null,
   form: VlanForm,
   addressNode = true,
+  rules: SubRules = ETHERNET_SUB_RULES,
 ): EthernetOp[] {
   const a = normalizeVlan(form);
   const b = normalizeVlan(vlanForm(original, { parent: a.parent, sVlanId: a.s_vlan_id }));
   const ids = vlanIds(level, a);
   const e = new Emitter(LEVEL_PREFIX[level], ids);
   if (!original) e.ops.push({ op: `set_${LEVEL_TAG[level]}`, args: ids });
-  subOps(e, b, a, original?.mirror.configured ?? false, addressNode);
+  subOps(e, b, a, original?.mirror.configured ?? false, addressNode, rules);
   if (level === "vif") {
     e.leaf("egress_qos", b.egress_qos, a.egress_qos);
     e.leaf("ingress_qos", b.ingress_qos, a.ingress_qos);
@@ -854,6 +902,12 @@ function adjustMssOk(value: string, caps: SubInterfaceCapabilities): boolean {
   return !value || caps.values.adjust_mss_keywords.includes(value) || (/^\d+$/.test(value) && inRange(value, caps.ranges.adjust_mss));
 }
 
+/** An IPv6 network address (all-zero host bits) below /127; an all-zero-host /127 is a host pair. */
+function ipv6NetworkBelowHostRoute(value: string): boolean {
+  const net = ipv6Network(value);
+  return net !== null && net.prefix < 127;
+}
+
 /** Effective MTU of an interface (ethernet or bond parent) whose `mtu` may be unset. */
 function parentMtu(mtu: string | null | undefined): number {
   return mtu && /^\d+$/.test(mtu.trim()) ? Number(mtu.trim()) : PARENT_DEFAULT_MTU;
@@ -868,7 +922,7 @@ function setMtu(mtu: string | null | undefined): number | null {
  * Checks of the leaves every level shares. `stored` is the loaded form
  * (normalized) or null on create: an address or EUI-64 prefix already on the
  * device is not re-checked by the stricter client rules. `rules`: the level's
- * DHCPv6 verify rules.
+ * verify rules.
  */
 export function subProblem(
   stored: SubForm | null,
@@ -884,7 +938,8 @@ export function subProblem(
   if (caps.separator === "," && n.description.includes(",")) return problem("descriptionComma", "basic");
   for (const value of n.addresses) {
     if (caps.values.address_keywords.includes(value)) continue;
-    if (added(value, stored?.addresses) && !isInterfaceAddress(value)) {
+    if (!added(value, stored?.addresses)) continue;
+    if (!isInterfaceAddress(value) || (caps.addressIpv6Network === false && ipv6NetworkBelowHostRoute(value))) {
       return problem("addressInvalid", "basic", { value });
     }
   }
@@ -970,7 +1025,9 @@ export function subProblem(
   }
 
   // Mirror / redirect
-  if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect", "advanced");
+  if (rules.mirrorVerified && (n.mirror_ingress || n.mirror_egress) && n.redirect) {
+    return problem("mirrorWithRedirect", "advanced");
+  }
   return null;
 }
 
@@ -1066,7 +1123,7 @@ export function vlanProblem(
     }
   }
   const stored = original ? normalizeVlan(vlanForm(original, { parent: n.parent, sVlanId: n.s_vlan_id })) : null;
-  const shared = subProblem(stored, n, caps);
+  const shared = subProblem(stored, n, caps, caps.rules);
   if (shared) return shared;
   if (n.mtu) {
     // A vif-c is capped by its vif-s only when the vif-s sets an MTU; otherwise by the parent.

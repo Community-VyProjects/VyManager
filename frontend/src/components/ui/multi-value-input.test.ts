@@ -34,12 +34,10 @@ const CALLERS = [
   "src/components/load-balancing/HAProxyRuleModal.tsx",
   "src/components/interfaces/WwanModal.tsx",
   "src/components/interfaces/WirelessModal.tsx",
-  "src/components/interfaces/CreateVirtualEthernetModal.tsx",
 ];
 // Screens that also draw badges which are not chips (a backend's mode, a VLAN id in a table).
 const CALLERS_WITH_OTHER_BADGES = [
   "src/components/load-balancing/HAProxyServiceModal.tsx",
-  "src/components/interfaces/EditVirtualEthernetModal.tsx",
 ];
 
 function sources(dir: string): string[] {
@@ -141,12 +139,6 @@ describe("multi-value input", () => {
       ["src/components/interfaces/WirelessModal.tsx", "denyMacs", "pending.denyMac"],
       ["src/components/interfaces/WirelessModal.tsx", "addresses", "pending.address"],
       ["src/components/interfaces/WirelessModal.tsx", "ipv6Eui64", "pending.eui64"],
-      ["src/components/interfaces/CreateVirtualEthernetModal.tsx", "addresses", "addressInput"],
-      ["src/components/interfaces/CreateVirtualEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
-      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "addresses", "addressInput"],
-      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "dhcpReject", "dhcpRejectInput"],
-      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.dhcpReject", "form.dhcpRejectInput"],
-      ["src/components/interfaces/EditVirtualEthernetModal.tsx", "form.ipv6Eui64", "form.ipv6Eui64Input"],
     ];
     for (const [file, values, pending] of lists) {
       const src = read(file);
@@ -159,20 +151,7 @@ describe("multi-value input", () => {
     }
   });
 
-  it("keeps the add-box text of a VLAN sub-interface form when the form is kept", () => {
-    const veth = read("src/components/interfaces/EditVirtualEthernetModal.tsx");
-    assert.equal(veth.match(/withPendingVifLists\(newVif\)/g)?.length, 2);
-    assert.equal(veth.match(/withPendingVifLists\(newVifS\)/g)?.length, 2);
-    assert.ok(veth.includes("vif_c: [...vs.vif_c, withPendingAddress(newVifC)]"));
-    // The sub-form address chips are merged by the shared `withPendingAddress`.
-    assert.ok(veth.includes("values={form.addresses}"));
-    assert.ok(veth.includes("draft={form.addressInput}"));
-    assert.ok(veth.includes("values={newVifC.addresses}"));
-    assert.ok(veth.includes("draft={newVifC.addressInput}"));
-    assert.ok(veth.includes("...withPendingAddress(form),"));
-    // One shared merge, not a copy per modal.
-    assert.ok(veth.includes('import { withPendingAddress, withPendingValue } from "@/lib/multi-value-pending";'));
-    assert.ok(!veth.includes("function withPendingAddress"));
+  it("merges the add-box text of an address chip list with one shared helper", () => {
     const form = { vlan_id: "10", addresses: ["192.0.2.1/24"], addressInput: " dhcp " };
     assert.deepEqual(withPendingAddress(form), { vlan_id: "10", addresses: ["192.0.2.1/24", "dhcp"], addressInput: "" });
     assert.deepEqual(withPendingAddress({ ...form, addressInput: "192.0.2.1/24" }).addresses, ["192.0.2.1/24"]);
@@ -195,6 +174,25 @@ describe("multi-value input", () => {
     }
   });
 
+  it("draws the virtual-ethernet chip lists through the shared ethernet sections its level has and saves their pending text", () => {
+    const src = read("src/components/interfaces/VirtualEthernetModal.tsx");
+    // No chip editor of its own: the address and reject lists are the shared sections'.
+    assert.ok(!src.includes("MultiValueInput") && !src.includes("<Badge"));
+    for (const section of ["<AddressField", "<DhcpFields"]) assert.ok(src.includes(section), section);
+    // The interface has no ip, ipv6, mirror or redirect leaf: those sections are not mounted.
+    for (const section of ["IpFields", "MirrorFields"]) assert.ok(!src.includes(section), section);
+    assert.ok(src.includes('} from "@/components/network/EthernetSubInterfaceFields";'));
+    assert.ok(src.includes("const saved = withDrafts(form, drafts);"));
+    assert.ok(src.includes("virtualEthernetProblem(base, saved, capabilities, others)"));
+    assert.match(src, /virtualEthernetService\.saveInterface\([^)]*, saved, capabilities, others\)/);
+    // The VLANs go through the dialogs the ethernet VLANs use, not a sub-form here.
+    assert.ok(src.includes("<ComprehensiveVLANModal") && src.includes("<DeleteVLANModal"));
+    assert.ok(!/VifForm|newVif|withPending/.test(src));
+    for (const gone of ["CreateVirtualEthernetModal", "EditVirtualEthernetModal"]) {
+      assert.ok(!existsSync(join(FRONTEND, `src/components/interfaces/${gone}.tsx`)), gone);
+    }
+  });
+
   it("lets the interface pickers of the WWAN and pseudo-ethernet modals load and report their own list", () => {
     for (const file of ["WwanModal", "PseudoEthernetModal"]) {
       const src = read(`src/components/interfaces/${file}.tsx`);
@@ -204,14 +202,16 @@ describe("multi-value input", () => {
   });
 
   it("shows the save error of every converted dialog through the shared error line and keeps it open mid-save", () => {
-    // The pseudo-ethernet dialog is a form, so its Cancel is a plain button.
-    const peth = read("src/components/interfaces/PseudoEthernetModal.tsx");
-    assert.ok(peth.includes("<FormErrorLine message={error} />"));
-    assert.ok(!/AlertCircle|err instanceof Error|ScrollArea|onOpenChange=\{onOpenChange\}/.test(peth));
-    assert.ok(peth.includes("<Dialog open={open} onOpenChange={handleOpenChange}>"));
-    assert.ok(peth.includes("if (!next && loading) return;"));
-    assert.match(peth, /<Button type="button" variant="outline" onClick=\{\(\) => handleOpenChange\(false\)\} disabled=\{loading\}>/);
-    assert.match(peth, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/);
+    // The pseudo-ethernet and virtual-ethernet dialogs are forms, so their Cancel is a plain button.
+    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal"]) {
+      const src = read(`src/components/interfaces/${file}.tsx`);
+      assert.ok(src.includes("<FormErrorLine message={error} />"), file);
+      assert.ok(!/AlertCircle|err instanceof Error|ScrollArea|onOpenChange=\{onOpenChange\}/.test(src), file);
+      assert.ok(src.includes("<Dialog open={open} onOpenChange={handleOpenChange}>"), file);
+      assert.ok(src.includes("if (!next && loading) return;"), file);
+      assert.match(src, /<Button type="button" variant="outline" onClick=\{\(\) => handleOpenChange\(false\)\} disabled=\{loading\}>/, file);
+      assert.match(src, /<DialogContent className="[^"]*max-h-\[85vh\] overflow-y-auto"/, file);
+    }
     for (const file of [...CALLERS.slice(CALLERS.indexOf("src/components/pim6/Pim6RpAddressModal.tsx")), ...CALLERS_WITH_OTHER_BADGES]) {
       const src = read(file);
       assert.ok(src.includes("<FormErrorLine message={error} />"), file);
@@ -231,7 +231,6 @@ describe("multi-value input", () => {
   it("offers the address keywords on every interface address chip list from one list", () => {
     const counts: [string, number][] = [
       ["WwanModal", 1], ["WirelessModal", 1],
-      ["CreateVirtualEthernetModal", 1], ["EditVirtualEthernetModal", 3],
     ];
     for (const [file, count] of counts) {
       const src = read(`src/components/interfaces/${file}.tsx`);
@@ -240,13 +239,7 @@ describe("multi-value input", () => {
     }
   });
 
-  it("disables the chip editors of a VLAN sub-interface form with the rest of the dialog", () => {
-    const veth = read("src/components/interfaces/EditVirtualEthernetModal.tsx");
-    assert.equal(veth.match(/disabled=\{disabled\}/g)?.length, 3);
-    assert.equal(veth.match(/<VifForm\s(?:(?!\/>)[\s\S])*disabled=\{loading\}/g)?.length, 2);
-    const editors = veth.match(/<MultiValueInput\n[\s\S]*?\n\s*\/>/g) ?? [];
-    assert.ok(editors.length >= 4);
-    for (const editor of editors) assert.match(editor, /disabled=\{(loading|disabled)\}/);
+  it("disables the shared sections and VLAN controls of an interface dialog with the rest of the dialog", () => {
     // The pseudo-ethernet dialog hands its saving flag to every shared section and VLAN control.
     const peth = read("src/components/interfaces/PseudoEthernetModal.tsx");
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {
@@ -255,6 +248,15 @@ describe("multi-value input", () => {
     const vlans = peth.slice(peth.indexOf('<TabsContent value="vlans"'), peth.indexOf("</Tabs>"));
     assert.equal(vlans.match(/<Button\b/g)?.length, 3);
     assert.equal(vlans.match(/disabled=\{loading\}/g)?.length, 3);
+    // So does the virtual-ethernet dialog; its VLAN Add is also off for an end stored in a namespace.
+    const veth = read("src/components/interfaces/VirtualEthernetModal.tsx");
+    for (const section of ["AddressField", "DhcpFields"]) {
+      assert.match(veth, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
+    }
+    const vethVlans = veth.slice(veth.indexOf('<TabsContent value="vlans"'), veth.indexOf("</Tabs>"));
+    assert.equal(vethVlans.match(/<Button\b/g)?.length, 3);
+    assert.equal(vethVlans.match(/disabled=\{loading\}/g)?.length, 2);
+    assert.equal(vethVlans.match(/disabled=\{storedNetns \|\| loading\}/g)?.length, 1);
   });
 
   it("bounds and normalizes the Prometheus OSPF instance chips like the save check", () => {

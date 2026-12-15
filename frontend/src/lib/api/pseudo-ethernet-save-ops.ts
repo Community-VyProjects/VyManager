@@ -43,10 +43,14 @@ const BRIDGE_PREFIX = "br";
 
 /**
  * On the pseudo-ethernet interface itself DHCPv6 `temporary` commits beside
- * `parameters-only`, and a prefix delegation commits without an interface.
- * Its VLAN levels keep the ethernet rules.
+ * `parameters-only`, and a prefix delegation commits without an interface; the
+ * mirror rules hold. Its VLAN levels keep the ethernet rules.
  */
-const INTERFACE_RULES: SubRules = { temporaryExcludesParametersOnly: false, pdNeedsInterface: false };
+const INTERFACE_RULES: SubRules = {
+  temporaryExcludesParametersOnly: false,
+  pdNeedsInterface: false,
+  mirrorVerified: true,
+};
 
 type Caps = PseudoEthernetCapabilities | null | undefined;
 

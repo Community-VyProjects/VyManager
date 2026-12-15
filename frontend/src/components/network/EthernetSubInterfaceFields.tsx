@@ -3,8 +3,9 @@
 /**
  * Fields every ethernet level shares (the interface and its vif, vif-s and
  * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
- * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet and
- * VLAN dialogs render them; strings come from the `ethernet` catalog.
+ * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet,
+ * virtual-ethernet and VLAN dialogs render the ones their level has; strings
+ * come from the `ethernet` catalog.
  */
 
 import { useTranslations } from "next-intl";
@@ -635,12 +636,22 @@ export function DhcpFields({
 // Mirroring and redirect
 // ============================================================================
 
-/** Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not offered. */
-export function MirrorFields({ idPrefix, form, onChange, disabled, ownName }: Omit<SectionProps, "caps"> & { ownName: string }) {
+/**
+ * Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not
+ * offered, unless `offerSelf` (a level whose device takes a mirror to itself).
+ */
+export function MirrorFields({
+  idPrefix,
+  form,
+  onChange,
+  disabled,
+  ownName,
+  offerSelf = false,
+}: Omit<SectionProps, "caps"> & { ownName: string; offerSelf?: boolean }) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const none = { label: tc("none"), value: "" };
-  const notSelf = (iface: { name: string }) => iface.name !== ownName;
+  const notSelf = (iface: { name: string }) => offerSelf || iface.name !== ownName;
   const picks = [
     { key: "mirror_ingress", label: t("fields.mirrorIngress") },
     { key: "mirror_egress", label: t("fields.mirrorEgress") },

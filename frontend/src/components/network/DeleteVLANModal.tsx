@@ -34,7 +34,7 @@ interface DeleteVLANModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   target: VlanDeleteTarget | null;
-  /** The parent type's service: `ethernetService`, the bonding adapter or `pseudoEthernetService`. */
+  /** The parent type's service: `ethernetService`, the bonding adapter, `pseudoEthernetService` or `virtualEthernetService`. */
   service: VlanBatchService;
 }
 
