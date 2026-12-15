@@ -46,7 +46,7 @@ const ONLY_1_5 = [
   "ipv6_address_interface_identifier",
 ] as const;
 
-/** The nine ops a 1.4 device answers with a 400. */
+/** The nine ops a 1.4 device answers with a 400 (`delete_addresses` is never emitted at all). */
 const OPS_1_5 = [
   "set_address",
   "delete_address",
@@ -588,18 +588,18 @@ describe("ip and ipv6 sections", () => {
 });
 
 describe("address dhcpv6", () => {
-  it("sets the capability value and deletes the node with its last value", () => {
+  it("sets the capability value when checked and deletes that value when unchecked", () => {
     assert.deepEqual(
       pppoeUpdateOps(bare(), edit(bare(), (f) => { f.addresses = ["dhcpv6"]; }), CAPS15),
       [{ op: "set_address", value: "dhcpv6" }],
     );
     const on = bare({ addresses: ["dhcpv6"] });
-    assert.deepEqual(pppoeUpdateOps(on, edit(on, (f) => { f.addresses = []; }), CAPS15), [{ op: "delete_addresses" }]);
-    const two = bare({ addresses: ["dhcpv6", "other"] });
     assert.deepEqual(
-      pppoeUpdateOps(two, edit(two, (f) => { f.addresses = ["other"]; }), CAPS15),
+      pppoeUpdateOps(on, edit(on, (f) => { f.addresses = []; }), CAPS15),
       [{ op: "delete_address", value: "dhcpv6" }],
     );
+    assert.deepEqual(pppoeUpdateOps(on, pppoeForm(on), CAPS15), []);
+    assert.deepEqual(pppoeUpdateOps(bare(), pppoeForm(bare()), CAPS15), []);
   });
 
   it("is never sent to a device without the leaf", () => {
@@ -1037,8 +1037,13 @@ describe("source locks", () => {
     }
   });
 
-  it("never names the three ops the device rejects", () => {
-    for (const op of ["delete_source_interface", "delete_authentication_username", "delete_authentication_password"]) {
+  it("never names the three ops the device rejects, nor the address node delete", () => {
+    for (const op of [
+      "delete_source_interface",
+      "delete_authentication_username",
+      "delete_authentication_password",
+      "delete_addresses",
+    ]) {
       assert.equal(saveOps.includes(`"${op}"`), false, op);
     }
   });
@@ -1056,7 +1061,13 @@ describe("source locks", () => {
 
   it("reads lists, defaults and gates from the capabilities", () => {
     assert.equal(modal.includes('names={pppoeValues(capabilities, "source_validation")}'), true);
-    assert.equal(modal.includes("SelectItem"), false);
+    // The only literal Select is adjust-mss: none, the keyword, custom.
+    assert.equal(modal.split("<SelectItem ").length, 4);
+    for (const item of ['value="none"', 'value="keyword"', 'value="custom"']) {
+      assert.equal(modal.includes(`<SelectItem ${item}>`), true, item);
+    }
+    assert.equal(modal.includes("onChange(v === \"keyword\" ? CLAMP_MSS_TO_PMTU : \"\");"), true);
+    assert.equal(modal.includes("Checkbox id={`${id}-clamp`}"), false);
     assert.equal(modal.includes('type="number"'), false);
     assert.equal(modal.includes("<form noValidate"), true);
     assert.equal(modal.includes("<FormErrorLine message={error} />"), true);
@@ -1078,6 +1089,18 @@ describe("source locks", () => {
       assert.equal(source.includes("onOpenChange={onOpenChange}"), false);
       assert.equal(source.includes("instanceof Error"), false);
     }
+  });
+
+  it("offers every interface but itself as the source interface", () => {
+    const start = modal.indexOf('id="pppoe-source"');
+    assert.notEqual(start, -1);
+    const select = modal.slice(start, modal.indexOf("/>", start));
+    assert.equal(select.includes("filter={notSelf}"), true);
+    assert.equal(select.includes("interfaces="), false);
+    assert.equal(select.includes("placeholder="), false);
+    assert.equal(modal.includes("availableEthernet"), false);
+    assert.equal(page.includes("pppoeSourceInterfaces"), false);
+    assert.equal(page.includes("availableEthernet"), false);
   });
 
   it("remounts both dialogs per open from the page", () => {

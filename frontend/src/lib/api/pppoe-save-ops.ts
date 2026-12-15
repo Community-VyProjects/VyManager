@@ -213,8 +213,8 @@ export function pppoeForm(existing: PppoeInterface | null, existingNames: string
 /**
  * The id of a new prefix-delegation row: the lowest number that neither a
  * current row nor a loaded instance uses. A loaded instance the edit removed
- * keeps its id reserved, or the diff would treat the new row as that instance
- * and leave its stored children on it.
+ * keeps its id reserved, or the diff would treat the new row as an edit of the
+ * stored instance instead of a delete plus a create.
  */
 export function nextPdInstance(rows: PppoePdInstanceForm[], loaded: PppoePdInstanceForm[] = []): string {
   const used = new Set<number>();
@@ -364,12 +364,8 @@ function authenticationOps(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeFor
   if (a.password && a.password !== MASKED_SECRET) ops.push(op("set_authentication_password", a.password));
 }
 
-/** The `address` multi leaf: the last value removed deletes the node. */
+/** The `address` multi leaf: a removed value is deleted by its value path, an added one is set. */
 function addressOps(ops: PppoeBatchOperation[], before: string[], after: string[]): void {
-  if (before.length > 0 && after.length === 0) {
-    ops.push(op("delete_addresses"));
-    return;
-  }
   for (const v of before) if (!after.includes(v)) ops.push(op("delete_address", v));
   for (const v of after) if (!before.includes(v)) ops.push(op("set_address", v));
 }

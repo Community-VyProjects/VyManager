@@ -12,7 +12,7 @@
     "editTitle": "编辑 PPPoE 客户端接口",
     "createTitle": "创建 PPPoE 客户端接口",
     "editDescription": "正在编辑接口 <code>{name}</code>",
-    "createDescription": "通过以太网源接口拨号连接到上游接入集中器。",
+    "createDescription": "通过源接口拨号连接到上游接入集中器。",
     "createInterface": "创建接口",
     "defaultPlaceholder": "{value}（默认）",
     "examplePlaceholder": "例如 {value}",
@@ -28,7 +28,7 @@
       "usernameNotAscii": "用户名只能包含 ASCII 字符",
       "usernameTooLong": "用户名最多 {max} 个字符",
       "passwordMask": "{mask} 代表已保存的密码，不能设置为密码",
-      "passwordContainsMask": "密码中仍包含代表已保存密码的 {mask}。请清空该字段并输入新密码。如果新密码确实包含 {mask}，请先清空用户名和密码并保存，然后再重新设置",
+      "passwordContainsMask": "保持该字段不变以保留已保存的密码，或输入不含 {mask} 的密码",
       "passwordNotAscii": "密码只能包含 ASCII 字符",
       "passwordTooLong": "密码最多 {max} 个字符",
       "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
@@ -66,7 +66,6 @@
   },
   "basic": {
     "interfaceName": "接口名称",
-    "sourcePlaceholder": "选择以太网或 VLAN 接口",
     "accessConcentrator": "接入集中器",
     "serviceName": "服务名称",
     "redirectInterface": "重定向接口",
@@ -82,15 +81,15 @@
     "hostUniq": "Host-Uniq（十六进制）"
   },
   "routing": {
-    "connectOnDemand": "按需拨号（仅在有流量发送时拨号）",
+    "connectOnDemand": "按需拨号",
     "noDefaultRoute": "不安装默认路由",
     "defaultRouteDistance": "默认路由距离",
     "noPeerDns": "不使用对端提供的 DNS 服务器"
   },
   "ip": {
     "adjustMss": "调整 MSS",
-    "adjustMssIpv6": "调整 MSS（IPv6）",
-    "clampToPmtu": "钳制到 PMTU",
+    "mssClamp": "按路径 MTU 钳制",
+    "mssCustom": "自定义 MSS 值",
     "disableIpv4Forwarding": "在此接口上禁用 IPv4 转发",
     "sourceValidation": "源地址验证",
     "sourceValidationOptions": {

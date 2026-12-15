@@ -1,6 +1,7 @@
 """Golden (method, args, op, expected_path) cases for PppoeInterfaceBuilderMixin.
 
-Every row was committed on 1.4.3 (100.64.64.4) and 1.5 rolling (100.64.64.5)
+The COMMON_CASES rows were committed on 1.4.3 (100.64.64.4) and 1.5 rolling
+(100.64.64.5), the V15_ONLY_CASES rows on 1.5 only (1.4 has no such leaves),
 with these sample values (dummies dum91-dum93 and VRF T-red as prerequisites),
 except the required-leaf deletes VyOS refuses alone: ``delete_source_interface``
 and the single ``authentication`` leaf deletes. Edit the tables directly if the

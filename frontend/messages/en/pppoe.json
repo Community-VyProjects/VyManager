@@ -12,7 +12,7 @@
     "editTitle": "Edit PPPoE Interface",
     "createTitle": "Create PPPoE Interface",
     "editDescription": "Editing interface <code>{name}</code>",
-    "createDescription": "Dial up to an upstream access concentrator over an Ethernet source interface.",
+    "createDescription": "Dial up to an upstream access concentrator over a source interface.",
     "createInterface": "Create Interface",
     "defaultPlaceholder": "{value} (default)",
     "examplePlaceholder": "e.g. {value}",
@@ -28,7 +28,7 @@
       "usernameNotAscii": "Username may only contain ASCII characters",
       "usernameTooLong": "Username must be at most {max} characters",
       "passwordMask": "{mask} stands for a stored password and cannot be set as the password",
-      "passwordContainsMask": "The password still contains {mask}, which stands for the stored password. Clear the field and type the new password. If the new password really contains {mask}, clear both the username and the password, save, and then set them again",
+      "passwordContainsMask": "Leave the field untouched to keep the stored password, or type a password without {mask}",
       "passwordNotAscii": "Password may only contain ASCII characters",
       "passwordTooLong": "Password must be at most {max} characters",
       "mtuRange": "MTU must be between {min} and {max}",
@@ -66,7 +66,6 @@
   },
   "basic": {
     "interfaceName": "Interface Name",
-    "sourcePlaceholder": "Select ethernet or VLAN",
     "accessConcentrator": "Access Concentrator",
     "serviceName": "Service Name",
     "redirectInterface": "Redirect Interface",
@@ -82,15 +81,15 @@
     "hostUniq": "Host-Uniq (hex)"
   },
   "routing": {
-    "connectOnDemand": "Connect on demand (dial only when traffic is sent)",
+    "connectOnDemand": "Connect on demand",
     "noDefaultRoute": "Do not install a default route",
     "defaultRouteDistance": "Default Route Distance",
     "noPeerDns": "Do not use peer-provided DNS servers"
   },
   "ip": {
     "adjustMss": "Adjust MSS",
-    "adjustMssIpv6": "Adjust MSS (IPv6)",
-    "clampToPmtu": "Clamp to PMTU",
+    "mssClamp": "Clamp to path MTU",
+    "mssCustom": "Custom MSS value",
     "disableIpv4Forwarding": "Disable IPv4 forwarding on this interface",
     "sourceValidation": "Source Validation",
     "sourceValidationOptions": {
