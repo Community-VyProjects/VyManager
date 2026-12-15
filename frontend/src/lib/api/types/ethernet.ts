@@ -234,6 +234,12 @@ export type EthernetRangeKey =
   | "coalesce_usecs"
   | "coalesce_count";
 
+/** The value lists the shared sub-interface fields read; every parent type serves them. */
+export type SubInterfaceValueLists = Omit<EthernetValueLists, "duplex" | "speed">;
+
+/** The bounds the shared sub-interface fields and checks read. */
+export type SubInterfaceRangeKey = Exclude<EthernetRangeKey, "ring_buffer" | "coalesce_usecs" | "coalesce_count">;
+
 export interface EthernetCapabilities {
   version: string;
   features: Record<EthernetFeature, { supported: boolean; description: string }>;
@@ -295,14 +301,14 @@ export interface VyOSResponse {
 
 /**
  * What the shared VLAN modals need from the parent's service: `ethernetService`
- * for ethernet VLANs, the bonding adapter for bond VLANs. A rejected commit
- * throws; an empty op list posts nothing.
+ * for ethernet VLANs, the bonding adapter for bond VLANs, `pseudoEthernetService`
+ * for pseudo-ethernet VLANs. A rejected commit throws; an empty op list posts nothing.
  */
 export interface VlanBatchService {
   batchConfigure(parent: string, operations: EthernetOp[]): Promise<VyOSResponse>;
 }
 
-/** A parent interface as the VLAN modals read it (ethernet or bond). */
+/** A parent interface as the VLAN modals read it (ethernet, bond or pseudo-ethernet). */
 export interface VlanParent {
   name: string;
   description: string | null;

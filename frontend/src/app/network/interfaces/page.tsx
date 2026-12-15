@@ -62,8 +62,7 @@ import { pppoeService, type PppoeInterface, type PppoeCapabilities } from "@/lib
 import { PppoeModal } from "@/components/interfaces/PppoeModal";
 import { DeletePppoeModal } from "@/components/interfaces/DeletePppoeModal";
 import { pseudoEthernetService, type PseudoEthernetInterface, type PseudoEthernetCapabilities } from "@/lib/api/pseudo-ethernet";
-import { CreatePseudoEthernetModal } from "@/components/interfaces/CreatePseudoEthernetModal";
-import { EditPseudoEthernetModal } from "@/components/interfaces/EditPseudoEthernetModal";
+import { PseudoEthernetModal } from "@/components/interfaces/PseudoEthernetModal";
 import { DeletePseudoEthernetModal } from "@/components/interfaces/DeletePseudoEthernetModal";
 import { sstpcService, type SstpcInterface, type SstpcCapabilities } from "@/lib/api/sstpc";
 import { SstpcModal } from "@/components/interfaces/SstpcModal";
@@ -388,9 +387,24 @@ function InterfacesPageInner() {
   const [pseudoEthernetCapabilities, setPseudoEthernetCapabilities] = useState<PseudoEthernetCapabilities | null>(null);
 
   // Pseudo-Ethernet Modal states
-  const [isCreatePseudoEthernetModalOpen, setIsCreatePseudoEthernetModalOpen] = useState(false);
+  // The edited or deleted interface stays set after close, so the dialog keeps
+  // its text while it animates out; the key remounts the dialog on every open.
+  const [pseudoEthernetModalOpen, setPseudoEthernetModalOpen] = useState(false);
+  const [pseudoEthernetModalKey, setPseudoEthernetModalKey] = useState(0);
   const [editingPseudoEthernet, setEditingPseudoEthernet] = useState<PseudoEthernetInterface | null>(null);
+  const [deletePseudoEthernetOpen, setDeletePseudoEthernetOpen] = useState(false);
+  const [deletePseudoEthernetKey, setDeletePseudoEthernetKey] = useState(0);
   const [deletingPseudoEthernet, setDeletingPseudoEthernet] = useState<PseudoEthernetInterface | null>(null);
+  const openPseudoEthernetModal = (iface: PseudoEthernetInterface | null) => {
+    setEditingPseudoEthernet(iface);
+    setPseudoEthernetModalKey((key) => key + 1);
+    setPseudoEthernetModalOpen(true);
+  };
+  const openDeletePseudoEthernet = (iface: PseudoEthernetInterface) => {
+    setDeletingPseudoEthernet(iface);
+    setDeletePseudoEthernetKey((key) => key + 1);
+    setDeletePseudoEthernetOpen(true);
+  };
 
   // SSTPC state
   const [sstpcInterfaces, setSstpcInterfaces] = useState<SstpcInterface[]>([]);
@@ -534,6 +548,8 @@ function InterfacesPageInner() {
         return canWrite(FeatureGroup.TUNNEL) || canWrite(FeatureGroup.INTERFACES);
       case "pppoe":
         return canWrite(FeatureGroup.PPPOE) || canWrite(FeatureGroup.INTERFACES);
+      case "pseudo-ethernet":
+        return canWrite(FeatureGroup.PSEUDO_ETHERNET) || canWrite(FeatureGroup.INTERFACES);
       case "sstpc":
         return canWrite(FeatureGroup.SSTPC) || canWrite(FeatureGroup.INTERFACES);
       case "bonding":
@@ -570,6 +586,18 @@ function InterfacesPageInner() {
         () => true,
         () => false,
       );
+      // On a reload, after the ethernet read has re-read the device, so the device is read
+      // once; the bonding read re-reads it itself only when the ethernet read was refused.
+      const bondingConfig = refresh ? ethernetRead.then((ok) => bondingService.getConfig(!ok)) : bondingService.getConfig();
+      // True once either read before this one has re-read the device.
+      const deviceRead: Promise<boolean> = ethernetRead.then(
+        (ok) =>
+          ok ||
+          bondingConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
@@ -590,18 +618,18 @@ function InterfacesPageInner() {
         reads.read("loopback", loopbackService.getCapabilities()),
         reads.read("macsec", macsecService.getConfig()),
         reads.read("macsec", macsecService.getCapabilities()),
-        // On a reload, after the ethernet read has re-read the device, so the device is read
-        // once; the bonding read re-reads it itself only when the ethernet read was refused.
-        reads.read(
-          "bonding",
-          refresh ? ethernetRead.then((ok) => bondingService.getConfig(!ok)) : bondingService.getConfig(),
-        ),
+        reads.read("bonding", bondingConfig),
         reads.read("bonding", bondingService.getCapabilities()),
         reads.read("bridge", bridgeService.getConfig()),
         reads.read("bridge", bridgeService.getCapabilities()),
         reads.read("pppoe", pppoeService.getConfig()),
         reads.read("pppoe", pppoeService.getCapabilities()),
-        reads.read("pseudo-ethernet", pseudoEthernetService.getConfig()),
+        // On a reload (a pseudo-ethernet or VLAN save just changed the device), after the reads
+        // above; it re-reads the device itself only when both of them were refused.
+        reads.read(
+          "pseudo-ethernet",
+          refresh ? deviceRead.then((ok) => pseudoEthernetService.getConfig(!ok)) : pseudoEthernetService.getConfig(),
+        ),
         reads.read("pseudo-ethernet", pseudoEthernetService.getCapabilities()),
         reads.read("sstpc", sstpcService.getConfig()),
         reads.read("sstpc", sstpcService.getCapabilities()),
@@ -687,7 +715,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, pseudo-ethernet or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -1157,6 +1185,8 @@ function InterfacesPageInner() {
     );
   });
 
+  // The mode in effect: the set one, or the device default while the leaf is unset.
+  const pseudoEthernetMode = (iface: PseudoEthernetInterface) => iface.mode || pseudoEthernetCapabilities?.defaults.mode || "";
   const filteredPseudoEthernet = pseudoEthernetInterfaces.filter((iface) => {
     if (searchQuery === "") return true;
     const q = searchQuery.toLowerCase();
@@ -2177,7 +2207,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "pppoe") {
                     openPppoeModal(null);
                   } else if (selectedType === "pseudo-ethernet") {
-                    setIsCreatePseudoEthernetModalOpen(true);
+                    openPseudoEthernetModal(null);
                   } else if (selectedType === "sstpc") {
                     setIsCreateSstpcModalOpen(true);
                   } else if (selectedType === "virtual-ethernet") {
@@ -3228,14 +3258,14 @@ function InterfacesPageInner() {
                               )}
                             </TableCell>
                             <TableCell>
-                              {iface.mode ? (
+                              {pseudoEthernetMode(iface) ? (
                                 <Badge variant="outline" className={
-                                  iface.mode === "private" ? "bg-muted/50 text-muted-foreground border-muted-foreground/20 text-xs" :
-                                  iface.mode === "vepa" ? "bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs" :
-                                  iface.mode === "bridge" ? "bg-green-500/10 text-green-500 border-green-500/20 text-xs" :
+                                  pseudoEthernetMode(iface) === "private" ? "bg-muted/50 text-muted-foreground border-muted-foreground/20 text-xs" :
+                                  pseudoEthernetMode(iface) === "vepa" ? "bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs" :
+                                  pseudoEthernetMode(iface) === "bridge" ? "bg-green-500/10 text-green-500 border-green-500/20 text-xs" :
                                   "bg-orange-500/10 text-orange-500 border-orange-500/20 text-xs"
                                 }>
-                                  {iface.mode}
+                                  {pseudoEthernetMode(iface)}
                                 </Badge>
                               ) : (
                                 <span className="text-muted-foreground">—</span>
@@ -3259,7 +3289,7 @@ function InterfacesPageInner() {
                               {iface.description || "—"}
                             </TableCell>
                             <TableCell>
-                              {iface.disabled ? (
+                              {iface.disable ? (
                                 <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">{tc("disabled")}</Badge>
                               ) : (
                                 <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">{tc("enabled")}</Badge>
@@ -3267,12 +3297,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {(canWrite(FeatureGroup.PSEUDO_ETHERNET) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingPseudoEthernet(iface)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openPseudoEthernetModal(iface)} aria-label={tc("edit")}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingPseudoEthernet(iface)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeletePseudoEthernet(iface)} aria-label={tc("delete")}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4513,32 +4543,25 @@ function InterfacesPageInner() {
         interfaceData={deletingPppoe}
       />
       {/* Pseudo-Ethernet Modals */}
-      <CreatePseudoEthernetModal
-        open={isCreatePseudoEthernetModalOpen}
-        onOpenChange={setIsCreatePseudoEthernetModalOpen}
-        onSuccess={loadData}
-        availableInterfaces={interfaces}
+      <PseudoEthernetModal
+        key={pseudoEthernetModalKey}
+        open={pseudoEthernetModalOpen}
+        onOpenChange={setPseudoEthernetModalOpen}
+        onSuccess={reload}
+        onVlanChange={reload}
         capabilities={pseudoEthernetCapabilities}
-        existingNames={pseudoEthernetInterfaces.map((i) => i.name)}
-      />
-      <EditPseudoEthernetModal
-        open={!!editingPseudoEthernet}
-        onOpenChange={(o) => !o && setEditingPseudoEthernet(null)}
-        onSuccess={() => {
-          setEditingPseudoEthernet(null);
-          loadData();
-        }}
-        interfaceData={editingPseudoEthernet}
-        availableInterfaces={interfaces}
-        capabilities={pseudoEthernetCapabilities}
+        others={pseudoEthernetInterfaces.filter((i) => i.name !== editingPseudoEthernet?.name)}
+        // As the last load has it, so the dialog's VLAN list follows a VLAN save.
+        existing={
+          editingPseudoEthernet &&
+          (pseudoEthernetInterfaces.find((i) => i.name === editingPseudoEthernet.name) ?? editingPseudoEthernet)
+        }
       />
       <DeletePseudoEthernetModal
-        open={!!deletingPseudoEthernet}
-        onOpenChange={(o) => !o && setDeletingPseudoEthernet(null)}
-        onSuccess={() => {
-          setDeletingPseudoEthernet(null);
-          loadData();
-        }}
+        key={deletePseudoEthernetKey}
+        open={deletePseudoEthernetOpen}
+        onOpenChange={setDeletePseudoEthernetOpen}
+        onSuccess={reload}
         interfaceData={deletingPseudoEthernet}
       />
       {/* SSTPC Modals */}
