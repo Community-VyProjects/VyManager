@@ -263,6 +263,10 @@ class PseudoEthernetInterfaceBuilderMixin(BatchBuilder):
     def delete_dhcpv6_options_temporary(self, interface: str) -> "PseudoEthernetInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_dhcpv6_options_temporary(interface))
 
+    def set_dhcpv6_options_pd(self, interface: str, pd_id: str) -> "PseudoEthernetInterfaceBuilderMixin":
+        """A prefix delegation with nothing under it (commits on the interface itself, not on a sub-interface)."""
+        return self.add_set(self._mapper().get_dhcpv6_options_pd(interface, pd_id))
+
     def delete_dhcpv6_options_pd(self, interface: str, pd_id: str) -> "PseudoEthernetInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_dhcpv6_options_pd(interface, pd_id))
 

@@ -40,6 +40,7 @@ COMMON_CASES = [
     ('delete_dhcpv6_options_duid', ('peth0',), 'delete', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'duid']),
     ('delete_dhcpv6_options_no_release', ('peth0',), 'delete', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'no-release']),
     ('delete_dhcpv6_options_parameters_only', ('peth0',), 'delete', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'parameters-only']),
+    ('set_dhcpv6_options_pd', ('peth0', '0'), 'set', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'pd', '0']),
     ('delete_dhcpv6_options_pd', ('peth0', '0'), 'delete', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'pd', '0']),
     ('delete_dhcpv6_options_pd_interface', ('peth0', '0', 'dum0'), 'delete', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'pd', '0', 'interface', 'dum0']),
     ('delete_dhcpv6_options_pd_interface_address', ('peth0', '0', 'dum0'), 'delete', ['interfaces', 'pseudo-ethernet', 'peth0', 'dhcpv6-options', 'pd', '0', 'interface', 'dum0', 'address']),
@@ -519,6 +520,8 @@ OWN_OPS = {
     "set_source_interface", "delete_source_interface",
     "set_mode", "delete_mode",
     "set_anycast_gateway", "delete_anycast_gateway",
+    # A bare `dhcpv6-options pd <id>` commits on a pseudo-ethernet interface (not on ethernet).
+    "set_dhcpv6_options_pd",
 }
 # Ethernet leaves the pseudo-ethernet tree does not have on either lab.
 ETHERNET_ONLY = re.compile(
