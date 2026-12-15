@@ -61,9 +61,9 @@ interface ComprehensiveVLANModalProps {
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: SubInterfaceCapabilities | null;
-  /** The parents a VLAN may sit on (ethernet, bond or pseudo-ethernet interfaces). */
+  /** The parents a VLAN may sit on (ethernet, bond, pseudo-ethernet or virtual-ethernet interfaces). */
   parents: VlanParent[];
-  /** The parent type's service: `ethernetService`, the bonding adapter or `pseudoEthernetService`. */
+  /** The parent type's service: `ethernetService`, the bonding adapter, `pseudoEthernetService` or `virtualEthernetService`. */
   service: VlanBatchService;
   /** The VLAN being edited; null to create one. */
   existing: VlanRow | null;
@@ -125,7 +125,7 @@ export function ComprehensiveVLANModal({
     try {
       await service.batchConfigure(
         saved.parent.trim(),
-        vlanSaveOps(level, original, saved, capabilities?.supports.ipv6_address_node === true),
+        vlanSaveOps(level, original, saved, capabilities?.supports.ipv6_address_node === true, capabilities?.rules),
       );
       onOpenChange(false);
       onSuccess();
@@ -335,7 +335,14 @@ export function ComprehensiveVLANModal({
           </TabsContent>
 
           <TabsContent value="advanced" className="mt-4">
-            <MirrorFields idPrefix="vlan" form={form} onChange={updateSub} disabled={loading} ownName={ownName} />
+            <MirrorFields
+              idPrefix="vlan"
+              form={form}
+              onChange={updateSub}
+              disabled={loading}
+              ownName={ownName}
+              offerSelf={capabilities?.rules?.mirrorVerified === false}
+            />
           </TabsContent>
         </Tabs>
 

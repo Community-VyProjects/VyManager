@@ -3,8 +3,9 @@
 /**
  * Fields every ethernet level shares (the interface and its vif, vif-s and
  * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
- * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet and
- * VLAN dialogs render them; strings come from the `ethernet` catalog.
+ * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet,
+ * virtual-ethernet and VLAN dialogs render the ones their level has; strings
+ * come from the `ethernet` catalog.
  */
 
 import { useTranslations } from "next-intl";
@@ -635,16 +636,27 @@ export function DhcpFields({
 // Mirroring and redirect
 // ============================================================================
 
-/** Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not offered. */
-export function MirrorFields({ idPrefix, form, onChange, disabled, ownName }: Omit<SectionProps, "caps"> & { ownName: string }) {
+/**
+ * Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not
+ * offered, unless `offerSelf` for the mirror picks (a level whose device takes a
+ * mirror to itself); a redirect never offers it.
+ */
+export function MirrorFields({
+  idPrefix,
+  form,
+  onChange,
+  disabled,
+  ownName,
+  offerSelf = false,
+}: Omit<SectionProps, "caps"> & { ownName: string; offerSelf?: boolean }) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const none = { label: tc("none"), value: "" };
   const notSelf = (iface: { name: string }) => iface.name !== ownName;
   const picks = [
-    { key: "mirror_ingress", label: t("fields.mirrorIngress") },
-    { key: "mirror_egress", label: t("fields.mirrorEgress") },
-    { key: "redirect", label: t("fields.redirect") },
+    { key: "mirror_ingress", label: t("fields.mirrorIngress"), self: offerSelf },
+    { key: "mirror_egress", label: t("fields.mirrorEgress"), self: offerSelf },
+    { key: "redirect", label: t("fields.redirect"), self: false },
   ] as const;
   return (
     <div className="space-y-3">
@@ -656,7 +668,7 @@ export function MirrorFields({ idPrefix, form, onChange, disabled, ownName }: Om
             id={`${idPrefix}-${p.key}`}
             value={form[p.key]}
             onValueChange={(value) => onChange({ [p.key]: value })}
-            filter={notSelf}
+            filter={p.self ? undefined : notSelf}
             noneOption={none}
             disabled={disabled}
           />

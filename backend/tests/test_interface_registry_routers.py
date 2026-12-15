@@ -1,4 +1,4 @@
-"""GENEVE, input, L2TPv3, loopback, MACsec, PPPoE, pseudo-ethernet, SSTPC and VTI routers: registry mapper, 400 passthrough, batch off the loop.
+"""GENEVE, input, L2TPv3, loopback, MACsec, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet and VTI routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -24,6 +24,7 @@ from vyos_builders.interfaces.macsec import MacsecInterfaceBuilderMixin
 from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
 from vyos_builders.interfaces.pseudo_ethernet import PseudoEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
+from vyos_builders.interfaces.virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
@@ -52,6 +53,8 @@ ROUTERS = [
      PseudoEthernetInterfaceBuilderMixin, "PSEUDO_ETHERNET"),
     ("sstpc", "/vyos/sstpc", "sstpc", "sstpc0", None,
      SstpcInterfaceBuilderMixin, "SSTPC"),
+    ("virtual_ethernet", "/vyos/virtual-ethernet", "virtual-ethernet", "veth0", "create_virtual_ethernet_batch",
+     VirtualEthernetInterfaceBuilderMixin, "VIRTUAL_ETHERNET"),
     ("vti", "/vyos/vti", "vti", "vti0", "create_vti_batch",
      VtiInterfaceBuilderMixin, "VTI"),
 ]

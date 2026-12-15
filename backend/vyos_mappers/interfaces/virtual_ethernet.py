@@ -1,24 +1,117 @@
 """
-Virtual Ethernet Interface Command Mapper
+Virtual-Ethernet (veth pair) Interface Mapper
 
-Handles virtual-ethernet (veth pair) interface commands for VyOS.
-A virtual-ethernet interface is one end of a kernel veth pair, commonly
-used for connecting network namespaces or containers.
+Paths for ``interfaces virtual-ethernet <vethN>`` (one end of a kernel veth
+pair) and its ``vif``, ``vif-s`` and ``vif-s <s> vif-c`` sub-interfaces. The
+interface itself holds only address, description, mtu, vrf, disable,
+dhcp-options, dhcpv6-options and peer-name; the sub-interfaces hold the leaf
+set ethernet sub-interfaces have. The leaves both VyOS 1.4 and 1.5 have live
+here. The leaves only 1.5 has (``netns`` on the interface,
+``dhcpv6-options no-request-dns`` / ``no-request-domain-name`` at every level
+and ``ipv6 address interface-identifier`` on every vif, vif-s and vif-c) are
+path methods on ``virtual_ethernet_versions.v1_5.VirtualEthernetMapper_v1_5``;
+capabilities and the builder read ``versioned_interface_nodes()`` instead of
+the version string.
 """
 
-from typing import List
+from typing import Any, Dict, FrozenSet, List, Tuple
+
 from ..base import BaseFeatureMapper
+
+# ``interfaces virtual-ethernet`` tag syntax and the ``peer-name`` value syntax
+# on both labs (node.def validate-value regex).
+VIRTUAL_ETHERNET_NAME_PATTERN = r"veth[0-9]+"
 
 
 class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
-    """Base virtual-ethernet interface mapper — common paths for all versions."""
+    """Virtual-ethernet interface paths shared by VyOS 1.4 and 1.5."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-        self.interface_type = "virtual-ethernet"
+    interface_type = "virtual-ethernet"
+
+    # Every path method under a node only some versions have. A node counts as
+    # present when all of its methods are on this mapper.
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "dhcpv6-options no-request-dns": (
+            "get_dhcpv6_options_no_request_dns",
+            "get_vif_dhcpv6_options_no_request_dns",
+            "get_vif_s_dhcpv6_options_no_request_dns",
+            "get_vif_c_dhcpv6_options_no_request_dns",
+        ),
+        "dhcpv6-options no-request-domain-name": (
+            "get_dhcpv6_options_no_request_domain_name",
+            "get_vif_dhcpv6_options_no_request_domain_name",
+            "get_vif_s_dhcpv6_options_no_request_domain_name",
+            "get_vif_c_dhcpv6_options_no_request_domain_name",
+        ),
+        "netns": (
+            "get_netns",
+            "get_netns_path",
+        ),
+        "ipv6 address interface-identifier": (
+            "get_vif_ipv6_address_interface_identifier",
+            "get_vif_ipv6_address_interface_identifier_path",
+            "get_vif_s_ipv6_address_interface_identifier",
+            "get_vif_s_ipv6_address_interface_identifier_path",
+            "get_vif_c_ipv6_address_interface_identifier",
+            "get_vif_c_ipv6_address_interface_identifier_path",
+        ),
+    }
+
+    def versioned_interface_nodes(self) -> FrozenSet[str]:
+        """Version-only virtual-ethernet nodes this device has."""
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def _require_interface_node(self, node: str) -> None:
+        if node not in self.versioned_interface_nodes():
+            raise ValueError(f"virtual-ethernet {node} is not supported on this device")
 
     # ========================================================================
-    # Internal helpers
+    # Value lists and ranges (lab ``allowed:`` / ``val_help``)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def address_keywords(self) -> List[str]:
+        return ["dhcp", "dhcpv6"]
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def vif_s_protocol_values(self) -> List[str]:
+        return ["802.1ad", "802.1q"]
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Numeric bounds from the lab validators (identical on 1.4 and 1.5)."""
+        return {
+            "mtu": {"min": 68, "max": 16000},
+            "vlan_id": {"min": 0, "max": 4094},
+            "description_bytes": {"min": 0, "max": 255},
+            "adjust_mss": {"min": 536, "max": 65535},
+            "arp_cache_timeout": {"min": 1, "max": 86400},
+            "base_reachable_time": {"min": 1, "max": 86400},
+            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dhcp_default_route_distance": {"min": 1, "max": 255},
+            "pd_id": {"min": 0, "max": 4294967295},
+            "pd_length": {"min": 32, "max": 64},
+            "pd_interface_address": {"min": 0, "max": 4294967295},
+            "pd_sla_id": {"min": 0, "max": 65535},
+        }
+
+    # ========================================================================
+    # Base paths
     # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
@@ -31,23 +124,32 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["vif-s", s_vlan_id]
 
     def _vif_c_base(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._base(interface) + ["vif-s", s_vlan_id, "vif-c", c_vlan_id]
-
-    # ========================================================================
-    # Interface CRUD
-    # ========================================================================
+        return self._vif_s_base(interface, s_vlan_id) + ["vif-c", c_vlan_id]
 
     def get_interface(self, interface: str) -> List[str]:
         return self._base(interface)
+
+    def get_vif(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id)
+
+    def get_vif_s(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id)
+
+    def get_vif_c(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id)
+
+    # ========================================================================
+    # Interface paths
+    # ========================================================================
+
+    def get_address(self, interface: str, address: str) -> List[str]:
+        return self._base(interface) + ["address", address]
 
     def get_description(self, interface: str, description: str) -> List[str]:
         return self._base(interface) + ["description", description]
 
     def get_description_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["description"]
-
-    def get_disable(self, interface: str) -> List[str]:
-        return self._base(interface) + ["disable"]
 
     def get_mtu(self, interface: str, mtu: str) -> List[str]:
         return self._base(interface) + ["mtu", mtu]
@@ -61,29 +163,8 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_vrf_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["vrf"]
 
-    # ========================================================================
-    # Virtual-ethernet specific
-    # ========================================================================
-
-    def get_peer_name(self, interface: str, peer: str) -> List[str]:
-        return self._base(interface) + ["peer-name", peer]
-
-    def get_peer_name_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["peer-name"]
-
-    # ========================================================================
-    # Address
-    # ========================================================================
-
-    def get_address(self, interface: str, address: str) -> List[str]:
-        return self._base(interface) + ["address", address]
-
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
-
-    # ========================================================================
-    # DHCP options
-    # ========================================================================
+    def get_disable(self, interface: str) -> List[str]:
+        return self._base(interface) + ["disable"]
 
     def get_dhcp_options_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcp-options"]
@@ -91,36 +172,50 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_dhcp_options_client_id(self, interface: str, client_id: str) -> List[str]:
         return self._base(interface) + ["dhcp-options", "client-id", client_id]
 
-    def get_dhcp_options_host_name(self, interface: str, hostname: str) -> List[str]:
-        return self._base(interface) + ["dhcp-options", "host-name", hostname]
-
-    def get_dhcp_options_vendor_class_id(self, interface: str, vendor_id: str) -> List[str]:
-        return self._base(interface) + ["dhcp-options", "vendor-class-id", vendor_id]
-
-    def get_dhcp_options_user_class(self, interface: str, user_class: str) -> List[str]:
-        return self._base(interface) + ["dhcp-options", "user-class", user_class]
-
-    def get_dhcp_options_no_default_route(self, interface: str) -> List[str]:
-        return self._base(interface) + ["dhcp-options", "no-default-route"]
+    def get_dhcp_options_client_id_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "client-id"]
 
     def get_dhcp_options_default_route_distance(self, interface: str, distance: str) -> List[str]:
         return self._base(interface) + ["dhcp-options", "default-route-distance", distance]
 
-    def get_dhcp_options_reject(self, interface: str, server: str) -> List[str]:
-        return self._base(interface) + ["dhcp-options", "reject", server]
+    def get_dhcp_options_default_route_distance_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "default-route-distance"]
+
+    def get_dhcp_options_host_name(self, interface: str, host_name: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "host-name", host_name]
+
+    def get_dhcp_options_host_name_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "host-name"]
 
     def get_dhcp_options_mtu(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcp-options", "mtu"]
 
-    # ========================================================================
-    # DHCPv6 options
-    # ========================================================================
+    def get_dhcp_options_no_default_route(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "no-default-route"]
+
+    def get_dhcp_options_reject(self, interface: str, address: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "reject", address]
+
+    def get_dhcp_options_user_class(self, interface: str, user_class: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "user-class", user_class]
+
+    def get_dhcp_options_user_class_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "user-class"]
+
+    def get_dhcp_options_vendor_class_id(self, interface: str, vendor_class_id: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "vendor-class-id", vendor_class_id]
+
+    def get_dhcp_options_vendor_class_id_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "vendor-class-id"]
 
     def get_dhcpv6_options_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options"]
 
     def get_dhcpv6_options_duid(self, interface: str, duid: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "duid", duid]
+
+    def get_dhcpv6_options_duid_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "duid"]
 
     def get_dhcpv6_options_no_release(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "no-release"]
@@ -134,45 +229,48 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_dhcpv6_options_temporary(self, interface: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "temporary"]
 
-    def get_dhcpv6_options_pd_instance(self, interface: str, pd_id: str) -> List[str]:
+    def get_dhcpv6_options_pd(self, interface: str, pd_id: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "pd", pd_id]
 
     def get_dhcpv6_options_pd_length(self, interface: str, pd_id: str, length: str) -> List[str]:
         return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length", length]
 
-    def get_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_iface: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface]
+    def get_dhcpv6_options_pd_length_path(self, interface: str, pd_id: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length"]
 
-    def get_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_iface: str, address: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface, "address", address]
+    def get_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
 
-    def get_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_iface: str, sla_id: str) -> List[str]:
-        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_iface, "sla-id", sla_id]
+    def get_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+
+    def get_dhcpv6_options_pd_interface_address_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+
+    def get_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+
+    def get_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+
+    def get_peer_name(self, interface: str, peer: str) -> List[str]:
+        return self._base(interface) + ["peer-name", peer]
+
+    def get_peer_name_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["peer-name"]
 
     # ========================================================================
-    # VIF operations
+    # VIF (802.1q VLAN) paths
     # ========================================================================
-
-    def get_vif(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id)
 
     def get_vif_address(self, interface: str, vlan_id: str, address: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["address", address]
-
-    def get_vif_address_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["address"]
 
     def get_vif_description(self, interface: str, vlan_id: str, description: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["description", description]
 
     def get_vif_description_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["description"]
-
-    def get_vif_disable(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["disable"]
-
-    def get_vif_disable_link_detect(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["disable-link-detect"]
 
     def get_vif_mtu(self, interface: str, vlan_id: str, mtu: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["mtu", mtu]
@@ -192,72 +290,237 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_vif_vrf_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["vrf"]
 
-    def get_vif_redirect(self, interface: str, vlan_id: str, destination: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["redirect", destination]
+    def get_vif_disable(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["disable"]
+
+    def get_vif_disable_link_detect(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["disable-link-detect"]
+
+    def get_vif_redirect(self, interface: str, vlan_id: str, target: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["redirect", target]
 
     def get_vif_redirect_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["redirect"]
 
-    def get_vif_egress_qos(self, interface: str, vlan_id: str, policy: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["egress-qos", policy]
+    def get_vif_mirror_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["mirror"]
 
-    def get_vif_egress_qos_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["egress-qos"]
-
-    def get_vif_ingress_qos(self, interface: str, vlan_id: str, policy: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["ingress-qos", policy]
-
-    def get_vif_ingress_qos_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["ingress-qos"]
-
-    def get_vif_dhcp_options_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcp-options"]
-
-    def get_vif_dhcpv6_options_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["dhcpv6-options"]
-
-    def get_vif_ip_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["ip"]
-
-    def get_vif_ipv6_path(self, interface: str, vlan_id: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["ipv6"]
-
-    def get_vif_mirror_ingress(self, interface: str, vlan_id: str, destination: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["mirror", "ingress", destination]
+    def get_vif_mirror_ingress(self, interface: str, vlan_id: str, target: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["mirror", "ingress", target]
 
     def get_vif_mirror_ingress_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["mirror", "ingress"]
 
-    def get_vif_mirror_egress(self, interface: str, vlan_id: str, destination: str) -> List[str]:
-        return self._vif_base(interface, vlan_id) + ["mirror", "egress", destination]
+    def get_vif_mirror_egress(self, interface: str, vlan_id: str, target: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["mirror", "egress", target]
 
     def get_vif_mirror_egress_path(self, interface: str, vlan_id: str) -> List[str]:
         return self._vif_base(interface, vlan_id) + ["mirror", "egress"]
 
-    # ========================================================================
-    # VIF-S operations
-    # ========================================================================
+    def get_vif_dhcp_options_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options"]
 
-    def get_vif_s(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id)
+    def get_vif_dhcp_options_client_id(self, interface: str, vlan_id: str, client_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "client-id", client_id]
+
+    def get_vif_dhcp_options_client_id_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "client-id"]
+
+    def get_vif_dhcp_options_default_route_distance(self, interface: str, vlan_id: str, distance: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "default-route-distance", distance]
+
+    def get_vif_dhcp_options_default_route_distance_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "default-route-distance"]
+
+    def get_vif_dhcp_options_host_name(self, interface: str, vlan_id: str, host_name: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "host-name", host_name]
+
+    def get_vif_dhcp_options_host_name_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "host-name"]
+
+    def get_vif_dhcp_options_mtu(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "mtu"]
+
+    def get_vif_dhcp_options_no_default_route(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "no-default-route"]
+
+    def get_vif_dhcp_options_reject(self, interface: str, vlan_id: str, address: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "reject", address]
+
+    def get_vif_dhcp_options_user_class(self, interface: str, vlan_id: str, user_class: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "user-class", user_class]
+
+    def get_vif_dhcp_options_user_class_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "user-class"]
+
+    def get_vif_dhcp_options_vendor_class_id(self, interface: str, vlan_id: str, vendor_class_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "vendor-class-id", vendor_class_id]
+
+    def get_vif_dhcp_options_vendor_class_id_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcp-options", "vendor-class-id"]
+
+    def get_vif_dhcpv6_options_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options"]
+
+    def get_vif_dhcpv6_options_duid(self, interface: str, vlan_id: str, duid: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "duid", duid]
+
+    def get_vif_dhcpv6_options_duid_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "duid"]
+
+    def get_vif_dhcpv6_options_no_release(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "no-release"]
+
+    def get_vif_dhcpv6_options_parameters_only(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "parameters-only"]
+
+    def get_vif_dhcpv6_options_rapid_commit(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "rapid-commit"]
+
+    def get_vif_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "temporary"]
+
+    def get_vif_dhcpv6_options_pd(self, interface: str, vlan_id: str, pd_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id]
+
+    def get_vif_dhcpv6_options_pd_length(self, interface: str, vlan_id: str, pd_id: str, length: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "length", length]
+
+    def get_vif_dhcpv6_options_pd_length_path(self, interface: str, vlan_id: str, pd_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "length"]
+
+    def get_vif_dhcpv6_options_pd_interface(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+
+    def get_vif_dhcpv6_options_pd_interface_address(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+
+    def get_vif_dhcpv6_options_pd_interface_address_path(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+
+    def get_vif_dhcpv6_options_pd_interface_sla_id(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+
+    def get_vif_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+
+    def get_vif_ip_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip"]
+
+    def get_vif_ip_adjust_mss(self, interface: str, vlan_id: str, mss: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "adjust-mss", mss]
+
+    def get_vif_ip_adjust_mss_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "adjust-mss"]
+
+    def get_vif_ip_arp_cache_timeout(self, interface: str, vlan_id: str, timeout: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "arp-cache-timeout", timeout]
+
+    def get_vif_ip_arp_cache_timeout_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "arp-cache-timeout"]
+
+    def get_vif_ip_disable_arp_filter(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "disable-arp-filter"]
+
+    def get_vif_ip_disable_forwarding(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "disable-forwarding"]
+
+    def get_vif_ip_enable_arp_accept(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "enable-arp-accept"]
+
+    def get_vif_ip_enable_arp_announce(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "enable-arp-announce"]
+
+    def get_vif_ip_enable_arp_ignore(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "enable-arp-ignore"]
+
+    def get_vif_ip_enable_directed_broadcast(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "enable-directed-broadcast"]
+
+    def get_vif_ip_enable_proxy_arp(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "enable-proxy-arp"]
+
+    def get_vif_ip_proxy_arp_pvlan(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "proxy-arp-pvlan"]
+
+    def get_vif_ip_source_validation(self, interface: str, vlan_id: str, mode: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "source-validation", mode]
+
+    def get_vif_ip_source_validation_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ip", "source-validation"]
+
+    def get_vif_ipv6_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6"]
+
+    def get_vif_ipv6_address_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "address"]
+
+    def get_vif_ipv6_accept_dad(self, interface: str, vlan_id: str, count: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "accept-dad", count]
+
+    def get_vif_ipv6_accept_dad_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "accept-dad"]
+
+    def get_vif_ipv6_address_autoconf(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "address", "autoconf"]
+
+    def get_vif_ipv6_address_eui64(self, interface: str, vlan_id: str, prefix: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "address", "eui64", prefix]
+
+    def get_vif_ipv6_address_no_default_link_local(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "address", "no-default-link-local"]
+
+    def get_vif_ipv6_adjust_mss(self, interface: str, vlan_id: str, mss: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "adjust-mss", mss]
+
+    def get_vif_ipv6_adjust_mss_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "adjust-mss"]
+
+    def get_vif_ipv6_base_reachable_time(self, interface: str, vlan_id: str, seconds: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "base-reachable-time", seconds]
+
+    def get_vif_ipv6_base_reachable_time_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "base-reachable-time"]
+
+    def get_vif_ipv6_disable_forwarding(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "disable-forwarding"]
+
+    def get_vif_ipv6_dup_addr_detect_transmits(self, interface: str, vlan_id: str, count: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "dup-addr-detect-transmits", count]
+
+    def get_vif_ipv6_dup_addr_detect_transmits_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "dup-addr-detect-transmits"]
+
+    def get_vif_ipv6_source_validation(self, interface: str, vlan_id: str, mode: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "source-validation", mode]
+
+    def get_vif_ipv6_source_validation_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ipv6", "source-validation"]
+
+    def get_vif_egress_qos(self, interface: str, vlan_id: str, mapping: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["egress-qos", mapping]
+
+    def get_vif_egress_qos_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["egress-qos"]
+
+    def get_vif_ingress_qos(self, interface: str, vlan_id: str, mapping: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ingress-qos", mapping]
+
+    def get_vif_ingress_qos_path(self, interface: str, vlan_id: str) -> List[str]:
+        return self._vif_base(interface, vlan_id) + ["ingress-qos"]
+
+    # ========================================================================
+    # VIF-S (QinQ service VLAN) paths
+    # ========================================================================
 
     def get_vif_s_address(self, interface: str, s_vlan_id: str, address: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["address", address]
-
-    def get_vif_s_address_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["address"]
 
     def get_vif_s_description(self, interface: str, s_vlan_id: str, description: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["description", description]
 
     def get_vif_s_description_path(self, interface: str, s_vlan_id: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["description"]
-
-    def get_vif_s_disable(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["disable"]
-
-    def get_vif_s_disable_link_detect(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["disable-link-detect"]
 
     def get_vif_s_mtu(self, interface: str, s_vlan_id: str, mtu: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["mtu", mtu]
@@ -277,11 +540,212 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_vif_s_vrf_path(self, interface: str, s_vlan_id: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["vrf"]
 
-    def get_vif_s_redirect(self, interface: str, s_vlan_id: str, destination: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["redirect", destination]
+    def get_vif_s_disable(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["disable"]
+
+    def get_vif_s_disable_link_detect(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["disable-link-detect"]
+
+    def get_vif_s_redirect(self, interface: str, s_vlan_id: str, target: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["redirect", target]
 
     def get_vif_s_redirect_path(self, interface: str, s_vlan_id: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["redirect"]
+
+    def get_vif_s_mirror_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["mirror"]
+
+    def get_vif_s_mirror_ingress(self, interface: str, s_vlan_id: str, target: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "ingress", target]
+
+    def get_vif_s_mirror_ingress_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "ingress"]
+
+    def get_vif_s_mirror_egress(self, interface: str, s_vlan_id: str, target: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "egress", target]
+
+    def get_vif_s_mirror_egress_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "egress"]
+
+    def get_vif_s_dhcp_options_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options"]
+
+    def get_vif_s_dhcp_options_client_id(self, interface: str, s_vlan_id: str, client_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "client-id", client_id]
+
+    def get_vif_s_dhcp_options_client_id_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "client-id"]
+
+    def get_vif_s_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, distance: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "default-route-distance", distance]
+
+    def get_vif_s_dhcp_options_default_route_distance_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "default-route-distance"]
+
+    def get_vif_s_dhcp_options_host_name(self, interface: str, s_vlan_id: str, host_name: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "host-name", host_name]
+
+    def get_vif_s_dhcp_options_host_name_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "host-name"]
+
+    def get_vif_s_dhcp_options_mtu(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "mtu"]
+
+    def get_vif_s_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "no-default-route"]
+
+    def get_vif_s_dhcp_options_reject(self, interface: str, s_vlan_id: str, address: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "reject", address]
+
+    def get_vif_s_dhcp_options_user_class(self, interface: str, s_vlan_id: str, user_class: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "user-class", user_class]
+
+    def get_vif_s_dhcp_options_user_class_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "user-class"]
+
+    def get_vif_s_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, vendor_class_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "vendor-class-id", vendor_class_id]
+
+    def get_vif_s_dhcp_options_vendor_class_id_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options", "vendor-class-id"]
+
+    def get_vif_s_dhcpv6_options_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options"]
+
+    def get_vif_s_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, duid: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "duid", duid]
+
+    def get_vif_s_dhcpv6_options_duid_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "duid"]
+
+    def get_vif_s_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "no-release"]
+
+    def get_vif_s_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "parameters-only"]
+
+    def get_vif_s_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "rapid-commit"]
+
+    def get_vif_s_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "temporary"]
+
+    def get_vif_s_dhcpv6_options_pd(self, interface: str, s_vlan_id: str, pd_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id]
+
+    def get_vif_s_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, pd_id: str, length: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "length", length]
+
+    def get_vif_s_dhcpv6_options_pd_length_path(self, interface: str, s_vlan_id: str, pd_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "length"]
+
+    def get_vif_s_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+
+    def get_vif_s_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+
+    def get_vif_s_dhcpv6_options_pd_interface_address_path(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+
+    def get_vif_s_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+
+    def get_vif_s_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, s_vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+
+    def get_vif_s_ip_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip"]
+
+    def get_vif_s_ip_adjust_mss(self, interface: str, s_vlan_id: str, mss: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "adjust-mss", mss]
+
+    def get_vif_s_ip_adjust_mss_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "adjust-mss"]
+
+    def get_vif_s_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, timeout: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "arp-cache-timeout", timeout]
+
+    def get_vif_s_ip_arp_cache_timeout_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "arp-cache-timeout"]
+
+    def get_vif_s_ip_disable_arp_filter(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "disable-arp-filter"]
+
+    def get_vif_s_ip_disable_forwarding(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "disable-forwarding"]
+
+    def get_vif_s_ip_enable_arp_accept(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "enable-arp-accept"]
+
+    def get_vif_s_ip_enable_arp_announce(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "enable-arp-announce"]
+
+    def get_vif_s_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "enable-arp-ignore"]
+
+    def get_vif_s_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "enable-directed-broadcast"]
+
+    def get_vif_s_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "enable-proxy-arp"]
+
+    def get_vif_s_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "proxy-arp-pvlan"]
+
+    def get_vif_s_ip_source_validation(self, interface: str, s_vlan_id: str, mode: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "source-validation", mode]
+
+    def get_vif_s_ip_source_validation_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ip", "source-validation"]
+
+    def get_vif_s_ipv6_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6"]
+
+    def get_vif_s_ipv6_address_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "address"]
+
+    def get_vif_s_ipv6_accept_dad(self, interface: str, s_vlan_id: str, count: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "accept-dad", count]
+
+    def get_vif_s_ipv6_accept_dad_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "accept-dad"]
+
+    def get_vif_s_ipv6_address_autoconf(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "address", "autoconf"]
+
+    def get_vif_s_ipv6_address_eui64(self, interface: str, s_vlan_id: str, prefix: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "address", "eui64", prefix]
+
+    def get_vif_s_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "address", "no-default-link-local"]
+
+    def get_vif_s_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, mss: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "adjust-mss", mss]
+
+    def get_vif_s_ipv6_adjust_mss_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "adjust-mss"]
+
+    def get_vif_s_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, seconds: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "base-reachable-time", seconds]
+
+    def get_vif_s_ipv6_base_reachable_time_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "base-reachable-time"]
+
+    def get_vif_s_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "disable-forwarding"]
+
+    def get_vif_s_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, count: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "dup-addr-detect-transmits", count]
+
+    def get_vif_s_ipv6_dup_addr_detect_transmits_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "dup-addr-detect-transmits"]
+
+    def get_vif_s_ipv6_source_validation(self, interface: str, s_vlan_id: str, mode: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "source-validation", mode]
+
+    def get_vif_s_ipv6_source_validation_path(self, interface: str, s_vlan_id: str) -> List[str]:
+        return self._vif_s_base(interface, s_vlan_id) + ["ipv6", "source-validation"]
 
     def get_vif_s_protocol(self, interface: str, s_vlan_id: str, protocol: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["protocol", protocol]
@@ -289,54 +753,18 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_vif_s_protocol_path(self, interface: str, s_vlan_id: str) -> List[str]:
         return self._vif_s_base(interface, s_vlan_id) + ["protocol"]
 
-    def get_vif_s_dhcp_options_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["dhcp-options"]
-
-    def get_vif_s_dhcpv6_options_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["dhcpv6-options"]
-
-    def get_vif_s_ip_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["ip"]
-
-    def get_vif_s_ipv6_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["ipv6"]
-
-    def get_vif_s_mirror_ingress(self, interface: str, s_vlan_id: str, destination: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "ingress", destination]
-
-    def get_vif_s_mirror_ingress_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "ingress"]
-
-    def get_vif_s_mirror_egress(self, interface: str, s_vlan_id: str, destination: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "egress", destination]
-
-    def get_vif_s_mirror_egress_path(self, interface: str, s_vlan_id: str) -> List[str]:
-        return self._vif_s_base(interface, s_vlan_id) + ["mirror", "egress"]
-
     # ========================================================================
-    # VIF-C operations
+    # VIF-C (QinQ customer VLAN) paths
     # ========================================================================
-
-    def get_vif_c(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id)
 
     def get_vif_c_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, address: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["address", address]
-
-    def get_vif_c_address_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["address"]
 
     def get_vif_c_description(self, interface: str, s_vlan_id: str, c_vlan_id: str, description: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["description", description]
 
     def get_vif_c_description_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["description"]
-
-    def get_vif_c_disable(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["disable"]
-
-    def get_vif_c_disable_link_detect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["disable-link-detect"]
 
     def get_vif_c_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str, mtu: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mtu", mtu]
@@ -356,237 +784,218 @@ class VirtualEthernetInterfaceMapper(BaseFeatureMapper):
     def get_vif_c_vrf_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["vrf"]
 
-    def get_vif_c_redirect(self, interface: str, s_vlan_id: str, c_vlan_id: str, destination: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["redirect", destination]
+    def get_vif_c_disable(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["disable"]
+
+    def get_vif_c_disable_link_detect(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["disable-link-detect"]
+
+    def get_vif_c_redirect(self, interface: str, s_vlan_id: str, c_vlan_id: str, target: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["redirect", target]
 
     def get_vif_c_redirect_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["redirect"]
 
-    def get_vif_c_dhcp_options_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options"]
+    def get_vif_c_mirror_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror"]
 
-    def get_vif_c_dhcpv6_options_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options"]
-
-    def get_vif_c_ip_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip"]
-
-    def get_vif_c_ipv6_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6"]
-
-    def get_vif_c_mirror_ingress(self, interface: str, s_vlan_id: str, c_vlan_id: str, destination: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror", "ingress", destination]
+    def get_vif_c_mirror_ingress(self, interface: str, s_vlan_id: str, c_vlan_id: str, target: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror", "ingress", target]
 
     def get_vif_c_mirror_ingress_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror", "ingress"]
 
-    def get_vif_c_mirror_egress(self, interface: str, s_vlan_id: str, c_vlan_id: str, destination: str) -> List[str]:
-        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror", "egress", destination]
+    def get_vif_c_mirror_egress(self, interface: str, s_vlan_id: str, c_vlan_id: str, target: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror", "egress", target]
 
     def get_vif_c_mirror_egress_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
         return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["mirror", "egress"]
 
+    def get_vif_c_dhcp_options_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options"]
+
+    def get_vif_c_dhcp_options_client_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, client_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "client-id", client_id]
+
+    def get_vif_c_dhcp_options_client_id_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "client-id"]
+
+    def get_vif_c_dhcp_options_default_route_distance(self, interface: str, s_vlan_id: str, c_vlan_id: str, distance: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "default-route-distance", distance]
+
+    def get_vif_c_dhcp_options_default_route_distance_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "default-route-distance"]
+
+    def get_vif_c_dhcp_options_host_name(self, interface: str, s_vlan_id: str, c_vlan_id: str, host_name: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "host-name", host_name]
+
+    def get_vif_c_dhcp_options_host_name_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "host-name"]
+
+    def get_vif_c_dhcp_options_mtu(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "mtu"]
+
+    def get_vif_c_dhcp_options_no_default_route(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "no-default-route"]
+
+    def get_vif_c_dhcp_options_reject(self, interface: str, s_vlan_id: str, c_vlan_id: str, address: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "reject", address]
+
+    def get_vif_c_dhcp_options_user_class(self, interface: str, s_vlan_id: str, c_vlan_id: str, user_class: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "user-class", user_class]
+
+    def get_vif_c_dhcp_options_user_class_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "user-class"]
+
+    def get_vif_c_dhcp_options_vendor_class_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, vendor_class_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "vendor-class-id", vendor_class_id]
+
+    def get_vif_c_dhcp_options_vendor_class_id_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcp-options", "vendor-class-id"]
+
+    def get_vif_c_dhcpv6_options_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options"]
+
+    def get_vif_c_dhcpv6_options_duid(self, interface: str, s_vlan_id: str, c_vlan_id: str, duid: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "duid", duid]
+
+    def get_vif_c_dhcpv6_options_duid_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "duid"]
+
+    def get_vif_c_dhcpv6_options_no_release(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "no-release"]
+
+    def get_vif_c_dhcpv6_options_parameters_only(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "parameters-only"]
+
+    def get_vif_c_dhcpv6_options_rapid_commit(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "rapid-commit"]
+
+    def get_vif_c_dhcpv6_options_temporary(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "temporary"]
+
+    def get_vif_c_dhcpv6_options_pd(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id]
+
+    def get_vif_c_dhcpv6_options_pd_length(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, length: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "length", length]
+
+    def get_vif_c_dhcpv6_options_pd_length_path(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "length"]
+
+    def get_vif_c_dhcpv6_options_pd_interface(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+
+    def get_vif_c_dhcpv6_options_pd_interface_address(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+
+    def get_vif_c_dhcpv6_options_pd_interface_address_path(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+
+    def get_vif_c_dhcpv6_options_pd_interface_sla_id(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+
+    def get_vif_c_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, s_vlan_id: str, c_vlan_id: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+
+    def get_vif_c_ip_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip"]
+
+    def get_vif_c_ip_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str, mss: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "adjust-mss", mss]
+
+    def get_vif_c_ip_adjust_mss_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "adjust-mss"]
+
+    def get_vif_c_ip_arp_cache_timeout(self, interface: str, s_vlan_id: str, c_vlan_id: str, timeout: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "arp-cache-timeout", timeout]
+
+    def get_vif_c_ip_arp_cache_timeout_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "arp-cache-timeout"]
+
+    def get_vif_c_ip_disable_arp_filter(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "disable-arp-filter"]
+
+    def get_vif_c_ip_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "disable-forwarding"]
+
+    def get_vif_c_ip_enable_arp_accept(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "enable-arp-accept"]
+
+    def get_vif_c_ip_enable_arp_announce(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "enable-arp-announce"]
+
+    def get_vif_c_ip_enable_arp_ignore(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "enable-arp-ignore"]
+
+    def get_vif_c_ip_enable_directed_broadcast(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "enable-directed-broadcast"]
+
+    def get_vif_c_ip_enable_proxy_arp(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "enable-proxy-arp"]
+
+    def get_vif_c_ip_proxy_arp_pvlan(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "proxy-arp-pvlan"]
+
+    def get_vif_c_ip_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str, mode: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "source-validation", mode]
+
+    def get_vif_c_ip_source_validation_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ip", "source-validation"]
+
+    def get_vif_c_ipv6_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6"]
+
+    def get_vif_c_ipv6_address_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "address"]
+
+    def get_vif_c_ipv6_accept_dad(self, interface: str, s_vlan_id: str, c_vlan_id: str, count: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "accept-dad", count]
+
+    def get_vif_c_ipv6_accept_dad_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "accept-dad"]
+
+    def get_vif_c_ipv6_address_autoconf(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "address", "autoconf"]
+
+    def get_vif_c_ipv6_address_eui64(self, interface: str, s_vlan_id: str, c_vlan_id: str, prefix: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "address", "eui64", prefix]
+
+    def get_vif_c_ipv6_address_no_default_link_local(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "address", "no-default-link-local"]
+
+    def get_vif_c_ipv6_adjust_mss(self, interface: str, s_vlan_id: str, c_vlan_id: str, mss: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "adjust-mss", mss]
+
+    def get_vif_c_ipv6_adjust_mss_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "adjust-mss"]
+
+    def get_vif_c_ipv6_base_reachable_time(self, interface: str, s_vlan_id: str, c_vlan_id: str, seconds: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "base-reachable-time", seconds]
+
+    def get_vif_c_ipv6_base_reachable_time_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "base-reachable-time"]
+
+    def get_vif_c_ipv6_disable_forwarding(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "disable-forwarding"]
+
+    def get_vif_c_ipv6_dup_addr_detect_transmits(self, interface: str, s_vlan_id: str, c_vlan_id: str, count: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "dup-addr-detect-transmits", count]
+
+    def get_vif_c_ipv6_dup_addr_detect_transmits_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "dup-addr-detect-transmits"]
+
+    def get_vif_c_ipv6_source_validation(self, interface: str, s_vlan_id: str, c_vlan_id: str, mode: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "source-validation", mode]
+
+    def get_vif_c_ipv6_source_validation_path(self, interface: str, s_vlan_id: str, c_vlan_id: str) -> List[str]:
+        return self._vif_c_base(interface, s_vlan_id, c_vlan_id) + ["ipv6", "source-validation"]
+
     # ========================================================================
-    # Config parsing helpers
+    # Config parsing (READ)
     # ========================================================================
 
-    def parse_interfaces_of_type(self, raw_config: dict) -> dict:
-        interfaces = []
-        for name, data in raw_config.items():
-            if not isinstance(data, dict):
-                continue
-            interfaces.append(self._parse_interface(name, data))
-        return {"interfaces": interfaces, "total": len(interfaces)}
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .virtual_ethernet_config_parse import parse_config as parse_virtual_ethernet_config
 
-    def _parse_dhcp_options(self, data: dict) -> dict:
-        if not data:
-            return None
-        reject = data.get("reject", {})
-        return {
-            "client_id": data.get("client-id"),
-            "host_name": data.get("host-name"),
-            "vendor_class_id": data.get("vendor-class-id"),
-            "user_class": data.get("user-class"),
-            "no_default_route": "no-default-route" in data,
-            "default_route_distance": data.get("default-route-distance"),
-            "reject": list(reject.keys()) if isinstance(reject, dict) else [],
-            "mtu": "mtu" in data,
-        }
-
-    def _parse_dhcpv6_options(self, data: dict) -> dict:
-        if not data:
-            return None
-        pd_raw = data.get("pd", {})
-        pd_list = []
-        for pd_id, pd_data in pd_raw.items():
-            if not isinstance(pd_data, dict):
-                continue
-            iface_raw = pd_data.get("interface", {})
-            ifaces = []
-            for iface_name, iface_data in iface_raw.items():
-                if not isinstance(iface_data, dict):
-                    continue
-                ifaces.append({
-                    "name": iface_name,
-                    "address": iface_data.get("address"),
-                    "sla_id": iface_data.get("sla-id"),
-                })
-            pd_list.append({
-                "instance": pd_id,
-                "length": pd_data.get("length"),
-                "interfaces": ifaces,
-            })
-        return {
-            "duid": data.get("duid"),
-            "no_release": "no-release" in data,
-            "no_request_dns": "no-request-dns" in data,
-            "no_request_domain_name": "no-request-domain-name" in data,
-            "parameters_only": "parameters-only" in data,
-            "rapid_commit": "rapid-commit" in data,
-            "temporary": "temporary" in data,
-            "pd": pd_list,
-        }
-
-    def _parse_ip_settings(self, data: dict) -> dict:
-        if not data:
-            return None
-        adjust_mss = data.get("adjust-mss")
-        return {
-            "adjust_mss": adjust_mss if adjust_mss != "clamp-mss-to-pmtu" else None,
-            "adjust_mss_clamp_to_pmtu": adjust_mss == "clamp-mss-to-pmtu",
-            "arp_cache_timeout": data.get("arp-cache-timeout"),
-            "disable_arp_filter": "disable-arp-filter" in data,
-            "enable_arp_accept": "enable-arp-accept" in data,
-            "enable_arp_announce": "enable-arp-announce" in data,
-            "enable_arp_ignore": "enable-arp-ignore" in data,
-            "enable_directed_broadcast": "enable-directed-broadcast" in data,
-            "enable_proxy_arp": "enable-proxy-arp" in data,
-            "proxy_arp_pvlan": "proxy-arp-pvlan" in data,
-            "disable_forwarding": "disable-forwarding" in data,
-            "source_validation": data.get("source-validation"),
-        }
-
-    def _parse_ipv6_settings(self, data: dict) -> dict:
-        if not data:
-            return None
-        addr_data = data.get("address", {})
-        eui64_raw = addr_data.get("eui64", {}) if isinstance(addr_data, dict) else {}
-        adjust_mss = data.get("adjust-mss")
-        return {
-            "accept_dad": data.get("accept-dad"),
-            "adjust_mss": adjust_mss if adjust_mss != "clamp-mss-to-pmtu" else None,
-            "adjust_mss_clamp_to_pmtu": adjust_mss == "clamp-mss-to-pmtu",
-            "base_reachable_time": data.get("base-reachable-time"),
-            "disable_forwarding": "disable-forwarding" in data,
-            "dup_addr_detect_transmits": data.get("dup-addr-detect-transmits"),
-            "source_validation": data.get("source-validation"),
-            "address_autoconf": isinstance(addr_data, dict) and "autoconf" in addr_data,
-            "address_eui64": list(eui64_raw.keys()) if isinstance(eui64_raw, dict) else [],
-            "address_no_default_link_local": isinstance(addr_data, dict) and "no-default-link-local" in addr_data,
-            "address_interface_identifier": addr_data.get("interface-identifier") if isinstance(addr_data, dict) else None,
-        }
-
-    def _parse_mirror(self, data: dict) -> dict:
-        if not data:
-            return None
-        return {
-            "ingress": data.get("ingress"),
-            "egress": data.get("egress"),
-        }
-
-    def _parse_vif(self, vlan_id: str, data: dict) -> dict:
-        addr_raw = data.get("address", {})
-        return {
-            "vlan_id": vlan_id,
-            "description": data.get("description"),
-            "disabled": "disable" in data,
-            "disable_link_detect": "disable-link-detect" in data,
-            "addresses": list(addr_raw.keys()) if isinstance(addr_raw, dict) else [],
-            "mtu": data.get("mtu"),
-            "mac": data.get("mac"),
-            "vrf": data.get("vrf"),
-            "redirect": data.get("redirect"),
-            "egress_qos": data.get("egress-qos"),
-            "ingress_qos": data.get("ingress-qos"),
-            "dhcp_options": self._parse_dhcp_options(data.get("dhcp-options")),
-            "dhcpv6_options": self._parse_dhcpv6_options(data.get("dhcpv6-options")),
-            "ip": self._parse_ip_settings(data.get("ip")),
-            "ipv6": self._parse_ipv6_settings(data.get("ipv6")),
-            "mirror": self._parse_mirror(data.get("mirror")),
-        }
-
-    def _parse_vif_c(self, c_vlan_id: str, data: dict) -> dict:
-        addr_raw = data.get("address", {})
-        return {
-            "vlan_id": c_vlan_id,
-            "description": data.get("description"),
-            "disabled": "disable" in data,
-            "disable_link_detect": "disable-link-detect" in data,
-            "addresses": list(addr_raw.keys()) if isinstance(addr_raw, dict) else [],
-            "mtu": data.get("mtu"),
-            "mac": data.get("mac"),
-            "vrf": data.get("vrf"),
-            "redirect": data.get("redirect"),
-            "dhcp_options": self._parse_dhcp_options(data.get("dhcp-options")),
-            "dhcpv6_options": self._parse_dhcpv6_options(data.get("dhcpv6-options")),
-            "ip": self._parse_ip_settings(data.get("ip")),
-            "ipv6": self._parse_ipv6_settings(data.get("ipv6")),
-            "mirror": self._parse_mirror(data.get("mirror")),
-        }
-
-    def _parse_vif_s(self, s_vlan_id: str, data: dict) -> dict:
-        addr_raw = data.get("address", {})
-        vif_c_raw = data.get("vif-c", {})
-        vif_c_list = []
-        for c_vlan_id, c_data in vif_c_raw.items():
-            if isinstance(c_data, dict):
-                vif_c_list.append(self._parse_vif_c(c_vlan_id, c_data))
-        return {
-            "vlan_id": s_vlan_id,
-            "description": data.get("description"),
-            "disabled": "disable" in data,
-            "disable_link_detect": "disable-link-detect" in data,
-            "addresses": list(addr_raw.keys()) if isinstance(addr_raw, dict) else [],
-            "mtu": data.get("mtu"),
-            "mac": data.get("mac"),
-            "vrf": data.get("vrf"),
-            "redirect": data.get("redirect"),
-            "protocol": data.get("protocol"),
-            "dhcp_options": self._parse_dhcp_options(data.get("dhcp-options")),
-            "dhcpv6_options": self._parse_dhcpv6_options(data.get("dhcpv6-options")),
-            "ip": self._parse_ip_settings(data.get("ip")),
-            "ipv6": self._parse_ipv6_settings(data.get("ipv6")),
-            "mirror": self._parse_mirror(data.get("mirror")),
-            "vif_c": vif_c_list,
-        }
-
-    def _parse_interface(self, name: str, data: dict) -> dict:
-        addr_raw = data.get("address", {})
-        vif_raw = data.get("vif", {})
-        vif_s_raw = data.get("vif-s", {})
-
-        vif_list = []
-        for vlan_id, vif_data in vif_raw.items():
-            if isinstance(vif_data, dict):
-                vif_list.append(self._parse_vif(vlan_id, vif_data))
-
-        vif_s_list = []
-        for s_vlan_id, vif_s_data in vif_s_raw.items():
-            if isinstance(vif_s_data, dict):
-                vif_s_list.append(self._parse_vif_s(s_vlan_id, vif_s_data))
-
-        return {
-            "name": name,
-            "type": "virtual-ethernet",
-            "description": data.get("description"),
-            "disabled": "disable" in data,
-            "peer_name": data.get("peer-name"),
-            "netns": data.get("netns"),
-            "mtu": data.get("mtu"),
-            "vrf": data.get("vrf"),
-            "addresses": list(addr_raw.keys()) if isinstance(addr_raw, dict) else [],
-            "dhcp_options": self._parse_dhcp_options(data.get("dhcp-options")),
-            "dhcpv6_options": self._parse_dhcpv6_options(data.get("dhcpv6-options")),
-            "vif": vif_list,
-            "vif_s": vif_s_list,
-        }
+        return parse_virtual_ethernet_config(self, full_config)

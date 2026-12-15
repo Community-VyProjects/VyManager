@@ -23,7 +23,7 @@ COALESCE_VALUES = (
 OFFLOAD_FLAGS = ("gro", "gso", "hw-tc-offload", "lro", "rfs", "rps", "rx", "sg", "tso")
 
 
-def _as_list(value: Any) -> List[str]:
+def config_list(value: Any) -> List[str]:
     """A ``multi:`` leaf: one value comes back as a string, several as a list."""
     if isinstance(value, list):
         return [str(v) for v in value]
@@ -46,7 +46,7 @@ def _key(name: str) -> str:
     return name.replace("-", "_")
 
 
-def _dhcp_options(config: Dict[str, Any]) -> Dict[str, Any]:
+def parse_dhcp_options(config: Dict[str, Any]) -> Dict[str, Any]:
     dhcp = config_section(config, "dhcp-options")
     return {
         "client_id": config_value(dhcp, "client-id"),
@@ -54,7 +54,7 @@ def _dhcp_options(config: Dict[str, Any]) -> Dict[str, Any]:
         "host_name": config_value(dhcp, "host-name"),
         "mtu": "mtu" in dhcp,
         "no_default_route": "no-default-route" in dhcp,
-        "reject": _as_list(dhcp.get("reject")),
+        "reject": config_list(dhcp.get("reject")),
         "user_class": config_value(dhcp, "user-class"),
         "vendor_class_id": config_value(dhcp, "vendor-class-id"),
     }
@@ -76,7 +76,7 @@ def _prefix_delegations(dhcpv6: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def _dhcpv6_options(config: Dict[str, Any]) -> Dict[str, Any]:
+def parse_dhcpv6_options(config: Dict[str, Any]) -> Dict[str, Any]:
     dhcpv6 = config_section(config, "dhcpv6-options")
     return {
         "duid": config_value(dhcpv6, "duid"),
@@ -113,7 +113,7 @@ def _ipv6(config: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "accept_dad": config_value(ipv6, "accept-dad"),
         "address_autoconf": "autoconf" in address,
-        "address_eui64": _as_list(address.get("eui64")),
+        "address_eui64": config_list(address.get("eui64")),
         "address_interface_identifier": config_value(address, "interface-identifier"),
         "address_no_default_link_local": "no-default-link-local" in address,
         "adjust_mss": config_value(ipv6, "adjust-mss"),
@@ -138,7 +138,7 @@ def _mirror(config: Dict[str, Any]) -> Dict[str, Any]:
 def parse_common(config: Dict[str, Any]) -> Dict[str, Any]:
     """Leaves the interface and every vif, vif-s and vif-c share."""
     return {
-        "addresses": _as_list(config.get("address")),
+        "addresses": config_list(config.get("address")),
         "description": config_value(config, "description"),
         "mtu": config_value(config, "mtu"),
         "mac": config_value(config, "mac"),
@@ -147,8 +147,8 @@ def parse_common(config: Dict[str, Any]) -> Dict[str, Any]:
         "disable_link_detect": "disable-link-detect" in config,
         "redirect": config_value(config, "redirect"),
         "mirror": _mirror(config),
-        "dhcp_options": _dhcp_options(config),
-        "dhcpv6_options": _dhcpv6_options(config),
+        "dhcp_options": parse_dhcp_options(config),
+        "dhcpv6_options": parse_dhcpv6_options(config),
         "ip": _ip(config),
         "ipv6": _ipv6(config),
     }
@@ -204,7 +204,7 @@ def _interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
             # A bare `eapol {}` fails verify (it needs a certificate); the
             # screen removes the whole node by this flag.
             "configured": "eapol" in config,
-            "ca_certificate": _as_list(eapol.get("ca-certificate")),
+            "ca_certificate": config_list(eapol.get("ca-certificate")),
             "certificate": config_value(eapol, "certificate"),
             "passphrase": MASKED_SECRET if eapol.get("passphrase") else None,
         },
