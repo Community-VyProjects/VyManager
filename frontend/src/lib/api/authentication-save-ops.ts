@@ -44,7 +44,7 @@ export interface AuthenticationOp {
 }
 
 /** The lab `[[:ascii:]]` class: every character below 128. */
-function isAscii(value: string): boolean {
+export function isAscii(value: string): boolean {
   for (let i = 0; i < value.length; i += 1) if (value.charCodeAt(i) > 127) return false;
   return true;
 }

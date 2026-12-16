@@ -15,7 +15,7 @@
  */
 import {
   Emitter,
-  MIRROR_ONLY_SUB_RULES,
+  SHARED_SLA_ID_SUB_RULES,
   normalizeSub,
   problem as sharedProblem,
   subForm,
@@ -52,7 +52,7 @@ const INTERFACE_LACKS: readonly SubLeafGroup[] = ["mac"];
  * commits without an interface, and two of its interfaces commit with one SLA
  * id; the mirror rules hold.
  */
-const INTERFACE_RULES: SubRules = { ...MIRROR_ONLY_SUB_RULES, pdSlaIdUnique: false };
+const INTERFACE_RULES: SubRules = SHARED_SLA_ID_SUB_RULES;
 
 type Caps = WwanCapabilities | null | undefined;
 
