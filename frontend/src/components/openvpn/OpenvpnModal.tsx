@@ -121,7 +121,7 @@ export function OpenvpnModal({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto">
         <form noValidate onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>{isEdit ? t("modal.editTitle") : t("modal.createTitle")}</DialogTitle>
