@@ -15,6 +15,7 @@ import { ipv6Network, isInterfaceAddress } from "../validators/interface-address
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange as inBoundedRange } from "../validators/number-range";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
@@ -28,7 +29,7 @@ export interface NumericRange {
 
 export const MTU_RANGE = { min: 1200, max: 16000 } satisfies NumericRange;
 /** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export const IPV6_MIN_MTU = 1280;
+export { IPV6_MIN_MTU };
 export const VNI_RANGE = { min: 0, max: 16777214 } satisfies NumericRange;
 export const PORT_RANGE = { min: 1, max: 65535 } satisfies NumericRange;
 /** The UDP port the device uses when `port` is unset. */
@@ -484,13 +485,14 @@ export interface GeneveSaveContext {
  * link-local, and no IPv6 address, EUI-64 prefix or SLAAC.
  */
 function mtuIpv6Problem(n: GeneveForm): GeneveProblem | null {
-  if (!n.mtu || Number(n.mtu) >= IPV6_MIN_MTU) return null;
-  const ipv6On =
-    !n.ipv6_address_no_default_link_local ||
-    n.addresses.some((a) => a.includes(":")) ||
-    n.ipv6_address_eui64.length > 0 ||
-    n.ipv6_address_autoconf;
-  return ipv6On ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+  const below = mtuBelowIpv6Minimum({
+    mtu: n.mtu,
+    addresses: n.addresses,
+    eui64: n.ipv6_address_eui64,
+    autoconf: n.ipv6_address_autoconf,
+    noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
+  });
+  return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
 
 /** The first reason the lab would reject this save, or null. */

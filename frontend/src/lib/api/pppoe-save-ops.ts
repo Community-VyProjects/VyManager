@@ -12,6 +12,7 @@
  * colon-separated (`<instance>:<interface>:<value>`).
  */
 import type { PppoeBatchOperation, PppoeCapabilities, PppoeInterface } from "./pppoe";
+import { authenticationOps, authenticationProblem, type AuthenticationProblemKey } from "./authentication-save-ops";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -36,8 +37,7 @@ export const HOST_UNIQ_MAX_BYTES = 18;
 /** The `adjust-mss` keyword beside a number. */
 export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 
-/** What the config response returns in place of a stored password. */
-export const MASKED_SECRET = "***";
+export { MASKED_SECRET } from "./authentication-save-ops";
 
 const INTERFACE_NAME_RE = /^pppoe[0-9]+$/;
 const ACCESS_CONCENTRATOR_RE = /^[-_a-zA-Z0-9]+$/;
@@ -350,20 +350,6 @@ function required(ops: PppoeBatchOperation[], setOp: string, before: string, aft
   if (after && before !== after) ops.push(op(setOp, after));
 }
 
-/**
- * The device needs both `username` and `password` or neither, and rejects a
- * bare `authentication` node, so clearing both removes the node and the two
- * leaf deletes are never sent. A password left as the mask is not sent.
- */
-function authenticationOps(ops: PppoeBatchOperation[], b: PppoeForm, a: PppoeForm): void {
-  if (!a.username && !a.password) {
-    if (b.username || b.password) ops.push(op("delete_authentication"));
-    return;
-  }
-  required(ops, "set_authentication_username", b.username, a.username);
-  if (a.password && a.password !== MASKED_SECRET) ops.push(op("set_authentication_password", a.password));
-}
-
 /** The `address` multi leaf: a removed value is deleted by its value path, an added one is set. */
 function addressOps(ops: PppoeBatchOperation[], before: string[], after: string[]): void {
   for (const v of before) if (!after.includes(v)) ops.push(op("delete_address", v));
@@ -502,7 +488,7 @@ function diffOps(b: PppoeForm, a: PppoeForm, mirrorNode: boolean): PppoeBatchOpe
   leaf(ops, "set_access_concentrator", "delete_access_concentrator", b.access_concentrator, a.access_concentrator);
   leaf(ops, "set_service_name", "delete_service_name", b.service_name, a.service_name);
   leaf(ops, "set_vrf", "delete_vrf", b.vrf, a.vrf);
-  authenticationOps(ops, b, a);
+  ops.push(...authenticationOps(b, a));
   leaf(ops, "set_mtu", "delete_mtu", b.mtu, a.mtu);
   leaf(ops, "set_mru", "delete_mru", b.mru, a.mru);
   leaf(ops, "set_local_address", "delete_local_address", b.local_address, a.local_address);
@@ -553,13 +539,7 @@ export type PppoeProblemKey =
   | "accessConcentratorInvalid"
   | "serviceNameInvalid"
   | "redirectSelf"
-  | "authenticationIncomplete"
-  | "usernameNotAscii"
-  | "usernameTooLong"
-  | "passwordMask"
-  | "passwordContainsMask"
-  | "passwordNotAscii"
-  | "passwordTooLong"
+  | AuthenticationProblemKey
   | "mtuRange"
   | "mruRange"
   | "mruAboveMtu"
@@ -613,38 +593,12 @@ function first(...checks: (PppoeProblem | null)[]): PppoeProblem | null {
   return checks.find((c) => c !== null) ?? null;
 }
 
-/** The lab `[[:ascii:]]` class: every character below 128. */
-function isAscii(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) if (value.charCodeAt(i) > 127) return false;
-  return true;
-}
-
-/** ASCII only and at most `max` characters; `max` is null until capabilities load. */
-function asciiProblem(
-  value: string,
-  max: number | null,
-  asciiKey: PppoeProblemKey,
-  lengthKey: PppoeProblemKey,
-): PppoeProblem | null {
-  if (!isAscii(value)) return problem(asciiKey);
-  return max !== null && value.length > max ? problem(lengthKey, { max }) : null;
-}
-
-/** Username and password: both or neither, and the mask is never a new password. */
-function authenticationProblem(n: PppoeForm, stored: PppoeForm, caps: Caps): PppoeProblem | null {
-  const storedPassword = stored.password === MASKED_SECRET;
-  if (n.password === MASKED_SECRET && !storedPassword) return problem("passwordMask", { mask: MASKED_SECRET });
-  // Typed around the mask: refused, never stripped, and before the length check.
-  if (storedPassword && n.password !== MASKED_SECRET && n.password.includes(MASKED_SECRET)) {
-    return problem("passwordContainsMask", { mask: MASKED_SECRET });
-  }
-  if (Boolean(n.username) !== Boolean(n.password)) return problem("authenticationIncomplete");
-  return first(
-    asciiProblem(n.username, pppoeLimit(caps, "authentication_username"), "usernameNotAscii", "usernameTooLong"),
-    n.password === MASKED_SECRET
-      ? null
-      : asciiProblem(n.password, pppoeLimit(caps, "authentication_password"), "passwordNotAscii", "passwordTooLong"),
-  );
+/** The longest username and password this device takes. */
+function authenticationLimits(caps: Caps) {
+  return {
+    username: pppoeLimit(caps, "authentication_username"),
+    password: pppoeLimit(caps, "authentication_password"),
+  };
 }
 
 /**
@@ -722,7 +676,7 @@ export function pppoeProblem(
   if (n.redirect === ownName) return problem("redirectSelf");
 
   // PPP
-  const ppp = first(authenticationProblem(n, stored, caps), mtuProblem(n, stored, caps));
+  const ppp = first(authenticationProblem(n, stored, authenticationLimits(caps)), mtuProblem(n, stored, caps));
   if (ppp) return ppp;
   if (n.local_address && !isIPv4Address(n.local_address)) return problem("localAddressInvalid", { value: n.local_address });
   if (n.remote_address && !isIPv4Address(n.remote_address)) {

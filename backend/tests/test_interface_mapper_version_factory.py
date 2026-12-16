@@ -105,7 +105,7 @@ FACTORIES = [
     (
         "wwan", "interface_wwan", get_wwan_mapper,
         WwanInterfaceMapper, WwanMapper_v1_5,
-        "get_dhcpv6_no_request_dns", ("wwan0",),
+        "get_dhcpv6_options_no_request_dns", ("wwan0",),
         ["interfaces", "wwan", "wwan0", "dhcpv6-options", "no-request-dns"],
     ),
 ]

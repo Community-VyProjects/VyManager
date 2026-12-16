@@ -32,7 +32,6 @@ const CALLERS = [
   "src/components/vpn/l2tp/IPPoolModal.tsx",
   "src/components/high-availability/VrrpGroupModal.tsx",
   "src/components/load-balancing/HAProxyRuleModal.tsx",
-  "src/components/interfaces/WwanModal.tsx",
   "src/components/interfaces/WirelessModal.tsx",
 ];
 // Screens that also draw badges which are not chips (a backend's mode, a VLAN id in a table).
@@ -130,10 +129,6 @@ describe("multi-value input", () => {
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "pending.address"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.ssl_certificates", "pending.cert"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.http_compression_mime_types", "pending.mime"],
-      ["src/components/interfaces/WwanModal.tsx", "addresses", "pendingAddress"],
-      ["src/components/interfaces/WwanModal.tsx", "dhcpReject", "pendingReject"],
-      ["src/components/interfaces/WwanModal.tsx", "dhcpv6Pd", "pendingPd"],
-      ["src/components/interfaces/WwanModal.tsx", "ipv6AddressEui64", "pendingEui64"],
       ["src/components/interfaces/WirelessModal.tsx", "wepKeys", "pending.wepKey"],
       ["src/components/interfaces/WirelessModal.tsx", "acceptMacs", "pending.acceptMac"],
       ["src/components/interfaces/WirelessModal.tsx", "denyMacs", "pending.denyMac"],
@@ -193,6 +188,20 @@ describe("multi-value input", () => {
     }
   });
 
+  it("draws the WWAN chip lists through the shared ethernet sections and saves their pending text", () => {
+    const src = read("src/components/interfaces/WwanModal.tsx");
+    // No chip editor of its own: the address, reject and EUI-64 lists are the shared sections', and
+    // the prefix delegations are the shared editor's rows, not a chip list of ids.
+    assert.ok(!src.includes("MultiValueInput") && !src.includes("<Badge"));
+    for (const section of ["<AddressField", "<IpFields", "<DhcpFields", "<MirrorFields"]) assert.ok(src.includes(section), section);
+    assert.ok(src.includes('} from "@/components/network/EthernetSubInterfaceFields";'));
+    assert.ok(src.includes("const saved = withDrafts(form, drafts);"));
+    assert.ok(src.includes("wwanProblem(original, saved, capabilities, others)"));
+    assert.match(src, /wwanService\.saveInterface\([^)]*, saved, capabilities\)/);
+    // The interface has neither a MAC address nor VLAN levels.
+    assert.ok(!/\bmac\b|macAddress|VLANModal|withPending|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(src));
+  });
+
   it("lets the interface pickers of the WWAN and pseudo-ethernet modals load and report their own list", () => {
     for (const file of ["WwanModal", "PseudoEthernetModal"]) {
       const src = read(`src/components/interfaces/${file}.tsx`);
@@ -202,8 +211,8 @@ describe("multi-value input", () => {
   });
 
   it("shows the save error of every converted dialog through the shared error line and keeps it open mid-save", () => {
-    // The pseudo-ethernet and virtual-ethernet dialogs are forms, so their Cancel is a plain button.
-    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal"]) {
+    // The pseudo-ethernet, virtual-ethernet and WWAN dialogs are forms, so their Cancel is a plain button.
+    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal", "WwanModal"]) {
       const src = read(`src/components/interfaces/${file}.tsx`);
       assert.ok(src.includes("<FormErrorLine message={error} />"), file);
       assert.ok(!/AlertCircle|err instanceof Error|ScrollArea|onOpenChange=\{onOpenChange\}/.test(src), file);
@@ -230,7 +239,7 @@ describe("multi-value input", () => {
 
   it("offers the address keywords on every interface address chip list from one list", () => {
     const counts: [string, number][] = [
-      ["WwanModal", 1], ["WirelessModal", 1],
+      ["WirelessModal", 1],
     ];
     for (const [file, count] of counts) {
       const src = read(`src/components/interfaces/${file}.tsx`);
@@ -257,6 +266,11 @@ describe("multi-value input", () => {
     assert.equal(vethVlans.match(/<Button\b/g)?.length, 3);
     assert.equal(vethVlans.match(/disabled=\{loading\}/g)?.length, 2);
     assert.equal(vethVlans.match(/disabled=\{storedNetns \|\| loading\}/g)?.length, 1);
+    // And the WWAN dialog, which has every shared section and no VLANs.
+    const wwan = read("src/components/interfaces/WwanModal.tsx");
+    for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {
+      assert.match(wwan, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
+    }
   });
 
   it("bounds and normalizes the Prometheus OSPF instance chips like the save check", () => {

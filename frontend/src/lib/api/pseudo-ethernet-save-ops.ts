@@ -13,6 +13,7 @@
  */
 import {
   Emitter,
+  MIRROR_ONLY_SUB_RULES,
   mtuBelowVlanProblem,
   normalizeSub,
   problem as sharedProblem,
@@ -23,7 +24,6 @@ import {
   type ProblemArea,
   type SubForm,
   type SubInterfaceCapabilities,
-  type SubRules,
 } from "./ethernet-save-ops";
 import type { EthernetOp } from "./types/ethernet";
 import type {
@@ -46,11 +46,7 @@ const BRIDGE_PREFIX = "br";
  * `parameters-only`, and a prefix delegation commits without an interface; the
  * mirror rules hold. Its VLAN levels keep the ethernet rules.
  */
-const INTERFACE_RULES: SubRules = {
-  temporaryExcludesParametersOnly: false,
-  pdNeedsInterface: false,
-  mirrorVerified: true,
-};
+const INTERFACE_RULES = MIRROR_ONLY_SUB_RULES;
 
 type Caps = PseudoEthernetCapabilities | null | undefined;
 

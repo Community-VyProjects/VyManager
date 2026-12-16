@@ -1,4 +1,4 @@
-"""GENEVE, input, L2TPv3, loopback, MACsec, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet and VTI routers: registry mapper, 400 passthrough, batch off the loop.
+"""GENEVE, input, L2TPv3, loopback, MACsec, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet, VTI and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -26,6 +26,7 @@ from vyos_builders.interfaces.pseudo_ethernet import PseudoEthernetInterfaceBuil
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
 from vyos_builders.interfaces.virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
+from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
@@ -57,6 +58,8 @@ ROUTERS = [
      VirtualEthernetInterfaceBuilderMixin, "VIRTUAL_ETHERNET"),
     ("vti", "/vyos/vti", "vti", "vti0", "create_vti_batch",
      VtiInterfaceBuilderMixin, "VTI"),
+    ("wwan", "/vyos/wwan", "wwan", "wwan0", None,
+     WwanInterfaceBatchBuilder, "WWAN"),
 ]
 IDS = [row[0] for row in ROUTERS]
 

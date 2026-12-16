@@ -90,7 +90,7 @@ def parse_dhcpv6_options(config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _ip(config: Dict[str, Any]) -> Dict[str, Any]:
+def parse_ip(config: Dict[str, Any]) -> Dict[str, Any]:
     ip = config_section(config, "ip")
     return {
         "adjust_mss": config_value(ip, "adjust-mss"),
@@ -107,7 +107,7 @@ def _ip(config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _ipv6(config: Dict[str, Any]) -> Dict[str, Any]:
+def parse_ipv6(config: Dict[str, Any]) -> Dict[str, Any]:
     ipv6 = config_section(config, "ipv6")
     address = config_section(ipv6, "address")
     return {
@@ -124,7 +124,7 @@ def _ipv6(config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def _mirror(config: Dict[str, Any]) -> Dict[str, Any]:
+def parse_mirror(config: Dict[str, Any]) -> Dict[str, Any]:
     mirror = config_section(config, "mirror")
     return {
         # A bare `mirror {}` left by deleting both leaves still exists; the
@@ -146,11 +146,11 @@ def parse_common(config: Dict[str, Any]) -> Dict[str, Any]:
         "disable": "disable" in config,
         "disable_link_detect": "disable-link-detect" in config,
         "redirect": config_value(config, "redirect"),
-        "mirror": _mirror(config),
+        "mirror": parse_mirror(config),
         "dhcp_options": parse_dhcp_options(config),
         "dhcpv6_options": parse_dhcpv6_options(config),
-        "ip": _ip(config),
-        "ipv6": _ipv6(config),
+        "ip": parse_ip(config),
+        "ipv6": parse_ipv6(config),
     }
 
 

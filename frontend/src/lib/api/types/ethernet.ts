@@ -240,6 +240,12 @@ export type SubInterfaceValueLists = Omit<EthernetValueLists, "duplex" | "speed"
 /** The bounds the shared sub-interface fields and checks read. */
 export type SubInterfaceRangeKey = Exclude<EthernetRangeKey, "ring_buffer" | "coalesce_usecs" | "coalesce_count">;
 
+/** The value lists of the shared leaves alone, as a type without VLAN levels (WWAN) serves them. */
+export type SubLeafValueLists = Omit<SubInterfaceValueLists, "vif_s_protocol">;
+
+/** The bounds of the shared leaves alone, as a type without VLAN levels (WWAN) serves them. */
+export type SubLeafRangeKey = Exclude<SubInterfaceRangeKey, "vlan_id">;
+
 export interface EthernetCapabilities {
   version: string;
   features: Record<EthernetFeature, { supported: boolean; description: string }>;
