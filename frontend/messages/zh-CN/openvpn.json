@@ -33,7 +33,8 @@
     "network": "网络",
     "encryption": "加密",
     "tls": "TLS",
-    "auth": "认证"
+    "auth": "认证",
+    "mirror": "镜像"
   },
   "modal": {
     "createTitle": "创建 OpenVPN 接口",
@@ -79,6 +80,7 @@
     "localAddresses": "本地地址",
     "addLocalAddress": "添加地址",
     "removeLocalAddress": "移除第 {row} 个本地地址",
+    "localAddressRow": "第 {row} 个本地地址",
     "address": "地址",
     "subnetMask": "子网掩码",
     "remoteAddresses": "远端地址",
@@ -115,6 +117,7 @@
     "pushRoutes": "推送路由",
     "addPushRoute": "添加路由",
     "removePushRoute": "移除第 {row} 条推送路由",
+    "pushRouteRow": "第 {row} 条推送路由",
     "route": "路由",
     "metric": "度量值",
     "bridge": "桥接",

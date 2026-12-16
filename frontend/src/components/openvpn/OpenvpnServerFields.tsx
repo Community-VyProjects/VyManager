@@ -133,7 +133,12 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
         }
       >
         {form.server_push_routes.map((row, index) => (
-          <div key={index} className="grid grid-cols-[2fr_1fr_auto] gap-2 items-end">
+          <div
+            key={index}
+            role="group"
+            aria-label={t("server.pushRouteRow", { row: index + 1 })}
+            className="grid grid-cols-[2fr_1fr_auto] gap-2 items-end"
+          >
             <div className="space-y-2">
               <Label htmlFor={`openvpn-push-route-${index}`} className="text-xs">
                 {t("server.route")}
@@ -273,7 +278,12 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
               const subnetsLabel = t("server.clientSubnets", { name: clientName(row, index) });
               const routesLabel = t("server.clientPushRoutes", { name: clientName(row, index) });
               return (
-                <div key={index} className="rounded-lg border p-3 space-y-3 bg-muted/20">
+                <div
+                  key={index}
+                  role="group"
+                  aria-label={clientName(row, index)}
+                  className="rounded-lg border p-3 space-y-3 bg-muted/20"
+                >
                   <div className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
                     <TextField id={`openvpn-client-${index}-name`} label={t("server.clientName")} value={row.name}
                       onChange={(name) => updateClient(index, { name })} disabled={disabled} />

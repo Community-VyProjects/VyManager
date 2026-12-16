@@ -423,9 +423,14 @@ function PrefixDelegationEditor({ idPrefix, rows, stored, onChange, ownName, cap
     <div className="space-y-3">
       <SectionTitle>{t("fields.prefixDelegation")}</SectionTitle>
       {rows.map((row, index) => (
-        <div key={index} className="space-y-3 rounded-md border p-3">
+        <div
+          key={index}
+          role="group"
+          aria-labelledby={`${idPrefix}-pd-${index}-title`}
+          className="space-y-3 rounded-md border p-3"
+        >
           <div className="flex items-center justify-between">
-            <span className="text-sm font-medium">
+            <span id={`${idPrefix}-pd-${index}-title`} className="text-sm font-medium">
               {row.id ? t("fields.pdTitle", { id: row.id }) : t("fields.pdTitleRow", { position: index + 1 })}
             </span>
             <Button

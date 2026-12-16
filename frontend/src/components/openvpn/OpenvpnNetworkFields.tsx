@@ -95,7 +95,12 @@ export function OpenvpnNetworkFields({ form, update, capabilities, disabled, qui
               </Button>
             </div>
             {form.local_addresses.map((row, index) => (
-              <div key={index} className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end">
+              <div
+                key={index}
+                role="group"
+                aria-label={t("fields.localAddressRow", { row: index + 1 })}
+                className="grid grid-cols-[1fr_1fr_auto] gap-2 items-end"
+              >
                 <div className="space-y-2">
                   <Label htmlFor={`openvpn-local-address-${index}`} className="text-xs">
                     {t("fields.address")}

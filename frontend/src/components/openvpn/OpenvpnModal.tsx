@@ -84,7 +84,6 @@ export function OpenvpnModal({
   /** Tabs every interface dialog has carry the shared names. */
   const tabLabel = (value: OpenvpnTab): string => {
     if (value === "basic" || value === "ip") return te(`modal.tabs.${value}`);
-    if (value === "mirror") return te("fields.trafficMirroring");
     if (value === "server") return tc("server");
     return t(`tabs.${value}`);
   };
