@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, type ComponentType, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -11,858 +11,322 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Textarea } from "@/components/ui/textarea";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { ArrowLeftRight, CheckCircle2, ChevronLeft, ChevronRight, Loader2, Lock, Server, Users } from "lucide-react";
+import { openvpnService, type OpenvpnCapabilities } from "@/lib/api/openvpn";
 import {
-  Loader2,
-  ChevronLeft,
-  ChevronRight,
-  Server,
-  Users,
-  ArrowLeftRight,
-  CheckCircle2,
-} from "lucide-react";
-import {
-  openvpnService,
-  type OpenvpnCapabilities,
-  type OpenvpnCreateConfig,
-} from "@/lib/api/openvpn";
-import { pkiService, type PKIConfigResponse } from "@/lib/api/pki";
-import { ApiError } from "@/lib/types/api";
+  MODE_CLIENT,
+  MODE_SERVER,
+  MODE_SITE_TO_SITE,
+  OPENVPN_PROBLEM_TAB,
+  applyOpenvpnPatch,
+  openvpnForm,
+  openvpnProblems,
+  openvpnSecurityKind,
+  openvpnShows,
+  openvpnValues,
+  type OpenvpnForm,
+  type OpenvpnPatch,
+  type OpenvpnProblem,
+  type OpenvpnTab,
+} from "@/lib/api/openvpn-save-ops";
+import { thrownMessage } from "@/lib/api-error";
+import { withPendingValue } from "@/lib/multi-value-pending";
 import { cn } from "@/lib/utils";
-import { LEGACY_CIPHERS, DATA_CIPHERS, HASH_ALGORITHMS } from "./constants";
+import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
+import { openvpnModeKey, useOpenvpnModeLabel, useOpenvpnPki, useOpenvpnProblemText } from "./OpenvpnFieldControls";
+import { OpenvpnAuthFields, OpenvpnNetworkFields } from "./OpenvpnNetworkFields";
+import { OpenvpnEncryptionFields, OpenvpnTlsFields } from "./OpenvpnSecurityFields";
+import { OpenvpnServerFields } from "./OpenvpnServerFields";
 
-type Mode = "server" | "client" | "site-to-site" | "";
+const STEPS = ["mode", "basics", "network", "encryption", "authentication", "review"] as const;
+const LAST_STEP = STEPS.length - 1;
+
+/** The step holding the fields of each dialog tab; the wizard has no IP or mirror step. */
+const TAB_STEP: Record<OpenvpnTab, number> = {
+  basic: 1,
+  network: 2,
+  server: 2,
+  encryption: 3,
+  tls: 3,
+  auth: 4,
+  ip: LAST_STEP,
+  mirror: LAST_STEP,
+};
+
+/** The step holding the field a save problem names. */
+function problemStep(problem: OpenvpnProblem): number {
+  if (problem.key === "modeRequired" || problem.key === "capabilitiesMissing") return 0;
+  return TAB_STEP[OPENVPN_PROBLEM_TAB[problem.key]];
+}
+
+/** Of the form's save problems, the one on the earliest step up to `upTo`, or null when none is that early. */
+function wizardStepProblem(problems: OpenvpnProblem[], upTo: number): { step: number; problem: OpenvpnProblem } | null {
+  let found: { step: number; problem: OpenvpnProblem } | null = null;
+  for (const problem of problems) {
+    const step = problemStep(problem);
+    if (step <= upTo && (!found || step < found.step)) found = { step, problem };
+  }
+  return found;
+}
+
+const MODE_ICONS: Record<string, ComponentType<{ className?: string }>> = {
+  [MODE_SERVER]: Server,
+  [MODE_CLIENT]: Users,
+  [MODE_SITE_TO_SITE]: ArrowLeftRight,
+};
 
 interface OpenvpnWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSuccess: () => void;
   capabilities: OpenvpnCapabilities | null;
+  /** Names of the configured OpenVPN interfaces. */
   existingNames: string[];
 }
 
-const STEP_TITLES = [
-  "mode",
-  "basics",
-  "network",
-  "encryption",
-  "authentication",
-  "review",
-] as const;
-
-export function OpenvpnWizard({
-  open,
-  onOpenChange,
-  onSuccess,
-  capabilities,
-  existingNames,
-}: OpenvpnWizardProps) {
-  const t = useTranslations("openvpnTools");
+/** The page passes a `key` that changes per open, so every open starts from a new form. */
+export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, existingNames }: OpenvpnWizardProps) {
+  const t = useTranslations("openvpn");
   const tc = useTranslations("common");
-  const is15 = capabilities?.version_info.is_1_5 ?? false;
+  // The words every interface dialog shares.
+  const te = useTranslations("ethernet");
+  const modeLabel = useOpenvpnModeLabel();
+  const problemText = useOpenvpnProblemText();
 
+  const [form, setForm] = useState<OpenvpnForm>(() => ({ ...openvpnForm(null, existingNames), persistent_tunnel: true }));
   const [step, setStep] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [pki, setPki] = useState<PKIConfigResponse | null>(null);
+  const { pki, pkiError } = useOpenvpnPki(open);
+  const shows = openvpnShows(form, capabilities);
 
-  // Step 0: Mode
-  const [mode, setMode] = useState<Mode>("");
-
-  // Step 1: Basics
-  const [name, setName] = useState("vtun0");
-  const [description, setDescription] = useState("");
-  const [deviceType, setDeviceType] = useState("tun");
-  const [protocol, setProtocol] = useState("udp");
-
-  // Step 2: Network
-  const [localHost, setLocalHost] = useState("");
-  const [localPort, setLocalPort] = useState("1194");
-  const [remoteHostText, setRemoteHostText] = useState("");
-  const [remotePort, setRemotePort] = useState("");
-  const [localAddress, setLocalAddress] = useState("");
-  const [localAddressMask, setLocalAddressMask] = useState("");
-  const [remoteAddressText, setRemoteAddressText] = useState("");
-  const [serverSubnetText, setServerSubnetText] = useState("");
-  const [serverTopology, setServerTopology] = useState("subnet");
-  const [serverPushRoutesText, setServerPushRoutesText] = useState("");
-
-  // Step 3: Encryption
-  const [cipher, setCipher] = useState("");
-  const [dataCiphers, setDataCiphers] = useState<string[]>(is15 ? ["aes256gcm"] : []);
-  const [hash, setHash] = useState("sha256");
-  const [tlsCas, setTlsCas] = useState<string[]>([]);
-  const [tlsCert, setTlsCert] = useState("");
-  const [tlsDh, setTlsDh] = useState("");
-  const [tlsAuthKey, setTlsAuthKey] = useState("");
-  const [sharedSecretKey, setSharedSecretKey] = useState("");
-
-  // Step 4: Auth (client/server only)
-  const [authUsername, setAuthUsername] = useState("");
-  const [authPassword, setAuthPassword] = useState("");
-  const [persistentTunnel, setPersistentTunnel] = useState(true);
-
-  useEffect(() => {
-    if (!open) return;
-    pkiService.getConfig().then(setPki).catch(() => {});
-    setStep(0);
-    setMode("");
-    setName("vtun0");
-    setDescription("");
-    setDeviceType("tun");
-    setProtocol("udp");
-    setLocalHost("");
-    setLocalPort("1194");
-    setRemoteHostText("");
-    setRemotePort("");
-    setLocalAddress("");
-    setLocalAddressMask("");
-    setRemoteAddressText("");
-    setServerSubnetText("");
-    setServerTopology("subnet");
-    setServerPushRoutesText("");
-    setCipher("");
-    setDataCiphers(is15 ? ["aes256gcm"] : []);
-    setHash("sha256");
-    setTlsCas([]);
-    setTlsCert("");
-    setTlsDh("");
-    setTlsAuthKey("");
-    setSharedSecretKey("");
-    setAuthUsername("");
-    setAuthPassword("");
-    setPersistentTunnel(true);
+  const update = (patch: OpenvpnPatch) => {
     setError(null);
-    setLoading(false);
-  }, [open, is15]);
-
-  const splitLines = (s: string): string[] =>
-    s.split(/\r?\n/).map((l) => l.trim()).filter((l) => l.length > 0);
-
-  const buildConfig = (): OpenvpnCreateConfig => {
-    const config: OpenvpnCreateConfig = { name };
-    if (description) config.description = description;
-    if (mode) config.mode = mode;
-    if (deviceType) config.device_type = deviceType;
-    if (protocol) config.protocol = protocol;
-    if (persistentTunnel) config.persistent_tunnel = true;
-
-    if (localHost) config.local_host = localHost;
-    if (localPort) config.local_port = localPort;
-    if (remotePort) config.remote_port = remotePort;
-    const remoteHosts = splitLines(remoteHostText);
-    if (remoteHosts.length > 0) config.remote_host = remoteHosts;
-
-    if (localAddress) {
-      config.local_addresses = [
-        {
-          address: localAddress,
-          subnet_mask: localAddressMask || undefined,
-        },
-      ];
-    }
-    const remoteAddresses = splitLines(remoteAddressText);
-    if (remoteAddresses.length > 0) config.remote_address = remoteAddresses;
-
-    const enc: NonNullable<OpenvpnCreateConfig["encryption"]> = {};
-    if (cipher) enc.cipher = cipher;
-    if (dataCiphers.length > 0) enc.data_ciphers = dataCiphers;
-    if (Object.keys(enc).length > 0) config.encryption = enc;
-    if (hash) config.hash = hash;
-    if (sharedSecretKey) config.shared_secret_key = sharedSecretKey;
-
-    const tls: NonNullable<OpenvpnCreateConfig["tls"]> = {};
-    if (tlsCas.length > 0) tls.ca_certificates = tlsCas;
-    if (tlsCert) tls.certificate = tlsCert;
-    if (tlsDh) tls.dh_params = tlsDh;
-    if (tlsAuthKey) tls.auth_key = tlsAuthKey;
-    if (Object.keys(tls).length > 0) config.tls = tls;
-
-    if (mode === "server") {
-      const server: NonNullable<OpenvpnCreateConfig["server"]> = {};
-      const subnets = splitLines(serverSubnetText);
-      if (subnets.length > 0) server.subnet = subnets;
-      if (serverTopology) server.topology = serverTopology;
-      const pushRoutes = splitLines(serverPushRoutesText);
-      if (pushRoutes.length > 0) {
-        server.push_route = pushRoutes.map((r) => ({ route: r }));
-      }
-      if (Object.keys(server).length > 0) config.server = server;
-    }
-
-    if (mode === "client" && (authUsername || authPassword)) {
-      config.authentication = {
-        username: authUsername || undefined,
-        password: authPassword || undefined,
-      };
-    }
-
-    return config;
+    setForm((f) => applyOpenvpnPatch(f, patch));
   };
 
-  const validateStep = (): string | null => {
-    if (step === 0 && !mode) return t("wizard.errors.selectMode");
-    if (step === 1) {
-      if (!name.trim()) return t("wizard.errors.nameRequired");
-      if (existingNames.includes(name)) return t("wizard.errors.alreadyExists", { name });
-    }
-    if (step === 2) {
-      if (mode === "server") {
-        if (!localPort) return t("wizard.errors.localPortRequired");
-        if (!serverSubnetText.trim()) return t("wizard.errors.subnetRequired");
-      }
-      if (mode === "client") {
-        if (!remoteHostText.trim()) return t("wizard.errors.remoteHostRequired");
-      }
-      if (mode === "site-to-site") {
-        if (!localAddress || !remoteAddressText.trim()) {
-          return t("wizard.errors.addressesRequired");
-        }
-      }
-    }
-    return null;
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
   };
 
-  const handleNext = () => {
-    const err = validateStep();
-    if (err) {
-      setError(err);
+  const handleSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    // Next checks this step and the ones before it; a later step reports its own when it is reached.
+    const issue = wizardStepProblem(openvpnProblems(null, form, capabilities, { existingNames }), step);
+    if (issue) {
+      setStep(issue.step);
+      setError(problemText(issue.problem));
       return;
     }
-    setError(null);
-    setStep(Math.min(step + 1, STEP_TITLES.length - 1));
-  };
-
-  const handlePrev = () => {
-    setError(null);
-    setStep(Math.max(step - 1, 0));
-  };
-
-  const handleSubmit = async () => {
-    setError(null);
+    if (step < LAST_STEP) {
+      setError(null);
+      setStep(step + 1);
+      return;
+    }
     setLoading(true);
+    setError(null);
     try {
-      const result = await openvpnService.createInterface(buildConfig());
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("wizard.errors.createFailed"));
-      }
+      // A rejected commit throws, so the wizard stays open with the device error.
+      await openvpnService.createInterface(form, capabilities);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("wizard.errors.createFailed"));
+      setError(thrownMessage(err, t("errors.createFailed")));
     } finally {
       setLoading(false);
     }
   };
 
-  const progress = ((step + 1) / STEP_TITLES.length) * 100;
+  const stepTitles: Record<(typeof STEPS)[number], string> = {
+    mode: t("mode"),
+    basics: t("wizard.steps.basics"),
+    network: t("tabs.network"),
+    encryption: t("tabs.encryption"),
+    authentication: t("wizard.steps.authentication"),
+    review: t("wizard.steps.review"),
+  };
+  const securityKinds = { psk: t("fields.securityPsk"), tls: t("tabs.tls") };
+  const fields = { form, update, capabilities, pki, disabled: loading, quick: true };
+  const joined = (values: string[], typed = "") => withPendingValue(values, typed).join(t("shared.listSeparator"));
+  const review: [string, string][] = [
+    [t("mode"), modeLabel(form.mode)],
+    [te("modal.interfaceName"), form.name.trim()],
+    [tc("description"), form.description.trim()],
+    [t("fields.deviceType"), form.device_type],
+    [t("fields.protocol"), form.protocol],
+    [t("fields.localHost"), shows.localEndpoint ? form.local_host.trim() : ""],
+    [t("fields.localPort"), shows.localEndpoint ? form.local_port.trim() : ""],
+    [t("fields.remoteHosts"), shows.remoteEndpoint ? joined(form.remote_host, form.drafts.remote_host) : ""],
+    [t("fields.remotePort"), shows.remoteEndpoint ? form.remote_port.trim() : ""],
+    [
+      t("fields.localAddresses"),
+      shows.tunnelAddresses ? joined(form.local_addresses.map((row) => row.address.trim()).filter(Boolean)) : "",
+    ],
+    [t("fields.remoteAddresses"), shows.tunnelAddresses ? joined(form.remote_address, form.drafts.remote_address) : ""],
+    [t("server.subnets"), shows.server ? joined(form.server_subnets, form.drafts.server_subnets) : ""],
+    [t("server.topology"), shows.server ? form.server_topology : ""],
+    [
+      t("server.pushRoutes"),
+      shows.server ? joined(form.server_push_routes.map((row) => row.route.trim()).filter(Boolean)) : "",
+    ],
+    [t("fields.security"), shows.security ? securityKinds[openvpnSecurityKind(form)] : ""],
+    [t("fields.sharedSecretKey"), shows.sharedSecret ? form.shared_secret_key : ""],
+    [t("fields.caCertificates"), shows.tls ? joined(form.tls_ca_certificates) : ""],
+    [t("fields.certificate"), shows.tls ? form.tls_certificate : ""],
+    [t("fields.dhParameters"), shows.dhParams ? form.tls_dh_params : ""],
+    [t("fields.tlsKey"), shows.tls && form.tls_key_mode ? form.tls_key : ""],
+    [t("fields.tlsRole"), shows.tlsRole ? form.tls_role : ""],
+    [
+      t("fields.peerFingerprints"),
+      shows.tls && shows.security ? joined(form.tls_peer_fingerprints, form.drafts.tls_peer_fingerprints) : "",
+    ],
+    [t("fields.cipher"), shows.cipher ? form.cipher : ""],
+    [t("fields.ncpCiphers"), shows.ncpCiphers ? joined(form.ncp_ciphers) : ""],
+    [t("fields.dataCiphers"), shows.dataCiphers ? joined(form.data_ciphers) : ""],
+    [t("fields.dataCiphersFallback"), shows.dataCiphersFallback ? form.data_ciphers_fallback : ""],
+    [t("fields.hash"), form.hash],
+    [tc("username"), shows.authentication ? form.username.trim() : ""],
+    [t("fields.persistentTunnel"), form.persistent_tunnel ? tc("enabled") : ""],
+  ];
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-3xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle>{t("wizard.title")}</DialogTitle>
-          <DialogDescription>
-            {t("wizard.stepOf", {
-              current: String(step + 1),
-              total: String(STEP_TITLES.length),
-              title: t(`wizard.steps.${STEP_TITLES[step]}`),
-            })}
-          </DialogDescription>
-        </DialogHeader>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="sm:max-w-3xl max-h-[85vh] overflow-y-auto">
+        <form noValidate onSubmit={handleSubmit} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{t("wizard.title")}</DialogTitle>
+            <DialogDescription>
+              {t("wizard.stepOf", { current: step + 1, total: STEPS.length, title: stepTitles[STEPS[step]] })}
+            </DialogDescription>
+          </DialogHeader>
 
-        <Progress value={progress} className="h-1" />
+          <Progress value={((step + 1) / STEPS.length) * 100} className="h-1" />
 
-        <div className="min-h-[320px] py-2">
-          {/* Step 0: Mode */}
-          {step === 0 && (
-            <div className="space-y-3">
-              <p className="text-sm text-muted-foreground">
-                {t("wizard.selectModeHint")}
-              </p>
-              <div className="grid grid-cols-1 gap-3">
-                <ModeCard
-                  selected={mode === "server"}
-                  onClick={() => setMode("server")}
-                  icon={Server}
-                  title={t("modes.server")}
-                  description={t("wizard.modeDesc.server")}
-                />
-                <ModeCard
-                  selected={mode === "client"}
-                  onClick={() => setMode("client")}
-                  icon={Users}
-                  title={t("modes.client")}
-                  description={t("wizard.modeDesc.client")}
-                />
-                <ModeCard
-                  selected={mode === "site-to-site"}
-                  onClick={() => setMode("site-to-site")}
-                  icon={ArrowLeftRight}
-                  title={t("modes.siteToSite")}
-                  description={t("wizard.modeDesc.siteToSite")}
-                />
-              </div>
-            </div>
-          )}
+          <FormErrorLine message={error} />
+          <FormErrorLine message={pkiError} />
 
-          {/* Step 1: Basics */}
-          {step === 1 && (
-            <div className="space-y-4">
-              <div>
-                <Label htmlFor="wname">{t("wizard.interfaceNameRequired")}</Label>
-                <Input id="wname" value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="min-h-[320px] space-y-4">
+            {step === 0 && (
+              <div role="radiogroup" aria-label={t("mode")} className="grid grid-cols-1 gap-3">
+                {openvpnValues(capabilities, "mode").map((mode) => {
+                  const Icon = Object.hasOwn(MODE_ICONS, mode) ? MODE_ICONS[mode] : Lock;
+                  const selected = form.mode === mode;
+                  const modeKey = openvpnModeKey(mode);
+                  return (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={loading}
+                      onClick={() => update({ mode })}
+                      className={cn(
+                        "flex items-center gap-3 rounded-lg border p-4 text-left transition-colors",
+                        selected ? "border-primary bg-primary/5" : "hover:bg-muted/50 border-border",
+                      )}
+                    >
+                      <span className={cn("p-2 rounded-md", selected ? "bg-primary/10 text-primary" : "bg-muted")}>
+                        <Icon className="h-5 w-5" />
+                      </span>
+                      <span>
+                        <span className="block font-semibold">{modeLabel(mode)}</span>
+                        {modeKey && <span className="block text-xs text-muted-foreground">{t(`wizard.modeDesc.${modeKey}`)}</span>}
+                      </span>
+                    </button>
+                  );
+                })}
               </div>
-              <div>
-                <Label htmlFor="wdesc">{tc("description")}</Label>
-                <Input
-                  id="wdesc"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
+            )}
+
+            {step === 1 && <OpenvpnBasicFields {...fields} name={{ value: form.name, disabled: false }} />}
+
+            {step === 2 && (
+              <>
+                <OpenvpnNetworkFields {...fields} />
+                <OpenvpnServerFields {...fields} />
+              </>
+            )}
+
+            {step === 3 && (
+              <>
+                <OpenvpnTlsFields {...fields} />
+                <Separator />
+                <OpenvpnEncryptionFields {...fields} />
+              </>
+            )}
+
+            {step === 4 && (
+              <>
+                <OpenvpnAuthFields {...fields} />
+                <CheckField
+                  id="openvpn-wizard-persistent-tunnel"
+                  label={t("fields.persistentTunnel")}
+                  checked={form.persistent_tunnel}
+                  onChange={(persistent_tunnel) => update({ persistent_tunnel })}
+                  disabled={loading}
                 />
-              </div>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="wdev">{t("fields.deviceType")}</Label>
-                  <Select value={deviceType} onValueChange={setDeviceType}>
-                    <SelectTrigger id="wdev">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="tun">tun</SelectItem>
-                      <SelectItem value="tap">tap</SelectItem>
-                    </SelectContent>
-                  </Select>
+              </>
+            )}
+
+            {step === LAST_STEP && (
+              <div className="space-y-3 text-sm">
+                <div className="flex items-center gap-2">
+                  <CheckCircle2 className="h-5 w-5 text-green-600" />
+                  <span className="font-semibold">{t("wizard.reviewTitle")}</span>
                 </div>
-                <div>
-                  <Label htmlFor="wproto">{t("fields.protocol")}</Label>
-                  <Select value={protocol} onValueChange={setProtocol}>
-                    <SelectTrigger id="wproto">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="udp">udp</SelectItem>
-                      <SelectItem value="tcp-active">tcp-active</SelectItem>
-                      <SelectItem value="tcp-passive">tcp-passive</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Step 2: Network */}
-          {step === 2 && (
-            <div className="space-y-4">
-              {mode === "server" && (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="wlhost">{t("wizard.listenHost")}</Label>
-                      <Input
-                        id="wlhost"
-                        value={localHost}
-                        onChange={(e) => setLocalHost(e.target.value)}
-                        placeholder="0.0.0.0"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="wlport">{t("wizard.listenPortRequired")}</Label>
-                      <Input
-                        id="wlport"
-                        value={localPort}
-                        onChange={(e) => setLocalPort(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <Label htmlFor="wsubnet">{t("wizard.serverSubnetsRequired")}</Label>
-                    <Textarea
-                      id="wsubnet"
-                      value={serverSubnetText}
-                      onChange={(e) => setServerSubnetText(e.target.value)}
-                      placeholder="10.8.0.0/24"
-                      rows={2}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="wtopo">{t("fields.topology")}</Label>
-                    <Select value={serverTopology} onValueChange={setServerTopology}>
-                      <SelectTrigger id="wtopo">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="subnet">{tc("shown.subnet")}</SelectItem>
-                        <SelectItem value="p2p">p2p</SelectItem>
-                        <SelectItem value="net30">net30</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="wpush">{t("wizard.pushRoutesPerLine")}</Label>
-                    <Textarea
-                      id="wpush"
-                      value={serverPushRoutesText}
-                      onChange={(e) => setServerPushRoutesText(e.target.value)}
-                      rows={2}
-                    />
-                  </div>
-                </>
-              )}
-
-              {mode === "client" && (
-                <>
-                  <div>
-                    <Label htmlFor="wrhost">{t("wizard.remoteHostsRequired")}</Label>
-                    <Textarea
-                      id="wrhost"
-                      value={remoteHostText}
-                      onChange={(e) => setRemoteHostText(e.target.value)}
-                      rows={3}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="wrport">{t("fields.remotePort")}</Label>
-                    <Input
-                      id="wrport"
-                      value={remotePort}
-                      onChange={(e) => setRemotePort(e.target.value)}
-                      placeholder="1194"
-                    />
-                  </div>
-                </>
-              )}
-
-              {mode === "site-to-site" && (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="wlhost">{t("fields.localHost")}</Label>
-                      <Input
-                        id="wlhost"
-                        value={localHost}
-                        onChange={(e) => setLocalHost(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="wlport">{t("fields.localPort")}</Label>
-                      <Input
-                        id="wlport"
-                        value={localPort}
-                        onChange={(e) => setLocalPort(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="wrhost">{t("fields.remoteHost")}</Label>
-                      <Input
-                        id="wrhost"
-                        value={remoteHostText}
-                        onChange={(e) => setRemoteHostText(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="wrport">{t("fields.remotePort")}</Label>
-                      <Input
-                        id="wrport"
-                        value={remotePort}
-                        onChange={(e) => setRemotePort(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label htmlFor="wladdr">{t("wizard.localAddressRequired")}</Label>
-                      <Input
-                        id="wladdr"
-                        value={localAddress}
-                        onChange={(e) => setLocalAddress(e.target.value)}
-                        placeholder="10.0.0.1"
-                      />
-                    </div>
-                    <div>
-                      <Label htmlFor="wlmask">{t("wizard.localSubnetMask")}</Label>
-                      <Input
-                        id="wlmask"
-                        value={localAddressMask}
-                        onChange={(e) => setLocalAddressMask(e.target.value)}
-                        placeholder="255.255.255.0"
-                      />
-                    </div>
-                  </div>
-                  <div>
-                    <Label htmlFor="wraddr">{t("wizard.remoteAddressesRequired")}</Label>
-                    <Textarea
-                      id="wraddr"
-                      value={remoteAddressText}
-                      onChange={(e) => setRemoteAddressText(e.target.value)}
-                      rows={2}
-                    />
-                  </div>
-                </>
-              )}
-            </div>
-          )}
-
-          {/* Step 3: Encryption */}
-          {step === 3 && (
-            <div className="space-y-4">
-              {mode === "site-to-site" && (
-                <div>
-                  <Label htmlFor="wssk">{t("fields.sharedSecretKey")}</Label>
-                  <Select value={sharedSecretKey} onValueChange={setSharedSecretKey}>
-                    <SelectTrigger id="wssk">
-                      <SelectValue placeholder={t("wizard.selectFromPki")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {pki?.openvpn_shared_secrets.map((s) => (
-                        <SelectItem key={s.name} value={s.name}>
-                          {s.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                  <p className="text-xs text-muted-foreground mt-1">
-                    {t("wizard.sharedSecretHint")}
-                  </p>
-                </div>
-              )}
-
-              {(mode === "server" || mode === "client") && (
-                <>
-                  <div className="grid grid-cols-2 gap-4">
-                    <div>
-                      <Label>{t("wizard.caCertificates")}</Label>
-                      <p className="text-xs text-muted-foreground mb-2">
-                        {t("wizard.caHint")}
-                      </p>
-                      <div className="grid grid-cols-2 gap-2 rounded-md border p-3">
-                        {pki?.ca.map((c) => (
-                          <label key={c.name} className="flex items-center gap-2 text-sm">
-                            <Checkbox
-                              checked={tlsCas.includes(c.name)}
-                              onCheckedChange={(v) =>
-                                setTlsCas(
-                                  v ? [...tlsCas, c.name] : tlsCas.filter((x) => x !== c.name),
-                                )
-                              }
-                            />
-                            <span>{c.name}</span>
-                          </label>
-                        ))}
+                <dl className="rounded-md border bg-muted/30 p-3 space-y-1 font-mono text-xs">
+                  {review
+                    .filter(([, value]) => value !== "")
+                    .map(([label, value]) => (
+                      <div key={label} className="grid grid-cols-[160px_1fr] gap-2">
+                        <dt className="text-muted-foreground">{label}</dt>
+                        <dd className="break-all">{value}</dd>
                       </div>
-                    </div>
-                    <div>
-                      <Label htmlFor="wcert">{t("fields.certificate")}</Label>
-                      <Select value={tlsCert} onValueChange={setTlsCert}>
-                        <SelectTrigger id="wcert">
-                          <SelectValue placeholder={t("wizard.selectCert")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {pki?.certificates.map((c) => (
-                            <SelectItem key={c.name} value={c.name}>
-                              {c.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  </div>
-                  {mode === "server" && (
-                    <div>
-                      <Label htmlFor="wdh">{t("fields.dhParameters")}</Label>
-                      <Select value={tlsDh} onValueChange={setTlsDh}>
-                        <SelectTrigger id="wdh">
-                          <SelectValue placeholder={t("wizard.selectDh")} />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {pki?.dh.map((d) => (
-                            <SelectItem key={d.name} value={d.name}>
-                              {d.name}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
-                  <div>
-                    <Label htmlFor="wauthkey">{t("wizard.tlsAuthKeyOptional")}</Label>
-                    <Select value={tlsAuthKey} onValueChange={setTlsAuthKey}>
-                      <SelectTrigger id="wauthkey">
-                        <SelectValue placeholder={t("wizard.selectSharedSecret")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {pki?.openvpn_shared_secrets.map((s) => (
-                          <SelectItem key={s.name} value={s.name}>
-                            {s.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </>
-              )}
-
-              <Separator />
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <Label htmlFor="wcipher">{t("wizard.legacyCipher")}</Label>
-                  <Select value={cipher} onValueChange={setCipher}>
-                    <SelectTrigger id="wcipher">
-                      <SelectValue placeholder={t("wizard.selectCipher")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {LEGACY_CIPHERS.map((c) => (
-                        <SelectItem key={c} value={c}>
-                          {c}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div>
-                  <Label htmlFor="whash">{t("fields.hash")}</Label>
-                  <Select value={hash} onValueChange={setHash}>
-                    <SelectTrigger id="whash">
-                      <SelectValue placeholder={t("wizard.selectHash")} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {HASH_ALGORITHMS.map((h) => (
-                        <SelectItem key={h} value={h}>
-                          {h}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </div>
-              {is15 && (
-                <div>
-                  <Label>{t("fields.dataCiphers")}</Label>
-                  <p className="text-xs text-muted-foreground mb-2">
-                    {t("wizard.dataCiphersHint")}
-                  </p>
-                  <div className="grid grid-cols-4 gap-2 rounded-md border p-3">
-                    {DATA_CIPHERS.map((c) => (
-                      <label key={c} className="flex items-center gap-2 text-sm">
-                        <Checkbox
-                          checked={dataCiphers.includes(c)}
-                          onCheckedChange={(v) =>
-                            setDataCiphers(
-                              v ? [...dataCiphers, c] : dataCiphers.filter((x) => x !== c),
-                            )
-                          }
-                        />
-                        <span>{c}</span>
-                      </label>
                     ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Step 4: Authentication */}
-          {step === 4 && (
-            <div className="space-y-4">
-              {mode === "client" ? (
-                <>
-                  <p className="text-sm text-muted-foreground">
-                    {t("wizard.authHint")}
-                  </p>
-                  <div>
-                    <Label htmlFor="wauser">{t("fields.username")}</Label>
-                    <Input
-                      id="wauser"
-                      value={authUsername}
-                      onChange={(e) => setAuthUsername(e.target.value)}
-                      autoComplete="off"
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="wapass">{t("fields.password")}</Label>
-                    <Input
-                      id="wapass"
-                      type="password"
-                      value={authPassword}
-                      onChange={(e) => setAuthPassword(e.target.value)}
-                      autoComplete="new-password"
-                    />
-                  </div>
-                  <Separator />
-                </>
-              ) : (
-                <p className="text-sm text-muted-foreground">
-                  {t("wizard.noAuthRequired")}
-                </p>
-              )}
-              <label className="flex items-center gap-2">
-                <Checkbox
-                  checked={persistentTunnel}
-                  onCheckedChange={(v) => setPersistentTunnel(!!v)}
-                />
-                <span>{t("wizard.persistentTunnelRecommended")}</span>
-              </label>
-            </div>
-          )}
-
-          {/* Step 5: Review */}
-          {step === 5 && (
-            <div className="space-y-3 text-sm">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-5 w-5 text-green-600" />
-                <span className="font-semibold">{t("wizard.reviewTitle")}</span>
+                </dl>
               </div>
-              <div className="rounded-md border bg-muted/30 p-3 space-y-1 font-mono text-xs">
-                <ReviewRow label={t("fields.mode")} value={mode} />
-                <ReviewRow label={t("fields.interface")} value={name} />
-                {description && <ReviewRow label={tc("description")} value={description} />}
-                <ReviewRow label={t("fields.device")} value={deviceType} />
-                <ReviewRow label={t("fields.protocol")} value={protocol} />
-                {localHost && <ReviewRow label={t("fields.localHost")} value={localHost} />}
-                {localPort && <ReviewRow label={t("fields.localPort")} value={localPort} />}
-                {remoteHostText && (
-                  <ReviewRow
-                    label={t("fields.remoteHosts")}
-                    value={splitLines(remoteHostText).join(", ")}
-                  />
-                )}
-                {remotePort && <ReviewRow label={t("fields.remotePort")} value={remotePort} />}
-                {localAddress && (
-                  <ReviewRow
-                    label={t("fields.localAddress")}
-                    value={`${localAddress}${localAddressMask ? " / " + localAddressMask : ""}`}
-                  />
-                )}
-                {remoteAddressText && (
-                  <ReviewRow
-                    label={t("fields.remoteAddresses")}
-                    value={splitLines(remoteAddressText).join(", ")}
-                  />
-                )}
-                {serverSubnetText && (
-                  <ReviewRow
-                    label={t("fields.serverSubnets")}
-                    value={splitLines(serverSubnetText).join(", ")}
-                  />
-                )}
-                {mode === "server" && serverTopology && (
-                  <ReviewRow label={t("fields.topology")} value={serverTopology} />
-                )}
-                {cipher && <ReviewRow label={t("fields.cipher")} value={cipher} />}
-                {dataCiphers.length > 0 && (
-                  <ReviewRow label={t("fields.dataCiphers")} value={dataCiphers.join(", ")} />
-                )}
-                {hash && <ReviewRow label={t("fields.hash")} value={hash} />}
-                {tlsCas.length > 0 && <ReviewRow label="CA" value={tlsCas.join(", ")} />}
-                {tlsCert && <ReviewRow label={t("fields.certificate")} value={tlsCert} />}
-                {tlsDh && <ReviewRow label={t("fields.dhParams")} value={tlsDh} />}
-                {tlsAuthKey && <ReviewRow label={t("fields.tlsAuthKey")} value={tlsAuthKey} />}
-                {sharedSecretKey && (
-                  <ReviewRow label={t("fields.sharedSecret")} value={sharedSecretKey} />
-                )}
-                {authUsername && <ReviewRow label={t("fields.username")} value={authUsername} />}
-                {persistentTunnel && <ReviewRow label={t("fields.persistentTunnel")} value={t("yes")} />}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
+            )}
           </div>
-        )}
 
-        <DialogFooter className="flex-row justify-between sm:justify-between">
-          <Button
-            variant="outline"
-            onClick={handlePrev}
-            disabled={step === 0 || loading}
-          >
-            <ChevronLeft className="h-4 w-4 mr-1" /> {t("back")}
-          </Button>
-          {step < STEP_TITLES.length - 1 ? (
-            <Button onClick={handleNext} disabled={loading}>
-              {t("wizard.next")} <ChevronRight className="h-4 w-4 ml-1" />
+          <DialogFooter className="flex-row justify-between sm:justify-between">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setError(null);
+                setStep(Math.max(step - 1, 0));
+              }}
+              disabled={step === 0 || loading}
+            >
+              <ChevronLeft className="h-4 w-4 mr-1" /> {t("shared.back")}
             </Button>
-          ) : (
-            <Button onClick={handleSubmit} disabled={loading}>
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  {tc("creating")}
-                </>
-              ) : (
-                t("wizard.createInterface")
-              )}
-            </Button>
-          )}
-        </DialogFooter>
+            <div className="flex gap-2">
+              <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
+                {tc("cancel")}
+              </Button>
+              <Button type="submit" disabled={loading}>
+                {step < LAST_STEP ? (
+                  <>
+                    {t("wizard.next")} <ChevronRight className="h-4 w-4 ml-1" />
+                  </>
+                ) : loading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {tc("creating")}
+                  </>
+                ) : (
+                  te("modal.createInterface")
+                )}
+              </Button>
+            </div>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
-  );
-}
-
-function ModeCard({
-  selected,
-  onClick,
-  icon: Icon,
-  title,
-  description,
-}: {
-  selected: boolean;
-  onClick: () => void;
-  icon: React.ComponentType<{ className?: string }>;
-  title: string;
-  description: string;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        "flex items-center gap-3 rounded-lg border p-4 text-left transition-colors",
-        selected
-          ? "border-primary bg-primary/5"
-          : "hover:bg-muted/50 border-border"
-      )}
-    >
-      <div
-        className={cn(
-          "p-2 rounded-md",
-          selected ? "bg-primary/10 text-primary" : "bg-muted"
-        )}
-      >
-        <Icon className="h-5 w-5" />
-      </div>
-      <div>
-        <div className="font-semibold">{title}</div>
-        <div className="text-xs text-muted-foreground">{description}</div>
-      </div>
-    </button>
-  );
-}
-
-function ReviewRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="grid grid-cols-[140px,1fr] gap-2">
-      <div className="text-muted-foreground">{label}:</div>
-      <div className="break-all">{value}</div>
-    </div>
   );
 }

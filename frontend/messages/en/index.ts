@@ -76,7 +76,6 @@ import ntp from "./ntp.json";
 import onboarding from "./onboarding.json";
 import openfabric from "./openfabric.json";
 import openvpn from "./openvpn.json";
-import openvpnTools from "./openvpnTools.json";
 import ospf from "./ospf.json";
 import ospfv3 from "./ospfv3.json";
 import pim from "./pim.json";
@@ -215,7 +214,6 @@ const messages = {
   onboarding,
   openfabric,
   openvpn,
-  openvpnTools,
   ospf,
   ospfv3,
   pim,

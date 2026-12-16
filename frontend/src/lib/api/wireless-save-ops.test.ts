@@ -1378,7 +1378,7 @@ describe("the wireless screen's sources", () => {
   const modal = read("src/components/interfaces/WirelessModal.tsx");
   const securityTab = read("src/components/interfaces/WirelessSecurityFields.tsx");
   const capabilitiesTab = read("src/components/interfaces/WirelessCapabilityFields.tsx");
-  const controls = read("src/components/interfaces/WirelessFieldControls.tsx");
+  const controls = read("src/components/network/ValueFieldControls.tsx");
   const remove = read("src/components/interfaces/DeleteWirelessModal.tsx");
   const client = read("src/lib/api/wireless.ts");
   const saveOps = read("src/lib/api/wireless-save-ops.ts");
@@ -1398,7 +1398,7 @@ describe("the wireless screen's sources", () => {
     assert.notEqual(keyStart, -1);
     const keyInput = securityTab.slice(keyStart, securityTab.indexOf("/>", keyStart));
     assert.ok(keyInput.includes('type="password"') && keyInput.includes('autoComplete="new-password"'));
-    assert.ok(keyInput.includes("placeholder={storedServers.includes(server) ? STORED_KEY_DOTS : undefined}"));
+    assert.ok(keyInput.includes("placeholder={storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}"));
     // The mask takes three of the allowed characters, so the save check reports the length, not the input.
     for (const source of screen) assert.ok(!/maxLength|showPassphrase|showKey|EyeOff|type=\{/.test(source));
   });

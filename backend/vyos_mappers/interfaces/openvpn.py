@@ -1,20 +1,65 @@
 """
 OpenVPN Interface Command Mapper
 
-Handles OpenVPN interface commands for VyOS.
-OpenVPN provides secure tunneling with site-to-site, client, and server modes.
+Paths for ``interfaces openvpn <vtunN>``: the leaves both VyOS 1.4 and 1.5
+have live here. ``encryption ncp-ciphers`` exists only on 1.4 and is a path
+method on ``openvpn_versions.v1_4.OpenvpnMapper_v1_4``; ``encryption
+data-ciphers``, ``encryption data-ciphers-fallback``, ``ipv6 address
+interface-identifier`` and ``ip-version`` exist only on 1.5 and are path
+methods on ``openvpn_versions.v1_5.OpenvpnMapper_v1_5``. Capabilities and the
+builder read ``versioned_interface_nodes()`` instead of the version string.
+The config walk is ``openvpn_config_parse``.
 """
 
-from typing import List, Dict, Any
+from typing import Any, Dict, FrozenSet, List, Optional, Tuple
+
 from ..base import BaseFeatureMapper
+
+# ``interfaces openvpn`` tag syntax on both labs (node.def validate-value regex).
+OPENVPN_NAME_PATTERN = r"vtun[0-9]+"
 
 
 class OpenvpnInterfaceMapper(BaseFeatureMapper):
-    """OpenVPN interface mapper with all OpenVPN interface operations."""
+    """OpenVPN interface paths shared by VyOS 1.4 and 1.5."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-        self.interface_type = "openvpn"
+    interface_type = "openvpn"
+
+    # Every path method under a node only one version has. A node counts as
+    # present when all of its methods are on this mapper.
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "encryption ncp-ciphers": (
+            "get_encryption_ncp_cipher",
+            "get_encryption_ncp_ciphers_path",
+        ),
+        "encryption data-ciphers": (
+            "get_encryption_data_cipher",
+            "get_encryption_data_ciphers_path",
+        ),
+        "encryption data-ciphers-fallback": (
+            "get_encryption_data_ciphers_fallback",
+            "get_encryption_data_ciphers_fallback_path",
+        ),
+        "ipv6 address interface-identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+        "ip-version": (
+            "get_ip_version",
+            "get_ip_version_path",
+        ),
+    }
+
+    def versioned_interface_nodes(self) -> FrozenSet[str]:
+        """Version-only openvpn nodes this device has."""
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def _require_interface_node(self, node: str) -> None:
+        if node not in self.versioned_interface_nodes():
+            raise ValueError(f"openvpn {node} is not supported on this device")
 
     # ========================================================================
     # Internal helpers
@@ -22,6 +67,144 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
 
     def _base(self, interface: str) -> List[str]:
         return ["interfaces", self.interface_type, interface]
+
+    # ========================================================================
+    # Value lists, ranges, defaults and limits (lab ``allowed:`` / ``node.def``)
+    # ========================================================================
+
+    def device_type_values(self) -> List[str]:
+        return ["tun", "tap"]
+
+    def mode_values(self) -> List[str]:
+        return ["site-to-site", "client", "server"]
+
+    def protocol_values(self) -> List[str]:
+        return ["udp", "tcp-passive", "tcp-active"]
+
+    def cipher_values(self) -> List[str]:
+        """``encryption cipher`` values both versions take; 1.4 adds ``des``, ``bf128`` and ``bf256``."""
+        return ["none", "3des", "aes128", "aes128gcm", "aes192", "aes192gcm", "aes256", "aes256gcm"]
+
+    def ncp_cipher_values(self) -> List[str]:
+        """``encryption ncp-ciphers`` exists only on 1.4; the 1.4 subclass holds its list."""
+        return []
+
+    def data_cipher_values(self) -> List[str]:
+        """``encryption data-ciphers`` exists only on 1.5; the 1.5 subclass holds its list."""
+        return []
+
+    def data_cipher_fallback_values(self) -> List[str]:
+        """``encryption data-ciphers-fallback`` exists only on 1.5; the 1.5 subclass holds its list."""
+        return []
+
+    def ip_version_values(self) -> List[str]:
+        """``ip-version`` exists only on 1.5; the 1.5 subclass holds its list."""
+        return []
+
+    def hash_values(self) -> List[str]:
+        return ["md5", "sha1", "sha256", "sha384", "sha512"]
+
+    def tls_role_values(self) -> List[str]:
+        return ["active", "passive"]
+
+    def tls_version_min_values(self) -> List[str]:
+        return ["1.0", "1.1", "1.2", "1.3"]
+
+    def server_topology_values(self) -> List[str]:
+        """The same three values on both versions (1.4 lists them in the reverse order)."""
+        return ["subnet", "point-to-point", "net30"]
+
+    def mfa_totp_challenge_values(self) -> List[str]:
+        return ["disable", "enable"]
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults both versions share.
+
+        ``server_topology`` differs (``net30`` on 1.4, ``subnet`` on 1.5) and
+        ``ip_version`` exists only on 1.5: the subclasses add them.
+        """
+        return {
+            "device_type": "tun",
+            "protocol": "udp",
+            "keep_alive_interval": "10",
+            "keep_alive_failure_count": "60",
+            "server_mfa_totp_challenge": "enable",
+            "server_mfa_totp_digits": "6",
+            "server_mfa_totp_drift": "0",
+            "server_mfa_totp_slop": "180",
+            "server_mfa_totp_step": "30",
+            "server_push_route_metric": "0",
+            "ip_arp_cache_timeout": "30",
+            "ipv6_accept_dad": "1",
+            "ipv6_base_reachable_time": "30",
+            "ipv6_dup_addr_detect_transmits": "1",
+        }
+
+    def limits(self) -> Dict[str, int]:
+        """Longest value the lab validators take, in ASCII characters.
+
+        1.4 limits the password to 128; the 1.5 subclass raises it to 512.
+        """
+        return {"authentication_username": 128, "authentication_password": 128}
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Numeric bounds from the lab ``numeric --range`` validators (same on 1.4 and 1.5)."""
+        return {
+            "local_port": {"min": 1, "max": 65535},
+            "remote_port": {"min": 1, "max": 65535},
+            "keep_alive_interval": {"min": 0, "max": 600},
+            "keep_alive_failure_count": {"min": 0, "max": 1000},
+            "server_max_connections": {"min": 1, "max": 4096},
+            "server_mfa_totp_digits": {"min": 1, "max": 65535},
+            "server_mfa_totp_drift": {"min": 1, "max": 65535},
+            "server_mfa_totp_slop": {"min": 1, "max": 65535},
+            "server_mfa_totp_step": {"min": 1, "max": 65535},
+            "server_push_route_metric": {"min": 0, "max": 4294967295},
+            "adjust_mss": {"min": 536, "max": 65535},
+            "arp_cache_timeout": {"min": 1, "max": 86400},
+            "base_reachable_time": {"min": 1, "max": 86400},
+            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+        }
+
+    # ========================================================================
+    # Config Parsing (for READ operations)
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .openvpn_config_parse import parse_config as parse_openvpn_config
+
+        return parse_openvpn_config(self, full_config)
+
+    def parse_export_options(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .openvpn_config_parse import parse_export_options
+
+        return parse_export_options(full_config)
+
+    def parse_client_export_source(self, full_config: Dict[str, Any], interface: str) -> Optional[Dict[str, Any]]:
+        from .openvpn_config_parse import parse_client_export_source
+
+        return parse_client_export_source(full_config, interface)
+
+    # ========================================================================
+    # Op-mode (``generate openvpn client-config``; not a config path)
+    # ========================================================================
+
+    def client_config_generate_path(
+        self, interface: str, ca: str, certificate: str, key: Optional[str] = None,
+    ) -> List[str]:
+        path = ["openvpn", "client-config", "interface", interface, "ca", ca, "certificate", certificate]
+        if key:
+            path += ["key", key]
+        return path
 
     # ========================================================================
     # Basic Interface
@@ -78,11 +261,17 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     def get_replace_default_route(self, interface: str) -> List[str]:
         return self._base(interface) + ["replace-default-route"]
 
-    def get_replace_default_route_local(self, interface: str) -> List[str]:
+    def get_replace_default_route_local(self, interface: str, value: str) -> List[str]:
+        return self._base(interface) + ["replace-default-route", "local", value]
+
+    def get_replace_default_route_local_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["replace-default-route", "local"]
 
     def get_offload_dco(self, interface: str) -> List[str]:
         return self._base(interface) + ["offload", "dco"]
+
+    def get_offload_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["offload"]
 
     def get_openvpn_option(self, interface: str, option: str) -> List[str]:
         return self._base(interface) + ["openvpn-option", option]
@@ -172,8 +361,8 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["keep-alive"]
 
     # ========================================================================
-    # Encryption (common - cipher + hash)
-    # Version-specific: data-ciphers / ncp-ciphers / data-ciphers-fallback
+    # Encryption (``ncp-ciphers`` is on the 1.4 subclass, ``data-ciphers`` and
+    # ``data-ciphers-fallback`` on the 1.5 subclass)
     # ========================================================================
 
     def get_encryption_cipher(self, interface: str, cipher: str) -> List[str]:
@@ -182,26 +371,14 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     def get_encryption_cipher_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["encryption", "cipher"]
 
+    def get_encryption_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["encryption"]
+
     def get_hash(self, interface: str, hash_algo: str) -> List[str]:
         return self._base(interface) + ["hash", hash_algo]
 
     def get_hash_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["hash"]
-
-    # Version-specific overrides implement data cipher negotiation list:
-    # - 1.4: uses "ncp-ciphers" (no fallback)
-    # - 1.5: uses "data-ciphers" + "data-ciphers-fallback"
-    def get_encryption_data_cipher(self, interface: str, cipher: str) -> List[str]:
-        raise NotImplementedError("Override in version-specific mapper")
-
-    def get_encryption_data_ciphers_path(self, interface: str) -> List[str]:
-        raise NotImplementedError("Override in version-specific mapper")
-
-    def get_encryption_data_ciphers_fallback(self, interface: str, cipher: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
-
-    def get_encryption_data_ciphers_fallback_path(self, interface: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
 
     # ========================================================================
     # TLS
@@ -438,6 +615,9 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     def get_server_mfa_totp_step_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["server", "mfa", "totp", "step"]
 
+    def get_server_mfa_totp(self, interface: str) -> List[str]:
+        return self._base(interface) + ["server", "mfa", "totp"]
+
     def get_server_mfa_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["server", "mfa"]
 
@@ -447,9 +627,6 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
 
     def get_ip_adjust_mss(self, interface: str, mss: str) -> List[str]:
         return self._base(interface) + ["ip", "adjust-mss", mss]
-
-    def get_ip_adjust_mss_clamp_mss_to_pmtu(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "adjust-mss", "clamp-mss-to-pmtu"]
 
     def get_ip_adjust_mss_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ip", "adjust-mss"]
@@ -515,18 +692,11 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     def get_ipv6_address_no_default_link_local(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "address", "no-default-link-local"]
 
-    # Only supported on VyOS 1.5+ - version-specific override raises on 1.4
-    def get_ipv6_address_interface_identifier(self, interface: str, identifier: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
-
-    def get_ipv6_address_interface_identifier_path(self, interface: str) -> List[str]:
-        raise NotImplementedError("Only supported on VyOS 1.5+")
+    def get_ipv6_address_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address"]
 
     def get_ipv6_adjust_mss(self, interface: str, mss: str) -> List[str]:
         return self._base(interface) + ["ipv6", "adjust-mss", mss]
-
-    def get_ipv6_adjust_mss_clamp_mss_to_pmtu(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "adjust-mss", "clamp-mss-to-pmtu"]
 
     def get_ipv6_adjust_mss_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "adjust-mss"]
@@ -559,6 +729,9 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
     # Mirror
     # ========================================================================
 
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress", destination]
 
@@ -570,212 +743,3 @@ class OpenvpnInterfaceMapper(BaseFeatureMapper):
 
     def get_mirror_egress_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["mirror", "egress"]
-
-    # ========================================================================
-    # Config Parsing (normalized for both versions)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single OpenVPN interface. Normalizes 1.4/1.5 differences."""
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_address = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-        encryption_config = config.get("encryption", {}) or {}
-        tls_config = config.get("tls", {}) or {}
-        server_config = config.get("server", {}) or {}
-        server_bridge = server_config.get("bridge", {}) or {}
-        server_client_ip_pool = server_config.get("client-ip-pool", {}) or {}
-        server_client_ipv6_pool = server_config.get("client-ipv6-pool", {}) or {}
-        server_mfa = server_config.get("mfa", {}) or {}
-        server_mfa_totp = server_mfa.get("totp", {}) or {}
-        auth_config = config.get("authentication", {}) or {}
-        keep_alive = config.get("keep-alive", {}) or {}
-        offload_config = config.get("offload", {}) or {}
-
-        # Encryption normalization: expose both legacy cipher and data-cipher list
-        # 1.4 uses "ncp-ciphers", 1.5 uses "data-ciphers" (+ fallback).
-        data_ciphers_raw = encryption_config.get("data-ciphers") or encryption_config.get("ncp-ciphers")
-        if isinstance(data_ciphers_raw, list):
-            data_ciphers = data_ciphers_raw
-        elif isinstance(data_ciphers_raw, str):
-            data_ciphers = [data_ciphers_raw]
-        else:
-            data_ciphers = []
-
-        # local-address is a tag - may have subnet-mask as child
-        local_addresses = []
-        raw_local = config.get("local-address", {}) or {}
-        if isinstance(raw_local, dict):
-            for addr, addr_cfg in raw_local.items():
-                if isinstance(addr_cfg, dict):
-                    local_addresses.append({
-                        "address": addr,
-                        "subnet_mask": addr_cfg.get("subnet-mask"),
-                    })
-                else:
-                    local_addresses.append({"address": addr, "subnet_mask": None})
-
-        # remote-address / remote-host are multi-value lists
-        def _as_list(val: Any) -> List[str]:
-            if isinstance(val, list):
-                return val
-            if isinstance(val, str):
-                return [val]
-            return []
-
-        # Parse per-client config
-        clients = []
-        raw_clients = server_config.get("client", {}) or {}
-        for client_name, client_cfg in raw_clients.items():
-            if not isinstance(client_cfg, dict):
-                continue
-            clients.append({
-                "name": client_name,
-                "disable": "disable" in client_cfg,
-                "ip": _as_list(client_cfg.get("ip")),
-                "push_route": _as_list(client_cfg.get("push-route")),
-                "subnet": _as_list(client_cfg.get("subnet")),
-            })
-
-        # Parse server push-route (tag nodes with optional metric)
-        server_push_routes = []
-        raw_server_routes = server_config.get("push-route", {}) or {}
-        if isinstance(raw_server_routes, dict):
-            for route, route_cfg in raw_server_routes.items():
-                if isinstance(route_cfg, dict):
-                    server_push_routes.append({
-                        "route": route,
-                        "metric": route_cfg.get("metric"),
-                    })
-                else:
-                    server_push_routes.append({"route": route, "metric": None})
-
-        # Peer fingerprints (multi)
-        peer_fingerprints = _as_list(tls_config.get("peer-fingerprint"))
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "description": config.get("description"),
-            "disabled": "disable" in config,
-            "device_type": config.get("device-type"),
-            "mode": config.get("mode"),
-            "protocol": config.get("protocol"),
-            "vrf": config.get("vrf"),
-            "persistent_tunnel": "persistent-tunnel" in config,
-            "use_lzo_compression": "use-lzo-compression" in config,
-            "redirect": config.get("redirect"),
-            "replace_default_route": {
-                "enabled": "replace-default-route" in config,
-                "local": isinstance(config.get("replace-default-route"), dict)
-                    and "local" in (config.get("replace-default-route") or {}),
-            } if "replace-default-route" in config else None,
-            "offload_dco": "dco" in offload_config,
-            "openvpn_options": _as_list(config.get("openvpn-option")),
-            "authentication": {
-                "username": auth_config.get("username"),
-                "password": auth_config.get("password"),
-            } if auth_config else None,
-            "local_addresses": local_addresses,
-            "local_host": config.get("local-host"),
-            "local_port": config.get("local-port"),
-            "remote_address": _as_list(config.get("remote-address")),
-            "remote_host": _as_list(config.get("remote-host")),
-            "remote_port": config.get("remote-port"),
-            "keep_alive": {
-                "failure_count": keep_alive.get("failure-count"),
-                "interval": keep_alive.get("interval"),
-            } if keep_alive else None,
-            "shared_secret_key": config.get("shared-secret-key"),
-            "encryption": {
-                "cipher": encryption_config.get("cipher"),
-                "data_ciphers": data_ciphers,
-                "data_ciphers_fallback": encryption_config.get("data-ciphers-fallback"),
-            },
-            "hash": config.get("hash"),
-            "tls": {
-                "auth_key": tls_config.get("auth-key"),
-                "ca_certificates": _as_list(tls_config.get("ca-certificate")),
-                "certificate": tls_config.get("certificate"),
-                "crypt_key": tls_config.get("crypt-key"),
-                "dh_params": tls_config.get("dh-params"),
-                "peer_fingerprints": peer_fingerprints,
-                "role": tls_config.get("role"),
-                "tls_version_min": tls_config.get("tls-version-min"),
-            } if tls_config else None,
-            "server": {
-                "subnet": _as_list(server_config.get("subnet")),
-                "topology": server_config.get("topology"),
-                "domain_name": server_config.get("domain-name"),
-                "max_connections": server_config.get("max-connections"),
-                "name_server": _as_list(server_config.get("name-server")),
-                "reject_unconfigured_clients": "reject-unconfigured-clients" in server_config,
-                "push_route": server_push_routes,
-                "bridge": {
-                    "gateway": server_bridge.get("gateway"),
-                    "start": server_bridge.get("start"),
-                    "stop": server_bridge.get("stop"),
-                    "subnet_mask": server_bridge.get("subnet-mask"),
-                    "disable": "disable" in server_bridge,
-                } if server_bridge else None,
-                "client_ip_pool": {
-                    "start": server_client_ip_pool.get("start"),
-                    "stop": server_client_ip_pool.get("stop"),
-                    "subnet_mask": server_client_ip_pool.get("subnet-mask"),
-                    "disable": "disable" in server_client_ip_pool,
-                } if server_client_ip_pool else None,
-                "client_ipv6_pool": {
-                    "base": server_client_ipv6_pool.get("base"),
-                    "disable": "disable" in server_client_ipv6_pool,
-                } if server_client_ipv6_pool else None,
-                "clients": clients,
-                "mfa_totp": {
-                    "challenge": server_mfa_totp.get("challenge"),
-                    "digits": server_mfa_totp.get("digits"),
-                    "drift": server_mfa_totp.get("drift"),
-                    "slop": server_mfa_totp.get("slop"),
-                    "step": server_mfa_totp.get("step"),
-                } if server_mfa_totp else None,
-            } if server_config else None,
-            "ip": {
-                "adjust_mss": ip_config.get("adjust-mss"),
-                "arp_cache_timeout": ip_config.get("arp-cache-timeout"),
-                "disable_arp_filter": "disable-arp-filter" in ip_config,
-                "disable_forwarding": "disable-forwarding" in ip_config,
-                "enable_arp_accept": "enable-arp-accept" in ip_config,
-                "enable_arp_announce": "enable-arp-announce" in ip_config,
-                "enable_arp_ignore": "enable-arp-ignore" in ip_config,
-                "enable_directed_broadcast": "enable-directed-broadcast" in ip_config,
-                "enable_proxy_arp": "enable-proxy-arp" in ip_config,
-                "proxy_arp_pvlan": "proxy-arp-pvlan" in ip_config,
-                "source_validation": ip_config.get("source-validation"),
-            },
-            "ipv6": {
-                "accept_dad": ipv6_config.get("accept-dad"),
-                "address_autoconf": "autoconf" in ipv6_address,
-                "address_eui64": ipv6_address.get("eui64"),
-                "address_no_default_link_local": "no-default-link-local" in ipv6_address,
-                "address_interface_identifier": ipv6_address.get("interface-identifier"),
-                "adjust_mss": ipv6_config.get("adjust-mss"),
-                "base_reachable_time": ipv6_config.get("base-reachable-time"),
-                "disable_forwarding": "disable-forwarding" in ipv6_config,
-                "dup_addr_detect_transmits": ipv6_config.get("dup-addr-detect-transmits"),
-                "source_validation": ipv6_config.get("source-validation"),
-            },
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all OpenVPN interfaces."""
-        interfaces = []
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-            interfaces.append(self.parse_single_interface(iface_name, iface_config))
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-        }

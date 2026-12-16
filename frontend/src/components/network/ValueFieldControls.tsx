@@ -1,10 +1,13 @@
 "use client";
 
-/** Small controls the wireless dialog's tabs share: a labelled value picker and a multi-pick of fixed values. */
+/** Small controls the interface dialogs share: a labelled value picker and a multi-pick of fixed values. */
 
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+
+/** Shown in an empty secret input while the device holds a value for it. */
+export const STORED_SECRET_DOTS = "••••••••";
 
 /** A leaf with a fixed value list; the empty item (`noneLabel`) clears it. */
 export function SelectField({

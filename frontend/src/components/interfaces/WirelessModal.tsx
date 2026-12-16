@@ -51,7 +51,7 @@ import {
   TextField,
   useEthernetProblemText,
 } from "@/components/network/EthernetSubInterfaceFields";
-import { SelectField } from "./WirelessFieldControls";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import { WirelessSecurityFields } from "./WirelessSecurityFields";
 import { WirelessCapabilityFields } from "./WirelessCapabilityFields";
 
@@ -181,7 +181,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-w-4xl max-h-[85vh] overflow-y-auto">
+      <DialogContent className="sm:max-w-4xl max-h-[85vh] overflow-y-auto">
         <form noValidate onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>

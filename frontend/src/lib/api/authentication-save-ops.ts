@@ -1,6 +1,7 @@
 /**
- * The `authentication username` / `authentication password` pair the PPPoE and
- * WWAN interfaces share: its save check and its batch ops.
+ * The `authentication username` / `authentication password` pair the PPPoE,
+ * WWAN and OpenVPN interfaces share, with the mask the wireless interface's
+ * secrets use too: its save check and its batch ops.
  *
  * The device needs both leaves or neither and rejects a bare `authentication`
  * node. The config response returns the mask in place of a stored password;

@@ -1,11 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { AppLayout } from "@/components/layout/AppLayout";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import {
   Table,
@@ -45,6 +46,8 @@ import {
   type OpenvpnCapabilities,
   type OpenvpnConfigResponse,
 } from "@/lib/api/openvpn";
+import { MODE_CLIENT, MODE_SERVER, MODE_SITE_TO_SITE, openvpnValues } from "@/lib/api/openvpn-save-ops";
+import { thrownMessage } from "@/lib/api-error";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { OpenvpnDetailsDrawer } from "@/components/openvpn/OpenvpnDetailsDrawer";
@@ -52,91 +55,137 @@ import { OpenvpnWizard } from "@/components/openvpn/OpenvpnWizard";
 import { OpenvpnModal } from "@/components/openvpn/OpenvpnModal";
 import { DeleteOpenvpnModal } from "@/components/openvpn/DeleteOpenvpnModal";
 import { ClientExportModal } from "@/components/openvpn/ClientExportModal";
+import { useOpenvpnModeLabel } from "@/components/openvpn/OpenvpnFieldControls";
 
-type ModeFilter = "all" | "server" | "client" | "site-to-site";
+/** The filter item that shows every mode. */
+const ALL_MODES = "__all__";
+const MISSING = "—";
 
 function modeBadgeVariant(mode: string | null): "default" | "secondary" | "outline" {
-  if (mode === "server") return "default";
-  if (mode === "client") return "secondary";
+  if (mode === MODE_SERVER) return "default";
+  if (mode === MODE_CLIENT) return "secondary";
   return "outline";
+}
+
+/** The first configured cipher of an interface, with the count of the others. */
+function encryptionText(iface: OpenvpnInterface): string {
+  const enc = iface.encryption;
+  const ciphers = enc
+    ? [enc.cipher, enc.data_ciphers_fallback, ...enc.ncp_ciphers, ...enc.data_ciphers].filter((c): c is string => !!c)
+    : [];
+  if (ciphers.length === 0) return MISSING;
+  return ciphers.length > 1 ? `${ciphers[0]} +${ciphers.length - 1}` : ciphers[0];
+}
+
+function localText(iface: OpenvpnInterface): string {
+  if (iface.local_host) return iface.local_port ? `${iface.local_host}:${iface.local_port}` : iface.local_host;
+  return iface.local_port ? `:${iface.local_port}` : MISSING;
+}
+
+function remoteText(iface: OpenvpnInterface): string {
+  const [host, ...others] = iface.remote_host;
+  if (!host) return iface.remote_address[0] ?? MISSING;
+  const endpoint = iface.remote_port ? `${host}:${iface.remote_port}` : host;
+  return others.length > 0 ? `${endpoint} +${others.length}` : endpoint;
 }
 
 export default function OpenvpnPage() {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
-  const modeLabel = (mode: string | null): string => {
-    if (!mode) return "—";
-    if (mode === "server") return t("modes.server");
-    if (mode === "client") return t("modes.client");
-    if (mode === "site-to-site") return t("modes.siteToSite");
-    return mode.charAt(0).toUpperCase() + mode.slice(1);
-  };
+  const modeLabel = useOpenvpnModeLabel();
   const { canRead, canWrite } = usePermissions();
   const hasRead = canRead(FeatureGroup.OPENVPN);
   const hasWrite = canWrite(FeatureGroup.OPENVPN);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [config, setConfig] = useState<OpenvpnConfigResponse | null>(null);
   const [capabilities, setCapabilities] = useState<OpenvpnCapabilities | null>(null);
+  // Only the load begun last may set the config, the error, loading and refreshing.
+  const loadToken = useRef(0);
 
   const [searchQuery, setSearchQuery] = useState("");
-  const [modeFilter, setModeFilter] = useState<ModeFilter>("all");
+  const [modeFilter, setModeFilter] = useState(ALL_MODES);
 
   const [viewingInterface, setViewingInterface] = useState<OpenvpnInterface | null>(null);
-  const [showWizard, setShowWizard] = useState(false);
-  const [showAdvancedCreate, setShowAdvancedCreate] = useState(false);
+  // Each dialog is remounted per open (`key`); its subject stays set while it closes.
+  const [wizardOpen, setWizardOpen] = useState(false);
+  const [wizardKey, setWizardKey] = useState(0);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [modalKey, setModalKey] = useState(0);
   const [editingInterface, setEditingInterface] = useState<OpenvpnInterface | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleteKey, setDeleteKey] = useState(0);
   const [deletingInterface, setDeletingInterface] = useState<OpenvpnInterface | null>(null);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportKey, setExportKey] = useState(0);
   const [exportingInterface, setExportingInterface] = useState<OpenvpnInterface | null>(null);
 
-  const fetchConfig = async (refresh = false) => {
+  const loadData = async (refresh: boolean) => {
+    const token = ++loadToken.current;
     try {
-      setLoading(true);
-      setError(null);
       const [configData, capsData] = await Promise.all([
         openvpnService.getConfig(refresh),
         openvpnService.getCapabilities(),
       ]);
+      if (token !== loadToken.current) return;
       setConfig(configData);
       setCapabilities(capsData);
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("page.loadFailed"));
+      if (token === loadToken.current) setError(thrownMessage(err, t("page.loadFailed")));
     } finally {
-      setLoading(false);
+      if (token === loadToken.current) {
+        setLoading(false);
+        setRefreshing(false);
+      }
     }
+  };
+
+  /** Refresh, and the reload after every save or delete: the device is read again. */
+  const reload = () => {
+    setRefreshing(true);
+    void loadData(true);
   };
 
   useEffect(() => {
-    if (hasRead) fetchConfig();
+    if (hasRead) void loadData(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; a language switch re-renders via router.refresh()
   }, [hasRead]);
 
-  const interfaces = config?.interfaces ?? [];
-
-  const filteredInterfaces = interfaces.filter((iface) => {
-    if (modeFilter !== "all" && iface.mode !== modeFilter) return false;
-    if (searchQuery) {
-      const q = searchQuery.toLowerCase();
-      if (!iface.name.toLowerCase().includes(q) &&
-          !(iface.description?.toLowerCase().includes(q)) &&
-          !(iface.mode?.toLowerCase().includes(q))) {
-        return false;
-      }
-    }
-    return true;
-  });
-
-  const totalCount = interfaces.length;
-  const serverCount = interfaces.filter((i) => i.mode === "server").length;
-  const clientCount = interfaces.filter((i) => i.mode === "client").length;
-  const s2sCount = interfaces.filter((i) => i.mode === "site-to-site").length;
-
-  const existingNames = interfaces.map((i) => i.name);
-
-  const handleSuccess = () => {
-    fetchConfig(true);
+  const openWizard = () => {
+    setWizardKey((key) => key + 1);
+    setWizardOpen(true);
   };
+  const openModal = (iface: OpenvpnInterface | null) => {
+    setEditingInterface(iface);
+    setModalKey((key) => key + 1);
+    setModalOpen(true);
+  };
+  const openDelete = (iface: OpenvpnInterface) => {
+    setDeletingInterface(iface);
+    setDeleteKey((key) => key + 1);
+    setDeleteOpen(true);
+  };
+  const openExport = (iface: OpenvpnInterface) => {
+    setExportingInterface(iface);
+    setExportKey((key) => key + 1);
+    setExportOpen(true);
+  };
+
+  const interfaces = config?.interfaces ?? [];
+  const query = searchQuery.trim().toLowerCase();
+  const filteredInterfaces = interfaces.filter((iface) => {
+    if (modeFilter !== ALL_MODES && iface.mode !== modeFilter) return false;
+    if (!query) return true;
+    // The search reads what the row shows: the name, the description, the mode and its label.
+    return [iface.name, iface.description, iface.mode, modeLabel(iface.mode)].some((value) =>
+      value?.toLowerCase().includes(query),
+    );
+  });
+  const countOf = (mode: string) => interfaces.filter((i) => i.mode === mode).length;
+  const existingNames = interfaces.map((i) => i.name);
 
   if (!hasRead) {
     return (
@@ -145,9 +194,7 @@ export default function OpenvpnPage() {
           <div className="text-center space-y-4">
             <Lock className="h-12 w-12 text-muted-foreground mx-auto" />
             <p className="text-lg font-medium">{t("page.accessDenied")}</p>
-            <p className="text-sm text-muted-foreground">
-              {t("page.noPermission")}
-            </p>
+            <p className="text-sm text-muted-foreground">{t("page.noPermission")}</p>
           </div>
         </div>
       </AppLayout>
@@ -174,8 +221,13 @@ export default function OpenvpnPage() {
           <div className="text-center space-y-4">
             <AlertCircle className="h-12 w-12 text-destructive mx-auto" />
             <p className="text-destructive font-medium">{t("page.loadConfigFailed")}</p>
-            <p className="text-sm text-muted-foreground">{error}</p>
-            <Button onClick={() => fetchConfig(true)}>
+            <p className="text-sm text-muted-foreground whitespace-pre-wrap">{error}</p>
+            <Button
+              onClick={() => {
+                setLoading(true);
+                void loadData(true);
+              }}
+            >
               <RefreshCw className="h-4 w-4 mr-2" />
               {tc("retry")}
             </Button>
@@ -184,6 +236,13 @@ export default function OpenvpnPage() {
       </AppLayout>
     );
   }
+
+  const stats: [string, number, typeof Lock, string, string][] = [
+    [t("page.total"), interfaces.length, Lock, "bg-primary/10", "text-primary"],
+    [tc("server"), countOf(MODE_SERVER), Server, "bg-blue-500/10", "text-blue-500"],
+    [t("modes.client"), countOf(MODE_CLIENT), Users, "bg-purple-500/10", "text-purple-500"],
+    [t("modes.siteToSite"), countOf(MODE_SITE_TO_SITE), ArrowLeftRight, "bg-green-500/10", "text-green-500"],
+  ];
 
   return (
     <AppLayout>
@@ -195,75 +254,51 @@ export default function OpenvpnPage() {
               <Lock className="h-6 w-6 text-primary" />
               OpenVPN
             </h1>
-            <p className="text-sm text-muted-foreground mt-1">
-              {t("page.subtitle")}
-            </p>
+            <p className="text-sm text-muted-foreground mt-1">{t("page.subtitle")}</p>
           </div>
           <div className="flex gap-2">
             {hasWrite && (
               <>
-                <Button onClick={() => setShowWizard(true)}>
+                <Button onClick={openWizard} disabled={refreshing}>
                   <Wand2 className="h-4 w-4 mr-2" />
                   {t("page.quickSetup")}
                 </Button>
-                <Button variant="outline" onClick={() => setShowAdvancedCreate(true)}>
+                <Button variant="outline" onClick={() => openModal(null)} disabled={refreshing}>
                   <Plus className="h-4 w-4 mr-2" />
                   {t("page.advancedCreate")}
                 </Button>
               </>
             )}
-            <Button variant="outline" size="icon" onClick={() => fetchConfig(true)} disabled={loading}>
-              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+            <Button
+              variant="outline"
+              size="icon"
+              onClick={reload}
+              disabled={loading || refreshing}
+              aria-label={tc("refresh")}
+            >
+              <RefreshCw className={cn("h-4 w-4", (loading || refreshing) && "animate-spin")} />
             </Button>
           </div>
         </div>
 
+        {/* A failed reload keeps the last config on screen and says so. */}
+        <FormErrorLine message={error} />
+
         {/* Summary cards */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-primary/10">
-                <Lock className="h-4 w-4 text-primary" />
+          {stats.map(([label, count, Icon, background, color]) => (
+            <Card key={label} className="p-4">
+              <div className="flex items-center gap-3">
+                <div className={cn("p-2 rounded-md", background)}>
+                  <Icon className={cn("h-4 w-4", color)} />
+                </div>
+                <div>
+                  <div className="text-2xl font-semibold">{count}</div>
+                  <div className="text-xs text-muted-foreground">{label}</div>
+                </div>
               </div>
-              <div>
-                <div className="text-2xl font-semibold">{totalCount}</div>
-                <div className="text-xs text-muted-foreground">{t("page.total")}</div>
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-blue-500/10">
-                <Server className="h-4 w-4 text-blue-500" />
-              </div>
-              <div>
-                <div className="text-2xl font-semibold">{serverCount}</div>
-                <div className="text-xs text-muted-foreground">{t("modes.server")}</div>
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-purple-500/10">
-                <Users className="h-4 w-4 text-purple-500" />
-              </div>
-              <div>
-                <div className="text-2xl font-semibold">{clientCount}</div>
-                <div className="text-xs text-muted-foreground">{t("modes.client")}</div>
-              </div>
-            </div>
-          </Card>
-          <Card className="p-4">
-            <div className="flex items-center gap-3">
-              <div className="p-2 rounded-md bg-green-500/10">
-                <ArrowLeftRight className="h-4 w-4 text-green-500" />
-              </div>
-              <div>
-                <div className="text-2xl font-semibold">{s2sCount}</div>
-                <div className="text-xs text-muted-foreground">{t("modes.siteToSite")}</div>
-              </div>
-            </div>
-          </Card>
+            </Card>
+          ))}
         </div>
 
         {/* Filter bar */}
@@ -271,21 +306,24 @@ export default function OpenvpnPage() {
           <div className="relative flex-1 min-w-[240px]">
             <Search className="absolute left-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
+              aria-label={t("page.searchPlaceholder")}
               placeholder={t("page.searchPlaceholder")}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               className="pl-8"
             />
           </div>
-          <Select value={modeFilter} onValueChange={(v) => setModeFilter(v as ModeFilter)}>
-            <SelectTrigger className="w-[180px]">
-              <SelectValue placeholder={t("mode")} />
+          <Select value={modeFilter} onValueChange={setModeFilter}>
+            <SelectTrigger className="w-[180px]" aria-label={t("mode")}>
+              <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">{t("modes.all")}</SelectItem>
-              <SelectItem value="server">{t("modes.server")}</SelectItem>
-              <SelectItem value="client">{t("modes.client")}</SelectItem>
-              <SelectItem value="site-to-site">{t("modes.siteToSite")}</SelectItem>
+              <SelectItem value={ALL_MODES}>{t("modes.all")}</SelectItem>
+              {openvpnValues(capabilities, "mode").map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  {modeLabel(mode)}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -299,12 +337,10 @@ export default function OpenvpnPage() {
                 {interfaces.length === 0 ? t("page.emptyTitle") : t("page.noMatchTitle")}
               </div>
               <div className="text-sm text-muted-foreground">
-                {interfaces.length === 0
-                  ? t("page.emptyHint")
-                  : t("page.noMatchHint")}
+                {interfaces.length === 0 ? t("page.emptyHint") : t("page.noMatchHint")}
               </div>
               {hasWrite && interfaces.length === 0 && (
-                <Button onClick={() => setShowWizard(true)} className="mt-2">
+                <Button onClick={openWizard} disabled={refreshing} className="mt-2">
                   <Wand2 className="h-4 w-4 mr-2" />
                   {t("page.quickSetup")}
                 </Button>
@@ -321,104 +357,92 @@ export default function OpenvpnPage() {
                   <TableHead>{tc("status")}</TableHead>
                   <TableHead>{t("local")}</TableHead>
                   <TableHead>{t("remote")}</TableHead>
-                  <TableHead>{t("encryption")}</TableHead>
-                  <TableHead>VRF</TableHead>
+                  <TableHead>{t("tabs.encryption")}</TableHead>
+                  <TableHead>{tc("vrf")}</TableHead>
                   <TableHead className="text-right">{tc("actions")}</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {filteredInterfaces.map((iface) => {
-                  const local = iface.local_host
-                    ? `${iface.local_host}${iface.local_port ? ":" + iface.local_port : ""}`
-                    : (iface.local_port ? `:${iface.local_port}` : "—");
-                  const remote = iface.remote_host.length > 0
-                    ? `${iface.remote_host[0]}${iface.remote_port ? ":" + iface.remote_port : ""}${iface.remote_host.length > 1 ? ` +${iface.remote_host.length - 1}` : ""}`
-                    : (iface.remote_address.length > 0 ? iface.remote_address[0] : "—");
-                  const cipherText = iface.encryption?.cipher || "—";
-                  const dataCount = iface.encryption?.data_ciphers.length ?? 0;
-                  const encText = dataCount > 0 ? `${cipherText} +${dataCount}` : cipherText;
-                  return (
-                    <TableRow
-                      key={iface.name}
-                      className="cursor-pointer"
-                      onClick={() => setViewingInterface(iface)}
-                    >
-                      <TableCell className="font-medium">
-                        <div className="flex items-center gap-2">
-                          <Lock className="h-4 w-4 text-primary" />
-                          <span>{iface.name}</span>
-                        </div>
-                        {iface.description && (
-                          <div className="text-xs text-muted-foreground mt-0.5">
-                            {iface.description}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        <Badge variant={modeBadgeVariant(iface.mode)}>
-                          {modeLabel(iface.mode)}
+                {filteredInterfaces.map((iface) => (
+                  <TableRow key={iface.name} className="cursor-pointer" onClick={() => setViewingInterface(iface)}>
+                    <TableCell className="font-medium">
+                      <div className="flex items-center gap-2">
+                        <Lock className="h-4 w-4 text-primary" />
+                        <span>{iface.name}</span>
+                      </div>
+                      {iface.description && (
+                        <div className="text-xs text-muted-foreground mt-0.5">{iface.description}</div>
+                      )}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={modeBadgeVariant(iface.mode)}>{modeLabel(iface.mode)}</Badge>
+                    </TableCell>
+                    <TableCell>
+                      {iface.disabled ? (
+                        <Badge variant="secondary" className="bg-gray-500/10 text-gray-500">
+                          {tc("disabled")}
                         </Badge>
-                      </TableCell>
-                      <TableCell>
-                        {iface.disabled ? (
-                          <Badge variant="secondary" className="bg-gray-500/10 text-gray-500">
-                            {tc("disabled")}
-                          </Badge>
-                        ) : (
-                          <Badge variant="outline" className="text-green-600 border-green-600/30">
-                            {t("active")}
-                          </Badge>
-                        )}
-                      </TableCell>
-                      <TableCell className="text-xs font-mono">{local}</TableCell>
-                      <TableCell className="text-xs font-mono">{remote}</TableCell>
-                      <TableCell className="text-xs">{encText}</TableCell>
-                      <TableCell className="text-xs">{iface.vrf || "—"}</TableCell>
-                      <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="flex items-center justify-end gap-1">
+                      ) : (
+                        <Badge variant="outline" className="text-green-600 border-green-600/30">
+                          {t("active")}
+                        </Badge>
+                      )}
+                    </TableCell>
+                    <TableCell className="text-xs font-mono">{localText(iface)}</TableCell>
+                    <TableCell className="text-xs font-mono">{remoteText(iface)}</TableCell>
+                    <TableCell className="text-xs">{encryptionText(iface)}</TableCell>
+                    <TableCell className="text-xs">{iface.vrf || MISSING}</TableCell>
+                    <TableCell className="text-right" onClick={(e) => e.stopPropagation()}>
+                      <div className="flex items-center justify-end gap-1">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          title={t("page.viewDetails")}
+                          aria-label={t("page.viewDetails")}
+                          onClick={() => setViewingInterface(iface)}
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                        {hasWrite && iface.mode === MODE_SERVER && (
                           <Button
                             variant="ghost"
                             size="icon"
-                            title={t("page.viewDetails")}
-                            onClick={() => setViewingInterface(iface)}
+                            title={t("export.title")}
+                            aria-label={t("export.title")}
+                            onClick={() => openExport(iface)}
                           >
-                            <Eye className="h-4 w-4" />
+                            <Download className="h-4 w-4" />
                           </Button>
-                          {hasWrite && iface.mode === "server" && (
+                        )}
+                        {hasWrite && (
+                          <>
+                            {/* While the reload runs the row is stale: a dialog opened now would diff against it. */}
                             <Button
                               variant="ghost"
                               size="icon"
-                              title={t("page.exportClientConfig")}
-                              onClick={() => setExportingInterface(iface)}
+                              title={tc("edit")}
+                              aria-label={tc("edit")}
+                              onClick={() => openModal(iface)}
+                              disabled={refreshing}
                             >
-                              <Download className="h-4 w-4" />
+                              <Pencil className="h-4 w-4" />
                             </Button>
-                          )}
-                          {hasWrite && (
-                            <>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title={tc("edit")}
-                                onClick={() => setEditingInterface(iface)}
-                              >
-                                <Pencil className="h-4 w-4" />
-                              </Button>
-                              <Button
-                                variant="ghost"
-                                size="icon"
-                                title={tc("delete")}
-                                onClick={() => setDeletingInterface(iface)}
-                              >
-                                <Trash2 className="h-4 w-4 text-destructive" />
-                              </Button>
-                            </>
-                          )}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  );
-                })}
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              title={tc("delete")}
+                              aria-label={tc("delete")}
+                              onClick={() => openDelete(iface)}
+                              disabled={refreshing}
+                            >
+                              <Trash2 className="h-4 w-4 text-destructive" />
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
               </TableBody>
             </Table>
           </Card>
@@ -432,51 +456,35 @@ export default function OpenvpnPage() {
         interfaceData={viewingInterface}
       />
 
-      {/* Quick Setup Wizard */}
       {hasWrite && (
-        <OpenvpnWizard
-          open={showWizard}
-          onOpenChange={setShowWizard}
-          onSuccess={handleSuccess}
-          capabilities={capabilities}
-          existingNames={existingNames}
-        />
-      )}
-
-      {/* Advanced Create / Edit Modal */}
-      {hasWrite && (
-        <OpenvpnModal
-          open={showAdvancedCreate || !!editingInterface}
-          onOpenChange={(open) => {
-            if (!open) {
-              setShowAdvancedCreate(false);
-              setEditingInterface(null);
-            }
-          }}
-          onSuccess={handleSuccess}
-          capabilities={capabilities}
-          existingNames={existingNames}
-          existing={editingInterface}
-        />
-      )}
-
-      {/* Delete Modal */}
-      {hasWrite && deletingInterface && (
-        <DeleteOpenvpnModal
-          open={true}
-          onOpenChange={(open) => !open && setDeletingInterface(null)}
-          onSuccess={handleSuccess}
-          interfaceData={deletingInterface}
-        />
-      )}
-
-      {/* Client Config Export */}
-      {hasWrite && exportingInterface && (
-        <ClientExportModal
-          open={true}
-          onOpenChange={(open) => !open && setExportingInterface(null)}
-          interfaceData={exportingInterface}
-        />
+        <>
+          <OpenvpnWizard key={wizardKey}
+            open={wizardOpen}
+            onOpenChange={setWizardOpen}
+            onSuccess={reload}
+            capabilities={capabilities}
+            existingNames={existingNames}
+          />
+          <OpenvpnModal key={modalKey}
+            open={modalOpen}
+            onOpenChange={setModalOpen}
+            onSuccess={reload}
+            capabilities={capabilities}
+            existingNames={existingNames}
+            existing={editingInterface}
+          />
+          <DeleteOpenvpnModal key={deleteKey}
+            open={deleteOpen}
+            onOpenChange={setDeleteOpen}
+            onSuccess={reload}
+            interfaceData={deletingInterface}
+          />
+          <ClientExportModal key={exportKey}
+            open={exportOpen}
+            onOpenChange={setExportOpen}
+            interfaceData={exportingInterface}
+          />
+        </>
       )}
     </AppLayout>
   );

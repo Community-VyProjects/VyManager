@@ -58,7 +58,7 @@ def test_version_only_leaves_are_gated_on_capabilities():
             "WirelessModal.tsx",
             "WirelessSecurityFields.tsx",
             "WirelessCapabilityFields.tsx",
-            "WirelessFieldControls.tsx",
+            "../network/ValueFieldControls.tsx",
             "DeleteWirelessModal.tsx",
         )
     }

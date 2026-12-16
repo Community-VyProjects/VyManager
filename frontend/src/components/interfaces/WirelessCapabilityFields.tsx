@@ -15,7 +15,7 @@ import {
   type VhtForm,
 } from "@/lib/api/wireless-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
-import { SelectField, ValueChecks } from "./WirelessFieldControls";
+import { SelectField, ValueChecks } from "@/components/network/ValueFieldControls";
 
 interface Props {
   value: RadioCapabilitiesForm;

@@ -1,4 +1,4 @@
-"""GENEVE, input, L2TPv3, loopback, MACsec, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
+"""GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -21,6 +21,7 @@ from vyos_builders.interfaces.input import InputInterfaceBuilderMixin
 from vyos_builders.interfaces.l2tpv3 import L2TPv3InterfaceBuilderMixin
 from vyos_builders.interfaces.loopback import LoopbackInterfaceBuilderMixin
 from vyos_builders.interfaces.macsec import MacsecInterfaceBuilderMixin
+from vyos_builders.interfaces.openvpn import OpenvpnInterfaceBuilderMixin
 from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
 from vyos_builders.interfaces.pseudo_ethernet import PseudoEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
@@ -49,6 +50,8 @@ ROUTERS = [
      LoopbackInterfaceBuilderMixin, "LOOPBACK"),
     ("macsec", "/vyos/macsec", "macsec", "macsec0", None,
      MacsecInterfaceBuilderMixin, "MACSEC"),
+    ("openvpn", "/vyos/openvpn", "openvpn", "vtun0", "create_openvpn_batch",
+     OpenvpnInterfaceBuilderMixin, "OPENVPN"),
     ("pppoe", "/vyos/pppoe", "pppoe", "pppoe0", "create_pppoe_batch",
      PppoeInterfaceBuilderMixin, "PPPOE"),
     ("pseudo_ethernet", "/vyos/pseudo-ethernet", "pseudo-ethernet", "peth0", "create_pseudo_ethernet_batch",
