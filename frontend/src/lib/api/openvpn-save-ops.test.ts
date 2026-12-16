@@ -2342,6 +2342,13 @@ describe("save checks", () => {
       values: { name: "a:b" },
     });
     assert.equal(key(server(), CAPS14, (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "client one" }, { ...NEW_CLIENT, name: "Client One" }]; }), undefined);
+    // A client the CLI named with a colon: an edit that leaves it alone saves, and so does removing it.
+    const colon = server();
+    colon.server!.clients = [{ name: "a:b", disable: false, ip: ["10.8.0.9"], subnet: [], push_route: [] }];
+    assert.deepEqual(update(colon, CAPS14, (f) => { f.description = "edited"; }), [{ op: "set_interface_description", value: "edited" }]);
+    assert.deepEqual(update(colon, CAPS14, (f) => { f.server_clients = []; }), [{ op: "delete_server_client", value: "a:b" }]);
+    // Changing it would pack its name into a value.
+    assert.equal(key(colon, CAPS14, (f) => { f.server_clients[0].ip = "10.8.0.10"; }), "clientNameColon");
   });
 
   it("ipv6 prefixes and the interface identifier", () => {

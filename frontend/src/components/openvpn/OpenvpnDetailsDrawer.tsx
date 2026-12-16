@@ -38,8 +38,8 @@ function Row({ label, value }: { label: string; value: ReactNode }) {
   if (!isSet(value)) return null;
   return (
     <div className="grid grid-cols-[180px_1fr] gap-2 py-1 text-sm">
-      <dt className="text-muted-foreground">{label}</dt>
-      <dd className="font-mono text-xs break-all">{value}</dd>
+      <span className="text-muted-foreground">{label}</span>
+      <span className="font-mono text-xs break-all">{value}</span>
     </div>
   );
 }
@@ -60,7 +60,7 @@ function Section({
         <Icon className="h-4 w-4 text-primary" />
         <h3 className="text-sm font-semibold">{title}</h3>
       </div>
-      <dl>{children}</dl>
+      <div>{children}</div>
     </section>
   );
 }

@@ -1328,15 +1328,17 @@ function pushRouteProblem(rows: OpenvpnPushRouteForm[], caps: Caps): OpenvpnProb
   return null;
 }
 
-function clientsProblem(rows: OpenvpnClientForm[]): OpenvpnProblem | null {
+function clientsProblem(rows: OpenvpnClientForm[], stored: OpenvpnClientForm[]): OpenvpnProblem | null {
   const trimmed = rows.map(clientRow);
+  // A stored client this save leaves as it is sends no op.
+  const untouched = new Set(stored.map((r) => JSON.stringify(r)));
   const row = blankKeyRow(trimmed, (r) => r.name, clientBlank);
   if (row) return problem("clientNameBlank", { row });
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.name) continue;
-    // The client rides first in a colon-packed value, so it cannot hold a colon itself.
-    if (r.name.includes(":")) return problem("clientNameColon", { name: r.name });
+    // The client rides first in a colon-packed value, so one this save writes cannot hold a colon itself.
+    if (r.name.includes(":") && !untouched.has(JSON.stringify(r))) return problem("clientNameColon", { name: r.name });
     if (seen.has(r.name)) return problem("clientNameDuplicate", { name: r.name });
     seen.add(r.name);
   }
@@ -1488,7 +1490,7 @@ function* problems(
       if (n.server_subnets.some(isIpv6)) yield problem("poolWithIpv6Subnet");
     }
     const rest = first(
-      clientsProblem(form.server_clients),
+      clientsProblem(form.server_clients, stored.server_clients),
       rangeProblem(n.mfa_digits, range("server_mfa_totp_digits"), "mfaDigitsRange"),
       rangeProblem(n.mfa_drift, range("server_mfa_totp_drift"), "mfaDriftRange"),
       rangeProblem(n.mfa_slop, range("server_mfa_totp_slop"), "mfaSlopRange"),
