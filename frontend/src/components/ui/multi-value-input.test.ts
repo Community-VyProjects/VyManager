@@ -32,7 +32,6 @@ const CALLERS = [
   "src/components/vpn/l2tp/IPPoolModal.tsx",
   "src/components/high-availability/VrrpGroupModal.tsx",
   "src/components/load-balancing/HAProxyRuleModal.tsx",
-  "src/components/interfaces/WirelessModal.tsx",
 ];
 // Screens that also draw badges which are not chips (a backend's mode, a VLAN id in a table).
 const CALLERS_WITH_OTHER_BADGES = [
@@ -129,20 +128,13 @@ describe("multi-value input", () => {
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.listen_addresses", "pending.address"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.ssl_certificates", "pending.cert"],
       ["src/components/load-balancing/HAProxyServiceModal.tsx", "form.http_compression_mime_types", "pending.mime"],
-      ["src/components/interfaces/WirelessModal.tsx", "wepKeys", "pending.wepKey"],
-      ["src/components/interfaces/WirelessModal.tsx", "acceptMacs", "pending.acceptMac"],
-      ["src/components/interfaces/WirelessModal.tsx", "denyMacs", "pending.denyMac"],
-      ["src/components/interfaces/WirelessModal.tsx", "addresses", "pending.address"],
-      ["src/components/interfaces/WirelessModal.tsx", "ipv6Eui64", "pending.eui64"],
     ];
     for (const [file, values, pending] of lists) {
       const src = read(file);
       assert.ok(src.includes(`values={${values}}`), `${file} ${values}`);
       assert.ok(src.includes(`draft={${pending}}`), `${file} ${pending}`);
       assert.match(src, new RegExp(`withPendingValue\\(${values.replace(".", "\\.")}, (\\w+\\()?${pending}\\)?\\)`), `${file} ${pending} saved`);
-      // The wireless RADIUS server rows are objects with their own Add button and message key.
-      const code = src.replaceAll('t("security.addServer")', "");
-      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(code), file);
+      assert.ok(!/addToList|removeFromList|addAddress|addGateway|addNameServer|addRange|addVlan|addListenAddress|addServer\b|addAllowFrom|addOspfInstance|handleAdd|handleRemove|withPendingEntry|WithDraft|foldJoinDrafts|addPeer|addItem|removeItem|addCert|addMime|addDhcpReject|addEui64|BadgeArray|splitList/.test(src), file);
     }
   });
 
@@ -202,8 +194,38 @@ describe("multi-value input", () => {
     assert.ok(!/\bmac\b|macAddress|VLANModal|withPending|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(src));
   });
 
-  it("lets the interface pickers of the WWAN and pseudo-ethernet modals load and report their own list", () => {
-    for (const file of ["WwanModal", "PseudoEthernetModal"]) {
+  it("draws the wireless chip lists through the shared ethernet sections and the shared editor, and saves their pending text", () => {
+    const modal = read("src/components/interfaces/WirelessModal.tsx");
+    // No chip editor in the dialog itself: the address, reject and EUI-64 lists are the shared sections'.
+    assert.ok(!modal.includes("MultiValueInput") && !modal.includes("<Badge"));
+    for (const section of ["<AddressField", "<IpFields", "<DhcpFields", "<MirrorFields"]) assert.ok(modal.includes(section), section);
+    assert.ok(modal.includes('} from "@/components/network/EthernetSubInterfaceFields";'));
+    assert.ok(modal.includes("const saved = withWirelessDrafts(form, drafts);"));
+    assert.ok(modal.includes("wirelessProblem(original, saved, capabilities, others)"));
+    assert.match(modal, /wirelessService\.saveInterface\([^)]*, saved, capabilities\)/);
+    // The interface has neither an MTU nor VLAN levels.
+    assert.ok(!/\bmtu\b|MTU|VLANModal|withPendingValue|getMssMode|INTERFACE_ADDRESS_KEYWORDS/.test(modal));
+    // Its own lists (WEP keys, accepted and denied MACs) are the shared editor on the Security tab.
+    const security = read("src/components/interfaces/WirelessSecurityFields.tsx");
+    assert.ok(security.includes('import { MultiValueInput } from "@/components/ui/multi-value-input";'));
+    assert.ok(!security.includes("<Badge"));
+    const lists: [string, string][] = [
+      ["form.wep.keys", "drafts.wepKey"],
+      ["form.station.accept_mac", "drafts.acceptMac"],
+      ["form.station.deny_mac", "drafts.denyMac"],
+    ];
+    const saveOps = read("src/lib/api/wireless-save-ops.ts");
+    for (const [values, draft] of lists) {
+      assert.ok(security.includes(`values={${values}}`), values);
+      assert.ok(security.includes(`draft={${draft}}`), draft);
+      assert.ok(saveOps.includes(`withPendingValue(${values}, ${draft})`), draft);
+    }
+    assert.equal(security.match(/<MultiValueInput\b/g)?.length, lists.length);
+    assert.equal(security.match(/<MultiValueInput\b(?:(?!\/>)[\s\S])*\bdisabled=\{disabled\}/g)?.length, lists.length);
+  });
+
+  it("lets the interface pickers of the WWAN, wireless and pseudo-ethernet modals load and report their own list", () => {
+    for (const file of ["WwanModal", "WirelessModal", "PseudoEthernetModal"]) {
       const src = read(`src/components/interfaces/${file}.tsx`);
       assert.ok(!src.includes("getAllInterfaces"), file);
       assert.ok(!src.includes("allInterfaces") && !src.includes("interfaces={availableInterfaces}"), file);
@@ -212,7 +234,7 @@ describe("multi-value input", () => {
 
   it("shows the save error of every converted dialog through the shared error line and keeps it open mid-save", () => {
     // The pseudo-ethernet, virtual-ethernet and WWAN dialogs are forms, so their Cancel is a plain button.
-    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal", "WwanModal"]) {
+    for (const file of ["PseudoEthernetModal", "VirtualEthernetModal", "WwanModal", "WirelessModal"]) {
       const src = read(`src/components/interfaces/${file}.tsx`);
       assert.ok(src.includes("<FormErrorLine message={error} />"), file);
       assert.ok(!/AlertCircle|err instanceof Error|ScrollArea|onOpenChange=\{onOpenChange\}/.test(src), file);
@@ -237,14 +259,13 @@ describe("multi-value input", () => {
     }
   });
 
-  it("offers the address keywords on every interface address chip list from one list", () => {
-    const counts: [string, number][] = [
-      ["WirelessModal", 1],
-    ];
-    for (const [file, count] of counts) {
-      const src = read(`src/components/interfaces/${file}.tsx`);
-      assert.equal(src.match(/suggestions=\{INTERFACE_ADDRESS_KEYWORDS\}/g)?.length, count, file);
-      assert.ok(!/suggestions=\{\[/.test(src), file);
+  it("offers the address keywords of an interface address chip list from the served capabilities", () => {
+    // The shared address field reads them; no dialog keeps a list of its own, and the old constant is gone.
+    assert.ok(read("src/components/network/EthernetSubInterfaceFields.tsx").includes("suggestions={caps?.values.address_keywords}"));
+    assert.ok(!existsSync(join(FRONTEND, "src/lib/interface-address-keywords.ts")));
+    for (const file of sources("src/components/interfaces")) {
+      const src = read(file);
+      assert.ok(!/suggestions=\{\[|INTERFACE_ADDRESS_KEYWORDS/.test(src), file);
     }
   });
 
@@ -270,6 +291,12 @@ describe("multi-value input", () => {
     const wwan = read("src/components/interfaces/WwanModal.tsx");
     for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields"]) {
       assert.match(wwan, new RegExp(`<${section}\\b[^>]*\\bdisabled=\\{loading\\}`), section);
+    }
+    // And the wireless dialog, with its own Security and Capabilities tabs.
+    const wireless = read("src/components/interfaces/WirelessModal.tsx");
+    for (const section of ["AddressField", "IpFields", "DhcpFields", "MirrorFields", "WirelessSecurityFields", "WirelessCapabilityFields"]) {
+      // Their handlers are inline arrows, so the attributes are spanned up to the closing `/>`.
+      assert.match(wireless, new RegExp(`<${section}\\s(?:(?!\\/>)[\\s\\S])*\\bdisabled=\\{loading\\}`), section);
     }
   });
 

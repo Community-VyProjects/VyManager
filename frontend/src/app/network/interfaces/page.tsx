@@ -78,7 +78,7 @@ import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-
 import { vtiService, type VtiInterface, type VtiCapabilities } from "@/lib/api/vti";
 import { VtiModal } from "@/components/interfaces/VtiModal";
 import { DeleteVtiModal } from "@/components/interfaces/DeleteVtiModal";
-import { wirelessService, type WirelessInterface, type WirelessCapabilitiesResponse } from "@/lib/api/wireless";
+import { wirelessService, type WirelessInterface, type WirelessCapabilities } from "@/lib/api/wireless";
 import { WirelessModal } from "@/components/interfaces/WirelessModal";
 import { DeleteWirelessModal } from "@/components/interfaces/DeleteWirelessModal";
 import { wwanService, type WwanInterface, type WwanCapabilities } from "@/lib/api/wwan";
@@ -450,12 +450,27 @@ function InterfacesPageInner() {
 
   // Wireless state
   const [wirelessInterfaces, setWirelessInterfaces] = useState<WirelessInterface[]>([]);
-  const [wirelessCapabilities, setWirelessCapabilities] = useState<WirelessCapabilitiesResponse | null>(null);
+  const [wirelessCapabilities, setWirelessCapabilities] = useState<WirelessCapabilities | null>(null);
 
   // Wireless Modal states
-  const [isCreateWirelessModalOpen, setIsCreateWirelessModalOpen] = useState(false);
+  // The key changes on every open, so each dialog seeds its form from props once; the edited
+  // interface stays set after close so the dialog does not flip to create mode while it animates out.
+  const [wirelessModalOpen, setWirelessModalOpen] = useState(false);
+  const [wirelessModalKey, setWirelessModalKey] = useState(0);
   const [editingWireless, setEditingWireless] = useState<WirelessInterface | null>(null);
+  const [deleteWirelessOpen, setDeleteWirelessOpen] = useState(false);
+  const [deleteWirelessKey, setDeleteWirelessKey] = useState(0);
   const [deletingWireless, setDeletingWireless] = useState<WirelessInterface | null>(null);
+  const openWirelessModal = (iface: WirelessInterface | null) => {
+    setEditingWireless(iface);
+    setWirelessModalKey((key) => key + 1);
+    setWirelessModalOpen(true);
+  };
+  const openDeleteWireless = (iface: WirelessInterface) => {
+    setDeletingWireless(iface);
+    setDeleteWirelessKey((key) => key + 1);
+    setDeleteWirelessOpen(true);
+  };
 
   // WWAN state
   const [wwanInterfaces, setWwanInterfaces] = useState<WwanInterface[]>([]);
@@ -602,6 +617,8 @@ function InterfacesPageInner() {
         return canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES);
       case "vpp":
         return canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES);
+      case "wireless":
+        return canWrite(FeatureGroup.WIRELESS) || canWrite(FeatureGroup.INTERFACES);
       case "wwan":
         return canWrite(FeatureGroup.WWAN) || canWrite(FeatureGroup.INTERFACES);
       case "vlan":
@@ -663,6 +680,20 @@ function InterfacesPageInner() {
       // On a reload (a WWAN save just changed the device), after the reads above; it re-reads
       // the device itself only when every one of them was refused.
       const wwanConfig = refresh ? deviceReadOnce.then((ok) => wwanService.getConfig(!ok)) : wwanService.getConfig();
+      // True once a read before the wireless one has re-read the device.
+      const deviceReadBefore: Promise<boolean> = deviceReadOnce.then(
+        (ok) =>
+          ok ||
+          wwanConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a wireless save just changed the device), after the reads above; it re-reads
+      // the device itself only when every one of them was refused.
+      const wirelessConfig = refresh
+        ? deviceReadBefore.then((ok) => wirelessService.getConfig(!ok))
+        : wirelessService.getConfig();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
@@ -699,7 +730,7 @@ function InterfacesPageInner() {
         reads.read("vpp", vppService.getCapabilities()),
         reads.read("vti", vtiService.getConfig()),
         reads.read("vti", vtiService.getCapabilities()),
-        reads.read("wireless", wirelessService.getConfig()),
+        reads.read("wireless", wirelessConfig),
         reads.read("wireless", wirelessService.getCapabilities()),
         reads.read("wwan", wwanConfig),
         reads.read("wwan", wwanService.getCapabilities()),
@@ -776,7 +807,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, pseudo-ethernet, virtual-ethernet, WWAN or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -2278,7 +2309,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "vti") {
                     setIsCreateVtiModalOpen(true);
                   } else if (selectedType === "wireless") {
-                    setIsCreateWirelessModalOpen(true);
+                    openWirelessModal(null);
                   } else if (selectedType === "wwan") {
                     openWwanModal(null);
                   } else {
@@ -4103,12 +4134,6 @@ function InterfacesPageInner() {
                       <p className="text-muted-foreground">
                         {searchQuery ? t("empty.wireless.noMatch") : t("empty.wireless.none")}
                       </p>
-                      {!searchQuery && canWrite(FeatureGroup.INTERFACES) && (
-                        <Button variant="outline" size="sm" onClick={() => setIsCreateWirelessModalOpen(true)} className="mt-2 gap-2">
-                          <Plus className="h-4 w-4" />
-                          {t("create.wirelessInterface")}
-                        </Button>
-                      )}
                     </div>
                   </CardContent>
                 </Card>
@@ -4131,24 +4156,19 @@ function InterfacesPageInner() {
                       </TableHeader>
                       <TableBody>
                         {filteredWireless.map((iface) => {
-                          const wpaMode = iface.security?.wpa?.mode;
-                          const hasWep = (iface.security?.wep?.key?.length ?? 0) > 0;
-                          const securityBadge = wpaMode === "wpa3"
-                            ? <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs">WPA3</Badge>
-                            : wpaMode === "wpa2"
-                              ? <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs">WPA2</Badge>
-                              : (wpaMode === "wpa+wpa2" || wpaMode === "wpa")
-                                ? <Badge variant="outline" className="bg-yellow-500/10 text-yellow-600 border-yellow-500/20 text-xs">WPA</Badge>
-                                : hasWep
-                                  ? <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">WEP</Badge>
-                                  : <Badge variant="outline" className="text-xs">{t("wireless.open")}</Badge>;
-                          const typeBadge = iface.wireless_type === "access-point"
-                            ? <Badge variant="outline" className="bg-blue-500/10 text-blue-500 border-blue-500/20 text-xs">AP</Badge>
-                            : iface.wireless_type === "station"
-                              ? <Badge variant="outline" className="bg-purple-500/10 text-purple-500 border-purple-500/20 text-xs">{t("wireless.station")}</Badge>
-                              : iface.wireless_type === "monitor"
-                                ? <Badge variant="outline" className="text-xs">{t("wireless.monitor")}</Badge>
-                                : <span className="text-muted-foreground">—</span>;
+                          // The WPA mode and the type are shown as the CLI takes them; unset, as the device default.
+                          const wpaMode = iface.security.wpa.configured
+                            ? iface.security.wpa.mode || wirelessCapabilities?.defaults.wpa_mode || "WPA"
+                            : null;
+                          const securityBadge = wpaMode
+                            ? <Badge variant="outline" className="bg-green-500/10 text-green-500 border-green-500/20 text-xs font-mono">{wpaMode}</Badge>
+                            : iface.security.wep.keys.length > 0
+                              ? <Badge variant="outline" className="bg-red-500/10 text-red-500 border-red-500/20 text-xs">WEP</Badge>
+                              : <Badge variant="outline" className="text-xs">{t("wireless.open")}</Badge>;
+                          const wirelessType = iface.wireless_type || wirelessCapabilities?.defaults.type;
+                          const typeBadge = wirelessType
+                            ? <Badge variant="outline" className="text-xs font-mono">{wirelessType}</Badge>
+                            : <span className="text-muted-foreground">—</span>;
                           return (
                             <TableRow key={iface.name} className="group">
                               <TableCell><code className="font-semibold font-mono text-foreground">{iface.name}</code></TableCell>
@@ -4174,12 +4194,12 @@ function InterfacesPageInner() {
                               </TableCell>
                               <TableCell>
                                 <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                  {canWrite(FeatureGroup.INTERFACES) && (
+                                  {(canWrite(FeatureGroup.WIRELESS) || canWrite(FeatureGroup.INTERFACES)) && (
                                     <>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingWireless(iface)} aria-label={tc("edit")}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openWirelessModal(iface)} aria-label={tc("edit")} disabled={refreshing}>
                                         <Pencil className="h-3.5 w-3.5" />
                                       </Button>
-                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingWireless(iface)} aria-label={tc("delete")}>
+                                      <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteWireless(iface)} aria-label={tc("delete")} disabled={refreshing}>
                                         <Trash2 className="h-3.5 w-3.5" />
                                       </Button>
                                     </>
@@ -4713,28 +4733,19 @@ function InterfacesPageInner() {
       />
       {/* Wireless Modals */}
       <WirelessModal
-        open={isCreateWirelessModalOpen || !!editingWireless}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateWirelessModalOpen(false);
-            setEditingWireless(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingWireless(null);
-          loadData();
-        }}
+        key={wirelessModalKey}
+        open={wirelessModalOpen}
+        onOpenChange={setWirelessModalOpen}
+        onSuccess={reload}
         capabilities={wirelessCapabilities}
-        existingInterfaces={wirelessInterfaces.map((i) => i.name)}
+        others={wirelessInterfaces.filter((i) => i.name !== editingWireless?.name)}
         existing={editingWireless}
       />
       <DeleteWirelessModal
-        open={!!deletingWireless}
-        onOpenChange={(open) => !open && setDeletingWireless(null)}
-        onSuccess={() => {
-          setDeletingWireless(null);
-          loadData();
-        }}
+        key={deleteWirelessKey}
+        open={deleteWirelessOpen}
+        onOpenChange={setDeleteWirelessOpen}
+        onSuccess={reload}
         interfaceData={deletingWireless}
       />
       {/* WWAN Modals */}

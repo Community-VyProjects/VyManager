@@ -282,9 +282,7 @@
     "noVifs": "此网桥上尚未配置 VIF。"
   },
   "wireless": {
-    "open": "开放",
-    "station": "客户端",
-    "monitor": "监听"
+    "open": "开放"
   },
   "wireguard": {
     "auto": "自动"

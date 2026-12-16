@@ -1,9 +1,9 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
  * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent). The pseudo-ethernet, virtual-ethernet and WWAN
- * interface levels reuse the shared sub-level form, normalizer, emit and checks
- * from here.
+ * virtual-ethernet parent). The pseudo-ethernet, virtual-ethernet, WWAN and
+ * wireless interface levels reuse the shared sub-level form, normalizer, emit
+ * and checks from here.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
  * edit against the loaded config. A changed leaf is set, a cleared leaf is
@@ -142,12 +142,13 @@ type SubFeature =
 
 /**
  * What the shared address/IP/DHCP/mirror fields and their checks need: the
- * whole of it for an interface type without VLAN levels (WWAN).
+ * whole of it for an interface type without VLAN levels (WWAN, wireless).
  */
 export interface SubLeafCapabilities {
   supports: Record<SubFeature, boolean>;
   values: SubLeafValueLists;
-  ranges: Record<SubLeafRangeKey, NumberRange>;
+  /** A type without an `mtu` leaf (wireless) serves no `mtu` range; the MTU is then not checked. */
+  ranges: Record<Exclude<SubLeafRangeKey, "mtu">, NumberRange> & { mtu?: NumberRange };
   /**
    * The separator the parent's batch router splits `value` on. With `,` every
    * comma splits, so a value may not hold one.
@@ -176,8 +177,8 @@ export interface SubInterfaceCapabilities extends SubLeafCapabilities {
 /**
  * Verify rules one level may lack. All hold on an ethernet interface and on
  * the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The DHCPv6
- * ones do not hold on the pseudo-ethernet or the WWAN interface itself; none
- * holds on a virtual-ethernet interface or its VLAN levels.
+ * ones do not hold on the pseudo-ethernet, WWAN or wireless interface itself;
+ * none holds on a virtual-ethernet interface or its VLAN levels.
  */
 export interface SubRules {
   /** `temporary` cannot be set together with `parameters-only`. */
@@ -188,7 +189,7 @@ export interface SubRules {
   mirrorVerified: boolean;
   /**
    * The delegated interfaces of one prefix delegation need distinct SLA ids.
-   * Unset: they do. The WWAN interface commits two interfaces with one SLA id.
+   * Unset: they do. The WWAN and wireless interfaces commit two interfaces with one SLA id.
    */
   pdSlaIdUnique?: boolean;
 }
@@ -200,7 +201,7 @@ export const ETHERNET_SUB_RULES: SubRules = {
 };
 
 /**
- * The rules of a pseudo-ethernet or WWAN interface itself: DHCPv6 `temporary`
+ * The rules of a pseudo-ethernet interface itself: DHCPv6 `temporary`
  * commits beside `parameters-only` and a prefix delegation commits without an
  * interface; the mirror rules hold.
  */
@@ -209,6 +210,12 @@ export const MIRROR_ONLY_SUB_RULES: SubRules = {
   pdNeedsInterface: false,
   mirrorVerified: true,
 };
+
+/**
+ * The rules of a WWAN or wireless interface: as above, and two delegated
+ * interfaces of one prefix delegation commit with one SLA id.
+ */
+export const SHARED_SLA_ID_SUB_RULES: SubRules = { ...MIRROR_ONLY_SUB_RULES, pdSlaIdUnique: false };
 
 type Caps = EthernetCapabilities | null | undefined;
 
@@ -336,10 +343,10 @@ function ipv6Form(d: IPv6Config | null | undefined): Ipv6Form {
   return { ...flagsOf(IPV6_FLAGS, d), ...valuesOf(IPV6_VALUES, d), address_eui64: [...(d?.address_eui64 ?? [])] };
 }
 
-/** The leaves every level has, with those a level may lack (mac, link detect, mirror, redirect, ip, ipv6) optional. */
+/** The leaves every level has, with those a level may lack (mtu, mac, link detect, mirror, redirect, ip, ipv6) optional. */
 export type SubFormSource = Pick<
   SubInterfaceConfig,
-  "addresses" | "description" | "mtu" | "vrf" | "disable" | "dhcp_options" | "dhcpv6_options"
+  "addresses" | "description" | "vrf" | "disable" | "dhcp_options" | "dhcpv6_options"
 > &
   Partial<SubInterfaceConfig>;
 
@@ -364,7 +371,7 @@ export function subForm(c: SubFormSource | null): SubForm {
 }
 
 /** Leaf groups of the shared form that one level may lack. */
-export type SubLeafGroup = "mac" | "link" | "mirror" | "ip" | "ipv6";
+export type SubLeafGroup = "mtu" | "mac" | "link" | "mirror" | "ip" | "ipv6";
 
 /**
  * The form with the leaf groups this level lacks left unset, so they are
@@ -374,6 +381,7 @@ export type SubLeafGroup = "mac" | "link" | "mirror" | "ip" | "ipv6";
 export function withoutSubLeaves<F extends SubForm>(form: F, lacks: readonly SubLeafGroup[]): F {
   const empty = subForm(null);
   const out = { ...form };
+  if (lacks.includes("mtu")) out.mtu = empty.mtu;
   if (lacks.includes("mac") || lacks.includes("link")) out.mac = empty.mac;
   if (lacks.includes("link")) out.disable_link_detect = empty.disable_link_detect;
   if (lacks.includes("mirror")) {
@@ -915,6 +923,11 @@ function rangeProblem(field: RangeField, area: ProblemArea, range: NumberRange):
 }
 
 const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
+
+/** One MAC address as the `mac`, `hw-id` and other MAC leaves take it. */
+export function isMacAddress(value: string): boolean {
+  return MAC_RE.test(value);
+}
 const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
 const DHCP_HEX_RE = /^([a-fA-F0-9]{2}:){2,}[a-fA-F0-9]{2}$/;
@@ -970,8 +983,8 @@ export function subProblem(
       return problem("addressInvalid", "basic", { value });
     }
   }
-  if (!inRange(n.mtu, r.mtu)) return rangeProblem("mtu", "basic", r.mtu);
-  if (n.mac && !MAC_RE.test(n.mac)) return problem("macInvalid", "basic");
+  if (r.mtu && !inRange(n.mtu, r.mtu)) return rangeProblem("mtu", "basic", r.mtu);
+  if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid", "basic");
 
   // IPv4 / IPv6
   if (!adjustMssOk(n.ip.adjust_mss, caps)) {
@@ -1093,7 +1106,7 @@ export function ethernetProblem(
   if (!original && !n.name) return problem("nameRequired", "basic");
   const shared = subProblem(stored, n, sub);
   if (shared) return shared;
-  if (n.hw_id && !MAC_RE.test(n.hw_id)) return problem("hwIdInvalid", "basic");
+  if (n.hw_id && !isMacAddress(n.hw_id)) return problem("hwIdInvalid", "basic");
   // Unset speed and duplex are `auto`; the lab wants both auto or both fixed.
   if (((n.speed || "auto") === "auto") !== ((n.duplex || "auto") === "auto")) {
     return problem("speedDuplexMismatch", "basic");

@@ -282,9 +282,7 @@
     "noVifs": "No VIFs configured on this bridge."
   },
   "wireless": {
-    "open": "Open",
-    "station": "Station",
-    "monitor": "Monitor"
+    "open": "Open"
   },
   "wireguard": {
     "auto": "Auto"

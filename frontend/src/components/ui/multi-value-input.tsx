@@ -14,7 +14,8 @@ interface Props {
   onChange: (values: string[]) => void;
   placeholder?: string;
   hint?: string;
-  type?: "text" | "number";
+  /** "password" hides a secret while it is typed and keeps it out of the browser's autofill. */
+  type?: "text" | "number" | "password";
   /** Bounds of a numeric add box (the lab val_help range). */
   min?: number;
   max?: number;
@@ -30,6 +31,8 @@ interface Props {
   /** Accessible names of the icon-only add and remove buttons; default to the common add/remove names. */
   addLabel?: string;
   removeLabel?: (value: string) => string;
+  /** The text a chip shows in place of its value (a secret is shown by its position). */
+  chipText?: (value: string, index: number) => string;
   disabled?: boolean;
 }
 
@@ -50,6 +53,7 @@ export function MultiValueInput({
   onDraftChange,
   addLabel,
   removeLabel,
+  chipText,
   disabled = false,
 }: Props) {
   const tc = useTranslations("common");
@@ -81,9 +85,9 @@ export function MultiValueInput({
       <Label htmlFor={inputId}>{label}</Label>
       {values.length > 0 && (
         <div className="flex flex-wrap gap-2">
-          {values.map((v) => (
+          {values.map((v, index) => (
             <Badge key={v} variant="secondary" className="font-mono gap-1 pr-1">
-              {v}
+              {chipText ? chipText(v, index) : v}
               <button
                 type="button"
                 onClick={() => remove(v)}
@@ -102,6 +106,7 @@ export function MultiValueInput({
           id={inputId}
           value={draft}
           type={type}
+          autoComplete={type === "password" ? "new-password" : undefined}
           min={min}
           max={max}
           list={listId}
