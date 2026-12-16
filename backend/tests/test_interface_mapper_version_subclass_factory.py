@@ -33,7 +33,7 @@ FACTORIES = [
         "openvpn", "interface_openvpn", get_openvpn_mapper,
         OpenvpnMapper_v1_4, OpenvpnMapper_v1_5,
         (
-            "get_encryption_data_cipher", ("vtun0", "aes256gcm"),
+            "get_encryption_ncp_cipher", ("vtun0", "aes256gcm"),
             ["interfaces", "openvpn", "vtun0", "encryption", "ncp-ciphers", "aes256gcm"],
         ),
         (
@@ -89,9 +89,20 @@ def test_subclasses_take_the_version_argument(package, key, factory, v14, v15, l
 
 def test_rolling_openvpn_fallback_cipher_path():
     mapper = get_openvpn_mapper(ROLLING)
+    assert isinstance(mapper, OpenvpnMapper_v1_5)
     assert mapper.get_encryption_data_ciphers_fallback("vtun0", "aes256") == [
         "interfaces", "openvpn", "vtun0", "encryption", "data-ciphers-fallback", "aes256",
     ]
+
+
+def test_openvpn_version_leaves_gate_the_other_version():
+    """``ncp-ciphers`` and ``data-ciphers`` are two leaves: neither class has the other's path method."""
+    assert not hasattr(get_openvpn_mapper(ROLLING), "get_encryption_ncp_cipher")
+    assert not hasattr(get_openvpn_mapper("1.4.3"), "get_encryption_data_cipher")
+    assert not hasattr(get_openvpn_mapper("1.4.3"), "get_encryption_data_ciphers_fallback")
+    assert get_openvpn_mapper("1.4.3").versioned_interface_nodes() == {"encryption ncp-ciphers"}
+    assert "encryption ncp-ciphers" not in get_openvpn_mapper(ROLLING).versioned_interface_nodes()
+    assert "ip-version" in get_openvpn_mapper(ROLLING).versioned_interface_nodes()
 
 
 def test_wireless_version_leaves_gate_the_other_version():

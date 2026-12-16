@@ -7,7 +7,8 @@ OpenVPN provides secure tunneling with site-to-site, client, and server modes.
 
 import base64
 import logging
-from typing import Dict, List, Optional, Any
+import re
+from typing import Dict, List, Optional, Any, cast
 
 from cryptography import x509
 from cryptography.x509.oid import NameOID
@@ -18,6 +19,9 @@ from starlette.concurrency import run_in_threadpool
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
+from vyos_builders.interfaces.openvpn import OpenvpnInterfaceBuilderMixin
+from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.interfaces.openvpn import OPENVPN_NAME_PATTERN, OpenvpnInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -28,6 +32,11 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/openvpn", tags=["openvpn-interface"])
 
+# What a client profile's `remote` line takes as the host: a hostname, an IPv4
+# or an IPv6 address as one token (no whitespace, no control characters, not
+# starting like an option).
+REMOTE_HOST_PATTERN = r"[0-9A-Za-z:][0-9A-Za-z._:-]{0,252}"
+
 
 # ============================================================================
 # Request / Response Models
@@ -36,6 +45,7 @@ router = APIRouter(prefix="/vyos/openvpn", tags=["openvpn-interface"])
 
 class OpenvpnAuthentication(BaseModel):
     username: Optional[str] = None
+    # Masked as `***` when a password is stored; never the stored value.
     password: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
@@ -49,8 +59,7 @@ class OpenvpnLocalAddress(BaseModel):
 
 
 class OpenvpnReplaceDefaultRoute(BaseModel):
-    enabled: bool = False
-    local: bool = False
+    local: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)
 
@@ -64,6 +73,7 @@ class OpenvpnKeepAlive(BaseModel):
 
 class OpenvpnEncryption(BaseModel):
     cipher: Optional[str] = None
+    ncp_ciphers: List[str] = Field(default_factory=list)
     data_ciphers: List[str] = Field(default_factory=list)
     data_ciphers_fallback: Optional[str] = None
 
@@ -172,7 +182,7 @@ class OpenvpnIpConfig(BaseModel):
 class OpenvpnIpv6Config(BaseModel):
     accept_dad: Optional[str] = None
     address_autoconf: bool = False
-    address_eui64: Optional[str] = None
+    address_eui64: List[str] = Field(default_factory=list)
     address_no_default_link_local: bool = False
     address_interface_identifier: Optional[str] = None
     adjust_mss: Optional[str] = None
@@ -193,6 +203,7 @@ class OpenvpnInterfaceConfig(BaseModel):
     mode: Optional[str] = None
     protocol: Optional[str] = None
     vrf: Optional[str] = None
+    ip_version: Optional[str] = None
     persistent_tunnel: bool = False
     use_lzo_compression: bool = False
     redirect: Optional[str] = None
@@ -214,6 +225,7 @@ class OpenvpnInterfaceConfig(BaseModel):
     server: Optional[OpenvpnServer] = None
     ip: Optional[OpenvpnIpConfig] = None
     ipv6: Optional[OpenvpnIpv6Config] = None
+    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
 
@@ -261,12 +273,15 @@ class OpenvpnExportOptions(BaseModel):
 # ============================================================================
 
 
+def _mapper(version: str) -> OpenvpnInterfaceMapper:
+    return cast(OpenvpnInterfaceMapper, CommandMapperRegistry.get_mapper("interface_openvpn", version))
+
+
 @router.get("/capabilities")
 async def get_capabilities(request: Request) -> Dict[str, Any]:
     """Return version-aware feature capabilities for OpenVPN interfaces."""
     await require_read_permission(request, FeatureGroup.OPENVPN)
     service = get_session_vyos_service(request)
-    from vyos_builders.interfaces.openvpn import OpenvpnInterfaceBuilderMixin
     builder = OpenvpnInterfaceBuilderMixin(version=service.get_version())
     return builder.get_capabilities()
 
@@ -278,12 +293,10 @@ async def get_config(http_request: Request, refresh: bool = False) -> OpenvpnInt
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("openvpn", {})
-
-        from vyos_mappers.interfaces.openvpn_versions import get_openvpn_mapper
-        mapper = get_openvpn_mapper(service.get_version())
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return OpenvpnInterfacesConfigResponse(**parsed)
+        mapper = _mapper(service.get_version())
+        return OpenvpnInterfacesConfigResponse(**mapper.parse_config(full_config))
+    except HTTPException:
+        raise
     except Exception:
         logger.exception("Unhandled error in get_config")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -295,14 +308,18 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     Configure an OpenVPN interface using batch operations.
 
     **Multi-parameter operations:** for builder methods that require more than
-    the interface name + one value, encode extras in `value` using colon-separated
-    components (e.g., `address:mask`, `client:ip`, `client:route`, `route:metric`).
+    the interface name + one value, encode the parameters in `value`
+    colon-separated in the builder's order. Only the last one keeps its colons,
+    so the IPv6-capable value is last (e.g. `mask:address`, `metric:route`,
+    `client:ip`, `client:route`, `client:subnet`).
     """
     await require_write_permission(http_request, FeatureGroup.OPENVPN)
 
     service = get_session_vyos_service(http_request)
     batch = service.create_openvpn_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=OPENVPN_NAME_PATTERN
+    )
 
 
 # ============================================================================
@@ -321,7 +338,8 @@ def _certificate_cn(cert_b64: Optional[str]) -> Optional[str]:
         der = base64.b64decode(cert_b64 + "=" * (-len(cert_b64) % 4))
         cert = x509.load_der_x509_certificate(der)
         attrs = cert.subject.get_attributes_for_oid(NameOID.COMMON_NAME)
-        return attrs[0].value if attrs else None
+        value = attrs[0].value if attrs else None
+        return value if isinstance(value, str) else None
     except Exception:
         logger.warning("Could not decode certificate CN", exc_info=True)
         return None
@@ -331,17 +349,22 @@ def _certificate_cn(cert_b64: Optional[str]) -> Optional[str]:
 async def get_export_options(http_request: Request) -> OpenvpnExportOptions:
     """List PKI CAs and certificates (with decoded CNs) for the export dialog."""
     await require_read_permission(http_request, FeatureGroup.OPENVPN)
-    service = get_session_vyos_service(http_request)
-    full_config = await run_in_threadpool(service.get_full_config)
-
-    pki = full_config.get("pki", {}) or {}
-    cas = sorted((pki.get("ca", {}) or {}).keys())
-    certificates = [
-        OpenvpnExportCertificate(name=name, cn=_certificate_cn((data or {}).get("certificate")))
-        for name, data in (pki.get("certificate", {}) or {}).items()
-    ]
-    certificates.sort(key=lambda c: c.name)
-    return OpenvpnExportOptions(cas=cas, certificates=certificates)
+    try:
+        service = get_session_vyos_service(http_request)
+        full_config = await run_in_threadpool(service.get_full_config)
+        options = _mapper(service.get_version()).parse_export_options(full_config)
+        return OpenvpnExportOptions(
+            cas=options["cas"],
+            certificates=[
+                OpenvpnExportCertificate(name=item["name"], cn=_certificate_cn(item["certificate"]))
+                for item in options["certificates"]
+            ],
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        logger.exception("Unhandled error in get_export_options")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 def _apply_remote_host(ovpn: str, remote_host: str) -> str:
@@ -389,39 +412,50 @@ async def client_export(http_request: Request, request: OpenvpnClientExportReque
     the public remote host and embeds the server's TLS auth/crypt key so the
     resulting profile connects without hand-editing. Reveals private key
     material, so it requires write permission (same as PKI reveal).
+
+    The interface, CA, certificate and key names become op-mode path words and
+    the remote host is written into the profile: the interface must match the
+    lab name regex, the three names must exist under `pki` and the remote host
+    must be one host token, or the request is a 400 before the device is asked
+    to generate anything.
     """
     await require_write_permission(http_request, FeatureGroup.OPENVPN)
 
     try:
         service = get_session_vyos_service(http_request)
-        full_config = await run_in_threadpool(service.get_full_config)
-
         iface = request.interface
-        ovpn_cfg = full_config.get("interfaces", {}).get("openvpn", {})
-        iface_cfg = ovpn_cfg.get(iface)
-        if iface_cfg is None:
+        if not re.fullmatch(OPENVPN_NAME_PATTERN, iface):
+            raise HTTPException(status_code=400, detail="Invalid interface name")
+        if request.remote_host and not re.fullmatch(REMOTE_HOST_PATTERN, request.remote_host):
+            raise HTTPException(status_code=400, detail="Invalid remote host")
+
+        full_config = await run_in_threadpool(service.get_full_config)
+        mapper = _mapper(service.get_version())
+        source = mapper.parse_client_export_source(full_config, iface)
+        if source is None:
             raise HTTPException(status_code=404, detail=f"OpenVPN interface '{iface}' not found")
-        if iface_cfg.get("mode") != "server":
+        if source["mode"] != "server":
             raise HTTPException(
                 status_code=400,
                 detail="Client export is only available for server-mode interfaces",
             )
 
-        tls_cfg = iface_cfg.get("tls", {}) or {}
-        ca = request.ca or tls_cfg.get("ca-certificate")
-        if isinstance(ca, list):
-            ca = ca[0] if ca else None
+        ca = request.ca or next(iter(source["ca_certificates"]), None)
         if not ca:
             raise HTTPException(
                 status_code=400,
                 detail="No CA certificate specified and none configured on the interface",
             )
-
+        if ca not in source["pki_cas"]:
+            raise HTTPException(status_code=400, detail="Unknown CA certificate")
         cert = request.certificate
-        path = ["openvpn", "client-config", "interface", iface, "ca", ca, "certificate", cert]
-        if request.key:
-            path += ["key", request.key]
+        if cert not in source["pki_certificates"]:
+            raise HTTPException(status_code=400, detail="Unknown certificate")
+        # The device reads the private key from `pki certificate <key>`.
+        if request.key and request.key not in source["pki_certificates"]:
+            raise HTTPException(status_code=400, detail="Unknown certificate key")
 
+        path = mapper.client_config_generate_path(iface, ca, cert, request.key or None)
         response = await run_in_threadpool(service.generate, path)
         if response.status != 200 or not isinstance(response.result, str):
             error_msg = response.error if response.error else "Failed to generate client config"
@@ -436,21 +470,11 @@ async def client_export(http_request: Request, request: OpenvpnClientExportReque
             ovpn = _apply_remote_host(ovpn, request.remote_host)
 
         # Embed the server's TLS auth/crypt key (VyOS's generator omits it).
-        crypt_key = tls_cfg.get("crypt-key")
-        auth_key = tls_cfg.get("auth-key")
-        secret_name = crypt_key or auth_key
-        if secret_name:
-            shared = (
-                full_config.get("pki", {})
-                .get("openvpn", {})
-                .get("shared-secret", {})
-                .get(secret_name, {})
+        tls_key = source["tls_key"]
+        if tls_key and tls_key["secret"]:
+            ovpn = ovpn.rstrip("\n") + "\n\n" + _build_tls_key_block(
+                tls_key["secret"], is_crypt=tls_key["kind"] == "crypt"
             )
-            secret_hex = shared.get("key")
-            if secret_hex:
-                ovpn = ovpn.rstrip("\n") + "\n\n" + _build_tls_key_block(
-                    secret_hex, is_crypt=bool(crypt_key)
-                )
 
         return OpenvpnClientExportResponse(
             success=True,
