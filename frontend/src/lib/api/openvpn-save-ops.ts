@@ -1330,15 +1330,22 @@ function pushRouteProblem(rows: OpenvpnPushRouteForm[], caps: Caps): OpenvpnProb
 
 function clientsProblem(rows: OpenvpnClientForm[], stored: OpenvpnClientForm[]): OpenvpnProblem | null {
   const trimmed = rows.map(clientRow);
-  // A stored client this save leaves as it is sends no op.
-  const untouched = new Set(stored.map((r) => JSON.stringify(r)));
+  const before = new Map(stored.map((r) => [r.name, r]));
+  /** A new client, or a stored one this save sends a `<client>:<value>` op for. */
+  const packsName = (r: OpenvpnClientForm): boolean => {
+    const was = before.get(r.name);
+    if (!was) return true;
+    const ops: Ops = [];
+    clientOps(ops, was, r);
+    return ops.some((sent) => sent.value !== r.name);
+  };
   const row = blankKeyRow(trimmed, (r) => r.name, clientBlank);
   if (row) return problem("clientNameBlank", { row });
   const seen = new Set<string>();
   for (const r of trimmed) {
     if (!r.name) continue;
-    // The client rides first in a colon-packed value, so one this save writes cannot hold a colon itself.
-    if (r.name.includes(":") && !untouched.has(JSON.stringify(r))) return problem("clientNameColon", { name: r.name });
+    // The client rides first in a colon-packed value, so there it cannot hold a colon itself.
+    if (r.name.includes(":") && packsName(r)) return problem("clientNameColon", { name: r.name });
     if (seen.has(r.name)) return problem("clientNameDuplicate", { name: r.name });
     seen.add(r.name);
   }

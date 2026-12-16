@@ -2344,11 +2344,24 @@ describe("save checks", () => {
     assert.equal(key(server(), CAPS14, (f) => { f.server_clients = [{ ...NEW_CLIENT, name: "client one" }, { ...NEW_CLIENT, name: "Client One" }]; }), undefined);
     // A client the CLI named with a colon: an edit that leaves it alone saves, and so does removing it.
     const colon = server();
-    colon.server!.clients = [{ name: "a:b", disable: false, ip: ["10.8.0.9"], subnet: [], push_route: [] }];
+    colon.server!.clients = [{ name: "a:b", disable: false, ip: ["10.8.0.9"], subnet: ["10.30.0.0/24", "10.31.0.0/24"], push_route: ["10.40.0.0/24"] }];
     assert.deepEqual(update(colon, CAPS14, (f) => { f.description = "edited"; }), [{ op: "set_interface_description", value: "edited" }]);
     assert.deepEqual(update(colon, CAPS14, (f) => { f.server_clients = []; }), [{ op: "delete_server_client", value: "a:b" }]);
-    // Changing it would pack its name into a value.
+    // So does every op that carries the name alone, and a re-ordered list, which sends nothing.
+    assert.deepEqual(update(colon, CAPS14, (f) => { f.server_clients[0].disable = true; }), [{ op: "set_server_client_disable", value: "a:b" }]);
+    assert.deepEqual(
+      update(colon, CAPS14, (f) => { f.server_clients[0] = { ...f.server_clients[0], ip: "", subnet: [], push_route: [] }; }),
+      [
+        { op: "delete_server_client_ips", value: "a:b" },
+        { op: "delete_server_client_subnets", value: "a:b" },
+        { op: "delete_server_client_push_routes", value: "a:b" },
+      ],
+    );
+    assert.deepEqual(update(colon, CAPS14, (f) => { f.server_clients[0].subnet.reverse(); }), []);
+    // Setting or removing one value would pack its name into the value.
     assert.equal(key(colon, CAPS14, (f) => { f.server_clients[0].ip = "10.8.0.10"; }), "clientNameColon");
+    assert.equal(key(colon, CAPS14, (f) => { f.server_clients[0].subnet.pop(); }), "clientNameColon");
+    assert.equal(key(colon, CAPS14, (f) => { f.server_clients[0].push_route.push("10.41.0.0/24"); }), "clientNameColon");
   });
 
   it("ipv6 prefixes and the interface identifier", () => {
