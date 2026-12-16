@@ -11,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { SelectField, ValueChecks } from "@/components/interfaces/WirelessFieldControls";
+import { SelectField, ValueChecks } from "@/components/network/ValueFieldControls";
 import {
   openvpnSecurityKind,
   openvpnShows,
@@ -171,7 +171,7 @@ export function OpenvpnTlsFields({ form, update, capabilities, pki, disabled, qu
               value={form.tls_key_mode}
               names={TLS_KEY_MODES}
               labels={keyModeLabels}
-              onChange={(mode) => update({ tls_key_mode: mode as OpenvpnTlsKeyMode, tls_key: mode ? form.tls_key : "" })}
+              onChange={(mode) => update(mode ? { tls_key_mode: mode as OpenvpnTlsKeyMode } : { tls_key_mode: "", tls_key: "" })}
               noneLabel={tc("none")}
               disabled={disabled}
             />
@@ -210,7 +210,8 @@ export function OpenvpnTlsFields({ form, update, capabilities, pki, disabled, qu
               />
             )}
           </div>
-          {!quick && (
+          {/* The wizard shows it where the save check can ask for one: site-to-site. */}
+          {(!quick || shows.security) && (
             <ChipField
               id="openvpn-tls-fingerprints"
               label={t("fields.peerFingerprints")}

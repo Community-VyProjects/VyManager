@@ -51,7 +51,7 @@ import {
   TextField,
   useEthernetProblemText,
 } from "@/components/network/EthernetSubInterfaceFields";
-import { SelectField } from "./WirelessFieldControls";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import { WirelessSecurityFields } from "./WirelessSecurityFields";
 import { WirelessCapabilityFields } from "./WirelessCapabilityFields";
 

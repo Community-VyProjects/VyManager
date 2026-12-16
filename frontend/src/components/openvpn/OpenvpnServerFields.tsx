@@ -10,16 +10,20 @@ import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
-import { SelectField } from "@/components/interfaces/WirelessFieldControls";
+import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import {
   NEW_CLIENT,
   NEW_PUSH_ROUTE,
+  openvpnRowAdd,
+  openvpnRowPatch,
+  openvpnRowRemove,
   openvpnShows,
   openvpnValues,
   type OpenvpnClientForm,
   type OpenvpnPushRouteForm,
 } from "@/lib/api/openvpn-save-ops";
-import { CheckField, ChipField, TextField, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
+import { ChipField, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
 
 const EXAMPLE_SUBNET = "10.8.0.0/24";
 
@@ -41,14 +45,15 @@ function Section({ id, title, action, children }: { id: string; title: string; a
 export function OpenvpnServerFields({ form, update, capabilities, disabled, quick }: OpenvpnFieldsProps) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
-  const { rangeText, defaultText, defaultItem } = useOpenvpnTexts(capabilities);
+  const { range, defaultText, defaultItem } = useOpenvpnTexts(capabilities);
+  const metricRange = range("server_push_route_metric");
   const shows = openvpnShows(form, capabilities);
   if (!shows.server) return null;
 
   const updateRoute = (index: number, patch: Partial<OpenvpnPushRouteForm>) =>
-    update({ server_push_routes: form.server_push_routes.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+    update(openvpnRowPatch("server_push_routes", index, patch));
   const updateClient = (index: number, patch: Partial<OpenvpnClientForm>) =>
-    update({ server_clients: form.server_clients.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+    update(openvpnRowPatch("server_clients", index, patch));
   /** A client's list is named after the client, or after its row while it has no name yet. */
   const clientName = (row: OpenvpnClientForm, index: number) => row.name.trim() || t("server.clientRow", { row: index + 1 });
 
@@ -90,9 +95,8 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
               label={t("server.maxConnections")}
               value={form.server_max_connections}
               onChange={(server_max_connections) => update({ server_max_connections })}
-              placeholder={rangeText("server_max_connections")}
+              range={range("server_max_connections")}
               disabled={disabled}
-              numeric
             />
           </div>
           <ChipField
@@ -122,7 +126,7 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
             variant="outline"
             size="sm"
             disabled={disabled}
-            onClick={() => update({ server_push_routes: [...form.server_push_routes, { ...NEW_PUSH_ROUTE }] })}
+            onClick={() => update(openvpnRowAdd("server_push_routes", NEW_PUSH_ROUTE))}
           >
             <Plus className="h-3 w-3 mr-1" /> {t("server.addPushRoute")}
           </Button>
@@ -150,7 +154,10 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
                 id={`openvpn-push-route-metric-${index}`}
                 value={row.metric}
                 onChange={(e) => updateRoute(index, { metric: e.target.value })}
-                placeholder={defaultText("server_push_route_metric", "server_push_route_metric")}
+                placeholder={
+                  defaultText("server_push_route_metric") ??
+                  (metricRange ? tc("rangePlaceholder", { min: metricRange.min, max: metricRange.max }) : undefined)
+                }
                 inputMode="numeric"
                 disabled={disabled}
               />
@@ -160,7 +167,7 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
               variant="ghost"
               size="icon"
               disabled={disabled}
-              onClick={() => update({ server_push_routes: form.server_push_routes.filter((_, i) => i !== index) })}
+              onClick={() => update(openvpnRowRemove("server_push_routes", index))}
               aria-label={t("server.removePushRoute", { row: index + 1 })}
             >
               <Trash2 className="h-4 w-4" />
@@ -229,20 +236,20 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
               />
               <TextField id="openvpn-mfa-digits" label={t("server.mfaDigits")} value={form.mfa_digits}
                 onChange={(mfa_digits) => update({ mfa_digits })}
-                placeholder={defaultText("server_mfa_totp_digits", "server_mfa_totp_digits")}
-                disabled={disabled || !form.mfa_totp} numeric />
+                range={range("server_mfa_totp_digits")} placeholder={defaultText("server_mfa_totp_digits")}
+                disabled={disabled || !form.mfa_totp} />
               <TextField id="openvpn-mfa-drift" label={t("server.mfaDrift")} value={form.mfa_drift}
                 onChange={(mfa_drift) => update({ mfa_drift })}
-                placeholder={defaultText("server_mfa_totp_drift", "server_mfa_totp_drift")}
-                disabled={disabled || !form.mfa_totp} numeric />
+                range={range("server_mfa_totp_drift")} placeholder={defaultText("server_mfa_totp_drift")}
+                disabled={disabled || !form.mfa_totp} />
               <TextField id="openvpn-mfa-slop" label={t("server.mfaSlop")} value={form.mfa_slop}
                 onChange={(mfa_slop) => update({ mfa_slop })}
-                placeholder={defaultText("server_mfa_totp_slop", "server_mfa_totp_slop")}
-                disabled={disabled || !form.mfa_totp} numeric />
+                range={range("server_mfa_totp_slop")} placeholder={defaultText("server_mfa_totp_slop")}
+                disabled={disabled || !form.mfa_totp} />
               <TextField id="openvpn-mfa-step" label={t("server.mfaStep")} value={form.mfa_step}
                 onChange={(mfa_step) => update({ mfa_step })}
-                placeholder={defaultText("server_mfa_totp_step", "server_mfa_totp_step")}
-                disabled={disabled || !form.mfa_totp} numeric />
+                range={range("server_mfa_totp_step")} placeholder={defaultText("server_mfa_totp_step")}
+                disabled={disabled || !form.mfa_totp} />
             </div>
           </Section>
 
@@ -256,7 +263,7 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
                 variant="outline"
                 size="sm"
                 disabled={disabled}
-                onClick={() => update({ server_clients: [...form.server_clients, { ...NEW_CLIENT }] })}
+                onClick={() => update(openvpnRowAdd("server_clients", NEW_CLIENT))}
               >
                 <Plus className="h-3 w-3 mr-1" /> {t("server.addClient")}
               </Button>
@@ -277,8 +284,8 @@ export function OpenvpnServerFields({ form, update, capabilities, disabled, quic
                       variant="ghost"
                       size="icon"
                       disabled={disabled}
-                      onClick={() => update({ server_clients: form.server_clients.filter((_, i) => i !== index) })}
-                      aria-label={t("server.removeClient", { name: clientName(row, index) })}
+                      onClick={() => update(openvpnRowRemove("server_clients", index))}
+                      aria-label={t("server.removeClient", { row: index + 1 })}
                     >
                       <Trash2 className="h-4 w-4" />
                     </Button>

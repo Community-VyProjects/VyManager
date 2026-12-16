@@ -64,7 +64,9 @@ def test_modal_and_wizard_save_one_form_through_the_save_ops():
     client = (API / "openvpn.ts").read_text()
     for source in (modal, wizard):
         assert "openvpnForm(" in source
-        assert "openvpnProblem(" in source
+    assert "openvpnProblem(original, form, capabilities, { existingNames })" in modal
+    # The wizard reads every problem of the form, to stop on the one its current step holds.
+    assert "openvpnProblems(null, form, capabilities, { existingNames })" in wizard
     assert "openvpnService.updateInterface(original, form, capabilities)" in modal
     assert "openvpnService.createInterface(form, capabilities)" in wizard
     assert "openvpnCreateOps(form, caps)" in client
@@ -111,6 +113,7 @@ def test_version_only_leaves_are_gated_on_capability_feature_flags():
         "{shows.dataCiphers && (",
         "{shows.dataCiphersFallback && (",
         "{shows.ipVersion && (",
-        "{shows.interfaceIdentifier && (",
+        # The IP tab is the shared section: it is told whether the device has the leaf.
+        "supports: { ipv6_interface_identifier: shows.interfaceIdentifier },",
     ):
         assert shown in fields, shown

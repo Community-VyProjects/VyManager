@@ -15,6 +15,7 @@ import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { openvpnService, type OpenvpnInterface } from "@/lib/api/openvpn";
 import { thrownMessage } from "@/lib/api-error";
+import { useOpenvpnModeLabel } from "./OpenvpnFieldControls";
 
 interface DeleteOpenvpnModalProps {
   open: boolean;
@@ -32,6 +33,7 @@ export function DeleteOpenvpnModal({
 }: DeleteOpenvpnModalProps) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
+  const modeLabel = useOpenvpnModeLabel();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -59,7 +61,7 @@ export function DeleteOpenvpnModal({
   if (!interfaceData) return null;
 
   const details = [
-    interfaceData.mode ? t("delete.mode", { mode: interfaceData.mode }) : null,
+    interfaceData.mode ? t("delete.mode", { mode: modeLabel(interfaceData.mode) }) : null,
     interfaceData.protocol ? t("delete.protocol", { protocol: interfaceData.protocol }) : null,
     interfaceData.local_port ? t("delete.port", { port: interfaceData.local_port }) : null,
     interfaceData.remote_host.length > 0 ? t("delete.remote", { host: interfaceData.remote_host[0] }) : null,

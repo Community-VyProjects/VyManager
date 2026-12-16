@@ -17,17 +17,18 @@ import { Loader2 } from "lucide-react";
 import { openvpnService, type OpenvpnCapabilities, type OpenvpnInterface } from "@/lib/api/openvpn";
 import {
   OPENVPN_PROBLEM_TAB,
+  applyOpenvpnPatch,
   openvpnForm,
   openvpnProblem,
   openvpnShows,
   type OpenvpnForm,
-  type OpenvpnProblem,
+  type OpenvpnPatch,
   type OpenvpnTab,
 } from "@/lib/api/openvpn-save-ops";
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
-import { useOpenvpnPki } from "./OpenvpnFieldControls";
+import { useOpenvpnPki, useOpenvpnProblemText } from "./OpenvpnFieldControls";
 import { OpenvpnIpFields, OpenvpnMirrorFields } from "./OpenvpnIpFields";
 import { OpenvpnAuthFields, OpenvpnNetworkFields } from "./OpenvpnNetworkFields";
 import { OpenvpnEncryptionFields, OpenvpnTlsFields } from "./OpenvpnSecurityFields";
@@ -56,6 +57,9 @@ export function OpenvpnModal({
 }: OpenvpnModalProps) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
+  // The words every interface dialog shares.
+  const te = useTranslations("ethernet");
+  const problemText = useOpenvpnProblemText();
   const isEdit = !!existing;
   const original = existing ?? null;
 
@@ -72,19 +76,15 @@ export function OpenvpnModal({
     (value === "server" && !shows.server) || (value === "auth" && !shows.authentication);
   const shownTab = tabDisabled(tab) ? "basic" : tab;
 
-  const update = (patch: Partial<OpenvpnForm>) => {
+  const update = (patch: OpenvpnPatch) => {
     setError(null);
-    setForm((f) => ({ ...f, ...patch }));
+    setForm((f) => applyOpenvpnPatch(f, patch));
   };
 
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
   };
-
-  // An empty name reuses the shared common message.
-  const problemText = (p: OpenvpnProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`errors.${p.key}`, p.values);
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
@@ -139,7 +139,7 @@ export function OpenvpnModal({
             <TabsList className="grid w-full grid-cols-8">
               {TABS.map((value) => (
                 <TabsTrigger key={value} value={value} disabled={tabDisabled(value)}>
-                  {value === "server" ? t("modes.server") : t(`tabs.${value}`)}
+                  {value === "basic" ? te("modal.tabs.basic") : value === "server" ? tc("server") : t(`tabs.${value}`)}
                 </TabsTrigger>
               ))}
             </TabsList>
@@ -183,7 +183,7 @@ export function OpenvpnModal({
               ) : isEdit ? (
                 tc("saveChanges")
               ) : (
-                t("modal.createInterface")
+                te("modal.createInterface")
               )}
             </Button>
           </DialogFooter>

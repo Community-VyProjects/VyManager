@@ -239,7 +239,7 @@ export default function OpenvpnPage() {
 
   const stats: [string, number, typeof Lock, string, string][] = [
     [t("page.total"), interfaces.length, Lock, "bg-primary/10", "text-primary"],
-    [t("modes.server"), countOf(MODE_SERVER), Server, "bg-blue-500/10", "text-blue-500"],
+    [tc("server"), countOf(MODE_SERVER), Server, "bg-blue-500/10", "text-blue-500"],
     [t("modes.client"), countOf(MODE_CLIENT), Users, "bg-purple-500/10", "text-purple-500"],
     [t("modes.siteToSite"), countOf(MODE_SITE_TO_SITE), ArrowLeftRight, "bg-green-500/10", "text-green-500"],
   ];
@@ -339,6 +339,12 @@ export default function OpenvpnPage() {
               <div className="text-sm text-muted-foreground">
                 {interfaces.length === 0 ? t("page.emptyHint") : t("page.noMatchHint")}
               </div>
+              {hasWrite && interfaces.length === 0 && (
+                <Button onClick={openWizard} disabled={refreshing} className="mt-2">
+                  <Wand2 className="h-4 w-4 mr-2" />
+                  {t("page.quickSetup")}
+                </Button>
+              )}
             </div>
           </Card>
         ) : (
@@ -401,8 +407,8 @@ export default function OpenvpnPage() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            title={t("page.exportClientConfig")}
-                            aria-label={t("page.exportClientConfig")}
+                            title={t("export.title")}
+                            aria-label={t("export.title")}
                             onClick={() => openExport(iface)}
                           >
                             <Download className="h-4 w-4" />

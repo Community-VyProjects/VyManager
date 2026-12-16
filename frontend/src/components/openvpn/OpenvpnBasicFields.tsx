@@ -12,16 +12,16 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { InterfaceSelect } from "@/components/ui/interface-select";
 import { VrfSelect } from "@/components/ui/vrf-select";
-import { SelectField } from "@/components/interfaces/WirelessFieldControls";
+import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { SelectField } from "@/components/network/ValueFieldControls";
 import {
   DESCRIPTION_MAX,
   nextOpenvpnName,
   openvpnShows,
   openvpnValues,
 } from "@/lib/api/openvpn-save-ops";
-import { CheckField, ChipField, TextField, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
+import { ChipField, useOpenvpnModeLabel, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
 
 interface OpenvpnBasicFieldsProps extends OpenvpnFieldsProps {
   /** The name field: the stored name, locked, on edit. */
@@ -31,7 +31,10 @@ interface OpenvpnBasicFieldsProps extends OpenvpnFieldsProps {
 export function OpenvpnBasicFields({ form, update, capabilities, disabled, quick, name }: OpenvpnBasicFieldsProps) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
+  // The words every interface dialog shares.
+  const te = useTranslations("ethernet");
   const { defaultItem } = useOpenvpnTexts(capabilities);
+  const modeLabel = useOpenvpnModeLabel();
   const shows = openvpnShows(form, capabilities);
   const optionsLabel = t("fields.openvpnOptions");
 
@@ -40,7 +43,7 @@ export function OpenvpnBasicFields({ form, update, capabilities, disabled, quick
       <div className="grid grid-cols-2 gap-4">
         <div className="space-y-2">
           <Label htmlFor="openvpn-name">
-            {t("fields.interfaceName")} {name.disabled ? null : <span className="text-destructive">*</span>}
+            {te("modal.interfaceName")} {name.disabled ? null : <span className="text-destructive">*</span>}
           </Label>
           <Input
             id="openvpn-name"
@@ -76,7 +79,7 @@ export function OpenvpnBasicFields({ form, update, capabilities, disabled, quick
               <SelectContent>
                 {openvpnValues(capabilities, "mode").map((mode) => (
                   <SelectItem key={mode} value={mode}>
-                    {mode}
+                    {modeLabel(mode)}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -109,16 +112,6 @@ export function OpenvpnBasicFields({ form, update, capabilities, disabled, quick
             <div className="space-y-2">
               <Label htmlFor="openvpn-vrf">{tc("vrf")}</Label>
               <VrfSelect id="openvpn-vrf" value={form.vrf} onValueChange={(vrf) => update({ vrf })} disabled={disabled} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="openvpn-redirect">{t("fields.redirect")}</Label>
-              <InterfaceSelect
-                id="openvpn-redirect"
-                value={form.redirect}
-                onValueChange={(redirect) => update({ redirect })}
-                noneOption={{ label: tc("none"), value: "" }}
-                disabled={disabled}
-              />
             </div>
             {shows.ipVersion && (
               <SelectField

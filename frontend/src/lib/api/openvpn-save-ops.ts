@@ -272,6 +272,46 @@ export const NEW_CLIENT: OpenvpnClientForm = {
   push_route_draft: "",
 };
 
+/**
+ * A change to the form: the fields to set, or a function of the latest form
+ * returning them. A handler that derives its patch from the form (a row of a
+ * list, the drafts) passes the function, so two patches sent in one event
+ * (a chip editor adds a value, then clears its add box) both land.
+ */
+export type OpenvpnPatch = Partial<OpenvpnForm> | ((form: OpenvpnForm) => Partial<OpenvpnForm>);
+
+export function applyOpenvpnPatch(form: OpenvpnForm, patch: OpenvpnPatch): OpenvpnForm {
+  return { ...form, ...(typeof patch === "function" ? patch(form) : patch) };
+}
+
+/** The form's lists of rows (tags on the device). */
+type OpenvpnRowList = "local_addresses" | "server_push_routes" | "server_clients";
+
+/** Sets fields of one row. */
+export function openvpnRowPatch<K extends OpenvpnRowList>(
+  list: K,
+  index: number,
+  patch: Partial<OpenvpnForm[K][number]>,
+): OpenvpnPatch {
+  return (form) =>
+    ({ [list]: form[list].map((row, i) => (i === index ? { ...row, ...patch } : row)) }) as Partial<OpenvpnForm>;
+}
+
+/** Appends a row. */
+export function openvpnRowAdd<K extends OpenvpnRowList>(list: K, row: OpenvpnForm[K][number]): OpenvpnPatch {
+  return (form) => ({ [list]: [...form[list], { ...row }] }) as Partial<OpenvpnForm>;
+}
+
+/** Removes one row. */
+export function openvpnRowRemove(list: OpenvpnRowList, index: number): OpenvpnPatch {
+  return (form) => ({ [list]: form[list].filter((_, i) => i !== index) }) as Partial<OpenvpnForm>;
+}
+
+/** Sets the text typed into one list's add box. */
+export function openvpnDraftPatch(list: keyof OpenvpnDrafts, typed: string): OpenvpnPatch {
+  return (form) => ({ drafts: { ...form.drafts, [list]: typed } });
+}
+
 /** First `vtunN` that no configured interface uses. */
 export function nextOpenvpnName(existingNames: string[]): string {
   let n = 0;
@@ -1309,18 +1349,22 @@ export interface OpenvpnSaveContext {
 }
 
 /**
- * The first reason the lab would reject this save, or null. A rule that reads
- * several fields applies only when this save changes one of them, so a stored
- * state that already breaks it does not block an unrelated edit.
+ * Every reason the lab would reject this save, in the order of the dialog's
+ * tabs. A rule that reads several fields applies only when this save changes
+ * one of them, so a stored state that already breaks it does not block an
+ * unrelated edit.
  */
-export function openvpnProblem(
+function* problems(
   original: OpenvpnInterface | null,
   form: OpenvpnForm,
   caps: Caps,
-  ctx: OpenvpnSaveContext = {},
-): OpenvpnProblem | null {
+  ctx: OpenvpnSaveContext,
+): Generator<OpenvpnProblem> {
   // Without capabilities no value list, range or version flag is known.
-  if (!caps) return problem("capabilitiesMissing");
+  if (!caps) {
+    yield problem("capabilitiesMissing");
+    return;
+  }
   const { before: stored, after: n } = sides(original, form, caps);
   const shows = openvpnShows(n, caps);
   const ownName = original ? original.name : n.name;
@@ -1332,34 +1376,34 @@ export function openvpnProblem(
 
   // Basic
   if (!original) {
-    if (!n.name) return problem("nameRequired");
-    if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
-    if ((ctx.existingNames ?? []).includes(n.name)) return problem("nameExists", { name: n.name });
+    if (!n.name) yield problem("nameRequired");
+    else if (!INTERFACE_NAME_RE.test(n.name)) yield problem("namePattern");
+    else if ((ctx.existingNames ?? []).includes(n.name)) yield problem("nameExists", { name: n.name });
   }
-  if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
-  if (!n.mode) return problem("modeRequired");
+  if (n.description.length > DESCRIPTION_MAX) yield problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (!n.mode) yield problem("modeRequired");
   if (changed("mode", "protocol")) {
     const forbidden = n.mode === MODE_CLIENT ? PROTOCOL_TCP_PASSIVE : n.mode === MODE_SERVER ? PROTOCOL_TCP_ACTIVE : "";
-    if (forbidden && n.protocol === forbidden) return problem("protocolForbidden", { protocol: n.protocol, mode: n.mode });
+    if (forbidden && n.protocol === forbidden) yield problem("protocolForbidden", { protocol: n.protocol, mode: n.mode });
   }
   if (shows.ipVersion && changed("ip_version", "mode", "remote_host", "local_host")) {
-    if (n.ip_version === IP_VERSION_IPV6 && n.remote_host.some(isIPv4Address)) return problem("ipVersionIpv6RemoteHost");
+    if (n.ip_version === IP_VERSION_IPV6 && n.remote_host.some(isIPv4Address)) yield problem("ipVersionIpv6RemoteHost");
     if (n.ip_version === IP_VERSION_DUAL_STACK && (n.mode !== MODE_SERVER || n.local_host)) {
-      return problem("ipVersionDualStack");
+      yield problem("ipVersionDualStack");
     }
   }
 
   // Network
   if (shows.tunnelAddresses) {
     const rows = localAddressRowsProblem(form.local_addresses);
-    if (rows) return rows;
+    if (rows) yield rows;
     if (changed("mode", "device_type", "local_addresses", "remote_address")) {
       const tunnel = tunnelAddressProblem(n, tap);
-      if (tunnel) return tunnel;
+      if (tunnel) yield tunnel;
     }
   }
   if (n.mode === MODE_CLIENT && n.remote_host.length === 0 && changed("mode", "remote_host")) {
-    return problem("remoteHostRequired");
+    yield problem("remoteHostRequired");
   }
   const network = first(
     rangeProblem(n.local_port, range("local_port"), "localPortRange"),
@@ -1367,11 +1411,11 @@ export function openvpnProblem(
     rangeProblem(n.keep_alive_interval, range("keep_alive_interval"), "keepAliveIntervalRange"),
     rangeProblem(n.keep_alive_failure_count, range("keep_alive_failure_count"), "keepAliveFailureCountRange"),
   );
-  if (network) return network;
+  if (network) yield network;
 
   // Encryption
   if (shows.sharedSecret && n.cipher.endsWith("gcm") && changed("mode", "security", "cipher")) {
-    return problem("gcmWithSharedSecret", { cipher: n.cipher });
+    yield problem("gcmWithSharedSecret", { cipher: n.cipher });
   }
   if (
     shows.dataCiphersFallback &&
@@ -1379,69 +1423,69 @@ export function openvpnProblem(
     !n.data_ciphers_fallback &&
     changed("mode", "security", "cipher", "data_ciphers_fallback")
   ) {
-    return problem("encryptionRequired");
+    yield problem("encryptionRequired");
   }
 
   // Shared secret / TLS
   if (shows.sharedSecret && !n.shared_secret_key && changed("mode", "security", "shared_secret_key")) {
-    return problem("sharedSecretRequired");
+    yield problem("sharedSecretRequired");
   }
   if (shows.tls) {
-    if (n.tls_key_mode && !n.tls_key) return problem("tlsKeyRequired");
+    if (n.tls_key_mode && !n.tls_key) yield problem("tlsKeyRequired");
     const bad = added(n.tls_peer_fingerprints, stored.tls_peer_fingerprints).find((v) => !FINGERPRINT_RE.test(v));
-    if (bad) return problem("fingerprintInvalid", { value: bad });
+    if (bad) yield problem("fingerprintInvalid", { value: bad });
     if (
       changed("mode", "security", "tls_key_mode", "tls_ca_certificates", "tls_certificate", "tls_dh_params",
         "tls_peer_fingerprints", "tls_role")
     ) {
       const s2s = n.mode === MODE_SITE_TO_SITE;
-      if (!s2s && n.tls_ca_certificates.length === 0) return problem("caRequired");
-      if (n.mode === MODE_SERVER && !n.tls_certificate) return problem("certificateRequired");
+      if (!s2s && n.tls_ca_certificates.length === 0) yield problem("caRequired");
+      if (n.mode === MODE_SERVER && !n.tls_certificate) yield problem("certificateRequired");
       if (s2s && n.tls_ca_certificates.length === 0 && n.tls_peer_fingerprints.length === 0) {
-        return problem("caOrFingerprintRequired");
+        yield problem("caOrFingerprintRequired");
       }
-      if (s2s && !n.tls_role) return problem("tlsRoleRequired");
-      if (n.tls_dh_params && n.tls_role === TLS_ROLE_ACTIVE) return problem("dhWithActiveRole");
+      if (s2s && !n.tls_role) yield problem("tlsRoleRequired");
+      if (n.tls_dh_params && n.tls_role === TLS_ROLE_ACTIVE) yield problem("dhWithActiveRole");
     }
   }
 
   // Authentication
   if (shows.authentication) {
     // Blank keeps the stored password, so the mask itself is never a way to keep it.
-    if (form.password === MASKED_SECRET) return problem("passwordMask", { mask: MASKED_SECRET });
+    if (form.password === MASKED_SECRET) yield problem("passwordMask", { mask: MASKED_SECRET });
     if (changed("username", "password")) {
       const auth = authenticationProblem(n, stored, {
         username: openvpnLimit(caps, "authentication_username"),
         password: openvpnLimit(caps, "authentication_password"),
       });
-      if (auth) return auth;
+      if (auth) yield auth;
     }
   }
 
   // Server
   if (shows.server) {
     if (changed("mode", "device_type", "server_subnets")) {
-      if (n.server_subnets.length === 0) return problem("serverSubnetRequired");
+      if (n.server_subnets.length === 0) yield problem("serverSubnetRequired");
       const ipv4 = n.server_subnets.filter((subnet) => !isIpv6(subnet));
-      if (ipv4.length > 1 || n.server_subnets.length - ipv4.length > 1) return problem("serverSubnetOnePerFamily");
+      if (ipv4.length > 1 || n.server_subnets.length - ipv4.length > 1) yield problem("serverSubnetOnePerFamily");
       const small = ipv4.find((subnet) => Number(subnet.split("/")[1]) > TUN_SUBNET_MAX_PREFIX);
-      if (small && !tap) return problem("serverSubnetTooSmall", { subnet: small, prefix: TUN_SUBNET_MAX_PREFIX });
+      if (small && !tap) yield problem("serverSubnetTooSmall", { subnet: small, prefix: TUN_SUBNET_MAX_PREFIX });
     }
     const serverRows = first(
       rangeProblem(n.server_max_connections, range("server_max_connections"), "maxConnectionsRange"),
       pushRouteProblem(form.server_push_routes, caps),
     );
-    if (serverRows) return serverRows;
+    if (serverRows) yield serverRows;
     if (shows.bridge && !bridgeEmpty(n) && (!n.bridge_start || !n.bridge_stop)
       && changed("bridge_gateway", "bridge_start", "bridge_stop", "bridge_subnet_mask", "bridge_disable")) {
-      return problem("bridgeRangeRequired");
+      yield problem("bridgeRangeRequired");
     }
     if (!poolEmpty(n) && changed("server_subnets", "pool_start", "pool_stop", "pool_subnet_mask", "pool_disable")) {
-      if (!n.pool_start || !n.pool_stop) return problem("poolRangeRequired");
+      if (!n.pool_start || !n.pool_stop) yield problem("poolRangeRequired");
       if (isIPv4Address(n.pool_start) && isIPv4Address(n.pool_stop) && ipv4Number(n.pool_start) > ipv4Number(n.pool_stop)) {
-        return problem("poolStartAfterStop");
+        yield problem("poolStartAfterStop");
       }
-      if (n.server_subnets.some(isIpv6)) return problem("poolWithIpv6Subnet");
+      if (n.server_subnets.some(isIpv6)) yield problem("poolWithIpv6Subnet");
     }
     const rest = first(
       clientsProblem(form.server_clients),
@@ -1450,7 +1494,7 @@ export function openvpnProblem(
       rangeProblem(n.mfa_slop, range("server_mfa_totp_slop"), "mfaSlopRange"),
       rangeProblem(n.mfa_step, range("server_mfa_totp_step"), "mfaStepRange"),
     );
-    if (rest) return rest;
+    if (rest) yield rest;
   }
 
   // IP / IPv6
@@ -1461,23 +1505,42 @@ export function openvpnProblem(
     rangeProblem(n.ipv6_base_reachable_time, range("base_reachable_time"), "baseReachableTimeRange"),
     rangeProblem(n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits"), "dupAddrDetectTransmitsRange"),
   );
-  if (ip) return ip;
+  if (ip) yield ip;
   // Stricter than one lab's validator, so only a prefix this save adds is checked.
   const eui64 = added(n.ipv6_address_eui64, stored.ipv6_address_eui64).find((prefix) => !isEui64Prefix(prefix));
-  if (eui64) return problem("eui64Invalid", { value: eui64 });
+  if (eui64) yield problem("eui64Invalid", { value: eui64 });
   if (
     shows.interfaceIdentifier &&
     n.ipv6_address_interface_identifier &&
     changed("ipv6_address_interface_identifier") &&
     !isInterfaceIdentifier(n.ipv6_address_interface_identifier)
   ) {
-    return problem("interfaceIdentifierInvalid");
+    yield problem("interfaceIdentifierInvalid");
   }
 
   // Mirror / redirect
   if (changed("mirror_ingress", "mirror_egress", "redirect")) {
-    if (n.mirror_ingress === ownName || n.mirror_egress === ownName) return problem("mirrorSelf");
-    if ((n.mirror_ingress || n.mirror_egress) && n.redirect) return problem("mirrorWithRedirect");
+    if (n.mirror_ingress === ownName || n.mirror_egress === ownName) yield problem("mirrorSelf");
+    if ((n.mirror_ingress || n.mirror_egress) && n.redirect) yield problem("mirrorWithRedirect");
   }
-  return null;
+}
+
+/** The first reason the lab would reject this save, or null. */
+export function openvpnProblem(
+  original: OpenvpnInterface | null,
+  form: OpenvpnForm,
+  caps: Caps,
+  ctx: OpenvpnSaveContext = {},
+): OpenvpnProblem | null {
+  return problems(original, form, caps, ctx).next().value ?? null;
+}
+
+/** Every such reason, for a screen that checks one part of the form at a time (the wizard's steps). */
+export function openvpnProblems(
+  original: OpenvpnInterface | null,
+  form: OpenvpnForm,
+  caps: Caps,
+  ctx: OpenvpnSaveContext = {},
+): OpenvpnProblem[] {
+  return [...problems(original, form, caps, ctx)];
 }

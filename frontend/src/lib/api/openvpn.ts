@@ -167,8 +167,9 @@ export interface OpenvpnInterface {
   hash: string | null;
   tls: OpenvpnTls | null;
   server: OpenvpnServer | null;
-  ip: OpenvpnIpConfig | null;
-  ipv6: OpenvpnIpv6Config | null;
+  /** Always present: every leaf unset when the device holds no `ip` / `ipv6` node. */
+  ip: OpenvpnIpConfig;
+  ipv6: OpenvpnIpv6Config;
   /** True when the device holds a `mirror` node, even a bare one. */
   mirror_configured: boolean;
   mirror_ingress: string | null;
@@ -202,24 +203,25 @@ export interface OpenvpnCapabilities {
     accept_dad: string[];
     adjust_mss_keywords: string[];
   };
-  /** The value the device uses while the leaf is unset (null when this device has no such leaf). */
+  /** The value the device uses while the leaf is unset. */
   defaults: {
-    device_type: string | null;
-    protocol: string | null;
-    ip_version: string | null;
-    keep_alive_interval: string | null;
-    keep_alive_failure_count: string | null;
-    server_topology: string | null;
-    server_mfa_totp_challenge: string | null;
-    server_mfa_totp_digits: string | null;
-    server_mfa_totp_drift: string | null;
-    server_mfa_totp_slop: string | null;
-    server_mfa_totp_step: string | null;
-    server_push_route_metric: string | null;
-    ip_arp_cache_timeout: string | null;
-    ipv6_accept_dad: string | null;
-    ipv6_base_reachable_time: string | null;
-    ipv6_dup_addr_detect_transmits: string | null;
+    device_type: string;
+    protocol: string;
+    /** Not served by a device without the `ip-version` leaf. */
+    ip_version?: string;
+    keep_alive_interval: string;
+    keep_alive_failure_count: string;
+    server_topology: string;
+    server_mfa_totp_challenge: string;
+    server_mfa_totp_digits: string;
+    server_mfa_totp_drift: string;
+    server_mfa_totp_slop: string;
+    server_mfa_totp_step: string;
+    server_push_route_metric: string;
+    ip_arp_cache_timeout: string;
+    ipv6_accept_dad: string;
+    ipv6_base_reachable_time: string;
+    ipv6_dup_addr_detect_transmits: string;
   };
   /** The longest value each leaf takes on this device, in characters. */
   limits: {

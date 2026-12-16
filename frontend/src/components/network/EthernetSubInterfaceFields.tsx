@@ -4,7 +4,8 @@
  * Fields every ethernet level shares (the interface and its vif, vif-s and
  * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
  * prefix delegation, and mirroring/redirect. The ethernet, pseudo-ethernet,
- * virtual-ethernet, WWAN and VLAN dialogs render the ones their level has;
+ * virtual-ethernet, WWAN, wireless, OpenVPN and VLAN dialogs render the ones
+ * their level has;
  * strings come from the `ethernet` catalog.
  */
 
@@ -111,6 +112,7 @@ export function TextField({
   placeholder,
   disabled,
   mono,
+  maxLength,
 }: {
   id: string;
   label: string;
@@ -120,6 +122,7 @@ export function TextField({
   placeholder?: string;
   disabled?: boolean;
   mono?: boolean;
+  maxLength?: number;
 }) {
   const tc = useTranslations("common");
   return (
@@ -131,6 +134,7 @@ export function TextField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder ?? (range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
         inputMode={range ? "numeric" : undefined}
+        maxLength={maxLength}
         disabled={disabled}
         className={mono ? "font-mono" : undefined}
       />
@@ -201,7 +205,37 @@ const IPV6_FLAG_LABELS = {
   disable_forwarding: "disableForwarding",
 } as const;
 
-function adjustMssPlaceholder(t: T, caps: SubLeafCapabilities | null): string | undefined {
+/** What the IPv4/IPv6 section reads of the served capabilities. */
+export interface IpLeafCapabilities {
+  supports: Pick<SubLeafCapabilities["supports"], "ipv6_interface_identifier">;
+  values: Pick<SubLeafCapabilities["values"], "source_validation" | "accept_dad" | "adjust_mss_keywords">;
+  ranges: Pick<
+    SubLeafCapabilities["ranges"],
+    "adjust_mss" | "arp_cache_timeout" | "base_reachable_time" | "dup_addr_detect_transmits"
+  >;
+}
+
+/**
+ * The text shown for a leaf the device fills in while it is unset: the
+ * placeholder of an empty field, the unset item of a pick. Unset: the served
+ * range, and the common "Default".
+ */
+export type IpDefaultTexts = Partial<
+  Record<"arp_cache_timeout" | "accept_dad" | "base_reachable_time" | "dup_addr_detect_transmits", string>
+>;
+
+interface IpFieldsProps {
+  idPrefix: string;
+  form: Pick<SubForm, "ip" | "ipv6">;
+  onChange: (patch: Partial<Pick<SubForm, "ip" | "ipv6">>) => void;
+  caps: IpLeafCapabilities | null;
+  disabled: boolean;
+  drafts: Pick<SubDrafts, "eui64">;
+  onDraftsChange: (patch: Pick<SubDrafts, "eui64">) => void;
+  defaultTexts?: IpDefaultTexts;
+}
+
+function adjustMssPlaceholder(t: T, caps: IpLeafCapabilities | null): string | undefined {
   if (!caps) return undefined;
   return t("fields.adjustMssPlaceholder", {
     min: caps.ranges.adjust_mss.min,
@@ -210,7 +244,7 @@ function adjustMssPlaceholder(t: T, caps: SubLeafCapabilities | null): string | 
   });
 }
 
-export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange }: SectionProps & DraftProps) {
+export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onDraftsChange, defaultTexts }: IpFieldsProps) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const ip = form.ip;
@@ -237,6 +271,7 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
             value={ip.arp_cache_timeout}
             onChange={(arp_cache_timeout) => setIp({ arp_cache_timeout })}
             range={caps?.ranges.arp_cache_timeout}
+            placeholder={defaultTexts?.arp_cache_timeout}
             disabled={disabled}
           />
           <div className="space-y-2">
@@ -306,7 +341,7 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
               value={ipv6.accept_dad}
               names={caps?.values.accept_dad ?? []}
               onValueChange={(accept_dad) => setIpv6({ accept_dad })}
-              noneLabel={tc("default")}
+              noneLabel={defaultTexts?.accept_dad ?? tc("default")}
               disabled={disabled}
             />
           </div>
@@ -316,6 +351,7 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
             value={ipv6.base_reachable_time}
             onChange={(base_reachable_time) => setIpv6({ base_reachable_time })}
             range={caps?.ranges.base_reachable_time}
+            placeholder={defaultTexts?.base_reachable_time}
             disabled={disabled}
           />
           <TextField
@@ -324,6 +360,7 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
             value={ipv6.dup_addr_detect_transmits}
             onChange={(dup_addr_detect_transmits) => setIpv6({ dup_addr_detect_transmits })}
             range={caps?.ranges.dup_addr_detect_transmits}
+            placeholder={defaultTexts?.dup_addr_detect_transmits}
             disabled={disabled}
           />
           <div className="space-y-2">
@@ -641,6 +678,8 @@ export function DhcpFields({
 // Mirroring and redirect
 // ============================================================================
 
+type MirrorForm = Pick<SubForm, "mirror_ingress" | "mirror_egress" | "redirect">;
+
 /**
  * Mirror and redirect targets; `ownName` (the interface or VLAN itself) is not
  * offered, unless `offerSelf` for the mirror picks (a level whose device takes a
@@ -653,7 +692,14 @@ export function MirrorFields({
   disabled,
   ownName,
   offerSelf = false,
-}: Omit<SectionProps, "caps"> & { ownName: string; offerSelf?: boolean }) {
+}: {
+  idPrefix: string;
+  form: MirrorForm;
+  onChange: (patch: Partial<MirrorForm>) => void;
+  disabled: boolean;
+  ownName: string;
+  offerSelf?: boolean;
+}) {
   const t = useTranslations("ethernet");
   const tc = useTranslations("common");
   const none = { label: tc("none"), value: "" };

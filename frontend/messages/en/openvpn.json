@@ -6,7 +6,6 @@
   "modes": {
     "all": "All Modes",
     "client": "Client",
-    "server": "Server",
     "siteToSite": "Site-to-Site"
   },
   "shared": {
@@ -18,7 +17,6 @@
     "advancedCreate": "Advanced Create",
     "emptyHint": "Create your first OpenVPN tunnel to get started.",
     "emptyTitle": "No OpenVPN interfaces yet",
-    "exportClientConfig": "Export client config",
     "loadConfigFailed": "Failed to load configuration",
     "loadFailed": "Failed to load OpenVPN configuration",
     "loading": "Loading OpenVPN configuration...",
@@ -32,7 +30,6 @@
     "viewDetails": "View details"
   },
   "tabs": {
-    "basic": "Basic",
     "network": "Network",
     "encryption": "Encryption",
     "tls": "TLS",
@@ -44,8 +41,7 @@
     "createTitle": "Create OpenVPN Interface",
     "editTitle": "Edit OpenVPN Interface",
     "createDescription": "Create an OpenVPN tunnel interface",
-    "editDescription": "Editing interface <code>{name}</code>",
-    "createInterface": "Create Interface"
+    "editDescription": "Editing interface <code>{name}</code>"
   },
   "wizard": {
     "title": "OpenVPN Quick Setup",
@@ -64,12 +60,10 @@
     "next": "Next"
   },
   "fields": {
-    "interfaceName": "Interface Name",
     "selectMode": "Select mode",
     "deviceType": "Device Type",
     "protocol": "Protocol",
     "ipVersion": "IP Version",
-    "redirect": "Redirect",
     "disableInterface": "Disable interface",
     "persistentTunnel": "Persistent tunnel",
     "useLzo": "Use LZO compression",
@@ -144,41 +138,13 @@
     "mfaStep": "Step",
     "clients": "Clients",
     "addClient": "Add Client",
-    "removeClient": "Remove client {name}",
+    "removeClient": "Remove client {row}",
     "clientRow": "client {row}",
     "clientName": "Client name",
     "clientIp": "IP Address",
     "clientSubnets": "Subnets of {name}",
     "clientPushRoutes": "Push routes of {name}",
     "disableClient": "Disable client"
-  },
-  "ip": {
-    "ipv4": "IPv4",
-    "ipv6": "IPv6",
-    "adjustMss": "Adjust MSS",
-    "mssCustom": "Custom value",
-    "arpCacheTimeout": "ARP Cache Timeout",
-    "sourceValidation": "Source Validation",
-    "disableArpFilter": "Disable ARP filter",
-    "disableForwarding": "Disable forwarding",
-    "enableArpAccept": "Enable ARP accept",
-    "enableArpAnnounce": "Enable ARP announce",
-    "enableArpIgnore": "Enable ARP ignore",
-    "enableDirectedBroadcast": "Enable directed broadcast",
-    "enableProxyArp": "Enable proxy ARP",
-    "proxyArpPvlan": "Proxy ARP PVLAN",
-    "acceptDad": "Accept DAD",
-    "baseReachableTime": "Base Reachable Time",
-    "dadTransmits": "DAD Transmits",
-    "interfaceIdentifier": "Interface Identifier",
-    "addressAutoconf": "Address autoconf",
-    "noDefaultLinkLocal": "No default link-local",
-    "disableIpv6Forwarding": "Disable IPv6 forwarding",
-    "addressEui64": "Address EUI-64"
-  },
-  "mirror": {
-    "ingress": "Ingress Mirror Interface",
-    "egress": "Egress Mirror Interface"
   },
   "drawer": {
     "defaultDescription": "OpenVPN interface configuration",

@@ -8,26 +8,29 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
 import { Plus, Trash2 } from "lucide-react";
+import { TextField } from "@/components/network/EthernetSubInterfaceFields";
+import { STORED_SECRET_DOTS } from "@/components/network/ValueFieldControls";
 import {
   NEW_LOCAL_ADDRESS,
+  openvpnRowAdd,
+  openvpnRowPatch,
+  openvpnRowRemove,
   openvpnShows,
   type OpenvpnLocalAddressForm,
 } from "@/lib/api/openvpn-save-ops";
-import { ChipField, TextField, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
+import { ChipField, useOpenvpnTexts, type OpenvpnFieldsProps } from "./OpenvpnFieldControls";
 
 const EXAMPLE_ADDRESS = "10.255.0.1";
 const EXAMPLE_MASK = "255.255.255.0";
 const EXAMPLE_HOST = "vpn.example.com";
-/** Shown in the empty password box while the device holds a password. */
-const STORED_PASSWORD_DOTS = "••••••••";
 
 export function OpenvpnNetworkFields({ form, update, capabilities, disabled, quick }: OpenvpnFieldsProps) {
   const t = useTranslations("openvpn");
-  const { rangeText, defaultText } = useOpenvpnTexts(capabilities);
+  const { range, defaultText } = useOpenvpnTexts(capabilities);
   const shows = openvpnShows(form, capabilities);
 
   const updateLocal = (index: number, patch: Partial<OpenvpnLocalAddressForm>) =>
-    update({ local_addresses: form.local_addresses.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+    update(openvpnRowPatch("local_addresses", index, patch));
 
   return (
     <>
@@ -46,9 +49,8 @@ export function OpenvpnNetworkFields({ form, update, capabilities, disabled, qui
             label={t("fields.localPort")}
             value={form.local_port}
             onChange={(local_port) => update({ local_port })}
-            placeholder={rangeText("local_port")}
+            range={range("local_port")}
             disabled={disabled}
-            numeric
           />
         </div>
       )}
@@ -69,9 +71,8 @@ export function OpenvpnNetworkFields({ form, update, capabilities, disabled, qui
             label={t("fields.remotePort")}
             value={form.remote_port}
             onChange={(remote_port) => update({ remote_port })}
-            placeholder={rangeText("remote_port")}
+            range={range("remote_port")}
             disabled={disabled}
-            numeric
           />
         </div>
       )}
@@ -88,7 +89,7 @@ export function OpenvpnNetworkFields({ form, update, capabilities, disabled, qui
                 variant="outline"
                 size="sm"
                 disabled={disabled}
-                onClick={() => update({ local_addresses: [...form.local_addresses, { ...NEW_LOCAL_ADDRESS }] })}
+                onClick={() => update(openvpnRowAdd("local_addresses", NEW_LOCAL_ADDRESS))}
               >
                 <Plus className="h-3 w-3 mr-1" /> {t("fields.addLocalAddress")}
               </Button>
@@ -126,7 +127,7 @@ export function OpenvpnNetworkFields({ form, update, capabilities, disabled, qui
                   variant="ghost"
                   size="icon"
                   disabled={disabled}
-                  onClick={() => update({ local_addresses: form.local_addresses.filter((_, i) => i !== index) })}
+                  onClick={() => update(openvpnRowRemove("local_addresses", index))}
                   aria-label={t("fields.removeLocalAddress", { row: index + 1 })}
                 >
                   <Trash2 className="h-4 w-4" />
@@ -154,18 +155,18 @@ export function OpenvpnNetworkFields({ form, update, capabilities, disabled, qui
               label={t("fields.keepAliveInterval")}
               value={form.keep_alive_interval}
               onChange={(keep_alive_interval) => update({ keep_alive_interval })}
-              placeholder={defaultText("keep_alive_interval", "keep_alive_interval")}
+              range={range("keep_alive_interval")}
+              placeholder={defaultText("keep_alive_interval")}
               disabled={disabled}
-              numeric
             />
             <TextField
               id="openvpn-keep-alive-failure-count"
               label={t("fields.keepAliveFailureCount")}
               value={form.keep_alive_failure_count}
               onChange={(keep_alive_failure_count) => update({ keep_alive_failure_count })}
-              placeholder={defaultText("keep_alive_failure_count", "keep_alive_failure_count")}
+              range={range("keep_alive_failure_count")}
+              placeholder={defaultText("keep_alive_failure_count")}
               disabled={disabled}
-              numeric
             />
           </div>
         </>
@@ -200,7 +201,7 @@ export function OpenvpnAuthFields({ form, update, capabilities, disabled }: Open
           autoComplete="new-password"
           value={form.password}
           onChange={(e) => update({ password: e.target.value })}
-          placeholder={form.password_stored ? STORED_PASSWORD_DOTS : undefined}
+          placeholder={form.password_stored ? STORED_SECRET_DOTS : undefined}
           disabled={disabled}
         />
       </div>

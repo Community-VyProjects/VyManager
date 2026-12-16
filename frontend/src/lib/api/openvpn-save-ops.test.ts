@@ -7,15 +7,21 @@ import {
   NEW_CLIENT,
   NO_OPENVPN_DRAFTS,
   OPENVPN_PROBLEM_TAB,
+  applyOpenvpnPatch,
   isExportRemoteHost,
   nextOpenvpnName,
   openvpnCreateOps,
   openvpnDefault,
   openvpnDeleteOps,
+  openvpnDraftPatch,
   openvpnForm,
   openvpnLimit,
   openvpnProblem,
+  openvpnProblems,
   openvpnRange,
+  openvpnRowAdd,
+  openvpnRowPatch,
+  openvpnRowRemove,
   openvpnSecurityKind,
   openvpnShows,
   openvpnSupports,
@@ -30,6 +36,8 @@ import {
   type OpenvpnBatchOperation,
   type OpenvpnCapabilities,
   type OpenvpnInterface,
+  type OpenvpnIpConfig,
+  type OpenvpnIpv6Config,
   type OpenvpnServer,
   type OpenvpnTls,
 } from "./openvpn";
@@ -785,6 +793,34 @@ const NO_SERVER: OpenvpnServer = {
   mfa_totp: null,
 };
 
+/** The `ip` and `ipv6` sections of an interface that holds neither node. */
+const NO_IP: OpenvpnIpConfig = {
+  adjust_mss: null,
+  arp_cache_timeout: null,
+  disable_arp_filter: false,
+  disable_forwarding: false,
+  enable_arp_accept: false,
+  enable_arp_announce: false,
+  enable_arp_ignore: false,
+  enable_directed_broadcast: false,
+  enable_proxy_arp: false,
+  proxy_arp_pvlan: false,
+  source_validation: null,
+};
+
+const NO_IPV6: OpenvpnIpv6Config = {
+  accept_dad: null,
+  address_autoconf: false,
+  address_eui64: [],
+  address_no_default_link_local: false,
+  address_interface_identifier: null,
+  adjust_mss: null,
+  base_reachable_time: null,
+  disable_forwarding: false,
+  dup_addr_detect_transmits: null,
+  source_validation: null,
+};
+
 /** An interface with nothing but its name. */
 function bare(patch: Partial<OpenvpnInterface> = {}): OpenvpnInterface {
   return {
@@ -816,8 +852,8 @@ function bare(patch: Partial<OpenvpnInterface> = {}): OpenvpnInterface {
     hash: null,
     tls: null,
     server: null,
-    ip: null,
-    ipv6: null,
+    ip: NO_IP,
+    ipv6: NO_IPV6,
     mirror_configured: false,
     mirror_ingress: null,
     mirror_egress: null,
@@ -873,18 +909,24 @@ function newForm(change: (f: OpenvpnForm) => void): OpenvpnForm {
   return f;
 }
 
-/** The ops of an edit; the edit must pass the save check first. */
-function update(loaded: OpenvpnInterface, caps: OpenvpnCapabilities, change: (f: OpenvpnForm) => void) {
-  const form = edit(loaded, change);
-  assert.equal(openvpnProblem(loaded, form, caps), null);
-  return openvpnUpdateOps(loaded, form, caps);
+/**
+ * The ops of a save the screen would send: the form must pass the save check
+ * first. Every ops assertion that is not itself a save-check test goes through
+ * here, so none is made on a save the dialog refuses.
+ */
+function saved(loaded: OpenvpnInterface | null, form: OpenvpnForm, caps: OpenvpnCapabilities, label = "") {
+  assert.equal(openvpnProblem(loaded, form, caps), null, label);
+  return loaded ? openvpnUpdateOps(loaded, form, caps) : openvpnCreateOps(form, caps);
 }
 
-/** The ops of a create; the form must pass the save check first. */
+/** The ops of an edit. */
+function update(loaded: OpenvpnInterface, caps: OpenvpnCapabilities, change: (f: OpenvpnForm) => void) {
+  return saved(loaded, edit(loaded, change), caps);
+}
+
+/** The ops of a create. */
 function create(caps: OpenvpnCapabilities, change: (f: OpenvpnForm) => void) {
-  const form = newForm(change);
-  assert.equal(openvpnProblem(null, form, caps), null);
-  return openvpnCreateOps(form, caps);
+  return saved(null, newForm(change), caps);
 }
 
 const names = (ops: OpenvpnBatchOperation[]) => ops.map((o) => o.op);
@@ -1276,8 +1318,7 @@ describe("update", () => {
   it("emits nothing for an untouched save", () => {
     for (const caps of BOTH) {
       for (const loaded of [client(), server(), s2sPsk(caps), s2sTls(caps), FULL_SERVER(caps), FULL_S2S(caps)]) {
-        assert.deepEqual(openvpnUpdateOps(loaded, openvpnForm(loaded), caps), [], `${caps.version} ${loaded.mode}`);
-        assert.equal(openvpnProblem(loaded, openvpnForm(loaded), caps), null, `${caps.version} ${loaded.mode}`);
+        assert.deepEqual(saved(loaded, openvpnForm(loaded), caps, `${caps.version} ${loaded.mode}`), []);
       }
     }
   });
@@ -1292,7 +1333,7 @@ describe("update", () => {
       f.server_clients = f.server_clients.map((c) => ({ ...c, name: ` ${c.name} `, ip: c.ip.toUpperCase() }));
       f.ipv6_address_eui64 = f.ipv6_address_eui64.map((p) => p.toUpperCase());
     });
-    assert.deepEqual(openvpnUpdateOps(loaded, form, CAPS15), []);
+    assert.deepEqual(saved(loaded, form, CAPS15), []);
   });
 
   it("sets a changed leaf and deletes a cleared one, each in the one batch", () => {
@@ -1544,20 +1585,20 @@ describe("sections", () => {
         { op: "set_ip_source_validation", value: "loose" },
       ],
     );
-    const one = client({ ip: { ...loaded.ip!, adjust_mss: null, arp_cache_timeout: null, disable_arp_filter: false, disable_forwarding: false, enable_arp_accept: false, enable_arp_announce: false, enable_arp_ignore: false, enable_directed_broadcast: false, enable_proxy_arp: false, proxy_arp_pvlan: false } });
+    const one = client({ ip: { ...loaded.ip, adjust_mss: null, arp_cache_timeout: null, disable_arp_filter: false, disable_forwarding: false, enable_arp_accept: false, enable_arp_announce: false, enable_arp_ignore: false, enable_directed_broadcast: false, enable_proxy_arp: false, proxy_arp_pvlan: false } });
     assert.deepEqual(update(one, CAPS14, (f) => { f.ip_source_validation = ""; }), [{ op: "delete_ip_settings" }]);
     assert.deepEqual(update(loaded, CAPS14, (f) => { f.ip_source_validation = ""; }), [{ op: "delete_ip_source_validation" }]);
   });
 
   it("ipv6: leaf, list value, list node, `ipv6 address`, then `ipv6`", () => {
-    const loaded = client({
-      device_type: "tap",
-      ipv6: {
-        accept_dad: "2", address_autoconf: true, address_eui64: ["2001:db8:1::/64", "2001:db8:2::/64"],
-        address_no_default_link_local: true, address_interface_identifier: "::1:2", adjust_mss: "1400",
-        base_reachable_time: "60", disable_forwarding: true, dup_addr_detect_transmits: "2", source_validation: "loose",
-      },
-    });
+    // The section as the device without the interface-identifier leaf holds it, and as the one with it does.
+    const ipv6: OpenvpnIpv6Config = {
+      accept_dad: "2", address_autoconf: true, address_eui64: ["2001:db8:1::/64", "2001:db8:2::/64"],
+      address_no_default_link_local: true, address_interface_identifier: null, adjust_mss: "1400",
+      base_reachable_time: "60", disable_forwarding: true, dup_addr_detect_transmits: "2", source_validation: "loose",
+    };
+    const loaded14 = client({ device_type: "tap", ipv6 });
+    const loaded = client({ device_type: "tap", ipv6: { ...ipv6, address_interface_identifier: "::1:2" } });
     assert.deepEqual(update(loaded, CAPS15, (f) => { f.ipv6_address_eui64 = ["2001:db8:2::/64"]; }), [
       { op: "delete_ipv6_address_eui64", value: "2001:db8:1::/64" },
     ]);
@@ -1610,9 +1651,15 @@ describe("sections", () => {
       f.ipv6_source_validation = "";
     };
     assert.deepEqual(update(loaded, CAPS15, clear), [{ op: "delete_ipv6_settings" }]);
-    // The identifier this device hides is still stored: the section is not empty, so it stays.
-    assert.deepEqual(names(update(loaded, CAPS14, clear)).includes("delete_ipv6_settings"), false);
-    assert.deepEqual(names(update(loaded, CAPS14, clear)).includes("delete_ipv6_address"), false);
+    assert.deepEqual(update(loaded14, CAPS14, clear), [{ op: "delete_ipv6_settings" }]);
+    assert.deepEqual(
+      update(loaded14, CAPS14, (f) => {
+        f.ipv6_address_autoconf = false;
+        f.ipv6_address_eui64 = [];
+        f.ipv6_address_no_default_link_local = false;
+      }),
+      [{ op: "delete_ipv6_address" }],
+    );
   });
 
   it("mirror: leaves, the bare node before a redirect, the node when both leaves go", () => {
@@ -1941,56 +1988,94 @@ describe("mode and security kind switches", () => {
 });
 
 describe("version gating", () => {
-  /** Every 1.5-only and every 1.4-only leaf filled in the form, whatever the device shows. */
-  const everyVersionedLeaf = (f: OpenvpnForm) => {
-    f.ip_version = "ipv4";
-    f.ncp_ciphers = ["aes256gcm"];
-    f.data_ciphers = ["aes256gcm"];
-    f.data_ciphers_fallback = "aes256";
-    f.ipv6_address_interface_identifier = "::1";
-  };
+  const ncp = { cipher: null, ncp_ciphers: ["aes256gcm"], data_ciphers: [], data_ciphers_fallback: null };
+  const data = { cipher: null, ncp_ciphers: [], data_ciphers: ["aes128gcm"], data_ciphers_fallback: null };
 
-  it("never sends the other version's ops on a create", () => {
+  it("sends each version's own leaves on a create, and none of the other's", () => {
     for (const mode of [asClient, asServer]) {
-      const on14 = names(openvpnCreateOps(newForm((f) => { mode(f); everyVersionedLeaf(f); }), CAPS14));
+      const on14 = names(create(CAPS14, (f) => { mode(f); f.ncp_ciphers = ["aes256gcm"]; }));
       assert.deepEqual(on14.filter((n) => OPS_1_5_ONLY.includes(n)), []);
       assert.equal(on14.includes("set_encryption_ncp_cipher"), true);
-      const on15 = names(openvpnCreateOps(newForm((f) => { mode(f); everyVersionedLeaf(f); }), CAPS15));
+      const on15 = names(
+        create(CAPS15, (f) => {
+          mode(f);
+          f.ip_version = "ipv4";
+          f.data_ciphers = ["aes256gcm"];
+          f.ipv6_address_interface_identifier = "::1";
+          // Left in the form by a site-to-site pick the user went back on: the mode hides it.
+          f.data_ciphers_fallback = "aes256";
+        }),
+      );
       assert.deepEqual(on15.filter((n) => OPS_1_4_ONLY.includes(n)), []);
       for (const op of ["set_ip_version", "set_encryption_data_cipher", "set_ipv6_address_interface_identifier"]) {
         assert.equal(on15.includes(op), true, op);
       }
       // data-ciphers-fallback is a site-to-site leaf.
       assert.equal(on15.includes("set_encryption_data_ciphers_fallback"), false);
-      const none = names(openvpnCreateOps(newForm((f) => { mode(f); everyVersionedLeaf(f); }), null));
-      assert.deepEqual(none.filter((n) => OPS_1_5_ONLY.includes(n) || OPS_1_4_ONLY.includes(n)), []);
+    }
+    const tunnel = names(create(CAPS15, (f) => {
+      f.mode = "site-to-site";
+      f.local_addresses = [{ address: "10.255.0.1", subnet_mask: "" }];
+      f.remote_address = ["10.255.0.2"];
+      f.tls_ca_certificates = ["T-ca"];
+      f.tls_role = "active";
+      f.data_ciphers_fallback = "aes256";
+    }));
+    assert.equal(tunnel.includes("set_encryption_data_ciphers_fallback"), true);
+    assert.deepEqual(tunnel.filter((n) => OPS_1_4_ONLY.includes(n)), []);
+  });
+
+  // Each fixture below is a state its own lab commits, read with the capabilities of the other one.
+
+  it("never touches the ncp-ciphers a device without that leaf is shown", () => {
+    for (const loaded of [client({ encryption: ncp }), server({ encryption: ncp })]) {
+      // On its own device the list is editable.
+      assert.deepEqual(update(loaded, CAPS14, (f) => { f.ncp_ciphers = []; }), [{ op: "delete_encryption" }]);
+      // The other device has no control for it: whatever the form holds, the stored list stays.
+      assert.deepEqual(update(loaded, CAPS15, (f) => { f.ncp_ciphers = []; }), []);
+      assert.deepEqual(update(loaded, CAPS15, (f) => { f.description = "x"; }), [{ op: "set_interface_description", value: "x" }]);
+      // The section holds the hidden list, so a leaf added beside it is a leaf set and nothing else.
+      assert.deepEqual(update(loaded, CAPS15, (f) => { f.data_ciphers = ["aes256gcm"]; }), [
+        { op: "set_encryption_data_cipher", value: "aes256gcm" },
+      ]);
     }
   });
 
-  it("never touches a stored leaf of the other version, and keeps its section", () => {
-    const loaded = server({
-      ip_version: "ipv4",
-      encryption: { cipher: null, ncp_ciphers: ["aes256gcm"], data_ciphers: ["aes128gcm"], data_ciphers_fallback: "aes256" },
-      ipv6: {
-        accept_dad: null, address_autoconf: false, address_eui64: [], address_no_default_link_local: false,
-        address_interface_identifier: "::1", adjust_mss: null, base_reachable_time: null, disable_forwarding: false,
-        dup_addr_detect_transmits: null, source_validation: null,
-      },
-    });
-    const clear = (f: OpenvpnForm) => {
-      f.ip_version = "";
-      f.ncp_ciphers = [];
-      f.data_ciphers = [];
-      f.data_ciphers_fallback = "";
-      f.ipv6_address_interface_identifier = "";
-    };
-    assert.deepEqual(openvpnUpdateOps(loaded, edit(loaded, clear), CAPS14), [{ op: "delete_encryption_ncp_ciphers" }]);
-    assert.deepEqual(openvpnUpdateOps(loaded, edit(loaded, clear), CAPS15), [
-      { op: "delete_ip_version" },
-      { op: "delete_encryption_data_ciphers" },
-      { op: "delete_ipv6_settings" },
-    ]);
-    assert.deepEqual(openvpnUpdateOps(loaded, edit(loaded, clear), null), []);
+  it("never touches the data-ciphers, ip-version and interface identifier a device without those leaves is shown", () => {
+    for (const make of [client, server]) {
+      const loaded = make({
+        device_type: "tap",
+        ip_version: "ipv4",
+        encryption: data,
+        ipv6: { ...NO_IPV6, accept_dad: "2", address_interface_identifier: "::1" },
+      });
+      const clear = (f: OpenvpnForm) => {
+        f.ip_version = "";
+        f.data_ciphers = [];
+        f.ipv6_address_interface_identifier = "";
+      };
+      // The identifier is the last leaf under `ipv6 address`, so that node goes.
+      assert.deepEqual(update(loaded, CAPS15, clear), [
+        { op: "delete_ip_version" },
+        { op: "delete_encryption" },
+        { op: "delete_ipv6_address" },
+      ]);
+      assert.deepEqual(update(loaded, CAPS14, clear), []);
+      // The hidden identifier is still stored: clearing the last shown leaf deletes that leaf, never `ipv6`.
+      assert.deepEqual(update(loaded, CAPS14, (f) => { clear(f); f.ipv6_accept_dad = ""; }), [{ op: "delete_ipv6_accept_dad" }]);
+      // The hidden data-ciphers keep `encryption`: a cipher set and cleared beside them is a leaf op.
+      assert.deepEqual(update(loaded, CAPS14, (f) => { f.ncp_ciphers = ["aes256gcm"]; }), [
+        { op: "set_encryption_ncp_cipher", value: "aes256gcm" },
+      ]);
+    }
+  });
+
+  it("never touches the data-ciphers-fallback a device without that leaf is shown", () => {
+    const loaded = s2sPsk(CAPS15, { encryption: { cipher: "aes256", ncp_ciphers: [], data_ciphers: [], data_ciphers_fallback: "aes128" } });
+    assert.deepEqual(update(loaded, CAPS14, (f) => { f.data_ciphers_fallback = ""; }), []);
+    // The hidden fallback keeps `encryption`: clearing the cipher is a leaf delete.
+    assert.deepEqual(update(loaded, CAPS14, (f) => { f.cipher = ""; f.data_ciphers_fallback = ""; }), [{ op: "delete_encryption_cipher" }]);
+    assert.deepEqual(update(s2sTls(CAPS15), CAPS14, (f) => { f.data_ciphers_fallback = ""; }), []);
   });
 
   it("offers a cipher beside TLS only where the device takes one", () => {
@@ -2033,8 +2118,6 @@ describe("save checks", () => {
     for (const protocol of CAPS14.values.protocol) {
       assert.equal(key(s2sPsk(CAPS14), CAPS14, (f) => { f.protocol = protocol; }), undefined, protocol);
     }
-    // A stored pair the device would refuse does not block an unrelated edit.
-    assert.equal(key(client({ protocol: "tcp-passive" }), CAPS14, (f) => { f.description = "x"; }), undefined);
   });
 
   it("ip-version", () => {
@@ -2077,8 +2160,6 @@ describe("save checks", () => {
       values: { address: "10.255.0.1" },
     });
     assert.equal(key(loaded, CAPS14, (f) => { f.device_type = "tap"; f.local_addresses[0].subnet_mask = "255.255.255.0"; f.remote_address = []; }), undefined);
-    // A stored state the rule refuses does not block an unrelated edit.
-    assert.equal(key(s2sPsk(CAPS14, { remote_address: [] }), CAPS14, (f) => { f.description = "x"; }), undefined);
   });
 
   it("client remote host", () => {
@@ -2154,9 +2235,9 @@ describe("save checks", () => {
     });
     assert.equal(key(client(), CAPS14, (f) => { f.drafts.tls_peer_fingerprints = FP1.replaceAll(":", ""); }), "fingerprintInvalid");
     assert.equal(key(client(), CAPS14, (f) => { f.tls_peer_fingerprints = [FP1, FP2]; }), undefined);
-    // A stored value the check would refuse is not checked again.
-    const odd = client({ tls: { ...NO_TLS, ca_certificates: ["T-ca"], peer_fingerprints: ["AA:BB"] } });
-    assert.equal(key(odd, CAPS14, (f) => { f.tls_peer_fingerprints.push(FP1); }), undefined);
+    // Only a fingerprint this save adds is checked: a kept one is not read again.
+    const kept = client({ tls: { ...NO_TLS, ca_certificates: ["T-ca"], peer_fingerprints: [FP1] } });
+    assert.equal(key(kept, CAPS14, (f) => { f.tls_peer_fingerprints.push(FP2); }), undefined);
   });
 
   it("authentication", () => {
@@ -2303,8 +2384,14 @@ describe("service", () => {
       remote_port: "1194",
       authentication: { username: "user", password: MASKED_SECRET },
     });
-    await service.updateInterface(loaded, openvpnForm(loaded), CAPS15);
-    await service.updateInterface(
+    /** Sends a save the dialog would send: one the save check passes. */
+    const send = async (original: OpenvpnInterface | null, form: OpenvpnForm, caps: OpenvpnCapabilities) => {
+      assert.equal(openvpnProblem(original, form, caps), null);
+      if (original) await service.updateInterface(original, form, caps);
+      else await service.createInterface(form, caps);
+    };
+    await send(loaded, openvpnForm(loaded), CAPS15);
+    await send(
       loaded,
       edit(loaded, (f) => {
         f.name = "vtun9";
@@ -2317,8 +2404,9 @@ describe("service", () => {
       }),
       CAPS15,
     );
-    await service.updateInterface(loaded, edit(loaded, (f) => { f.password = " p "; }), CAPS14);
-    await service.createInterface(
+    await send(loaded, edit(loaded, (f) => { f.password = " p "; }), CAPS14);
+    await send(
+      null,
       newForm((f) => {
         asClient(f);
         f.name = " vtun3 ";
@@ -2349,10 +2437,14 @@ describe("service", () => {
   it("never sends the mask", async () => {
     const { service, sent } = stub();
     const loaded = client({ authentication: { username: "user", password: MASKED_SECRET } });
-    // The save check refuses a typed mask; were it bypassed, the emit still keeps the stored password.
-    await service.updateInterface(loaded, edit(loaded, (f) => { f.password = MASKED_SECRET; f.username = "user2"; }), CAPS14);
+    // The response carries the mask; the form loads the password blank, and blank keeps the stored one.
+    const form = edit(loaded, (f) => { f.username = "user2"; });
+    assert.equal(openvpnProblem(loaded, form, CAPS14), null);
+    await service.updateInterface(loaded, form, CAPS14);
     assert.deepEqual(sent, [["vtun0", [{ op: "set_authentication_username", value: "user2" }]]]);
     assert.equal(JSON.stringify(sent).includes(MASKED_SECRET), false);
+    // The mask typed as the password is refused before anything is sent.
+    assert.equal(key(loaded, CAPS14, (f) => { f.password = MASKED_SECRET; f.username = "user2"; }), "passwordMask");
   });
 });
 
@@ -2483,8 +2575,10 @@ describe("op coverage of the two full fixtures", () => {
   it("clears a full server leaf by leaf without one op of the other version", () => {
     for (const caps of BOTH) {
       const loaded = FULL_SERVER(caps);
-      const blank = openvpnForm(server());
-      const ops = names(openvpnUpdateOps(loaded, { ...blank, device_type: "tap", server_subnets: ["10.8.0.0/24"] }, caps));
+      // What is left is the least a server holds: its mode, one subnet, a CA and a certificate.
+      const least = openvpnForm(server({ device_type: "tap" }));
+      assert.deepEqual([least.server_subnets, least.tls_ca_certificates, least.tls_certificate], [["10.8.0.0/24"], ["T-ca"], "T-srv"]);
+      const ops = names(saved(loaded, least, caps, caps.version));
       const other = caps === CAPS15 ? OPS_1_4_ONLY : OPS_1_5_ONLY;
       assert.deepEqual(ops.filter((n) => other.includes(n)), [], caps.version);
       for (const section of ["delete_replace_default_route", "delete_offload", "delete_keep_alive", "delete_ip_settings", "delete_ipv6_settings", "delete_mirror", "delete_server_bridge", "delete_server_client_ipv6_pool", "delete_server_mfa", "delete_openvpn_options"]) {
@@ -2492,6 +2586,82 @@ describe("op coverage of the two full fixtures", () => {
       }
       assert.equal(ops.some((n) => n.startsWith("set_")), false);
     }
+  });
+});
+
+describe("form patches", () => {
+  const start = (): OpenvpnForm => ({
+    ...openvpnForm(server({}, { clients: [{ name: "c1", disable: false, ip: [], push_route: [], subnet: [] }] })),
+    server_clients: [{ ...NEW_CLIENT, name: "c1", subnet_draft: "10.30.0.0/24", push_route_draft: "10.20.0.0/24" }],
+  });
+
+  it("keeps both patches a chip editor sends in one event: the added value, then the cleared add box", () => {
+    // Both handlers were made by the same render, so neither sees the other's change.
+    let form = start();
+    for (const patch of [
+      openvpnRowPatch("server_clients", 0, { subnet: ["10.30.0.0/24"] }),
+      openvpnRowPatch("server_clients", 0, { subnet_draft: "" }),
+      openvpnRowPatch("server_clients", 0, { push_route: ["10.20.0.0/24"] }),
+      openvpnRowPatch("server_clients", 0, { push_route_draft: "" }),
+    ]) {
+      form = applyOpenvpnPatch(form, patch);
+    }
+    assert.deepEqual(form.server_clients, [
+      { ...NEW_CLIENT, name: "c1", subnet: ["10.30.0.0/24"], push_route: ["10.20.0.0/24"] },
+    ]);
+    assert.deepEqual(saved(server({}, { clients: [{ name: "c1", disable: false, ip: [], push_route: [], subnet: [] }] }), form, CAPS14), [
+      { op: "set_server_client_subnet", value: "c1:10.30.0.0/24" },
+      { op: "set_server_client_push_route", value: "c1:10.20.0.0/24" },
+    ]);
+  });
+
+  it("keeps a list value and the cleared add box of a free list", () => {
+    let form: OpenvpnForm = { ...start(), drafts: { ...NO_OPENVPN_DRAFTS, remote_host: "b.example.com", openvpn_options: "--float" } };
+    form = applyOpenvpnPatch(form, { remote_host: ["b.example.com"] });
+    form = applyOpenvpnPatch(form, openvpnDraftPatch("remote_host", ""));
+    // Another list's add box, patched from the same render, keeps its text.
+    form = applyOpenvpnPatch(form, openvpnDraftPatch("server_subnets", "10.9.0.0/24"));
+    assert.deepEqual(form.remote_host, ["b.example.com"]);
+    assert.deepEqual(form.drafts, { ...NO_OPENVPN_DRAFTS, openvpn_options: "--float", server_subnets: "10.9.0.0/24" });
+  });
+
+  it("adds, edits and removes rows against the latest form", () => {
+    let form = start();
+    form = applyOpenvpnPatch(form, openvpnRowAdd("server_clients", NEW_CLIENT));
+    form = applyOpenvpnPatch(form, openvpnRowAdd("server_clients", NEW_CLIENT));
+    form = applyOpenvpnPatch(form, openvpnRowPatch("server_clients", 2, { name: "c3" }));
+    form = applyOpenvpnPatch(form, openvpnRowRemove("server_clients", 1));
+    assert.deepEqual(form.server_clients.map((row) => row.name), ["c1", "c3"]);
+    // An added row is its own object: editing it leaves the template alone.
+    assert.equal(NEW_CLIENT.name, "");
+    form = applyOpenvpnPatch(form, openvpnRowAdd("local_addresses", { address: "10.0.0.1", subnet_mask: "" }));
+    form = applyOpenvpnPatch(form, openvpnRowPatch("local_addresses", 0, { subnet_mask: "255.255.255.0" }));
+    form = applyOpenvpnPatch(form, openvpnRowAdd("server_push_routes", { route: "10.9.0.0/24", metric: "" }));
+    form = applyOpenvpnPatch(form, openvpnRowPatch("server_push_routes", 0, { metric: "5" }));
+    assert.deepEqual(form.local_addresses, [{ address: "10.0.0.1", subnet_mask: "255.255.255.0" }]);
+    assert.deepEqual(form.server_push_routes, [{ route: "10.9.0.0/24", metric: "5" }]);
+  });
+});
+
+describe("every problem of a form (the wizard's steps)", () => {
+  const keys = (change: (f: OpenvpnForm) => void, caps: OpenvpnCapabilities | null = CAPS14) =>
+    openvpnProblems(null, newForm(change), caps, { existingNames: [] }).map((p) => p.key);
+
+  it("lists a later tab's problem behind an earlier tab's, and the first is the one a save reports", () => {
+    const change = (f: OpenvpnForm) => {
+      f.mode = "server";
+      f.server_max_connections = "0";
+    };
+    // TLS is checked before the server tab, so the first problem alone would hide the server ones.
+    assert.deepEqual(keys(change), ["caRequired", "certificateRequired", "serverSubnetRequired", "maxConnectionsRange"]);
+    assert.equal(key(null, CAPS14, change), "caRequired");
+    assert.deepEqual(keys(change).map((k) => OPENVPN_PROBLEM_TAB[k]), ["tls", "tls", "server", "server"]);
+  });
+
+  it("is empty for a form that saves, and only names the capabilities while they are missing", () => {
+    assert.deepEqual(keys(asServer), []);
+    assert.deepEqual(keys(asClient, CAPS15), []);
+    assert.deepEqual(keys(asServer, null), ["capabilitiesMissing"]);
   });
 });
 
@@ -2559,11 +2729,61 @@ describe("source locks", () => {
     // A capability list never falls back to a hand-written one.
     for (const source of [modal, wizard, ...fields]) assert.equal(source.includes("?? ["), false);
     const all = fields.join("\n");
-    for (const leaf of ["device_type", "mode", "protocol", "ip_version", "cipher", "ncp_cipher", "data_cipher", "data_cipher_fallback", "hash", "tls_role", "tls_version_min", "server_topology", "mfa_totp_challenge", "source_validation", "accept_dad"]) {
+    for (const leaf of ["device_type", "mode", "protocol", "ip_version", "cipher", "ncp_cipher", "data_cipher", "data_cipher_fallback", "hash", "tls_role", "tls_version_min", "server_topology", "mfa_totp_challenge"]) {
       assert.equal(all.includes(`openvpnValues(capabilities, "${leaf}")`), true, leaf);
     }
-    for (const leaf of Object.keys(CAPS15.ranges)) assert.equal(all.includes(`"${leaf}"`), true, leaf);
+    // The IP tab is the section every interface type shares: it takes the served lists and ranges whole.
+    const ipTab = read(`${dir}OpenvpnIpFields.tsx`);
+    assert.equal(ipTab.includes("values: capabilities.values,"), true);
+    assert.equal(ipTab.includes("ranges: capabilities.ranges,"), true);
+    assert.equal(ipTab.includes("supports: { ipv6_interface_identifier: shows.interfaceIdentifier },"), true);
+    assert.equal(ipTab.includes("<IpFields") && ipTab.includes("<MirrorFields"), true);
+    const sharedIp = ["adjust_mss", "arp_cache_timeout", "base_reachable_time", "dup_addr_detect_transmits"];
+    for (const leaf of Object.keys(CAPS15.ranges).filter((name) => !sharedIp.includes(name))) {
+      assert.equal(all.includes(`"${leaf}"`), true, leaf);
+    }
     for (const leaf of Object.keys(CAPS15.defaults)) assert.equal(all.includes(`"${leaf}"`), true, leaf);
+  });
+
+  it("patches a row, a list and the drafts from the latest form, never from the rendered one", () => {
+    for (const source of [modal, wizard]) {
+      assert.equal(source.includes("setForm((f) => applyOpenvpnPatch(f, patch));"), true);
+    }
+    for (const source of fields) {
+      // No patch object is built from the form the handler closed over.
+      assert.equal(/update\(\s*\{[^)]*\bform\./.test(source), false);
+      assert.equal(source.includes("...form.drafts"), false);
+    }
+    const serverTab = read(`${dir}OpenvpnServerFields.tsx`);
+    assert.equal(serverTab.includes('update(openvpnRowPatch("server_clients", index, patch))'), true);
+    assert.equal(serverTab.includes('update(openvpnRowPatch("server_push_routes", index, patch))'), true);
+    assert.equal(read(`${dir}OpenvpnNetworkFields.tsx`).includes('update(openvpnRowPatch("local_addresses", index, patch))'), true);
+    assert.equal(read(`${dir}OpenvpnFieldControls.tsx`).includes("onDraftChange={(typed) => update(openvpnDraftPatch(list, typed))}"), true);
+  });
+
+  it("names a mode as the catalog does wherever one is shown", () => {
+    assert.equal(read(`${dir}OpenvpnBasicFields.tsx`).includes("{modeLabel(mode)}"), true);
+    assert.equal(deleteModal.includes('t("delete.mode", { mode: modeLabel(interfaceData.mode) })'), true);
+    for (const source of [modal, wizard]) {
+      assert.equal(source.includes("const problemText = useOpenvpnProblemText();"), true);
+      assert.equal(source.includes("t(`errors.${"), false);
+    }
+    assert.equal(read(`${dir}OpenvpnFieldControls.tsx`).includes("mode: modeLabel(String(problem.values?.mode"), true);
+    for (const source of screens) assert.equal(/mode: (interfaceData|iface|i|form|n)\.mode\b/.test(source), false);
+  });
+
+  it("uses the controls the interface dialogs share, and copies none", () => {
+    const controls = read(`${dir}OpenvpnFieldControls.tsx`);
+    for (const copy of ["function TextField", "function CheckField", "function SelectField", "function ValueChecks"]) {
+      for (const source of screens) assert.equal(source.includes(copy), false, copy);
+    }
+    assert.equal(controls.includes("<Input") || controls.includes("<Checkbox"), false);
+    for (const source of screens) {
+      assert.equal(source.includes("WirelessFieldControls"), false);
+      assert.equal(source.includes("components/interfaces/"), false);
+      assert.equal(/STORED_\w+_DOTS = /.test(source), false);
+    }
+    assert.equal(read(`${dir}OpenvpnNetworkFields.tsx`).includes("placeholder={form.password_stored ? STORED_SECRET_DOTS : undefined}"), true);
   });
 
   it("frames every dialog the same way", () => {
@@ -2579,11 +2799,16 @@ describe("source locks", () => {
       assert.equal(source.includes(".catch(() => {})"), false);
       assert.equal(source.includes("ScrollArea"), false);
     }
-    for (const source of [modal, wizard]) {
-      assert.equal(source.includes("<form noValidate"), true);
-      assert.equal(source.includes("openvpnProblem("), true);
-      assert.equal(source.includes("OPENVPN_PROBLEM_TAB[issue.key]"), true);
-    }
+    for (const source of [modal, wizard]) assert.equal(source.includes("<form noValidate"), true);
+    assert.equal(modal.includes("openvpnProblem(original, form, capabilities, { existingNames })"), true);
+    assert.equal(modal.includes("setTab(OPENVPN_PROBLEM_TAB[issue.key]);"), true);
+    // The wizard reads every problem, so Next stops on the current step's even when a later tab's comes first.
+    assert.equal(wizard.includes("wizardStepProblem(openvpnProblems(null, form, capabilities, { existingNames }), step)"), true);
+    assert.equal(wizard.includes("TAB_STEP[OPENVPN_PROBLEM_TAB[problem.key]]"), true);
+    assert.equal(wizard.includes("openvpnProblem("), false);
+    // A failed load of the export lists has its own line beside the form's.
+    assert.equal(exportModal.includes("<FormErrorLine message={loadError} />"), true);
+    assert.equal(exportModal.includes('setLoadError(thrownMessage(err, t("export.loadFailed")))'), true);
     assert.equal(modal.includes("openvpnService.updateInterface(original, form, capabilities)"), true);
     assert.equal(wizard.includes("openvpnService.createInterface(form, capabilities)"), true);
     assert.equal(modal.includes("lockedIdentity("), true);

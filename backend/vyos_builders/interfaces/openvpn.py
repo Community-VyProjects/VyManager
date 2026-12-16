@@ -83,7 +83,7 @@ class OpenvpnInterfaceBuilderMixin(BatchBuilder):
                     "supported": "ip-version" in nodes,
                     "description": "IP protocol version the tunnel uses",
                 },
-                "authentication": {"supported": True, "description": "Username / password for client mode"},
+                "authentication": {"supported": True, "description": "Username / password for client and site-to-site mode"},
                 "local_address": {"supported": True, "description": "Local tunnel address (with optional subnet-mask)"},
                 "local_host": {"supported": True, "description": "Local IP to bind to"},
                 "local_port": {"supported": True, "description": "Local UDP/TCP port"},

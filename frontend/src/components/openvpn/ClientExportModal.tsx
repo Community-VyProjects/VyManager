@@ -59,6 +59,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
   const [optionsLoading, setOptionsLoading] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [result, setResult] = useState<{ filename: string; config: string } | null>(null);
 
   // The first enabled client is offered first; its certificate is matched once the list is read.
@@ -79,7 +80,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
           setCertificate(certificateFor(firstClient, options.certificates));
         }
       } catch (err) {
-        if (active) setError(thrownMessage(err, t("export.loadFailed")));
+        if (active) setLoadError(thrownMessage(err, t("export.loadFailed")));
       } finally {
         if (active) setOptionsLoading(false);
       }
@@ -106,6 +107,11 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
     clients.filter((c) => c.disable).map((c) => [c.name, t("export.disabledClient", { name: c.name })]),
   );
   const busy = loading || optionsLoading;
+  /** A changed field ends the error the last check or request left. */
+  const edited = <T,>(set: (value: T) => void) => (value: T) => {
+    setError(null);
+    set(value);
+  };
 
   const handleGenerate = async (event: FormEvent) => {
     event.preventDefault();
@@ -152,6 +158,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
           </DialogHeader>
 
           <FormErrorLine message={error} />
+          <FormErrorLine message={loadError} />
 
           {!result ? (
             <div className="space-y-4">
@@ -160,7 +167,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
                 <Input
                   id="export-remote-host"
                   value={remoteHost}
-                  onChange={(e) => setRemoteHost(e.target.value)}
+                  onChange={(e) => edited(setRemoteHost)(e.target.value)}
                   placeholder={t("fields.examplePlaceholder", { value: EXAMPLE_HOST })}
                   disabled={loading}
                 />
@@ -172,7 +179,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
                   id="export-ca"
                   value={ca}
                   names={caOptions}
-                  onValueChange={setCa}
+                  onValueChange={edited(setCa)}
                   noneLabel={optionsLoading ? tc("loading") : t("export.selectCa")}
                   disabled={busy}
                 />
@@ -187,6 +194,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
                     names={clients.map((c) => c.name)}
                     labels={clientLabels}
                     onValueChange={(name) => {
+                      setError(null);
                       setAssignedClient(name);
                       if (name) setCertificate(certificateFor(name, certificates));
                     }}
@@ -232,6 +240,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
                   names={certificates.map((c) => c.name)}
                   labels={certificateLabels}
                   onValueChange={(name) => {
+                    setError(null);
                     setCertificate(name);
                     // A certificate picked by hand is no longer the one matched to the client.
                     setAssignedClient("");
@@ -247,7 +256,7 @@ export function ClientExportModal({ open, onOpenChange, interfaceData }: ClientE
                   id="export-key"
                   value={keyName}
                   names={certificates.map((c) => c.name)}
-                  onValueChange={setKeyName}
+                  onValueChange={edited(setKeyName)}
                   noneLabel={t("export.sameAsCert")}
                   disabled={busy}
                 />

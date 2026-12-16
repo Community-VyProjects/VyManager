@@ -21,12 +21,14 @@ import {
   MODE_SERVER,
   MODE_SITE_TO_SITE,
   OPENVPN_PROBLEM_TAB,
+  applyOpenvpnPatch,
   openvpnForm,
-  openvpnProblem,
+  openvpnProblems,
   openvpnSecurityKind,
   openvpnShows,
   openvpnValues,
   type OpenvpnForm,
+  type OpenvpnPatch,
   type OpenvpnProblem,
   type OpenvpnTab,
 } from "@/lib/api/openvpn-save-ops";
@@ -34,7 +36,8 @@ import { thrownMessage } from "@/lib/api-error";
 import { withPendingValue } from "@/lib/multi-value-pending";
 import { cn } from "@/lib/utils";
 import { OpenvpnBasicFields } from "./OpenvpnBasicFields";
-import { CheckField, openvpnModeKey, useOpenvpnModeLabel, useOpenvpnPki } from "./OpenvpnFieldControls";
+import { CheckField } from "@/components/network/EthernetSubInterfaceFields";
+import { openvpnModeKey, useOpenvpnModeLabel, useOpenvpnPki, useOpenvpnProblemText } from "./OpenvpnFieldControls";
 import { OpenvpnAuthFields, OpenvpnNetworkFields } from "./OpenvpnNetworkFields";
 import { OpenvpnEncryptionFields, OpenvpnTlsFields } from "./OpenvpnSecurityFields";
 import { OpenvpnServerFields } from "./OpenvpnServerFields";
@@ -53,6 +56,22 @@ const TAB_STEP: Record<OpenvpnTab, number> = {
   ip: LAST_STEP,
   mirror: LAST_STEP,
 };
+
+/** The step holding the field a save problem names. */
+function problemStep(problem: OpenvpnProblem): number {
+  if (problem.key === "modeRequired" || problem.key === "capabilitiesMissing") return 0;
+  return TAB_STEP[OPENVPN_PROBLEM_TAB[problem.key]];
+}
+
+/** Of the form's save problems, the one on the earliest step up to `upTo`, or null when none is that early. */
+function wizardStepProblem(problems: OpenvpnProblem[], upTo: number): { step: number; problem: OpenvpnProblem } | null {
+  let found: { step: number; problem: OpenvpnProblem } | null = null;
+  for (const problem of problems) {
+    const step = problemStep(problem);
+    if (step <= upTo && (!found || step < found.step)) found = { step, problem };
+  }
+  return found;
+}
 
 const MODE_ICONS: Record<string, ComponentType<{ className?: string }>> = {
   [MODE_SERVER]: Server,
@@ -73,7 +92,10 @@ interface OpenvpnWizardProps {
 export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, existingNames }: OpenvpnWizardProps) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
+  // The words every interface dialog shares.
+  const te = useTranslations("ethernet");
   const modeLabel = useOpenvpnModeLabel();
+  const problemText = useOpenvpnProblemText();
 
   const [form, setForm] = useState<OpenvpnForm>(() => ({ ...openvpnForm(null, existingNames), persistent_tunnel: true }));
   const [step, setStep] = useState(0);
@@ -82,9 +104,9 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
   const { pki, pkiError } = useOpenvpnPki(open);
   const shows = openvpnShows(form, capabilities);
 
-  const update = (patch: Partial<OpenvpnForm>) => {
+  const update = (patch: OpenvpnPatch) => {
     setError(null);
-    setForm((f) => ({ ...f, ...patch }));
+    setForm((f) => applyOpenvpnPatch(f, patch));
   };
 
   const handleOpenChange = (next: boolean) => {
@@ -92,35 +114,18 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
     onOpenChange(next);
   };
 
-  // An empty name reuses the shared common message.
-  const problemText = (p: OpenvpnProblem) =>
-    p.key === "nameRequired" ? tc("interfaceNameRequired") : t(`errors.${p.key}`, p.values);
-
-  /** The step holding the field the first save problem names, or null when the form would save. */
-  const problemStep = (): { at: number; text: string } | null => {
-    const issue = openvpnProblem(null, form, capabilities, { existingNames });
-    if (!issue) return null;
-    const first = issue.key === "modeRequired" || issue.key === "capabilitiesMissing";
-    return { at: first ? 0 : TAB_STEP[OPENVPN_PROBLEM_TAB[issue.key]], text: problemText(issue) };
-  };
-
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault();
-    const issue = problemStep();
-    if (step < LAST_STEP) {
-      // A problem on this step or an earlier one stops here; a later step reports its own.
-      if (issue && issue.at <= step) {
-        setStep(issue.at);
-        setError(issue.text);
-        return;
-      }
-      setError(null);
-      setStep(step + 1);
+    // Next checks this step and the ones before it; a later step reports its own when it is reached.
+    const issue = wizardStepProblem(openvpnProblems(null, form, capabilities, { existingNames }), step);
+    if (issue) {
+      setStep(issue.step);
+      setError(problemText(issue.problem));
       return;
     }
-    if (issue) {
-      setStep(issue.at);
-      setError(issue.text);
+    if (step < LAST_STEP) {
+      setError(null);
+      setStep(step + 1);
       return;
     }
     setLoading(true);
@@ -150,7 +155,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
   const joined = (values: string[], typed = "") => withPendingValue(values, typed).join(t("shared.listSeparator"));
   const review: [string, string][] = [
     [t("mode"), modeLabel(form.mode)],
-    [t("fields.interfaceName"), form.name.trim()],
+    [te("modal.interfaceName"), form.name.trim()],
     [tc("description"), form.description.trim()],
     [t("fields.deviceType"), form.device_type],
     [t("fields.protocol"), form.protocol],
@@ -176,6 +181,10 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
     [t("fields.dhParameters"), shows.dhParams ? form.tls_dh_params : ""],
     [t("fields.tlsKey"), shows.tls && form.tls_key_mode ? form.tls_key : ""],
     [t("fields.tlsRole"), shows.tlsRole ? form.tls_role : ""],
+    [
+      t("fields.peerFingerprints"),
+      shows.tls && shows.security ? joined(form.tls_peer_fingerprints, form.drafts.tls_peer_fingerprints) : "",
+    ],
     [t("fields.cipher"), shows.cipher ? form.cipher : ""],
     [t("fields.ncpCiphers"), shows.ncpCiphers ? joined(form.ncp_ciphers) : ""],
     [t("fields.dataCiphers"), shows.dataCiphers ? joined(form.data_ciphers) : ""],
@@ -311,7 +320,7 @@ export function OpenvpnWizard({ open, onOpenChange, onSuccess, capabilities, exi
                     {tc("creating")}
                   </>
                 ) : (
-                  t("modal.createInterface")
+                  te("modal.createInterface")
                 )}
               </Button>
             </div>

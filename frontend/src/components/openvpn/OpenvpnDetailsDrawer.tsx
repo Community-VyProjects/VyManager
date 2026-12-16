@@ -31,9 +31,11 @@ interface OpenvpnDetailsDrawerProps {
   interfaceData: OpenvpnInterface | null;
 }
 
+const isSet = (value: ReactNode) => value !== null && value !== undefined && value !== "" && value !== false;
+
 /** One label and its value; an unset value is not drawn. */
 function Row({ label, value }: { label: string; value: ReactNode }) {
-  if (value === null || value === undefined || value === "" || value === false) return null;
+  if (!isSet(value)) return null;
   return (
     <div className="grid grid-cols-[180px_1fr] gap-2 py-1 text-sm">
       <dt className="text-muted-foreground">{label}</dt>
@@ -71,6 +73,8 @@ function SubHeading({ children }: { children: ReactNode }) {
 export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: OpenvpnDetailsDrawerProps) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
+  // The IP and mirror leaves are the ones every interface type has, under the names its dialog shows.
+  const te = useTranslations("ethernet");
   const modeLabel = useOpenvpnModeLabel();
   if (!interfaceData) return null;
   const i = interfaceData;
@@ -78,6 +82,32 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
   const list = (values: string[] | undefined) => (values && values.length > 0 ? values.join(separator) : null);
   const on = (value: boolean | undefined) => (value ? tc("enabled") : null);
   const server = i.server;
+  const rows = (pairs: [string, ReactNode][]) => pairs.filter(([, value]) => isSet(value));
+  const ipv4 = rows([
+    [te("fields.adjustMss"), i.ip.adjust_mss],
+    [te("fields.arpCacheTimeout"), i.ip.arp_cache_timeout],
+    [te("fields.sourceValidation"), i.ip.source_validation],
+    [te("fields.disableArpFilter"), on(i.ip.disable_arp_filter)],
+    [te("fields.disableForwarding"), on(i.ip.disable_forwarding)],
+    [te("fields.enableArpAccept"), on(i.ip.enable_arp_accept)],
+    [te("fields.enableArpAnnounce"), on(i.ip.enable_arp_announce)],
+    [te("fields.enableArpIgnore"), on(i.ip.enable_arp_ignore)],
+    [te("fields.enableDirectedBroadcast"), on(i.ip.enable_directed_broadcast)],
+    [te("fields.enableProxyArp"), on(i.ip.enable_proxy_arp)],
+    [te("fields.proxyArpPvlan"), on(i.ip.proxy_arp_pvlan)],
+  ]);
+  const ipv6 = rows([
+    [te("fields.eui64Prefixes"), list(i.ipv6.address_eui64)],
+    [te("fields.interfaceIdentifier"), i.ipv6.address_interface_identifier],
+    [te("fields.adjustMss"), i.ipv6.adjust_mss],
+    [te("fields.acceptDad"), i.ipv6.accept_dad],
+    [te("fields.baseReachableTime"), i.ipv6.base_reachable_time],
+    [te("fields.dadTransmits"), i.ipv6.dup_addr_detect_transmits],
+    [te("fields.sourceValidation"), i.ipv6.source_validation],
+    [te("fields.addressAutoconf"), on(i.ipv6.address_autoconf)],
+    [te("fields.noDefaultLinkLocal"), on(i.ipv6.address_no_default_link_local)],
+    [te("fields.disableForwarding"), on(i.ipv6.disable_forwarding)],
+  ]);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -114,7 +144,6 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
             <Row label={t("fields.persistentTunnel")} value={on(i.persistent_tunnel)} />
             <Row label={t("fields.useLzo")} value={on(i.use_lzo_compression)} />
             <Row label={t("fields.offloadDco")} value={on(i.offload_dco)} />
-            <Row label={t("fields.redirect")} value={i.redirect} />
             <Row label={t("fields.replaceDefaultRoute")} value={on(i.replace_default_route !== null)} />
             <Row label={t("fields.replaceDefaultRouteLocal")} value={i.replace_default_route?.local} />
             <Row label={t("fields.openvpnOptions")} value={list(i.openvpn_options)} />
@@ -157,7 +186,7 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
           </Section>
 
           {server && (
-            <Section icon={Server} title={t("modes.server")}>
+            <Section icon={Server} title={tc("server")}>
               <Row label={t("server.subnets")} value={list(server.subnet)} />
               <Row label={t("server.topology")} value={server.topology} />
               <Row label={t("server.domainName")} value={server.domain_name} />
@@ -237,46 +266,24 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
             </Section>
           )}
 
-          {(i.ip || i.ipv6) && (
+          {ipv4.length + ipv6.length > 0 && (
             <Section icon={Network} title={t("tabs.ip")}>
-              {i.ip && (
-                <>
-                  <SubHeading>{t("ip.ipv4")}</SubHeading>
-                  <Row label={t("ip.adjustMss")} value={i.ip.adjust_mss} />
-                  <Row label={t("ip.arpCacheTimeout")} value={i.ip.arp_cache_timeout} />
-                  <Row label={t("ip.sourceValidation")} value={i.ip.source_validation} />
-                  <Row label={t("ip.disableArpFilter")} value={on(i.ip.disable_arp_filter)} />
-                  <Row label={t("ip.disableForwarding")} value={on(i.ip.disable_forwarding)} />
-                  <Row label={t("ip.enableArpAccept")} value={on(i.ip.enable_arp_accept)} />
-                  <Row label={t("ip.enableArpAnnounce")} value={on(i.ip.enable_arp_announce)} />
-                  <Row label={t("ip.enableArpIgnore")} value={on(i.ip.enable_arp_ignore)} />
-                  <Row label={t("ip.enableDirectedBroadcast")} value={on(i.ip.enable_directed_broadcast)} />
-                  <Row label={t("ip.enableProxyArp")} value={on(i.ip.enable_proxy_arp)} />
-                  <Row label={t("ip.proxyArpPvlan")} value={on(i.ip.proxy_arp_pvlan)} />
-                </>
-              )}
-              {i.ipv6 && (
-                <>
-                  <SubHeading>{t("ip.ipv6")}</SubHeading>
-                  <Row label={t("ip.adjustMss")} value={i.ipv6.adjust_mss} />
-                  <Row label={t("ip.acceptDad")} value={i.ipv6.accept_dad} />
-                  <Row label={t("ip.sourceValidation")} value={i.ipv6.source_validation} />
-                  <Row label={t("ip.baseReachableTime")} value={i.ipv6.base_reachable_time} />
-                  <Row label={t("ip.dadTransmits")} value={i.ipv6.dup_addr_detect_transmits} />
-                  <Row label={t("ip.interfaceIdentifier")} value={i.ipv6.address_interface_identifier} />
-                  <Row label={t("ip.addressAutoconf")} value={on(i.ipv6.address_autoconf)} />
-                  <Row label={t("ip.noDefaultLinkLocal")} value={on(i.ipv6.address_no_default_link_local)} />
-                  <Row label={t("ip.disableIpv6Forwarding")} value={on(i.ipv6.disable_forwarding)} />
-                  <Row label={t("ip.addressEui64")} value={list(i.ipv6.address_eui64)} />
-                </>
-              )}
+              {ipv4.length > 0 && <SubHeading>{te("fields.ipv4Settings")}</SubHeading>}
+              {ipv4.map(([label, value]) => (
+                <Row key={label} label={label} value={value} />
+              ))}
+              {ipv6.length > 0 && <SubHeading>{te("fields.ipv6Settings")}</SubHeading>}
+              {ipv6.map(([label, value]) => (
+                <Row key={label} label={label} value={value} />
+              ))}
             </Section>
           )}
 
-          {(i.mirror_ingress || i.mirror_egress) && (
-            <Section icon={Activity} title={t("tabs.mirror")}>
-              <Row label={t("mirror.ingress")} value={i.mirror_ingress} />
-              <Row label={t("mirror.egress")} value={i.mirror_egress} />
+          {(i.mirror_ingress || i.mirror_egress || i.redirect) && (
+            <Section icon={Activity} title={te("fields.trafficMirroring")}>
+              <Row label={te("fields.mirrorIngress")} value={i.mirror_ingress} />
+              <Row label={te("fields.mirrorEgress")} value={i.mirror_egress} />
+              <Row label={te("fields.redirect")} value={i.redirect} />
             </Section>
           )}
         </div>

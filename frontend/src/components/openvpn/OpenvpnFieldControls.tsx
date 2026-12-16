@@ -4,9 +4,6 @@
 
 import { useEffect, useState } from "react";
 import { useTranslations } from "next-intl";
-import { Checkbox } from "@/components/ui/checkbox";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { thrownMessage } from "@/lib/api-error";
 import type { OpenvpnCapabilities } from "@/lib/api/openvpn";
@@ -15,10 +12,14 @@ import {
   MODE_SERVER,
   MODE_SITE_TO_SITE,
   openvpnDefault,
+  openvpnDraftPatch,
   openvpnRange,
   type OpenvpnDrafts,
   type OpenvpnForm,
+  type OpenvpnPatch,
+  type OpenvpnProblem,
 } from "@/lib/api/openvpn-save-ops";
+import type { NumberRange } from "@/lib/validators/number-range";
 import { pkiService } from "@/lib/api/pki";
 
 /** The names of the PKI objects an interface can reference. */
@@ -34,7 +35,8 @@ const NO_PKI: OpenvpnPkiNames = { cas: [], certificates: [], dh: [], sharedSecre
 /** What every tab and step receives. */
 export interface OpenvpnFieldsProps {
   form: OpenvpnForm;
-  update: (patch: Partial<OpenvpnForm>) => void;
+  /** A patch read from the form (a row, the drafts) is passed as a function of the latest form. */
+  update: (patch: OpenvpnPatch) => void;
   capabilities: OpenvpnCapabilities | null;
   pki: OpenvpnPkiNames;
   disabled: boolean;
@@ -92,9 +94,26 @@ export function openvpnModeKey(mode: string | null): "server" | "client" | "site
 /** The name the screens show for a mode: translated, or the CLI value for one the catalog does not name. */
 export function useOpenvpnModeLabel(): (mode: string | null) => string {
   const t = useTranslations("openvpn");
+  const tc = useTranslations("common");
   return (mode) => {
     const key = openvpnModeKey(mode);
+    if (key === "server") return tc("server");
     return key ? t(`modes.${key}`) : mode || "—";
+  };
+}
+
+/** The text of a save problem; a mode it names is shown as the screens name it. */
+export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
+  const t = useTranslations("openvpn");
+  const tc = useTranslations("common");
+  const modeLabel = useOpenvpnModeLabel();
+  return (problem) => {
+    // An empty name reuses the shared common message.
+    if (problem.key === "nameRequired") return tc("interfaceNameRequired");
+    if (problem.key === "protocolForbidden") {
+      return t("errors.protocolForbidden", { ...problem.values, mode: modeLabel(String(problem.values?.mode ?? "")) });
+    }
+    return t(`errors.${problem.key}`, problem.values);
   };
 }
 
@@ -102,91 +121,20 @@ export function useOpenvpnModeLabel(): (mode: string | null) => string {
 export function useOpenvpnTexts(capabilities: OpenvpnCapabilities | null) {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
-  /** The leaf's range, or nothing until capabilities load. */
-  const rangeText = (leaf: keyof OpenvpnCapabilities["ranges"]): string => {
-    const range = openvpnRange(capabilities, leaf);
-    return range ? tc("rangePlaceholder", { min: range.min, max: range.max }) : "";
-  };
-  /** The device default as the placeholder, or the given range while the device has none. */
-  const defaultText = (
-    leaf: keyof OpenvpnCapabilities["defaults"],
-    range?: keyof OpenvpnCapabilities["ranges"],
-  ): string => {
+  /** The leaf's bounds, or nothing until capabilities load. */
+  const range = (leaf: keyof OpenvpnCapabilities["ranges"]): NumberRange | undefined =>
+    openvpnRange(capabilities, leaf) ?? undefined;
+  /** The device default as a placeholder; nothing while the device names none, so the range shows. */
+  const defaultText = (leaf: keyof OpenvpnCapabilities["defaults"]): string | undefined => {
     const value = openvpnDefault(capabilities, leaf);
-    return value ? t("fields.defaultPlaceholder", { value }) : range ? rangeText(range) : "";
+    return value ? t("fields.defaultPlaceholder", { value }) : undefined;
   };
   /** The unset item of a Select whose leaf the device fills in while it is unset. */
   const defaultItem = (leaf: keyof OpenvpnCapabilities["defaults"]): string => {
     const value = openvpnDefault(capabilities, leaf);
     return value ? t("fields.defaultItem", { value }) : tc("default");
   };
-  return { rangeText, defaultText, defaultItem };
-}
-
-export function TextField({
-  id,
-  label,
-  value,
-  onChange,
-  placeholder,
-  disabled,
-  mono,
-  required,
-  numeric,
-  maxLength,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  disabled?: boolean;
-  mono?: boolean;
-  required?: boolean;
-  /** A numeric leaf stays a text input, so text the range check refuses is never read as empty. */
-  numeric?: boolean;
-  maxLength?: number;
-}) {
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>
-        {label} {required ? <span className="text-destructive">*</span> : null}
-      </Label>
-      <Input
-        id={id}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        inputMode={numeric ? "numeric" : undefined}
-        maxLength={maxLength}
-        className={mono ? "font-mono" : undefined}
-      />
-    </div>
-  );
-}
-
-export function CheckField({
-  id,
-  label,
-  checked,
-  onChange,
-  disabled,
-}: {
-  id: string;
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <div className="flex items-center gap-2">
-      <Checkbox id={id} checked={checked} disabled={disabled} onCheckedChange={(c) => onChange(c === true)} />
-      <Label htmlFor={id} className="font-normal">
-        {label}
-      </Label>
-    </div>
-  );
+  return { range, defaultText, defaultItem };
 }
 
 /** A free `multi:` leaf as chips; text typed and never added rides in `form.drafts` and is saved with the list. */
@@ -203,7 +151,7 @@ export function ChipField({
   label: string;
   list: keyof OpenvpnDrafts;
   form: OpenvpnForm;
-  update: (patch: Partial<OpenvpnForm>) => void;
+  update: (patch: OpenvpnPatch) => void;
   placeholder?: string;
   disabled: boolean;
 }) {
@@ -215,7 +163,7 @@ export function ChipField({
       values={form[list]}
       onChange={(values) => update({ [list]: values } as Partial<OpenvpnForm>)}
       draft={form.drafts[list]}
-      onDraftChange={(typed) => update({ drafts: { ...form.drafts, [list]: typed } })}
+      onDraftChange={(typed) => update(openvpnDraftPatch(list, typed))}
       placeholder={placeholder}
       addLabel={tc("addValue", { label })}
       removeLabel={(value) => tc("removeValue", { value })}

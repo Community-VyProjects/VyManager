@@ -6,7 +6,6 @@
   "modes": {
     "all": "所有模式",
     "client": "客户端",
-    "server": "服务器",
     "siteToSite": "站点到站点"
   },
   "shared": {
@@ -18,7 +17,6 @@
     "advancedCreate": "高级创建",
     "emptyHint": "创建你的第一个 OpenVPN 隧道以开始使用。",
     "emptyTitle": "尚无 OpenVPN 接口",
-    "exportClientConfig": "导出客户端配置",
     "loadConfigFailed": "加载配置失败",
     "loadFailed": "加载 OpenVPN 配置失败",
     "loading": "正在加载 OpenVPN 配置...",
@@ -32,7 +30,6 @@
     "viewDetails": "查看详情"
   },
   "tabs": {
-    "basic": "基本",
     "network": "网络",
     "encryption": "加密",
     "tls": "TLS",
@@ -44,8 +41,7 @@
     "createTitle": "创建 OpenVPN 接口",
     "editTitle": "编辑 OpenVPN 接口",
     "createDescription": "创建 OpenVPN 隧道接口",
-    "editDescription": "正在编辑接口 <code>{name}</code>",
-    "createInterface": "创建接口"
+    "editDescription": "正在编辑接口 <code>{name}</code>"
   },
   "wizard": {
     "title": "OpenVPN 设置向导",
@@ -64,12 +60,10 @@
     "next": "下一步"
   },
   "fields": {
-    "interfaceName": "接口名称",
     "selectMode": "选择模式",
     "deviceType": "设备类型",
     "protocol": "协议",
     "ipVersion": "IP 版本",
-    "redirect": "重定向",
     "disableInterface": "禁用接口",
     "persistentTunnel": "持久隧道",
     "useLzo": "使用 LZO 压缩",
@@ -144,41 +138,13 @@
     "mfaStep": "步长",
     "clients": "客户端列表",
     "addClient": "添加客户端",
-    "removeClient": "移除客户端 {name}",
+    "removeClient": "移除第 {row} 个客户端",
     "clientRow": "第 {row} 个客户端",
     "clientName": "客户端名称",
     "clientIp": "IP 地址",
     "clientSubnets": "{name} 的子网",
     "clientPushRoutes": "{name} 的推送路由",
     "disableClient": "禁用客户端"
-  },
-  "ip": {
-    "ipv4": "IPv4",
-    "ipv6": "IPv6",
-    "adjustMss": "调整 MSS",
-    "mssCustom": "自定义值",
-    "arpCacheTimeout": "ARP 缓存超时",
-    "sourceValidation": "源验证",
-    "disableArpFilter": "禁用 ARP 过滤",
-    "disableForwarding": "禁用转发",
-    "enableArpAccept": "启用 ARP accept",
-    "enableArpAnnounce": "启用 ARP announce",
-    "enableArpIgnore": "启用 ARP ignore",
-    "enableDirectedBroadcast": "启用定向广播",
-    "enableProxyArp": "启用代理 ARP",
-    "proxyArpPvlan": "代理 ARP PVLAN",
-    "acceptDad": "接受 DAD",
-    "baseReachableTime": "基础可达时间",
-    "dadTransmits": "DAD 发送次数",
-    "interfaceIdentifier": "接口标识符",
-    "addressAutoconf": "地址自动配置",
-    "noDefaultLinkLocal": "不使用默认链路本地地址",
-    "disableIpv6Forwarding": "禁用 IPv6 转发",
-    "addressEui64": "EUI-64 地址"
-  },
-  "mirror": {
-    "ingress": "入站镜像接口",
-    "egress": "出站镜像接口"
   },
   "drawer": {
     "defaultDescription": "OpenVPN 接口配置",

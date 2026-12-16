@@ -23,13 +23,11 @@ import {
 } from "@/lib/api/wireless-save-ops";
 import { MASKED_SECRET } from "@/lib/api/authentication-save-ops";
 import { CheckField, TextField } from "@/components/network/EthernetSubInterfaceFields";
-import { SelectField, ValueChecks } from "./WirelessFieldControls";
+import { SelectField, STORED_SECRET_DOTS, ValueChecks } from "@/components/network/ValueFieldControls";
 
 /** The security kinds as the CLI names their nodes. */
 const KINDS: SecurityKind[] = ["wpa", "wep"];
 const KIND_LABELS = { wpa: "WPA", wep: "WEP" };
-/** Shown in an empty key field of a server whose key the device holds. */
-const STORED_KEY_DOTS = "••••••••";
 const EXAMPLE_SERVER = "192.0.2.1";
 const EXAMPLE_MAC = "00:11:22:33:44:55";
 
@@ -222,7 +220,7 @@ export function WirelessSecurityFields({
                         autoComplete="new-password"
                         value={row.key}
                         onChange={(e) => setServer(index, { key: e.target.value })}
-                        placeholder={storedServers.includes(server) ? STORED_KEY_DOTS : undefined}
+                        placeholder={storedServers.includes(server) ? STORED_SECRET_DOTS : undefined}
                         disabled={disabled}
                       />
                     </div>
