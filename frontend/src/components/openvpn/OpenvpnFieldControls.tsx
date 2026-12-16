@@ -106,12 +106,17 @@ export function useOpenvpnModeLabel(): (mode: string | null) => string {
 export function useOpenvpnProblemText(): (problem: OpenvpnProblem) => string {
   const t = useTranslations("openvpn");
   const tc = useTranslations("common");
+  const te = useTranslations("ethernet");
   const modeLabel = useOpenvpnModeLabel();
   return (problem) => {
     // An empty name reuses the shared common message.
     if (problem.key === "nameRequired") return tc("interfaceNameRequired");
     if (problem.key === "protocolForbidden") {
       return t("errors.protocolForbidden", { ...problem.values, mode: modeLabel(String(problem.values?.mode ?? "")) });
+    }
+    // adjust-mss is the shared IP section's field, with its message.
+    if (problem.key === "ipAdjustMssInvalid" || problem.key === "ipv6AdjustMssInvalid") {
+      return te(`errors.${problem.key}`, problem.values);
     }
     return t(`errors.${problem.key}`, problem.values);
   };

@@ -267,7 +267,7 @@ export function OpenvpnDetailsDrawer({ open, onOpenChange, interfaceData }: Open
           )}
 
           {ipv4.length + ipv6.length > 0 && (
-            <Section icon={Network} title={t("tabs.ip")}>
+            <Section icon={Network} title={te("modal.tabs.ip")}>
               {ipv4.length > 0 && <SubHeading>{te("fields.ipv4Settings")}</SubHeading>}
               {ipv4.map(([label, value]) => (
                 <Row key={label} label={label} value={value} />

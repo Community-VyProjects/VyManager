@@ -33,9 +33,7 @@
     "network": "Network",
     "encryption": "Encryption",
     "tls": "TLS",
-    "auth": "Auth",
-    "ip": "IP",
-    "mirror": "Mirror"
+    "auth": "Auth"
   },
   "modal": {
     "createTitle": "Create OpenVPN Interface",
@@ -252,9 +250,7 @@
     "mfaDriftRange": "TOTP drift must be a whole number from {min} to {max}",
     "mfaSlopRange": "TOTP slop must be a whole number from {min} to {max}",
     "mfaStepRange": "TOTP step must be a whole number from {min} to {max}",
-    "ipAdjustMssRange": "IPv4 adjust MSS must be a whole number from {min} to {max}",
     "arpCacheTimeoutRange": "ARP cache timeout must be a whole number from {min} to {max}",
-    "ipv6AdjustMssRange": "IPv6 adjust MSS must be a whole number from {min} to {max}",
     "baseReachableTimeRange": "Base reachable time must be a whole number from {min} to {max}",
     "dupAddrDetectTransmitsRange": "DAD transmits must be a whole number from {min} to {max}",
     "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix",

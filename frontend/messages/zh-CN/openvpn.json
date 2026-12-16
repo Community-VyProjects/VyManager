@@ -33,9 +33,7 @@
     "network": "网络",
     "encryption": "加密",
     "tls": "TLS",
-    "auth": "认证",
-    "ip": "IP",
-    "mirror": "镜像"
+    "auth": "认证"
   },
   "modal": {
     "createTitle": "创建 OpenVPN 接口",
@@ -252,9 +250,7 @@
     "mfaDriftRange": "TOTP 漂移必须是 {min} 到 {max} 之间的整数",
     "mfaSlopRange": "TOTP 容差必须是 {min} 到 {max} 之间的整数",
     "mfaStepRange": "TOTP 步长必须是 {min} 到 {max} 之间的整数",
-    "ipAdjustMssRange": "IPv4 调整 MSS 必须是 {min} 到 {max} 之间的整数",
     "arpCacheTimeoutRange": "ARP 缓存超时必须是 {min} 到 {max} 之间的整数",
-    "ipv6AdjustMssRange": "IPv6 调整 MSS 必须是 {min} 到 {max} 之间的整数",
     "baseReachableTimeRange": "基础可达时间必须是 {min} 到 {max} 之间的整数",
     "dupAddrDetectTransmitsRange": "DAD 发送次数必须是 {min} 到 {max} 之间的整数",
     "eui64Invalid": "EUI-64 前缀 {value} 必须是 IPv6 /64 前缀",

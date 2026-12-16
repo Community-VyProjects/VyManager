@@ -742,9 +742,7 @@ const PROBLEM_PLACEHOLDERS: Partial<Record<OpenvpnProblemKey, string[]>> = {
   mfaDriftRange: ["min", "max"],
   mfaSlopRange: ["min", "max"],
   mfaStepRange: ["min", "max"],
-  ipAdjustMssRange: ["min", "max"],
   arpCacheTimeoutRange: ["min", "max"],
-  ipv6AdjustMssRange: ["min", "max"],
   baseReachableTimeRange: ["min", "max"],
   dupAddrDetectTransmitsRange: ["min", "max"],
   eui64Invalid: ["value"],
@@ -2001,6 +1999,8 @@ describe("version gating", () => {
           mode(f);
           f.ip_version = "ipv4";
           f.data_ciphers = ["aes256gcm"];
+          // The identifier applies on a tap interface only.
+          f.device_type = "tap";
           f.ipv6_address_interface_identifier = "::1";
           // Left in the form by a site-to-site pick the user went back on: the mode hides it.
           f.data_ciphers_fallback = "aes256";
@@ -2180,8 +2180,6 @@ describe("save checks", () => {
       ["mfaDriftRange", "server_mfa_totp_drift", server(), (f, v) => { f.mfa_totp = true; f.mfa_drift = v; }],
       ["mfaSlopRange", "server_mfa_totp_slop", server(), (f, v) => { f.mfa_totp = true; f.mfa_slop = v; }],
       ["mfaStepRange", "server_mfa_totp_step", server(), (f, v) => { f.mfa_totp = true; f.mfa_step = v; }],
-      ["ipAdjustMssRange", "adjust_mss", client(), (f, v) => { f.ip_adjust_mss = v; }],
-      ["ipv6AdjustMssRange", "adjust_mss", client(), (f, v) => { f.ipv6_adjust_mss = v; }],
       ["arpCacheTimeoutRange", "arp_cache_timeout", client(), (f, v) => { f.ip_arp_cache_timeout = v; }],
       ["baseReachableTimeRange", "base_reachable_time", client(), (f, v) => { f.ipv6_base_reachable_time = v; }],
       ["dupAddrDetectTransmitsRange", "dup_addr_detect_transmits", client(), (f, v) => { f.ipv6_dup_addr_detect_transmits = v; }],
@@ -2194,6 +2192,19 @@ describe("save checks", () => {
       if (min > 0) assert.equal(key(loaded, CAPS14, (f) => set(f, String(min - 1))), problemKey, `${problemKey} below`);
       // Text a number input would report as empty is a problem, never a delete.
       for (const text of ["64e", "1.5", "-1", "abc"]) assert.equal(key(loaded, CAPS14, (f) => set(f, text)), problemKey, `${problemKey} ${text}`);
+    }
+    // adjust-mss takes a keyword too, and its message names them.
+    const mss = { ...CAPS14.ranges.adjust_mss, keywords: CAPS14.values.adjust_mss_keywords.join(", ") };
+    const mssCases: [OpenvpnProblemKey, (f: OpenvpnForm, v: string) => void][] = [
+      ["ipAdjustMssInvalid", (f, v) => { f.ip_adjust_mss = v; }],
+      ["ipv6AdjustMssInvalid", (f, v) => { f.ipv6_adjust_mss = v; }],
+    ];
+    for (const [problemKey, set] of mssCases) {
+      assert.equal(key(client(), CAPS14, (f) => set(f, String(mss.min))), undefined, `${problemKey} min`);
+      assert.equal(key(client(), CAPS14, (f) => set(f, ` ${mss.max} `)), undefined, `${problemKey} max`);
+      for (const text of [String(mss.max + 1), String(mss.min - 1), "64e", "clamp"]) {
+        assert.deepEqual(openvpnProblem(client(), edit(client(), (f) => set(f, text)), CAPS14), { key: problemKey, values: mss }, `${problemKey} ${text}`);
+      }
     }
     for (const keyword of CAPS14.values.adjust_mss_keywords) {
       assert.equal(key(client(), CAPS14, (f) => { f.ip_adjust_mss = keyword; f.ipv6_adjust_mss = keyword; }), undefined);
@@ -2853,8 +2864,11 @@ describe("source locks", () => {
         ? Object.entries(value).flatMap(([k, v]) => flat(v, prefix ? `${prefix}.${k}` : k))
         : [prefix];
     assert.deepEqual(flat(zh), flat(en));
-    // `nameRequired` reuses the shared common message.
-    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => k !== "nameRequired");
+    // `nameRequired` reuses the shared common message, adjust-mss the shared IP section's.
+    const elsewhere = ["nameRequired", "ipAdjustMssInvalid", "ipv6AdjustMssInvalid"];
+    const expected = Object.keys(OPENVPN_PROBLEM_TAB).filter((k) => !elsewhere.includes(k));
+    const ethernet = JSON.parse(read("../../../messages/en/ethernet.json"));
+    for (const k of elsewhere.slice(1)) assert.match(ethernet.errors[k], /\{min\}.*\{max\}.*\{keywords\}/, k);
     assert.deepEqual(Object.keys(en.errors).filter((k) => expected.includes(k)).sort(), [...expected].sort());
     for (const locale of [en, zh]) {
       for (const [problemKey, placeholders] of Object.entries(PROBLEM_PLACEHOLDERS)) {

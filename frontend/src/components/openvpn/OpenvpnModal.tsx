@@ -81,6 +81,14 @@ export function OpenvpnModal({
     setForm((f) => applyOpenvpnPatch(f, patch));
   };
 
+  /** Tabs every interface dialog has carry the shared names. */
+  const tabLabel = (value: OpenvpnTab): string => {
+    if (value === "basic" || value === "ip") return te(`modal.tabs.${value}`);
+    if (value === "mirror") return te("fields.trafficMirroring");
+    if (value === "server") return tc("server");
+    return t(`tabs.${value}`);
+  };
+
   const handleOpenChange = (next: boolean) => {
     if (!next && loading) return;
     onOpenChange(next);
@@ -139,7 +147,7 @@ export function OpenvpnModal({
             <TabsList className="grid w-full grid-cols-8">
               {TABS.map((value) => (
                 <TabsTrigger key={value} value={value} disabled={tabDisabled(value)}>
-                  {value === "basic" ? te("modal.tabs.basic") : value === "server" ? tc("server") : t(`tabs.${value}`)}
+                  {tabLabel(value)}
                 </TabsTrigger>
               ))}
             </TabsList>

@@ -1221,9 +1221,9 @@ export const OPENVPN_PROBLEM_TAB = {
   mfaDriftRange: "server",
   mfaSlopRange: "server",
   mfaStepRange: "server",
-  ipAdjustMssRange: "ip",
+  ipAdjustMssInvalid: "ip",
   arpCacheTimeoutRange: "ip",
-  ipv6AdjustMssRange: "ip",
+  ipv6AdjustMssInvalid: "ip",
   baseReachableTimeRange: "ip",
   dupAddrDetectTransmitsRange: "ip",
   eui64Invalid: "ip",
@@ -1260,8 +1260,9 @@ function rangeProblem(
 
 /** `adjust-mss`: one of the device's keywords, or a number in its range. */
 function adjustMssProblem(value: string, caps: Caps, key: OpenvpnProblemKey): OpenvpnProblem | null {
-  if (openvpnValues(caps, "adjust_mss_keywords").includes(value)) return null;
-  return rangeProblem(value, openvpnRange(caps, "adjust_mss"), key);
+  const keywords = openvpnValues(caps, "adjust_mss_keywords");
+  if (keywords.includes(value)) return null;
+  return rangeProblem(value, openvpnRange(caps, "adjust_mss"), key, { keywords: keywords.join(", ") });
 }
 
 const isIpv6 = (value: string) => value.includes(":");
@@ -1349,8 +1350,7 @@ export interface OpenvpnSaveContext {
 }
 
 /**
- * Every reason the lab would reject this save, in the order of the dialog's
- * tabs. A rule that reads several fields applies only when this save changes
+ * Every reason the lab would reject this save. A rule that reads several fields applies only when this save changes
  * one of them, so a stored state that already breaks it does not block an
  * unrelated edit.
  */
@@ -1499,9 +1499,9 @@ function* problems(
 
   // IP / IPv6
   const ip = first(
-    adjustMssProblem(n.ip_adjust_mss, caps, "ipAdjustMssRange"),
+    adjustMssProblem(n.ip_adjust_mss, caps, "ipAdjustMssInvalid"),
     rangeProblem(n.ip_arp_cache_timeout, range("arp_cache_timeout"), "arpCacheTimeoutRange"),
-    adjustMssProblem(n.ipv6_adjust_mss, caps, "ipv6AdjustMssRange"),
+    adjustMssProblem(n.ipv6_adjust_mss, caps, "ipv6AdjustMssInvalid"),
     rangeProblem(n.ipv6_base_reachable_time, range("base_reachable_time"), "baseReachableTimeRange"),
     rangeProblem(n.ipv6_dup_addr_detect_transmits, range("dup_addr_detect_transmits"), "dupAddrDetectTransmitsRange"),
   );

@@ -10,7 +10,6 @@ import {
 } from "@/components/network/EthernetSubInterfaceFields";
 import type { IpForm, Ipv6Form } from "@/lib/api/ethernet-save-ops";
 import {
-  openvpnDefault,
   openvpnDraftPatch,
   openvpnShows,
   type OpenvpnForm,
@@ -91,7 +90,7 @@ export function OpenvpnIpFields({ form, update, capabilities, disabled }: Openvp
   };
   const defaultTexts: IpDefaultTexts = {
     arp_cache_timeout: defaultText("ip_arp_cache_timeout"),
-    accept_dad: openvpnDefault(capabilities, "ipv6_accept_dad") ? defaultItem("ipv6_accept_dad") : undefined,
+    accept_dad: defaultItem("ipv6_accept_dad"),
     base_reachable_time: defaultText("ipv6_base_reachable_time"),
     dup_addr_detect_transmits: defaultText("ipv6_dup_addr_detect_transmits"),
   };

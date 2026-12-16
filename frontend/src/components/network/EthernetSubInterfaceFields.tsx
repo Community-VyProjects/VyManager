@@ -142,8 +142,12 @@ export function TextField({
   );
 }
 
-function SectionTitle({ children }: { children: React.ReactNode }) {
-  return <h4 className="text-sm font-medium text-foreground">{children}</h4>;
+function SectionTitle({ id, children }: { id?: string; children: React.ReactNode }) {
+  return (
+    <h4 id={id} className="text-sm font-medium text-foreground">
+      {children}
+    </h4>
+  );
 }
 
 interface SectionProps {
@@ -254,8 +258,8 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
   const eui64Label = t("fields.eui64Prefixes");
   return (
     <div className="space-y-6">
-      <div className="space-y-3">
-        <SectionTitle>{t("fields.ipv4Settings")}</SectionTitle>
+      <div role="group" aria-labelledby={`${idPrefix}-ipv4-title`} className="space-y-3">
+        <SectionTitle id={`${idPrefix}-ipv4-title`}>{t("fields.ipv4Settings")}</SectionTitle>
         <div className="grid grid-cols-2 gap-4">
           <TextField
             id={`${idPrefix}-ip-adjust-mss`}
@@ -300,8 +304,8 @@ export function IpFields({ idPrefix, form, onChange, caps, disabled, drafts, onD
         </div>
       </div>
 
-      <div className="space-y-3">
-        <SectionTitle>{t("fields.ipv6Settings")}</SectionTitle>
+      <div role="group" aria-labelledby={`${idPrefix}-ipv6-title`} className="space-y-3">
+        <SectionTitle id={`${idPrefix}-ipv6-title`}>{t("fields.ipv6Settings")}</SectionTitle>
         <MultiValueInput
           id={`${idPrefix}-ipv6-eui64`}
           label={eui64Label}
