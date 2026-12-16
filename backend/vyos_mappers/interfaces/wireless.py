@@ -1,30 +1,232 @@
 """
-Wireless Interface Command Mapper
+Wireless (WiFi) Interface Mapper
 
-Handles wireless (WiFi) interface commands for VyOS.
-Supports AP, station, and monitor modes with full security and capabilities configuration.
+Paths for ``interfaces wireless <wlanN>`` at the interface level: the leaf set
+an ethernet interface shares with its sub-interfaces without ``mtu`` (the tree
+has none), plus the radio, ``security`` and ``capabilities`` leaves of its
+own. The leaves both VyOS 1.4 and 1.5 have live here. ``country-code`` exists
+only on 1.4 (1.5 moved it to ``system wireless country-code``) and is a path
+method on ``wireless_versions.v1_4.WirelessMapper_v1_4``; ``bssid``,
+``security wpa username``, ``dhcpv6-options no-request-dns`` /
+``no-request-domain-name`` and ``ipv6 address interface-identifier`` exist
+only on 1.5 and are path methods on ``wireless_versions.v1_5.WirelessMapper_v1_5``.
+Capabilities and the builder read ``versioned_interface_nodes()`` instead of
+the version string.
 """
 
-from typing import List, Dict, Any
+from typing import Any, Dict, FrozenSet, List, Tuple
+
 from ..base import BaseFeatureMapper
+
+# ``interfaces wireless`` tag syntax on both labs (node.def validate-value regex).
+WIRELESS_NAME_PATTERN = r"wlan[0-9]+"
 
 
 class WirelessInterfaceMapper(BaseFeatureMapper):
-    """Wireless interface mapper with all wireless interface operations."""
+    """Wireless interface paths shared by VyOS 1.4 and 1.5."""
 
-    def __init__(self, version: str):
-        super().__init__(version)
-        self.interface_type = "wireless"
+    interface_type = "wireless"
+
+    # Every path method under a node only some versions have. A node counts as
+    # present when all of its methods are on this mapper.
+    _VERSIONED_NODES: Dict[str, Tuple[str, ...]] = {
+        "country-code": (
+            "get_country_code",
+            "get_country_code_path",
+        ),
+        "bssid": (
+            "get_bssid",
+            "get_bssid_path",
+        ),
+        "security wpa username": (
+            "get_security_wpa_username",
+            "get_security_wpa_username_path",
+        ),
+        "dhcpv6-options no-request-dns": (
+            "get_dhcpv6_options_no_request_dns",
+        ),
+        "dhcpv6-options no-request-domain-name": (
+            "get_dhcpv6_options_no_request_domain_name",
+        ),
+        "ipv6 address interface-identifier": (
+            "get_ipv6_address_interface_identifier",
+            "get_ipv6_address_interface_identifier_path",
+        ),
+    }
+
+    def versioned_interface_nodes(self) -> FrozenSet[str]:
+        """Version-only wireless nodes this device has."""
+        return frozenset(
+            node
+            for node, methods in self._VERSIONED_NODES.items()
+            if all(callable(getattr(self, method, None)) for method in methods)
+        )
+
+    def _require_interface_node(self, node: str) -> None:
+        if node not in self.versioned_interface_nodes():
+            raise ValueError(f"wireless {node} is not supported on this device")
+
+    # ========================================================================
+    # Value lists, ranges, defaults and limits (lab ``allowed:`` / ``val_help``)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def address_keywords(self) -> List[str]:
+        return ["dhcp", "dhcpv6"]
+
+    def adjust_mss_keywords(self) -> List[str]:
+        return ["clamp-mss-to-pmtu"]
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    def type_values(self) -> List[str]:
+        return ["access-point", "station", "monitor"]
+
+    def mode_values(self) -> List[str]:
+        return ["a", "b", "g", "n", "ac", "ax"]
+
+    def mgmt_frame_protection_values(self) -> List[str]:
+        return ["disabled", "optional", "required"]
+
+    def country_code_values(self) -> List[str]:
+        """``country-code`` exists only on 1.4; the 1.4 subclass holds its list."""
+        return []
+
+    def wpa_mode_values(self) -> List[str]:
+        return ["wpa", "wpa2", "wpa+wpa2", "wpa3"]
+
+    def wpa_cipher_values(self) -> List[str]:
+        """``security wpa cipher`` and ``group-cipher`` take the same values."""
+        return ["GCMP-256", "GCMP", "CCMP-256", "CCMP", "TKIP"]
+
+    def wpa_group_mgmt_cipher_values(self) -> List[str]:
+        return ["AES-128-CMAC", "BIP-CMAC-256", "BIP-GMAC-128", "BIP-GMAC-256"]
+
+    def station_address_mode_values(self) -> List[str]:
+        return ["accept", "deny"]
+
+    def ht_channel_set_width_values(self) -> List[str]:
+        return ["ht20", "ht40+", "ht40-"]
+
+    def ht_max_amsdu_values(self) -> List[str]:
+        return ["3839", "7935"]
+
+    def ht_short_gi_values(self) -> List[str]:
+        return ["20", "40"]
+
+    def ht_smps_values(self) -> List[str]:
+        return ["static", "dynamic"]
+
+    def vht_beamform_values(self) -> List[str]:
+        return [
+            "single-user-beamformer",
+            "single-user-beamformee",
+            "multi-user-beamformer",
+            "multi-user-beamformee",
+        ]
+
+    def vht_channel_set_width_values(self) -> List[str]:
+        return ["0", "1", "2", "3"]
+
+    def vht_link_adaptation_values(self) -> List[str]:
+        return ["unsolicited", "both"]
+
+    def vht_max_mpdu_values(self) -> List[str]:
+        return ["7991", "11454"]
+
+    def vht_short_gi_values(self) -> List[str]:
+        return ["80", "160"]
+
+    def he_beamform_values(self) -> List[str]:
+        """The valueless children of ``capabilities he beamform``."""
+        return ["multi-user-beamformer", "single-user-beamformee", "single-user-beamformer"]
+
+    def he_channel_set_width_values(self) -> List[str]:
+        return ["81", "83", "84", "131", "132", "133", "134", "135"]
+
+    def he_coding_scheme_values(self) -> List[str]:
+        return ["0", "1", "2", "3"]
+
+    def patterns(self) -> Dict[str, str]:
+        """Lab validate-value regexes of the leaves that are neither a list nor a range."""
+        return {
+            "ht_stbc_rx": r"[1-3]+",
+            "vht_stbc_rx": r"[1-4]+",
+            "wep_key": r"([a-fA-F0-9]{10}|[a-fA-F0-9]{26}|[a-fA-F0-9]{32})",
+        }
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {
+            "type": "monitor",
+            "mode": "g",
+            "channel": "0",
+            "physical_device": "phy0",
+            "mgmt_frame_protection": "disabled",
+            "wpa_mode": "wpa+wpa2",
+            "station_address_mode": "accept",
+            "radius_port": "1812",
+            "dhcpv6_pd_length": "64",
+        }
+
+    def limits(self) -> Dict[str, int]:
+        """Longest value the lab validators take, in characters."""
+        return {"ssid": 32, "radius_key": 128}
+
+    def ranges(self) -> Dict[str, Dict[str, int]]:
+        """Numeric bounds from the lab validators.
+
+        ``wpa_passphrase`` is the WPA-Personal length both versions enforce
+        (1.4 at set time, 1.5 at commit). The 1.5 subclass adds the
+        WPA-Enterprise length it takes beside ``security wpa username``.
+        """
+        return {
+            "description_bytes": {"min": 0, "max": 255},
+            "adjust_mss": {"min": 536, "max": 65535},
+            "arp_cache_timeout": {"min": 1, "max": 86400},
+            "base_reachable_time": {"min": 1, "max": 86400},
+            "dup_addr_detect_transmits": {"min": 0, "max": 4294967295},
+            "dhcp_default_route_distance": {"min": 1, "max": 255},
+            "pd_id": {"min": 0, "max": 4294967295},
+            "pd_length": {"min": 32, "max": 64},
+            "pd_interface_address": {"min": 0, "max": 4294967295},
+            "pd_sla_id": {"min": 0, "max": 65535},
+            "channel": {"min": 0, "max": 233},
+            "max_stations": {"min": 1, "max": 2007},
+            "reduce_transmit_power": {"min": 0, "max": 255},
+            "wpa_passphrase": {"min": 8, "max": 63},
+            "radius_port": {"min": 1, "max": 65535},
+            "vht_antenna_count": {"min": 1, "max": 8},
+            "vht_center_channel_freq": {"min": 34, "max": 177},
+            "vht_max_mpdu_exp": {"min": 0, "max": 7},
+            "he_bss_color": {"min": 1, "max": 63},
+            "he_center_channel_freq": {"min": 1, "max": 233},
+        }
+
+    # ========================================================================
+    # Base paths
+    # ========================================================================
 
     def _base(self, interface: str) -> List[str]:
-        return ["interfaces", "wireless", interface]
-
-    # ========================================================================
-    # Command Path Methods - Basic
-    # ========================================================================
+        return ["interfaces", self.interface_type, interface]
 
     def get_interface(self, interface: str) -> List[str]:
         return self._base(interface)
+
+    # ========================================================================
+    # Interface paths shared with ethernet
+    # ========================================================================
+
+    def get_address(self, interface: str, address: str) -> List[str]:
+        return self._base(interface) + ["address", address]
 
     def get_description(self, interface: str, description: str) -> List[str]:
         return self._base(interface) + ["description", description]
@@ -32,8 +234,231 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_description_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["description"]
 
-    def get_type(self, interface: str, type_val: str) -> List[str]:
-        return self._base(interface) + ["type", type_val]
+    def get_vrf(self, interface: str, vrf: str) -> List[str]:
+        return self._base(interface) + ["vrf", vrf]
+
+    def get_vrf_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["vrf"]
+
+    def get_disable(self, interface: str) -> List[str]:
+        return self._base(interface) + ["disable"]
+
+    def get_disable_link_detect(self, interface: str) -> List[str]:
+        return self._base(interface) + ["disable-link-detect"]
+
+    def get_redirect(self, interface: str, target: str) -> List[str]:
+        return self._base(interface) + ["redirect", target]
+
+    def get_redirect_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["redirect"]
+
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
+    def get_mirror_ingress(self, interface: str, target: str) -> List[str]:
+        return self._base(interface) + ["mirror", "ingress", target]
+
+    def get_mirror_ingress_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror", "ingress"]
+
+    def get_mirror_egress(self, interface: str, target: str) -> List[str]:
+        return self._base(interface) + ["mirror", "egress", target]
+
+    def get_mirror_egress_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror", "egress"]
+
+    def get_dhcp_options_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options"]
+
+    def get_dhcp_options_client_id(self, interface: str, client_id: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "client-id", client_id]
+
+    def get_dhcp_options_client_id_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "client-id"]
+
+    def get_dhcp_options_default_route_distance(self, interface: str, distance: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "default-route-distance", distance]
+
+    def get_dhcp_options_default_route_distance_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "default-route-distance"]
+
+    def get_dhcp_options_host_name(self, interface: str, host_name: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "host-name", host_name]
+
+    def get_dhcp_options_host_name_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "host-name"]
+
+    def get_dhcp_options_mtu(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "mtu"]
+
+    def get_dhcp_options_no_default_route(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "no-default-route"]
+
+    def get_dhcp_options_reject(self, interface: str, address: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "reject", address]
+
+    def get_dhcp_options_user_class(self, interface: str, user_class: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "user-class", user_class]
+
+    def get_dhcp_options_user_class_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "user-class"]
+
+    def get_dhcp_options_vendor_class_id(self, interface: str, vendor_class_id: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "vendor-class-id", vendor_class_id]
+
+    def get_dhcp_options_vendor_class_id_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcp-options", "vendor-class-id"]
+
+    def get_dhcpv6_options_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options"]
+
+    def get_dhcpv6_options_duid(self, interface: str, duid: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "duid", duid]
+
+    def get_dhcpv6_options_duid_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "duid"]
+
+    def get_dhcpv6_options_no_release(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "no-release"]
+
+    def get_dhcpv6_options_parameters_only(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "parameters-only"]
+
+    def get_dhcpv6_options_rapid_commit(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "rapid-commit"]
+
+    def get_dhcpv6_options_temporary(self, interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "temporary"]
+
+    def get_dhcpv6_options_pd(self, interface: str, pd_id: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id]
+
+    def get_dhcpv6_options_pd_length(self, interface: str, pd_id: str, length: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length", length]
+
+    def get_dhcpv6_options_pd_length_path(self, interface: str, pd_id: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "length"]
+
+    def get_dhcpv6_options_pd_interface(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface]
+
+    def get_dhcpv6_options_pd_interface_address(self, interface: str, pd_id: str, pd_interface: str, address: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address", address]
+
+    def get_dhcpv6_options_pd_interface_address_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "address"]
+
+    def get_dhcpv6_options_pd_interface_sla_id(self, interface: str, pd_id: str, pd_interface: str, sla_id: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id", sla_id]
+
+    def get_dhcpv6_options_pd_interface_sla_id_path(self, interface: str, pd_id: str, pd_interface: str) -> List[str]:
+        return self._base(interface) + ["dhcpv6-options", "pd", pd_id, "interface", pd_interface, "sla-id"]
+
+    def get_ip_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip"]
+
+    def get_ip_adjust_mss(self, interface: str, mss: str) -> List[str]:
+        return self._base(interface) + ["ip", "adjust-mss", mss]
+
+    def get_ip_adjust_mss_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "adjust-mss"]
+
+    def get_ip_arp_cache_timeout(self, interface: str, timeout: str) -> List[str]:
+        return self._base(interface) + ["ip", "arp-cache-timeout", timeout]
+
+    def get_ip_arp_cache_timeout_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "arp-cache-timeout"]
+
+    def get_ip_disable_arp_filter(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "disable-arp-filter"]
+
+    def get_ip_disable_forwarding(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "disable-forwarding"]
+
+    def get_ip_enable_arp_accept(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "enable-arp-accept"]
+
+    def get_ip_enable_arp_announce(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "enable-arp-announce"]
+
+    def get_ip_enable_arp_ignore(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "enable-arp-ignore"]
+
+    def get_ip_enable_directed_broadcast(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "enable-directed-broadcast"]
+
+    def get_ip_enable_proxy_arp(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "enable-proxy-arp"]
+
+    def get_ip_proxy_arp_pvlan(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "proxy-arp-pvlan"]
+
+    def get_ip_source_validation(self, interface: str, mode: str) -> List[str]:
+        return self._base(interface) + ["ip", "source-validation", mode]
+
+    def get_ip_source_validation_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ip", "source-validation"]
+
+    def get_ipv6_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6"]
+
+    def get_ipv6_address_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address"]
+
+    def get_ipv6_accept_dad(self, interface: str, count: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "accept-dad", count]
+
+    def get_ipv6_accept_dad_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "accept-dad"]
+
+    def get_ipv6_address_autoconf(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address", "autoconf"]
+
+    def get_ipv6_address_eui64(self, interface: str, prefix: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address", "eui64", prefix]
+
+    def get_ipv6_address_no_default_link_local(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "address", "no-default-link-local"]
+
+    def get_ipv6_adjust_mss(self, interface: str, mss: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "adjust-mss", mss]
+
+    def get_ipv6_adjust_mss_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "adjust-mss"]
+
+    def get_ipv6_base_reachable_time(self, interface: str, seconds: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "base-reachable-time", seconds]
+
+    def get_ipv6_base_reachable_time_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "base-reachable-time"]
+
+    def get_ipv6_disable_forwarding(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "disable-forwarding"]
+
+    def get_ipv6_dup_addr_detect_transmits(self, interface: str, count: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "dup-addr-detect-transmits", count]
+
+    def get_ipv6_dup_addr_detect_transmits_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "dup-addr-detect-transmits"]
+
+    def get_ipv6_source_validation(self, interface: str, mode: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "source-validation", mode]
+
+    def get_ipv6_source_validation_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["ipv6", "source-validation"]
+
+    # ========================================================================
+    # Radio
+    # ========================================================================
+
+    def get_mac(self, interface: str, mac: str) -> List[str]:
+        return self._base(interface) + ["mac", mac]
+
+    def get_mac_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mac"]
+
+    def get_type(self, interface: str, wireless_type: str) -> List[str]:
+        return self._base(interface) + ["type", wireless_type]
 
     def get_type_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["type"]
@@ -56,21 +481,6 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_channel_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["channel"]
 
-    def get_address(self, interface: str, address: str) -> List[str]:
-        return self._base(interface) + ["address", address]
-
-    def get_address_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["address"]
-
-    def get_disable(self, interface: str) -> List[str]:
-        return self._base(interface) + ["disable"]
-
-    def get_mac(self, interface: str, mac: str) -> List[str]:
-        return self._base(interface) + ["mac", mac]
-
-    def get_mac_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["mac"]
-
     def get_hw_id(self, interface: str, hw_id: str) -> List[str]:
         return self._base(interface) + ["hw-id", hw_id]
 
@@ -82,22 +492,6 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
 
     def get_physical_device_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["physical-device"]
-
-    def get_vrf(self, interface: str, vrf: str) -> List[str]:
-        return self._base(interface) + ["vrf", vrf]
-
-    def get_vrf_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["vrf"]
-
-    def get_mtu(self, interface: str, mtu: str) -> List[str]:
-        return self._base(interface) + ["mtu", mtu]
-
-    def get_mtu_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["mtu"]
-
-    # ========================================================================
-    # AP / Radio Settings
-    # ========================================================================
 
     def get_disable_broadcast_ssid(self, interface: str) -> List[str]:
         return self._base(interface) + ["disable-broadcast-ssid"]
@@ -123,7 +517,10 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_per_client_thread(self, interface: str) -> List[str]:
         return self._base(interface) + ["per-client-thread"]
 
-    def get_reduce_transmit_power(self, interface: str) -> List[str]:
+    def get_reduce_transmit_power(self, interface: str, dbm: str) -> List[str]:
+        return self._base(interface) + ["reduce-transmit-power", dbm]
+
+    def get_reduce_transmit_power_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["reduce-transmit-power"]
 
     def get_stationary_ap(self, interface: str) -> List[str]:
@@ -133,8 +530,14 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["enable-bf-protection"]
 
     # ========================================================================
-    # Security - WPA
+    # Security
     # ========================================================================
+
+    def get_security_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["security"]
+
+    def get_security_wpa_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["security", "wpa"]
 
     def get_security_wpa_mode(self, interface: str, mode: str) -> List[str]:
         return self._base(interface) + ["security", "wpa", "mode", mode]
@@ -166,6 +569,9 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_security_wpa_group_mgmt_cipher_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["security", "wpa", "group-mgmt-cipher"]
 
+    def get_security_wpa_radius_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["security", "wpa", "radius"]
+
     def get_security_wpa_radius_server(self, interface: str, server: str) -> List[str]:
         return self._base(interface) + ["security", "wpa", "radius", "server", server]
 
@@ -174,6 +580,9 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
 
     def get_security_wpa_radius_server_port(self, interface: str, server: str, port: str) -> List[str]:
         return self._base(interface) + ["security", "wpa", "radius", "server", server, "port", port]
+
+    def get_security_wpa_radius_server_port_path(self, interface: str, server: str) -> List[str]:
+        return self._base(interface) + ["security", "wpa", "radius", "server", server, "port"]
 
     def get_security_wpa_radius_server_accounting(self, interface: str, server: str) -> List[str]:
         return self._base(interface) + ["security", "wpa", "radius", "server", server, "accounting"]
@@ -187,22 +596,17 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_security_wpa_radius_source_address_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["security", "wpa", "radius", "source-address"]
 
-    def get_security_wpa_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["security", "wpa"]
-
-    # ========================================================================
-    # Security - WEP
-    # ========================================================================
+    def get_security_wep_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["security", "wep"]
 
     def get_security_wep_key(self, interface: str, key: str) -> List[str]:
         return self._base(interface) + ["security", "wep", "key", key]
 
-    def get_security_wep_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["security", "wep"]
+    def get_security_wep_key_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["security", "wep", "key"]
 
-    # ========================================================================
-    # Security - Station Address Filtering
-    # ========================================================================
+    def get_security_station_address_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["security", "station-address"]
 
     def get_security_station_address_mode(self, interface: str, mode: str) -> List[str]:
         return self._base(interface) + ["security", "station-address", "mode", mode]
@@ -210,36 +614,52 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_security_station_address_mode_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["security", "station-address", "mode"]
 
-    def get_security_station_accept_mac(self, interface: str, mac: str) -> List[str]:
-        return self._base(interface) + ["security", "station-address", "accept", "mac", mac]
-
-    def get_security_station_deny_mac(self, interface: str, mac: str) -> List[str]:
-        return self._base(interface) + ["security", "station-address", "deny", "mac", mac]
-
     def get_security_station_accept_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["security", "station-address", "accept"]
+
+    def get_security_station_accept_mac(self, interface: str, mac: str) -> List[str]:
+        return self._base(interface) + ["security", "station-address", "accept", "mac", mac]
 
     def get_security_station_deny_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["security", "station-address", "deny"]
 
-    def get_security_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["security"]
+    def get_security_station_deny_mac(self, interface: str, mac: str) -> List[str]:
+        return self._base(interface) + ["security", "station-address", "deny", "mac", mac]
 
     # ========================================================================
-    # Capabilities - HT (802.11n)
+    # Capabilities
     # ========================================================================
 
-    def get_cap_ht_channel_set_width(self, interface: str, width: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "ht", "channel-set-width", width]
+    def get_capabilities_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities"]
 
-    def get_cap_ht_channel_set_width_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "ht", "channel-set-width"]
+    def get_cap_require_ht(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "require-ht"]
+
+    def get_cap_require_vht(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "require-vht"]
+
+    def get_cap_require_he(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "require-he"]
+
+    # ========================================================================
+    # Capabilities: HT (802.11n)
+    # ========================================================================
+
+    def get_cap_ht_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "ht"]
 
     def get_cap_ht_40mhz_incapable(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "ht", "40mhz-incapable"]
 
     def get_cap_ht_auto_powersave(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "ht", "auto-powersave"]
+
+    def get_cap_ht_channel_set_width(self, interface: str, width: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "ht", "channel-set-width", width]
+
+    def get_cap_ht_channel_set_width_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "ht", "channel-set-width"]
 
     def get_cap_ht_delayed_block_ack(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "ht", "delayed-block-ack"]
@@ -274,6 +694,9 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_cap_ht_smps_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "ht", "smps"]
 
+    def get_cap_ht_stbc_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "ht", "stbc"]
+
     def get_cap_ht_stbc_rx(self, interface: str, streams: str) -> List[str]:
         return self._base(interface) + ["capabilities", "ht", "stbc", "rx", streams]
 
@@ -283,15 +706,12 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_cap_ht_stbc_tx(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "ht", "stbc", "tx"]
 
-    def get_cap_ht_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "ht"]
-
-    def get_cap_require_ht(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "require-ht"]
-
     # ========================================================================
-    # Capabilities - VHT (802.11ac)
+    # Capabilities: VHT (802.11ac)
     # ========================================================================
+
+    def get_cap_vht_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "vht"]
 
     def get_cap_vht_antenna_count(self, interface: str, count: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "antenna-count", count]
@@ -307,6 +727,9 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
 
     def get_cap_vht_beamform_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "beamform"]
+
+    def get_cap_vht_center_channel_freq_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "vht", "center-channel-freq"]
 
     def get_cap_vht_center_channel_freq_1(self, interface: str, channel: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "center-channel-freq", "freq-1", channel]
@@ -335,8 +758,8 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_cap_vht_link_adaptation_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "link-adaptation"]
 
-    def get_cap_vht_max_mpdu_exp(self, interface: str, exp: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "vht", "max-mpdu-exp", exp]
+    def get_cap_vht_max_mpdu_exp(self, interface: str, exponent: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "vht", "max-mpdu-exp", exponent]
 
     def get_cap_vht_max_mpdu_exp_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "max-mpdu-exp"]
@@ -353,6 +776,9 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_cap_vht_short_gi_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "short-gi"]
 
+    def get_cap_vht_stbc_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "vht", "stbc"]
+
     def get_cap_vht_stbc_rx(self, interface: str, streams: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "stbc", "rx", streams]
 
@@ -368,20 +794,19 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_cap_vht_vht_cf(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "vht", "vht-cf"]
 
-    def get_cap_vht_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "vht"]
-
-    def get_cap_require_vht(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "require-vht"]
-
     # ========================================================================
-    # Capabilities - HE (802.11ax)
+    # Capabilities: HE (802.11ax)
     # ========================================================================
+
+    def get_cap_he_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "he"]
 
     def get_cap_he_antenna_pattern_fixed(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "he", "antenna-pattern-fixed"]
 
     def get_cap_he_beamform(self, interface: str, mode: str) -> List[str]:
+        if mode not in self.he_beamform_values():
+            raise ValueError(f"wireless capabilities he beamform {mode} is not a beamforming mode")
         return self._base(interface) + ["capabilities", "he", "beamform", mode]
 
     def get_cap_he_beamform_path(self, interface: str) -> List[str]:
@@ -392,6 +817,9 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
 
     def get_cap_he_bss_color_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "he", "bss-color"]
+
+    def get_cap_he_center_channel_freq_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["capabilities", "he", "center-channel-freq"]
 
     def get_cap_he_center_channel_freq_1(self, interface: str, channel: str) -> List[str]:
         return self._base(interface) + ["capabilities", "he", "center-channel-freq", "freq-1", channel]
@@ -417,286 +845,11 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
     def get_cap_he_coding_scheme_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["capabilities", "he", "coding-scheme"]
 
-    def get_cap_he_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "he"]
-
-    def get_cap_require_he(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities", "require-he"]
-
-    def get_cap_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["capabilities"]
-
     # ========================================================================
-    # IP Settings
+    # Config parsing (READ)
     # ========================================================================
 
-    def get_ip_disable_forwarding(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "disable-forwarding"]
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .wireless_config_parse import parse_config as parse_wireless_config
 
-    def get_ip_source_validation(self, interface: str, mode: str) -> List[str]:
-        return self._base(interface) + ["ip", "source-validation", mode]
-
-    def get_ip_source_validation_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "source-validation"]
-
-    def get_ip_enable_proxy_arp(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "enable-proxy-arp"]
-
-    def get_ip_arp_cache_timeout(self, interface: str, timeout: str) -> List[str]:
-        return self._base(interface) + ["ip", "arp-cache-timeout", timeout]
-
-    def get_ip_arp_cache_timeout_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "arp-cache-timeout"]
-
-    # ========================================================================
-    # IPv6 Settings
-    # ========================================================================
-
-    def get_ipv6_disable_forwarding(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "disable-forwarding"]
-
-    def get_ipv6_address_eui64(self, interface: str, prefix: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "address", "eui64", prefix]
-
-    def get_ipv6_address_eui64_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "address", "eui64"]
-
-    def get_ipv6_address_no_default_link_local(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "address", "no-default-link-local"]
-
-    # ========================================================================
-    # Mirror / Redirect
-    # ========================================================================
-
-    def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress", destination]
-
-    def get_mirror_ingress_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["mirror", "ingress"]
-
-    def get_mirror_egress(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress", destination]
-
-    def get_mirror_egress_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["mirror", "egress"]
-
-    def get_redirect(self, interface: str, destination: str) -> List[str]:
-        return self._base(interface) + ["redirect", destination]
-
-    def get_redirect_path(self, interface: str) -> List[str]:
-        return self._base(interface) + ["redirect"]
-
-    # ========================================================================
-    # Config Parsing Methods
-    # ========================================================================
-
-    def _parse_multi_value(self, val) -> list:
-        """Normalize a VyOS value that may be a string or list."""
-        if isinstance(val, list):
-            return val
-        if isinstance(val, str):
-            return [val]
-        return []
-
-    def _parse_security(self, security_config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse the security section of wireless config."""
-        if not security_config:
-            return {}
-
-        result: Dict[str, Any] = {}
-
-        wpa = security_config.get("wpa", {}) or {}
-        if wpa:
-            radius = wpa.get("radius", {}) or {}
-            radius_servers = []
-            for srv_ip, srv_cfg in (radius.get("server", {}) or {}).items():
-                if not isinstance(srv_cfg, dict):
-                    continue
-                radius_servers.append({
-                    "server": srv_ip,
-                    "key": srv_cfg.get("key"),
-                    "port": srv_cfg.get("port"),
-                    "accounting": "accounting" in srv_cfg,
-                    "disable": "disable" in srv_cfg,
-                })
-            result["wpa"] = {
-                "mode": wpa.get("mode"),
-                "passphrase": wpa.get("passphrase"),
-                "cipher": self._parse_multi_value(wpa.get("cipher")),
-                "group_cipher": wpa.get("group-cipher"),
-                "group_mgmt_cipher": wpa.get("group-mgmt-cipher"),
-                "radius_servers": radius_servers,
-                "radius_source_address": radius.get("source-address"),
-            }
-
-        wep = security_config.get("wep", {}) or {}
-        if wep:
-            result["wep"] = {
-                "key": self._parse_multi_value(wep.get("key")),
-            }
-
-        station_addr = security_config.get("station-address", {}) or {}
-        if station_addr:
-            accept_macs = self._parse_multi_value(
-                (station_addr.get("accept", {}) or {}).get("mac")
-            )
-            deny_macs = self._parse_multi_value(
-                (station_addr.get("deny", {}) or {}).get("mac")
-            )
-            result["station_address"] = {
-                "mode": station_addr.get("mode"),
-                "accept_mac": accept_macs,
-                "deny_mac": deny_macs,
-            }
-
-        return result
-
-    def _parse_capabilities(self, cap_config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse the capabilities section of wireless config."""
-        if not cap_config:
-            return {}
-
-        ht = cap_config.get("ht", {}) or {}
-        ht_stbc = ht.get("stbc", {}) or {}
-        ht_parsed = {
-            "channel_set_width": self._parse_multi_value(ht.get("channel-set-width")),
-            "40mhz_incapable": "40mhz-incapable" in ht,
-            "auto_powersave": "auto-powersave" in ht,
-            "delayed_block_ack": "delayed-block-ack" in ht,
-            "dsss_cck_40": "dsss-cck-40" in ht,
-            "greenfield": "greenfield" in ht,
-            "ldpc": "ldpc" in ht,
-            "lsig_protection": "lsig-protection" in ht,
-            "max_amsdu": ht.get("max-amsdu"),
-            "short_gi": self._parse_multi_value(ht.get("short-gi")),
-            "smps": ht.get("smps"),
-            "stbc_rx": ht_stbc.get("rx"),
-            "stbc_tx": "tx" in ht_stbc,
-        } if ht else None
-
-        vht = cap_config.get("vht", {}) or {}
-        vht_stbc = vht.get("stbc", {}) or {}
-        vht_parsed = {
-            "antenna_count": vht.get("antenna-count"),
-            "antenna_pattern_fixed": "antenna-pattern-fixed" in vht,
-            "beamform": self._parse_multi_value(vht.get("beamform")),
-            "center_channel_freq_1": (vht.get("center-channel-freq", {}) or {}).get("freq-1"),
-            "center_channel_freq_2": (vht.get("center-channel-freq", {}) or {}).get("freq-2"),
-            "channel_set_width": vht.get("channel-set-width"),
-            "ldpc": "ldpc" in vht,
-            "link_adaptation": vht.get("link-adaptation"),
-            "max_mpdu_exp": vht.get("max-mpdu-exp"),
-            "max_mpdu": vht.get("max-mpdu"),
-            "short_gi": self._parse_multi_value(vht.get("short-gi")),
-            "stbc_rx": vht_stbc.get("rx"),
-            "stbc_tx": "tx" in vht_stbc,
-            "tx_powersave": "tx-powersave" in vht,
-            "vht_cf": "vht-cf" in vht,
-        } if vht else None
-
-        he = cap_config.get("he", {}) or {}
-        he_beamform = he.get("beamform", {}) or {}
-        he_parsed = {
-            "antenna_pattern_fixed": "antenna-pattern-fixed" in he,
-            "beamform": {
-                "multi_user_beamformer": "multi-user-beamformer" in he_beamform,
-                "single_user_beamformee": "single-user-beamformee" in he_beamform,
-                "single_user_beamformer": "single-user-beamformer" in he_beamform,
-            } if he_beamform else None,
-            "bss_color": he.get("bss-color"),
-            "center_channel_freq_1": (he.get("center-channel-freq", {}) or {}).get("freq-1"),
-            "center_channel_freq_2": (he.get("center-channel-freq", {}) or {}).get("freq-2"),
-            "channel_set_width": he.get("channel-set-width"),
-            "coding_scheme": he.get("coding-scheme"),
-        } if he else None
-
-        return {
-            "ht": ht_parsed,
-            "vht": vht_parsed,
-            "he": he_parsed,
-            "require_ht": "require-ht" in cap_config,
-            "require_vht": "require-vht" in cap_config,
-            "require_he": "require-he" in cap_config,
-        }
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single wireless interface configuration from VyOS."""
-        addresses = self._parse_multi_value(config.get("address"))
-
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_addr_config = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-
-        eui64 = self._parse_multi_value(ipv6_addr_config.get("eui64"))
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "wireless_type": config.get("type"),
-            "mode": config.get("mode"),
-            "ssid": config.get("ssid"),
-            "channel": config.get("channel"),
-            "description": config.get("description"),
-            "disable": "disable" in config,
-            "mac": config.get("mac"),
-            "hw_id": config.get("hw-id"),
-            "physical_device": config.get("physical-device"),
-            "vrf": config.get("vrf"),
-            "mtu": config.get("mtu"),
-            "addresses": addresses,
-            # AP settings
-            "disable_broadcast_ssid": "disable-broadcast-ssid" in config,
-            "expunge_failing_stations": "expunge-failing-stations" in config,
-            "isolate_stations": "isolate-stations" in config,
-            "max_stations": config.get("max-stations"),
-            "mgmt_frame_protection": config.get("mgmt-frame-protection"),
-            "per_client_thread": "per-client-thread" in config,
-            "reduce_transmit_power": "reduce-transmit-power" in config,
-            "stationary_ap": "stationary-ap" in config,
-            "enable_bf_protection": "enable-bf-protection" in config,
-            # IP settings
-            "ip_disable_forwarding": "disable-forwarding" in ip_config,
-            "ip_source_validation": ip_config.get("source-validation"),
-            "ip_enable_proxy_arp": "enable-proxy-arp" in ip_config,
-            "ip_arp_cache_timeout": ip_config.get("arp-cache-timeout"),
-            # IPv6 settings
-            "ipv6_disable_forwarding": "disable-forwarding" in ipv6_config,
-            "ipv6_address_eui64": eui64,
-            "ipv6_address_no_default_link_local": "no-default-link-local" in ipv6_addr_config,
-            # Mirror / redirect
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-            "redirect": config.get("redirect"),
-            # Security
-            "security": self._parse_security(config.get("security", {}) or {}),
-            # Capabilities
-            "capabilities": self._parse_capabilities(config.get("capabilities", {}) or {}),
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all wireless interfaces."""
-        interfaces = []
-        by_vrf: Dict[str, int] = {}
-        by_wireless_type: Dict[str, int] = {}
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-            if interface.get("vrf"):
-                vrf = interface["vrf"]
-                by_vrf[vrf] = by_vrf.get(vrf, 0) + 1
-
-            wt = interface.get("wireless_type") or "unknown"
-            by_wireless_type[wt] = by_wireless_type.get(wt, 0) + 1
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-            "by_type": {"wireless": len(interfaces)},
-            "by_wireless_type": by_wireless_type,
-            "by_vrf": by_vrf,
-        }
+        return parse_wireless_config(self, full_config)

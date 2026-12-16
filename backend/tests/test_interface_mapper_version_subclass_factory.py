@@ -94,11 +94,11 @@ def test_rolling_openvpn_fallback_cipher_path():
     ]
 
 
-def test_rolling_wireless_parse_reads_bssid_not_country_code():
-    raw = {"bssid": "aa:bb:cc:dd:ee:ff", "country-code": "us"}
-    parsed = get_wireless_mapper(ROLLING).parse_single_interface("wlan0", raw)
-    assert parsed["bssid"] == "aa:bb:cc:dd:ee:ff"
-    assert "country_code" not in parsed
-    parsed = get_wireless_mapper("1.4.3").parse_single_interface("wlan0", raw)
-    assert parsed["country_code"] == "us"
-    assert "bssid" not in parsed
+def test_wireless_version_leaves_gate_the_other_version():
+    """Each version's leaf has no path method on the other version's class."""
+    assert not hasattr(get_wireless_mapper(ROLLING), "get_country_code")
+    assert not hasattr(get_wireless_mapper("1.4.3"), "get_bssid")
+    assert "country-code" in get_wireless_mapper("1.4.3").versioned_interface_nodes()
+    assert "country-code" not in get_wireless_mapper(ROLLING).versioned_interface_nodes()
+    assert "bssid" in get_wireless_mapper(ROLLING).versioned_interface_nodes()
+    assert "bssid" not in get_wireless_mapper("1.4.3").versioned_interface_nodes()

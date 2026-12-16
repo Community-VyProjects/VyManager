@@ -63,7 +63,7 @@ from vyos_builders.interfaces import (
     VirtualEthernetInterfaceBuilderMixin,
     VppInterfaceBuilderMixin,
     VtiInterfaceBuilderMixin,
-    WirelessInterfaceBuilderMixin,
+    WirelessInterfaceBatchBuilder,
 )
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_builders.ipoe_server import IPoEServerBatchBuilder
@@ -209,7 +209,7 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "virtual-ethernet": VirtualEthernetInterfaceBuilderMixin,
     "vpp": VppInterfaceBuilderMixin,
     "vti": VtiInterfaceBuilderMixin,
-    "wireless": WirelessInterfaceBuilderMixin,
+    "wireless": WirelessInterfaceBatchBuilder,
 }
 
 # Features whose batch handler injects a top-level body field as the first
