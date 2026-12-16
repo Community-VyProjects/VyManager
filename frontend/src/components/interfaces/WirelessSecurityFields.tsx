@@ -280,6 +280,7 @@ export function WirelessSecurityFields({
           )}
           <MultiValueInput
             id="wireless-wep-keys"
+            type="password"
             label={wepLabel}
             values={form.wep.keys}
             onChange={(keys) => onChange({ wep: { ...form.wep, keys } })}
