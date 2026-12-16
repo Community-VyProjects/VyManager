@@ -243,7 +243,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
                       disabled={loading}
                     >
                       <SelectTrigger id="wireless-type">
-                        <SelectValue />
+                        <SelectValue placeholder={t("basic.selectType")} />
                       </SelectTrigger>
                       <SelectContent>
                         {types.map((type) => (
@@ -325,7 +325,7 @@ export function WirelessModal({ open, onOpenChange, onSuccess, capabilities, oth
                     value={form.country_code}
                     names={wirelessValues(capabilities, "country_code")}
                     onChange={(country_code) => update({ country_code })}
-                    noneLabel={tc("default")}
+                    noneLabel={tc("none")}
                     disabled={loading}
                   />
                 )}

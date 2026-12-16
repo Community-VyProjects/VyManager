@@ -7,6 +7,7 @@ import type { WirelessCapabilities } from "@/lib/api/wireless";
 import {
   HT_FLAGS,
   VHT_FLAGS,
+  stbcRxDigits,
   wirelessValues,
   type HeForm,
   type HtForm,
@@ -149,7 +150,7 @@ export function WirelessCapabilityFields({ value, onChange, capabilities, disabl
             label={t("capabilities.stbcRx")}
             value={ht.stbc_rx}
             onChange={(stbc_rx) => setHt({ stbc_rx })}
-            placeholder={capabilities?.patterns.ht_stbc_rx}
+            placeholder={stbcRxDigits(capabilities?.patterns.ht_stbc_rx).join("")}
             disabled={htOff}
             mono
           />
@@ -247,7 +248,7 @@ export function WirelessCapabilityFields({ value, onChange, capabilities, disabl
             label={t("capabilities.stbcRx")}
             value={vht.stbc_rx}
             onChange={(stbc_rx) => setVht({ stbc_rx })}
-            placeholder={capabilities?.patterns.vht_stbc_rx}
+            placeholder={stbcRxDigits(capabilities?.patterns.vht_stbc_rx).join("")}
             disabled={vhtOff}
             mono
           />

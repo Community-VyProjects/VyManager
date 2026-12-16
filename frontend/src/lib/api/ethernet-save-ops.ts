@@ -177,8 +177,8 @@ export interface SubInterfaceCapabilities extends SubLeafCapabilities {
 /**
  * Verify rules one level may lack. All hold on an ethernet interface and on
  * the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The DHCPv6
- * ones do not hold on the pseudo-ethernet or the WWAN interface itself; none
- * holds on a virtual-ethernet interface or its VLAN levels.
+ * ones do not hold on the pseudo-ethernet, WWAN or wireless interface itself;
+ * none holds on a virtual-ethernet interface or its VLAN levels.
  */
 export interface SubRules {
   /** `temporary` cannot be set together with `parameters-only`. */
@@ -189,7 +189,7 @@ export interface SubRules {
   mirrorVerified: boolean;
   /**
    * The delegated interfaces of one prefix delegation need distinct SLA ids.
-   * Unset: they do. The WWAN interface commits two interfaces with one SLA id.
+   * Unset: they do. The WWAN and wireless interfaces commit two interfaces with one SLA id.
    */
   pdSlaIdUnique?: boolean;
 }
@@ -201,7 +201,7 @@ export const ETHERNET_SUB_RULES: SubRules = {
 };
 
 /**
- * The rules of a pseudo-ethernet or WWAN interface itself: DHCPv6 `temporary`
+ * The rules of a pseudo-ethernet interface itself: DHCPv6 `temporary`
  * commits beside `parameters-only` and a prefix delegation commits without an
  * interface; the mirror rules hold.
  */

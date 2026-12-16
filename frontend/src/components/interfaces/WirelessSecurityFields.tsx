@@ -70,6 +70,8 @@ export function WirelessSecurityFields({
   const ciphers = wirelessValues(capabilities, "wpa_cipher");
   const portDefault = wirelessDefault(capabilities, "radius_port");
   const wepLabel = t("security.wepKeys");
+  // A key typed in this edit is a secret: its chip names its position, never its value.
+  const wepKeyName = (index: number) => t("security.wepKey", { position: index + 1 });
   const acceptLabel = t("security.acceptMacs");
   const denyLabel = t("security.denyMacs");
 
@@ -284,7 +286,8 @@ export function WirelessSecurityFields({
             draft={drafts.wepKey}
             onDraftChange={(wepKey) => onDraftsChange({ wepKey })}
             addLabel={tc("addValue", { label: wepLabel })}
-            removeLabel={(value) => tc("removeValue", { value })}
+            chipText={(_key, index) => wepKeyName(index)}
+            removeLabel={(key) => tc("removeValue", { value: wepKeyName(form.wep.keys.indexOf(key)) })}
             disabled={disabled}
           />
         </div>

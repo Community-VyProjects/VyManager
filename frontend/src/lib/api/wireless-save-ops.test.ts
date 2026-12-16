@@ -686,6 +686,9 @@ describe("the WPA passphrase", () => {
     assert.equal(typed("a".repeat(8)), null);
     assert.equal(typed("a".repeat(63)), null);
     assert.equal(typed("a".repeat(64)), "passphraseLength");
+    // The length is counted in characters: an astral character is one, not two.
+    assert.equal(typed("\u{1F600}".repeat(63)), null);
+    assert.equal(typed("\u{1F600}".repeat(7)), "passphraseLength");
     // One version takes non-ASCII text and the other reports it: the device decides.
     assert.equal(typed("pässword1", CAPS14), null);
     assert.equal(typed("pässword1"), null);
@@ -811,7 +814,14 @@ describe("the RADIUS servers", () => {
       key: "radiusKeyRequired",
       values: { server: "192.0.2.3" },
     });
-    assert.equal(key(row((r) => { r.key = MASKED_SECRET; })), "radiusKeyMask");
+    assert.deepEqual(row((r) => { r.key = MASKED_SECRET; }), {
+      source: "wireless",
+      area: "security",
+      key: "radiusKeyIsMask",
+      values: { server: "192.0.2.3", mask: MASKED_SECRET },
+    });
+    // A new server has no stored key to keep, so a key that only contains the mask is a key.
+    assert.equal(key(row((r) => { r.key = `a${MASKED_SECRET}b`; })), null);
     assert.equal(key(row((r) => { r.key = "kéy"; })), "radiusKeyNotAscii");
     assert.equal(key(row((r) => { r.key = "k".repeat(128); })), null);
     assert.deepEqual(row((r) => { r.key = "k".repeat(129); }), {
@@ -825,6 +835,7 @@ describe("the RADIUS servers", () => {
     assert.equal(key(row((r) => { r.port = "18e2"; })), "radiusPortRange");
     // Around a stored key the mask is refused, never stripped.
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].key = `a${MASKED_SECRET}b`; }), "radiusKeyMask");
+    assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].key = MASKED_SECRET; }), "radiusKeyMask");
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_source_address = "2001:db8::1"; }), "radiusSourceAddressInvalid");
     // A stored server renamed is a new server: it needs its key typed.
     assert.equal(problemOf(wpa, (f) => { f.wpa.radius_servers[0].server = "192.0.2.7"; }), "radiusKeyRequired");
@@ -869,7 +880,7 @@ describe("the WEP keys", () => {
       source: "wireless",
       area: "security",
       key: "wepKeyInvalid",
-      values: { position: 2, pattern: CAPS15.patterns.wep_key },
+      values: { position: 2 },
     });
     assert.equal(key(keys("0123456789", "0123456789")), "wepKeyDuplicate");
     // Five keys commit.
@@ -1075,7 +1086,7 @@ describe("the capabilities tree", () => {
       area: "capabilities",
       key: "stbcRxInvalid",
       section: "ht",
-      values: { pattern: "[1-3]+" },
+      values: { digits: "1, 2, 3" },
     });
     assert.equal(key(of((f) => { f.capabilities.vht.stbc_rx = "5"; })), "stbcRxInvalid");
     assert.equal(of((f) => { f.capabilities.vht.stbc_rx = "4"; }), null);
@@ -1491,6 +1502,7 @@ describe("the wireless screen's sources", () => {
       ["wireless", "basic.radioMode", ""],
       ["wireless", "basic.physicalDevice", ""],
       ["wireless", "basic.countryCode", ""],
+      ["wireless", "basic.selectType", ""],
       ["wireless", "ap.maxStations", ""],
       ["wireless", "ap.reduceTransmitPower", ""],
       ["wireless", "ap.mgmtFrameProtection", ""],
@@ -1514,6 +1526,7 @@ describe("the wireless screen's sources", () => {
       ["wireless", "security.accounting", ""],
       ["wireless", "security.disableServer", ""],
       ["wireless", "security.wepKeys", ""],
+      ["wireless", "security.wepKey", "{position"],
       ["wireless", "security.storedWepKeys", "{count"],
       ["wireless", "security.removeStoredWepKeys", ""],
       ["wireless", "security.stationFilter", ""],
@@ -1563,15 +1576,16 @@ describe("the wireless screen's sources", () => {
       ["wireless", "validation.radiusServerInvalid", "{value"],
       ["wireless", "validation.radiusServerDuplicate", "{server"],
       ["wireless", "validation.radiusKeyRequired", "{server"],
+      ["wireless", "validation.radiusKeyIsMask", "{mask,{server"],
       ["wireless", "validation.radiusKeyMask", "{mask,{server"],
       ["wireless", "validation.radiusKeyNotAscii", "{server"],
       ["wireless", "validation.radiusKeyTooLong", "{max,{server"],
       ["wireless", "validation.radiusPortRange", "{max,{min,{server"],
       ["wireless", "validation.wepKeyRequired", ""],
-      ["wireless", "validation.wepKeyInvalid", "{pattern,{position"],
+      ["wireless", "validation.wepKeyInvalid", "{position"],
       ["wireless", "validation.wepKeyDuplicate", "{position"],
       ["wireless", "validation.stationMacInvalid", "{value"],
-      ["wireless", "validation.stbcRxInvalid", "{pattern"],
+      ["wireless", "validation.stbcRxInvalid", "{digits"],
       ["wireless", "validation.vhtNeedsHt", ""],
       ["wireless", "validation.heNeedsChannelWidth", ""],
       ["wireless", "validation.beamformNeedsAntennas", ""],

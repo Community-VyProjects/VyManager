@@ -675,6 +675,16 @@ export type WirelessRangeField =
 /** A capabilities section, named in the message of a field two sections have. */
 export type WirelessSection = "ht" | "vht" | "he";
 
+/** The lab validators count characters (code points), not UTF-16 units. */
+const characters = (text: string) => [...text].length;
+
+/** The stream digits an STBC RX pattern of the capabilities takes, for the error text and the placeholder. */
+export const stbcRxDigits = (pattern: string | undefined): string[] => {
+  if (!pattern) return [];
+  const one = new RegExp(`^(?:${pattern})$`);
+  return "123456789".split("").filter((digit) => one.test(digit));
+};
+
 export type WirelessOwnProblemKey =
   | "nameRequired"
   | "namePattern"
@@ -695,6 +705,7 @@ export type WirelessOwnProblemKey =
   | "radiusServerInvalid"
   | "radiusServerDuplicate"
   | "radiusKeyRequired"
+  | "radiusKeyIsMask"
   | "radiusKeyMask"
   | "radiusKeyNotAscii"
   | "radiusKeyTooLong"
@@ -783,9 +794,10 @@ function radiusProblem(
     const isStored = storedServers.has(row.server);
     if (!row.key && !isStored) return own("radiusKeyRequired", "security", at);
     // The mask is never a key; around a stored key it is refused, never stripped.
-    if (row.key === MASKED_SECRET || (isStored && row.key.includes(MASKED_SECRET))) {
+    if (isStored && row.key.includes(MASKED_SECRET)) {
       return own("radiusKeyMask", "security", { ...at, mask: MASKED_SECRET });
     }
+    if (row.key === MASKED_SECRET) return own("radiusKeyIsMask", "security", { ...at, mask: MASKED_SECRET });
     if (!isAscii(row.key)) return own("radiusKeyNotAscii", "security", at);
     if (row.key.length > caps.limits.radius_key) {
       return own("radiusKeyTooLong", "security", { ...at, max: caps.limits.radius_key });
@@ -880,14 +892,15 @@ export function wirelessProblem(
     }
     if (!isAscii(w.username)) return { source: "authentication", area: "security", key: "usernameNotAscii" };
     const usernameMax = caps.limits.wpa_username;
-    if (usernameMax !== undefined && w.username.length > usernameMax) {
+    if (usernameMax !== undefined && characters(w.username) > usernameMax) {
       return { source: "authentication", area: "security", key: "usernameTooLong", values: { max: usernameMax } };
     }
     // Only a passphrase typed in this save is measured; a stored one is the mask. Its characters
     // are left to the device: one version takes non-ASCII text, the other reports it.
     if (w.passphrase && w.passphrase !== MASKED_SECRET) {
       const bounds = (w.username && r.wpa_enterprise_passphrase) || r.wpa_passphrase;
-      if (w.passphrase.length < bounds.min || w.passphrase.length > bounds.max) {
+      const length = characters(w.passphrase);
+      if (length < bounds.min || length > bounds.max) {
         return own("passphraseLength", "security", { min: bounds.min, max: bounds.max });
       }
     }
@@ -907,7 +920,7 @@ export function wirelessProblem(
   if (n.security_kind === "wep") {
     const pattern = new RegExp(`^(?:${caps.patterns.wep_key})$`);
     for (const [index, key] of n.wep.keys.entries()) {
-      if (!pattern.test(key)) return own("wepKeyInvalid", "security", { position: index + 1, pattern: caps.patterns.wep_key });
+      if (!pattern.test(key)) return own("wepKeyInvalid", "security", { position: index + 1 });
       if (n.wep.keys.indexOf(key) !== index) return own("wepKeyDuplicate", "security", { position: index + 1 });
     }
     const keepsStored = Boolean(stored?.wep.keep_stored) && n.wep.keep_stored;
@@ -928,7 +941,7 @@ export function wirelessProblem(
     ["vht", vht, caps.patterns.vht_stbc_rx],
   ] as const) {
     if (sec.stbc_rx && !new RegExp(`^(?:${pattern})$`).test(sec.stbc_rx)) {
-      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, values: { pattern } };
+      return { source: "wireless", area: "capabilities", key: "stbcRxInvalid", section: name, values: { digits: stbcRxDigits(pattern).join(", ") } };
     }
   }
   if (!inRange(vht.antenna_count, r.vht_antenna_count)) {

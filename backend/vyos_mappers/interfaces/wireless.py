@@ -178,7 +178,7 @@ class WirelessInterfaceMapper(BaseFeatureMapper):
         }
 
     def limits(self) -> Dict[str, int]:
-        """Longest value the lab validators take, in characters."""
+        """Longest value the lab validators take: ``ssid`` in UTF-8 bytes, ``radius_key`` in ASCII characters."""
         return {"ssid": 32, "radius_key": 128}
 
     def ranges(self) -> Dict[str, Dict[str, int]]:
