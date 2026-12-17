@@ -3,12 +3,15 @@
 ``interfaces ethernet``, ``interfaces pseudo-ethernet`` and ``interfaces
 bonding`` have the same leaf tree on the interface and on each vif, vif-s and
 vif-c; ethernet and bonding also share ``eapol`` (``EAPoLConfig``).
+``interfaces bridge`` has that tree on the interface and on each vif (it has
+no vif-s / vif-c).
 ``interfaces virtual-ethernet`` has that tree on each vif, vif-s and vif-c; its
 interface has only address, description, mtu, vrf, disable and the DHCP
-sections of it. ``interfaces wwan`` has no sub-interfaces; its interface has
-that tree without ``mac``, so its router uses the per-section models only.
-One config walk (``vyos_mappers/interfaces/ethernet_config_parse.py``) fills
-these models for the five routers.
+sections of it. ``interfaces wwan`` and ``interfaces wireless`` have no
+sub-interfaces here; their interfaces have that tree without ``mac`` (wwan) or
+``mtu`` (wireless). One config walk
+(``vyos_mappers/interfaces/ethernet_config_parse.py``) fills these models for
+the seven routers.
 """
 
 from typing import List, Optional

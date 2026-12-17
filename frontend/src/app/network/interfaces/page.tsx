@@ -21,7 +21,7 @@ import {
 import { Plus, RefreshCw, AlertCircle, Search, Cable, Pencil, Trash2, Network, ChevronRight, ChevronDown, Shield, Boxes, Waypoints, Link2, GitMerge, Box, Layers, ArrowDownToLine, Repeat, Lock, ArrowLeftRight, Wifi, Signal } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useTranslations } from "next-intl";
-import { Suspense } from "react";
+import { Fragment, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { ethernetService } from "@/lib/api/ethernet";
@@ -54,11 +54,10 @@ import { DeleteLoopbackModal } from "@/components/interfaces/DeleteLoopbackModal
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";
 import { MacsecModal } from "@/components/interfaces/MacsecModal";
 import { DeleteMacsecModal } from "@/components/interfaces/DeleteMacsecModal";
-import { bridgeService, type BridgeInterface, type BridgeCapabilities, type BridgeVifConfig } from "@/lib/api/bridge";
+import { bridgeService, type BridgeInterface, type BridgeCapabilities } from "@/lib/api/bridge";
+import { bridgeAsVlanParent, bridgePorts, bridgeSubCapabilities } from "@/lib/api/bridge-save-ops";
 import { BridgeModal } from "@/components/interfaces/BridgeModal";
 import { DeleteBridgeModal } from "@/components/interfaces/DeleteBridgeModal";
-import { BridgeVifModal } from "@/components/interfaces/BridgeVifModal";
-import { DeleteBridgeVifModal } from "@/components/interfaces/DeleteBridgeVifModal";
 import { pppoeService, type PppoeInterface, type PppoeCapabilities } from "@/lib/api/pppoe";
 import { PppoeModal } from "@/components/interfaces/PppoeModal";
 import { DeletePppoeModal } from "@/components/interfaces/DeletePppoeModal";
@@ -123,6 +122,7 @@ function InterfacesPageInner() {
   const t = useTranslations("interfaces");
   const tc = useTranslations("common");
   const tVpp = useTranslations("vpp");
+  const tBridge = useTranslations("bridgeInterface");
   const vppSubTypeLabel = (st: VppSubType) => tVpp(`subTypes.${st}.label`);
   const [interfaces, setInterfaces] = useState<EthernetInterface[]>([]);
   const [capabilities, setCapabilities] = useState<EthernetCapabilities | null>(null);
@@ -575,16 +575,42 @@ function InterfacesPageInner() {
   const [bridgeInterfaces, setBridgeInterfaces] = useState<BridgeInterface[]>([]);
   const [bridgeCapabilities, setBridgeCapabilities] = useState<BridgeCapabilities | null>(null);
 
-  // Bridge Modal states
-  const [isCreateBridgeModalOpen, setIsCreateBridgeModalOpen] = useState(false);
+  // Bridge Modal states (subject kept after close, key per open, as above)
+  const [bridgeModalOpen, setBridgeModalOpen] = useState(false);
+  const [bridgeModalKey, setBridgeModalKey] = useState(0);
   const [editingBridge, setEditingBridge] = useState<BridgeInterface | null>(null);
+  const [deleteBridgeOpen, setDeleteBridgeOpen] = useState(false);
+  const [deleteBridgeKey, setDeleteBridgeKey] = useState(0);
   const [deletingBridge, setDeletingBridge] = useState<BridgeInterface | null>(null);
+  const openBridgeModal = (iface: BridgeInterface | null) => {
+    setEditingBridge(iface);
+    setBridgeModalKey((key) => key + 1);
+    setBridgeModalOpen(true);
+  };
+  const openDeleteBridge = (iface: BridgeInterface) => {
+    setDeletingBridge(iface);
+    setDeleteBridgeKey((key) => key + 1);
+    setDeleteBridgeOpen(true);
+  };
 
-  // Bridge VIF states
+  // Bridge VIF states: the shared VLAN dialogs, opened from the bridge row for that bridge alone.
   const [expandedBridges, setExpandedBridges] = useState<Set<string>>(new Set());
-  const [createVifForBridge, setCreateVifForBridge] = useState<string | null>(null);
-  const [editingVif, setEditingVif] = useState<{ bridge: string; vif: BridgeVifConfig } | null>(null);
-  const [deletingVif, setDeletingVif] = useState<{ bridge: string; vifId: string } | null>(null);
+  const [bridgeVif, setBridgeVif] = useState<{ bridge: BridgeInterface; existing: VlanRow | null } | null>(null);
+  const [bridgeVifOpen, setBridgeVifOpen] = useState(false);
+  const [bridgeVifKey, setBridgeVifKey] = useState(0);
+  const [deletingBridgeVif, setDeletingBridgeVif] = useState<VlanDeleteTarget | null>(null);
+  const [deleteBridgeVifOpen, setDeleteBridgeVifOpen] = useState(false);
+  const [deleteBridgeVifKey, setDeleteBridgeVifKey] = useState(0);
+  const openBridgeVif = (bridge: BridgeInterface, existing: VlanRow | null) => {
+    setBridgeVif({ bridge, existing });
+    setBridgeVifKey((key) => key + 1);
+    setBridgeVifOpen(true);
+  };
+  const openDeleteBridgeVif = (target: VlanDeleteTarget) => {
+    setDeletingBridgeVif(target);
+    setDeleteBridgeVifKey((key) => key + 1);
+    setDeleteBridgeVifOpen(true);
+  };
 
   const toggleBridgeExpand = (name: string) => {
     setExpandedBridges((prev) => {
@@ -711,6 +737,18 @@ function InterfacesPageInner() {
       const wirelessConfig = refresh
         ? deviceReadBefore.then((ok) => wirelessService.getConfig(!ok))
         : wirelessService.getConfig();
+      // True once a read before the bridge one has re-read the device.
+      const deviceReadLast: Promise<boolean> = deviceReadBefore.then(
+        (ok) =>
+          ok ||
+          wirelessConfig.then(
+            () => true,
+            () => false,
+          ),
+      );
+      // On a reload (a bridge or bridge VIF save just changed the device), after the reads above;
+      // it re-reads the device itself only when every one of them was refused.
+      const bridgeConfig = refresh ? deviceReadLast.then((ok) => bridgeService.getConfig(!ok)) : bridgeService.getConfig();
       const [configData, capabilitiesData, wgData, vxlanData, vxlanCapData, tunnelData, tunnelCapData, dummyData, dummyCapData, geneveData, geneveCapData, inputData, inputCapData, l2tpv3Data, l2tpv3CapData, loopbackData, loopbackCapData, macsecData, macsecCapData, bondingData, bondingCapData, bridgeData, bridgeCapData, pppoeData, pppoeCapData, pseudoEthernetData, pseudoEthernetCapData, sstpcData, sstpcCapData, virtualEthernetData, virtualEthernetCapData, vppData, vppCapData, vtiData, vtiCapData, wirelessData, wirelessCapData, wwanData, wwanCapData] = await Promise.all([
         reads.read("ethernet", ethernetConfig),
         reads.read("ethernet", ethernetService.getCapabilities()),
@@ -733,7 +771,7 @@ function InterfacesPageInner() {
         reads.read("macsec", macsecService.getCapabilities()),
         reads.read("bonding", bondingConfig),
         reads.read("bonding", bondingService.getCapabilities()),
-        reads.read("bridge", bridgeService.getConfig()),
+        reads.read("bridge", bridgeConfig),
         reads.read("bridge", bridgeService.getCapabilities()),
         reads.read("pppoe", pppoeService.getConfig()),
         reads.read("pppoe", pppoeService.getCapabilities()),
@@ -824,7 +862,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, bonding, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, bonding, bridge, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -890,9 +928,8 @@ function InterfacesPageInner() {
   const countNestedVlanInterfaces = <T extends {
     vif?: unknown[];
     vif_s?: Array<{ vif_c?: unknown[] }>;
-    vifs?: unknown[];
   }>(items: T[]) => items.reduce(
-    (total, iface) => total + 1 + (iface.vif?.length ?? 0) + (iface.vifs?.length ?? 0) +
+    (total, iface) => total + 1 + (iface.vif?.length ?? 0) +
       (iface.vif_s?.length ?? 0) + (iface.vif_s?.reduce((subTotal, vifS) => subTotal + (vifS.vif_c?.length ?? 0), 0) ?? 0),
     0
   );
@@ -2314,7 +2351,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "bonding") {
                     openBondingModal(null);
                   } else if (selectedType === "bridge") {
-                    setIsCreateBridgeModalOpen(true);
+                    openBridgeModal(null);
                   } else if (selectedType === "pppoe") {
                     openPppoeModal(null);
                   } else if (selectedType === "pseudo-ethernet") {
@@ -3909,10 +3946,10 @@ function InterfacesPageInner() {
                       <TableBody>
                         {filteredBridge.map((br) => {
                           const isExpanded = expandedBridges.has(br.name);
-                          const vifCount = br.vifs?.length ?? 0;
+                          const vifCount = br.vif.length;
                           return (
-                            <>
-                              <TableRow key={br.name} className="group">
+                            <Fragment key={br.name}>
+                              <TableRow className="group">
                                 <TableCell className="pr-0 pl-3">
                                   <Button
                                     variant="ghost"
@@ -3968,10 +4005,10 @@ function InterfacesPageInner() {
                                   <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
                                     {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
                                       <>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingBridge(br)} aria-label={tc("edit")}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openBridgeModal(br)} aria-label={tc("edit")} disabled={refreshing}>
                                           <Pencil className="h-3.5 w-3.5" />
                                         </Button>
-                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingBridge(br)} aria-label={tc("delete")}>
+                                        <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteBridge(br)} aria-label={tc("delete")} disabled={refreshing}>
                                           <Trash2 className="h-3.5 w-3.5" />
                                         </Button>
                                       </>
@@ -3980,13 +4017,13 @@ function InterfacesPageInner() {
                                 </TableCell>
                               </TableRow>
                               {isExpanded && (
-                                <TableRow key={`${br.name}-vifs`} className="hover:bg-transparent">
+                                <TableRow className="hover:bg-transparent">
                                   <TableCell colSpan={8} className="p-0">
                                     <div className="mx-4 mb-3 mt-1 rounded-lg border bg-muted/30">
                                       <div className="flex items-center justify-between px-4 py-2 border-b">
                                         <span className="text-xs font-medium text-muted-foreground uppercase tracking-wide">{t("bridge.vifSubInterfaces", { count: vifCount })}</span>
                                         {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
-                                          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => setCreateVifForBridge(br.name)}>
+                                          <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => openBridgeVif(br, null)} disabled={refreshing || !br.enable_vlan}>
                                             <Plus className="h-3 w-3 mr-1" /> {t("bridge.addVif")}
                                           </Button>
                                         )}
@@ -4004,7 +4041,7 @@ function InterfacesPageInner() {
                                             </TableRow>
                                           </TableHeader>
                                           <TableBody>
-                                            {br.vifs!.map((vif) => (
+                                            {br.vif.map((vif) => (
                                               <TableRow key={vif.vlan_id} className="group/vif hover:bg-muted/50">
                                                 <TableCell className="py-2 pl-4">
                                                   <code className="font-mono text-sm font-medium">{br.name}.{vif.vlan_id}</code>
@@ -4031,10 +4068,32 @@ function InterfacesPageInner() {
                                                   <div className="flex gap-1 opacity-0 group-hover/vif:opacity-100 transition-opacity justify-end">
                                                     {(canWrite(FeatureGroup.BRIDGE) || canWrite(FeatureGroup.INTERFACES)) && (
                                                       <>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6" onClick={() => setEditingVif({ bridge: br.name, vif })} aria-label={tc("edit")}>
+                                                        <Button
+                                                          variant="ghost"
+                                                          size="icon"
+                                                          className="h-6 w-6"
+                                                          onClick={() => openBridgeVif(br, { ...vif, parentInterface: br.name })}
+                                                          aria-label={tc("edit")}
+                                                          disabled={refreshing}
+                                                        >
                                                           <Pencil className="h-3 w-3" />
                                                         </Button>
-                                                        <Button variant="ghost" size="icon" className="h-6 w-6 text-destructive" onClick={() => setDeletingVif({ bridge: br.name, vifId: vif.vlan_id })} aria-label={tc("delete")}>
+                                                        <Button
+                                                          variant="ghost"
+                                                          size="icon"
+                                                          className="h-6 w-6 text-destructive"
+                                                          onClick={() =>
+                                                            openDeleteBridgeVif({
+                                                              level: "vif",
+                                                              parentInterface: br.name,
+                                                              vlanId: vif.vlan_id,
+                                                              description: vif.description,
+                                                              addresses: vif.addresses,
+                                                            })
+                                                          }
+                                                          aria-label={tc("delete")}
+                                                          disabled={refreshing}
+                                                        >
                                                           <Trash2 className="h-3 w-3" />
                                                         </Button>
                                                       </>
@@ -4046,13 +4105,15 @@ function InterfacesPageInner() {
                                           </TableBody>
                                         </Table>
                                       ) : (
-                                        <p className="text-sm text-muted-foreground px-4 py-3">{t("bridge.noVifs")}</p>
+                                        <p className="text-sm text-muted-foreground px-4 py-3">
+                                          {br.enable_vlan ? t("bridge.noVifs") : tBridge("vifNeedsVlanAware", { name: br.name })}
+                                        </p>
                                       )}
                                     </div>
                                   </TableCell>
                                 </TableRow>
                               )}
-                            </>
+                            </Fragment>
                           );
                         })}
                       </TableBody>
@@ -4779,54 +4840,67 @@ function InterfacesPageInner() {
       />
       {/* Bridge Modals */}
       <BridgeModal
-        open={isCreateBridgeModalOpen || !!editingBridge}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateBridgeModalOpen(false);
-            setEditingBridge(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingBridge(null);
-          loadData();
-        }}
+        key={bridgeModalKey}
+        open={bridgeModalOpen}
+        onOpenChange={setBridgeModalOpen}
+        onSuccess={reload}
         capabilities={bridgeCapabilities}
-        existingInterfaces={bridgeInterfaces.map((i) => i.name)}
+        others={bridgeInterfaces
+          .filter((i) => i.name !== editingBridge?.name)
+          .map((i) => ({ name: i.name, members: i.members.map((m) => m.name) }))}
+        bondMembers={bondingInterfaces.flatMap((b) => b.members)}
+        ports={bridgePorts([
+          ...interfaces,
+          ...bondingInterfaces,
+          ...bridgeInterfaces,
+          ...dummyInterfaces,
+          ...vxlanInterfaces,
+          ...geneveInterfaces,
+          ...l2tpv3Interfaces,
+          ...tunnelInterfaces,
+          ...macsecInterfaces,
+          ...pppoeInterfaces,
+          ...pseudoEthernetInterfaces,
+          ...sstpcInterfaces,
+          ...virtualEthernetInterfaces,
+          ...vtiInterfaces,
+          ...wireGuardInterfaces,
+          ...wirelessInterfaces,
+          ...wwanInterfaces,
+        ])}
         existing={editingBridge}
       />
       <DeleteBridgeModal
-        open={!!deletingBridge}
-        onOpenChange={(open) => !open && setDeletingBridge(null)}
-        onSuccess={() => {
-          setDeletingBridge(null);
-          loadData();
-        }}
+        key={deleteBridgeKey}
+        open={deleteBridgeOpen}
+        onOpenChange={setDeleteBridgeOpen}
+        onSuccess={reload}
         interfaceData={deletingBridge}
       />
-      <BridgeVifModal
-        open={!!createVifForBridge || !!editingVif}
-        onOpenChange={(open) => {
-          if (!open) {
-            setCreateVifForBridge(null);
-            setEditingVif(null);
-          }
-        }}
-        onSuccess={() => {
-          setCreateVifForBridge(null);
-          setEditingVif(null);
-          loadData();
-        }}
-        interfaceName={editingVif?.bridge ?? createVifForBridge ?? ""}
-        existingVlanIds={bridgeInterfaces.find((b) => b.name === (editingVif?.bridge ?? createVifForBridge))?.vifs?.map((v) => v.vlan_id) ?? []}
-        existing={editingVif?.vif ?? null}
-      />
-      <DeleteBridgeVifModal
-        open={!!deletingVif}
-        onOpenChange={(open) => { if (!open) setDeletingVif(null); }}
-        onSuccess={() => { setDeletingVif(null); loadData(); }}
-        interfaceName={deletingVif?.bridge ?? ""}
-        vlanId={deletingVif?.vifId ?? null}
-      />
+      {/* Bridge VIF Modals: the shared VLAN dialogs on the one bridge the row opened them for */}
+      {bridgeVif && (
+        <ComprehensiveVLANModal
+          key={bridgeVifKey}
+          level="vif"
+          open={bridgeVifOpen}
+          onOpenChange={setBridgeVifOpen}
+          onSuccess={reload}
+          existing={bridgeVif.existing}
+          parents={[bridgeAsVlanParent(bridgeVif.bridge)]}
+          service={bridgeService}
+          capabilities={bridgeSubCapabilities(bridgeCapabilities)}
+        />
+      )}
+      {deletingBridgeVif && (
+        <DeleteVLANModal
+          key={deleteBridgeVifKey}
+          open={deleteBridgeVifOpen}
+          onOpenChange={setDeleteBridgeVifOpen}
+          onSuccess={reload}
+          target={deletingBridgeVif}
+          service={bridgeService}
+        />
+      )}
     </AppLayout>
   );
 }

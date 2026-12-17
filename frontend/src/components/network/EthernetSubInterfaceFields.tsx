@@ -3,7 +3,7 @@
 /**
  * Fields every ethernet level shares (the interface and its vif, vif-s and
  * vif-c): addresses, IPv4/IPv6 settings, DHCP/DHCPv6 client options with
- * prefix delegation, and mirroring/redirect. The ethernet, bonding,
+ * prefix delegation, and mirroring/redirect. The ethernet, bonding, bridge,
  * pseudo-ethernet, virtual-ethernet, WWAN, wireless, OpenVPN and VLAN dialogs
  * render the ones their level has; the ethernet and bonding dialogs also the
  * EAPoL fields. Strings come from the `ethernet` catalog.
