@@ -1124,7 +1124,8 @@ const DHCPV6_ADDRESS = "dhcpv6";
 
 /**
  * An MTU below the IPv6 minimum while IPv6 is on (no `no-default-link-local`,
- * or an IPv6 address, `dhcpv6`, EUI-64 prefix or SLAAC), as a problem. Runs
+ * or an IPv6 address, `dhcpv6`, EUI-64 prefix, SLAAC or interface
+ * identifier), as a problem. Runs
  * only when this save changes one of those leaves (`stored`: the loaded form,
  * normalized; null on create), so a stored state does not hold an unrelated
  * edit up.
@@ -1136,6 +1137,7 @@ export function mtuNeedsIpv6OffProblem(stored: SubForm | null, n: SubForm): Ethe
     eui64: f.ipv6.address_eui64,
     autoconf: f.ipv6.address_autoconf,
     noDefaultLinkLocal: f.ipv6.address_no_default_link_local,
+    interfaceIdentifier: Boolean(f.ipv6.address_interface_identifier),
   });
   if (stored && JSON.stringify(state(stored)) === JSON.stringify(state(n))) return null;
   return mtuBelowIpv6Minimum(state(n), [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", "basic", { min: IPV6_MIN_MTU }) : null;
@@ -1222,6 +1224,9 @@ export function vlanProblem(
   const stored = original ? normalizeVlan(vlanForm(original, { parent: n.parent, sVlanId: n.s_vlan_id })) : null;
   const shared = subProblem(stored, n, caps, caps.rules);
   if (shared) return shared;
+  // Every parent's VLAN levels refuse it (a virtual-ethernet one at apply, not verify).
+  const ipv6Off = mtuNeedsIpv6OffProblem(stored, n);
+  if (ipv6Off) return ipv6Off;
   if (n.mtu) {
     // A vif-c is capped by its vif-s only when the vif-s sets an MTU; otherwise by the parent.
     const sMtu = setMtu(sVlan?.mtu);

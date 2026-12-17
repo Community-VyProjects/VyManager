@@ -146,7 +146,7 @@
     "hwIdInvalid": "硬件 ID 必须是类似 00:11:22:33:44:55 的 MAC 地址。",
     "mtuAboveParent": "{vlan} 的 MTU 不能超过 {parent} 的 MTU（{mtu}）。",
     "mtuBelowVlan": "MTU 不能低于 {vlan} 的 MTU（{mtu}）。",
-    "mtuNeedsIpv6Off": "MTU 低于 {min} 时必须关闭 IPv6：设置“不使用默认链路本地地址”，并移除 IPv6 地址、DHCPv6、EUI-64 前缀和 SLAAC。",
+    "mtuNeedsIpv6Off": "MTU 低于 {min} 时必须关闭 IPv6：设置“不使用默认链路本地地址”，并移除 IPv6 地址、DHCPv6、EUI-64 前缀、SLAAC 和接口标识符。",
     "speedDuplexMismatch": "速率和双工必须同时为自动或同时指定。",
     "mirrorWithRedirect": "镜像和重定向不能同时使用。",
     "clientIdInvalid": "客户端 ID 只能包含字母、数字、空格、“.”、“-”和“_”，或以冒号分隔的十六进制字节。",

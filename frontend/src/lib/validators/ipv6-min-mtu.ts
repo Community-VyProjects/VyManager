@@ -12,11 +12,14 @@ export interface Ipv6MtuState {
   eui64: string[];
   autoconf: boolean;
   noDefaultLinkLocal: boolean;
+  /** An `ipv6 address interface-identifier` is set (1.5). Unset: not read. */
+  interfaceIdentifier?: boolean;
 }
 
 /**
  * True when the MTU is below the IPv6 minimum while IPv6 is on: no
- * `no-default-link-local`, or an IPv6 address, EUI-64 prefix or SLAAC.
+ * `no-default-link-local`, or an IPv6 address, EUI-64 prefix, SLAAC or
+ * interface identifier.
  * `ipv6Keywords`: the `address` keywords that count as an IPv6 address
  * (`dhcpv6` where the lab proved it); unset: static IPv6 addresses only.
  */
@@ -26,6 +29,7 @@ export function mtuBelowIpv6Minimum(state: Ipv6MtuState, ipv6Keywords: readonly 
     !state.noDefaultLinkLocal ||
     state.addresses.some((a) => a.includes(":") || ipv6Keywords.includes(a)) ||
     state.eui64.length > 0 ||
-    state.autoconf
+    state.autoconf ||
+    state.interfaceIdentifier === true
   );
 }

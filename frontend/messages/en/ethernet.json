@@ -146,7 +146,7 @@
     "hwIdInvalid": "The hardware ID must be a MAC address like 00:11:22:33:44:55.",
     "mtuAboveParent": "The MTU of {vlan} cannot exceed the MTU of {parent} ({mtu}).",
     "mtuBelowVlan": "The MTU cannot be lower than the MTU of {vlan} ({mtu}).",
-    "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No default link-local address and remove IPv6 addresses, DHCPv6, EUI-64 prefixes and SLAAC.",
+    "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No default link-local address and remove IPv6 addresses, DHCPv6, EUI-64 prefixes, SLAAC and the interface identifier.",
     "speedDuplexMismatch": "Speed and duplex must both be auto or both be set.",
     "mirrorWithRedirect": "Mirroring and redirect cannot be used together.",
     "clientIdInvalid": "The client ID may hold letters, digits, spaces, '.', '-' and '_', or colon-separated hex bytes.",

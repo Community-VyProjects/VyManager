@@ -674,6 +674,11 @@ describe("ethernetProblem", () => {
       f.ipv6.address_no_default_link_local = true;
       f.addresses = ["dhcpv6"];
     })), "mtuNeedsIpv6Off");
+    assert.equal(key(check((f) => {
+      f.mtu = "1279";
+      f.ipv6.address_no_default_link_local = true;
+      f.ipv6.address_interface_identifier = "::1";
+    })), "mtuNeedsIpv6Off");
     assert.equal(check((f) => { f.mtu = "1280"; }), null);
     // A stored state the rule would refuse does not hold an unrelated edit up.
     const stored = eth({ mtu: "1279" });
@@ -778,6 +783,23 @@ describe("vlanProblem", () => {
     assert.equal(key(create("vif", () => {})), "range");
     assert.equal(key(create("vif", (v) => { v.vlan_id = "4095"; })), "range");
     assert.equal(key(create("vif", (v) => { v.vlan_id = "11"; }, null)), "capabilitiesMissing");
+  });
+
+  it("needs IPv6 off on a VLAN below the IPv6 minimum MTU", () => {
+    assert.deepEqual(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "1279"; }), {
+      key: "mtuNeedsIpv6Off",
+      area: "basic",
+      values: { min: 1280 },
+    });
+    assert.equal(create("vif", (v) => { v.vlan_id = "11"; v.mtu = "1279"; v.ipv6.address_no_default_link_local = true; }), null);
+    assert.equal(key(create("vif-c", (v) => {
+      v.vlan_id = "31";
+      v.mtu = "1279";
+      v.ipv6.address_no_default_link_local = true;
+      v.ipv6.address_interface_identifier = "::1";
+    })), "mtuNeedsIpv6Off");
+    const stored = vifC({ mtu: "1279" });
+    assert.equal(vlanProblem("vif-c", stored, editVlan(vlanForm(stored, { parent: "eth1", sVlanId: "200" }), (v) => { v.description = "x"; }), SUB15, [parent]), null);
   });
 
   it("keeps vif and vif-s ids apart on one parent", () => {

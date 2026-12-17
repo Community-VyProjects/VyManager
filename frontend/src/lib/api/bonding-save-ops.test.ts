@@ -499,6 +499,7 @@ describe("bondingProblem", () => {
     assert.deepEqual(create((f) => { f.mtu = "1279"; }), { key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
     assert.equal(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; }), null);
     assert.equal(key(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; f.addresses = ["dhcpv6"]; })), "mtuNeedsIpv6Off");
+    assert.equal(key(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; f.ipv6.address_interface_identifier = "::1"; })), "mtuNeedsIpv6Off");
     assert.deepEqual(create((f) => { f.mtu = "67"; }), { key: "range", area: "basic", field: "mtu", values: { min: 68, max: 16000 } });
   });
 
