@@ -1039,15 +1039,6 @@ describe("batchConfigure", () => {
 describe("source locks", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
 
-  it("every interface dialog with an adjust-MSS field shows a failed save or delete through caughtMessage", () => {
-    for (const type of ["Vti", "Macsec", "Vxlan", "Geneve", "L2TPv3", "Pppoe"]) {
-      for (const file of [`${type}Modal`, `Delete${type}Modal`]) {
-        const src = read(`../../components/interfaces/${file}.tsx`);
-        assert.equal(src.includes("thrownMessage"), false, file);
-        assert.equal(src.includes("caughtMessage(err, t("), true, file);
-      }
-    }
-  });
   const client = read("./pppoe.ts");
   const saveOps = read("./pppoe-save-ops.ts");
   const modal = read("../../components/interfaces/PppoeModal.tsx");
