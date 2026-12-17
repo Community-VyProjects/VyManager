@@ -21,7 +21,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { OspfArea, OspfInterface, OspfCapabilities } from "@/lib/api/ospf";
@@ -54,6 +53,8 @@ interface OspfInterfaceModalProps {
   areas: OspfArea[];
   /** Interfaces already under this OSPF instance; Add does not offer them. */
   interfaces: OspfInterface[];
+  /** When set (a VRF), Add offers only these interfaces: the VRF's members. */
+  memberInterfaces?: string[];
 }
 
 const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
@@ -68,6 +69,7 @@ export function OspfInterfaceModal({
   bfdProfileNames,
   areas,
   interfaces,
+  memberInterfaces,
 }: OspfInterfaceModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
@@ -245,7 +247,7 @@ export function OspfInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-6 pb-2">
             <div className="space-y-4">
               <div className="space-y-2">
@@ -259,7 +261,11 @@ export function OspfInterfaceModal({
                   interfaces={
                     isEditMode
                       ? availableInterfaces
-                      : availableInterfaces.filter((i) => !configuredInterfaces.includes(i.name))
+                      : availableInterfaces.filter(
+                          (i) =>
+                            !configuredInterfaces.includes(i.name) &&
+                            (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+                        )
                   }
                 />
               </div>
@@ -386,7 +392,7 @@ export function OspfInterfaceModal({
 
             <OspfAuthFields idPrefix="ospf-iface" draft={auth} onChange={setAuth} modes={authModes} />
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">

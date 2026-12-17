@@ -40,6 +40,7 @@ export function VrfIsisTab({ vrf, capabilities, canWrite, onRefresh }: VrfIsisTa
           config: isis.config,
           capabilities: capabilities.isis,
           canWrite,
+          interfaces: vrf.interfaces,
           text: {
             overviewDescription: t("isis.overviewDescription", { vrf: vrf.name }),
             settingsTitle: t("isis.settingsTitle"),

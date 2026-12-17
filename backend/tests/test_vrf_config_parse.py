@@ -570,3 +570,29 @@ def test_vrf_dhcpv6_uses_the_global_dhcpv6_parse():
     }
     assert get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["dhcpv6"] == expected
     assert _vrf_config(tree)["dhcpv6"] == expected
+
+
+def test_instances_list_their_member_interfaces():
+    """A VRF routing protocol takes only interfaces bound to the VRF, so each
+    instance names its members, sub-interfaces as the kernel names them."""
+    tree = {
+        "interfaces": {
+            "ethernet": {
+                "eth1": {"vrf": "BLUE"},
+                "eth2": {
+                    "vif": {"10": {"vrf": "BLUE"}, "20": {}},
+                    "vif-s": {"100": {"vrf": "RED", "vif-c": {"200": {"vrf": "BLUE"}}}},
+                },
+                "eth3": {},
+            },
+            "dummy": {"dum0": {"vrf": "RED"}, "dum1": None},
+            "loopback": {"lo": {}},
+        },
+        "vrf": {"name": {"BLUE": {"table": "100"}, "RED": {"table": "200"}, "GREEN": {"table": "300"}}},
+    }
+    for version in ("1.4", "1.5"):
+        instances = {i["name"]: i for i in get_vrf_mapper(version).parse_config(tree)["instances"]}
+        assert instances["BLUE"]["interfaces"] == ["eth1", "eth2.10", "eth2.100.200"]
+        assert instances["RED"]["interfaces"] == ["dum0", "eth2.100"]
+        assert instances["GREEN"]["interfaces"] == []
+    assert _vrf_config(tree)["interfaces"] == ["eth1", "eth2.10", "eth2.100.200"]

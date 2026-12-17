@@ -346,7 +346,7 @@ def test_capability_lists_match_the_labs():
         assert caps["redistribute"]["metric_types"] == ["1", "2"]
         assert caps["segment_routing"]["prefix_flags"] == ["explicit-null", "no-php-flag"]
         assert caps["default_information"]["metric_types"] == ["1", "2"]
-        assert caps["access_list"]["export_values"] == ["bgp", "connected", "kernel", "rip", "static"]
+        assert caps["access_list"]["export_values"] == ["bgp", "connected", "isis", "kernel", "rip", "static"]
         assert caps["ldp_sync"]["supported"] is True
 
 
@@ -441,3 +441,30 @@ def test_bfd_profile_name_follows_the_lab(name):
 
 def test_bfd_profile_name_the_lab_takes():
     assert _run("1.5", "set_interface_bfd_profile", ("eth0", "-_aZ9" + "x" * 27))[0][1][-1] == "-_aZ9" + "x" * 27
+
+
+# Ops whose value is one of a mapper allowed list: (op, leading args, list accessor, error key).
+CHOICE_OPS = [
+    ("set_abr_type", (), "abr_types", "abr_type"),
+    ("set_area_type_nssa_translate", ("0",), "nssa_translate_values", "translate"),
+    ("set_area_authentication", ("0",), "area_authentication_values", "authentication"),
+    ("set_area_shortcut", ("0",), "area_shortcut_values", "shortcut"),
+    ("set_interface_network", ("eth0",), "network_types", "network"),
+    ("set_redistribute_metric_type", ("connected",), "metric_types", "metric_type"),
+    ("set_redistribute_table_metric_type", ("100",), "metric_types", "metric_type"),
+    ("set_default_information_originate_metric_type", (), "metric_types", "metric_type"),
+    ("set_access_list_export", ("10",), "access_list_export_values", "export"),
+]
+
+
+@pytest.mark.parametrize("op, lead, accessor, key", CHOICE_OPS, ids=[row[0] for row in CHOICE_OPS])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_enumerated_values_come_from_the_mapper_list(version, op, lead, accessor, key):
+    builder = OspfBatchBuilder(version=version)
+    allowed = getattr(builder.m, accessor)()
+    for value in allowed:
+        assert _run(version, op, (*lead, value))[0][1][-1] == value
+    for bad in ("", "bogus", allowed[0] + " x"):
+        with pytest.raises(ValueError, match=f"^{key} must be one of "):
+            getattr(builder, op)(*lead, bad)
+    assert builder.is_empty()

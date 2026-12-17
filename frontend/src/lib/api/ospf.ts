@@ -218,7 +218,7 @@ export interface OspfConfig {
   capability_opaque: boolean;
 }
 
-export interface OspfFeature {
+interface OspfFeature {
   supported: boolean;
   description: string;
 }
@@ -317,8 +317,8 @@ export class OspfService {
    * POST one batch. A rejected commit comes back as HTTP 200 with
    * ``success: false``; that throws ``rejectedCommit`` (the device error under
    * ``details.detail``, which ``caughtMessage`` shows) so the caller stays
-   * open. An empty batch is not sent. Callers reload with getConfig(true),
-   * which re-reads the device.
+   * open. An empty batch is not sent. Callers reload through their host
+   * (getConfig(true) on the OSPF page, the VRF reload in a VRF).
    */
   async batchConfigure(operations: OspfBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;

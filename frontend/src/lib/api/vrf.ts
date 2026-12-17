@@ -170,6 +170,8 @@ export interface VrfInstance {
   disabled: boolean;
   table: number | null;
   vni: number | null;
+  /** Interfaces bound to this VRF; its routing protocols take only these. */
+  interfaces: string[];
   ip: VrfIpSettings;
   ipv6: VrfIpSettings;
   protocols: string[];

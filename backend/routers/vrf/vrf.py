@@ -186,6 +186,8 @@ class VrfInstance(BaseModel):
     disabled: bool = False
     table: Optional[int] = None
     vni: Optional[int] = None
+    # Interfaces bound to this VRF; its routing protocols take only these.
+    interfaces: List[str] = []
     ip: VrfIpSettings = VrfIpSettings()
     ipv6: VrfIpSettings = VrfIpSettings()
     protocols: List[str] = []

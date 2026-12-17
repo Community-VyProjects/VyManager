@@ -40,6 +40,7 @@ export function VrfOspfTab({ vrf, capabilities, canWrite, onRefresh }: VrfOspfTa
           config: ospf.config,
           capabilities: capabilities.ospf,
           canWrite,
+          interfaces: vrf.interfaces,
           text: {
             overviewDescription: t("ospf.overviewDescription", { vrf: vrf.name }),
             deleteDescription: t("ospf.deleteDescription", { vrf: vrf.name }),

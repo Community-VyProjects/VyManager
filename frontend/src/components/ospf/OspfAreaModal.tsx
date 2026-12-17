@@ -21,7 +21,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import type { OspfArea, OspfCapabilities, OspfInterface } from "@/lib/api/ospf";
@@ -287,7 +286,7 @@ export function OspfAreaModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-4 pb-2">
             <div className="space-y-2">
               <Label htmlFor="ospf-area-id">{t("fields.areaId")}</Label>
@@ -513,7 +512,7 @@ export function OspfAreaModal({
               ))}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">

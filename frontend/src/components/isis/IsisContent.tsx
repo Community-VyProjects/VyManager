@@ -65,6 +65,7 @@ import { bfdService } from "@/lib/api/bfd";
 import { prefixListService } from "@/lib/api/prefix-list";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { IsisInterfaceModal } from "./IsisInterfaceModal";
 import { IsisRedistributeModal } from "./IsisRedistributeModal";
@@ -109,6 +110,8 @@ interface IsisScope {
   config: IsisConfig;
   capabilities: IsisCapabilities;
   canWrite: boolean;
+  /** The only interfaces IS-IS can take here (a VRF's members). */
+  interfaces: string[];
   /** The host's words where the page's own text says "global" or names the router. */
   text: { overviewDescription: string; settingsTitle: string; deleteDescription: string };
   /** Re-reads the device; ``config`` then arrives as a new prop. */
@@ -134,6 +137,8 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
   const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  /** Pick lists that failed to load for a reason other than a 403. */
+  const [listErrors, setListErrors] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState("overview");
 
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
@@ -179,22 +184,32 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
         setConfig(configData);
         setCapabilities(capsData);
       }
-      // Pick lists need their own permissions; a failure leaves the list empty.
+      // Pick lists come from features with their own permissions. A 403
+      // leaves the list empty without a message; any other failure says so.
+      const failed: string[] = [];
+      const listed = <T,>(load: Promise<T[]>, message: string) =>
+        load.catch((err: unknown) => {
+          if ((err as ApiError).status !== 403) failed.push(message);
+          return [] as T[];
+        });
       const [rmNames, bfdNames, plNames, ifaces] = await Promise.all([
-        routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)).catch(() => []),
-        bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)).catch(() => []),
-        prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)).catch(() => []),
-        showService
-          .getAllInterfaces()
-          .then((res) => [...res.interfaces].sort((a, b) => a.name.localeCompare(b.name)))
-          .catch(() => [] as InterfaceName[]),
+        listed(routeMapService.getConfig().then((c) => c.route_maps.map((rm) => rm.name)), t("page.loadRouteMapsFailed")),
+        listed(bfdService.getConfig().then((c) => c.profiles.map((p) => p.name)), t("page.loadBfdProfilesFailed")),
+        listed(prefixListService.getConfig().then((c) => c.ipv4_lists.map((pl) => pl.name)), t("page.loadPrefixListsFailed")),
+        listed<InterfaceName>(
+          showService
+            .getAllInterfaces()
+            .then((res) => [...res.interfaces].sort((a, b) => a.name.localeCompare(b.name))),
+          t("page.loadInterfacesFailed"),
+        ),
       ]);
       setRouteMapNames(rmNames);
       setBfdProfileNames(bfdNames);
       setPrefixListNames(plNames);
       setInterfaces(ifaces);
+      setListErrors(failed);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
@@ -454,6 +469,17 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
             <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm flex items-start gap-2">
               <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
               <pre className="whitespace-pre-wrap font-sans">{error}</pre>
+            </div>
+          )}
+
+          {listErrors.length > 0 && (
+            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
+              {listErrors.map((message) => (
+                <p key={message} className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  {message}
+                </p>
+              ))}
             </div>
           )}
 
@@ -1018,6 +1044,7 @@ export function IsisContent({ scope }: { scope?: IsisScope }) {
           capabilities={capabilities}
           interfaces={interfaces}
           configuredInterfaces={config?.interfaces.map((i) => i.name) ?? []}
+          memberInterfaces={scope?.interfaces}
           bfdProfileNames={bfdProfileNames}
           needsNet={!config?.global_config.net}
         />

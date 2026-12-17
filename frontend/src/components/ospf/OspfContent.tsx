@@ -80,6 +80,8 @@ interface OspfScope {
   config: OspfConfig;
   capabilities: OspfCapabilities;
   canWrite: boolean;
+  /** The only interfaces OSPF can take here (a VRF's members). */
+  interfaces: string[];
   /** The host's words where the page's own text says "global" or names the router. */
   text: { overviewDescription: string; deleteDescription: string };
   /** Re-reads the device; ``config`` then arrives as a new prop. */
@@ -275,7 +277,6 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
   const handleUpdateArea = async (area: OspfArea) => {
     if (!editingArea) return;
     await service.updateArea(editingArea, area, vlRetransmitWindow);
-    setEditingArea(null);
     await reload();
   };
 
@@ -298,7 +299,6 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
   const handleUpdateInterface = async (iface: OspfInterface) => {
     if (!editingIface) return;
     await service.updateInterface(editingIface, iface, ifaceRetransmitWindow);
-    setEditingIface(null);
     await reload();
   };
 
@@ -319,7 +319,6 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
     } else {
       await service.addRedistribute(entry);
     }
-    setEditingRedist(null);
     await reload();
   };
 
@@ -496,7 +495,6 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
       const pending = ospfRouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
       if (pending.problem) {
         setGrRouterIdError(t(`advanced.${pending.problem}`));
-        setAdvancedError(t(`advanced.${pending.problem}`));
         return;
       }
       helperRouterIds = pending.ids;
@@ -741,7 +739,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                     </div>
                   ) : (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setOverviewEditing(false); setOverviewError(null); }}>
+                      <Button size="sm" variant="outline" onClick={() => { setOverviewEditing(false); setOverviewError(null); }} disabled={overviewSaving}>
                         {tc("cancel")}
                       </Button>
                       <Button size="sm" onClick={saveOverview} disabled={overviewSaving}>
@@ -754,7 +752,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
               </div>
 
               {overviewError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
                   {overviewError}
                 </div>
               )}
@@ -898,7 +896,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                           </Button>
                         ) : (
                           <div className="flex gap-2">
-                            <Button size="sm" variant="outline" onClick={() => { setDiEditing(false); setDiError(null); }}>
+                            <Button size="sm" variant="outline" onClick={() => { setDiEditing(false); setDiError(null); }} disabled={diSaving}>
                               {tc("cancel")}
                             </Button>
                             <Button size="sm" onClick={saveDI} disabled={diSaving}>
@@ -967,7 +965,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                       </div>
                     </div>
                     {diError && (
-                      <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+                      <div className="mt-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
                         {diError}
                       </div>
                     )}
@@ -1380,7 +1378,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
                     </Button>
                   ) : (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setAdvancedEditing(false); setAdvancedError(null); setGrRouterIdError(null); }}>
+                      <Button size="sm" variant="outline" onClick={() => { setAdvancedEditing(false); setAdvancedError(null); setGrRouterIdError(null); }} disabled={advancedSaving}>
                         {tc("cancel")}
                       </Button>
                       <Button size="sm" onClick={saveAdvanced} disabled={advancedSaving}>
@@ -1393,7 +1391,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
               </div>
 
               {advancedError && (
-                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+                <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
                   {advancedError}
                 </div>
               )}
@@ -1773,7 +1771,11 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
       {/* Modals */}
       <OspfAreaModal
         open={areaModalOpen}
-        onOpenChange={setAreaModalOpen}
+        onOpenChange={(open) => {
+          setAreaModalOpen(open);
+          // Cleared on close, not after the save: the open form keeps its row while the reload runs.
+          if (!open) setEditingArea(null);
+        }}
         onSubmit={editingArea ? handleUpdateArea : handleCreateArea}
         existingArea={editingArea}
         accessListNames={accessListNames}
@@ -1785,13 +1787,17 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
 
       <OspfInterfaceModal
         open={ifaceModalOpen}
-        onOpenChange={setIfaceModalOpen}
+        onOpenChange={(open) => {
+          setIfaceModalOpen(open);
+          if (!open) setEditingIface(null);
+        }}
         onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
         existingInterface={editingIface}
         capabilities={capabilities}
         bfdProfileNames={bfdProfileNames}
         areas={config?.areas ?? []}
         interfaces={config?.interfaces ?? []}
+        memberInterfaces={scope?.interfaces}
       />
 
       <OspfRedistributeModal

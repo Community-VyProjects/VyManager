@@ -76,6 +76,7 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "bind_to_all": "bind-to-all" in vrf_config,
         "instances": parse_vrf_instances(
             vrf_config.get("name", {}),
+            parse_vrf_members(full_config.get("interfaces")),
             static_mapper,
             dhcp_mapper,
             dhcpv6_mapper,
@@ -87,6 +88,35 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
             segment_routing,
         ),
     }
+
+
+def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
+    """Interface names bound to each VRF (``interfaces <type> <if> [vif ...] vrf <vrf>``).
+
+    A VRF routing protocol takes only its member interfaces, so the VRF tabs
+    offer those. Sub-interfaces are named as the kernel names them:
+    ``<if>.<vif>``, ``<if>.<vif-s>`` and ``<if>.<vif-s>.<vif-c>``.
+    """
+    members: Dict[str, List[str]] = {}
+
+    def visit(name: str, node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        vrf = node.get("vrf")
+        if isinstance(vrf, str):
+            members.setdefault(vrf, []).append(name)
+        for key in ("vif", "vif-s", "vif-c"):
+            children = node.get(key)
+            if isinstance(children, dict):
+                for child, child_node in children.items():
+                    visit(f"{name}.{child}", child_node)
+
+    if isinstance(interfaces_config, dict):
+        for entries in interfaces_config.values():
+            if isinstance(entries, dict):
+                for name, node in entries.items():
+                    visit(name, node)
+    return {vrf: sorted(names) for vrf, names in members.items()}
 
 
 def _mask_path(node: Any, path: Tuple[str, ...]) -> Any:
@@ -332,6 +362,7 @@ def parse_dhcpv6_config(
 
 def parse_vrf_instances(
     names_raw: dict,
+    members: Dict[str, List[str]],
     static_mapper: StaticRoutesMapper,
     dhcp_mapper: DHCPServerMapper,
     dhcpv6_mapper: DHCPv6ServerMapper,
@@ -381,6 +412,7 @@ def parse_vrf_instances(
                 "disabled": "disable" in vrf_config,
                 "table": int(vrf_config["table"]) if vrf_config.get("table") else None,
                 "vni": int(vrf_config["vni"]) if vrf_config.get("vni") else None,
+                "interfaces": members.get(vrf_name, []),
                 "ip": parse_ip_settings(vrf_config, "ip"),
                 "ipv6": parse_ip_settings(vrf_config, "ipv6"),
                 "protocols": protocols,

@@ -63,17 +63,12 @@ def test_ui_schema_protocol_ops_resolve():
 
     root = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "vrf" / "schema"
     ops = set()
-    del_ops = set()
     for path in root.glob("*.ts"):
-        text = path.read_text()
-        # A delOp is only ever sent as delete_<op>; every other op name is
-        # sent as set_ and (clearing the field or entity) delete_.
-        for del_prefix, op in re.findall(r"(delOp:\s*\")?(vrf_(?:ospf|ospfv3)[a-z0-9_]*)", text):
-            (del_ops if del_prefix else ops).add(op)
+        # Every op name is sent as set_ and (clearing the field or entity) delete_.
+        ops.update(re.findall(r"vrf_(?:ospf|ospfv3)[a-z0-9_]*", path.read_text()))
     builder = VrfBatchBuilder("1.5")
     missing = []
     names = [verb + op for op in sorted(ops) for verb in ("set_", "delete_")]
-    names += ["delete_" + op for op in sorted(del_ops - ops)]
     for name in names:
         try:
             getattr(builder, name)

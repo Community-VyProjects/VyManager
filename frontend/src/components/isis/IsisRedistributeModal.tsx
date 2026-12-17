@@ -22,7 +22,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { Loader2, AlertCircle } from "lucide-react";
 import type { IsisCapabilities, IsisRedistributeEntry } from "@/lib/api/isis";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
   ISIS_FAMILIES,
   ISIS_ROUTE_METRIC,
@@ -98,7 +98,7 @@ export function IsisRedistributeModal({
       await onSubmit(family, original, form);
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || t("redistributeModal.saveFailed"));
+      setError(caughtMessage(err, t("redistributeModal.saveFailed")));
     } finally {
       setSaving(false);
     }

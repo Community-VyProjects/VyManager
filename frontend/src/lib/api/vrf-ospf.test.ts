@@ -186,6 +186,14 @@ describe("OSPF screen as the VRF tab", () => {
     assert.doesNotMatch(content, /\.catch\(\(\) => \[\]\)/);
     assert.doesNotMatch(ifaceModal, /\.catch\(\(\) => setAvailableInterfaces\(\[\]\)\)/);
   });
+
+  it("offers only the VRF's member interfaces on Add", () => {
+    // The daemon refuses an interface that is not a member of the VRF.
+    assert.match(content, /memberInterfaces=\{scope\?\.interfaces\}/);
+    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)/);
+    const tab = readFileSync(join(OSPF_DIR, "..", "vrf", "VrfOspfTab.tsx"), "utf8");
+    assert.match(tab, /interfaces: vrf\.interfaces,/);
+  });
 });
 
 describe("OSPF dialogs", () => {
@@ -210,7 +218,9 @@ describe("OSPF dialogs", () => {
     for (const file of ["OspfAreaModal.tsx", "OspfInterfaceModal.tsx"]) {
       const src = readFileSync(join(OSPF_DIR, file), "utf8");
       assert.match(src, /<DialogContent className="max-w-\w+ max-h-\[85vh\] flex flex-col overflow-hidden">/, file);
-      assert.match(src, /<ScrollArea className="flex-1 min-h-0 pr-4">/, file);
+      // A Radix ScrollArea viewport has no height to fill here, so it neither scrolls nor clips.
+      assert.match(src, /<div className="flex-1 min-h-0 overflow-y-auto pr-4">/, file);
+      assert.doesNotMatch(src, /<ScrollArea\b/, file);
     }
   });
 });

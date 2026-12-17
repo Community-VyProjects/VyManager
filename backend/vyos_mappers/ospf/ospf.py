@@ -87,7 +87,7 @@ class OspfMapper(BaseFeatureMapper):
         return ["explicit-null", "no-php-flag"]
 
     def access_list_export_values(self) -> List[str]:
-        return ["bgp", "connected", "kernel", "rip", "static"]
+        return ["bgp", "connected", "isis", "kernel", "rip", "static"]
 
     def authentication_modes(self) -> List[str]:
         """Interface and virtual-link authentication modes. 1.5 adds null."""
