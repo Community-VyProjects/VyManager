@@ -24,7 +24,8 @@ import {
 } from "@/lib/api/mpls-save-ops";
 import type { InterfaceName } from "@/lib/api/show";
 import { thrownMessage } from "@/lib/api-error";
-import { InterfaceListStatus, MplsErrorLine } from "./MplsFields";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { InterfaceListStatus } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -134,7 +135,7 @@ export function MplsLdpSetupModal({ open, onOpenChange, interfaces, interfacesLo
           </div>
         </div>
 
-        <MplsErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

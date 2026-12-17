@@ -22,7 +22,8 @@ import {
   type MplsLdpNeighborDraft,
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsErrorLine, MplsNumberField, MplsReadOnlyValue } from "./MplsFields";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { MplsNumberField, MplsReadOnlyValue } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -127,7 +128,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
           />
         </div>
 
-        <MplsErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
+        <FormErrorLine message={problem ? t(`problems.${problem.key}`, problem.values) : error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

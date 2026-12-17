@@ -32,7 +32,7 @@ import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { failedSaveMessage } from "./save-results";
+import { failedSaveMessage } from "@/lib/failed-save-message";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
 const DIFF_LOAD_FAILED = "__diff_load_failed__";
@@ -68,6 +68,9 @@ export function ArchiveRestoreModal({
   const [search, setSearch] = useState("");
 
   const [selected, setSelected] = useState<string | null>(null);
+  // The typed name, and the name the user committed with Enter or by leaving the field: only the
+  // committed one is diffed and restored, so typing does not fetch a diff per keystroke.
+  const [manualInput, setManualInput] = useState("");
   const [manualFilename, setManualFilename] = useState("");
 
   // The last diff answer and the file it is for; a different file reads as still loading.
@@ -223,6 +226,7 @@ export function ArchiveRestoreModal({
                           )}
                           onClick={() => {
                             setSelected(f.filename);
+                            setManualInput("");
                             setManualFilename("");
                           }}
                         >
@@ -245,10 +249,15 @@ export function ArchiveRestoreModal({
               <div className="flex-shrink-0 space-y-1 pt-2 border-t">
                 <p className="text-xs text-muted-foreground">{t("archive.manualEntry")}</p>
                 <Input
-                  value={manualFilename}
+                  value={manualInput}
                   onChange={(e) => {
-                    setManualFilename(e.target.value);
+                    setManualInput(e.target.value);
+                    setManualFilename("");
                     setSelected(null);
+                  }}
+                  onBlur={() => setManualFilename(manualInput)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") setManualFilename(manualInput);
                   }}
                   placeholder="config.boot-hostname.20250101_120000"
                   className="font-mono text-xs h-8"

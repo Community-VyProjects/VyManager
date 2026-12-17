@@ -20,7 +20,7 @@ import { useToast } from "@/hooks/useToast";
 import { beginSave } from "@/lib/pending-signal";
 import { thrownMessage } from "@/lib/api-error";
 import type { VyOSResponse } from "@/lib/api/system-settings";
-import { failedSaveMessage } from "./save-results";
+import { failedSaveMessage } from "@/lib/failed-save-message";
 import type { NumberBounds } from "./settings-ranges";
 
 /** The save runner of `useSettingsSave`, handed to dialogs and rows that share one busy state. */
