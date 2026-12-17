@@ -19,7 +19,6 @@ import type {
   SubLeafValueLists,
   VIFConfig,
   VlanBatchService,
-  VlanParent,
   VyOSResponse,
 } from "./types/ethernet";
 import type { NumberRange } from "../validators/number-range";
@@ -162,14 +161,3 @@ class BridgeService implements VlanBatchService {
 }
 
 export const bridgeService = new BridgeService();
-
-/** A bridge as the parent of its vifs in the shared VLAN dialogs (a bridge has no vif-s). */
-export function bridgeAsVlanParent(bridge: BridgeInterface): VlanParent {
-  return {
-    name: bridge.name,
-    description: bridge.description,
-    mtu: bridge.mtu,
-    vif: bridge.vif,
-    vif_s: [],
-  };
-}

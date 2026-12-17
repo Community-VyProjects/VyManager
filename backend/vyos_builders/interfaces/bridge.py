@@ -19,6 +19,11 @@ from vyos_mappers.interfaces.bridge import BridgeInterfaceMapper
 class BridgeInterfaceBuilderMixin(BatchBuilder):
     """Batch builder for bridge interface operations."""
 
+    _INTERNAL_BUILDER_METHODS = frozenset({
+        "add_set", "add_delete", "add_multiple_sets", "clear",
+        "get_operations", "operation_count", "is_empty", "get_capabilities",
+    })
+
     def __init__(self, version: str):
         super().__init__(version)
         self.interface_mapper_key = "interface_bridge"
@@ -29,6 +34,17 @@ class BridgeInterfaceBuilderMixin(BatchBuilder):
     # ========================================================================
     # Core
     # ========================================================================
+
+    def add_multiple_sets(self, paths: List[List[str]]) -> "BridgeInterfaceBuilderMixin":
+        for path in paths:
+            self.add_set(path)
+        return self
+
+    def clear(self) -> None:
+        self._operations = []
+
+    def operation_count(self) -> int:
+        return len(self._operations)
 
     def _mapper(self) -> BridgeInterfaceMapper:
         return cast(BridgeInterfaceMapper, self.mappers[self.interface_mapper_key])

@@ -54,8 +54,8 @@ import { DeleteLoopbackModal } from "@/components/interfaces/DeleteLoopbackModal
 import { macsecService, type MacsecInterface, type MacsecCapabilities } from "@/lib/api/macsec";
 import { MacsecModal } from "@/components/interfaces/MacsecModal";
 import { DeleteMacsecModal } from "@/components/interfaces/DeleteMacsecModal";
-import { bridgeService, bridgeAsVlanParent, type BridgeInterface, type BridgeCapabilities } from "@/lib/api/bridge";
-import { bridgeSubCapabilities } from "@/lib/api/bridge-save-ops";
+import { bridgeService, type BridgeInterface, type BridgeCapabilities } from "@/lib/api/bridge";
+import { bridgeAsVlanParent, bridgePorts, bridgeSubCapabilities } from "@/lib/api/bridge-save-ops";
 import { BridgeModal } from "@/components/interfaces/BridgeModal";
 import { DeleteBridgeModal } from "@/components/interfaces/DeleteBridgeModal";
 import { pppoeService, type PppoeInterface, type PppoeCapabilities } from "@/lib/api/pppoe";
@@ -4849,9 +4849,10 @@ function InterfacesPageInner() {
           .filter((i) => i.name !== editingBridge?.name)
           .map((i) => ({ name: i.name, members: i.members.map((m) => m.name) }))}
         bondMembers={bondingInterfaces.flatMap((b) => b.members)}
-        ports={[
+        ports={bridgePorts([
           ...interfaces,
           ...bondingInterfaces,
+          ...bridgeInterfaces,
           ...dummyInterfaces,
           ...vxlanInterfaces,
           ...geneveInterfaces,
@@ -4860,7 +4861,11 @@ function InterfacesPageInner() {
           ...macsecInterfaces,
           ...pseudoEthernetInterfaces,
           ...virtualEthernetInterfaces,
-        ].map((i) => ({ name: i.name, addresses: i.addresses, vrf: i.vrf }))}
+          ...vtiInterfaces,
+          ...wireGuardInterfaces,
+          ...wirelessInterfaces,
+          ...wwanInterfaces,
+        ])}
         existing={editingBridge}
       />
       <DeleteBridgeModal

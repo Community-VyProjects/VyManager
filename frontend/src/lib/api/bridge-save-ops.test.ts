@@ -2,9 +2,11 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   NO_BRIDGE_DRAFTS,
+  bridgeAsVlanParent,
   bridgeDeleteOps,
   bridgeForm,
   bridgeMemberCandidates,
+  bridgePorts,
   bridgeProblem,
   bridgeSaveOps,
   bridgeSubCapabilities,
@@ -15,7 +17,7 @@ import {
   type BridgeForm,
   type BridgeProblem,
 } from "./bridge-save-ops";
-import { bridgeAsVlanParent, bridgeService, type BridgeCapabilities, type BridgeInterface, type BridgeMember } from "./bridge";
+import { bridgeService, type BridgeCapabilities, type BridgeInterface, type BridgeMember } from "./bridge";
 import { NO_VERIFY_SUB_RULES, vlanForm, vlanProblem, vlanSaveOps } from "./ethernet-save-ops";
 import { VIRTUAL_ETHERNET_RULES } from "./virtual-ethernet-save-ops";
 import { apiClient } from "./client";
@@ -547,6 +549,37 @@ describe("bridgeProblem", () => {
       values: { position: 2 },
     });
     assert.deepEqual(create((f) => { f.members = [row("eth1"), row(" eth1 ")]; })?.values, { name: "eth1" });
+    // The position is the dialog's row, counted before an untouched blank row is dropped.
+    assert.deepEqual(create((f) => { f.members = [row(""), row("", { cost: "5" })]; })?.values, { position: 2 });
+  });
+
+  it("flattens every loaded interface and its VLANs by kernel name for the member check", () => {
+    const ports = bridgePorts([
+      { name: "eth1", addresses: [], vrf: null, vif: [{ vlan_id: "10", addresses: ["192.0.2.10/24"], vrf: null }], vif_s: [] },
+      {
+        name: "bond0",
+        addresses: [],
+        vrf: null,
+        vif: [],
+        vif_s: [{ vlan_id: "20", addresses: [], vrf: "red", vif_c: [{ vlan_id: "30", addresses: ["198.51.100.1/24"], vrf: null }] }],
+      },
+      { name: "wg0", addresses: ["10.0.0.1/24"] },
+    ]);
+    assert.deepEqual(ports, [
+      { name: "eth1", addresses: [], vrf: null },
+      { name: "eth1.10", addresses: ["192.0.2.10/24"], vrf: null },
+      { name: "bond0", addresses: [], vrf: null },
+      { name: "bond0.20", addresses: [], vrf: "red" },
+      { name: "bond0.20.30", addresses: ["198.51.100.1/24"], vrf: null },
+      { name: "wg0", addresses: ["10.0.0.1/24"], vrf: null },
+    ]);
+    const context = { others: [], ports };
+    const problem = (name: string) => key(bridgeProblem(null, edit(null, (f) => { f.name = "br9"; f.members = [row(name)]; }), CAPS15, context));
+    assert.equal(problem("eth1.10"), "memberHasAddress");
+    assert.equal(problem("bond0.20"), "memberHasVrf");
+    assert.equal(problem("bond0.20.30"), "memberHasAddress");
+    assert.equal(problem("wg0"), "memberHasAddress");
+    assert.equal(problem("eth1"), null);
   });
 
   it("runs the ethernet interface checks with the device's address rule", () => {

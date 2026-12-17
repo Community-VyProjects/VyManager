@@ -410,8 +410,7 @@ def test_every_op_bonding_also_has_keeps_the_bonding_signature():
 def test_beta_names_are_gone():
     own = set(dir(BridgeInterfaceBuilderMixin))
     for name in ("add_member_interface", "delete_all_members", "delete_all_member_interface_allowed_vlans",
-                 "delete_all_dhcp_options", "delete_all_dhcpv6_options", "add_multiple_sets", "clear",
-                 "operation_count", "disable", "enable", "set_interface_redirect", "delete_interface_redirect",
+                 "delete_all_dhcp_options", "delete_all_dhcpv6_options", "disable", "enable", "set_interface_redirect", "delete_interface_redirect",
                  "set_interface_disable_link_detect", "delete_interface_disable_link_detect"):
         assert name not in own, name
     # eui64 is a multi leaf: its delete takes the prefix, as on ethernet.

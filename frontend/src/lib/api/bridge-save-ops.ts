@@ -36,7 +36,7 @@ import {
 } from "./ethernet-save-ops";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { withPendingValue } from "../multi-value-pending";
-import type { EthernetOp } from "./types/ethernet";
+import type { EthernetOp, VlanParent } from "./types/ethernet";
 import type { BridgeCapabilities, BridgeFeature, BridgeInterface, BridgeMember } from "./bridge";
 
 /** The lab tag regex of `interfaces bridge`. */
@@ -80,6 +80,17 @@ export function bridgeSubCapabilities(caps: Caps): SubInterfaceCapabilities | nu
     separator: ":",
     rules: NO_VERIFY_SUB_RULES,
     addressIpv6Network: bridgeSupports(caps, "address_ipv6_network"),
+  };
+}
+
+/** A bridge as the parent of its vifs in the shared VLAN dialogs (a bridge has no vif-s). */
+export function bridgeAsVlanParent(bridge: BridgeInterface): VlanParent {
+  return {
+    name: bridge.name,
+    description: bridge.description,
+    mtu: bridge.mtu,
+    vif: bridge.vif,
+    vif_s: [],
   };
 }
 
@@ -191,22 +202,29 @@ export function withBridgeDrafts(form: BridgeForm, drafts: BridgeDrafts): Bridge
  * VLAN leaves empty while the bridge is not VLAN-aware (the device refuses
  * them there), and each version-only flag off where the device lacks it.
  */
-function normalizeMembers(rows: BridgeMemberForm[], vlanAware: boolean, caps: Caps): BridgeMemberForm[] {
+function normalizeMemberRows(rows: BridgeMemberForm[], vlanAware: boolean, caps: Caps): { row: number; member: BridgeMemberForm }[] {
   const has = (feature: BridgeFeature) => bridgeSupports(caps, feature);
   return rows
-    .map((m) => ({
-      name: m.name.trim(),
-      stored: m.stored,
-      cost: m.cost.trim(),
-      priority: m.priority.trim(),
-      native_vlan: vlanAware ? m.native_vlan.trim() : "",
-      allowed_vlan: vlanAware ? normalizeList(m.allowed_vlan) : [],
-      isolated: m.isolated,
-      bpdu_guard: has("member_bpdu_guard") && m.bpdu_guard,
-      root_guard: has("member_root_guard") && m.root_guard,
-      disable_learning: has("member_disable_learning") && m.disable_learning,
+    .map((m, row) => ({
+      row,
+      member: {
+        name: m.name.trim(),
+        stored: m.stored,
+        cost: m.cost.trim(),
+        priority: m.priority.trim(),
+        native_vlan: vlanAware ? m.native_vlan.trim() : "",
+        allowed_vlan: vlanAware ? normalizeList(m.allowed_vlan) : [],
+        isolated: m.isolated,
+        bpdu_guard: has("member_bpdu_guard") && m.bpdu_guard,
+        root_guard: has("member_root_guard") && m.root_guard,
+        disable_learning: has("member_disable_learning") && m.disable_learning,
+      },
     }))
-    .filter((m) => m.name || memberHasData(m));
+    .filter(({ member }) => member.name || memberHasData(member));
+}
+
+function normalizeMembers(rows: BridgeMemberForm[], vlanAware: boolean, caps: Caps): BridgeMemberForm[] {
+  return normalizeMemberRows(rows, vlanAware, caps).map(({ member }) => member);
 }
 
 function memberHasData(m: BridgeMemberForm): boolean {
@@ -387,6 +405,41 @@ export interface BridgeContext {
   ports: { name: string; addresses: string[]; vrf: string | null }[];
 }
 
+/** A page-loaded interface with its VLAN sub-interfaces, as `bridgePorts` reads it. */
+export interface PortSource {
+  name: string;
+  addresses: string[];
+  vrf?: string | null;
+  vif?: { vlan_id: string; addresses: string[]; vrf?: string | null }[];
+  vif_s?: {
+    vlan_id: string;
+    addresses: string[];
+    vrf?: string | null;
+    vif_c?: { vlan_id: string; addresses: string[]; vrf?: string | null }[];
+  }[];
+}
+
+/**
+ * Every interface and VLAN sub-interface the page loaded, by its kernel name
+ * (`eth1`, `eth1.10`, `eth1.20.30`), with the addresses and VRF the member
+ * check reads: the picker offers sub-interfaces too, and the device refuses a
+ * member that holds an address or a VRF at any level.
+ */
+export function bridgePorts(sources: PortSource[]): BridgeContext["ports"] {
+  const out: BridgeContext["ports"] = [];
+  const add = (name: string, i: { addresses: string[]; vrf?: string | null }) =>
+    out.push({ name, addresses: i.addresses, vrf: i.vrf ?? null });
+  for (const s of sources) {
+    add(s.name, s);
+    for (const v of s.vif ?? []) add(`${s.name}.${v.vlan_id}`, v);
+    for (const v of s.vif_s ?? []) {
+      add(`${s.name}.${v.vlan_id}`, v);
+      for (const c of v.vif_c ?? []) add(`${s.name}.${v.vlan_id}.${c.vlan_id}`, c);
+    }
+  }
+  return out;
+}
+
 /** One `allowed-vlan` value: an id, or an `a-b` range with `a` below `b`, each in `range`. */
 function allowedVlanOk(value: string, range: NumberRange): boolean {
   if (VLAN_ID_RE.test(value)) return inRange(value, range);
@@ -473,10 +526,11 @@ export function bridgeProblem(
   // Members tab
   const storedMembers = new Map((stored?.members ?? []).map((m) => [m.name, m]));
   const seen = new Set<string>();
-  for (const [index, m] of n.members.entries()) {
+  // `row` is the form row the dialog labels, counted before blank rows are dropped.
+  for (const { row, member: m } of normalizeMemberRows(form.members, form.enable_vlan, caps)) {
     if (m.name && seen.has(m.name)) return own("memberDuplicate", "members", { name: m.name });
     seen.add(m.name);
-    const issue = memberProblem(m, index + 1, storedMembers.get(m.name), caps, context);
+    const issue = memberProblem(m, row + 1, storedMembers.get(m.name), caps, context);
     if (issue) return issue;
   }
 
@@ -485,7 +539,7 @@ export function bridgeProblem(
 
   // A lower MTU must still hold every stored vif, and one below the IPv6 minimum needs IPv6 off.
   if (original && stored && n.mtu !== stored.mtu) {
-    const below = mtuBelowVlanProblem({ ...original, vif_s: [] }, n.mtu);
+    const below = mtuBelowVlanProblem(bridgeAsVlanParent(original), n.mtu);
     if (below) return below;
   }
   return mtuNeedsIpv6OffProblem(stored, n);
