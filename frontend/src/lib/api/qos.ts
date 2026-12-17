@@ -193,7 +193,7 @@ export interface BatchOperation {
   value?: string;
 }
 
-// ----- Live statistics (mirror backend/qos_status.py, from `show qos shaper detail` and `show qos cake`) -----
+// ----- Live statistics (mirror backend/qos_status.py, from `show qos shaper interface <if> detail` and `show qos cake interface <if>`) -----
 
 export interface QoSClassStats {
   class_name: string;          // "root", "default", or a class id like "10"

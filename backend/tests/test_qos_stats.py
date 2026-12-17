@@ -2,8 +2,8 @@
 
 Fixtures are the structured ``result`` returned by the typed GraphQL operations
 ``ShowShaperQos`` / ``ShowCakeQos`` (captured from a live VyOS 1.4.3 box). The
-op names and inputs come from ``QoSMapper``; the cake interfaces come from
-``QoSMapper.cake_targets``.
+op names and inputs come from ``QoSMapper``; the shaper and cake interfaces
+come from ``QoSMapper.stats_targets``.
 """
 
 import ast
@@ -443,3 +443,59 @@ def test_dashboard_stream_imports_no_router():
     tree = ast.parse((Path(__file__).resolve().parents[1] / "dashboard_broadcaster.py").read_text())
     modules = {node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)}
     assert not {m for m in modules if m == "routers" or m.startswith("routers.")}
+
+
+def _run_cycles(broadcaster, count, monkeypatch):
+    """Drive ``_run`` for ``count`` cycles (slow first, then fast)."""
+    calls = {"n": 0}
+
+    async def sleep(_seconds):
+        calls["n"] += 1
+        if calls["n"] >= count:
+            broadcaster._subscribers.clear()
+
+    monkeypatch.setattr(pump.asyncio, "sleep", sleep)
+    asyncio.run(broadcaster._run())
+
+
+def _cycle_events(service, monkeypatch, answer):
+    broadcaster = pump.DeviceDataBroadcaster("instance", service=service)
+    queue: asyncio.Queue = asyncio.Queue(maxsize=256)
+    broadcaster._subscribers.append((queue, frozenset()))
+    seen: list = []
+
+    async def fetch(_service, **kwargs):
+        seen.append(kwargs.get("qos_targets"))
+        return answer
+
+    monkeypatch.setattr(pump, "_fetch_graphql_dashboard", fetch)
+    monkeypatch.setattr(pump, "_fetch_graphql_fast", fetch)
+    _run_cycles(broadcaster, 2, monkeypatch)
+    events = []
+    while not queue.empty():
+        events.append(queue.get_nowait())
+    return seen, [
+        event for event in events
+        if event["type"] == "qos-stats" or (event["type"] == "error" and event["data"].get("channel") == "qos-stats")
+    ]
+
+
+def test_no_qos_read_or_push_before_the_config_read(monkeypatch):
+    """Unknown targets are not "nothing applied": the card keeps waiting."""
+
+    class Unreadable(_Service):
+        def get_full_config(self, refresh=False):
+            raise RuntimeError("device down")
+
+    seen, pushed = _cycle_events(Unreadable(), monkeypatch, {"Shaper_0": _ok(SHAPER_JSON)})
+    assert seen == [None, None]
+    assert pushed == []
+
+
+def test_slow_and_fast_cycles_push_qos_stats_for_the_config_targets(monkeypatch):
+    answer = {"Shaper_0": _ok({"qos": {"eth4": SHAPER_JSON["qos"]["eth3"]}}), "Cake_0": REPORTED, "Cake_1": REPORTED}
+    seen, pushed = _cycle_events(_Service(), monkeypatch, answer)
+    targets = {"shaper": [("eth4", "S1")], "cake": [("eth2", "C2"), ("eth3", "C1")]}
+    assert seen == [targets, targets]
+    assert len(pushed) == 2
+    assert all([i["interface"] for i in event["data"]["interfaces"]] == ["eth4"] for event in pushed)

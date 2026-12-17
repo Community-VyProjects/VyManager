@@ -424,7 +424,8 @@ class DeviceDataBroadcaster:
         self._openvpn_fetched: bool = False
         # Shaper and cake interfaces (interface, policy) discovered from config;
         # refreshed on the slow cycle and used to build per-interface QoS aliases.
-        self._cached_qos_targets: StatsTargets = {}
+        # None until the first config read: no QoS read and no qos-stats push.
+        self._cached_qos_targets: Optional[StatsTargets] = None
         # Config gates: None until the first config read.
         # Whether OpenVPN is configured (gates the ShowOpenvpn fetch).
         self._openvpn_configured: Optional[bool] = None
@@ -997,7 +998,8 @@ class DeviceDataBroadcaster:
                     if gql is not None:
                         self._broadcast_interface_counters(gql)
                         self._broadcast_system_info(gql)
-                        self._broadcast_qos(gql, targets)
+                        if targets is not None:
+                            self._broadcast_qos(gql, targets)
                         self._broadcast_hardware(gql)
                         if vrrp:
                             self._broadcast_vrrp(gql)
@@ -1016,7 +1018,8 @@ class DeviceDataBroadcaster:
                     gql = await _fetch_graphql_fast(self._service, qos_targets=targets)
                     if gql is not None:
                         self._broadcast_interface_counters(gql)
-                        self._broadcast_qos(gql, targets)
+                        if targets is not None:
+                            self._broadcast_qos(gql, targets)
                     # Missed fast sample keeps the last counters. Do not error the card.
 
                 # OpenVPN runs on its own concurrent task (slow/erratic op) so it
