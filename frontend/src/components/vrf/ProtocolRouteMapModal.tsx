@@ -23,6 +23,7 @@ import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
+import { caughtMessage } from "@/lib/api-error";
 import type { ApiError } from "@/lib/types/api";
 
 export type RouteMapFamily = "ip" | "ipv6";
@@ -54,6 +55,7 @@ export function ProtocolRouteMapModal({
 }: ProtocolRouteMapModalProps) {
   const t = useTranslations("vrf");
   const tc = useTranslations("common");
+  const trm = useTranslations("routeMap");
   const open = target !== null;
   const editing = !!target?.protocol;
 
@@ -61,6 +63,8 @@ export function ProtocolRouteMapModal({
   const [protocol, setProtocol] = useState(target?.protocol ?? "");
   const [routeMap, setRouteMap] = useState(target?.routeMap ?? "");
   const [routeMapNames, setRouteMapNames] = useState<string[]>([]);
+  // A failed route-map read is shown, not taken for "no route-maps".
+  const [listError, setListError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +76,7 @@ export function ProtocolRouteMapModal({
     setProtocol(target?.protocol ?? "");
     setRouteMap(target?.routeMap ?? "");
     setError(null);
+    setListError(null);
   }
 
   useEffect(() => {
@@ -80,15 +85,20 @@ export function ProtocolRouteMapModal({
     routeMapService
       .getConfig()
       .then((config) => {
-        if (live) setRouteMapNames(config.route_maps.map((rm) => rm.name));
+        if (!live) return;
+        setRouteMapNames(config.route_maps.map((rm) => rm.name));
+        setListError(null);
       })
-      .catch(() => {
-        if (live) setRouteMapNames([]);
+      .catch((err: unknown) => {
+        if (!live) return;
+        setRouteMapNames([]);
+        // No route-map read permission leaves the picker empty without an error.
+        setListError((err as ApiError).status !== 403 ? trm("page.loadFailed") : null);
       });
     return () => {
       live = false;
     };
-  }, [open]);
+  }, [open, trm]);
 
   const flag = capabilities.features.protocol_route_maps;
   const allowed = (family === "ip" ? flag.ip_protocols : flag.ipv6_protocols) || [];
@@ -130,7 +140,7 @@ export function ProtocolRouteMapModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.setRouteMapFailed"));
+      setError(caughtMessage(err, t("settings.setRouteMapFailed")));
     } finally {
       setSaving(false);
     }
@@ -199,6 +209,7 @@ export function ProtocolRouteMapModal({
               onValueChange={setRouteMap}
               disabled={saving}
             />
+            {listError && <p className="text-xs text-destructive">{listError}</p>}
           </div>
         </div>
 

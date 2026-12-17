@@ -29,7 +29,7 @@ import { DeleteStaticRouteModal } from "@/components/routing/DeleteStaticRouteMo
 import type { StaticRoute } from "@/lib/api/static-routes";
 import type { RouteFamily } from "@/lib/api/static-routes-save-ops";
 import { VrfInstance, VrfCapabilities, vrfService, vrfStaticRouteFeatures } from "@/lib/api/vrf";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface VrfStaticRoutesTabProps {
   vrf: VrfInstance;
@@ -76,7 +76,7 @@ export function VrfStaticRoutesTab({
       setClearFor(null);
       onRefresh();
     } catch (err) {
-      setClearError((err as ApiError).message || t("staticRoutes.clearFailed"));
+      setClearError(caughtMessage(err, t("staticRoutes.clearFailed")));
     } finally {
       setClearing(false);
     }

@@ -250,9 +250,9 @@ export function VrfContent({
                     className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                   >
                     RPKI
-                    {vrf.rpki && vrf.rpki.caches.length > 0 && (
+                    {vrf.rpki && vrf.rpki.cache_servers.length > 0 && (
                       <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
-                        {vrf.rpki.caches.length}
+                        {vrf.rpki.cache_servers.length}
                       </Badge>
                     )}
                   </TabsTrigger>

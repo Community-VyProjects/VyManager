@@ -96,6 +96,17 @@ describe("the VRF and BGP screens' catches", () => {
     }
     assert.deepEqual(inline, []);
   });
+
+  it("do not show the API client's own message through an ApiError cast", () => {
+    const cast: string[] = [];
+    for (const path of sources) {
+      const source = readFileSync(path, "utf8");
+      for (const match of source.matchAll(/\bas\s+ApiError\s*\)\s*\.message\b/g)) {
+        cast.push(`${path}:${source.slice(0, match.index).split("\n").length}`);
+      }
+    }
+    assert.deepEqual(cast, []);
+  });
 });
 
 describe("the VRF and BGP dialogs", () => {

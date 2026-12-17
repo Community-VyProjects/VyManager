@@ -30,7 +30,7 @@ import {
   type SchemaRaw,
   type SchemaValue,
 } from "@/lib/api/vrf-schema-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { FieldSpec, SectionSpec } from "./types";
 import { useSchemaText } from "./useSchemaText";
 
@@ -131,7 +131,7 @@ export function SchemaEditor({
       onSaved();
       onOpenChange(false);
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
