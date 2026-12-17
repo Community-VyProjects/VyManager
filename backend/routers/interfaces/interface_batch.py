@@ -6,12 +6,15 @@ each file, which is how subject-field and registry misses kept appearing. This
 module owns the envelope models and the dispatch. Per-type parse models stay in
 each router where they actually differ.
 
-A router obtains its own builder (``service.create_<type>_batch()`` or the
-type's builder mixin), then hands it here. Builder methods take ``interface``
-plus zero or more extra parameters; extra parameters are supplied by the client
-as a colon-separated ``value``, one segment per parameter after ``interface``.
-An empty ``value`` or an empty segment is a 400: it would end the device path
-in an empty tag or leaf value.
+A router constructs its type's builder from the device version, then hands it
+here. Builder methods take ``interface`` plus zero or more extra parameters;
+extra parameters are supplied by the client as a colon-separated ``value``, one
+segment per parameter after ``interface``. An empty or whitespace-only
+``value`` or segment is a 400: it would end the device path in a blank tag or
+leaf value.
+A ``value`` sent to an op that takes only the interface is a 400 too: calling
+it anyway drops the value and runs the wider op (``delete_mirror`` instead of
+one mirror direction).
 """
 
 import inspect
@@ -55,10 +58,12 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
 
     # Only the interface name is required.
     if len(params) == 1:
+        if value:
+            raise HTTPException(status_code=400, detail=f"Operation '{op}' takes no value")
         method(interface)
         return
 
-    if not value:
+    if not value or not value.strip():
         raise HTTPException(status_code=400, detail=f"Operation '{op}' requires a value")
 
     # interface + one value.
@@ -69,7 +74,7 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
     # interface + N extra parameters packed colon-separated into value.
     extra = len(params) - 1
     parts = value.split(":", extra - 1)
-    if len(parts) != extra or not all(parts):
+    if len(parts) != extra or not all(part.strip() for part in parts):
         fmt = ":".join(f"param{i + 1}" for i in range(extra))
         raise HTTPException(
             status_code=400,
@@ -97,14 +102,12 @@ def run_interface_batch(
             _invoke(method, request.interface, op.op, op.value)
     except HTTPException:
         raise
-    except (NotImplementedError, ValueError) as e:
-        # Builders raise NotImplementedError or ValueError for version-gated
-        # operations; map that to 400 before execute_batch runs.
-        logger.info("Unsupported operation for this VyOS version: %s", e)
-        raise HTTPException(
-            status_code=400,
-            detail=f"Operation is not supported on this VyOS version: {e}",
-        )
+    except ValueError as e:
+        # A mapper or builder raises ValueError for a leaf this device does
+        # not have or a value it refuses; each message names the problem, so
+        # it is the 400 detail as is. Raised before execute_batch runs.
+        logger.info("Rejected interface batch operation: %s", e)
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception:
         logger.exception("Unhandled error in batch_configure")
         raise HTTPException(status_code=500, detail="Internal server error")

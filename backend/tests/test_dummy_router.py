@@ -66,11 +66,6 @@ def _client(monkeypatch, version, full_config=None, session_error=None):
         def get_full_config(self, refresh=False):
             return full_config or {}
 
-        def create_dummy_batch(self):
-            from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
-
-            return DummyInterfaceBuilderMixin(version)
-
         def execute_batch(self, batch):
             executed.append([(item["op"], item["path"]) for item in batch.get_operations()])
             return SimpleNamespace(status=200, result={}, error=None)
@@ -187,3 +182,16 @@ def test_delete_mirror_reaches_the_device(monkeypatch):
         ("delete", ["interfaces", "dummy", "dum2", "mirror"]),
         ("set", ["interfaces", "dummy", "dum2", "redirect", "eth0"]),
     ]]
+
+
+@pytest.mark.parametrize("name", ["", "dum", "dum0 ", "dummy0", "eth0", "dum0.10"])
+def test_batch_rejects_a_name_outside_the_lab_tag_regex(monkeypatch, name):
+    client, executed = _client(monkeypatch, "1.4.3")
+    response = client.post(
+        "/vyos/dummy/batch",
+        json={"interface": name, "operations": [{"op": "set_interface_description", "value": "x"}]},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid interface name"}
+    assert executed == []
+

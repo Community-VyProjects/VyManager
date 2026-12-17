@@ -162,10 +162,7 @@ def test_batch_rejects_versioned_leaf_on_1_4_without_commit(version):
     with pytest.raises(HTTPException) as ei:
         run_interface_batch(service, builder, req)
     assert ei.value.status_code == 400
-    assert ei.value.detail == (
-        "Operation is not supported on this VyOS version: "
-        "macsec dhcpv6_options_no_request_dns is not supported on this device"
-    )
+    assert ei.value.detail == "macsec dhcpv6_options_no_request_dns is not supported on this device"
     assert service.executed is None
 
 

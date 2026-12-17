@@ -13,6 +13,13 @@ from ..base import BaseFeatureMapper
 
 VPP_NODE = "interfaces vpp"
 
+# The 1.5 lab tag regexes for `interfaces vpp <type> <name>`, one per type;
+# bridge reserves vppbr0.
+VPP_NAME_PATTERN = (
+    r"vppbond[0-9]+|vppbr(?!0$)[0-9]+|vppgre[0-9]+|vppipip[0-9]+"
+    r"|vpplo[0-9]+|vppvxlan[0-9]+|vppxcon[0-9]+"
+)
+
 
 class VppInterfaceMapper(BaseFeatureMapper):
     # Version-only CLI node -> every path method under it (on the subclass).

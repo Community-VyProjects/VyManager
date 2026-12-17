@@ -47,7 +47,6 @@ PARSE = BACKEND / "vyos_mappers/interfaces/openvpn_config_parse.py"
 ROLLING = "2026.09.23-0027-rolling"
 BASE = ["interfaces", "openvpn", "vtun1"]
 URL = "/vyos/openvpn"
-UNSUPPORTED = "Operation is not supported on this VyOS version: "
 PASSWORD = "s3cret-Pa55:word"
 FINGERPRINTS = [
     ":".join(f"{i:02X}" for i in range(0xA0, 0xC0)),
@@ -339,9 +338,6 @@ def _client(monkeypatch, commit, version, tree=None, session_error=None, generat
             state.device_threads.append(threading.current_thread())
             state.refreshes.append(refresh)
             return tree if tree is not None else {}
-
-        def create_openvpn_batch(self):
-            return OpenvpnInterfaceBuilderMixin(version=version)
 
         def execute_batch(self, batch):
             state.device_threads.append(threading.current_thread())
@@ -757,7 +753,7 @@ def test_v15_only_ops_are_400_on_14_without_commit(monkeypatch, commit, op, valu
     client, state = _client(monkeypatch, commit, "1.4.3")
     response = _batch(client, ("set_interface_description", "uplink"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"{UNSUPPORTED}openvpn {node} is not supported on this device"
+    assert response.json()["detail"] == f"openvpn {node} is not supported on this device"
     assert state.executed == []
 
 
@@ -770,9 +766,7 @@ def test_v14_only_ops_are_400_on_rolling_without_commit(monkeypatch, commit, op,
     client, state = _client(monkeypatch, commit, ROLLING)
     response = _batch(client, ("set_interface_description", "uplink"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        f"{UNSUPPORTED}openvpn encryption ncp-ciphers is not supported on this device"
-    )
+    assert response.json()["detail"] == "openvpn encryption ncp-ciphers is not supported on this device"
     assert state.executed == []
 
 
@@ -841,7 +835,7 @@ def test_router_builds_no_paths_and_walks_no_config():
     assert 'CommandMapperRegistry.get_mapper("interface_openvpn"' in source
     assert "OpenvpnInterfacesConfigResponse(**mapper.parse_config(full_config))" in source
     assert "name_pattern=OPENVPN_NAME_PATTERN" in source
-    assert "service.create_openvpn_batch()" in source
+    assert "service.create_openvpn_batch()" not in source
     assert "OpenvpnInterfaceBuilderMixin(version=service.get_version())" in source
     assert source.count("FeatureGroup.OPENVPN") == 5
     assert "await run_in_threadpool(service.get_full_config, refresh)" in source

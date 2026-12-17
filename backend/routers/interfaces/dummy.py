@@ -17,7 +17,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.dummy import DummyInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.dummy import DummyInterfaceMapper
+from vyos_mappers.interfaces.dummy import DUMMY_NAME_PATTERN, DummyInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -146,5 +146,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     await require_write_permission(http_request, FeatureGroup.DUMMY)
 
     service = get_session_vyos_service(http_request)
-    batch = service.create_dummy_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    batch = DummyInterfaceBuilderMixin(version=service.get_version())
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=DUMMY_NAME_PATTERN
+    )

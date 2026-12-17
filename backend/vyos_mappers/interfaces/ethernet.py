@@ -14,6 +14,9 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
 
+# ``interfaces ethernet`` tag syntax on both labs (node.def validate-value regex).
+ETHERNET_NAME_PATTERN = r"(eth|lan)[0-9]+|(eno|ens|enp|enx).+"
+
 
 class EthernetInterfaceMapper(BaseFeatureMapper):
     """Ethernet interface paths shared by VyOS 1.4 and 1.5."""

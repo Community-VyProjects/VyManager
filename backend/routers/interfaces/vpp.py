@@ -23,7 +23,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.vpp import VppInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.vpp import VppInterfaceMapper
+from vyos_mappers.interfaces.vpp import VPP_NAME_PATTERN, VppInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -189,5 +189,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     await require_write_permission(http_request, FeatureGroup.VPP)
 
     service = get_session_vyos_service(http_request)
-    batch = service.create_vpp_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    batch = VppInterfaceBuilderMixin(version=service.get_version())
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=VPP_NAME_PATTERN
+    )

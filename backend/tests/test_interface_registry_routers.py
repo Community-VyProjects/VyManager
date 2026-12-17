@@ -7,6 +7,7 @@ middleware records the event-loop thread so a device call made on it is caught.
 
 import ast
 import importlib
+import re
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -34,7 +35,9 @@ from vyos_builders.interfaces.wireless import WirelessInterfaceBatchBuilder
 from vyos_builders.interfaces.wwan import WwanInterfaceBatchBuilder
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
+from vyos_mappers.interfaces.input import InputInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
+from vyos_mappers.interfaces.loopback import LoopbackInterfaceMapper
 from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
 from vyos_mappers.interfaces.tunnel import TunnelInterfaceMapper
 from vyos_mappers.interfaces.vti import VtiInterfaceMapper
@@ -42,40 +45,40 @@ from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 BACKEND = Path(__file__).resolve().parents[1]
 ROLLING = "2026.09.23-0027-rolling"
 
-# (module, url prefix, CLI type, sample name, service batch factory or None when
-#  the router builds the mixin itself, builder, feature group)
+# (module, url prefix, CLI type, sample name, builder the batch route
+#  constructs, feature group)
 ROUTERS = [
-    ("bonding", "/vyos/bonding", "bonding", "bond0", None,
+    ("bonding", "/vyos/bonding", "bonding", "bond0",
      BondingInterfaceBuilderMixin, "BONDING"),
-    ("bridge", "/vyos/bridge", "bridge", "br0", None,
+    ("bridge", "/vyos/bridge", "bridge", "br0",
      BridgeInterfaceBuilderMixin, "BRIDGE"),
-    ("geneve", "/vyos/geneve", "geneve", "gnv0", "create_geneve_batch",
+    ("geneve", "/vyos/geneve", "geneve", "gnv0",
      GeneveInterfaceBuilderMixin, "GENEVE"),
-    ("input", "/vyos/input", "input", "ifb0", "create_input_batch",
+    ("input", "/vyos/input", "input", "ifb0",
      InputInterfaceBuilderMixin, "INPUT_IFACE"),
-    ("l2tpv3", "/vyos/l2tpv3", "l2tpv3", "l2tpeth0", "create_l2tpv3_batch",
+    ("l2tpv3", "/vyos/l2tpv3", "l2tpv3", "l2tpeth0",
      L2TPv3InterfaceBuilderMixin, "INTERFACES"),
-    ("loopback", "/vyos/loopback", "loopback", "lo", "create_loopback_batch",
+    ("loopback", "/vyos/loopback", "loopback", "lo",
      LoopbackInterfaceBuilderMixin, "LOOPBACK"),
-    ("macsec", "/vyos/macsec", "macsec", "macsec0", None,
+    ("macsec", "/vyos/macsec", "macsec", "macsec0",
      MacsecInterfaceBuilderMixin, "MACSEC"),
-    ("openvpn", "/vyos/openvpn", "openvpn", "vtun0", "create_openvpn_batch",
+    ("openvpn", "/vyos/openvpn", "openvpn", "vtun0",
      OpenvpnInterfaceBuilderMixin, "OPENVPN"),
-    ("pppoe", "/vyos/pppoe", "pppoe", "pppoe0", "create_pppoe_batch",
+    ("pppoe", "/vyos/pppoe", "pppoe", "pppoe0",
      PppoeInterfaceBuilderMixin, "PPPOE"),
-    ("pseudo_ethernet", "/vyos/pseudo-ethernet", "pseudo-ethernet", "peth0", "create_pseudo_ethernet_batch",
+    ("pseudo_ethernet", "/vyos/pseudo-ethernet", "pseudo-ethernet", "peth0",
      PseudoEthernetInterfaceBuilderMixin, "PSEUDO_ETHERNET"),
-    ("sstpc", "/vyos/sstpc", "sstpc", "sstpc0", None,
+    ("sstpc", "/vyos/sstpc", "sstpc", "sstpc0",
      SstpcInterfaceBuilderMixin, "SSTPC"),
-    ("tunnel", "/vyos/tunnel", "tunnel", "tun0", "create_tunnel_batch",
+    ("tunnel", "/vyos/tunnel", "tunnel", "tun0",
      TunnelInterfaceBuilderMixin, "TUNNEL"),
-    ("virtual_ethernet", "/vyos/virtual-ethernet", "virtual-ethernet", "veth0", "create_virtual_ethernet_batch",
+    ("virtual_ethernet", "/vyos/virtual-ethernet", "virtual-ethernet", "veth0",
      VirtualEthernetInterfaceBuilderMixin, "VIRTUAL_ETHERNET"),
-    ("vti", "/vyos/vti", "vti", "vti0", "create_vti_batch",
+    ("vti", "/vyos/vti", "vti", "vti0",
      VtiInterfaceBuilderMixin, "VTI"),
-    ("wireless", "/vyos/wireless", "wireless", "wlan0", None,
+    ("wireless", "/vyos/wireless", "wireless", "wlan0",
      WirelessInterfaceBatchBuilder, "WIRELESS"),
-    ("wwan", "/vyos/wwan", "wwan", "wwan0", None,
+    ("wwan", "/vyos/wwan", "wwan", "wwan0",
      WwanInterfaceBatchBuilder, "WWAN"),
 ]
 IDS = [row[0] for row in ROUTERS]
@@ -87,7 +90,7 @@ def commit():
 
 
 def _client(monkeypatch, commit, row, session=None, iface=None):
-    module, _prefix, cli, name, factory, builder_cls, _group = row
+    module, _prefix, cli, name, _builder_cls, _group = row
     target = f"routers.interfaces.{module}"
     state = SimpleNamespace(executed=[], loop_threads=set(), device_threads=[], permissions=[])
 
@@ -111,9 +114,6 @@ def _client(monkeypatch, commit, row, session=None, iface=None):
                 raise ValueError("Cannot execute empty batch")
             state.executed.append(batch.get_operations())
             return SimpleNamespace(status=commit["status"], result=None, error=commit["error"])
-
-    if factory:
-        setattr(Service, factory, lambda self: builder_cls(version=commit["version"]))
 
     monkeypatch.setattr(f"{target}.require_read_permission", read)
     monkeypatch.setattr(f"{target}.require_write_permission", write)
@@ -275,6 +275,21 @@ def test_macsec_config_masks_every_key_and_lists_multi_leaves(monkeypatch, commi
     }
     for secret in (cak, static_key, peer_key):
         assert secret not in resp.text
+
+
+@pytest.mark.parametrize("row", ROUTERS, ids=IDS)
+def test_batch_route_constructs_its_builder(row):
+    """The route builds its own builder; the service has no per-type factory."""
+    builder_cls = row[4]
+    source = (BACKEND / "routers" / "interfaces" / f"{row[0]}.py").read_text()
+    assert f"batch = {builder_cls.__name__}(version=service.get_version())" in source
+    assert not re.search(r"service\.create_\w+_batch\(", source)
+
+
+def test_service_has_no_batch_factories():
+    from vyos_service import VyOSService
+
+    assert [name for name in dir(VyOSService) if re.fullmatch(r"create_\w+_batch", name)] == []
 
 
 @pytest.mark.parametrize("row", ROUTERS, ids=IDS)
@@ -1450,3 +1465,127 @@ def test_tunnel_batch_creates_a_gre_tunnel_in_one_commit(monkeypatch, commit):
         {"op": "set", "path": base + ["parameters", "ip", "ttl", "0"]},
         {"op": "set", "path": base + ["parameters", "ip", "no-pmtu-discovery"]},
     ]]
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_input_config_returns_every_leaf(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("input")]
+    app, _state = _client(
+        monkeypatch, commit, row,
+        iface={"description": "shaper", "disable": {}, "redirect": "eth1"},
+    )
+    with TestClient(app) as http:
+        resp = http.get("/vyos/input/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [
+            {"name": "ifb0", "type": "input", "description": "shaper", "disable": True, "redirect": "eth1"},
+        ],
+        "total": 1,
+        "by_type": {"input": 1},
+    }
+
+
+def test_input_parse_config_keeps_an_interface_with_no_leaves():
+    mapper = cast(InputInterfaceMapper, CommandMapperRegistry.get_mapper("interface_input", "1.4.3"))
+    parsed = mapper.parse_config({"interfaces": {"input": {"ifb0": None, "ifb1": {}}}})
+    assert [(i["name"], i["disable"], i["redirect"]) for i in parsed["interfaces"]] == [
+        ("ifb0", False, None), ("ifb1", False, None),
+    ]
+    assert parsed["total"] == 2 and parsed["by_type"] == {"input": 2}
+
+
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"input": {}}}, {"interfaces": {"input": None}},
+])
+def test_input_parse_config_without_interfaces(full_config):
+    mapper = cast(InputInterfaceMapper, CommandMapperRegistry.get_mapper("interface_input", "1.4.3"))
+    assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0, "by_type": {"input": 0}}
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_loopback_config_returns_every_leaf(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("loopback")]
+    app, _state = _client(
+        monkeypatch, commit, row,
+        iface={
+            "address": ["192.0.2.1/32", "2001:db8::1/128"],
+            "description": "router-id",
+            "ip": {"source-validation": "strict"},
+            "mirror": {"ingress": "eth1", "egress": "eth2"},
+            "redirect": "ifb0",
+        },
+    )
+    with TestClient(app) as http:
+        resp = http.get("/vyos/loopback/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "lo",
+            "type": "loopback",
+            "addresses": ["192.0.2.1/32", "2001:db8::1/128"],
+            "description": "router-id",
+            "ip_source_validation": "strict",
+            "mirror_ingress": "eth1",
+            "mirror_egress": "eth2",
+            "redirect": "ifb0",
+        }],
+        "total": 1,
+    }
+
+
+def test_loopback_parse_config_reads_one_address_and_no_leaves():
+    mapper = cast(LoopbackInterfaceMapper, CommandMapperRegistry.get_mapper("interface_loopback", "1.4.3"))
+    one = mapper.parse_config({"interfaces": {"loopback": {"lo": {"address": "192.0.2.1/32"}}}})
+    assert one["interfaces"][0]["addresses"] == ["192.0.2.1/32"]
+    bare = mapper.parse_config({"interfaces": {"loopback": {"lo": None}}})
+    assert bare["total"] == 1
+    assert bare["interfaces"][0]["addresses"] == [] and bare["interfaces"][0]["mirror_ingress"] is None
+
+
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"loopback": {}}}, {"interfaces": {"loopback": None}},
+])
+def test_loopback_parse_config_without_interfaces(full_config):
+    mapper = cast(LoopbackInterfaceMapper, CommandMapperRegistry.get_mapper("interface_loopback", "1.4.3"))
+    assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
+
+
+@pytest.mark.parametrize("module, response_model", [
+    ("input", "InputInterfacesConfigResponse"),
+    ("loopback", "LoopbackInterfacesConfigResponse"),
+])
+def test_input_and_loopback_routers_do_not_walk_the_config_tree(module, response_model):
+    source = (BACKEND / "routers" / "interfaces" / f"{module}.py").read_text()
+    assert "full_config.get(" not in source and "full_config[" not in source
+    assert "parse_interfaces_of_type" not in source
+    assert f"{response_model}(**mapper.parse_config(full_config))" in source
+
+
+@pytest.mark.parametrize("module, name", [
+    ("input", ""), ("input", "ifb"), ("input", "ifb0 "), ("input", "eth0"),
+    ("loopback", ""), ("loopback", "lo0"), ("loopback", "lo "), ("loopback", "eth0"),
+])
+def test_input_and_loopback_batch_reject_a_name_outside_the_lab_tag_regex(monkeypatch, commit, module, name):
+    app, state = _client(monkeypatch, commit, ROUTERS[IDS.index(module)])
+    with TestClient(app) as http:
+        resp = http.post(f"/vyos/{module}/batch", json={
+            "interface": name,
+            "operations": [{"op": "set_interface_description", "value": "x"}],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Invalid interface name"}
+    assert state.executed == []
+
+
+def test_interface_name_patterns_live_on_the_mappers():
+    """Each lab tag regex is a mapper-module constant; no router defines its own."""
+    for router in sorted((BACKEND / "routers" / "interfaces").glob("*.py")):
+        tree = ast.parse(router.read_text())
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                assert not [n for n in names if n.endswith("_NAME_PATTERN")], router.name
+

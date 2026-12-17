@@ -47,7 +47,6 @@ PARSE = BACKEND / "vyos_mappers/interfaces/wwan_config_parse.py"
 ROLLING = "2026.09.23-0027-rolling"
 BASE = ["interfaces", "wwan", "wwan1"]
 URL = "/vyos/wwan"
-UNSUPPORTED = "Operation is not supported on this VyOS version: "
 SECRET = "s3cret-Pa55:word"
 
 # Every key a row has: the ethernet interface-level set without mac, plus the own leaves.
@@ -599,7 +598,7 @@ def test_v15_only_ops_are_400_on_14_without_commit(monkeypatch, commit, op, valu
     client, executed, _ = _client(monkeypatch, commit, "1.4.3")
     response = _batch(client, ("set_interface_description", "uplink"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"{UNSUPPORTED}wwan {node} is not supported on this device"
+    assert response.json()["detail"] == f"wwan {node} is not supported on this device"
     assert executed == []
 
 

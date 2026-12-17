@@ -10,6 +10,9 @@ Command paths live here; the config walk is ``pppoe_config_parse``.
 from typing import Any, Dict, FrozenSet, List, Tuple
 from ..base import BaseFeatureMapper
 
+# The lab tag regex for `interfaces pppoe <name>` (same on 1.4 and 1.5).
+PPPOE_NAME_PATTERN = r"pppoe[0-9]+"
+
 
 class PppoeInterfaceMapper(BaseFeatureMapper):
     """PPPoE interface mapper: the leaves both lab versions have."""

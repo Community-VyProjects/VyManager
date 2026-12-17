@@ -150,11 +150,6 @@ def _client(monkeypatch, version, full_config=None, session_error=None, status=2
         def get_full_config(self, refresh=False):
             return full_config or {}
 
-        def create_vpp_batch(self):
-            from vyos_builders.interfaces.vpp import VppInterfaceBuilderMixin
-
-            return VppInterfaceBuilderMixin(version)
-
         def execute_batch(self, batch):
             executed.append([(item["op"], item["path"]) for item in batch.get_operations()])
             if status != 200:
@@ -308,9 +303,7 @@ def test_batch_on_1_4_is_a_400_and_never_reaches_the_device(monkeypatch):
         json={"interface": "vpplo1", "operations": [{"op": "set_loopback_mtu", "value": "1500"}]},
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Operation is not supported on this VyOS version: VPP interfaces are not supported on this device"
-    )
+    assert response.json()["detail"] == "VPP interfaces are not supported on this device"
     assert executed == []
 
 
@@ -364,3 +357,31 @@ def test_failed_commit_reports_the_device_error(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json() == {"success": False, "data": None, "error": "Commit failed"}
+
+
+@pytest.mark.parametrize("name", [
+    "vppbond0", "vppbr1", "vppbr10", "vppgre0", "vppipip3", "vpplo1", "vppvxlan7", "vppxcon2",
+])
+def test_batch_accepts_every_lab_vpp_name(monkeypatch, name):
+    client, executed = _client(monkeypatch, ROLLING)
+    response = client.post(
+        "/vyos/vpp/batch",
+        json={"interface": name, "operations": [{"op": "set_loopback", "value": None}]},
+    )
+    assert response.status_code == 200, response.text
+    assert len(executed) == 1
+
+
+@pytest.mark.parametrize("name", [
+    "", " ", "vppbr0", "vpplo", "vpplo1 ", "vpplo1\n", "lo", "eth0", "vppfoo1", "vpplo1;x",
+])
+def test_batch_rejects_a_name_outside_the_lab_tag_regexes(monkeypatch, name):
+    client, executed = _client(monkeypatch, ROLLING)
+    response = client.post(
+        "/vyos/vpp/batch",
+        json={"interface": name, "operations": [{"op": "set_loopback", "value": None}]},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid interface name"}
+    assert executed == []
+

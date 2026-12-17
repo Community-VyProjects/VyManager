@@ -47,7 +47,6 @@ PARSE = BACKEND / "vyos_mappers/interfaces/wireless_config_parse.py"
 ROLLING = "2026.09.23-0027-rolling"
 BASE = ["interfaces", "wireless", "wlan1"]
 URL = "/vyos/wireless"
-UNSUPPORTED = "Operation is not supported on this VyOS version: "
 PASSPHRASE = "s3cret-Pa55:word"
 RADIUS_KEY = "r4dius:Key one"
 WEP_KEYS = ["0123456789", "0123456789abcdef0123456789"]
@@ -657,7 +656,7 @@ def test_batch_splits_values_onto_builder_paths(monkeypatch, commit):
          "Operation 'set_security_wpa_radius_server_port' requires value in 'param1:param2' format"),
         ("set_cap_he_beamform", None, "Operation 'set_cap_he_beamform' requires a value"),
         ("set_cap_he_beamform", "multi-user-beamformee",
-         f"{UNSUPPORTED}wireless capabilities he beamform multi-user-beamformee is not a beamforming mode"),
+         "wireless capabilities he beamform multi-user-beamformee is not a beamforming mode"),
         ("set_nope", "1", "Unknown operation: set_nope"),
         # Leaves the wireless tree does not have at the interface level on either lab.
         ("set_interface_mtu", "1400", "Unknown operation: set_interface_mtu"),
@@ -703,7 +702,7 @@ def test_v15_only_ops_are_400_on_14_without_commit(monkeypatch, commit, op, valu
     client, executed, _ = _client(monkeypatch, commit, "1.4.3")
     response = _batch(client, ("set_interface_description", "uplink"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"{UNSUPPORTED}wireless {node} is not supported on this device"
+    assert response.json()["detail"] == f"wireless {node} is not supported on this device"
     assert executed == []
 
 
@@ -712,7 +711,7 @@ def test_v14_only_ops_are_400_on_rolling_without_commit(monkeypatch, commit, op,
     client, executed, _ = _client(monkeypatch, commit, ROLLING)
     response = _batch(client, ("set_interface_description", "uplink"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"{UNSUPPORTED}wireless country-code is not supported on this device"
+    assert response.json()["detail"] == "wireless country-code is not supported on this device"
     assert executed == []
 
 

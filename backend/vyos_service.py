@@ -33,21 +33,6 @@ from config_candidate import conflicts, kinds, landed, masking, net, restore, tr
 from config_candidate.store import StagedChange, StagedOperation
 from config_state import clear_managed_config, reconcile_baseline, record_failed_commit, set_managed_config
 from events.event_manager import event_manager, EVENT_CONFIG_DIFF, EVENT_COMMIT_CONFIRM
-from vyos_builders.interfaces import (
-    EthernetInterfaceBuilderMixin,
-    DummyInterfaceBuilderMixin,
-    GeneveInterfaceBuilderMixin,
-    InputInterfaceBuilderMixin,
-    L2TPv3InterfaceBuilderMixin,
-    LoopbackInterfaceBuilderMixin,
-    OpenvpnInterfaceBuilderMixin,
-    PppoeInterfaceBuilderMixin,
-    PseudoEthernetInterfaceBuilderMixin,
-    VirtualEthernetInterfaceBuilderMixin,
-    TunnelInterfaceBuilderMixin,
-    VppInterfaceBuilderMixin,
-    VtiInterfaceBuilderMixin,
-)
 
 logger = logging.getLogger(__name__)
 
@@ -467,110 +452,6 @@ class VyOSService:
     def get_version(self) -> str:
         """Get the VyOS version for this device."""
         return self.config.version
-
-    def create_ethernet_batch(self) -> EthernetInterfaceBuilderMixin:
-        """
-        Create a batch builder for ethernet interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return EthernetInterfaceBuilderMixin(self.config.version)
-
-    def create_dummy_batch(self) -> DummyInterfaceBuilderMixin:
-        """
-        Create a batch builder for dummy interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return DummyInterfaceBuilderMixin(self.config.version)
-
-    def create_input_batch(self) -> InputInterfaceBuilderMixin:
-        """
-        Create a batch builder for input (IFB) interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return InputInterfaceBuilderMixin(self.config.version)
-
-    def create_geneve_batch(self) -> GeneveInterfaceBuilderMixin:
-        """
-        Create a batch builder for geneve interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return GeneveInterfaceBuilderMixin(self.config.version)
-
-    def create_l2tpv3_batch(self) -> L2TPv3InterfaceBuilderMixin:
-        """
-        Create a batch builder for L2TPv3 interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return L2TPv3InterfaceBuilderMixin(self.config.version)
-
-    def create_loopback_batch(self) -> LoopbackInterfaceBuilderMixin:
-        """
-        Create a batch builder for loopback interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return LoopbackInterfaceBuilderMixin(self.config.version)
-
-    def create_openvpn_batch(self) -> OpenvpnInterfaceBuilderMixin:
-        """
-        Create a batch builder for OpenVPN interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return OpenvpnInterfaceBuilderMixin(self.config.version)
-
-    def create_pppoe_batch(self) -> PppoeInterfaceBuilderMixin:
-        """
-        Create a batch builder for PPPoE interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return PppoeInterfaceBuilderMixin(self.config.version)
-
-    def create_pseudo_ethernet_batch(self) -> PseudoEthernetInterfaceBuilderMixin:
-        """
-        Create a batch builder for pseudo-ethernet (MacVLAN) interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return PseudoEthernetInterfaceBuilderMixin(self.config.version)
-
-    def create_virtual_ethernet_batch(self) -> VirtualEthernetInterfaceBuilderMixin:
-        """
-        Create a batch builder for virtual-ethernet interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return VirtualEthernetInterfaceBuilderMixin(self.config.version)
-
-    def create_vpp_batch(self) -> VppInterfaceBuilderMixin:
-        """
-        Create a batch builder for VPP interfaces (VyOS 1.5+ only).
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return VppInterfaceBuilderMixin(self.config.version)
-
-    def create_tunnel_batch(self) -> TunnelInterfaceBuilderMixin:
-        """
-        Create a batch builder for tunnel interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return TunnelInterfaceBuilderMixin(self.config.version)
-
-    def create_vti_batch(self) -> VtiInterfaceBuilderMixin:
-        """
-        Create a batch builder for VTI (Virtual Tunnel Interface) interfaces.
-
-        The builder automatically uses correct command syntax based on version.
-        """
-        return VtiInterfaceBuilderMixin(self.config.version)
 
     def _record_managed_config(self, instance_id: str) -> None:
         """Record post-mutation live config as VyManager-produced state.
