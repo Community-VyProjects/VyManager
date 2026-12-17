@@ -1,9 +1,9 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
  * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent). The pseudo-ethernet, virtual-ethernet, WWAN and
- * wireless interface levels reuse the shared sub-level form, normalizer, emit
- * and checks from here.
+ * virtual-ethernet parent). The bond, pseudo-ethernet, virtual-ethernet, WWAN
+ * and wireless interface levels reuse the shared sub-level form, normalizer,
+ * emit and checks from here; the bond interface also the EAPoL ones.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
  * edit against the loaded config. A changed leaf is set, a cleared leaf is
@@ -14,11 +14,12 @@
  * emit read every value through the same normalizer.
  *
  * Ops carry their arguments as a list (`EthernetOp`); each service packs them
- * into the wire value with its own separator (ethernet `:`, bonding `,`).
+ * into the wire value with the `:` its batch router splits on.
  */
 import type {
   DHCPOptionsConfig,
   DHCPv6OptionsConfig,
+  EAPoLConfig,
   EthernetCapabilities,
   EthernetFeature,
   EthernetInterface,
@@ -150,10 +151,10 @@ export interface SubLeafCapabilities {
   /** A type without an `mtu` leaf (wireless) serves no `mtu` range; the MTU is then not checked. */
   ranges: Record<Exclude<SubLeafRangeKey, "mtu">, NumberRange> & { mtu?: NumberRange };
   /**
-   * The separator the parent's batch router splits `value` on. With `,` every
-   * comma splits, so a value may not hold one.
+   * The separator the parent's batch router splits `value` on; every interface
+   * router splits on `:` and keeps the colons of the last part.
    */
-  separator: ":" | ",";
+  separator: ":";
   /** The verify rules of the parent's VLAN levels; unset: the ethernet ones. */
   rules?: SubRules;
   /**
@@ -291,7 +292,14 @@ export interface EthernetForm extends SubForm {
   offload: Record<OffloadFlag, boolean>;
   ring_buffer: { rx: string; tx: string };
   interrupt_coalescing: Record<CoalesceFlag, boolean> & Record<CoalesceValue, string>;
-  eapol: { ca_certificate: string[]; certificate: string; passphrase: string };
+  eapol: EapolForm;
+}
+
+/** The `eapol` leaves (ethernet and bond interfaces). */
+export interface EapolForm {
+  ca_certificate: string[];
+  certificate: string;
+  passphrase: string;
 }
 
 export type VlanLevel = "vif" | "vif-s" | "vif-c";
@@ -409,11 +417,16 @@ export function ethernetForm(existing: EthernetInterface | null, name = ""): Eth
     offload: flagsOf(OFFLOAD_FLAGS, existing?.offload),
     ring_buffer: { rx: s(existing?.ring_buffer?.rx), tx: s(existing?.ring_buffer?.tx) },
     interrupt_coalescing: { ...flagsOf(COALESCE_FLAGS, ic), ...valuesOf(COALESCE_VALUES, ic) },
-    eapol: {
-      ca_certificate: [...(existing?.eapol?.ca_certificate ?? [])],
-      certificate: s(existing?.eapol?.certificate),
-      passphrase: s(existing?.eapol?.passphrase),
-    },
+    eapol: eapolForm(existing?.eapol),
+  };
+}
+
+/** The loaded `eapol` node, or the empty form. The stored passphrase loads as the mask. */
+export function eapolForm(e: EAPoLConfig | null | undefined): EapolForm {
+  return {
+    ca_certificate: [...(e?.ca_certificate ?? [])],
+    certificate: s(e?.certificate),
+    passphrase: s(e?.passphrase),
   };
 }
 
@@ -479,7 +492,7 @@ export function newPdRow(rows: PdForm[], stored: PdForm[]): PdForm {
 const text = (value: string | null | undefined): string => (value ?? "").trim();
 
 /** Trimmed, non-empty, de-duplicated list in input order. */
-function list(values: string[]): string[] {
+export function normalizeList(values: string[]): string[] {
   const out: string[] = [];
   for (const value of values) {
     const v = text(value);
@@ -510,11 +523,11 @@ export function normalizeSub<F extends SubForm>(f: F): F {
   const trimmed: F = trimValues(f);
   return {
     ...trimmed,
-    addresses: list(f.addresses),
-    dhcp_options: { ...trimValues(f.dhcp_options), reject: list(f.dhcp_options.reject) },
+    addresses: normalizeList(f.addresses),
+    dhcp_options: { ...trimValues(f.dhcp_options), reject: normalizeList(f.dhcp_options.reject) },
     dhcpv6_options: { ...trimValues(f.dhcpv6_options), pd: normalizePd(f.dhcpv6_options.pd) },
     ip: trimValues(f.ip),
-    ipv6: { ...trimValues(f.ipv6), address_eui64: list(f.ipv6.address_eui64) },
+    ipv6: { ...trimValues(f.ipv6), address_eui64: normalizeList(f.ipv6.address_eui64) },
   };
 }
 
@@ -524,9 +537,14 @@ function normalizeEthernet(f: EthernetForm): EthernetForm {
     ...n,
     ring_buffer: trimValues(f.ring_buffer),
     interrupt_coalescing: trimValues(f.interrupt_coalescing),
-    // The passphrase is sent as typed; only the mask check reads it as a whole.
-    eapol: { ...f.eapol, certificate: text(f.eapol.certificate), ca_certificate: list(f.eapol.ca_certificate) },
+    eapol: normalizeEapol(f.eapol),
   };
+}
+
+/** The `eapol` leaves as the check and the emit read them. */
+export function normalizeEapol(f: EapolForm): EapolForm {
+  // The passphrase is sent as typed; only the mask check reads it as a whole.
+  return { ...f, certificate: text(f.certificate), ca_certificate: normalizeList(f.ca_certificate) };
 }
 
 function normalizeVlan(f: VlanForm): VlanForm {
@@ -669,8 +687,8 @@ function pdOps(e: Emitter, before: PdForm[], after: PdForm[], pdNeedsInterface: 
 /**
  * The ops of the leaves every level shares. `mirrorNode`: the device holds a
  * `mirror` node, even a bare one. `addressNode`: the parent's builder can
- * delete the whole `ipv6 address` node (the bonding builder cannot; it clears
- * the leaves one by one). `rules`: the level's DHCPv6 verify rules.
+ * delete the whole `ipv6 address` node (otherwise an emptied group is cleared
+ * leaf by leaf). `rules`: the level's DHCPv6 verify rules.
  */
 export function subOps(
   e: Emitter,
@@ -733,8 +751,25 @@ export function subOps(
   });
 }
 
-function eapolEmpty(e: EthernetForm["eapol"]): boolean {
+function eapolEmpty(e: EapolForm): boolean {
   return !e.certificate && e.ca_certificate.length === 0 && !e.passphrase;
+}
+
+/**
+ * The `eapol` ops (normalized forms). A bare `eapol {}` fails verify, and
+ * `certificate` cannot be deleted while other eapol leaves stay, so clearing
+ * EAPoL or its certificate deletes the node. The stored passphrase loads as
+ * the mask: unchanged it emits nothing. `configured`: the device holds an
+ * `eapol` node, even a bare one.
+ */
+export function eapolOps(e: Emitter, b: EapolForm, a: EapolForm, configured: boolean): void {
+  const eapolNode = configured || !eapolEmpty(b);
+  const certificateCleared = Boolean(b.certificate) && !a.certificate;
+  e.section("eapol", !eapolNode, eapolEmpty(a) || certificateCleared, () => {
+    e.leaf("eapol_certificate", b.certificate, a.certificate);
+    e.multi("eapol_ca_certificate", b.ca_certificate, a.ca_certificate);
+    e.leaf("eapol_passphrase", b.passphrase, a.passphrase);
+  });
 }
 
 /**
@@ -774,16 +809,7 @@ export function ethernetSaveOps(original: EthernetInterface | null, form: Ethern
   if (b.evpn_uplink && !a.evpn_uplink) e.del("evpn");
   else if (!b.evpn_uplink && a.evpn_uplink) e.set("evpn_uplink");
 
-  // A bare `eapol {}` fails verify, and `certificate` cannot be deleted while
-  // other eapol leaves stay, so clearing EAPoL or its certificate deletes the
-  // node. The stored passphrase loads as the mask: unchanged it emits nothing.
-  const eapolNode = (original?.eapol.configured ?? false) || !eapolEmpty(b.eapol);
-  const certificateCleared = Boolean(b.eapol.certificate) && !a.eapol.certificate;
-  e.section("eapol", !eapolNode, eapolEmpty(a.eapol) || certificateCleared, () => {
-    e.leaf("eapol_certificate", b.eapol.certificate, a.eapol.certificate);
-    e.multi("eapol_ca_certificate", b.eapol.ca_certificate, a.eapol.ca_certificate);
-    e.leaf("eapol_passphrase", b.eapol.passphrase, a.eapol.passphrase);
-  });
+  eapolOps(e, b.eapol, a.eapol, original?.eapol.configured ?? false);
   return e.ops;
 }
 
@@ -866,7 +892,6 @@ export type EthernetProblemKey =
   | "nameRequired"
   | "range"
   | "descriptionTooLong"
-  | "descriptionComma"
   | "addressInvalid"
   | "macInvalid"
   | "hwIdInvalid"
@@ -975,7 +1000,6 @@ export function subProblem(
   if (utf8Bytes(n.description) > r.description_bytes.max) {
     return problem("descriptionTooLong", "basic", { max: r.description_bytes.max });
   }
-  if (caps.separator === "," && n.description.includes(",")) return problem("descriptionComma", "basic");
   for (const value of n.addresses) {
     if (caps.values.address_keywords.includes(value)) continue;
     if (!added(value, stored?.addresses)) continue;
@@ -1122,13 +1146,20 @@ export function ethernetProblem(
     const range = caps.ranges[coalesceRangeKey(k)];
     if (!inRange(n.interrupt_coalescing[k], range)) return rangeProblem(k, "advanced", range);
   }
-  const eapol = n.eapol;
-  const storedPassphrase = stored?.eapol.passphrase === MASKED_SECRET;
-  if (eapol.passphrase.includes(MASKED_SECRET) && !(storedPassphrase && eapol.passphrase === MASKED_SECRET)) {
+  return eapolProblem(stored?.eapol ?? null, n.eapol);
+}
+
+/**
+ * The `eapol` checks (normalized forms; `stored` null on create): a typed
+ * passphrase may not hold the mask, and new leaves need a certificate.
+ */
+export function eapolProblem(stored: EapolForm | null, n: EapolForm): EthernetProblem | null {
+  const storedPassphrase = stored?.passphrase === MASKED_SECRET;
+  if (n.passphrase.includes(MASKED_SECRET) && !(storedPassphrase && n.passphrase === MASKED_SECRET)) {
     return problem("passphraseMask", "eapol");
   }
   // Clearing a stored certificate removes EAPoL; new leaves without one cannot commit.
-  if (!eapolEmpty(eapol) && !eapol.certificate && !stored?.eapol.certificate) {
+  if (!eapolEmpty(n) && !n.certificate && !stored?.certificate) {
     return problem("eapolCertificateRequired", "eapol");
   }
   return null;

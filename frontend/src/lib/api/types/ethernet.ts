@@ -307,7 +307,7 @@ export interface VyOSResponse {
 
 /**
  * What the shared VLAN modals need from the parent's service: `ethernetService`
- * for ethernet VLANs, the bonding adapter for bond VLANs, `pseudoEthernetService`
+ * for ethernet VLANs, `bondingService` for bond VLANs, `pseudoEthernetService`
  * for pseudo-ethernet VLANs, `virtualEthernetService` for virtual-ethernet VLANs.
  * A rejected commit throws; an empty op list posts nothing.
  */

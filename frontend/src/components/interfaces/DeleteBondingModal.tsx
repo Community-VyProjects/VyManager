@@ -11,9 +11,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { bondingService, type BondingInterface } from "@/lib/api/bonding";
-import { ApiError } from "@/lib/types/api";
+import { thrownMessage } from "@/lib/api-error";
 
 interface DeleteBondingModalProps {
   open: boolean;
@@ -22,34 +23,31 @@ interface DeleteBondingModalProps {
   interfaceData: BondingInterface | null;
 }
 
-export function DeleteBondingModal({
-  open,
-  onOpenChange,
-  onSuccess,
-  interfaceData,
-}: DeleteBondingModalProps) {
+/** The page passes a `key` that changes per open, so no error survives from the last open. */
+export function DeleteBondingModal({ open, onOpenChange, onSuccess, interfaceData }: DeleteBondingModalProps) {
   const t = useTranslations("bonding");
+  const te = useTranslations("ethernet");
+  const tp = useTranslations("pseudoEthernet");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    onOpenChange(next);
+  };
+
   const handleDelete = async () => {
     if (!interfaceData) return;
-
     setLoading(true);
     setError(null);
-
     try {
-      const result = await bondingService.deleteInterface(interfaceData.name);
-
-      if (result.success) {
-        onOpenChange(false);
-        onSuccess();
-      } else {
-        setError(result.error || t("errDelete"));
-      }
+      // A rejected commit throws, so the dialog stays open with the device error.
+      await bondingService.deleteInterface(interfaceData.name);
+      onOpenChange(false);
+      onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("errDelete"));
+      setError(thrownMessage(err, te("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -57,46 +55,42 @@ export function DeleteBondingModal({
 
   if (!interfaceData) return null;
 
+  const vlanCount =
+    interfaceData.vif.length + interfaceData.vif_s.reduce((count, vifS) => count + 1 + vifS.vif_c.length, 0);
+  const details = [
+    interfaceData.mode ? tp("delete.mode", { mode: interfaceData.mode }) : null,
+    interfaceData.members.length > 0 ? t("delete.memberCount", { count: interfaceData.members.length }) : null,
+    interfaceData.addresses.length > 0 ? te("delete.addressCount", { count: interfaceData.addresses.length }) : null,
+    vlanCount > 0 ? te("delete.vlanCount", { count: vlanCount }) : null,
+  ].filter((d): d is string => !!d);
+
   return (
-    <AlertDialog open={open} onOpenChange={onOpenChange}>
-      <AlertDialogContent>
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
+      <AlertDialogContent className="max-h-[85vh] overflow-y-auto">
         <AlertDialogHeader>
           <AlertDialogTitle className="flex items-center gap-2">
             <AlertTriangle className="h-5 w-5 text-destructive" />
-            {t("deleteTitle", { name: interfaceData.name })}
+            {te("delete.title", { name: interfaceData.name })}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
-            <p>
-              {t("deleteConfirm")}
-            </p>
-            <div className="rounded-lg bg-muted/50 border p-3 mt-2">
-              <p className="text-sm text-muted-foreground">
-                {interfaceData.mode && (
-                  <>{t.rich("deleteMode", { mode: interfaceData.mode, b: (chunks) => <span className="font-medium text-foreground">{chunks}</span> })}</>
-                )}
-                {interfaceData.members.length > 0 && (
-                  <> &middot; {t("deleteMembers", { count: interfaceData.members.length })}</>
-                )}
-                {interfaceData.addresses.length > 0 && (
-                  <> &middot; {t("deleteAddresses", { count: interfaceData.addresses.length })}</>
-                )}
-              </p>
-            </div>
+            <span className="block">{t("delete.confirm")}</span>
+            {details.length > 0 && (
+              <span className="block rounded-lg bg-muted/50 border p-3 mt-2 text-sm text-muted-foreground">
+                {details.map((detail, i) => (
+                  <span key={i}>
+                    {i > 0 && <> &middot; </>}
+                    {detail}
+                  </span>
+                ))}
+              </span>
+            )}
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
-            disabled={loading}
-          >
+          <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={loading}>
             {tc("cancel")}
           </Button>
           <Button variant="destructive" onClick={handleDelete} disabled={loading}>

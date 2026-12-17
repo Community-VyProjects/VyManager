@@ -223,6 +223,10 @@ jobs:
         working-directory: frontend
         run: npm run test:pseudo-ethernet-save
 
+      - name: Run bonding interface save op tests
+        working-directory: frontend
+        run: npm run test:bonding-save
+
       - name: Run virtual-ethernet interface save op tests
         working-directory: frontend
         run: npm run test:virtual-ethernet-save

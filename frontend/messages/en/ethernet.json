@@ -141,7 +141,6 @@
   "errors": {
     "capabilitiesMissing": "The interface settings could not be loaded; reload the page.",
     "descriptionTooLong": "The description must be at most {max} bytes.",
-    "descriptionComma": "A bond VLAN description cannot contain a comma.",
     "addressInvalid": "{value} is not an interface address.",
     "macInvalid": "The MAC address must look like 00:11:22:33:44:55.",
     "hwIdInvalid": "The hardware ID must be a MAC address like 00:11:22:33:44:55.",

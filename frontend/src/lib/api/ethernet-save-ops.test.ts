@@ -22,7 +22,6 @@ import {
   type VlanForm,
 } from "./ethernet-save-ops";
 import { ethernetService, rejectedCommit } from "./ethernet";
-import { bondAsVlanParent, bondVifSToVlanShape, bondVifToVlanShape, bondingVlanCapabilities, bondingVlanService, type BondingInterface, type BondingVifConfig } from "./bonding";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
 import type {
@@ -82,7 +81,6 @@ function caps(v15: boolean): EthernetCapabilities {
     },
   };
 }
-const CAPS14 = caps(false);
 const CAPS15 = caps(true);
 const SUB15 = ethernetSubCapabilities(CAPS15)!;
 
@@ -845,77 +843,12 @@ describe("ethernetService", () => {
   });
 });
 
-describe("bond VLAN adapter", () => {
-  const bondVif = (over: Partial<BondingVifConfig> = {}): BondingVifConfig => ({
-    vlan_id: "10",
-    addresses: [],
-    description: null,
-    disable: false,
-    disable_link_detect: false,
-    mtu: null,
-    mac: null,
-    vrf: null,
-    redirect: null,
-    ip: null,
-    ipv6: null,
-    dhcp_options: null,
-    dhcpv6_options: null,
-    mirror: null,
-    egress_qos: null,
-    ingress_qos: null,
-    ...over,
-  });
-
-  it("serves the ethernet value lists with the bond's flags, no PD editor and the comma separator", () => {
-    const bondCaps = { features: { ipv6_address_interface_identifier: { supported: true, description: "" } } };
-    const sub = bondingVlanCapabilities(bondCaps, CAPS14)!;
-    assert.deepEqual(sub.supports, {
-      ipv6_interface_identifier: true,
-      dhcpv6_no_request_dns: false,
-      dhcpv6_no_request_domain_name: false,
-      ipv6_address_node: false,
-      prefix_delegation: false,
-    });
-    assert.equal(sub.separator, ",");
-    assert.equal(sub.ranges, CAPS14.ranges);
-    assert.equal(bondingVlanCapabilities(null, CAPS14), null);
-    assert.equal(bondingVlanCapabilities(bondCaps, null), null);
-  });
-
-  it("refuses a comma in a bond VLAN description", () => {
-    const sub = bondingVlanCapabilities({ features: {} }, CAPS15)!;
-    const parents = [bondAsVlanParent({ name: "bond0", description: null, mtu: null, vifs: [], vif_s: [] } as unknown as BondingInterface)];
-    const f = editVlan(vlanForm(null, { parent: "bond0" }), (v) => { v.vlan_id = "10"; v.description = "a,b"; });
-    assert.equal(key(vlanProblem("vif", null, f, sub, parents)), "descriptionComma");
-  });
-
-  it("fills every section of a bond vif so an untouched edit sends nothing", () => {
-    const shaped = bondVifToVlanShape(bondVif({ mirror: { ingress: "eth3", egress: null } }));
-    assert.equal(shaped.mirror.configured, true);
-    assert.deepEqual(shaped.ipv6.address_eui64, []);
-    assert.deepEqual(vlanSaveOps("vif", shaped, vlanForm(shaped, { parent: "bond0" })), []);
-    const s = bondVifSToVlanShape({ ...bondVif({ vlan_id: "200" }), protocol: "802.1ad", vif_c: [bondVif({ vlan_id: "30" })] });
-    assert.equal(s.vif_c[0].dhcp_options.mtu, false);
-  });
-
-  it("posts comma-joined values once, with no config refresh, and throws a rejected commit", async () => {
-    await withPost({ success: false, error: "VLAN exists" }, async (posts) => {
-      assert.deepEqual(await bondingVlanService.batchConfigure("bond0", []), { success: true });
-      await assert.rejects(bondingVlanService.batchConfigure("bond0", vlanDeleteOps("vif-c", ["200", "30"])), (err: unknown) => {
-        assert.equal(caughtMessage(err, "fallback"), "VLAN exists");
-        return true;
-      });
-      assert.deepEqual(posts, [
-        ["/vyos/bonding/batch", { interface_name: "bond0", operations: [{ op: "delete_vif_c", value: "200,30" }] }],
-      ]);
-    });
-  });
-
-  it("clears a bond VLAN's emptied ipv6 address group leaf by leaf (no node delete op)", () => {
-    const loaded = bondVifToVlanShape(bondVif());
+describe("a VLAN parent whose builder has no ipv6 address node delete", () => {
+  it("clears an emptied ipv6 address group leaf by leaf", () => {
+    const loaded = vif();
     loaded.ipv6.address_autoconf = true;
     loaded.ipv6.disable_forwarding = true;
-    const f = editVlan(vlanForm(loaded, { parent: "bond0" }), (v) => { v.ipv6.address_autoconf = false; });
+    const f = editVlan(vlanForm(loaded, { parent: "eth1" }), (v) => { v.ipv6.address_autoconf = false; });
     assert.deepEqual(vlanSaveOps("vif", loaded, f, false), [op("delete_vif_ipv6_address_autoconf", "10")]);
     assert.deepEqual(vlanSaveOps("vif", loaded, f), [op("delete_vif_ipv6_address", "10")]);
   });
