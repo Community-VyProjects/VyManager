@@ -23,7 +23,7 @@ import {
 } from "./ethernet-save-ops";
 import { ethernetService } from "./ethernet";
 import { apiClient } from "./client";
-import { caughtMessage, rejectedCommit } from "@/lib/api-error";
+import { caughtMessage, rejectedCommit } from "../api-error";
 import type {
   EthernetCapabilities,
   EthernetInterface,

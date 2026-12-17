@@ -2,6 +2,7 @@
  * Drag-save payload, and reorderRules surfaces a rejected commit.
  * Run: npx tsx src/lib/api/nat-reorder.test.ts
  */
+import { caughtMessage } from "../api-error";
 import { apiClient } from "./client";
 import type { DestinationNATRule, SourceNATRule } from "./nat";
 import { natService } from "./nat";
@@ -65,7 +66,7 @@ async function main(): Promise<void> {
       await natService.reorderRules("destination", []);
     } catch (err) {
       threw = true;
-      const message = err instanceof Error ? err.message : String(err);
+      const message = caughtMessage(err, "");
       assert(message.includes("translation requires"), "reorderRules hid the VyOS error");
     }
     assert(threw, "reorderRules did not throw on success=false");
