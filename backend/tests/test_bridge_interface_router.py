@@ -546,10 +546,7 @@ def test_v15_only_ops_are_400_on_14_without_commit(monkeypatch, commit, op, valu
     client, executed, _ = _client(monkeypatch, commit, "1.4.3")
     response = _batch(client, ("set_interface_description", "lan"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Operation is not supported on this VyOS version: "
-        f"bridge {node} is not supported on this device"
-    )
+    assert response.json()["detail"] == f"bridge {node} is not supported on this device"
     assert executed == []
 
 

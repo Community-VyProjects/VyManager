@@ -231,9 +231,6 @@ def _client(monkeypatch, commit, version, full_config=None, session_error=None):
             refreshes.append(refresh)
             return full_config or {}
 
-        def create_ethernet_batch(self):
-            return EthernetInterfaceBuilderMixin(version)
-
         def execute_batch(self, batch):
             if commit["raise"] is not None:
                 raise commit["raise"]

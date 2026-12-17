@@ -41,7 +41,6 @@ ROLLING = "2026.09.23-0027-rolling"
 BASE = ["interfaces", "virtual-ethernet", "veth1"]
 PEER = ["interfaces", "virtual-ethernet", "veth2"]
 URL = "/vyos/virtual-ethernet"
-UNSUPPORTED = "Operation is not supported on this VyOS version: "
 
 DHCP = {
     "client-id": "client1",
@@ -370,9 +369,6 @@ def _client(monkeypatch, commit, version, full_config=None, session_error=None):
             refreshes.append(refresh)
             return full_config or {}
 
-        def create_virtual_ethernet_batch(self):
-            return VirtualEthernetInterfaceBuilderMixin(version)
-
         def execute_batch(self, batch):
             if commit["raise"] is not None:
                 raise commit["raise"]
@@ -542,7 +538,7 @@ def test_batch_rejects_a_bad_peer_without_commit(monkeypatch, commit, version, o
     client, executed, _ = _client(monkeypatch, commit, version)
     response = _batch(client, ("set_interface_description", "uplink"), (op, peer))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"{UNSUPPORTED}virtual-ethernet peer-name {reason}"
+    assert response.json()["detail"] == f"virtual-ethernet peer-name {reason}"
     assert executed == []
 
 
@@ -619,7 +615,7 @@ def test_v15_only_ops_are_400_on_14_without_commit(monkeypatch, commit, op, valu
     client, executed, _ = _client(monkeypatch, commit, "1.4.3")
     response = _batch(client, ("set_interface_description", "uplink"), (op, value))
     assert response.status_code == 400
-    assert response.json()["detail"] == f"{UNSUPPORTED}virtual-ethernet {node} is not supported on this device"
+    assert response.json()["detail"] == f"virtual-ethernet {node} is not supported on this device"
     assert executed == []
 
 

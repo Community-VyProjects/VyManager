@@ -66,12 +66,36 @@ def _run(ops):
     return service, builder, result
 
 
-def test_single_param_ignores_value():
+def test_interface_only_op_runs_without_value():
     _, builder, result = _run([{"op": "set_interface_disable"}])
     assert builder.calls == [("set_interface_disable", "eth0")]
     assert isinstance(result, VyOSResponse)
     assert result.success is True
     assert result.data == {"ok": True}
+
+
+@pytest.mark.parametrize("value", ["ingress", " "])
+def test_interface_only_op_with_value_is_400_without_commit(value):
+    # Calling it anyway would drop the value and run the wider op.
+    service = FakeService()
+    builder = FakeBuilder()
+    req = BatchRequest(
+        interface="eth0",
+        operations=[
+            BatchOperation(op="set_interface_description", value="wan"),
+            BatchOperation(op="set_interface_disable", value=value),
+        ],
+    )
+    with pytest.raises(HTTPException) as ei:
+        run_interface_batch(service, builder, req)
+    assert ei.value.status_code == 400
+    assert ei.value.detail == "Operation 'set_interface_disable' takes no value"
+    assert service.executed is None
+
+
+def test_interface_only_op_with_empty_value_runs():
+    _, builder, _ = _run([{"op": "set_interface_disable", "value": ""}])
+    assert builder.calls == [("set_interface_disable", "eth0")]
 
 
 def test_two_param_passes_value():
@@ -126,7 +150,7 @@ def test_non_200_status_reports_failure():
     builder = FakeBuilder()
     req = BatchRequest(
         interface="eth0",
-        operations=[BatchOperation(op="set_interface_disable")],
+        operations=[BatchOperation(op="set_interface_disable", value=None)],
     )
     result = run_interface_batch(service, builder, req)
     assert result.success is False
@@ -142,45 +166,34 @@ def test_builder_error_becomes_500():
     service = FakeService()
     req = BatchRequest(
         interface="eth0",
-        operations=[BatchOperation(op="set_interface_disable")],
+        operations=[BatchOperation(op="set_interface_disable", value=None)],
     )
     with pytest.raises(HTTPException) as ei:
         run_interface_batch(service, Boom(), req)
     assert ei.value.status_code == 500
 
 
-def test_version_gate_not_implemented_becomes_400():
-    # Builders raise NotImplementedError for version-gated operations; the
-    # dispatcher maps that to 400, not the generic 500.
-    class Gated(FakeBuilder):
+@pytest.mark.parametrize("message", [
+    "dummy mac is not supported on this device",
+    "virtual-ethernet peer-name must be a vethN interface name",
+])
+def test_builder_value_error_is_400_with_its_own_message(message):
+    # A mapper version gate and a builder's refused value both name the
+    # problem; neither is prefixed with a version claim.
+    class Refusing(FakeBuilder):
         def set_interface_disable(self, interface):
-            raise NotImplementedError("requires VyOS 1.5")
+            raise ValueError(message)
 
     service = FakeService()
     req = BatchRequest(
         interface="eth0",
-        operations=[BatchOperation(op="set_interface_disable")],
+        operations=[BatchOperation(op="set_interface_disable", value=None)],
     )
     with pytest.raises(HTTPException) as ei:
-        run_interface_batch(service, Gated(), req)
+        run_interface_batch(service, Refusing(), req)
     assert ei.value.status_code == 400
-    assert "not supported" in ei.value.detail
-
-
-def test_version_gate_value_error_becomes_400():
-    class Gated(FakeBuilder):
-        def set_interface_disable(self, interface):
-            raise ValueError("dummy mac is not supported on this device")
-
-    service = FakeService()
-    req = BatchRequest(
-        interface="eth0",
-        operations=[BatchOperation(op="set_interface_disable")],
-    )
-    with pytest.raises(HTTPException) as ei:
-        run_interface_batch(service, Gated(), req)
-    assert ei.value.status_code == 400
-    assert "not supported on this device" in ei.value.detail
+    assert ei.value.detail == message
+    assert service.executed is None
 
 
 def test_execute_batch_value_error_stays_500():
@@ -190,7 +203,7 @@ def test_execute_batch_value_error_stays_500():
 
     req = BatchRequest(
         interface="eth0",
-        operations=[BatchOperation(op="set_interface_disable")],
+        operations=[BatchOperation(op="set_interface_disable", value=None)],
     )
     with pytest.raises(HTTPException) as ei:
         run_interface_batch(Empty(), FakeBuilder(), req)
@@ -222,7 +235,7 @@ def test_empty_value_or_segment_is_400_without_commit(op, value):
 def test_name_pattern_rejects_before_any_op(name):
     service = FakeService()
     builder = FakeBuilder()
-    req = BatchRequest(interface=name, operations=[BatchOperation(op="set_interface_disable")])
+    req = BatchRequest(interface=name, operations=[BatchOperation(op="set_interface_disable", value=None)])
     with pytest.raises(HTTPException) as ei:
         run_interface_batch(service, builder, req, name_pattern=r"eth[0-9]+")
     assert ei.value.status_code == 400
@@ -234,6 +247,6 @@ def test_name_pattern_rejects_before_any_op(name):
 def test_name_pattern_accepts_a_matching_name():
     service = FakeService()
     builder = FakeBuilder()
-    req = BatchRequest(interface="eth7", operations=[BatchOperation(op="set_interface_disable")])
+    req = BatchRequest(interface="eth7", operations=[BatchOperation(op="set_interface_disable", value=None)])
     assert run_interface_batch(service, builder, req, name_pattern=r"eth[0-9]+").success is True
     assert builder.calls == [("set_interface_disable", "eth7")]

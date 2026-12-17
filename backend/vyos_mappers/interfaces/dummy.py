@@ -9,6 +9,9 @@ Command paths live here; the config walk is ``dummy_config_parse``.
 from typing import FrozenSet, List, Dict, Any
 from ..base import BaseFeatureMapper
 
+# The lab tag regex for `interfaces dummy <name>` (same on 1.4 and 1.5).
+DUMMY_NAME_PATTERN = r"dum[0-9]+"
+
 
 class DummyInterfaceMapper(BaseFeatureMapper):
     """Dummy interface mapper with all dummy interface operations."""

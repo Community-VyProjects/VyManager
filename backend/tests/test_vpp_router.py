@@ -150,11 +150,6 @@ def _client(monkeypatch, version, full_config=None, session_error=None, status=2
         def get_full_config(self, refresh=False):
             return full_config or {}
 
-        def create_vpp_batch(self):
-            from vyos_builders.interfaces.vpp import VppInterfaceBuilderMixin
-
-            return VppInterfaceBuilderMixin(version)
-
         def execute_batch(self, batch):
             executed.append([(item["op"], item["path"]) for item in batch.get_operations()])
             if status != 200:
@@ -308,9 +303,7 @@ def test_batch_on_1_4_is_a_400_and_never_reaches_the_device(monkeypatch):
         json={"interface": "vpplo1", "operations": [{"op": "set_loopback_mtu", "value": "1500"}]},
     )
     assert response.status_code == 400
-    assert response.json()["detail"] == (
-        "Operation is not supported on this VyOS version: VPP interfaces are not supported on this device"
-    )
+    assert response.json()["detail"] == "VPP interfaces are not supported on this device"
     assert executed == []
 
 

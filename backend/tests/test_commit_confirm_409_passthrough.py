@@ -8,7 +8,6 @@ it or wait" message.
 
 import ast
 import pathlib
-from unittest.mock import MagicMock
 
 import pytest
 from fastapi import FastAPI, HTTPException
@@ -65,9 +64,6 @@ def client_for(monkeypatch, module, error):
     class Service:
         def get_version(self):
             return ROLLING
-
-        def create_ethernet_batch(self):
-            return MagicMock()
 
         def execute_batch(self, batch):
             calls.append(batch)

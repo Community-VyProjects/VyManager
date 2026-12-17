@@ -4,10 +4,14 @@ Loopback Interface Command Mapper
 Handles loopback interface commands.
 Loopback interfaces are limited to a single instance (lo) and support
 address, description, ip source-validation, mirror, and redirect.
+Command paths live here; the config walk is ``loopback_config_parse``.
 """
 
 from typing import List, Dict, Any
 from ..base import BaseFeatureMapper
+
+# The lab tag regex for `interfaces loopback <name>` (same on 1.4 and 1.5).
+LOOPBACK_NAME_PATTERN = r"lo"
 
 
 class LoopbackInterfaceMapper(BaseFeatureMapper):
@@ -71,45 +75,10 @@ class LoopbackInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["redirect"]
 
     # ========================================================================
-    # Config Parsing Methods (for READ operations)
+    # Config Parsing (for READ operations)
     # ========================================================================
 
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single loopback interface configuration from VyOS."""
-        addresses = []
-        if "address" in config:
-            addr = config["address"]
-            if isinstance(addr, list):
-                addresses = addr
-            elif isinstance(addr, str):
-                addresses = [addr]
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .loopback_config_parse import parse_config as parse_loopback_config
 
-        ip_config = config.get("ip", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": addresses,
-            "description": config.get("description"),
-            "ip_source_validation": ip_config.get("source-validation"),
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-            "redirect": config.get("redirect"),
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all loopback interfaces."""
-        interfaces = []
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-        }
+        return parse_loopback_config(self, full_config)

@@ -196,7 +196,7 @@ async def configure_interface_batch(http_request: Request, request: BatchRequest
     """
     await require_write_permission(http_request, FeatureGroup.ETHERNET)
     service = get_session_vyos_service(http_request)
-    batch = service.create_ethernet_batch()
+    batch = EthernetInterfaceBuilderMixin(version=service.get_version())
     return await run_in_threadpool(
         run_interface_batch, service, batch, request, name_pattern=ETHERNET_NAME_PATTERN
     )

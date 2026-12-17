@@ -110,7 +110,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     """
     await require_write_permission(http_request, FeatureGroup.VIRTUAL_ETHERNET)
     service = get_session_vyos_service(http_request)
-    batch = service.create_virtual_ethernet_batch()
+    batch = VirtualEthernetInterfaceBuilderMixin(version=service.get_version())
     return await run_in_threadpool(
         run_interface_batch, service, batch, request, name_pattern=VIRTUAL_ETHERNET_NAME_PATTERN
     )

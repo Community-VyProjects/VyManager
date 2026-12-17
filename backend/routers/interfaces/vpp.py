@@ -189,5 +189,5 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     await require_write_permission(http_request, FeatureGroup.VPP)
 
     service = get_session_vyos_service(http_request)
-    batch = service.create_vpp_batch()
+    batch = VppInterfaceBuilderMixin(version=service.get_version())
     return await run_in_threadpool(run_interface_batch, service, batch, request)
