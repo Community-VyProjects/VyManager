@@ -38,7 +38,7 @@ import {
   VrfCapabilities,
   vrfService,
 } from "@/lib/api/vrf";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import {
   FAMILY_LABEL,
   ProtocolRouteMapModal,
@@ -121,7 +121,7 @@ export function VrfSettingsTab({
       setEditing(false);
       onRefresh();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.saveFailed"));
+      setError(caughtMessage(err, t("settings.saveFailed")));
     } finally {
       setSaving(false);
     }
@@ -152,7 +152,7 @@ export function VrfSettingsTab({
       setDeleteTarget(null);
       onRefresh();
     } catch (err) {
-      setDeleteError((err as ApiError).message || t("settings.deleteRouteMapFailed"));
+      setDeleteError(caughtMessage(err, t("settings.deleteRouteMapFailed")));
     } finally {
       setDeleting(false);
     }

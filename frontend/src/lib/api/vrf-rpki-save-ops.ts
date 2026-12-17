@@ -51,8 +51,8 @@ export function vrfRpkiFields(rpki: VrfRpkiConfig | null | undefined): VrfRpkiFi
     expire: text(rpki?.expire_interval),
     polling: text(rpki?.polling_period),
     retry: text(rpki?.retry_interval),
-    caches: (rpki?.caches ?? []).map((cache) => ({
-      name: cache.name,
+    caches: (rpki?.cache_servers ?? []).map((cache) => ({
+      name: cache.address,
       port: text(cache.port),
       preference: text(cache.preference),
       sourceAddress: text(cache.source_address),

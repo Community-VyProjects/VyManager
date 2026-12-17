@@ -164,22 +164,7 @@ def parse_rpki_config(protocols_config: dict, rpki_mapper: RpkiMapper) -> Option
     if "rpki" not in protocols_config:
         return None
     parsed = rpki_mapper.parse_config({"protocols": protocols_config})
-    return {
-        "caches": [
-            {
-                "name": server["address"],
-                "port": server["port"],
-                "preference": server["preference"],
-                "source_address": server["source_address"],
-                "ssh": server["ssh"],
-            }
-            for server in parsed["cache_servers"]
-        ],
-        "expire_interval": parsed["expire_interval"],
-        "polling_period": parsed["polling_period"],
-        "retry_interval": parsed["retry_interval"],
-        "raw_config": protocols_config["rpki"] or {},
-    }
+    return {**parsed, "raw_config": protocols_config["rpki"] or {}}
 
 
 def parse_failover_config(

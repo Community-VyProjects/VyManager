@@ -1,6 +1,7 @@
 """VRF GET /config parse lives on the mapper (issue #966)."""
 
 from vyos_mappers.failover.failover_versions import get_failover_mapper
+from vyos_mappers.rpki.rpki_versions import get_rpki_mapper
 from vyos_mappers.vrf.vrf_versions import get_vrf_mapper
 
 
@@ -496,27 +497,29 @@ def test_vrf_rpki_uses_the_global_rpki_parse():
         "retry-interval": "600",
     }
     tree = {"vrf": {"name": {"BLUE": {"protocols": {"rpki": rpki}}}}}
-    expected = {
-        "caches": [
-            {
-                "name": "192.0.2.5",
-                "port": 3323,
-                "preference": 1,
-                "source_address": "192.0.2.1",
-                "ssh": {"key": "RPKI-KEY", "username": "rpki"},
-            },
-            {"name": "rpki.example.net", "port": 8282, "preference": 2, "source_address": None, "ssh": None},
-        ],
-        "expire_interval": 7200,
-        "polling_period": 300,
-        "retry_interval": 600,
-        "raw_config": rpki,
-    }
-    assert get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["rpki"] == expected
-    assert _vrf_config(tree)["rpki"] == expected
+    inst = get_vrf_mapper("1.5").parse_config(tree)["instances"][0]
+    glob = get_rpki_mapper("1.5").parse_config({"protocols": {"rpki": rpki}})
+    assert inst["rpki"] == {**glob, "raw_config": rpki}
+    assert inst["rpki"]["cache_servers"] == [
+        {
+            "address": "192.0.2.5",
+            "port": 3323,
+            "preference": 1,
+            "source_address": "192.0.2.1",
+            "ssh": {"key": "RPKI-KEY", "username": "rpki"},
+        },
+        {"address": "rpki.example.net", "port": 8282, "preference": 2, "source_address": None, "ssh": None},
+    ]
+    assert (inst["rpki"]["expire_interval"], inst["rpki"]["polling_period"], inst["rpki"]["retry_interval"]) == (
+        7200,
+        300,
+        600,
+    )
+    assert _vrf_config(tree)["rpki"] == inst["rpki"]
     bare = {"vrf": {"name": {"BLUE": {"protocols": {"rpki": None}}}}}
     assert _vrf_config(bare)["rpki"] == {
-        "caches": [],
+        "configured": True,
+        "cache_servers": [],
         "expire_interval": None,
         "polling_period": None,
         "retry_interval": None,

@@ -87,7 +87,8 @@ def test_rpki_presence_is_key_membership():
     # offers Remove only when the node is reported.
     bare = _rpki_from({"rpki": {}})
     assert bare is not None
-    assert bare.caches == [] and bare.expire_interval is None
+    assert bare.configured is True
+    assert bare.cache_servers == [] and bare.expire_interval is None
     assert _rpki_from({"static": {}}) is None
 
 

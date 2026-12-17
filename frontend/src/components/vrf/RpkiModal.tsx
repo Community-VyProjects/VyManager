@@ -26,7 +26,7 @@ import {
   type VrfRpkiProblem,
 } from "@/lib/api/vrf-rpki-save-ops";
 import { pkiService } from "@/lib/api/pki";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface RpkiModalProps {
   open: boolean;
@@ -122,7 +122,7 @@ export function RpkiModal({ open, onOpenChange, vrfName, rpki, canWrite, onSaved
       if (result) onSaved();
       onOpenChange(false);
     } catch (e) {
-      setError((e as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(e, tc("operationFailed")));
     } finally {
       setSaving(false);
     }

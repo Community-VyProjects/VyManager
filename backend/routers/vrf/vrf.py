@@ -25,8 +25,9 @@ from rbac_permissions import FeatureGroup
 import logging
 from batch_dispatch import call_comma_batch_op
 from routers.bgp.bgp import BgpConfig
-from routers.failover.failover import FailoverRoute
+from routers.failover.failover import FailoverConfig
 from routers.isis.isis import IsisConfig
+from routers.rpki.rpki import RpkiConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
 
@@ -67,27 +68,8 @@ class VrfStaticConfig(BaseModel):
 # ============================================================================
 
 
-class VrfRpkiCacheSsh(BaseModel):
-    """RPKI cache SSH configuration."""
-    key: Optional[str] = None
-    username: Optional[str] = None
-
-
-class VrfRpkiCache(BaseModel):
-    """RPKI cache configuration."""
-    name: str
-    port: Optional[int] = None
-    preference: Optional[int] = None
-    source_address: Optional[str] = None
-    ssh: Optional[VrfRpkiCacheSsh] = None
-
-
-class VrfRpkiConfig(BaseModel):
-    """RPKI configuration within a VRF."""
-    caches: List[VrfRpkiCache] = []
-    expire_interval: Optional[int] = None
-    polling_period: Optional[int] = None
-    retry_interval: Optional[int] = None
+class VrfRpkiConfig(RpkiConfig):
+    """``vrf name <vrf> protocols rpki`` is the global RPKI tree."""
     raw_config: Optional[Dict[str, Any]] = None
 
 
@@ -96,9 +78,8 @@ class VrfRpkiConfig(BaseModel):
 # ============================================================================
 
 
-class VrfFailoverConfig(BaseModel):
+class VrfFailoverConfig(FailoverConfig):
     """``vrf name <vrf> protocols failover`` is the global failover tree."""
-    routes: List[FailoverRoute] = []
     raw_config: Optional[Dict[str, Any]] = None
 
 
@@ -318,9 +299,6 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
             # A leaf this version lacks, a set FRR refuses below a VRF, or a
             # packed value with the wrong arity.
             raise HTTPException(status_code=400, detail=str(e))
-        except AttributeError as e:
-            # A packed protocol op whose value names no mapper path.
-            raise HTTPException(status_code=400, detail=f"Unknown operation: {e}")
 
         response = await run_in_threadpool(service.execute_batch, builder)
         failed = response.status != 200 or bool(response.error)

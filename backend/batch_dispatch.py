@@ -70,10 +70,10 @@ def call_comma_batch_op(
     without one must be given.
     """
     method = resolve_batch_method(builder, op)
-    signature = inspect.signature(method).parameters
-    params = list(signature)
+    parameters = inspect.signature(method).parameters
+    params = list(parameters)
     count = len(params)
-    required = sum(1 for param in signature.values() if param.default is inspect.Parameter.empty)
+    required = sum(1 for param in parameters.values() if param.default is inspect.Parameter.empty)
     if count == 0:
         if value:
             raise HTTPException(status_code=400, detail=f"Operation {op} takes no value")

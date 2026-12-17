@@ -7,8 +7,9 @@
 
 import { apiClient } from "./client";
 import { BgpService, type BgpCapabilities, type BgpConfig, type BgpWriteService } from "./bgp";
-import type { FailoverRoute } from "./failover";
+import type { FailoverConfig } from "./failover";
 import { IsisService, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
+import type { RpkiConfig } from "./rpki";
 import type { StaticRoute } from "./static-routes";
 import {
   deleteStaticRouteOps,
@@ -62,24 +63,8 @@ export function vrfStaticRouteFeatures(caps: VrfCapabilities): StaticRouteFeatur
 // RPKI Types
 // ============================================================================
 
-export interface VrfRpkiCacheSsh {
-  key: string | null;
-  username: string | null;
-}
-
-export interface VrfRpkiCache {
-  name: string;
-  port: number | null;
-  preference: number | null;
-  source_address: string | null;
-  ssh: VrfRpkiCacheSsh | null;
-}
-
-export interface VrfRpkiConfig {
-  caches: VrfRpkiCache[];
-  expire_interval: number | null;
-  polling_period: number | null;
-  retry_interval: number | null;
+/** `vrf name <vrf> protocols rpki` is the global RPKI tree. */
+export interface VrfRpkiConfig extends RpkiConfig {
   raw_config?: Record<string, unknown> | null;
 }
 
@@ -88,8 +73,7 @@ export interface VrfRpkiConfig {
 // ============================================================================
 
 /** `vrf name <vrf> protocols failover` is the global failover tree. */
-export interface VrfFailoverConfig {
-  routes: FailoverRoute[];
+export interface VrfFailoverConfig extends FailoverConfig {
   raw_config?: Record<string, unknown> | null;
 }
 

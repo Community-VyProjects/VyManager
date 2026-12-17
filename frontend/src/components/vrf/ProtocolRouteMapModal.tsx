@@ -23,7 +23,7 @@ import { NONE_SENTINEL } from "@/lib/named-list-select-options";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { vrfService, type VrfCapabilities, type VrfInstance } from "@/lib/api/vrf";
 import { routeMapService } from "@/lib/api/route-map";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 export type RouteMapFamily = "ip" | "ipv6";
 
@@ -130,7 +130,7 @@ export function ProtocolRouteMapModal({
       onSaved();
       onClose();
     } catch (err) {
-      setError((err as ApiError).message || t("settings.setRouteMapFailed"));
+      setError(caughtMessage(err, t("settings.setRouteMapFailed")));
     } finally {
       setSaving(false);
     }

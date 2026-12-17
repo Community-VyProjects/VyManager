@@ -31,9 +31,10 @@ function fields(partial: Partial<VrfRpkiFields> = {}): VrfRpkiFields {
 }
 
 const LOADED: VrfRpkiConfig = {
-  caches: [
+  configured: true,
+  cache_servers: [
     {
-      name: "192.0.2.10",
+      address: "192.0.2.10",
       port: 3323,
       preference: 1,
       source_address: "192.0.2.1",
