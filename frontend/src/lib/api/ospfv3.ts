@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   ospfv3AreaOps,
   ospfv3DefaultInformationOps,
@@ -199,10 +199,7 @@ export class Ospfv3Service {
   async batchConfigure(operations: Ospfv3BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await this.send(operations);
-    if (!result.success) {
-      throw rejectedCommit(result);
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async createArea(area: Ospfv3Area): Promise<VyOSResponse> {

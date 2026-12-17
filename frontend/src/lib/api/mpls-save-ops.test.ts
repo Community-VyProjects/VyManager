@@ -828,7 +828,7 @@ describe("client", () => {
     try {
       await assert.rejects(mplsService.deleteLdp(), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "LDP router-id is mandatory" });
+        assert.deepEqual(err, { message: "LDP router-id is mandatory", status: 200, details: { detail: "LDP router-id is mandatory" } });
         return true;
       });
     } finally {
@@ -837,7 +837,7 @@ describe("client", () => {
     const empty = stubPost({ success: false, error: null });
     try {
       await assert.rejects(mplsService.deleteLdp(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

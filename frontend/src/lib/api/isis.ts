@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import type { IsisFeatureFlags } from "../isis-feature-flags";
 import {
   isisCreateInterfaceOps,
@@ -291,10 +291,7 @@ export class IsisService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await this.send(operations);
-    if (!result.success) {
-      throw rejectedCommit(result);
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async getCapabilities(): Promise<IsisCapabilities> {

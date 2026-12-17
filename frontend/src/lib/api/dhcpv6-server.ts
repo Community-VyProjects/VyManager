@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   addressRangeOps,
@@ -188,11 +188,7 @@ class DHCPv6ServerService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/dhcpv6-server/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async saveGlobal(

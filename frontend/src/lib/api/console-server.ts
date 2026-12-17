@@ -1,4 +1,5 @@
 import { apiClient } from "./client";
+import { throwIfFailed } from "@/lib/api-error";
 
 export interface ConsoleDeviceSsh {
   port?: number | null;
@@ -50,8 +51,7 @@ class ConsoleServerService {
     const result = await apiClient.post<VyOSResponse>("/vyos/console-server/batch", {
       operations,
     });
-    if (!result.success) throw new Error(result.error || "Operation failed");
-    return result;
+    return throwIfFailed(result);
   }
 
   async saveDevice(original: ConsoleDevice | null, updated: ConsoleDevice): Promise<VyOSResponse> {

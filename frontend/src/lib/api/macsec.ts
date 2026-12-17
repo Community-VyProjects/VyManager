@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { macsecDeleteOps, macsecSaveOps, type MacsecDraft } from "./macsec-save-ops";
 
 // ============================================================================
@@ -184,7 +184,7 @@ class MacsecService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) throw rejectedCommit(result);
+    throwIfFailed(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

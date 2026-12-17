@@ -39,9 +39,16 @@ describe("natService failures", () => {
     assert.equal(caughtMessage(await failure(() => natService.deleteSourceRule(10)), "translated"), "translated");
   });
 
-  it("throw an Error with VyOS's error for a success: false answer", async () => {
+  it("throw VyOS's error for a success: false answer", async () => {
     postAnswers(() => Promise.resolve({ success: false, error: "Commit failed" }));
     assert.equal(caughtMessage(await failure(() => natService.deleteSourceRule(10)), "translated"), "Commit failed");
     assert.equal(caughtMessage(await failure(() => natService.reorderRules("source", [])), "translated"), "Commit failed");
+  });
+
+  it("give the caller's text for a success: false answer with no error", async () => {
+    postAnswers(() => Promise.resolve({ success: false }));
+    assert.equal(caughtMessage(await failure(() => natService.deleteSourceRule(10)), "translated"), "translated");
+    assert.equal(caughtMessage(await failure(() => natService.createStaticRule(10, {})), "translated"), "translated");
+    assert.equal(caughtMessage(await failure(() => natService.reorderRules("source", [])), "translated"), "translated");
   });
 });

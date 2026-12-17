@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   dnsDynamicDeleteEntryOps,
   dnsDynamicDeleteOps,
@@ -115,11 +115,7 @@ class DNSDynamicService {
   async batchConfigure(operations: BatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/dns-dynamic/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async saveGlobal(original: DNSDynamicConfig, updated: DNSDynamicGlobalSettings): Promise<VyOSResponse> {

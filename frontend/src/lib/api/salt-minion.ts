@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { saltMinionDeleteOps, saltMinionOps, type SaltMinionDraft } from "./salt-minion-save-ops";
 
 export interface SaltMinionConfig {
@@ -56,11 +56,7 @@ class SaltMinionService {
     const result = await apiClient.post<VyOSResponse>("/vyos/salt-minion/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateSettings(original: SaltMinionConfig, draft: SaltMinionDraft): Promise<VyOSResponse> {

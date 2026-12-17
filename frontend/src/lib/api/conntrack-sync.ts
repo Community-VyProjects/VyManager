@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { conntrackSyncSaveOps, type ConntrackSyncDraft } from "./conntrack-sync-save-ops";
 
 export interface ConntrackSyncInterface {
@@ -96,11 +96,7 @@ class ConntrackSyncService {
     const result = await apiClient.post<VyOSResponse>("/vyos/conntrack-sync/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async saveConfig(original: ConntrackSyncConfig, draft: ConntrackSyncDraft): Promise<VyOSResponse> {

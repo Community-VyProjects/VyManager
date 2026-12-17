@@ -57,6 +57,12 @@ export function rejectedCommit(result: { error?: string | null }): ApiError {
   return { message: text, status: 200, details: { detail: text } };
 }
 
+/** The answer of a batch the device committed; a rejected commit throws `rejectedCommit`. */
+export function throwIfFailed<T extends { success: boolean; error?: string | null }>(result: T): T {
+  if (!result.success) throw rejectedCommit(result);
+  return result;
+}
+
 export function isDisconnectError(err: unknown): boolean {
   const message = thrownMessage(err).toLowerCase();
   return (

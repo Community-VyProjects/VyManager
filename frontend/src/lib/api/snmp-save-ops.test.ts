@@ -1161,7 +1161,7 @@ describe("client", () => {
     try {
       await assert.rejects(snmpService.deleteV3(), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "You must create view x first" });
+        assert.deepEqual(err, { message: "You must create view x first", status: 200, details: { detail: "You must create view x first" } });
         return true;
       });
     } finally {
@@ -1170,7 +1170,7 @@ describe("client", () => {
     const empty = stubPost({ success: false, error: null });
     try {
       await assert.rejects(snmpService.deleteV3(), (err: unknown) => {
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

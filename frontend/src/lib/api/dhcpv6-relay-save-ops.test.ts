@@ -291,7 +291,7 @@ describe("client", () => {
     try {
       await assert.rejects(dhcpv6RelayService.setDisabled(true), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "" });
+        assert.deepEqual(err, { message: "", status: 200, details: { detail: "" } });
         return true;
       });
     } finally {

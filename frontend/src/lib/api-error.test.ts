@@ -8,6 +8,7 @@ import {
   rejectedCommit,
   stackRestartOrder,
   thrownMessage,
+  throwIfFailed,
   uiIsReachable,
   waitForBackend,
   waitForUi,
@@ -98,6 +99,24 @@ describe("rejectedCommit", () => {
     assert.equal(caughtMessage(rejectedCommit({ error: "Commit failed" }), "translated"), "Commit failed");
     assert.equal(caughtMessage(rejectedCommit({ error: null }), "translated"), "translated");
     assert.equal(caughtMessage(rejectedCommit({}), "translated"), "translated");
+  });
+});
+
+describe("throwIfFailed", () => {
+  it("returns a committed answer as it is", () => {
+    const answer = { success: true, data: { message: "ok" } };
+    assert.equal(throwIfFailed(answer), answer);
+  });
+
+  it("throws the rejectedCommit of a refused answer", () => {
+    assert.throws(() => throwIfFailed({ success: false, error: "Commit failed" }), (err: unknown) => {
+      assert.deepEqual(err, rejectedCommit({ error: "Commit failed" }));
+      return true;
+    });
+    assert.throws(() => throwIfFailed({ success: false }), (err: unknown) => {
+      assert.equal(caughtMessage(err, "translated"), "translated");
+      return true;
+    });
   });
 });
 

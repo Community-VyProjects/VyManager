@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { throwIfFailed } from "@/lib/api-error";
 import { l2tpv3CreateOps, l2tpv3DeleteOps, l2tpv3UpdateOps, type L2TPv3Form } from "./l2tpv3-save-ops";
 
 // ============================================================================
@@ -119,8 +119,7 @@ class L2TPv3Service {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) throw rejectedCommit(result);
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Create an interface from the form in one batch. */

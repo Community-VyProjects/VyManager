@@ -21,9 +21,9 @@ import {
   type SubInterfaceCapabilities,
   type VlanForm,
 } from "./ethernet-save-ops";
-import { ethernetService, rejectedCommit } from "./ethernet";
+import { ethernetService } from "./ethernet";
 import { apiClient } from "./client";
-import { caughtMessage } from "../api-error";
+import { caughtMessage, rejectedCommit } from "@/lib/api-error";
 import type {
   EthernetCapabilities,
   EthernetInterface,

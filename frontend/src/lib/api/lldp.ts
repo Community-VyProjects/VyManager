@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   lldpDeleteInterfaceOps,
   lldpInterfaceOps,
@@ -94,11 +94,7 @@ class LLDPService {
     const result = await apiClient.post<VyOSResponse>("/vyos/lldp/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateSettings(original: LLDPConfig, draft: LLDPSettingsDraft): Promise<VyOSResponse> {

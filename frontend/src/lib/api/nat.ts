@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   flattenDestinationRule,
   flattenSourceRule,
@@ -192,18 +192,6 @@ export interface VyOSResponse {
 }
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
-
-/**
- * A rejected commit comes back as HTTP 200 with `success: false`; throw an ApiError carrying the
- * device error so the dialog stays open and shows it. Used by the CGNAT methods.
- */
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
-  return result;
-}
 
 // ==================== NAT Service ====================
 
@@ -402,13 +390,7 @@ class NATService {
       operations
     });
 
-    // If batchConfigure didn't throw, the operation was successful
-    // But still check the success field in case of VyOS-level errors
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create source NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -581,11 +563,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create destination NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -638,11 +616,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to create static NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -887,11 +861,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update source NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1131,11 +1101,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update destination NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1190,11 +1156,7 @@ class NATService {
       operations
     });
 
-    if (!result.success) {
-      throw new Error(result.error || "Failed to update static NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1208,11 +1170,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete source NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1226,11 +1184,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete destination NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1244,11 +1198,7 @@ class NATService {
     });
 
     // Check if the operation was successful
-    if (!result.success) {
-      throw new Error(result.error || "Failed to delete static NAT rule");
-    }
-
-    return result;
+    return throwIfFailed(result);
   }
 
   /**
@@ -1346,10 +1296,7 @@ class NATService {
       nat_type: natType,
       rules: rules
     });
-    if (!response.success) {
-      throw new Error(response.error || "Failed to reorder NAT rules");
-    }
-    return response;
+    return throwIfFailed(response);
   }
 
   // ==================== CGNAT Methods ====================

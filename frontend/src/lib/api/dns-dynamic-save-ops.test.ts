@@ -539,7 +539,7 @@ describe("client", () => {
     try {
       await assert.rejects(dnsDynamicService.deleteService(), (err: unknown) => {
         assert.ok(!(err instanceof Error));
-        assert.deepEqual(err, { message: "Commit failed" });
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
         return true;
       });
     } finally {

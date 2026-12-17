@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "../api-error";
+import { throwIfFailed } from "@/lib/api-error";
 import {
   buildRuleCreateOps,
   buildRuleUpdateOps,
@@ -97,15 +97,6 @@ interface ReorderRuleItem {
 }
 
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
-
-/**
- * A rejected commit comes back as HTTP 200 with ``success: false``; throw it so
- * the dialog stays open and its ``caughtMessage`` shows the device error.
- */
-function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) throw rejectedCommit(result);
-  return result;
-}
 
 function ruleData(ruleType: NAT66RuleType, rule: NAT66SourceRule | NAT66DestinationRule): NAT66RuleData {
   const data = {

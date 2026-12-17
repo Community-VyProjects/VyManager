@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import type { NumberRange } from "@/lib/validators/number-range";
 import {
   ntpDeleteServerOps,
@@ -109,11 +109,7 @@ class NTPService {
     const result = await apiClient.post<VyOSResponse>("/vyos/ntp/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   async updateGlobalSettings(

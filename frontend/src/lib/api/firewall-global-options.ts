@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "@/lib/types/api";
+import { throwIfFailed } from "@/lib/api-error";
 import { globalOptionsSaveOps, type GlobalOptionsDraft } from "./firewall-global-options-save-ops";
 
 // ==================== Type Definitions ====================
@@ -148,11 +148,7 @@ class FirewallGlobalOptionsService {
   async batchConfigure(operations: GlobalOptionsBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
     const result = await apiClient.post<VyOSResponse>("/vyos/firewall/global-options/batch", { operations });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   /** Save the edited options: only the leaves the draft changed are sent. */

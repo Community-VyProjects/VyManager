@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { throwIfFailed } from "@/lib/api-error";
 
 // ============================================================================
 // Interfaces
@@ -271,11 +271,7 @@ class ServiceMonitoringService {
     const result = await apiClient.post<VyOSResponse>("/vyos/service-monitoring/batch", {
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
-    return result;
+    return throwIfFailed(result);
   }
 
   private async batch(operations: BatchOperation[]): Promise<VyOSResponse> {
