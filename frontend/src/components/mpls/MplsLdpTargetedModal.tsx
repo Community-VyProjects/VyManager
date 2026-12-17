@@ -107,6 +107,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
 
                 <div className="grid grid-cols-2 gap-4">
                   <NumberField
+                    className="space-y-1.5"
                     id={`targeted-holdtime-${family}`}
                     label={t("targeted.helloHoldtime")}
                     value={value.hello_holdtime}
@@ -115,6 +116,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
                     placeholder={tc("default")}
                   />
                   <NumberField
+                    className="space-y-1.5"
                     id={`targeted-interval-${family}`}
                     label={t("targeted.helloInterval")}
                     value={value.hello_interval}

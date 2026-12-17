@@ -110,6 +110,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
           </div>
 
           <NumberField
+            className="space-y-1.5"
             id="ldp-neighbor-holdtime"
             label={t("neighborModal.sessionHoldtimeSeconds")}
             value={draft.session_holdtime}
@@ -120,6 +121,7 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
           />
 
           <NumberField
+            className="space-y-1.5"
             id="ldp-neighbor-ttl"
             label={t("neighborModal.ttlSecurityHops")}
             value={draft.ttl_security}

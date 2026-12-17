@@ -89,6 +89,7 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
           <div className="space-y-4">
             <div className="max-w-xs">
               <NumberField
+                className="space-y-1.5"
                 id="params-max-ttl"
                 label={t("overview.maximumTtl")}
                 value={draft.maximum_ttl}

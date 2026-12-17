@@ -126,6 +126,7 @@ export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingCha
             <div className="grid grid-cols-2 gap-4">
               {DISCOVERY_TIMERS.map((key) => (
                 <NumberField
+                  className="space-y-1.5"
                   key={key}
                   id={`ldp-discovery-${key}`}
                   label={t(`general.timers.${key}`)}
