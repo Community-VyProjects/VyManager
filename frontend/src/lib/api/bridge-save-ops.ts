@@ -408,7 +408,8 @@ export interface BridgeContext {
 /** A page-loaded interface with its VLAN sub-interfaces, as `bridgePorts` reads it. */
 export interface PortSource {
   name: string;
-  addresses: string[];
+  /** Unset for a type without an address leaf (SSTP client). */
+  addresses?: string[];
   vrf?: string | null;
   vif?: { vlan_id: string; addresses: string[]; vrf?: string | null }[];
   vif_s?: {
@@ -420,15 +421,16 @@ export interface PortSource {
 }
 
 /**
- * Every interface and VLAN sub-interface the page loaded, by its kernel name
- * (`eth1`, `eth1.10`, `eth1.20.30`), with the addresses and VRF the member
- * check reads: the picker offers sub-interfaces too, and the device refuses a
- * member that holds an address or a VRF at any level.
+ * The interfaces the page loaded whose type has an `address` or `vrf` leaf,
+ * with their VLAN sub-interfaces, by kernel name (`eth1`, `eth1.10`,
+ * `eth1.20.30`), as the member check reads them: the picker offers
+ * sub-interfaces too, and the device refuses a member that holds an address
+ * or a VRF at any level.
  */
 export function bridgePorts(sources: PortSource[]): BridgeContext["ports"] {
   const out: BridgeContext["ports"] = [];
-  const add = (name: string, i: { addresses: string[]; vrf?: string | null }) =>
-    out.push({ name, addresses: i.addresses, vrf: i.vrf ?? null });
+  const add = (name: string, i: { addresses?: string[]; vrf?: string | null }) =>
+    out.push({ name, addresses: i.addresses ?? [], vrf: i.vrf ?? null });
   for (const s of sources) {
     add(s.name, s);
     for (const v of s.vif ?? []) add(`${s.name}.${v.vlan_id}`, v);

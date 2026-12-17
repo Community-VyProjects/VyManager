@@ -564,6 +564,7 @@ describe("bridgeProblem", () => {
         vif_s: [{ vlan_id: "20", addresses: [], vrf: "red", vif_c: [{ vlan_id: "30", addresses: ["198.51.100.1/24"], vrf: null }] }],
       },
       { name: "wg0", addresses: ["10.0.0.1/24"] },
+      { name: "sstpc0", vrf: "blue" },
     ]);
     assert.deepEqual(ports, [
       { name: "eth1", addresses: [], vrf: null },
@@ -572,6 +573,7 @@ describe("bridgeProblem", () => {
       { name: "bond0.20", addresses: [], vrf: "red" },
       { name: "bond0.20.30", addresses: ["198.51.100.1/24"], vrf: null },
       { name: "wg0", addresses: ["10.0.0.1/24"], vrf: null },
+      { name: "sstpc0", addresses: [], vrf: "blue" },
     ]);
     const context = { others: [], ports };
     const problem = (name: string) => key(bridgeProblem(null, edit(null, (f) => { f.name = "br9"; f.members = [row(name)]; }), CAPS15, context));
@@ -579,6 +581,7 @@ describe("bridgeProblem", () => {
     assert.equal(problem("bond0.20"), "memberHasVrf");
     assert.equal(problem("bond0.20.30"), "memberHasAddress");
     assert.equal(problem("wg0"), "memberHasAddress");
+    assert.equal(problem("sstpc0"), "memberHasVrf");
     assert.equal(problem("eth1"), null);
   });
 
