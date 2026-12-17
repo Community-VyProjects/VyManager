@@ -32,8 +32,9 @@ from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
 from fastapi_permissions import require_read_permission
-from org_scope import org_enforcement_enabled, org_id_from_state, request_scoped_conn
+from org_scope import org_id_from_state, request_scoped_conn
 from rbac_permissions import FeatureGroup, PermissionLevel, check_permission
+from site_access import site_instances_for_user
 from system_updates import SystemUpdatesInfo, parse_system_updates
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.system.updates import SystemUpdatesMapper
@@ -194,53 +195,11 @@ async def get_site_updates(request: Request, site_id: str, refresh: bool = False
     user_id = request.state.user["id"]
 
     async with request_scoped_conn(request) as conn:
-        # Reuse the proven RBAC-filtered enumeration: site ADMIN sees all
-        # instances in the site; everyone else is limited to instances they
-        # have an explicit role on (instance- or site-scoped grant).
-        user_site_role = await conn.fetchval(
-            "SELECT role FROM users WHERE id = $1", user_id
-        )
-
-        # Under org enforcement, an org ADMIN/OWNER of the site's organization
-        # also sees all of its instances (mirrors the site/instance listings
-        # and the permission layer). Inert while enforcement is off.
-        org_admin = org_enforcement_enabled() and await conn.fetchval(
-            """
-            SELECT 1 FROM sites s
-            JOIN org_memberships m ON m."orgId" = s."orgId"
-            WHERE s.id = $1 AND m."userId" = $2
-                  AND m."orgRole" IN ('ADMIN', 'OWNER')
-            """,
-            site_id,
-            user_id,
-        )
-
-        if user_site_role == "ADMIN" or org_admin:
-            instances = await conn.fetch(
-                """
-                SELECT id, name, host, port, "apiKey", protocol, "verifySsl",
-                       "vyosVersion", "isActive", timeout
-                FROM instances
-                WHERE "siteId" = $1
-                ORDER BY name
-                """,
-                site_id,
-            )
-        else:
-            instances = await conn.fetch(
-                """
-                SELECT DISTINCT i.id, i.name, i.host, i.port, i."apiKey", i.protocol,
-                       i."verifySsl", i."vyosVersion", i."isActive", i.timeout
-                FROM instances i
-                JOIN user_instance_roles uir
-                    ON (uir."instanceId" = i.id OR uir."siteId" = i."siteId")
-                    AND uir."userId" = $2
-                WHERE i."siteId" = $1
-                ORDER BY i.name
-                """,
-                site_id,
-                user_id,
-            )
+        # Shared RBAC-filtered enumeration (site_access): a site or org ADMIN
+        # sees every instance in the site; everyone else is limited to
+        # instances they have an explicit role on.
+        instances, sees_all = await site_instances_for_user(conn, site_id, user_id)
+        if not sees_all:
             # A role on the instance or its site is not SYSTEM read: an
             # OPERATOR/VIEWER's feature grants decide, per instance, as
             # require_read_permission does for the active instance.
