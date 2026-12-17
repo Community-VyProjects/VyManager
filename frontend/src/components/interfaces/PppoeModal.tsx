@@ -49,7 +49,6 @@ import {
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
-import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
 
 type PppoeTab = "basic" | "ppp" | "routing" | "ip" | "ipv6" | "dhcpv6" | "mirror";
 
@@ -190,7 +189,6 @@ export function PppoeModal({
     disable: t("ip.sourceValidationOptions.disable"),
   };
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
-  const mssLabels = { none: tc("none"), keyword: t("ip.mssClamp"), custom: t("ip.mssCustom") };
   /** The device default as the placeholder, or the range until capabilities load. */
   const defaultText = (leaf: keyof PppoeCapabilities["defaults"], range: NumberRange) => {
     const value = pppoeDefault(capabilities, leaf);
@@ -430,9 +428,6 @@ export function PppoeModal({
             <TabsContent value="ip" className="space-y-4 mt-4">
               <AdjustMssField
                 id="pppoe-ip-mss"
-                label={t("ip.adjustMss")}
-                labels={mssLabels}
-                placeholder={rangeText(ADJUST_MSS_RANGE)}
                 value={form.ip_adjust_mss}
                 onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
               />
@@ -467,9 +462,6 @@ export function PppoeModal({
               )}
               <AdjustMssField
                 id="pppoe-ipv6-mss"
-                label={t("ip.adjustMss")}
-                labels={mssLabels}
-                placeholder={rangeText(ADJUST_MSS_RANGE)}
                 value={form.ipv6_adjust_mss}
                 onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
               />

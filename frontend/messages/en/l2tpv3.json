@@ -74,9 +74,6 @@
       "interfaceIdentifier": "Interface Identifier (SLAAC)"
     },
     "ip": {
-      "adjustMss": "Adjust MSS",
-      "mssClamp": "Clamp to path MTU",
-      "mssCustom": "Custom MSS value",
       "arpCacheTimeout": "ARP Cache Timeout",
       "sourceValidation": "Source Validation",
       "strict": "Strict",

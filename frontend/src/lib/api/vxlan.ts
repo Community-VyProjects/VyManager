@@ -100,6 +100,12 @@ export interface VxlanConfigResponse {
 export interface VxlanCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
+  /** Lab `allowed:` / `val_help` values of the enumerated leaves. */
+  values: {
+    source_validation: string[];
+    ipv6_accept_dad: string[];
+    parameters_ip_df: string[];
+  };
   instance_name?: string;
   instance_id?: string;
 }

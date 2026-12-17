@@ -20,14 +20,13 @@ import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
 import { isMacAddress } from "./ethernet-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
 export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-/** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export { IPV6_MIN_MTU };
 export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 /** The UDP port the device uses when `port` is unset. */
 export const DEFAULT_PORT = "4789";
@@ -40,12 +39,6 @@ export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
 /** `description` (and a mapping's `description`) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
-/** `ip source-validation` / `ipv6 source-validation` values. */
-export const SOURCE_VALIDATION_VALUES = ["strict", "loose", "disable"];
-/** `ipv6 accept-dad` values. */
-export const ACCEPT_DAD_VALUES = ["0", "1", "2"];
-/** `parameters ip df` values. */
-export const DF_VALUES = ["set", "unset", "inherit"];
 /** The `parameters ipv6 flowlabel` keyword beside a hex value. */
 export const FLOWLABEL_INHERIT = "inherit";
 
@@ -134,6 +127,11 @@ export function vxlanSupports(caps: Caps, flag: VxlanVersionedFeature): boolean 
   return caps?.features?.[flag]?.supported === true;
 }
 
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function vxlanValues(caps: Caps, leaf: keyof VxlanCapabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
+}
+
 /** First `vxlanN` that no configured interface uses. */
 export function nextVxlanName(existingNames: string[]): string {
   let n = 0;
@@ -206,6 +204,25 @@ export function vxlanForm(existing: VxlanInterface | null, existingNames: string
       vni: s(m.vni),
       description: s(m.description),
     })),
+  };
+}
+
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface VxlanDrafts {
+  remotes: string;
+  addresses: string;
+  ipv6_address_eui64: string;
+}
+
+export const NO_DRAFTS: VxlanDrafts = { remotes: "", addresses: "", ipv6_address_eui64: "" };
+
+/** The form with each pending add-box text merged into its list. */
+export function withDrafts(form: VxlanForm, drafts: VxlanDrafts): VxlanForm {
+  return {
+    ...form,
+    remotes: withPendingValue(form.remotes, drafts.remotes),
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    ipv6: { ...form.ipv6, address_eui64: withPendingValue(form.ipv6.address_eui64, drafts.ipv6_address_eui64) },
   };
 }
 

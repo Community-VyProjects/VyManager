@@ -87,9 +87,6 @@
     "noPeerDns": "Do not use peer-provided DNS servers"
   },
   "ip": {
-    "adjustMss": "Adjust MSS",
-    "mssClamp": "Clamp to path MTU",
-    "mssCustom": "Custom MSS value",
     "disableIpv4Forwarding": "Disable IPv4 forwarding on this interface",
     "sourceValidation": "Source Validation",
     "sourceValidationOptions": {

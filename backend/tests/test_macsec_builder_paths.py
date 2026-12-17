@@ -67,7 +67,6 @@ COMMON_CASES = [
     ("delete_security_static_peer_mac", (IF, "P0"), "delete", B + ["security", "static", "peer", "P0", "mac"]),
     # IP
     ("set_ip_adjust_mss", (IF, "1400"), "set", B + ["ip", "adjust-mss", "1400"]),
-    ("set_ip_adjust_mss_clamp_to_pmtu", (IF,), "set", B + ["ip", "adjust-mss", "clamp-mss-to-pmtu"]),
     ("delete_ip_adjust_mss", (IF,), "delete", B + ["ip", "adjust-mss"]),
     ("set_ip_arp_cache_timeout", (IF, "30"), "set", B + ["ip", "arp-cache-timeout", "30"]),
     ("delete_ip_arp_cache_timeout", (IF,), "delete", B + ["ip", "arp-cache-timeout"]),
@@ -100,7 +99,6 @@ COMMON_CASES = [
     ("set_ipv6_address_no_default_link_local", (IF,), "set", B + ["ipv6", "address", "no-default-link-local"]),
     ("delete_ipv6_address_no_default_link_local", (IF,), "delete", B + ["ipv6", "address", "no-default-link-local"]),
     ("set_ipv6_adjust_mss", (IF, "1400"), "set", B + ["ipv6", "adjust-mss", "1400"]),
-    ("set_ipv6_adjust_mss_clamp_to_pmtu", (IF,), "set", B + ["ipv6", "adjust-mss", "clamp-mss-to-pmtu"]),
     ("delete_ipv6_adjust_mss", (IF,), "delete", B + ["ipv6", "adjust-mss"]),
     ("set_ipv6_base_reachable_time", (IF, "30"), "set", B + ["ipv6", "base-reachable-time", "30"]),
     ("delete_ipv6_base_reachable_time", (IF,), "delete", B + ["ipv6", "base-reachable-time"]),
@@ -198,3 +196,16 @@ def test_every_builder_op_has_a_golden_row():
     rows = [row[0] for row in COMMON_CASES + V15_ONLY_CASES]
     assert len(rows) == len(set(rows))
     assert ops == set(rows)
+
+
+def test_adjust_mss_is_one_value_leaf():
+    """``clamp-mss-to-pmtu`` is a value of ``adjust-mss``, not a second op (as on OpenVPN)."""
+    names = {name for name, _ in inspect.getmembers(MacsecInterfaceBuilderMixin, inspect.isfunction)}
+    for name in ("set_ip_adjust_mss_clamp_to_pmtu", "set_ipv6_adjust_mss_clamp_to_pmtu"):
+        assert name not in names
+    builder = MacsecInterfaceBuilderMixin(version="1.4.3")
+    builder.set_ipv6_adjust_mss(IF, "clamp-mss-to-pmtu")
+    assert [(o["op"], o["path"]) for o in builder.get_operations()] == [
+        ("set", B + ["ipv6", "adjust-mss", "clamp-mss-to-pmtu"]),
+    ]
+

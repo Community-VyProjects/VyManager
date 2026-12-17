@@ -4,21 +4,9 @@ import { describe, it } from "node:test";
 import {
   ADJUST_MSS_RANGE,
   CLAMP_MSS_TO_PMTU,
-  adjustMssMode,
   adjustMssProblem,
   adjustMssValid,
 } from "./adjust-mss";
-
-describe("adjustMssMode", () => {
-  it("reads unset, the keyword, and anything else as a typed number", () => {
-    assert.equal(adjustMssMode(""), "none");
-    assert.equal(adjustMssMode("  "), "none");
-    assert.equal(adjustMssMode(CLAMP_MSS_TO_PMTU), "keyword");
-    assert.equal(adjustMssMode(` ${CLAMP_MSS_TO_PMTU} `), "keyword");
-    assert.equal(adjustMssMode("1400"), "custom");
-    assert.equal(adjustMssMode("clamp"), "custom");
-  });
-});
 
 describe("adjustMssValid", () => {
   it("accepts unset, the keyword and the committed range", () => {

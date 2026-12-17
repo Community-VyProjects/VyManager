@@ -5,6 +5,7 @@
     "createDescription": "创建新的 IEEE 802.1AE MACsec 加密接口",
     "editDescription": "正在编辑接口 <code>{name}</code>",
     "createInterface": "创建接口",
+    "defaultPlaceholder": "{value}（默认）",
     "tabs": {
       "basic": "基本",
       "security": "安全",
@@ -14,6 +15,7 @@
     "errors": {
       "sourceRequired": "源接口为必填项",
       "mtuRange": "MTU 必须介于 {min} 到 {max} 之间",
+      "mtuNeedsIpv6Off": "MTU 小于 {min} 时需关闭 IPv6：启用无默认链路本地地址，并移除 IPv6 地址、DHCPv6、EUI-64 前缀、SLAAC 和接口标识符",
       "nameFormat": "名称必须为 macsec0、macsec1 等",
       "nameExists": "接口 {name} 已存在",
       "createFailed": "创建 MACsec 接口失败",
@@ -72,7 +74,6 @@
       "sourceInterface": "源接口",
       "sourceInterfacePlaceholder": "选择源接口",
       "descriptionPlaceholder": "MACsec 加密链路",
-      "mtuPlaceholder": "1460（默认）",
       "disableInterface": "管理性禁用接口"
     },
     "security": {
@@ -90,7 +91,6 @@
       "ckn": "连接关联密钥名称 (CKN)",
       "cknPlaceholder": "2-64 个十六进制字符",
       "mkaPriority": "MKA 优先级",
-      "mkaPriorityPlaceholder": "255（默认）",
       "staticTitle": "静态密钥配置",
       "localKey": "本地密钥",
       "staticPeers": "静态对等体",
@@ -134,11 +134,6 @@
     },
     "advanced": {
       "ipv4Settings": "IPv4 设置",
-      "adjustMss": "调整 MSS",
-      "adjustMssPlaceholder": "输入数值（{min}–{max}）",
-      "mssNone": "不调整 MSS",
-      "mssClamp": "按路径 MTU 钳制",
-      "mssCustom": "自定义 MSS 值",
       "arpCacheTimeout": "ARP 缓存超时",
       "sourceValidation": "源验证",
       "strict": "严格",

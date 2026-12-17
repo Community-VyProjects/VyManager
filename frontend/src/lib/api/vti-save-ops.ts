@@ -146,7 +146,7 @@ export interface VtiDrafts {
 
 export const NO_DRAFTS: VtiDrafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text appended to its list. */
+/** The form with each pending add-box text merged into its list. */
 export function withDrafts(form: VtiForm, drafts: VtiDrafts): VtiForm {
   return {
     ...form,
@@ -228,12 +228,7 @@ function flag(ops: VtiBatchOperation[], setOp: string, deleteOp: string, before:
 
 /**
  * `multi:` leaf diffed by compare key: removed values deleted, added ones set.
- * An emptied list deletes each stored value (deleting the last one leaves the
- * bare interface, which commits).
- */
-/**
- * Diff a `multi:` leaf by value. A list the user empties is removed with its
- * node delete (`clearOp`), one op instead of one per stored value.
+ * A list the user empties is removed with its node delete (`clearOp`).
  */
 function multi(
   ops: VtiBatchOperation[],

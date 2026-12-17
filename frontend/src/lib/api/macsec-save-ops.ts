@@ -22,7 +22,9 @@ import { isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { CLAMP_MSS_TO_PMTU, adjustMssProblem } from "../validators/adjust-mss";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "../validators/ipv6-min-mtu";
+import { withPendingValue } from "../multi-value-pending";
 import { utf8Length } from "../validators/utf8-length";
 import { isMacAddress } from "./ethernet-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
@@ -48,8 +50,6 @@ export const PD_SLA_ID_RANGE: NumberRange = { min: 0, max: 65535 };
 export const DESCRIPTION_MAX = 255;
 export const PEER_NAME_MAX = 100;
 
-/** `ipv6 accept-dad` values (val_help 0, 1, 2). */
-export const ACCEPT_DAD_VALUES = ["0", "1", "2"];
 /** `source-interface` is `list_interfaces --type ethernet`. */
 export const SOURCE_INTERFACE_TYPE = "ethernet";
 
@@ -191,6 +191,16 @@ export function macsecCipherValues(caps: Caps): string[] {
 
 export function macsecSourceValidationValues(caps: Caps): string[] {
   return caps?.values?.source_validation || [];
+}
+
+/** `ipv6 accept-dad` values on this device (empty until capabilities load). */
+export function macsecAcceptDadValues(caps: Caps): string[] {
+  return caps?.values?.ipv6_accept_dad || [];
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function macsecDefault(caps: Caps, leaf: keyof MacsecCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
 }
 
 /** First `macsecN` that no configured interface uses. */
@@ -381,6 +391,25 @@ export function macsecDraft(
     mirror_ingress: s(existing?.mirror_ingress),
     mirror_egress: s(existing?.mirror_egress),
     redirect: s(existing?.redirect),
+  };
+}
+
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface MacsecDrafts {
+  addresses: string;
+  dhcp_reject: string;
+  ipv6_address_eui64: string;
+}
+
+export const NO_DRAFTS: MacsecDrafts = { addresses: "", dhcp_reject: "", ipv6_address_eui64: "" };
+
+/** The draft with each pending add-box text merged into its list. */
+export function withDrafts(draft: MacsecDraft, drafts: MacsecDrafts): MacsecDraft {
+  return {
+    ...draft,
+    addresses: withPendingValue(draft.addresses, drafts.addresses),
+    dhcp_options: { ...draft.dhcp_options, reject: withPendingValue(draft.dhcp_options.reject, drafts.dhcp_reject) },
+    ipv6: { ...draft.ipv6, address_eui64: withPendingValue(draft.ipv6.address_eui64, drafts.ipv6_address_eui64) },
   };
 }
 
@@ -603,14 +632,6 @@ function multi(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, bef
   for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
 }
 
-/** `adjust-mss`: a number or the clamp keyword, which has its own op. */
-function adjustMss(ops: MacsecBatchOperation[], family: "ip" | "ipv6", before: string, after: string): void {
-  if (before === after) return;
-  if (!after) ops.push(op(`delete_${family}_adjust_mss`));
-  else if (after === CLAMP_MSS_TO_PMTU) ops.push(op(`set_${family}_adjust_mss_clamp_to_pmtu`));
-  else ops.push(op(`set_${family}_adjust_mss`, after));
-}
-
 /** A section's leaf ops, or its one delete when the edit leaves it without a leaf. */
 function section(ops: MacsecBatchOperation[], leafOps: MacsecBatchOperation[], deleteOp: string, beforeEmpty: boolean, afterEmpty: boolean): void {
   if (afterEmpty && !beforeEmpty) ops.push(op(deleteOp));
@@ -649,7 +670,7 @@ function dhcpv6Empty(o: Norm["dhcpv6Options"], pd: Norm["pd"]): boolean {
 
 function ipOps(before: MacsecIpDraft, after: MacsecIpDraft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  adjustMss(ops, "ip", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", [], before.adjust_mss, after.adjust_mss);
   leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", [], before.arp_cache_timeout, after.arp_cache_timeout);
   flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", [], before.disable_arp_filter, after.disable_arp_filter);
   flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
@@ -672,7 +693,7 @@ function ipv6Ops(before: MacsecIpv6Draft, after: MacsecIpv6Draft): MacsecBatchOp
     before.address_no_default_link_local, after.address_no_default_link_local);
   leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier", [],
     before.address_interface_identifier, after.address_interface_identifier);
-  adjustMss(ops, "ipv6", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", [], before.adjust_mss, after.adjust_mss);
   leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time", [], before.base_reachable_time, after.base_reachable_time);
   flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
   leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits", [],
@@ -835,6 +856,7 @@ export type MacsecProblemKey =
   | "sourceRequired"
   | "descriptionTooLong"
   | "mtuRange"
+  | "mtuNeedsIpv6Off"
   | "addressInvalid"
   | "cipherRequired"
   | "replayWindowRange"
@@ -1033,6 +1055,34 @@ function dhcpv6Problem(draft: MacsecDraft, after: Norm): MacsecProblem | null {
  * The first reason the lab would reject this save, or null. `existingNames`
  * are the configured interfaces a create may not reuse.
  */
+/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
+const DHCPV6_ADDRESS = "dhcpv6";
+
+/** The leaves the MTU rule reads. */
+function ipv6MtuState(n: Norm): Ipv6MtuState {
+  return {
+    mtu: n.mtu,
+    addresses: n.addresses,
+    eui64: n.ipv6.address_eui64,
+    autoconf: n.ipv6.address_autoconf,
+    noDefaultLinkLocal: n.ipv6.address_no_default_link_local,
+    interfaceIdentifier: Boolean(n.ipv6.address_interface_identifier),
+  };
+}
+
+/**
+ * An MTU below the IPv6 minimum commits only with IPv6 off: no default
+ * link-local, and no IPv6 address, `dhcpv6`, EUI-64 prefix, SLAAC or interface
+ * identifier. Checked only when this save changes a leaf the rule reads
+ * (`stored`: the loaded interface, null on create), so a stored state does not
+ * hold an unrelated edit up.
+ */
+function mtuIpv6Problem(stored: Norm | null, n: Norm): MacsecProblem | null {
+  const state = ipv6MtuState(n);
+  if (stored && JSON.stringify(ipv6MtuState(stored)) === JSON.stringify(state)) return null;
+  return mtuBelowIpv6Minimum(state, [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+}
+
 export function macsecSaveProblem(
   original: MacsecInterface | null,
   draft: MacsecDraft,
@@ -1057,6 +1107,8 @@ export function macsecSaveProblem(
     if (address === "dhcp" || address === "dhcpv6" || before.addresses.includes(address)) continue;
     if (!isInterfaceAddress(address)) return problem("addressInvalid", { value: address });
   }
+  const mtuIpv6 = mtuIpv6Problem(original ? before : null, after);
+  if (mtuIpv6) return mtuIpv6;
 
   if (!after.cipher) return problem("cipherRequired");
   const replay = rangeProblem(after.replay, REPLAY_WINDOW_RANGE, "replayWindowRange");

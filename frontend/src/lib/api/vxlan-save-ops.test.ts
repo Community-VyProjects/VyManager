@@ -8,6 +8,9 @@ import {
   vxlanForm,
   vxlanProblem,
   vxlanUpdateOps,
+  vxlanValues,
+  NO_DRAFTS,
+  withDrafts,
   type VxlanForm,
   type VxlanProblemKey,
   type VxlanSaveContext,
@@ -31,6 +34,11 @@ function caps(v15: boolean): VxlanCapabilities {
       vlan_to_vni_description: f(v15),
       // 1.4 verify rejects gpe; the backend reports it unsupported there.
       gpe: f(v15),
+    },
+    values: {
+      source_validation: ["strict", "loose", "disable"],
+      ipv6_accept_dad: ["0", "1", "2"],
+      parameters_ip_df: ["set", "unset", "inherit"],
     },
   };
 }
@@ -798,6 +806,30 @@ describe("save checks", () => {
     assert.deepEqual(vxlanProblem(null, f, CAPS15, CTX), { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
   });
 
+  it("refuses non-numeric text in a number field instead of deleting the leaf", () => {
+    const stored = bare({ port: "4789", mtu: "1450" });
+    for (const bad of ["47e2", "4789.0", "abc"]) {
+      assert.equal(key(stored, { ...vxlanForm(stored), port: bad }), "portRange", bad);
+    }
+    assert.equal(key(stored, { ...vxlanForm(stored), mtu: "14e3" }), "mtuRange");
+    assert.equal(key(null, { ...validCreate(), vni: "1e2" }), "vniRange");
+  });
+
+  it("merges each pending add-box text, trimmed and once", () => {
+    const f = validCreate();
+    const merged = withDrafts(f, { remotes: " 192.0.2.2 ", addresses: " 10.0.0.1/24 ", ipv6_address_eui64: "2001:db8::/64" });
+    assert.deepEqual(merged.remotes, ["192.0.2.2"]);
+    assert.deepEqual(merged.addresses, ["10.0.0.1/24"]);
+    assert.deepEqual(merged.ipv6.address_eui64, ["2001:db8::/64"]);
+    assert.deepEqual(withDrafts(f, NO_DRAFTS), f);
+  });
+
+  it("reads the enumerated values from capabilities, and none without them", () => {
+    assert.deepEqual(vxlanValues(CAPS15, "parameters_ip_df"), ["set", "unset", "inherit"]);
+    assert.deepEqual(vxlanValues(CAPS15, "ipv6_accept_dad"), ["0", "1", "2"]);
+    assert.deepEqual(vxlanValues(null, "source_validation"), []);
+  });
+
   it("rejects a reversed range", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "12-10", vni: "100-102", description: "" }];
@@ -1004,19 +1036,29 @@ describe("save checks", () => {
 describe("screen", () => {
   const modal = readFileSync(new URL("../../components/interfaces/VxlanModal.tsx", import.meta.url), "utf8");
 
-  it("renders both adjust-mss fields with the shared control; flowlabel keeps its own keyword pick", () => {
+  it("renders both adjust-mss fields and the flow label with the shared keyword field", () => {
     assert.equal(modal.split("<AdjustMssField").length, 3);
-    assert.equal(/keywordMode|MssCustom|CLAMP_MSS_TO_PMTU/.test(modal), false);
-    assert.equal(modal.includes("flowlabelModeOf(flowlabel.trim())"), true);
+    assert.equal(modal.split("<KeywordValueField").length, 2);
+    assert.equal(/keywordMode|flowlabelModeOf|flowlabelCustom|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });
 
-  it("merges the text typed in every chip list's add box before the check and the emit", () => {
-    for (const list of ["remotes", "addresses", "eui64"]) {
+  it("merges the text typed in every chip list's add box through withDrafts before the check and the emit", () => {
+    for (const list of ["remotes", "addresses", "ipv6_address_eui64"]) {
       assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
     }
-    assert.equal(modal.split("withPendingValue(").length, 4);
-    assert.equal(modal.split("<MultiValueInput").length, 4);
+    assert.equal(modal.includes("const saved = withDrafts(form, drafts);"), true);
+    assert.equal(modal.includes("withPendingValue"), false);
     assert.equal(modal.includes("vxlanProblem(original, saved, capabilities, { others, bridgeMember })"), true);
+  });
+
+  it("types numbers into text inputs, reads the value lists from capabilities and opens the problem's tab", () => {
+    assert.equal(modal.includes('type="number"'), false);
+    assert.equal(modal.split('inputMode="numeric"').length, 3);
+    for (const leaf of ["parameters_ip_df", "ipv6_accept_dad", "source_validation"]) {
+      assert.equal(modal.includes(`vxlanValues(capabilities, "${leaf}")`), true, leaf);
+    }
+    assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
+    assert.equal(modal.includes('tc("rangePlaceholder"'), true);
   });
 
   it("shows errors through the shared error line", () => {

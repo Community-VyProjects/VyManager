@@ -5,7 +5,6 @@
     "createDescription": "Create a new VXLAN tunnel interface for overlay networking.",
     "editDescription": "Modify VXLAN interface configuration. Changes are applied atomically.",
     "createInterface": "Create Interface",
-    "rangePlaceholder": "{min}–{max}",
     "tabs": {
       "basic": "Basic",
       "advanced": "Advanced",
@@ -94,10 +93,6 @@
     },
     "ip": {
       "ipv4Settings": "IPv4 Settings",
-      "adjustMss": "Adjust MSS",
-      "mssNone": "No MSS adjustment",
-      "mssClamp": "Clamp to path MTU",
-      "mssCustom": "Custom MSS value",
       "arpCacheTimeout": "ARP Cache Timeout",
       "sourceValidation": "Source Validation",
       "disableArpFilter": "Disable ARP Filter",

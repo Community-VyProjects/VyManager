@@ -50,9 +50,6 @@
     "noDefaultLinkLocal": "无默认链路本地地址"
   },
   "ip": {
-    "adjustMss": "调整 MSS",
-    "mssClamp": "钳制到路径 MTU",
-    "mssCustom": "自定义 MSS 值",
     "arpCacheTimeout": "ARP 缓存超时",
     "sourceValidation": "源地址验证",
     "strict": "严格",

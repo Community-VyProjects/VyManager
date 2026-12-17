@@ -5,7 +5,6 @@ import {
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
-  IPV6_MIN_MTU,
   MTU_RANGE,
   NO_DRAFTS,
   PORT_RANGE,
@@ -24,6 +23,7 @@ import {
   type GeneveProblemKey,
   type GeneveSaveContext,
 } from "./geneve-save-ops";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
@@ -807,5 +807,15 @@ describe("batchConfigure", () => {
         message: "Commit failed",
       });
     });
+  });
+});
+
+describe("screen", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/GeneveModal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss fields with the shared control and no local mode helper", () => {
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.includes('from "@/components/interfaces/AdjustMssField"'), true);
+    assert.equal(/\bmssMode\b|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });
 });

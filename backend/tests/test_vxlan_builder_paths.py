@@ -313,3 +313,16 @@ def test_node_needs_every_path_method(monkeypatch, removed):
     nodes = get_vxlan_mapper(ROLLING).versioned_interface_nodes()
     assert len(nodes) == 1
     assert removed.replace("get_", "").replace("_path", "") not in nodes
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_the_lab_value_lists(version):
+    """`allowed:` lines of `ip|ipv6 source-validation`, `parameters ip df` and the
+    `ipv6 accept-dad` val_help values; the screen reads them from here."""
+    values = VxlanBatchBuilder(version=version).get_capabilities()["values"]
+    assert values == {
+        "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+        "parameters_ip_df": ["set", "unset", "inherit"],
+    }
+

@@ -43,7 +43,6 @@ import {
   type L2TPv3ProblemKey,
 } from "@/lib/api/l2tpv3-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -170,7 +169,6 @@ export function L2TPv3Modal({
   const acceptDadLabels = { "0": t("modal.ipv6.dad0"), "1": t("modal.ipv6.dad1"), "2": t("modal.ipv6.dad2") };
   const defaultEncapsulation = l2tpv3Default(capabilities, "encapsulation");
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
-  const mssLabels = { none: tc("none"), keyword: t("modal.ip.mssClamp"), custom: t("modal.ip.mssCustom") };
   /** The device default when it is known, else the range. */
   const defaultText = (leaf: "mtu" | "destination_port" | "source_port", range: NumberRange) => {
     const value = l2tpv3Default(capabilities, leaf);
@@ -399,9 +397,6 @@ export function L2TPv3Modal({
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="l2tpv3-ipAdjustMss"
-                  label={t("modal.ip.adjustMss")}
-                  labels={mssLabels}
-                  placeholder={rangeText(ADJUST_MSS_RANGE)}
                   value={form.ip_adjust_mss}
                   onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
                 />
@@ -463,9 +458,6 @@ export function L2TPv3Modal({
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="l2tpv3-ipv6AdjustMss"
-                  label={t("modal.ip.adjustMss")}
-                  labels={mssLabels}
-                  placeholder={rangeText(ADJUST_MSS_RANGE)}
                   value={form.ipv6_adjust_mss}
                   onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
                 />

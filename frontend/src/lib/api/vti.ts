@@ -47,6 +47,8 @@ export interface VtiInterface {
 export interface VtiConfigResponse {
   interfaces: VtiInterface[];
   total: number;
+  by_type: Record<string, number>;
+  by_vrf: Record<string, number>;
 }
 
 export interface VtiCapabilities {

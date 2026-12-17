@@ -879,7 +879,7 @@ function InterfacesPageInner() {
     }
   };
 
-  // Refresh, and the reload after an ethernet, bonding, bridge, pseudo-ethernet, virtual-ethernet, VTI, WWAN, wireless or VLAN save: re-read the device (a save just
+  // Refresh, and the reload after an ethernet, bonding, bridge, pseudo-ethernet, virtual-ethernet, WWAN, wireless or VLAN save: re-read the device (a save just
   // changed it), spinning the Refresh icon instead of swapping the page for the spinner.
   const reload = () => {
     setRefreshing(true);
@@ -4800,7 +4800,7 @@ function InterfacesPageInner() {
         key={vtiModalKey}
         open={vtiModalOpen}
         onOpenChange={setVtiModalOpen}
-        onSuccess={reload}
+        onSuccess={loadData}
         capabilities={vtiCapabilities}
         others={vtiInterfaces.filter((i) => i.name !== editingVti?.name)}
         existing={editingVti}
@@ -4809,7 +4809,7 @@ function InterfacesPageInner() {
         key={deleteVtiKey}
         open={deleteVtiOpen}
         onOpenChange={setDeleteVtiOpen}
-        onSuccess={reload}
+        onSuccess={loadData}
         interfaceData={deletingVti}
       />
       {/* Wireless Modals */}

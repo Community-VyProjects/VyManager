@@ -142,7 +142,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_mirror_ingress` | No | Remove ingress mirror |
     | `set_mirror_egress` | Yes | Mirror egress traffic |
     | `delete_mirror_egress` | No | Remove egress mirror |
-    | `set_ip_adjust_mss` | Yes | Adjust TCP MSS (clamp-mss-to-pmtu or 536-65535) |
+    | `set_ip_adjust_mss` | Yes | Adjust TCP MSS (clamp-mss-to-pmtu or 536-65534) |
     | `delete_ip_adjust_mss` | No | Remove MSS adjustment |
     | `set_ip_arp_cache_timeout` | Yes | ARP cache timeout (1-86400 seconds) |
     | `delete_ip_arp_cache_timeout` | No | Reset ARP cache timeout |

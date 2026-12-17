@@ -50,9 +50,6 @@
     "noDefaultLinkLocal": "No Default Link-Local"
   },
   "ip": {
-    "adjustMss": "Adjust MSS",
-    "mssClamp": "Clamp to path MTU",
-    "mssCustom": "Custom MSS value",
     "arpCacheTimeout": "ARP Cache Timeout",
     "sourceValidation": "Source Validation",
     "strict": "Strict",

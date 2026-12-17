@@ -26,8 +26,6 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 // ============================================================================
 
 export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
-/** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export { IPV6_MIN_MTU };
 /** tunnel-id, peer-tunnel-id, session-id and peer-session-id. */
 export const ID_RANGE: NumberRange = { min: 1, max: 429496729 };
 export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };

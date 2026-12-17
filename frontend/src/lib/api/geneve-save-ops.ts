@@ -27,8 +27,6 @@ import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 // ============================================================================
 
 export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
-/** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export { IPV6_MIN_MTU };
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
 export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
 /** The UDP port the device uses when `port` is unset. */

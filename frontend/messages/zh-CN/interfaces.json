@@ -286,5 +286,10 @@
   },
   "wireguard": {
     "auto": "自动"
+  },
+  "adjustMss": {
+    "label": "调整 MSS",
+    "clamp": "按路径 MTU 钳制",
+    "custom": "自定义 MSS 值"
   }
 }

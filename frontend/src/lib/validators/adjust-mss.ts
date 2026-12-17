@@ -9,15 +9,6 @@ export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
  */
 export const ADJUST_MSS_RANGE: NumberRange = { min: 536, max: 65534 };
 
-/** What the adjust-mss Select shows: unset, the clamp keyword, or a typed number. */
-export type AdjustMssMode = "none" | "keyword" | "custom";
-
-export function adjustMssMode(value: string): AdjustMssMode {
-  const v = value.trim();
-  if (!v) return "none";
-  return v === CLAMP_MSS_TO_PMTU ? "keyword" : "custom";
-}
-
 /** True for an empty value, the clamp keyword, or a whole number in ADJUST_MSS_RANGE. */
 export function adjustMssValid(value: string): boolean {
   const v = value.trim();

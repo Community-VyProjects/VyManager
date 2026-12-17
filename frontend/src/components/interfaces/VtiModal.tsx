@@ -40,7 +40,6 @@ import {
   type VtiProblemKey,
 } from "@/lib/api/vti-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
-import { ADJUST_MSS_RANGE } from "@/lib/validators/adjust-mss";
 import type { NumberRange } from "@/lib/validators/number-range";
 import { thrownMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
@@ -133,7 +132,6 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
   const none = { label: tc("none"), value: "" };
   const sourceValidationLabels = { strict: t("ip.strict"), loose: t("ip.loose"), disable: t("ip.disable") };
   const acceptDadLabels = { "0": t("ipv6.acceptDad0"), "1": t("ipv6.acceptDad1"), "2": t("ipv6.acceptDad2") };
-  const mssLabels = { none: tc("none"), keyword: t("ip.mssClamp"), custom: t("ip.mssCustom") };
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
   const defaultMtu = vtiDefault(capabilities, "mtu");
 
@@ -285,9 +283,6 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="vti-ipAdjustMss"
-                  label={t("ip.adjustMss")}
-                  labels={mssLabels}
-                  placeholder={rangeText(ADJUST_MSS_RANGE)}
                   value={form.ip_adjust_mss}
                   onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
                 />
@@ -349,9 +344,6 @@ export function VtiModal({ open, onOpenChange, onSuccess, capabilities, others, 
               <div className="grid grid-cols-2 gap-4">
                 <AdjustMssField
                   id="vti-ipv6AdjustMss"
-                  label={t("ip.adjustMss")}
-                  labels={mssLabels}
-                  placeholder={rangeText(ADJUST_MSS_RANGE)}
                   value={form.ipv6_adjust_mss}
                   onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
                 />

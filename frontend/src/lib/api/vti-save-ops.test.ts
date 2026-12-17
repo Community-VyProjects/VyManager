@@ -664,3 +664,20 @@ describe("batchConfigure", () => {
     });
   });
 });
+
+describe("VtiModal source", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/VtiModal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss leaves with the shared field and keeps no mode helper of its own", () => {
+    assert.equal(modal.match(/<AdjustMssField\b/g)?.length, 2);
+    assert.doesNotMatch(modal, /getMssMode|mssMode|MssCustom|IsCustom|clamp-mss-to-pmtu/);
+  });
+
+  it("checks and saves the form with the pending add-box text merged in", () => {
+    assert.match(modal, /const saved = withDrafts\(form, drafts\);/);
+    assert.match(modal, /vtiProblem\(original, saved, capabilities/);
+    assert.match(modal, /vtiService\.updateInterface\(original, saved\)/);
+    assert.match(modal, /vtiService\.createInterface\(saved\)/);
+  });
+});
+

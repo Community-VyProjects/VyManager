@@ -130,6 +130,12 @@ export interface MacsecCapabilities {
   values: {
     cipher: string[];
     source_validation: string[];
+    ipv6_accept_dad: string[];
+  };
+  /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
+  defaults: {
+    mtu: string;
+    mka_priority: string;
   };
 }
 

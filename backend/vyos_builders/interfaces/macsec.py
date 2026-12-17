@@ -93,7 +93,9 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
             "values": {
                 "cipher": mapper.cipher_values(),
                 "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
             },
+            "defaults": mapper.default_values(),
         }
 
     # ========================================================================
@@ -224,9 +226,6 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
     def set_ip_adjust_mss(self, interface: str, mss: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ip_adjust_mss(interface, mss))
 
-    def set_ip_adjust_mss_clamp_to_pmtu(self, interface: str) -> "MacsecInterfaceBuilderMixin":
-        return self.add_set(self._mapper().get_ip_adjust_mss_clamp_mss_to_pmtu(interface))
-
     def delete_ip_adjust_mss(self, interface: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ip_adjust_mss_path(interface))
 
@@ -333,9 +332,6 @@ class MacsecInterfaceBuilderMixin(BatchBuilder):
 
     def set_ipv6_adjust_mss(self, interface: str, mss: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_ipv6_adjust_mss(interface, mss))
-
-    def set_ipv6_adjust_mss_clamp_to_pmtu(self, interface: str) -> "MacsecInterfaceBuilderMixin":
-        return self.add_set(self._mapper().get_ipv6_adjust_mss_clamp_mss_to_pmtu(interface))
 
     def delete_ipv6_adjust_mss(self, interface: str) -> "MacsecInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_ipv6_adjust_mss_path(interface))

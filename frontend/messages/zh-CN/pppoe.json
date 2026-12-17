@@ -87,9 +87,6 @@
     "noPeerDns": "不使用对端提供的 DNS 服务器"
   },
   "ip": {
-    "adjustMss": "调整 MSS",
-    "mssClamp": "按路径 MTU 钳制",
-    "mssCustom": "自定义 MSS 值",
     "disableIpv4Forwarding": "在此接口上禁用 IPv4 转发",
     "sourceValidation": "源地址验证",
     "sourceValidationOptions": {

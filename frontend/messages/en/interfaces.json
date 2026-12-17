@@ -286,5 +286,10 @@
   },
   "wireguard": {
     "auto": "Auto"
+  },
+  "adjustMss": {
+    "label": "Adjust MSS",
+    "clamp": "Clamp to path MTU",
+    "custom": "Custom MSS value"
   }
 }

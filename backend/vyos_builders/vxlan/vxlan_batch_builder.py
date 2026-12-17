@@ -386,7 +386,8 @@ class VxlanBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        nodes = self._mapper().versioned_interface_nodes()
+        mapper = self._mapper()
+        nodes = mapper.versioned_interface_nodes()
 
         return {
             "version": self.version,
@@ -419,5 +420,10 @@ class VxlanBatchBuilder(BatchBuilder):
                 },
                 "vni": {"supported": True, "description": "Virtual Network Identifier (0-16777214)"},
                 "vrf": {"supported": True, "description": "VRF instance binding"},
+            },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "parameters_ip_df": mapper.parameters_ip_df_values(),
             },
         }

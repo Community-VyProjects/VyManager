@@ -21,7 +21,7 @@ import type {
 import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { isIPAddressLeaf } from "./ip-address-leaf";
 import { isInterfaceAddress } from "../validators/interface-address";
-import { IPV6_MIN_MTU } from "./vxlan-save-ops";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { isValidMACAddress } from "../validators/firewall";
 import { inRange, type NumberRange } from "../validators/number-range";
 
