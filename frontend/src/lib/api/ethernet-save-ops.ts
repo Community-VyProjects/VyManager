@@ -44,6 +44,7 @@ import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { withPendingValue } from "../multi-value-pending";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 
 // ============================================================================
 // Leaf lists
@@ -897,6 +898,7 @@ export type EthernetProblemKey =
   | "hwIdInvalid"
   | "mtuAboveParent"
   | "mtuBelowVlan"
+  | "mtuNeedsIpv6Off"
   | "speedDuplexMismatch"
   | "mirrorWithRedirect"
   | "clientIdInvalid"
@@ -1117,6 +1119,28 @@ export function mtuBelowVlanProblem(parent: VlanParent, mtu: string): EthernetPr
   return null;
 }
 
+/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
+const DHCPV6_ADDRESS = "dhcpv6";
+
+/**
+ * An MTU below the IPv6 minimum while IPv6 is on (no `no-default-link-local`,
+ * or an IPv6 address, `dhcpv6`, EUI-64 prefix or SLAAC), as a problem. Runs
+ * only when this save changes one of those leaves (`stored`: the loaded form,
+ * normalized; null on create), so a stored state does not hold an unrelated
+ * edit up.
+ */
+export function mtuNeedsIpv6OffProblem(stored: SubForm | null, n: SubForm): EthernetProblem | null {
+  const state = (f: SubForm) => ({
+    mtu: f.mtu,
+    addresses: f.addresses,
+    eui64: f.ipv6.address_eui64,
+    autoconf: f.ipv6.address_autoconf,
+    noDefaultLinkLocal: f.ipv6.address_no_default_link_local,
+  });
+  if (stored && JSON.stringify(state(stored)) === JSON.stringify(state(n))) return null;
+  return mtuBelowIpv6Minimum(state(n), [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", "basic", { min: IPV6_MIN_MTU }) : null;
+}
+
 /** The first reason the lab would reject this ethernet save, or null. */
 export function ethernetProblem(
   original: EthernetInterface | null,
@@ -1139,6 +1163,8 @@ export function ethernetProblem(
     const below = mtuBelowVlanProblem(original, n.mtu);
     if (below) return below;
   }
+  const ipv6Off = mtuNeedsIpv6OffProblem(stored, n);
+  if (ipv6Off) return ipv6Off;
   const rb = caps.ranges.ring_buffer;
   if (!inRange(n.ring_buffer.rx, rb)) return rangeProblem("ringBufferRx", "advanced", rb);
   if (!inRange(n.ring_buffer.tx, rb)) return rangeProblem("ringBufferTx", "advanced", rb);

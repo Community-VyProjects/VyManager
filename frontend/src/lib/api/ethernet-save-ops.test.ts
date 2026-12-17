@@ -660,6 +660,26 @@ describe("ethernetProblem", () => {
     assert.deepEqual(check((f) => { f.mtu = "1500"; }, qinq)?.values, { vlan: "eth1.200.30", mtu: "2000" });
     assert.equal(check((f) => { f.mtu = "2000"; }, qinq), null);
   });
+
+  it("needs IPv6 off below the IPv6 minimum MTU", () => {
+    assert.deepEqual(check((f) => { f.mtu = "1279"; }), { key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
+    assert.equal(check((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; }), null);
+    assert.equal(key(check((f) => {
+      f.mtu = "1279";
+      f.ipv6.address_no_default_link_local = true;
+      f.ipv6.address_autoconf = true;
+    })), "mtuNeedsIpv6Off");
+    assert.equal(key(check((f) => {
+      f.mtu = "1279";
+      f.ipv6.address_no_default_link_local = true;
+      f.addresses = ["dhcpv6"];
+    })), "mtuNeedsIpv6Off");
+    assert.equal(check((f) => { f.mtu = "1280"; }), null);
+    // A stored state the rule would refuse does not hold an unrelated edit up.
+    const stored = eth({ mtu: "1279" });
+    assert.equal(check((f) => { f.description = "uplink"; }, stored), null);
+    assert.equal(key(check((f) => { f.ipv6.address_autoconf = true; }, stored)), "mtuNeedsIpv6Off");
+  });
 });
 
 describe("withDrafts", () => {

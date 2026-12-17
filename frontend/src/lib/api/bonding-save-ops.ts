@@ -20,6 +20,7 @@ import {
   eapolProblem,
   isMacAddress,
   mtuBelowVlanProblem,
+  mtuNeedsIpv6OffProblem,
   normalizeEapol,
   normalizeList,
   normalizeSub,
@@ -37,16 +38,12 @@ import {
 } from "./ethernet-save-ops";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { isIPv4Address } from "../validators/ipv4-address";
-import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "../validators/ipv6-min-mtu";
 import { withPendingValue } from "../multi-value-pending";
 import type { EthernetOp } from "./types/ethernet";
 import type { BondingCapabilities, BondingFeature, BondingInterface } from "./bonding";
 
 /** The lab tag regex of `interfaces bonding`. */
 const NAME_RE = /^bond[0-9]+$/;
-
-/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
-const DHCPV6_ADDRESS = "dhcpv6";
 
 /** The only mode in which the device takes a `system-mac`. */
 const SYSTEM_MAC_MODE = "802.3ad";
@@ -202,6 +199,17 @@ export interface BondMembers {
 }
 
 /**
+ * The ethernet port names the member picker starts from: the ethernet-type
+ * interfaces of the interface list (`/vyos/show/all-interfaces`, readable with
+ * bonding read alone) plus the page's ethernet config where it loaded, sorted
+ * and without repeats.
+ */
+export function bondPortNames(shown: { name: string; type: string }[], configured: string[]): string[] {
+  const names = new Set([...shown.filter((i) => i.type === "ethernet").map((i) => i.name), ...configured]);
+  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/**
  * The ethernet interfaces the member picker offers to `self`: every one that
  * is not a member of another bond or of a bridge. Loaded members stay on the
  * list as chips whatever this returns.
@@ -289,7 +297,6 @@ export type BondingOwnProblemKey =
   | "memberHasVrf"
   | "primaryMode"
   | "primaryNotMember"
-  | "mtuNeedsIpv6Off"
   | "arpIntervalMode"
   | "arpTargetInvalid"
   | "arpTargetsTooMany"
@@ -333,17 +340,6 @@ export interface BondingContext {
 /** A multicast MAC address: the low bit of the first octet is set. */
 function isMulticastMac(mac: string): boolean {
   return (parseInt(mac.slice(0, 2), 16) & 1) === 1;
-}
-
-/** The leaves the MTU rule reads. */
-function ipv6MtuState(n: BondingForm): Ipv6MtuState {
-  return {
-    mtu: n.mtu,
-    addresses: n.addresses,
-    eui64: n.ipv6.address_eui64,
-    autoconf: n.ipv6.address_autoconf,
-    noDefaultLinkLocal: n.ipv6.address_no_default_link_local,
-  };
 }
 
 /**
@@ -411,9 +407,8 @@ export function bondingProblem(
     const below = mtuBelowVlanProblem(original, n.mtu);
     if (below) return below;
   }
-  if (!same(ipv6MtuState) && mtuBelowIpv6Minimum(ipv6MtuState(n), [DHCPV6_ADDRESS])) {
-    return own("mtuNeedsIpv6Off", "basic", { min: IPV6_MIN_MTU });
-  }
+  const ipv6Off = mtuNeedsIpv6OffProblem(stored, n);
+  if (ipv6Off) return ipv6Off;
 
   // Advanced tab: ARP monitor and EVPN
   const arp = n.arp_monitor;

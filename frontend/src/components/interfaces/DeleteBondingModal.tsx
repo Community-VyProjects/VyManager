@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { bondingService, type BondingInterface } from "@/lib/api/bonding";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteBondingModalProps {
   open: boolean;
@@ -27,7 +27,6 @@ interface DeleteBondingModalProps {
 export function DeleteBondingModal({ open, onOpenChange, onSuccess, interfaceData }: DeleteBondingModalProps) {
   const t = useTranslations("bonding");
   const te = useTranslations("ethernet");
-  const tp = useTranslations("pseudoEthernet");
   const tc = useTranslations("common");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +46,7 @@ export function DeleteBondingModal({ open, onOpenChange, onSuccess, interfaceDat
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, te("delete.failed")));
+      setError(caughtMessage(err, te("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -58,7 +57,7 @@ export function DeleteBondingModal({ open, onOpenChange, onSuccess, interfaceDat
   const vlanCount =
     interfaceData.vif.length + interfaceData.vif_s.reduce((count, vifS) => count + 1 + vifS.vif_c.length, 0);
   const details = [
-    interfaceData.mode ? tp("delete.mode", { mode: interfaceData.mode }) : null,
+    interfaceData.mode ? t("delete.mode", { mode: interfaceData.mode }) : null,
     interfaceData.members.length > 0 ? t("delete.memberCount", { count: interfaceData.members.length }) : null,
     interfaceData.addresses.length > 0 ? te("delete.addressCount", { count: interfaceData.addresses.length }) : null,
     vlanCount > 0 ? te("delete.vlanCount", { count: vlanCount }) : null,

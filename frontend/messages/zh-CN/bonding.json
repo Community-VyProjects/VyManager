@@ -1,8 +1,10 @@
 {
   "form": {
+    "defaultValue": "默认 ({value})",
     "lacpRate": "LACP 速率",
     "minLinks": "最少链路数",
     "miiMonInterval": "MII 监测间隔",
+    "miiMonIntervalPlaceholder": "{off} 或 {min}–{max}",
     "systemMac": "系统 MAC 地址",
     "primary": "主成员",
     "arpMonitor": "ARP 监测",
@@ -19,11 +21,10 @@
     "systemMacInvalid": "系统 MAC 地址格式应类似 00:11:22:33:44:55。",
     "systemMacMulticast": "系统 MAC 地址不能是组播地址。",
     "systemMacMode": "模式 {mode} 不支持系统 MAC 地址。",
-    "memberHasAddress": "{name} 已配置地址，不能作为绑定成员。",
-    "memberHasVrf": "{name} 属于某个 VRF，不能作为绑定成员。",
+    "memberHasAddress": "{name} 已配置地址，不能作为链路聚合成员。",
+    "memberHasVrf": "{name} 属于某个 VRF，不能作为链路聚合成员。",
     "primaryMode": "模式 {mode} 不支持主成员。",
     "primaryNotMember": "主成员 {name} 必须是成员之一。",
-    "mtuNeedsIpv6Off": "MTU 低于 {min} 时必须关闭 IPv6：设置“无默认链路本地地址”，并移除 IPv6 地址、DHCPv6、EUI-64 前缀和 SLAAC。",
     "arpIntervalMode": "模式 {mode} 不支持大于 0 的 ARP 监测间隔。",
     "arpTargetInvalid": "{value} 不是 IPv4 地址。",
     "arpTargetsTooMany": "ARP 监测最多只能有 {max} 个目标。",
@@ -40,6 +41,7 @@
   },
   "delete": {
     "confirm": "确定要删除此链路聚合接口吗？此操作无法撤销。",
+    "mode": "模式：{mode}",
     "memberCount": "{count, plural, other {# 个成员}}"
   }
 }

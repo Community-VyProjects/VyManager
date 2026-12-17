@@ -1,11 +1,12 @@
 """Config walk for ``interfaces bonding``.
 
 Returns plain dicts; the router builds its response models from them. The
-leaves bonding shares with ethernet (on the interface and on every vif, vif-s
-and vif-c, plus ``eapol`` and ``evpn uplink``) come from the ethernet walk, so
-both types return the same per-level shape: every section always present,
-empty lists, ``None`` values and ``False`` flags when unset. The stored
-``eapol passphrase`` comes back as ``***``, never the value.
+common leaves bonding shares with ethernet (on the interface and on every vif,
+vif-s and vif-c) and ``eapol`` (``parse_eapol``) come from the ethernet walk;
+``evpn uplink`` is read here. Both types return the same per-level shape:
+every section always present, empty lists, ``None`` values and ``False``
+flags when unset. The stored ``eapol passphrase`` comes back as ``***``,
+never the value.
 """
 
 from typing import TYPE_CHECKING, Any, Dict

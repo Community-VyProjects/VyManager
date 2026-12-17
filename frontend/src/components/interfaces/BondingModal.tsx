@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -21,9 +21,11 @@ import { MultiValueInput } from "@/components/ui/multi-value-input";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Loader2 } from "lucide-react";
 import { bondingService, type BondingCapabilities, type BondingInterface } from "@/lib/api/bonding";
+import { showService, type InterfaceName } from "@/lib/api/show";
 import {
   NO_BONDING_DRAFTS,
   bondMemberCandidates,
+  bondPortNames,
   bondingDefault,
   bondingForm,
   bondingProblem,
@@ -40,7 +42,7 @@ import {
 } from "@/lib/api/bonding-save-ops";
 import type { SubDrafts, SubForm } from "@/lib/api/ethernet-save-ops";
 import type { EthernetInterface } from "@/lib/api/types/ethernet";
-import { thrownMessage } from "@/lib/api-error";
+import { answeredMessage, caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import {
   AddressField,
@@ -64,7 +66,10 @@ interface BondingModalProps {
   capabilities: BondingCapabilities | null;
   /** The other configured bonds with their members. */
   others: BondMembers[];
-  /** The ethernet interfaces as the page loaded them: the members to pick from. */
+  /**
+   * The ethernet interfaces as the page loaded them (empty without ethernet
+   * read): extra members to pick from, and the address / VRF the member check reads.
+   */
   ethernet: Pick<EthernetInterface, "name" | "addresses" | "vrf">[];
   /** The interfaces that are bridge members; the member picker leaves them out. */
   bridgeMembers: string[];
@@ -86,7 +91,6 @@ export function BondingModal({
   const t = useTranslations("bonding");
   const te = useTranslations("ethernet");
   const ti = useTranslations("interfaces");
-  const tp = useTranslations("pseudoEthernet");
   const tc = useTranslations("common");
   const sharedProblemText = useEthernetProblemText();
 
@@ -104,11 +108,31 @@ export function BondingModal({
   // EAPoL certificate and CA picks, read only where the device has EAPoL.
   const pki = useEapolPki(open && hasEapol);
 
+  // The interface list is readable with bonding read alone; the page's ethernet config needs ethernet read.
+  const [shown, setShown] = useState<InterfaceName[]>([]);
+  const [shownError, setShownError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    showService
+      .getAllInterfaces()
+      .then((res) => {
+        if (!cancelled) setShown(res.interfaces);
+      })
+      .catch((err) => {
+        if (cancelled || (err as { status?: number })?.status === 403) return;
+        setShownError(answeredMessage(err, ti("page.failedToLoadInterfaces")));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, ti]);
+
   const lockedName = lockedIdentity(original, (i) => i.name, form.name);
   // An interface cannot mirror or redirect to itself, nor delegate a prefix to itself.
   const ownName = lockedName.value.trim();
   const candidates = bondMemberCandidates(
-    ethernet.map((i) => i.name),
+    bondPortNames(shown, ethernet.map((i) => i.name)),
     ownName,
     others,
     bridgeMembers,
@@ -167,7 +191,7 @@ export function BondingModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
+      setError(caughtMessage(err, isEdit ? te("modal.editFailed") : te("modal.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -176,7 +200,7 @@ export function BondingModal({
   /** The device default as the unset item and the placeholder; until capabilities load, the common texts. */
   const defaultText = (leaf: "mtu" | "mode" | "hash_policy" | "lacp_rate") => {
     const value = bondingDefault(capabilities, leaf);
-    return value ? tp("form.modeDefault", { value }) : undefined;
+    return value ? t("form.defaultValue", { value }) : undefined;
   };
   const ranges = capabilities?.ranges;
   const values = capabilities?.values;
@@ -193,6 +217,7 @@ export function BondingModal({
           </DialogHeader>
 
           <div className="mt-4 space-y-2">
+            <FormErrorLine message={shownError} />
             <FormErrorLine message={loadError} />
             <FormErrorLine message={error} />
           </div>
@@ -333,6 +358,15 @@ export function BondingModal({
                   value={form.mii_mon_interval}
                   onChange={(mii_mon_interval) => update({ mii_mon_interval })}
                   range={ranges?.mii_mon_interval}
+                  placeholder={
+                    ranges
+                      ? t("form.miiMonIntervalPlaceholder", {
+                          off: ranges.mii_mon_interval_disabled.max,
+                          min: ranges.mii_mon_interval.min,
+                          max: ranges.mii_mon_interval.max,
+                        })
+                      : undefined
+                  }
                   disabled={loading}
                 />
                 <TextField

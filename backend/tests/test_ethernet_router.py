@@ -447,14 +447,15 @@ def _capabilities_status(monkeypatch, commit, granted):
     return response.status_code, response.json()
 
 
-@pytest.mark.parametrize("granted", [{"ETHERNET"}, {"BONDING"}, {"ETHERNET", "BONDING"}])
-def test_capabilities_allow_ethernet_or_bonding_read(monkeypatch, commit, granted):
+@pytest.mark.parametrize("granted", [{"ETHERNET"}, {"ETHERNET", "BONDING"}])
+def test_capabilities_allow_ethernet_read(monkeypatch, commit, granted):
     status, _ = _capabilities_status(monkeypatch, commit, granted)
     assert status == 200
 
 
-def test_capabilities_without_either_read_is_the_ethernet_403(monkeypatch, commit):
-    status, body = _capabilities_status(monkeypatch, commit, set())
+@pytest.mark.parametrize("granted", [set(), {"BONDING"}])
+def test_capabilities_without_ethernet_read_is_the_ethernet_403(monkeypatch, commit, granted):
+    status, body = _capabilities_status(monkeypatch, commit, granted)
     assert status == 403
     assert body["detail"] == "no ETHERNET"
 

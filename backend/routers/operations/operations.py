@@ -194,7 +194,7 @@ _BUILDER_REGISTRY: dict[str, type] = {
     "wwan": WwanInterfaceBatchBuilder,
     # Interface sub-types — "subject injection": their batch handler injects a
     # top-level field (the interface name) as the first arg of every op. See
-    # _SUBJECT_FIELDS. (ethernet uses explicit dispatch and is excluded.)
+    # _SUBJECT_FIELDS. (ethernet is not registered here.)
     "bonding": BondingInterfaceBuilderMixin,
     "dummy": DummyInterfaceBuilderMixin,
     "geneve": GeneveInterfaceBuilderMixin,
@@ -236,6 +236,16 @@ _SUBJECT_FIELDS: dict[str, str] = {
 }
 
 
+def _public_operations(builder_cls: type) -> list[tuple[str, Any, list[str]]]:
+    """Every callable op of a batch builder: name, function, parameter names."""
+    rows: list[tuple[str, Any, list[str]]] = []
+    for name, method in inspect.getmembers(builder_cls, inspect.isfunction):
+        if name.startswith("_") or name in INTERNAL_BUILDER_METHODS:
+            continue
+        rows.append((name, method, [p for p in inspect.signature(method).parameters if p != "self"]))
+    return rows
+
+
 def describe_batch_builder(builder_cls: type, max_args: int = 2) -> list[dict[str, Any]]:
     """Introspect a batch builder into its callable operation vocabulary.
 
@@ -244,10 +254,7 @@ def describe_batch_builder(builder_cls: type, max_args: int = 2) -> list[dict[st
     so they pass a higher max_args.
     """
     operations: list[dict[str, Any]] = []
-    for name, method in inspect.getmembers(builder_cls, inspect.isfunction):
-        if name.startswith("_") or name in INTERNAL_BUILDER_METHODS:
-            continue
-        params = [p for p in inspect.signature(method).parameters if p != "self"]
+    for name, method, params in _public_operations(builder_cls):
         if len(params) > max_args:
             continue
         doc = inspect.getdoc(method)
@@ -259,6 +266,16 @@ def describe_batch_builder(builder_cls: type, max_args: int = 2) -> list[dict[st
         })
     operations.sort(key=lambda o: o["op"])
     return operations
+
+
+# Subject features dispatch every op whatever its arity, so their cap is the
+# longest signature among their builders (the bond / pseudo-ethernet vif-c
+# DHCPv6-PD ops take 6).
+_SUBJECT_MAX_ARGS = max(
+    len(params)
+    for slug in _SUBJECT_FIELDS
+    for _, _, params in _public_operations(_BUILDER_REGISTRY[slug])
+)
 
 
 @router.get("")
@@ -282,7 +299,7 @@ async def get_feature_operations(feature: str, request: Request) -> dict[str, An
             detail=f"No operation vocabulary for feature '{feature}'.",
         )
     subject_field = _SUBJECT_FIELDS.get(slug)
-    max_args = 5 if subject_field else 2
+    max_args = _SUBJECT_MAX_ARGS if subject_field else 2
     return {
         "feature": feature,
         "subject_field": subject_field,

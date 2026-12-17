@@ -1,8 +1,10 @@
 {
   "form": {
+    "defaultValue": "Default ({value})",
     "lacpRate": "LACP rate",
     "minLinks": "Minimum links",
     "miiMonInterval": "MII monitor interval",
+    "miiMonIntervalPlaceholder": "{off} or {min}–{max}",
     "systemMac": "System MAC address",
     "primary": "Primary member",
     "arpMonitor": "ARP monitor",
@@ -23,7 +25,6 @@
     "memberHasVrf": "{name} is in a VRF, so it cannot be a bond member.",
     "primaryMode": "Mode {mode} does not take a primary member.",
     "primaryNotMember": "The primary member {name} must be one of the members.",
-    "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No default link-local address and remove IPv6 addresses, DHCPv6, EUI-64 prefixes and SLAAC.",
     "arpIntervalMode": "Mode {mode} does not take an ARP monitor interval above 0.",
     "arpTargetInvalid": "{value} is not an IPv4 address.",
     "arpTargetsTooMany": "The ARP monitor takes at most {max} targets.",
@@ -40,6 +41,7 @@
   },
   "delete": {
     "confirm": "Are you sure you want to delete this bonding interface? This action cannot be undone.",
+    "mode": "Mode: {mode}",
     "memberCount": "{count, plural, one {# member} other {# members}}"
   }
 }

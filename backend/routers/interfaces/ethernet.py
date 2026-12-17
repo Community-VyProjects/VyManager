@@ -119,22 +119,8 @@ class EthernetInterfacesConfigResponse(BaseModel):
 
 @router.get("/capabilities")
 async def get_ethernet_capabilities(request: Request) -> Dict[str, Any]:
-    """Version-gated ethernet features, value lists and numeric ranges.
-
-    Bond VLANs share these vif value lists and ranges, so BONDING read is
-    enough as well.
-    """
-    try:
-        await require_read_permission(request, FeatureGroup.ETHERNET)
-    except HTTPException as ethernet_denied:
-        if ethernet_denied.status_code != 403:
-            raise
-        try:
-            await require_read_permission(request, FeatureGroup.BONDING)
-        except HTTPException as bonding_denied:
-            if bonding_denied.status_code != 403:
-                raise
-            raise ethernet_denied from None
+    """Version-gated ethernet features, value lists and numeric ranges."""
+    await require_read_permission(request, FeatureGroup.ETHERNET)
     service = get_session_vyos_service(request)
     builder = EthernetInterfaceBuilderMixin(version=service.get_version())
     return builder.get_capabilities()

@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
   NO_BONDING_DRAFTS,
   bondMemberCandidates,
+  bondPortNames,
   bondingDeleteOps,
   bondingForm,
   bondingProblem,
@@ -16,7 +17,7 @@ import {
 import { bondingService, type BondingCapabilities, type BondingInterface } from "./bonding";
 import { MASKED_SECRET } from "./ethernet-save-ops";
 import { apiClient } from "./client";
-import { thrownMessage } from "../api-error";
+import { caughtMessage } from "../api-error";
 import type { EthernetOp, SubInterfaceConfig, VIFConfig, VIFSConfig } from "./types/ethernet";
 
 // ============================================================================
@@ -494,8 +495,8 @@ describe("bondingProblem", () => {
     assert.equal(key(create((f) => { f.evpn.es_sys_mac = "00:53"; })), "esSysMacInvalid");
   });
 
-  it("needs IPv6 off below the IPv6 minimum MTU", () => {
-    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { source: "bonding", key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
+  it("needs IPv6 off below the IPv6 minimum MTU (the shared ethernet problem)", () => {
+    assert.deepEqual(create((f) => { f.mtu = "1279"; }), { key: "mtuNeedsIpv6Off", area: "basic", values: { min: 1280 } });
     assert.equal(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; }), null);
     assert.equal(key(create((f) => { f.mtu = "1279"; f.ipv6.address_no_default_link_local = true; f.addresses = ["dhcpv6"]; })), "mtuNeedsIpv6Off");
     assert.deepEqual(create((f) => { f.mtu = "67"; }), { key: "range", area: "basic", field: "mtu", values: { min: 68, max: 16000 } });
@@ -545,6 +546,26 @@ describe("bondMemberCandidates", () => {
       { name: "bond7", members: ["eth5"] },
     ];
     assert.deepEqual(bondMemberCandidates(["eth1", "eth2", "eth3", "eth5"], "bond0", bonds, ["eth3"]), ["eth1", "eth2"]);
+  });
+
+  it("starts from the interface list's ethernet ports, without ethernet read too", () => {
+    const shown = [
+      { name: "bond0", type: "bonding" },
+      { name: "br0", type: "bridge" },
+      { name: "eth0", type: "ethernet" },
+      { name: "eth0.10", type: "vif" },
+      { name: "eth10", type: "ethernet" },
+      { name: "eth2", type: "ethernet" },
+      { name: "veth0", type: "virtual-ethernet" },
+    ];
+    // Only the list (bonding read without ethernet read): the page's ethernet config is empty.
+    assert.deepEqual(bondPortNames(shown, []), ["eth0", "eth2", "eth10"]);
+    // The page's ethernet config adds a port the list lacks; repeats collapse.
+    assert.deepEqual(bondPortNames(shown, ["eth2", "eth3"]), ["eth0", "eth2", "eth3", "eth10"]);
+    // A failed or forbidden list read leaves the page's ethernet config.
+    assert.deepEqual(bondPortNames([], ["eth1"]), ["eth1"]);
+    const bonds = [{ name: "bond1", members: ["eth2"] }];
+    assert.deepEqual(bondMemberCandidates(bondPortNames(shown, []), "bond0", bonds, ["eth10"]), ["eth0"]);
   });
 });
 
@@ -606,7 +627,7 @@ describe("bondingService", () => {
   it("throws a rejected commit's device error", async () => {
     await withPost({ success: false, error: "Actor MAC address only available in 802.3ad mode!" }, async () => {
       await assert.rejects(bondingService.deleteInterface("bond0"), (err: unknown) => {
-        assert.equal(thrownMessage(err, "fallback"), "Actor MAC address only available in 802.3ad mode!");
+        assert.equal(caughtMessage(err, "fallback"), "Actor MAC address only available in 802.3ad mode!");
         return true;
       });
     });
