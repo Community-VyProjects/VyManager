@@ -21,11 +21,11 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
-import type { OspfInterface, OspfCapabilities } from "@/lib/api/ospf";
+import type { OspfArea, OspfInterface, OspfCapabilities } from "@/lib/api/ospf";
 import {
+  ospfAreaModeProblem,
   ospfAuthDraft,
   ospfAuthFromDraft,
   ospfAuthProblem,
@@ -36,6 +36,7 @@ import {
   type OspfPassiveMode,
 } from "@/lib/api/ospf-save-ops";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { OspfAuthFields } from "./OspfAuthFields";
@@ -48,10 +49,12 @@ interface OspfInterfaceModalProps {
   existingInterface?: OspfInterface | null;
   capabilities?: OspfCapabilities | null;
   bfdProfileNames: string[];
-  /** Area IDs the area leaf can name (protocols ospf area). */
-  areaIds: string[];
-  /** Interfaces already under protocols ospf; Add does not offer them. */
-  configuredInterfaces: string[];
+  /** Areas of this OSPF instance; the area leaf names one of them. */
+  areas: OspfArea[];
+  /** Interfaces already under this OSPF instance; Add does not offer them. */
+  interfaces: OspfInterface[];
+  /** When set (a VRF), Add offers only these interfaces: the VRF's members. */
+  memberInterfaces?: string[];
 }
 
 const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
@@ -64,13 +67,18 @@ export function OspfInterfaceModal({
   existingInterface,
   capabilities,
   bfdProfileNames,
-  areaIds,
-  configuredInterfaces,
+  areas,
+  interfaces,
+  memberInterfaces,
 }: OspfInterfaceModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
   const isEditMode = !!existingInterface;
   const showRetransmitWindow = capabilities?.features?.interfaces?.retransmit_window === true;
+  // Interface ldp-sync runs only in the default VRF.
+  const ldpSyncSupported = capabilities?.features?.ldp_sync?.supported === true;
+  const areaIds = areas.map((a) => a.area_id);
+  const configuredInterfaces = interfaces.map((i) => i.name);
   const networkTypes = capabilities?.features?.interfaces?.network_types || [];
   const authModes = capabilities?.features?.interfaces?.authentication_modes || [];
 
@@ -103,7 +111,11 @@ export function OspfInterfaceModal({
     if (!open) return;
     showService.getAllInterfaces()
       .then((response) => setAvailableInterfaces(response.interfaces))
-      .catch(() => setAvailableInterfaces([]));
+      .catch((err: unknown) => {
+        setAvailableInterfaces([]);
+        // A 403 leaves the picker empty: the user may not read the interface list.
+        if ((err as ApiError).status !== 403) setError(t("interfaceModal.loadInterfacesFailed"));
+      });
     const src = existingInterface;
     setName(src?.name ?? "");
     setArea(src?.area ?? "");
@@ -126,9 +138,14 @@ export function OspfInterfaceModal({
     setBandwidth(toText(src?.bandwidth));
     setAuth(ospfAuthDraft(src?.authentication));
     setError(null);
-  }, [open, existingInterface]);
+  }, [open, existingInterface, t]);
 
   const handleClose = () => onOpenChange(false);
+
+  // Closing mid-save would drop the commit result; wait for it.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && !loading) handleClose();
+  };
 
   const buildConfig = (): OspfInterface => ({
     name: name.trim(),
@@ -170,6 +187,8 @@ export function OspfInterfaceModal({
     if (ifaceProblem) return t(`interfaceModal.${ifaceProblem}`);
     const authProblem = ospfAuthProblem(existingInterface?.authentication, auth);
     if (authProblem) return t(`auth.${authProblem}`);
+    const modeProblem = ospfAreaModeProblem(areas, [...interfaces.filter((i) => i.name !== config.name), config]);
+    if (modeProblem) return t(`validation.${modeProblem}`);
     return null;
   };
 
@@ -186,7 +205,7 @@ export function OspfInterfaceModal({
       await onSubmit(config);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -215,8 +234,8 @@ export function OspfInterfaceModal({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-lg">
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent className="max-w-lg max-h-[85vh] flex flex-col overflow-hidden">
         <DialogHeader>
           <DialogTitle>
             {isEditMode ? t("interfaceModal.titleEdit") : t("interfaceModal.titleAdd")}
@@ -228,7 +247,7 @@ export function OspfInterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="max-h-[60vh] pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-6 pb-2">
             <div className="space-y-4">
               <div className="space-y-2">
@@ -242,7 +261,11 @@ export function OspfInterfaceModal({
                   interfaces={
                     isEditMode
                       ? availableInterfaces
-                      : availableInterfaces.filter((i) => !configuredInterfaces.includes(i.name))
+                      : availableInterfaces.filter(
+                          (i) =>
+                            !configuredInterfaces.includes(i.name) &&
+                            (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+                        )
                   }
                 />
               </div>
@@ -321,11 +344,13 @@ export function OspfInterfaceModal({
                   <Checkbox id="ospf-iface-mtu-ignore" checked={mtuIgnore} onCheckedChange={(checked) => setMtuIgnore(checked === true)} />
                   <Label htmlFor="ospf-iface-mtu-ignore" className="cursor-pointer text-sm">{t("interfaceModal.mtuIgnore")}</Label>
                 </div>
-                <div className="flex items-center space-x-3 rounded-lg border p-3">
-                  <Checkbox id="ospf-iface-ldp-sync" checked={ldpSync} onCheckedChange={(checked) => setLdpSync(checked === true)} />
-                  <Label htmlFor="ospf-iface-ldp-sync" className="cursor-pointer text-sm">{t("interfaceModal.ldpSync")}</Label>
-                </div>
-                {ldpSync && (
+                {ldpSyncSupported && (
+                  <div className="flex items-center space-x-3 rounded-lg border p-3">
+                    <Checkbox id="ospf-iface-ldp-sync" checked={ldpSync} onCheckedChange={(checked) => setLdpSync(checked === true)} />
+                    <Label htmlFor="ospf-iface-ldp-sync" className="cursor-pointer text-sm">{t("interfaceModal.ldpSync")}</Label>
+                  </div>
+                )}
+                {ldpSyncSupported && ldpSync && (
                   <div className="flex items-center space-x-3 rounded-lg border p-3">
                     <Checkbox
                       id="ospf-iface-ldp-sync-disable"
@@ -349,7 +374,7 @@ export function OspfInterfaceModal({
                   />
                 </div>
               )}
-              {ldpSync && (
+              {ldpSyncSupported && ldpSync && (
                 <div className="space-y-2">
                   <Label htmlFor="ospf-iface-ldp-sync-holddown">{t("interfaceModal.ldpSyncHolddown")}</Label>
                   <Input
@@ -367,12 +392,12 @@ export function OspfInterfaceModal({
 
             <OspfAuthFields idPrefix="ospf-iface" draft={auth} onChange={setAuth} modes={authModes} />
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
             <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive">{error}</p>
+            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
           </div>
         )}
 

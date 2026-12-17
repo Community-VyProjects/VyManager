@@ -143,13 +143,13 @@ def test_ospfv3_leaf_no_lab_has_is_400(client, op, value):
 
 @pytest.mark.parametrize("version", ["1.4", "1.5"])
 def test_unresolvable_protocol_op_is_400(client, commit, version):
-    """A packed protocol op whose value fits no mapper path raises
+    """A packed protocol op whose value does not fit the global method raises
     ArityError in vrf_protocol; the client sent it, so it is a 400 naming the op."""
     commit["version"] = version
-    resp = _post(client, [{"op": "set_vrf_ospf_area_type", "value": "red"}])
+    resp = _post(client, [{"op": "set_vrf_ospf_area_type_stub_default_cost", "value": "T-V,0"}])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == (
-        "Operation set_vrf_ospf_area_type has the wrong number of comma-separated values"
+        "Operation set_vrf_ospf_area_type_stub_default_cost expects 2 comma-separated value(s), got 1"
     )
     assert client.executed == []
 
@@ -253,6 +253,25 @@ def test_isis_router_level_ldp_sync_is_400(client, operation):
     resp = _post(client, [{"op": "set_vrf_isis_net", "value": "T-V,49.0001.1921.6800.1002.00"}, operation])
     assert resp.status_code == 400, resp.text
     assert resp.json()["detail"] == "isis ldp-sync is not supported in a VRF"
+    assert client.executed == []
+
+
+@pytest.mark.parametrize("operation, detail", [
+    ({"op": "set_vrf_ospf_ldp_sync", "value": "T-V"}, "ospf ldp-sync is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_interface_ldp_sync_holddown", "value": "T-V,eth0,10"}, "ospf ldp-sync is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_opaque_lsa", "value": "T-V"}, "ospf opaque-lsa is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_capability_opaque", "value": "T-V"}, "ospf opaque-lsa is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_mpls_te_enable", "value": "T-V"}, "ospf mpls-te is not supported in a VRF"),
+    ({"op": "set_vrf_ospf_segment_routing_prefix", "value": "T-V,10.0.0.0/24,5"},
+     "ospf segment-routing is not supported in a VRF"),
+])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_ospf_default_vrf_only_set_is_400(client, commit, operation, detail, version):
+    # Both labs fail these commits below a VRF ("... only supported in default VRF" on 1.5).
+    commit["version"] = version
+    resp = _post(client, [{"op": "set_vrf_ospf_router_id", "value": "T-V,192.0.2.1"}, operation])
+    assert resp.status_code == 400, resp.text
+    assert resp.json()["detail"] == detail
     assert client.executed == []
 
 

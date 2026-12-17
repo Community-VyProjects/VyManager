@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import type { IsisProblem } from "@/lib/api/isis-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { useIsisProblemText } from "./useIsisProblemText";
 
 /**
@@ -41,7 +41,7 @@ export function useIsisSection<F>(failedText: string) {
         await commit();
         setForm(null);
       } catch (err) {
-        setError((err as ApiError).message || failedText);
+        setError(caughtMessage(err, failedText));
       } finally {
         setSaving(false);
       }

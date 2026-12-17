@@ -169,9 +169,12 @@ def test_parse_instance_subtrees_and_int_coercion():
     assert (route["blackhole"], route["blackhole_distance"], route["blackhole_tag"]) == (True, 255, 1)
     assert route["reject"] is False
     assert inst["static"]["routes6"] == []
-    assert inst["ospf"]["router_id"] == "1.1.1.1"
-    assert inst["ospf"]["areas"] == ["0"]
-    assert inst["ospf"]["redistribute"] == ["connected"]
+    assert inst["ospf"]["configured"] is True
+    ospf = inst["ospf"]["config"]
+    assert ospf["parameters"]["router_id"] == "1.1.1.1"
+    assert [area["area_id"] for area in ospf["areas"]] == ["0"]
+    assert [iface["name"] for iface in ospf["interfaces"]] == ["eth1"]
+    assert [entry["protocol"] for entry in ospf["redistribute"]] == ["connected"]
     assert inst["bgp"]["configured"] is True
     assert inst["bgp"]["config"]["system_as"] == "65000"
     assert inst["bgp"]["config"]["parameters"]["router_id"] == "1.1.1.1"
@@ -379,14 +382,16 @@ def test_bare_protocol_and_service_roots_are_present():
         assert inst["dhcpv6"]["shared_networks"] == []
     absent = {"vrf": {"name": {"BLUE": {"protocols": {}, "service": {}}}}}
     inst = get_vrf_mapper("1.5").parse_config(absent)["instances"][0]
-    for key in ("ospf", "ospfv3", "failover", "dhcp", "dhcpv6"):
+    for key in ("ospfv3", "failover", "dhcp", "dhcpv6"):
         assert inst[key] is None, key
-    # IS-IS and BGP keep one shape: the screen needs the empty read model
-    # to configure the protocol.
-    for key in ("isis", "bgp"):
+    # OSPF, IS-IS and BGP keep one shape: the screen needs the empty read
+    # model to configure the protocol.
+    for key in ("ospf", "isis", "bgp"):
         assert inst[key]["configured"] is False, key
         assert inst[key]["raw_config"] is None, key
     assert inst["bgp"]["config"]["neighbors"] == []
+    assert inst["ospf"]["config"]["configured"] is False
+    assert inst["ospf"]["config"]["areas"] == []
 
 
 def test_bare_vrf_dhcp_server_is_configured():
@@ -565,3 +570,29 @@ def test_vrf_dhcpv6_uses_the_global_dhcpv6_parse():
     }
     assert get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["dhcpv6"] == expected
     assert _vrf_config(tree)["dhcpv6"] == expected
+
+
+def test_instances_list_their_member_interfaces():
+    """A VRF routing protocol takes only interfaces bound to the VRF, so each
+    instance names its members, sub-interfaces as the kernel names them."""
+    tree = {
+        "interfaces": {
+            "ethernet": {
+                "eth1": {"vrf": "BLUE"},
+                "eth2": {
+                    "vif": {"10": {"vrf": "BLUE"}, "20": {}},
+                    "vif-s": {"100": {"vrf": "RED", "vif-c": {"200": {"vrf": "BLUE"}}}},
+                },
+                "eth3": {},
+            },
+            "dummy": {"dum0": {"vrf": "RED"}, "dum1": None},
+            "loopback": {"lo": {}},
+        },
+        "vrf": {"name": {"BLUE": {"table": "100"}, "RED": {"table": "200"}, "GREEN": {"table": "300"}}},
+    }
+    for version in ("1.4", "1.5"):
+        instances = {i["name"]: i for i in get_vrf_mapper(version).parse_config(tree)["instances"]}
+        assert instances["BLUE"]["interfaces"] == ["eth1", "eth2.10", "eth2.100.200"]
+        assert instances["RED"]["interfaces"] == ["dum0", "eth2.100"]
+        assert instances["GREEN"]["interfaces"] == []
+    assert _vrf_config(tree)["interfaces"] == ["eth1", "eth2.10", "eth2.100.200"]

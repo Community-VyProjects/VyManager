@@ -3,49 +3,6 @@
 
 import { SectionSpec } from "./types";
 
-export const OSPF_SCHEMA: SectionSpec[] = [
-  {
-    title: "Parameters",
-    fields: [
-      { op: "vrf_ospf_router_id", label: "Router ID", type: "text", path: ["parameters", "router-id"] },
-      { op: "vrf_ospf_abr_type", label: "ABR type", type: "select", path: ["parameters", "abr-type"], options: [
-        { value: "cisco", label: "Cisco" }, { value: "ibm", label: "IBM" }, { value: "shortcut", label: "Shortcut" }, { value: "standard", label: "Standard" },
-      ] },
-      { op: "vrf_ospf_opaque_lsa", label: "Opaque LSA", type: "toggle", path: ["parameters", "opaque-lsa"] },
-      { op: "vrf_ospf_rfc1583_compatibility", label: "RFC1583 compatibility", type: "toggle", path: ["parameters", "rfc1583-compatibility"] },
-      { op: "vrf_ospf_capability_opaque", label: "Capability opaque", type: "toggle", path: ["capability", "opaque"] },
-      { op: "vrf_ospf_default_metric", label: "Default metric", type: "number", path: ["default-metric"] },
-      { op: "vrf_ospf_maximum_paths", label: "Maximum paths", type: "number", path: ["maximum-paths"] },
-      { op: "vrf_ospf_auto_cost_reference_bandwidth", label: "Auto-cost ref bandwidth", type: "number", path: ["auto-cost", "reference-bandwidth"] },
-      { op: "vrf_ospf_passive_interface_default", label: "Passive by default", type: "toggle", path: ["passive-interface"] },
-      { op: "vrf_ospf_log_adjacency_changes", label: "Log adjacency changes", type: "toggle", path: ["log-adjacency-changes"] },
-    ],
-  },
-  {
-    title: "Graceful restart & LDP sync",
-    fields: [
-      { op: "vrf_ospf_graceful_restart", label: "Graceful restart", type: "toggle", path: ["graceful-restart"] },
-      { op: "vrf_ospf_graceful_restart_grace_period", label: "Grace period", type: "number", path: ["graceful-restart", "grace-period"] },
-      { op: "vrf_ospf_graceful_restart_helper_enable", label: "Helper enable", type: "toggle", path: ["graceful-restart", "helper", "enable"] },
-      { op: "vrf_ospf_graceful_restart_helper_planned_only", label: "Helper planned-only", type: "toggle", path: ["graceful-restart", "helper", "planned-only"] },
-      { op: "vrf_ospf_graceful_restart_helper_no_strict_lsa_checking", label: "Helper no-strict-lsa-check", type: "toggle", path: ["graceful-restart", "helper", "no-strict-lsa-checking"] },
-      { op: "vrf_ospf_ldp_sync", label: "LDP sync", type: "toggle", path: ["ldp-sync"] },
-      { op: "vrf_ospf_ldp_sync_holddown", label: "LDP sync holddown", type: "number", path: ["ldp-sync", "holddown"] },
-      { op: "vrf_ospf_aggregation_timer", label: "Aggregation timer", type: "number", path: ["aggregation", "timer"] },
-    ],
-  },
-  {
-    title: "Segment routing",
-    fields: [
-      { op: "vrf_ospf_segment_routing_maximum_label_depth", label: "Max label depth", type: "number", path: ["segment-routing", "maximum-label-depth"] },
-      { op: "vrf_ospf_segment_routing_global_block_low", label: "Global block low", type: "number", path: ["segment-routing", "global-block", "low-label-value"] },
-      { op: "vrf_ospf_segment_routing_global_block_high", label: "Global block high", type: "number", path: ["segment-routing", "global-block", "high-label-value"] },
-      { op: "vrf_ospf_segment_routing_local_block_low", label: "Local block low", type: "number", path: ["segment-routing", "local-block", "low-label-value"] },
-      { op: "vrf_ospf_segment_routing_local_block_high", label: "Local block high", type: "number", path: ["segment-routing", "local-block", "high-label-value"] },
-    ],
-  },
-];
-
 export const OSPFV3_SCHEMA: SectionSpec[] = [
   {
     title: "Parameters",

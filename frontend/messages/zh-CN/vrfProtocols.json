@@ -20,9 +20,9 @@
     "deleteDescription": "删除 VRF {vrf} 的全部 BGP 配置？"
   },
   "ospf": {
-    "settingsTitle": "OSPF 设置 — {vrf}",
     "rawTitle": "OSPF 原始配置 — {vrf}",
-    "configure": "配置 OSPF"
+    "overviewDescription": "VRF {vrf} 的 OSPF 协议设置",
+    "deleteDescription": "要删除 VRF {vrf} 的全部 OSPF 配置吗？"
   },
   "ospfv3": {
     "settingsTitle": "OSPFv3 设置 — {vrf}",
@@ -84,8 +84,7 @@
     "apply": "应用"
   },
   "schemaEditor": {
-    "addListItem": "添加{label}…",
-    "secretIsMask": "{field}：请输入密钥本身，而不是掩码。"
+    "addListItem": "添加{label}…"
   },
   "entityList": {
     "deleteFailed": "删除失败",
@@ -98,20 +97,11 @@
       "advertise": {
         "label": "通告"
       },
-      "aggregationTimer": {
-        "label": "聚合定时器"
-      },
       "area": {
         "label": "区域"
       },
-      "areaType": {
-        "label": "区域类型"
-      },
       "areaTypeNssa": {
         "label": "NSSA"
-      },
-      "areaTypeNssaDefaultCost": {
-        "label": "NSSA 默认开销"
       },
       "areaTypeNssaDefaultInformationOriginate": {
         "label": "NSSA 默认信息发布"
@@ -119,26 +109,11 @@
       "areaTypeNssaNoSummary": {
         "label": "NSSA no-summary"
       },
-      "areaTypeNssaTranslate": {
-        "label": "NSSA 转换"
-      },
       "areaTypeStub": {
         "label": "Stub"
       },
-      "areaTypeStubDefaultCost": {
-        "label": "Stub 默认开销"
-      },
       "areaTypeStubNoSummary": {
         "label": "Stub no-summary"
-      },
-      "authentication": {
-        "label": "认证"
-      },
-      "authenticationNull": {
-        "label": "空认证"
-      },
-      "authenticationPlaintextPassword": {
-        "label": "明文密码"
       },
       "authoritative": {
         "label": "权威"
@@ -146,17 +121,11 @@
       "autoCostReferenceBandwidth": {
         "label": "自动开销参考带宽"
       },
-      "bandwidth": {
-        "label": "带宽"
-      },
       "bfd": {
         "label": "BFD"
       },
       "bfdProfile": {
         "label": "BFD 配置文件"
-      },
-      "capabilityOpaque": {
-        "label": "能力 opaque"
       },
       "clientClass": {
         "label": "客户端类"
@@ -166,9 +135,6 @@
       },
       "deadInterval": {
         "label": "失效间隔"
-      },
-      "defaultMetric": {
-        "label": "默认度量值"
       },
       "delegatedLength": {
         "label": "委派长度"
@@ -239,9 +205,6 @@
       "gracefulRestartHelperLsaCheckDisable": {
         "label": "Helper lsa-check-disable"
       },
-      "gracefulRestartHelperNoStrictLsaChecking": {
-        "label": "Helper no-strict-lsa-check"
-      },
       "gracefulRestartHelperPlannedOnly": {
         "label": "Helper planned-only"
       },
@@ -250,9 +213,6 @@
       },
       "helloInterval": {
         "label": "Hello 间隔"
-      },
-      "helloMultiplier": {
-        "label": "Hello 倍数"
       },
       "highAvailabilityCaCertificate": {
         "label": "CA 证书"
@@ -302,15 +262,6 @@
       "ipv6Prefix": {
         "label": "IPv6 前缀"
       },
-      "ldpSync": {
-        "label": "LDP 同步"
-      },
-      "ldpSyncDisable": {
-        "label": "禁用 LDP 同步"
-      },
-      "ldpSyncHolddown": {
-        "label": "LDP 同步抑制时间"
-      },
       "lease": {
         "label": "租期"
       },
@@ -329,12 +280,6 @@
       "mac": {
         "label": "MAC 地址"
       },
-      "maximumPaths": {
-        "label": "最大路径数"
-      },
-      "md5Key": {
-        "label": "MD5 密钥"
-      },
       "metric": {
         "label": "度量值"
       },
@@ -346,9 +291,6 @@
       },
       "network": {
         "label": "网络"
-      },
-      "noAdvertise": {
-        "label": "不通告"
       },
       "notAdvertise": {
         "label": "不通告"
@@ -446,29 +388,14 @@
       "optionWpadUrl": {
         "label": "wpad-url"
       },
-      "parametersAbrType": {
-        "label": "ABR 类型"
-      },
-      "parametersOpaqueLsa": {
-        "label": "Opaque LSA"
-      },
-      "parametersRfc1583Compatibility": {
-        "label": "RFC1583 兼容"
-      },
       "parametersRouterId": {
         "label": "路由器 ID"
       },
       "passive": {
         "label": "被动"
       },
-      "passiveInterface": {
-        "label": "默认被动"
-      },
       "pingCheck": {
         "label": "Ping 检查"
-      },
-      "pollInterval": {
-        "label": "轮询间隔"
       },
       "preference": {
         "label": "优先级"
@@ -491,26 +418,8 @@
       "retransmitInterval": {
         "label": "重传间隔"
       },
-      "retransmitWindow": {
-        "label": "重传窗口"
-      },
       "routeMap": {
         "label": "路由映射"
-      },
-      "segmentRoutingGlobalBlockHighLabelValue": {
-        "label": "全局块上限"
-      },
-      "segmentRoutingGlobalBlockLowLabelValue": {
-        "label": "全局块下限"
-      },
-      "segmentRoutingLocalBlockHighLabelValue": {
-        "label": "本地块上限"
-      },
-      "segmentRoutingLocalBlockLowLabelValue": {
-        "label": "本地块下限"
-      },
-      "shortcut": {
-        "label": "Shortcut"
       },
       "start": {
         "label": "起始"
@@ -521,81 +430,48 @@
       "subnetId": {
         "label": "子网 ID"
       },
-      "substitute": {
-        "label": "替代前缀"
-      },
-      "tag": {
-        "label": "标记"
-      },
       "transmitDelay": {
         "label": "发送延迟"
       }
     },
     "sections": {
       "area": "区域",
-      "authentication": "认证",
       "clientClass": "客户端类",
       "dynamicDnsUpdate": "动态 DNS 更新",
       "flagsBfd": "标志与 BFD",
       "gracefulRestart": "平滑重启",
-      "gracefulRestartLdpSync": "平滑重启与 LDP 同步",
       "highAvailability": "高可用",
       "lease": "租期",
       "leaseTime": "租期",
       "mapping": "映射",
-      "md5Key": "MD5 密钥",
-      "neighbor": "邻居",
       "network": "网络",
       "nssa": "NSSA",
-      "nssaStub": "NSSA / Stub",
       "options": "选项",
       "parameters": "参数",
       "prefixDelegation": "前缀委派",
       "range": "范围",
       "redistribute": "重分发",
-      "segmentRouting": "段路由",
       "server": "服务器",
       "settings": "设置",
       "stub": "Stub",
-      "subnet": "子网",
-      "summaryAddress": "汇总地址",
-      "timers": "定时器"
+      "subnet": "子网"
     },
     "options": {
       "activeActive": "主-主",
       "activePassive": "主-备",
-      "always": "始终",
       "babel": "Babel",
       "bgp": "BGP",
       "broadcast": "广播",
-      "candidate": "候选",
-      "cisco": "Cisco",
       "connected": "直连",
-      "default": "默认",
-      "disable": "禁用",
-      "enable": "启用",
-      "ibm": "IBM",
       "isis": "IS-IS",
       "kernel": "内核",
-      "md5": "MD5",
       "n1": "类型 1",
       "n2": "类型 2",
-      "never": "从不",
-      "nhrp": "NHRP",
-      "nonBroadcast": "非广播",
-      "normal": "普通",
-      "nssa": "NSSA",
-      "plaintextPassword": "明文密码",
-      "pointToMultipoint": "点到多点",
       "pointToPoint": "点到点",
       "primary": "主",
-      "rip": "RIP",
       "ripng": "RIPng",
       "secondary": "备",
-      "shortcut": "Shortcut",
-      "standard": "标准",
-      "static": "静态",
-      "stub": "Stub"
+      "static": "静态"
     },
     "dhcpClientClass": {
       "group": {
@@ -667,79 +543,6 @@
         "label": "静态映射",
         "plural": "静态映射",
         "empty": "未配置静态映射。"
-      }
-    },
-    "ospf": {
-      "segmentRoutingMaximumLabelDepth": {
-        "label": "最大标签深度"
-      }
-    },
-    "ospfArea": {
-      "group": {
-        "label": "区域",
-        "plural": "区域",
-        "empty": "未配置区域。"
-      }
-    },
-    "ospfAreaRange": {
-      "group": {
-        "label": "范围",
-        "plural": "范围",
-        "empty": "未配置范围。"
-      }
-    },
-    "ospfAreaVirtualLink": {
-      "group": {
-        "label": "虚链路",
-        "plural": "虚链路",
-        "empty": "未配置虚链路。",
-        "idPlaceholder": "路由器 ID"
-      }
-    },
-    "ospfAreaVirtualLinkAuthenticationMd5KeyId": {
-      "group": {
-        "label": "MD5 密钥",
-        "plural": "MD5 密钥",
-        "empty": "未配置 MD5 密钥。",
-        "idPlaceholder": "密钥 ID（1-255）"
-      }
-    },
-    "ospfInterface": {
-      "group": {
-        "label": "接口",
-        "plural": "接口",
-        "add": "添加接口…",
-        "empty": "未配置接口。"
-      }
-    },
-    "ospfInterfaceAuthenticationMd5KeyId": {
-      "group": {
-        "label": "MD5 密钥",
-        "plural": "MD5 密钥",
-        "empty": "未配置 MD5 密钥。",
-        "idPlaceholder": "密钥 ID（1-255）"
-      }
-    },
-    "ospfNeighbor": {
-      "group": {
-        "label": "邻居",
-        "plural": "邻居",
-        "empty": "未配置邻居。"
-      }
-    },
-    "ospfRedistribute": {
-      "group": {
-        "label": "重分发",
-        "plural": "重分发",
-        "empty": "未配置重分发。",
-        "add": "添加重分发…"
-      }
-    },
-    "ospfSummaryAddress": {
-      "group": {
-        "label": "汇总地址",
-        "plural": "汇总地址",
-        "empty": "未配置汇总地址。"
       }
     },
     "ospfv3Area": {

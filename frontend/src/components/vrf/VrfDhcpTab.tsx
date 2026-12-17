@@ -13,10 +13,7 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Code, Server, Settings2 } from "lucide-react";
-import {
-  VrfInstance,
-  VrfCapabilities,
-} from "@/lib/api/vrf";
+import { VrfInstance } from "@/lib/api/vrf";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { DHCP_SCHEMA } from "./schema/schemas";
 import { EntityListEditor } from "./schema/EntityListEditor";
@@ -24,12 +21,11 @@ import { DHCP_SHARED_NETWORK_GROUP, DHCP_CLIENT_CLASS_GROUP } from "./schema/dhc
 
 interface VrfDhcpTabProps {
   vrf: VrfInstance;
-  capabilities: VrfCapabilities;
   canWrite: boolean;
   onRefresh: () => void;
 }
 
-export function VrfDhcpTab({ vrf, capabilities, canWrite, onRefresh }: VrfDhcpTabProps) {
+export function VrfDhcpTab({ vrf, canWrite, onRefresh }: VrfDhcpTabProps) {
   const t = useTranslations("vrfProtocols");
   const tc = useTranslations("common");
   const [rawConfigOpen, setRawConfigOpen] = useState(false);
@@ -45,7 +41,6 @@ export function VrfDhcpTab({ vrf, capabilities, canWrite, onRefresh }: VrfDhcpTa
       sections={DHCP_SCHEMA}
       scope="dhcp"
       rawConfig={dhcp?.raw_config}
-      capabilities={capabilities}
       canWrite={canWrite}
       onSaved={onRefresh}
     />
@@ -115,7 +110,6 @@ export function VrfDhcpTab({ vrf, capabilities, canWrite, onRefresh }: VrfDhcpTa
           vrfName={vrf.name}
           group={group}
           rawParent={dhcp.raw_config}
-          capabilities={capabilities}
           canWrite={canWrite}
           onRefresh={onRefresh}
         />

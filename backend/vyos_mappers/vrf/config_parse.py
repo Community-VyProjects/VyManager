@@ -2,8 +2,8 @@
 
 Mappers own VyOS tree shape. Routers call parse_config and do not rebuild
 the tree. VRF static routes are read by the global static route walker, and
-the VRF RPKI, failover, IS-IS, BGP, DHCP server and DHCPv6 server trees by
-the global read models.
+the VRF RPKI, failover, OSPF, IS-IS, BGP, DHCP server and DHCPv6 server trees
+by the global read models.
 """
 
 from typing import Any, Dict, List, Optional, Tuple, cast
@@ -14,6 +14,7 @@ from vyos_mappers.dhcp_server.dhcp_server import DHCPServerMapper
 from vyos_mappers.dhcpv6_server.dhcpv6_server import DHCPv6ServerMapper
 from vyos_mappers.failover.failover import FailoverMapper
 from vyos_mappers.isis.isis import IsisMapper
+from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.rpki.rpki import RpkiMapper
 from vyos_mappers.static_routes.config_parse import parse_routes
 from vyos_mappers.static_routes.static_routes import StaticRoutesMapper
@@ -52,8 +53,8 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     if not vrf_config:
         return {"bind_to_all": False, "instances": []}
 
-    # The static route, RPKI, failover, IS-IS, BGP, DHCP server and DHCPv6
-    # server trees are the global ones; their mappers pick the version form.
+    # The static route, RPKI, failover, OSPF, IS-IS, BGP, DHCP server and
+    # DHCPv6 server trees are the global ones; their mappers pick the version form.
     static_mapper = cast(
         StaticRoutesMapper, CommandMapperRegistry.get_mapper("static_routes", mapper.version)
     )
@@ -65,6 +66,7 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
     )
     rpki_mapper = cast(RpkiMapper, CommandMapperRegistry.get_mapper("rpki", mapper.version))
     failover_mapper = cast(FailoverMapper, CommandMapperRegistry.get_mapper("failover", mapper.version))
+    ospf_mapper = cast(OspfMapper, CommandMapperRegistry.get_mapper("ospf", mapper.version))
     isis_mapper = cast(IsisMapper, CommandMapperRegistry.get_mapper("isis", mapper.version))
     bgp_mapper = cast(BgpMapper, CommandMapperRegistry.get_mapper("bgp", mapper.version))
     # IS-IS in a VRF picks its SRv6 locator from the global segment-routing tree.
@@ -74,16 +76,47 @@ def parse_config(mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
         "bind_to_all": "bind-to-all" in vrf_config,
         "instances": parse_vrf_instances(
             vrf_config.get("name", {}),
+            parse_vrf_members(full_config.get("interfaces")),
             static_mapper,
             dhcp_mapper,
             dhcpv6_mapper,
             rpki_mapper,
             failover_mapper,
+            ospf_mapper,
             isis_mapper,
             bgp_mapper,
             segment_routing,
         ),
     }
+
+
+def parse_vrf_members(interfaces_config: Any) -> Dict[str, List[str]]:
+    """Interface names bound to each VRF (``interfaces <type> <if> [vif ...] vrf <vrf>``).
+
+    A VRF routing protocol takes only its member interfaces, so the VRF tabs
+    offer those. Sub-interfaces are named as the kernel names them:
+    ``<if>.<vif>``, ``<if>.<vif-s>`` and ``<if>.<vif-s>.<vif-c>``.
+    """
+    members: Dict[str, List[str]] = {}
+
+    def visit(name: str, node: Any) -> None:
+        if not isinstance(node, dict):
+            return
+        vrf = node.get("vrf")
+        if isinstance(vrf, str):
+            members.setdefault(vrf, []).append(name)
+        for key in ("vif", "vif-s", "vif-c"):
+            children = node.get(key)
+            if isinstance(children, dict):
+                for child, child_node in children.items():
+                    visit(f"{name}.{child}", child_node)
+
+    if isinstance(interfaces_config, dict):
+        for entries in interfaces_config.values():
+            if isinstance(entries, dict):
+                for name, node in entries.items():
+                    visit(name, node)
+    return {vrf: sorted(names) for vrf, names in members.items()}
 
 
 def _mask_path(node: Any, path: Tuple[str, ...]) -> Any:
@@ -181,28 +214,19 @@ def parse_failover_config(
     return {**parsed, "raw_config": protocols_config["failover"] or {}}
 
 
-def parse_ospf_summary(protocols_config: dict) -> Optional[Dict[str, Any]]:
-    """Parse OSPF summary from VRF protocols."""
-    if "ospf" not in protocols_config:
-        return None
-    ospf_config = protocols_config["ospf"] or {}
+def parse_ospf_summary(protocols_config: dict, ospf_mapper: OspfMapper) -> Dict[str, Any]:
+    """OSPF under ``vrf name <vrf> protocols ospf``.
 
-    router_id = None
-    params = ospf_config.get("parameters", {})
-    if isinstance(params, dict):
-        router_id = params.get("router-id")
-
-    areas = list(ospf_config.get("area", {}).keys()) if isinstance(ospf_config.get("area"), dict) else []
-    interfaces = list(ospf_config.get("interface", {}).keys()) if isinstance(ospf_config.get("interface"), dict) else []
-    redistribute = list(ospf_config.get("redistribute", {}).keys()) if isinstance(ospf_config.get("redistribute"), dict) else []
-
+    The tree is the global ``protocols ospf`` tree, so the global read model
+    parses it (secrets masked there). ``configured`` is key membership, and
+    an unconfigured VRF returns the same shape.
+    """
+    configured = "ospf" in protocols_config
+    scoped = {"ospf": protocols_config["ospf"] or {}} if configured else {}
     return {
-        "configured": True,
-        "router_id": router_id,
-        "areas": areas,
-        "interfaces": interfaces,
-        "redistribute": redistribute,
-        "raw_config": masked_raw("ospf", ospf_config),
+        "configured": configured,
+        "raw_config": masked_raw("ospf", protocols_config["ospf"] or {}) if configured else None,
+        "config": ospf_mapper.parse_config({"protocols": scoped}),
     }
 
 
@@ -338,11 +362,13 @@ def parse_dhcpv6_config(
 
 def parse_vrf_instances(
     names_raw: dict,
+    members: Dict[str, List[str]],
     static_mapper: StaticRoutesMapper,
     dhcp_mapper: DHCPServerMapper,
     dhcpv6_mapper: DHCPv6ServerMapper,
     rpki_mapper: RpkiMapper,
     failover_mapper: FailoverMapper,
+    ospf_mapper: OspfMapper,
     isis_mapper: IsisMapper,
     bgp_mapper: BgpMapper,
     segment_routing: Any,
@@ -369,7 +395,7 @@ def parse_vrf_instances(
         failover = (
             parse_failover_config(protocols_config, failover_mapper) if isinstance(protocols_config, dict) else None
         )
-        ospf = parse_ospf_summary(protocols_config) if isinstance(protocols_config, dict) else None
+        ospf = parse_ospf_summary(protocols_config if isinstance(protocols_config, dict) else {}, ospf_mapper)
         ospfv3 = parse_ospfv3_summary(protocols_config) if isinstance(protocols_config, dict) else None
         isis = parse_isis_summary(
             protocols_config if isinstance(protocols_config, dict) else {}, isis_mapper, segment_routing
@@ -386,6 +412,7 @@ def parse_vrf_instances(
                 "disabled": "disable" in vrf_config,
                 "table": int(vrf_config["table"]) if vrf_config.get("table") else None,
                 "vni": int(vrf_config["vni"]) if vrf_config.get("vni") else None,
+                "interfaces": members.get(vrf_name, []),
                 "ip": parse_ip_settings(vrf_config, "ip"),
                 "ipv6": parse_ip_settings(vrf_config, "ipv6"),
                 "protocols": protocols,

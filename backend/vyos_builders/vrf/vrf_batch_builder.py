@@ -10,7 +10,6 @@ failover, RPKI, DHCP, and DHCPv6 (vrf name <vrf> + the global feature tree).
 
 from typing import Dict, Any, cast
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.ospf.ospf import OspfMapper
 from vyos_mappers.static_routes.static_routes import IPV4_SEGMENTS, SOURCE_PROFILE, StaticRoutesMapper
 from vyos_mappers.vrf import VrfMapper
 from .vrf_protocol import (
@@ -32,9 +31,7 @@ class VrfBatchBuilder(BatchBuilder):
         self.mappers = CommandMapperRegistry.get_mappers(
             (
                 "vrf",
-                "vrf_ospf",
                 "static_routes",
-                "ospf",
             ),
             version,
         )
@@ -192,9 +189,6 @@ class VrfBatchBuilder(BatchBuilder):
     def get_capabilities(self) -> Dict[str, Any]:
         vrf_mapper = self.m
         static_mapper = cast(StaticRoutesMapper, self.mappers["static_routes"])
-        # VRF OSPF ops run the global OSPF builder, so its allowlist decides.
-        ospf = cast(OspfMapper, self.mappers["ospf"])
-        ospf_nodes = ospf.versioned_nodes()
 
         return {
             "version": self.version,
@@ -273,20 +267,10 @@ class VrfBatchBuilder(BatchBuilder):
                     "supported": static_mapper.dhcp_interface_multi(),
                     "description": "Several DHCP interfaces per IPv4 static route (one on 1.4)",
                 },
-                "ospf_retransmit_window": {
-                    "supported": {
-                        "interface retransmit-window",
-                        "virtual-link retransmit-window",
-                    } <= ospf_nodes,
-                    "description": "OSPF retransmit-window on interfaces and virtual-links",
-                },
-                "ospf_redistribute_nhrp": {
-                    "supported": "nhrp" in ospf.redistribute_protocols(),
-                    "description": "OSPF redistribute NHRP (VyOS 1.5+ only)",
-                },
             },
-            # VRF IS-IS and BGP ops run the global builders, so the VRF tabs
-            # read those builders' capabilities as they hold below a VRF.
+            # VRF OSPF, IS-IS and BGP ops run the global builders, so the VRF
+            # tabs read those builders' capabilities as they hold below a VRF.
+            "ospf": vrf_protocol_capabilities("ospf", self.version),
             "isis": vrf_protocol_capabilities("isis", self.version),
             "bgp": vrf_protocol_capabilities("bgp", self.version),
         }

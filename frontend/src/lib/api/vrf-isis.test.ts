@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
 import { apiClient } from "./client";
 import type { IsisGlobalConfig } from "./isis";
 import { isisGeneralForm, isisInterfaceForm, isisRedistributeForm } from "./isis-save-ops";
@@ -125,6 +128,28 @@ describe("vrfService.batchConfigure", () => {
       assert.deepEqual(posts, ["/vyos/vrf/batch", "/vyos/config/refresh"]);
     } finally {
       apiClient.post = original;
+    }
+  });
+});
+
+describe("IS-IS screen as the VRF tab", () => {
+  const dir = fileURLToPath(new URL("../../components", import.meta.url));
+  const content = readFileSync(join(dir, "isis", "IsisContent.tsx"), "utf8");
+  const ifaceModal = readFileSync(join(dir, "isis", "IsisInterfaceModal.tsx"), "utf8");
+
+  it("offers only the VRF's member interfaces on Add", () => {
+    // The daemon refuses an interface that is not a member of the VRF.
+    assert.match(content, /memberInterfaces=\{scope\?\.interfaces\}/);
+    assert.match(ifaceModal, /memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)/);
+    const tab = readFileSync(join(dir, "vrf", "VrfIsisTab.tsx"), "utf8");
+    assert.match(tab, /interfaces: vrf\.interfaces,/);
+  });
+
+  it("shows a failed pick-list load and keeps a 403 silent", () => {
+    assert.match(content, /\.status !== 403\) failed\.push\(message\)/);
+    assert.doesNotMatch(content, /\.catch\(\(\) => (\[\]|\[\] as InterfaceName\[\])\)/);
+    for (const key of ["loadRouteMapsFailed", "loadBfdProfilesFailed", "loadPrefixListsFailed", "loadInterfacesFailed"]) {
+      assert.match(content, new RegExp(`t\\("page\\.${key}"\\)`), key);
     }
   });
 });

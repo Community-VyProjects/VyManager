@@ -231,6 +231,7 @@ class OspfConfig(BaseModel):
     log_adjacency_changes_detail: bool = False
     passive_interface_default: bool = False
     maximum_paths: Optional[int] = None
+    ldp_sync: bool = False
     ldp_sync_holddown: Optional[int] = None
     refresh_timers: Optional[int] = None
     aggregation_timer: Optional[int] = None
@@ -244,6 +245,7 @@ class OspfBatchOperation(BaseModel):
         None,
         description=(
             "Argument(s) for the operation. "
+            "Zero-arg methods: omit (a value is rejected). "
             "Single-arg methods: plain string. "
             "Multi-arg methods: comma-separated; the last argument keeps any commas."
         ),

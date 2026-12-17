@@ -1069,7 +1069,11 @@ describe("batchConfigure", () => {
       const g = global({ net: NET, area_password_md5: MASKED_SECRET });
       assert.deepEqual(await isisService.updateGeneral(g, isisGeneralForm(g)), { success: true, data: null });
       assert.equal(posts.length, 0);
-      await assert.rejects(isisService.deleteIsis(), { message: "Commit failed" });
+      // The device error rides under details.detail, where caughtMessage reads it.
+      await assert.rejects(isisService.deleteIsis(), {
+        message: "Commit failed",
+        details: { detail: "Commit failed" },
+      });
       assert.deepEqual(posts, [["/vyos/isis/batch", { operations: [{ op: "delete_isis" }] }]]);
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(isisService.deleteIsis(), (err: unknown) => (err as { message: string }).message === "");

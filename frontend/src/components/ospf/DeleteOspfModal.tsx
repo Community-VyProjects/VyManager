@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteOspfModalProps {
   open: boolean;
@@ -23,6 +23,8 @@ interface DeleteOspfModalProps {
   onConfirm: () => Promise<void>;
   /** Removes every OSPF leaf instead of one named item. */
   wholeProtocol?: boolean;
+  /** The host's text for the whole-protocol delete (a VRF names itself). */
+  wholeProtocolDescription?: string;
 }
 
 export function DeleteOspfModal({
@@ -32,6 +34,7 @@ export function DeleteOspfModal({
   itemName,
   onConfirm,
   wholeProtocol = false,
+  wholeProtocolDescription,
 }: DeleteOspfModalProps) {
   const t = useTranslations("ospf");
   const tc = useTranslations("common");
@@ -46,20 +49,21 @@ export function DeleteOspfModal({
     try {
       await onConfirm();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
   };
 
+  // Esc or an overlay click during the commit would drop its error.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && loading) return;
+    if (!next) setError(null);
+    onOpenChange(next);
+  };
+
   return (
-    <AlertDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) setError(null);
-        onOpenChange(next);
-      }}
-    >
+    <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
@@ -67,7 +71,7 @@ export function DeleteOspfModal({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {wholeProtocol
-              ? t("delete.allDescription")
+              ? wholeProtocolDescription ?? t("delete.allDescription")
               : t.rich("delete.description", {
                   itemType: itemType.toLowerCase(),
                   name: itemName,
@@ -79,7 +83,7 @@ export function DeleteOspfModal({
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
             <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive">{error}</p>
+            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
           </div>
         )}
 

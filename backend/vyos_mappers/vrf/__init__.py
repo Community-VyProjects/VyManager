@@ -1,8 +1,6 @@
-"""VRF mappers — core + protocol/service sub-mappers."""
+"""VRF mapper. VRF protocol and service ops run the global feature builders."""
 from .vrf import VrfMapper
-from .vrf_ospf import VrfOspfMapper
 
 __all__ = [
     "VrfMapper",
-    "VrfOspfMapper",
 ]

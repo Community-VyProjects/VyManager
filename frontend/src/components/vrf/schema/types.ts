@@ -12,10 +12,8 @@ export interface SelectOption {
 }
 
 export interface FieldSpec {
-  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_ospf_router_id". */
+  /** Base op name; the editor prefixes `set_`/`delete_`. e.g. "vrf_dhcp_subnet_id". */
   op: string;
-  /** Override the delete op (when set/delete don't share a base, e.g. shared deletes). */
-  delOp?: string;
   /** Display label. */
   label: string;
   type: FieldType;
@@ -27,8 +25,6 @@ export interface FieldSpec {
   listClearAll?: boolean;
   /** Options for `select`. */
   options?: SelectOption[];
-  /** Capability flag (capabilities.features[capability].supported) gating the field. */
-  capability?: string;
   /** The value of a `text` field is a router interface name: it renders a picker. */
   interface?: boolean;
 }
@@ -39,13 +35,13 @@ export interface SectionSpec {
 }
 
 /**
- * A named, repeatable entity (OSPF area, OSPF interface, DHCP subnet, …).
+ * A named, repeatable entity (OSPFv3 area, DHCP subnet, …).
  * Entities may nest child groups (e.g. area → range).
  */
 export interface EntityGroupSpec {
-  /** Singular label, e.g. "Neighbor". */
+  /** Singular label, e.g. "Subnet". */
   label: string;
-  /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "neighbor" or ["authentication","md5","key-id"]. */
+  /** Key (or nested key path) into the parent raw_config holding the entity map, e.g. "subnet" or ["prefix-delegation","prefix"]. */
   rawKey: string | string[];
   /** Base op for creating/deleting an entity: set_<createOp> / delete_<createOp>. */
   createOp: string;
@@ -53,10 +49,10 @@ export interface EntityGroupSpec {
   schema: SectionSpec[];
   /** Placeholder for the new-entity id input. */
   idPlaceholder?: string;
-  /** When entity ids come from a fixed enum (e.g. address-family). */
+  /** When entity ids come from a fixed enum (e.g. a redistributed protocol). */
   fixedIds?: SelectOption[];
   /** Entity ids are router interface names; the add control is an interface picker. */
   interfaceIds?: boolean;
-  /** Optional nested entity groups (e.g. area → range + virtual-link). */
+  /** Optional nested entity groups (e.g. subnet → range + static-mapping). */
   children?: EntityGroupSpec[];
 }

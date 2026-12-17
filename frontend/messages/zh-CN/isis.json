@@ -32,7 +32,11 @@
     "loadFailed": "加载 IS-IS 配置失败",
     "saveConfigFailed": "保存配置失败",
     "saveTimersFailed": "保存计时器失败",
-    "saveSpfDelayFailed": "保存 SPF 延迟失败"
+    "saveSpfDelayFailed": "保存 SPF 延迟失败",
+    "loadRouteMapsFailed": "加载路由映射失败",
+    "loadBfdProfilesFailed": "加载 BFD 配置文件失败",
+    "loadPrefixListsFailed": "加载前缀列表失败",
+    "loadInterfacesFailed": "加载接口失败"
   },
   "stats": {
     "interfaces": "接口",

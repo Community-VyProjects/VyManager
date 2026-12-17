@@ -91,6 +91,7 @@ BOTH_CASES = [
     ("delete_interface_priority", ("eth0",), "delete", ["interface", "eth0", "priority"]),
     ("delete_interface_retransmit_interval", ("eth0",), "delete", ["interface", "eth0", "retransmit-interval"]),
     ("delete_interface_transmit_delay", ("eth0",), "delete", ["interface", "eth0", "transmit-delay"]),
+    ("delete_ldp_sync", (), "delete", ["ldp-sync"]),
     ("delete_ldp_sync_holddown", (), "delete", ["ldp-sync", "holddown"]),
     ("delete_log_adjacency_changes", (), "delete", ["log-adjacency-changes"]),
     ("delete_log_adjacency_changes_detail", (), "delete", ["log-adjacency-changes", "detail"]),
@@ -203,6 +204,7 @@ BOTH_CASES = [
     ("set_interface_priority", ("eth0", "10"), "set", ["interface", "eth0", "priority", "10"]),
     ("set_interface_retransmit_interval", ("eth0", "10"), "set", ["interface", "eth0", "retransmit-interval", "10"]),
     ("set_interface_transmit_delay", ("eth0", "10"), "set", ["interface", "eth0", "transmit-delay", "10"]),
+    ("set_ldp_sync", (), "set", ["ldp-sync"]),
     ("set_ldp_sync_holddown", ("10",), "set", ["ldp-sync", "holddown", "10"]),
     ("set_log_adjacency_changes", (), "set", ["log-adjacency-changes"]),
     ("set_log_adjacency_changes_detail", (), "set", ["log-adjacency-changes", "detail"]),
@@ -326,10 +328,13 @@ def test_capability_lists_match_the_labs():
     caps_15 = OspfBatchBuilder(version="1.5").get_capabilities()["features"]
     assert caps_14["interfaces"]["authentication_modes"] == ["plaintext-password", "md5"]
     assert caps_15["interfaces"]["authentication_modes"] == ["plaintext-password", "md5", "null"]
+    # Sorted: one accessor, the same order on both versions.
     assert caps_14["redistribute"]["protocols"] == [
-        "connected", "static", "bgp", "kernel", "rip", "isis", "babel",
+        "babel", "bgp", "connected", "isis", "kernel", "rip", "static",
     ]
-    assert caps_15["redistribute"]["protocols"][-1] == "nhrp"
+    assert caps_15["redistribute"]["protocols"] == [
+        "babel", "bgp", "connected", "isis", "kernel", "nhrp", "rip", "static",
+    ]
     for caps in (caps_14, caps_15):
         assert caps["interfaces"]["network_types"] == [
             "broadcast", "non-broadcast", "point-to-multipoint", "point-to-point",
@@ -341,7 +346,8 @@ def test_capability_lists_match_the_labs():
         assert caps["redistribute"]["metric_types"] == ["1", "2"]
         assert caps["segment_routing"]["prefix_flags"] == ["explicit-null", "no-php-flag"]
         assert caps["default_information"]["metric_types"] == ["1", "2"]
-        assert caps["access_list"]["export_values"] == ["bgp", "connected", "kernel", "rip", "static"]
+        assert caps["access_list"]["export_values"] == ["bgp", "connected", "isis", "kernel", "rip", "static"]
+        assert caps["ldp_sync"]["supported"] is True
 
 
 def test_redistribute_nhrp_is_15_only():
@@ -361,3 +367,104 @@ def test_redistribute_deletes_reject_table_and_14_nhrp(method):
             getattr(builder, method)(protocol)
         assert builder.is_empty()
     assert _run("1.5", method, ("nhrp",))[0][1][:4] == BASE + ["redistribute", "nhrp"]
+
+
+def test_redistribute_allowlist_is_one_sorted_accessor():
+    """One sorted list; every redistribute getter checks it through the path helper."""
+    for version in ("1.4", "1.5"):
+        protocols = get_ospf_mapper(version).redistribute_protocol_list()
+        assert protocols == sorted(protocols)
+    for name in ("redistribute_protocols", "_require_redistribute"):
+        assert not hasattr(OspfMapper, name), name
+
+
+def test_redistribute_getters_check_the_mapper_list(monkeypatch):
+    monkeypatch.setattr(OspfMapper, "redistribute_protocol_list", lambda self: ["static"])
+    mapper = OspfMapper("1.4")
+    assert mapper.get_redistribute("static") == BASE + ["redistribute", "static"]
+    with pytest.raises(ValueError, match="redistribute connected is not supported"):
+        mapper.get_redistribute_route_map_delete("connected")
+
+
+ROUTE_MAP_OPS = [
+    ("set_redistribute_route_map", ("connected",)),
+    ("set_redistribute_table_route_map", ("100",)),
+    ("set_default_information_originate_route_map", ()),
+]
+ACCESS_LIST_OPS = [
+    ("set_area_export_list", ("1",)),
+    ("set_area_import_list", ("1",)),
+    ("set_access_list", ()),
+    ("set_access_list_export", (), ("bgp",)),
+]
+
+
+@pytest.mark.parametrize("op, lead", ROUTE_MAP_OPS)
+@pytest.mark.parametrize("name", ["", "a b", ".rm", "rm;x", "r\u00e9"])
+def test_route_map_name_follows_the_lab_regex(op, lead, name):
+    builder = OspfBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^route_map name must"):
+        getattr(builder, op)(*lead, name)
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("op, lead", ROUTE_MAP_OPS)
+@pytest.mark.parametrize("name", ["RM", "_rm-1.a+b", "9"])
+def test_route_map_name_the_lab_takes(op, lead, name):
+    assert _run("1.5", op, (*lead, name))[0][1][-1] == name
+
+
+@pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
+@pytest.mark.parametrize("acl", ["", "ACL", "-1", "4294967296", "1 2", "\u0663"])
+def test_access_list_is_a_lab_number(row, acl):
+    op, lead, tail = (row + ((),))[:3]
+    builder = OspfBatchBuilder(version="1.4")
+    with pytest.raises(ValueError, match="^access-list must be a number from 0 to 4294967295$"):
+        getattr(builder, op)(*lead, acl, *tail)
+    assert builder.is_empty()
+
+
+@pytest.mark.parametrize("row", ACCESS_LIST_OPS, ids=[row[0] for row in ACCESS_LIST_OPS])
+@pytest.mark.parametrize("acl", ["0", "4294967295"])
+def test_access_list_numbers_the_lab_takes(row, acl):
+    op, lead, tail = (row + ((),))[:3]
+    assert acl in _run("1.4", op, (*lead, acl, *tail))[0][1]
+
+
+@pytest.mark.parametrize("name", ["", "a b", "p.1", "x" * 33, "p\u00e9"])
+def test_bfd_profile_name_follows_the_lab(name):
+    builder = OspfBatchBuilder(version="1.5")
+    with pytest.raises(ValueError, match="^bfd profile name must be 1-32"):
+        builder.set_interface_bfd_profile("eth0", name)
+    assert builder.is_empty()
+
+
+def test_bfd_profile_name_the_lab_takes():
+    assert _run("1.5", "set_interface_bfd_profile", ("eth0", "-_aZ9" + "x" * 27))[0][1][-1] == "-_aZ9" + "x" * 27
+
+
+# Ops whose value is one of a mapper allowed list: (op, leading args, list accessor, error key).
+CHOICE_OPS = [
+    ("set_abr_type", (), "abr_types", "abr_type"),
+    ("set_area_type_nssa_translate", ("0",), "nssa_translate_values", "translate"),
+    ("set_area_authentication", ("0",), "area_authentication_values", "authentication"),
+    ("set_area_shortcut", ("0",), "area_shortcut_values", "shortcut"),
+    ("set_interface_network", ("eth0",), "network_types", "network"),
+    ("set_redistribute_metric_type", ("connected",), "metric_types", "metric_type"),
+    ("set_redistribute_table_metric_type", ("100",), "metric_types", "metric_type"),
+    ("set_default_information_originate_metric_type", (), "metric_types", "metric_type"),
+    ("set_access_list_export", ("10",), "access_list_export_values", "export"),
+]
+
+
+@pytest.mark.parametrize("op, lead, accessor, key", CHOICE_OPS, ids=[row[0] for row in CHOICE_OPS])
+@pytest.mark.parametrize("version", ["1.4", "1.5"])
+def test_enumerated_values_come_from_the_mapper_list(version, op, lead, accessor, key):
+    builder = OspfBatchBuilder(version=version)
+    allowed = getattr(builder.m, accessor)()
+    for value in allowed:
+        assert _run(version, op, (*lead, value))[0][1][-1] == value
+    for bad in ("", "bogus", allowed[0] + " x"):
+        with pytest.raises(ValueError, match=f"^{key} must be one of "):
+            getattr(builder, op)(*lead, bad)
+    assert builder.is_empty()

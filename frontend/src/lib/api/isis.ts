@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import type { IsisFeatureFlags } from "../isis-feature-flags";
 import {
   isisCreateInterfaceOps,
@@ -292,8 +292,7 @@ export class IsisService {
     if (operations.length === 0) return NO_CHANGES;
     const result = await this.send(operations);
     if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
+      throw rejectedCommit(result);
     }
     return result;
   }

@@ -23,7 +23,7 @@ import {
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { OspfRedistribute, OspfCapabilities } from "@/lib/api/ospf";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
 
 interface OspfRedistributeModalProps {
@@ -76,6 +76,11 @@ export function OspfRedistributeModal({
 
   const handleClose = () => onOpenChange(false);
 
+  // Closing mid-save would drop the commit result; wait for it.
+  const handleOpenChange = (next: boolean) => {
+    if (!next && !loading) handleClose();
+  };
+
   const validateForm = (): string | null => {
     if (!protocol) return t("redistributeModal.selectProtocolError");
     if (protocol === "table" && !tableId.trim()) return t("redistributeModal.tableIdRequired");
@@ -102,14 +107,14 @@ export function OspfRedistributeModal({
       });
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-md">
         <DialogHeader>
           <DialogTitle>{isEditMode ? t("redistributeModal.titleEdit") : t("redistributeModal.title")}</DialogTitle>
@@ -186,7 +191,7 @@ export function OspfRedistributeModal({
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
             <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-            <p className="text-sm text-destructive">{error}</p>
+            <p className="text-sm text-destructive whitespace-pre-wrap">{error}</p>
           </div>
         )}
 

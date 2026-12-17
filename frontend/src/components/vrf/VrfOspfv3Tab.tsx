@@ -12,10 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Code, Globe, Settings2 } from "lucide-react";
-import {
-  VrfInstance,
-  VrfCapabilities,
-} from "@/lib/api/vrf";
+import { VrfInstance } from "@/lib/api/vrf";
 import { SchemaEditor } from "./schema/SchemaEditor";
 import { OSPFV3_SCHEMA } from "./schema/schemas";
 import { EntityListEditor } from "./schema/EntityListEditor";
@@ -23,12 +20,11 @@ import { OSPFV3_AREA_GROUP, OSPFV3_INTERFACE_GROUP, OSPFV3_REDISTRIBUTE_GROUP } 
 
 interface VrfOspfv3TabProps {
   vrf: VrfInstance;
-  capabilities: VrfCapabilities;
   canWrite: boolean;
   onRefresh: () => void;
 }
 
-export function VrfOspfv3Tab({ vrf, capabilities, canWrite, onRefresh }: VrfOspfv3TabProps) {
+export function VrfOspfv3Tab({ vrf, canWrite, onRefresh }: VrfOspfv3TabProps) {
   const t = useTranslations("vrfProtocols");
   const [rawConfigOpen, setRawConfigOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -43,7 +39,6 @@ export function VrfOspfv3Tab({ vrf, capabilities, canWrite, onRefresh }: VrfOspf
       sections={OSPFV3_SCHEMA}
       scope="ospfv3"
       rawConfig={ospfv3?.raw_config}
-      capabilities={capabilities}
       canWrite={canWrite}
       onSaved={onRefresh}
     />
@@ -101,7 +96,6 @@ export function VrfOspfv3Tab({ vrf, capabilities, canWrite, onRefresh }: VrfOspf
           vrfName={vrf.name}
           group={group}
           rawParent={ospfv3.raw_config}
-          capabilities={capabilities}
           canWrite={canWrite}
           onRefresh={onRefresh}
         />

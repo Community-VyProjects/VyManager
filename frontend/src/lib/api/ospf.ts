@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import {
   ospfAccessListOps,
   ospfAreaOps,
@@ -210,6 +210,8 @@ export interface OspfConfig {
   log_adjacency_changes_detail: boolean;
   passive_interface_default: boolean;
   maximum_paths?: number | null;
+  /** Router-level bare `ldp-sync` node (key membership). */
+  ldp_sync: boolean;
   ldp_sync_holddown?: number | null;
   refresh_timers?: number | null;
   aggregation_timer?: number | null;
@@ -246,6 +248,10 @@ export interface OspfCapabilities {
     segment_routing: OspfFeature & { prefix_flags: string[] };
     mpls_te: OspfFeature;
     max_metric: OspfFeature;
+    /** Router and interface ldp-sync; off below a VRF. */
+    ldp_sync: OspfFeature;
+    /** parameters opaque-lsa and capability opaque; off below a VRF. */
+    opaque_lsa: OspfFeature;
   };
   instance_name?: string;
   instance_id?: string;
@@ -281,7 +287,22 @@ const NO_CHANGES: VyOSResponse = { success: true, data: null };
 // API Service
 // ============================================================================
 
-class OspfService {
+/** Posts one non-empty batch and returns the commit result. */
+type OspfBatchSender = (operations: OspfBatchOperation[]) => Promise<VyOSResponse>;
+
+const sendGlobalBatch: OspfBatchSender = (operations) =>
+  apiClient.post<VyOSResponse>("/vyos/ospf/batch", { operations });
+
+/**
+ * The saves alone. A service with its own sender (a VRF) is handed out as
+ * this type: its two reads are the global routes.
+ */
+export type OspfWriteService = Omit<OspfService, "getConfig" | "getCapabilities">;
+
+export class OspfService {
+  /** ``send`` is the global batch route unless a VRF passes its own (vrfService.ospf). */
+  constructor(private readonly send: OspfBatchSender = sendGlobalBatch) {}
+
   async getCapabilities(): Promise<OspfCapabilities> {
     return apiClient.get<OspfCapabilities>("/vyos/ospf/capabilities");
   }
@@ -294,16 +315,16 @@ class OspfService {
 
   /**
    * POST one batch. A rejected commit comes back as HTTP 200 with
-   * ``success: false``; that throws an ApiError carrying the device error so
-   * the caller stays open and shows it. An empty batch is not sent. Callers
-   * reload with getConfig(true), which re-reads the device.
+   * ``success: false``; that throws ``rejectedCommit`` (the device error under
+   * ``details.detail``, which ``caughtMessage`` shows) so the caller stays
+   * open. An empty batch is not sent. Callers reload through their host
+   * (getConfig(true) on the OSPF page, the VRF reload in a VRF).
    */
   async batchConfigure(operations: OspfBatchOperation[]): Promise<VyOSResponse> {
     if (operations.length === 0) return NO_CHANGES;
-    const result = await apiClient.post<VyOSResponse>("/vyos/ospf/batch", { operations });
+    const result = await this.send(operations);
     if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
+      throw rejectedCommit(result);
     }
     return result;
   }

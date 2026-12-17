@@ -63,17 +63,12 @@ def test_ui_schema_protocol_ops_resolve():
 
     root = Path(__file__).resolve().parents[2] / "frontend" / "src" / "components" / "vrf" / "schema"
     ops = set()
-    del_ops = set()
     for path in root.glob("*.ts"):
-        text = path.read_text()
-        # A delOp is only ever sent as delete_<op>; every other op name is
-        # sent as set_ and (clearing the field or entity) delete_.
-        for del_prefix, op in re.findall(r"(delOp:\s*\")?(vrf_(?:ospf|ospfv3)[a-z0-9_]*)", text):
-            (del_ops if del_prefix else ops).add(op)
+        # Every op name is sent as set_ and (clearing the field or entity) delete_.
+        ops.update(re.findall(r"vrf_(?:ospf|ospfv3)[a-z0-9_]*", path.read_text()))
     builder = VrfBatchBuilder("1.5")
     missing = []
     names = [verb + op for op in sorted(ops) for verb in ("set_", "delete_")]
-    names += ["delete_" + op for op in sorted(del_ops - ops)]
     for name in names:
         try:
             getattr(builder, name)
@@ -83,7 +78,7 @@ def test_ui_schema_protocol_ops_resolve():
 
 
 def test_valued_leaf_deletes_use_parent_node():
-    """SchemaEditor number/select clear sends vrf,entity without the leaf."""
+    """A valued leaf's delete takes the entity, not the leaf value."""
     cases = [
         (
             "delete_vrf_ospf_area_type_stub_default_cost",
@@ -159,11 +154,10 @@ def test_delete_getter_names_are_not_ops(name):
     ("set_vrf_bgp_af_l2vpn_evpn_advertise_default_gw", "takes no value"),
     ("set_vrf_bgp_parameters_log_neighbor_changes", "takes no value"),
     ("delete_vrf_bgp_parameters_bestpath", "takes no value"),
-    # OSPFv3 has no VRF mapper; the global builder refuses the value.
+    # OSPF and OSPFv3 have no VRF mapper; the global builder refuses the value.
     ("delete_vrf_ospfv3_distance_ospfv3", "takes no value"),
-    # A delete goes on to the VRF mapper, which has no path the value fits.
-    ("delete_vrf_ospf_distance_ospf", "has the wrong number of comma-separated values"),
-    ("delete_vrf_ospf_graceful_restart", "has the wrong number of comma-separated values"),
+    ("delete_vrf_ospf_distance_ospf", "takes no value"),
+    ("delete_vrf_ospf_graceful_restart", "takes no value"),
     # Static and service features: the root, a builder op, and a leaf path.
     ("delete_vrf_static", "takes no value"),
     ("delete_vrf_dhcp", "takes no value"),
