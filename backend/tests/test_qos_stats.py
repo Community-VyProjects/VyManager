@@ -10,6 +10,7 @@ import ast
 import asyncio
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -54,17 +55,16 @@ SHAPER_JSON = {
 
 
 def test_shaper_interface_and_classes():
-    res = parse_shaper_qos_json(SHAPER_JSON)
-    assert res.applied is True
-    assert len(res.interfaces) == 1
-    iface = res.interfaces[0]
+    interfaces = parse_shaper_qos_json(SHAPER_JSON)
+    assert len(interfaces) == 1
+    iface = interfaces[0]
     assert iface.interface == "eth3"
     assert iface.policy_name == "VYMGR_PROBE"
     assert [c.class_name for c in iface.classes] == ["root", "10", "default"]
 
 
 def test_shaper_class_fields_and_counters():
-    by_name = {c.class_name: c for c in parse_shaper_qos_json(SHAPER_JSON).interfaces[0].classes}
+    by_name = {c.class_name: c for c in parse_shaper_qos_json(SHAPER_JSON)[0].classes}
 
     root = by_name["root"]
     assert root.queue_type == "htb"
@@ -84,10 +84,11 @@ def test_shaper_class_fields_and_counters():
 
 def test_shaper_not_applied_or_empty():
     # ShowShaperQos returns success:false when nothing is applied -> None result.
-    assert parse_shaper_qos_json(None).applied is False
-    assert parse_shaper_qos_json(None).interfaces == []
-    assert parse_shaper_qos_json({}).applied is False
-    assert parse_shaper_qos_json({"qos": {}}).applied is False
+    assert parse_shaper_qos_json(None) == []
+    assert parse_shaper_qos_json({}) == []
+    assert parse_shaper_qos_json({"qos": {}}) == []
+    # A cake-only interface is listed with no shaper classes.
+    assert parse_shaper_qos_json({"qos": {"eth3": {}}}) == []
 
 
 # ``ShowCakeQos(ifname).result`` — wrapped as {"qos": {ifname: <qdisc>}};
@@ -191,28 +192,85 @@ def test_qos_fields_read_the_mapper_ops(version):
     ]
 
 
-def test_qos_stats_payload_reads_each_alias():
+CAKE_STATS = {
+    "interface": "eth3",
+    "policy_name": "CAKE_PROBE",
+    "bandwidth": 50_000_000,
+    "diffserv": "diffserv3",
+    "flow_mode": "flows",
+    "capacity_estimate": 50_000_000,
+    "memory_used": 262144,
+    "memory_limit": 4194304,
+    "bytes": 123456,
+    "packets": 789,
+    "drops": 4,
+    "overlimits": 6,
+    "requeues": 2,
+    "backlog": 1500,
+    "tins": [
+        {"name": "Bulk", "threshold_rate": 3_125_000, "sent_bytes": 0, "sent_packets": 0, "drops": 0, "marks": 0, "backlog_bytes": 0},
+        {"name": "Best Effort", "threshold_rate": 50_000_000, "sent_bytes": 123456, "sent_packets": 789, "drops": 4, "marks": 3, "backlog_bytes": 1500},
+        {"name": "Voice", "threshold_rate": 12_500_000, "sent_bytes": 0, "sent_packets": 0, "drops": 0, "marks": 0, "backlog_bytes": 0},
+    ],
+}
+
+SHAPER_CLASS_10 = {
+    "class_name": "10", "queue_type": "fq_codel", "direction": "egress",
+    "bandwidth": 30_000_000, "ceiling": 30_000_000,
+    "bytes": 4096, "packets": 32, "drops": 2, "queued": 0,
+    "overlimits": 5, "requeues": 1, "lended": 0, "borrowed": 0, "giants": 0,
+}
+
+
+def test_qos_stats_payload_is_the_event_contract():
+    """Literal keys and values of the ``qos-stats`` event the dashboard reads."""
     gql = {"Shaper": _ok(SHAPER_JSON), "Cake_0": _ok(CAKE_JSON)}
     data = build_qos_stats(gql, [("eth3", "CAKE_PROBE")])
-    assert data["applied"] is True
-    assert [i["interface"] for i in data["interfaces"]] == ["eth3"]
-    assert [c["class_name"] for c in data["interfaces"][0]["classes"]] == ["root", "10", "default"]
-    assert [(c["interface"], c["policy_name"]) for c in data["cake"]] == [("eth3", "CAKE_PROBE")]
+    assert data is not None
     assert set(data) == {"applied", "interfaces", "cake"}
+    assert data["applied"] is True
+    [iface] = data["interfaces"]
+    assert set(iface) == {"interface", "policy_name", "classes"}
+    assert (iface["interface"], iface["policy_name"]) == ("eth3", "VYMGR_PROBE")
+    assert [c["class_name"] for c in iface["classes"]] == ["root", "10", "default"]
+    assert iface["classes"][1] == SHAPER_CLASS_10
+    assert data["cake"] == [CAKE_STATS]
+
+
+def test_cake_only_device_is_applied():
+    gql = {"Shaper": FAILED, "Cake_0": _ok(CAKE_JSON)}
+    assert build_qos_stats(gql, [("eth3", "CAKE_PROBE")]) == {
+        "applied": True, "interfaces": [], "cake": [CAKE_STATS],
+    }
 
 
 @pytest.mark.parametrize(
     "gql",
     [
-        {},
-        {"Shaper": FAILED, "Cake_0": FAILED},
-        # An interface with no cake qdisc answers an empty string.
         {"Shaper": FAILED, "Cake_0": _ok("")},
+        {"Shaper": FAILED, "Cake_0": _ok(None)},
         {"Shaper": _ok({"qos": {}}), "Cake_0": _ok({"qos": {"eth3": {"kind": "fq_codel"}}})},
     ],
 )
 def test_qos_stats_payload_nothing_applied(gql):
+    """Shaper ``success:false`` is "not applied"; a cake read with no cake qdisc is none."""
     assert build_qos_stats(gql, [("eth3", "C1")]) == {"applied": False, "interfaces": [], "cake": []}
+
+
+@pytest.mark.parametrize(
+    "gql",
+    [
+        None,
+        {},
+        {"Shaper": None, "Cake_0": _ok(CAKE_JSON)},
+        {"Shaper": _ok(SHAPER_JSON)},
+        {"Shaper": _ok(SHAPER_JSON), "Cake_0": None},
+        {"Shaper": _ok(SHAPER_JSON), "Cake_0": FAILED},
+    ],
+)
+def test_a_failed_read_builds_no_payload(gql):
+    """A field error or a failed cake read keeps the card's last snapshot."""
+    assert build_qos_stats(gql, [("eth3", "C1")]) is None
 
 
 QOS_TREE = {
@@ -223,6 +281,8 @@ QOS_TREE = {
             "eth3": {"egress": "C1"},
             "eth2": {"egress": "C2", "ingress": "L1"},
             "eth6": {"egress": "missing"},
+            # Verify rejects cake on ingress on both labs; the walk ignores it.
+            "eth7": {"ingress": "C1"},
         },
         "policy": {
             "cake": {"C1": {"bandwidth": "10mbit"}, "C2": {"bandwidth": "20mbit"}},
@@ -252,48 +312,90 @@ class _Config:
 
 class _Service:
     config = _Config()
+    version = "1.4"
 
     def get_version(self):
-        return "1.4"
+        return self.version
 
     def get_full_config(self, refresh=False):
         return QOS_TREE
 
 
+class _Client:
+    """Stub ``httpx.AsyncClient`` recording each query and answering no data."""
+
+    queries: list = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def post(self, url, json, auth):
+        type(self).queries.append(json["query"])
+        return SimpleNamespace(status_code=200, json=lambda: {"data": {}})
+
+
 def test_qos_reads_come_from_the_registered_mapper(monkeypatch):
     """Swap the registry entry for a subclass that tags every op and the targets."""
+    versions: list = []
 
     class TaggedQoS(QoSMapper):
-        def shaper_stats_op(self):
+        def __init__(self, version):
+            super().__init__(version)
+            versions.append(version)
+
+        def get_shaper_stats_op(self):
             return "TaggedShaper", {"detail": True}
 
-        def cake_stats_op(self, ifname):
+        def get_cake_stats_op(self, ifname):
             return "TaggedCake", {"ifname": f"tagged-{ifname}"}
 
         def cake_targets(self, full_config):
             return [("tagged-if", "tagged-policy")]
 
     monkeypatch.setitem(CommandMapperRegistry._features, "qos", TaggedQoS)
+    client = type("Client", (_Client,), {"queries": []})
+    monkeypatch.setattr(pump.httpx, "AsyncClient", client)
+    service = _Service()
+    service.version = "2026.09.23-0027-rolling"
     targets = [("eth3", "C1")]
-    for query in (
-        pump._build_gql_payload("key", "1.4", targets)["query"],
-        pump._build_fast_gql_payload("key", "1.4", targets)["query"],
-    ):
+    asyncio.run(pump._fetch_graphql_dashboard(service, cake_targets=targets))
+    asyncio.run(pump._fetch_graphql_fast(service, cake_targets=targets))
+    assert len(client.queries) == 2
+    for query in client.queries:
         assert 'Shaper: TaggedShaper(data: {key: "key", detail: true})' in query
         assert 'Cake_0: TaggedCake(data: {key: "key", ifname: "tagged-eth3"})' in query
 
-    broadcaster = pump.DeviceDataBroadcaster("instance", service=_Service())
+    broadcaster = pump.DeviceDataBroadcaster("instance", service=service)
     asyncio.run(broadcaster._refresh_config_state())
     assert broadcaster._cached_cake_targets == [("tagged-if", "tagged-policy")]
+    # Each read loaded the mapper for the device's own version.
+    assert versions and set(versions) == {"2026.09.23-0027-rolling"}
 
 
-def test_broadcaster_pushes_the_qos_stats_payload():
+def _broadcast(gql):
     broadcaster = pump.DeviceDataBroadcaster("instance", service=_Service())
     pushed = []
     broadcaster._push_to_all = lambda event: pushed.append(event)
-    gql = {"Shaper": _ok(SHAPER_JSON), "Cake_0": _ok(CAKE_JSON)}
     broadcaster._broadcast_qos(gql, [("eth3", "CAKE_PROBE")])
-    assert pushed == [{"type": "qos-stats", "data": build_qos_stats(gql, [("eth3", "CAKE_PROBE")])}]
+    return pushed
+
+
+def test_broadcaster_pushes_the_qos_stats_payload():
+    pushed = _broadcast({"Shaper": FAILED, "Cake_0": _ok(CAKE_JSON)})
+    assert pushed == [
+        {"type": "qos-stats", "data": {"applied": True, "interfaces": [], "cake": [CAKE_STATS]}}
+    ]
+
+
+def test_broadcaster_keeps_the_last_snapshot_on_a_failed_read():
+    assert _broadcast({"Shaper": _ok(SHAPER_JSON), "Cake_0": FAILED}) == []
+    assert _broadcast({}) == []
 
 
 def test_dashboard_stream_imports_no_router():

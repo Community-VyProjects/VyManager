@@ -625,10 +625,13 @@ class DeviceDataBroadcaster:
         """Parse QoS stats from the shared GraphQL result and push a qos-stats event.
 
         ``cake_targets`` must be the same list the query was built with, so the
-        ``Cake_<i>`` aliases line up by index.
+        ``Cake_<i>`` aliases line up by index. A failed read keeps the last
+        snapshot.
         """
         try:
-            self._push_to_all({"type": "qos-stats", "data": build_qos_stats(gql, cake_targets)})
+            payload = build_qos_stats(gql, cake_targets)
+            if payload is not None:
+                self._push_to_all({"type": "qos-stats", "data": payload})
         except Exception:
             logger.exception("Broadcaster: qos-stats parse error")
             self._push_to_all({"type": "error", "data": {"channel": "qos-stats", "message": "Parse failed"}})

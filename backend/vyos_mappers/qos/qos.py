@@ -300,11 +300,11 @@ class QoSMapper(BaseFeatureMapper):
     # Op mode (dashboard stats; the typed GraphQL ops match on both labs)
     # ========================================================================
 
-    def shaper_stats_op(self) -> Tuple[str, Dict[str, Any]]:
+    def get_shaper_stats_op(self) -> Tuple[str, Dict[str, Any]]:
         """``show qos shaper detail``: every shaper interface in one op."""
         return "ShowShaperQos", {"detail": True}
 
-    def cake_stats_op(self, ifname: str) -> Tuple[str, Dict[str, Any]]:
+    def get_cake_stats_op(self, ifname: str) -> Tuple[str, Dict[str, Any]]:
         """``show qos cake interface <if>``: one cake qdisc."""
         return "ShowCakeQos", {"ifname": ifname}
 

@@ -1,11 +1,15 @@
 """QoS live statistics for the dashboard stream.
 
-The broadcaster folds the QoS reads into its shared GraphQL query: one
-``ShowShaperQos`` field for every shaper interface, plus one ``ShowCakeQos``
-field per cake interface (``QoSMapper.cake_targets``). The op names and their
-inputs come from ``QoSMapper``. ``ShowShaperQos`` fails with "QoS is not
-applied to any interface!" when nothing is bound, so a failed read parses as
-nothing applied.
+The broadcaster folds the QoS reads into its shared GraphQL query: a single
+``ShowShaperQos`` field that covers every shaper interface, plus one
+``ShowCakeQos`` field per cake interface (``QoSMapper.cake_targets``). The op
+names and their inputs come from ``QoSMapper``.
+
+``ShowShaperQos`` answers ``success: false`` ("QoS is not applied to any
+interface!") when nothing is bound, so that answer is no shaper applied. A
+missing or null alias (a GraphQL field error) or a cake read that did not
+succeed is a failed read: no payload is built and the card keeps its last
+snapshot.
 """
 
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -76,7 +80,7 @@ class QoSCakeStats(BaseModel):
     capacity_estimate: Optional[int] = None # bits/s
     memory_used: Optional[int] = None       # bytes
     memory_limit: Optional[int] = None      # bytes
-    # Aggregate qdisc counters (from the "Sent ... (dropped ...)" line):
+    # Aggregate qdisc counters (top-level keys of the tc JSON):
     bytes: int = 0
     packets: int = 0
     drops: int = 0
@@ -121,7 +125,7 @@ def _bytes_per_s_to_bits(value) -> Optional[int]:
     return n * 8 if n is not None else None
 
 
-def parse_shaper_qos_json(result: Optional[dict]) -> QoSStatsResponse:
+def parse_shaper_qos_json(result: Optional[dict]) -> List[QoSInterfaceStats]:
     """Map ``ShowShaperQos`` structured JSON into per-interface/per-class stats.
 
     Shape: ``{"qos": {iface: {class_name: {rate, ceil, bytes, packets, drops,
@@ -160,7 +164,7 @@ def parse_shaper_qos_json(result: Optional[dict]) -> QoSStatsResponse:
         # (which carry no shaper classes) — skip those empty entries.
         if iface.classes:
             interfaces.append(iface)
-    return QoSStatsResponse(applied=bool(interfaces), interfaces=interfaces)
+    return interfaces
 
 
 def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Optional[str] = None) -> Optional[QoSCakeStats]:
@@ -170,19 +174,14 @@ def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Opt
     ``{"qos": {ifname: {kind, options{bandwidth, diffserv, flowmode, ...}, bytes,
     packets, drops, overlimits, requeues, backlog, memory_used, memory_limit,
     capacity_estimate, tins:[{threshold_rate, sent_bytes, sent_packets, drops,
-    ecn_mark, backlog_bytes, ...}]}}}``. CAKE rates are tc bytes/s, converted to
-    bits/s here. Tin names are derived from the diffserv mode (the JSON tins are
-    unnamed). Returns None if not a cake qdisc.
+    ecn_mark, backlog_bytes, ...}]}}}``, keyed by the interface it was asked
+    for. CAKE rates are tc bytes/s, converted to bits/s here. Tin names are
+    derived from the diffserv mode (the JSON tins are unnamed). Returns None if
+    not a cake qdisc.
     """
     if not isinstance(result, dict):
         return None
-    # Unwrap the {"qos": {ifname: ...}} envelope (fall back to result itself).
-    cake = result
-    if "qos" in result:
-        qos = result.get("qos") or {}
-        cake = qos.get(interface)
-        if cake is None and len(qos) == 1:
-            cake = next(iter(qos.values()))
+    cake = (result.get("qos") or {}).get(interface)
     if not isinstance(cake, dict) or cake.get("kind") != "cake":
         return None
 
@@ -235,37 +234,40 @@ def qos_gql_fields(key_literal: str, mapper: QoSMapper, cake_targets: Sequence[T
     ``Shaper`` field reads every shaper interface; one ``Cake_<i>`` field per
     ``cake_targets`` pair reads that interface's cake qdisc.
     """
-    op, args = mapper.shaper_stats_op()
+    op, args = mapper.get_shaper_stats_op()
     fields = [op_field(SHAPER_ALIAS, op, key_literal, args)]
     for idx, (ifname, _policy) in enumerate(cake_targets):
-        op, args = mapper.cake_stats_op(ifname)
+        op, args = mapper.get_cake_stats_op(ifname)
         fields.append(op_field(_cake_alias(idx), op, key_literal, args))
     return fields
 
 
-def _stats_result(gql: Optional[dict], alias: str) -> Optional[dict]:
-    """The op's structured result, or None for a failed read or no qdisc.
-
-    An interface with no cake qdisc answers ``result: ""``.
-    """
+def _dict_result(gql: dict, alias: str) -> Optional[dict]:
+    """The op's structured result; an interface with no cake qdisc has none."""
     result = gql_result(gql, alias)
     return result if isinstance(result, dict) else None
 
 
-def build_qos_stats(gql: Optional[dict], cake_targets: Sequence[Tuple[str, str]]) -> Dict[str, Any]:
-    """The ``qos-stats`` event payload from the shared GraphQL result.
+def build_qos_stats(gql: Optional[dict], cake_targets: Sequence[Tuple[str, str]]) -> Optional[Dict[str, Any]]:
+    """The ``qos-stats`` event payload, or None when a read failed.
 
     ``cake_targets`` must be the list the query was built with, so the
     ``Cake_<i>`` aliases line up by index.
     """
-    shaper = parse_shaper_qos_json(_stats_result(gql, SHAPER_ALIAS))
+    gql = gql or {}
+    if not isinstance(gql.get(SHAPER_ALIAS), dict):
+        return None
+    interfaces = parse_shaper_qos_json(_dict_result(gql, SHAPER_ALIAS))
     cake: List[QoSCakeStats] = []
     for i, (ifname, policy) in enumerate(cake_targets):
-        parsed = parse_cake_qos_json(_stats_result(gql, _cake_alias(i)), ifname, policy)
+        node = gql.get(_cake_alias(i))
+        if not isinstance(node, dict) or node.get("success") is not True:
+            return None
+        parsed = parse_cake_qos_json(_dict_result(gql, _cake_alias(i)), ifname, policy)
         if parsed:
             cake.append(parsed)
     return QoSStatsResponse(
-        applied=bool(shaper.interfaces) or bool(cake),
-        interfaces=shaper.interfaces,
+        applied=bool(interfaces) or bool(cake),
+        interfaces=interfaces,
         cake=cake,
     ).model_dump()
