@@ -13,7 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { AlertCircle, Loader2 } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteOspfv3ModalProps {
   open: boolean;
@@ -23,6 +23,8 @@ interface DeleteOspfv3ModalProps {
   onConfirm: () => Promise<void>;
   /** Removes every OSPFv3 leaf instead of one named item. */
   wholeProtocol?: boolean;
+  /** The host's text for the whole-protocol delete (a VRF names itself). */
+  wholeProtocolDescription?: string;
 }
 
 export function DeleteOspfv3Modal({
@@ -32,6 +34,7 @@ export function DeleteOspfv3Modal({
   itemName,
   onConfirm,
   wholeProtocol = false,
+  wholeProtocolDescription,
 }: DeleteOspfv3ModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
@@ -46,7 +49,7 @@ export function DeleteOspfv3Modal({
     try {
       await onConfirm();
     } catch (err: unknown) {
-      setError((err as ApiError).message || t("delete.failed"));
+      setError(caughtMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -68,7 +71,7 @@ export function DeleteOspfv3Modal({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {wholeProtocol
-              ? t("delete.allDescription")
+              ? wholeProtocolDescription ?? t("delete.allDescription")
               : t.rich("delete.description", {
                   itemType: itemType.toLowerCase(),
                   name: itemName,

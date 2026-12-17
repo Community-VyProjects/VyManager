@@ -28,6 +28,7 @@ from routers.bgp.bgp import BgpConfig
 from routers.failover.failover import FailoverConfig
 from routers.isis.isis import IsisConfig
 from routers.ospf.ospf import OspfConfig
+from routers.ospfv3.ospfv3 import Ospfv3Config
 from routers.rpki.rpki import RpkiConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
@@ -85,9 +86,8 @@ class VrfFailoverConfig(FailoverConfig):
 
 
 # ============================================================================
-# Pydantic Models — Protocol Summary (OSPFv3) and read models (OSPF, IS-IS, BGP)
-# OSPFv3 is a summary-level model with the full tree as a raw dict.
-# OSPF, IS-IS and BGP return the global read models: the VRF tree is the same tree.
+# Pydantic Models — Protocol read models (OSPF, OSPFv3, IS-IS, BGP)
+# They return the global read models: the VRF tree is the same tree.
 # ============================================================================
 
 
@@ -99,13 +99,10 @@ class VrfOspfSummary(BaseModel):
 
 
 class VrfOspfv3Summary(BaseModel):
-    """OSPFv3 summary within a VRF."""
-    configured: bool = False
-    router_id: Optional[str] = None
-    areas: List[str] = []
-    interfaces: List[str] = []
-    redistribute: List[str] = []
+    """OSPFv3 within a VRF; the same shape whether or not it is configured."""
+    configured: bool
     raw_config: Optional[Dict[str, Any]] = None
+    config: Ospfv3Config
 
 
 class VrfIsisSummary(BaseModel):
@@ -196,7 +193,7 @@ class VrfInstance(BaseModel):
     rpki: Optional[VrfRpkiConfig] = None
     failover: Optional[VrfFailoverConfig] = None
     ospf: VrfOspfSummary
-    ospfv3: Optional[VrfOspfv3Summary] = None
+    ospfv3: VrfOspfv3Summary
     isis: VrfIsisSummary
     bgp: VrfBgpSummary
     dhcp: Optional[VrfDhcpConfig] = None

@@ -35,8 +35,8 @@ export interface SectionSpec {
 }
 
 /**
- * A named, repeatable entity (OSPFv3 area, DHCP subnet, …).
- * Entities may nest child groups (e.g. area → range).
+ * A named, repeatable entity (DHCP subnet, DHCPv6 shared network, …).
+ * Entities may nest child groups (e.g. subnet → range).
  */
 export interface EntityGroupSpec {
   /** Singular label, e.g. "Subnet". */
@@ -48,11 +48,7 @@ export interface EntityGroupSpec {
   /** Per-entity flat fields. */
   schema: SectionSpec[];
   /** Placeholder for the new-entity id input. */
-  idPlaceholder?: string;
-  /** When entity ids come from a fixed enum (e.g. a redistributed protocol). */
-  fixedIds?: SelectOption[];
-  /** Entity ids are router interface names; the add control is an interface picker. */
-  interfaceIds?: boolean;
+  idPlaceholder: string;
   /** Optional nested entity groups (e.g. subnet → range + static-mapping). */
   children?: EntityGroupSpec[];
 }

@@ -12,6 +12,7 @@ import pytest
 
 from vyos_builders.ospfv3.ospfv3_batch_builder import Ospfv3BatchBuilder
 from vyos_builders.vrf.vrf_batch_builder import VrfBatchBuilder
+from vyos_builders.vrf.vrf_protocol import DEFAULT_VRF_ONLY, NOT_IN_VRF_TREE, vrf_protocol_capabilities
 from vyos_mappers import CommandMapperRegistry
 
 PREFIX = ["vrf", "name", "T-V", "protocols", "ospfv3"]
@@ -161,3 +162,16 @@ def test_delete_of_a_single_value_leaf_takes_no_value(op):
     with pytest.raises(ValueError, match=f"^Operation {op} takes no value$"):
         getattr(builder, op)("T-V", "100")
     assert builder.get_operations() == []
+
+
+@pytest.mark.parametrize("version", VERSIONS + ["1.4", "1.5"])
+def test_vrf_capabilities_are_the_global_ones(version):
+    """The VRF OSPFv3 tab reads the global builder's capabilities.
+
+    Every leaf of the global builder committed below a VRF on both labs, so
+    no flag is turned off there.
+    """
+    vrf = VrfBatchBuilder(version).get_capabilities()["ospfv3"]
+    assert "ospfv3" not in DEFAULT_VRF_ONLY and "ospfv3" not in NOT_IN_VRF_TREE
+    assert vrf == Ospfv3BatchBuilder(version).get_capabilities()
+    assert vrf == vrf_protocol_capabilities("ospfv3", version)

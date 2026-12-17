@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { EntityGroupSpec, FieldSpec, SectionSpec, SelectOption } from "./types";
 import { fieldSegment, groupScope, optionSegment, sectionSegment } from "./messageKeys";
 
-type GroupText = "label" | "plural" | "add" | "newItem" | "empty" | "idPlaceholder";
+type GroupText = "label" | "plural" | "empty" | "idPlaceholder";
 
 /**
  * Translates schema labels at render time (see messageKeys.ts for the key

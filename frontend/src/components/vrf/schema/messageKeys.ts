@@ -6,10 +6,10 @@
 //   schema.<scope>.<field>.label   per-entity override
 //   schema.fields.<field>.label    shared label for a config path
 //   schema.sections.<section>      section titles
-//   schema.options.<value>         select / fixed-id option labels
-//   schema.<scope>.group.*         entity-list texts (label, plural, add, ...)
-// where <scope> is the protocol ("ospfv3", "dhcp", ...) for global settings, or
-// derived from an entity group's createOp (e.g. "ospfv3Area").
+//   schema.options.<value>         select option labels
+//   schema.<scope>.group.*         entity-list texts (label, plural, empty, idPlaceholder)
+// where <scope> is the protocol ("dhcp", "dhcpv6") for global settings, or
+// derived from an entity group's createOp (e.g. "dhcpSubnet").
 
 import { EntityGroupSpec, FieldSpec, SectionSpec } from "./types";
 

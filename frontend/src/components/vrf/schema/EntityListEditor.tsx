@@ -5,22 +5,15 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { InterfaceSelect } from "@/components/ui/interface-select";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, Layers, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Layers } from "lucide-react";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { vrfService } from "@/lib/api/vrf";
 import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
@@ -39,7 +32,7 @@ interface EntityListEditorProps {
   rawParent: Raw;
   canWrite: boolean;
   onRefresh: () => void;
-  /** Told while this list (or a list nested in it) deletes or creates, so a host dialog stays open. */
+  /** Told while this list (or a list nested in it) deletes, so a host dialog stays open. */
   onBusyChange?: (busy: boolean) => void;
 }
 
@@ -74,7 +67,9 @@ export function EntityListEditor({
   const [newId, setNewId] = useState("");
   const [busy, setBusy] = useState(false);
   const [childBusy, setChildBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Kept after close so the dialog text does not change while it animates out.
+  const [deleteAction, setDeleteAction] = useState<PageConfirmAction | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   // The host hears this list's busy state combined with its nested list's,
   // told where either changes (refs: the other half is current in async handlers).
@@ -91,7 +86,7 @@ export function EntityListEditor({
     onBusyChange?.(busyRef.current || next);
   };
 
-  // The nested list's dialog stays open while it deletes or creates, so its error is not lost.
+  // The nested list's dialog stays open while it deletes, so its error is not lost.
   const closeChild = (open: boolean) => {
     if (open || childBusy) return;
     setChildCtx(null);
@@ -100,41 +95,35 @@ export function EntityListEditor({
   const prefix = [vrfName, ...contextArgs];
   const pluralLabel = `${group.label}s`;
 
-  const handleDelete = async (id: string) => {
+  // Throws the device or translated error, which the confirm dialog shows.
+  const deleteEntity = async (id: string) => {
     markBusy(true);
-    setError(null);
     try {
-      const result = await vrfService.batchConfigure([
-        { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
-      ]);
-      if (!result.success) setError(result.error || t("entityList.deleteFailed"));
-      else onRefresh();
-    } catch (e) {
-      setError(caughtMessage(e, t("entityList.deleteFailed")));
+      let result;
+      try {
+        result = await vrfService.batchConfigure([
+          { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
+        ]);
+      } catch (e) {
+        throw new Error(caughtMessage(e, t("entityList.deleteFailed")));
+      }
+      if (!result.success) throw new Error(result.error || t("entityList.deleteFailed"));
     } finally {
       markBusy(false);
     }
   };
 
-  const handleAddFixed = async (id: string) => {
-    if (!id) return;
-    markBusy(true);
-    setError(null);
-    try {
-      const result = await vrfService.batchConfigure([
-        { op: `set_${group.createOp}`, value: [...prefix, id].join(",") },
-      ]);
-      if (!result.success) {
-        setError(result.error || t("entityList.createFailed"));
-      } else {
-        onRefresh();
-        setEditId(id);
-      }
-    } catch (e) {
-      setError(caughtMessage(e, t("entityList.createFailed")));
-    } finally {
-      markBusy(false);
-    }
+  const confirmDelete = (id: string) => {
+    setDeleteAction({
+      title: t("entityList.deleteTitle", { label: groupLabel, id }),
+      description: t("entityList.deleteDescription", { label: groupLabel, id, vrf: vrfName }),
+      confirmLabel: tc("delete"),
+      failedMessage: t("entityList.deleteFailed"),
+      destructive: true,
+      run: () => deleteEntity(id),
+      onSuccess: onRefresh,
+    });
+    setDeleteOpen(true);
   };
 
   const addFreeForm = () => {
@@ -144,48 +133,17 @@ export function EntityListEditor({
     setEditId(id); // saving the editor's fields creates the entity
   };
 
-  const unusedFixed = (group.fixedIds || []).filter((o) => !ids.includes(o.value));
-
   return (
     <Card>
       <CardHeader className="pb-3 flex flex-row items-center justify-between">
         <CardTitle className="text-base">
           {st.group(group, "plural", pluralLabel)} {ids.length > 0 && <Badge variant="secondary" className="ml-1">{ids.length}</Badge>}
         </CardTitle>
-        {canWrite && group.fixedIds && unusedFixed.length > 0 && (
-          <div className="flex items-center gap-2">
-            <Select onValueChange={handleAddFixed} disabled={busy}>
-              <SelectTrigger className="h-8 w-[200px]">
-                <SelectValue placeholder={st.group(group, "add", `Add ${group.label}…`)} />
-              </SelectTrigger>
-              <SelectContent>
-                {unusedFixed.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>{st.option(o)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        {/* Picking an interface opens the editor; saving its fields creates the entity. */}
-        {canWrite && group.interfaceIds && (
-          <InterfaceSelect
-            className="h-8 w-[200px]"
-            value=""
-            disabled={busy}
-            filter={(iface) => !ids.includes(iface.name)}
-            placeholder={st.group(group, "add", `Add ${group.label}…`)}
-            onValueChange={(id) => id && setEditId(id)}
-          />
-        )}
-        {canWrite && !group.fixedIds && !group.interfaceIds && (
+        {canWrite && (
           <div className="flex items-center gap-2">
             <Input
               className="h-8 w-[180px]"
-              placeholder={
-                group.idPlaceholder
-                  ? st.group(group, "idPlaceholder", group.idPlaceholder)
-                  : st.group(group, "newItem", `New ${group.label.toLowerCase()}`)
-              }
+              placeholder={st.group(group, "idPlaceholder", group.idPlaceholder)}
               value={newId}
               disabled={busy}
               onChange={(e) => setNewId(e.target.value)}
@@ -199,11 +157,6 @@ export function EntityListEditor({
         )}
       </CardHeader>
       <CardContent>
-        {error && (
-          <pre className="mb-3 whitespace-pre-wrap break-words rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive">
-            {error}
-          </pre>
-        )}
         {ids.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2">{st.group(group, "empty", `No ${pluralLabel.toLowerCase()} configured.`)}</p>
         ) : (
@@ -223,8 +176,15 @@ export function EntityListEditor({
                     </Button>
                   ))}
                   {canWrite && (
-                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(id)} disabled={busy}>
-                      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      aria-label={tc("delete")}
+                      onClick={() => confirmDelete(id)}
+                      disabled={busy}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}
                 </div>
@@ -233,6 +193,8 @@ export function EntityListEditor({
           </div>
         )}
       </CardContent>
+
+      <PageConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} action={deleteAction} />
 
       {/* Per-entity flat-field editor */}
       {editId && (

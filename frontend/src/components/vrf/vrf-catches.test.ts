@@ -139,7 +139,7 @@ describe("the VRF and BGP dialogs", () => {
     assert.match(failover, /<Dialog open=\{open\} onOpenChange=\{handleOpenChange\}>/);
   });
 
-  it("keep the nested entity list open while it deletes or creates", () => {
+  it("keep the nested entity list open while it deletes", () => {
     const source = readFileSync("src/components/vrf/schema/EntityListEditor.tsx", "utf8");
     assert.match(source, /<Dialog open onOpenChange=\{closeChild\}>/);
     assert.match(source, /const closeChild = \(open: boolean\) => \{\n\s*if \(open \|\| childBusy\) return;/);
@@ -148,6 +148,7 @@ describe("the VRF and BGP dialogs", () => {
     assert.doesNotMatch(source, /useEffect/);
     assert.match(source, /onBusyChange\?\.\(next \|\| childBusyRef\.current\)/);
     assert.match(source, /onBusyChange\?\.\(busyRef\.current \|\| next\)/);
-    assert.equal(source.match(/markBusy\((true|false)\)/g)?.length, 4);
+    // Delete is the only list action that commits; it marks busy on entry and exit.
+    assert.equal(source.match(/markBusy\((true|false)\)/g)?.length, 2);
   });
 });

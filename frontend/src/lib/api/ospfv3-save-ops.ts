@@ -435,7 +435,8 @@ export function ospfv3AreaOps(original: Ospfv3Area | null, updated: Ospfv3Area):
   const typeAfter = ospfv3Text(updated.area_type);
   const kept = typeBefore === typeAfter ? original : null;
   if (typeBefore !== typeAfter) {
-    if (typeBefore) ops.push({ op: "delete_area_type", value: id });
+    // A switch deletes only the old type's node; back to normal deletes `area-type`.
+    if (typeBefore) ops.push({ op: typeAfter ? `delete_area_type_${typeBefore}` : "delete_area_type", value: id });
     if (typeAfter) ops.push({ op: `set_area_type_${typeAfter}`, value: id });
   }
   if (typeAfter === "stub" || typeAfter === "nssa") {

@@ -348,11 +348,16 @@ describe("areas", () => {
     ]);
   });
 
-  it("changes area-type with delete_area_type then the new type ops", () => {
+  it("changes area-type by deleting only the old type's node, then the new type ops", () => {
     assert.deepEqual(ospfv3AreaOps(nssa, { ...nssa, area_type: "stub", nssa_default_information_originate: false }), [
-      { op: "delete_area_type", value: "1" },
+      { op: "delete_area_type_nssa", value: "1" },
       { op: "set_area_type_stub", value: "1" },
       { op: "set_area_type_stub_no_summary", value: "1" },
+    ]);
+    const stub = { ...nssa, area_type: "stub", nssa_default_information_originate: false };
+    assert.deepEqual(ospfv3AreaOps(stub, { ...stub, area_type: "nssa", area_type_no_summary: false }), [
+      { op: "delete_area_type_stub", value: "1" },
+      { op: "set_area_type_nssa", value: "1" },
     ]);
   });
 
@@ -611,7 +616,7 @@ describe("screens", () => {
 
   it("the interface modal offers only unconfigured interfaces on Add and picks area and BFD profile", () => {
     const modal = read("Ospfv3InterfaceModal.tsx");
-    assert.match(modal, /availableInterfaces\.filter\(\(i\) => !configuredInterfaces\.includes\(i\.name\)\)/);
+    assert.match(modal, /!configuredInterfaces\.includes\(i\.name\) &&\s+\(memberInterfaces === undefined \|\| memberInterfaces\.includes\(i\.name\)\)/);
     assert.match(modal, /<NamedListSelect id="ospfv3-iface-area" value=\{area\} names=\{areaIds\}/);
     assert.match(modal, /id="ospfv3-iface-bfd-profile"\s+value=\{bfdProfile\}\s+names=\{bfdProfileNames\}/);
     assert.doesNotMatch(modal, /id="ospfv3-iface-(area|bfd-profile)"[^>]*onChange=/);
@@ -629,7 +634,9 @@ describe("screens", () => {
     for (const file of ["Ospfv3InterfaceModal.tsx", "Ospfv3AreaModal.tsx"]) {
       const src = read(file);
       assert.match(src, /DialogContent className="[^"]*max-h-\[85vh\] flex flex-col overflow-hidden"/, file);
-      assert.match(src, /ScrollArea className="flex-1 min-h-0/, file);
+      // A Radix ScrollArea viewport has no height to fill here, so it neither scrolls nor clips.
+      assert.match(src, /<div className="flex-1 min-h-0 overflow-y-auto pr-4">/, file);
+      assert.doesNotMatch(src, /<ScrollArea\b/, file);
     }
   });
 

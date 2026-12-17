@@ -182,7 +182,7 @@ def test_parse_instance_subtrees_and_int_coercion():
     assert inst["isis"]["config"]["global_config"]["net"] == "49.0001.1921.6800.1001.00"
     assert inst["rpki"] is None
     assert inst["failover"] is None
-    assert inst["ospfv3"] is None
+    assert inst["ospfv3"]["configured"] is False
     assert inst["dhcpv6"] is None
     subnet = inst["dhcp"]["shared_networks"][0]["subnets"][0]
     assert subnet["default_router"] == "10.1.0.1"
@@ -382,16 +382,21 @@ def test_bare_protocol_and_service_roots_are_present():
         assert inst["dhcpv6"]["shared_networks"] == []
     absent = {"vrf": {"name": {"BLUE": {"protocols": {}, "service": {}}}}}
     inst = get_vrf_mapper("1.5").parse_config(absent)["instances"][0]
-    for key in ("ospfv3", "failover", "dhcp", "dhcpv6"):
+    for key in ("failover", "dhcp", "dhcpv6"):
         assert inst[key] is None, key
-    # OSPF, IS-IS and BGP keep one shape: the screen needs the empty read
-    # model to configure the protocol.
-    for key in ("ospf", "isis", "bgp"):
+    # OSPF, OSPFv3, IS-IS and BGP keep one shape: the screen needs the empty
+    # read model to configure the protocol.
+    for key in ("ospf", "ospfv3", "isis", "bgp"):
         assert inst[key]["configured"] is False, key
         assert inst[key]["raw_config"] is None, key
     assert inst["bgp"]["config"]["neighbors"] == []
     assert inst["ospf"]["config"]["configured"] is False
     assert inst["ospf"]["config"]["areas"] == []
+    from routers.vrf.vrf import VrfInstance
+
+    ospfv3 = VrfInstance(**inst).ospfv3.config
+    assert ospfv3.configured is False
+    assert ospfv3.areas == []
 
 
 def test_bare_vrf_dhcp_server_is_configured():
@@ -596,3 +601,113 @@ def test_instances_list_their_member_interfaces():
         assert instances["RED"]["interfaces"] == ["dum0", "eth2.100"]
         assert instances["GREEN"]["interfaces"] == []
     assert _vrf_config(tree)["interfaces"] == ["eth1", "eth2.10", "eth2.100.200"]
+
+
+def _ospfv3_tree():
+    """Every OSPFv3 leaf of the lab template tree, below a VRF."""
+    return {
+        "vrf": {
+            "name": {
+                "BLUE": {
+                    "table": "100",
+                    "protocols": {
+                        "ospfv3": {
+                            "parameters": {"router-id": "192.0.2.1"},
+                            "area": {
+                                "0.0.0.1": {
+                                    "area-type": {"stub": {"no-summary": {}}},
+                                    "range": {
+                                        "2001:db8:10::/48": {"advertise": {}},
+                                        "2001:db8:11::/48": {"not-advertise": {}},
+                                    },
+                                    "export-list": "AL6-OUT",
+                                    "import-list": "AL6-IN",
+                                },
+                                "0.0.0.2": {
+                                    "area-type": {
+                                        "nssa": {"no-summary": {}, "default-information-originate": {}}
+                                    }
+                                },
+                            },
+                            "interface": {
+                                "dum1": {
+                                    "area": "0.0.0.0",
+                                    "cost": "10",
+                                    "priority": "5",
+                                    "hello-interval": "5",
+                                    "dead-interval": "20",
+                                    "retransmit-interval": "6",
+                                    "transmit-delay": "2",
+                                    "network": "point-to-point",
+                                    "passive": {},
+                                    "bfd": {"profile": "BFD1"},
+                                    "mtu-ignore": {},
+                                    "ifmtu": "1400",
+                                    "instance-id": "3",
+                                }
+                            },
+                            "redistribute": {
+                                "connected": {"metric": "20", "metric-type": "1", "route-map": "RM1"},
+                                "static": {},
+                            },
+                            "default-information": {
+                                "originate": {
+                                    "always": {},
+                                    "metric": "30",
+                                    "metric-type": "1",
+                                    "route-map": "RM1",
+                                }
+                            },
+                            "distance": {
+                                "global": "100",
+                                "ospfv3": {"external": "110", "inter-area": "111", "intra-area": "112"},
+                            },
+                            "auto-cost": {"reference-bandwidth": "1000"},
+                            "log-adjacency-changes": {"detail": {}},
+                            "graceful-restart": {
+                                "grace-period": "120",
+                                "helper": {
+                                    "enable": {"router-id": ["192.0.2.2", "192.0.2.3"]},
+                                    "lsa-check-disable": {},
+                                    "planned-only": {},
+                                    "supported-grace-time": "300",
+                                },
+                            },
+                        }
+                    },
+                }
+            }
+        }
+    }
+
+
+def test_vrf_ospfv3_is_the_global_read_model():
+    """The VRF OSPFv3 tree parses through the global read model into the VRF response."""
+    from routers.ospfv3.ospfv3 import Ospfv3Config
+    from routers.vrf.vrf import VrfInstance
+    from vyos_mappers.ospfv3.ospfv3 import Ospfv3Mapper
+
+    tree = _ospfv3_tree()
+    raw = tree["vrf"]["name"]["BLUE"]["protocols"]["ospfv3"]
+    for version in ("1.4", "1.5"):
+        inst = get_vrf_mapper(version).parse_config(tree)["instances"][0]
+        ospfv3 = inst["ospfv3"]
+        assert ospfv3["configured"] is True
+        assert ospfv3["raw_config"] == raw
+        glob = Ospfv3Mapper(version).parse_config({"protocols": {"ospfv3": raw}})
+        assert ospfv3["config"] == glob
+        model = VrfInstance(**inst).ospfv3
+        assert model.config == Ospfv3Config(**glob)
+        config = model.config
+        assert config.configured is True
+        assert config.parameters.router_id == "192.0.2.1"
+        assert [area.area_id for area in config.areas] == ["0.0.0.1", "0.0.0.2", "0.0.0.0"]
+        assert [iface.name for iface in config.interfaces] == ["dum1"]
+        assert config.interfaces[0].bfd_profile == "BFD1"
+        assert [entry.protocol for entry in config.redistribute] == ["connected", "static"]
+        assert config.default_information.enabled is True
+        assert config.default_information.route_map == "RM1"
+        assert config.distance.ospfv3.inter_area == 111
+        assert config.graceful_restart.helper.router_ids == ["192.0.2.2", "192.0.2.3"]
+        assert config.log_adjacency_changes_detail is True
+        assert config.auto_cost_reference_bandwidth == 1000

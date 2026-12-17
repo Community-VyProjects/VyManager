@@ -213,7 +213,7 @@ export function VrfContent({
                   className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary data-[state=active]:bg-transparent data-[state=active]:shadow-none px-4"
                 >
                   OSPFv3
-                  {vrf.ospfv3?.configured && (
+                  {vrf.ospfv3.configured && (
                     <Badge variant="secondary" className="ml-1.5 text-[10px] px-1.5 py-0">
                       {t("on")}
                     </Badge>
@@ -336,6 +336,7 @@ export function VrfContent({
               <TabsContent value="ospfv3" className="mt-0">
                 <VrfOspfv3Tab
                   vrf={vrf}
+                  capabilities={capabilities}
                   canWrite={canWrite}
                   onRefresh={onRefresh}
                 />

@@ -38,10 +38,12 @@ import {
   Save,
   Loader2,
   Search,
+  AlertCircle,
 } from "lucide-react";
 import { LoadingSpinner } from "@/components/ui/loading-spinner";
 import {
   ospfv3Service,
+  type Ospfv3WriteService,
   Ospfv3Config,
   Ospfv3Capabilities,
   Ospfv3Area,
@@ -63,6 +65,7 @@ import { routeMapService } from "@/lib/api/route-map";
 import { bfdService } from "@/lib/api/bfd";
 import { accessListService } from "@/lib/api/access-list";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { Ospfv3AreaModal } from "./Ospfv3AreaModal";
 import { Ospfv3InterfaceModal } from "./Ospfv3InterfaceModal";
 import { Ospfv3RedistributeModal } from "./Ospfv3RedistributeModal";
@@ -71,14 +74,37 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { useTranslations } from "next-intl";
 
-export function Ospfv3Content() {
+/**
+ * A host that shows this screen for its own copy of the OSPFv3 tree (a VRF).
+ * The host owns the data, the write permission and the page header.
+ */
+interface Ospfv3Scope {
+  /** Sends the saves below the host's node. */
+  service: Ospfv3WriteService;
+  config: Ospfv3Config;
+  capabilities: Ospfv3Capabilities;
+  canWrite: boolean;
+  /** The only interfaces OSPFv3 can take here (a VRF's members). */
+  interfaces: string[];
+  /** The host's words where the page's own text says "global" or names the router. */
+  text: { overviewDescription: string; deleteDescription: string };
+  /** Re-reads the device; ``config`` then arrives as a new prop. */
+  reload: () => Promise<void>;
+}
+
+export function Ospfv3Content({ scope }: { scope?: Ospfv3Scope }) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
   const { canWrite } = usePermissions();
-  const hasWritePermission = canWrite(FeatureGroup.OSPFV3);
+  const hasWritePermission = scope ? scope.canWrite : canWrite(FeatureGroup.OSPFV3);
+  const service: Ospfv3WriteService = scope?.service ?? ospfv3Service;
+  const scopeConfig = scope?.config;
+  const scoped = scope !== undefined;
 
-  const [config, setConfig] = useState<Ospfv3Config | null>(null);
-  const [capabilities, setCapabilities] = useState<Ospfv3Capabilities | null>(null);
+  const [loadedConfig, setConfig] = useState<Ospfv3Config | null>(null);
+  const [loadedCapabilities, setCapabilities] = useState<Ospfv3Capabilities | null>(null);
+  const config = scope ? scope.config : loadedConfig;
+  const capabilities = scope ? scope.capabilities : loadedCapabilities;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   // Picker lists that failed to load (a 403 stays silent: the user may not read that feature).
@@ -151,12 +177,15 @@ export function Ospfv3Content() {
     try {
       setLoading(true);
       setError(null);
-      const [configData, capData] = await Promise.all([
-        ospfv3Service.getConfig(refresh),
-        ospfv3Service.getCapabilities(),
-      ]);
-      setConfig(configData);
-      setCapabilities(capData);
+      // A host passes its own config and capabilities; only the pick lists load here.
+      if (!scoped) {
+        const [configData, capData] = await Promise.all([
+          ospfv3Service.getConfig(refresh),
+          ospfv3Service.getCapabilities(),
+        ]);
+        setConfig(configData);
+        setCapabilities(capData);
+      }
 
       // Picker names come from features with their own permissions. A 403
       // leaves the picker empty without a message; any other failure says so.
@@ -176,15 +205,18 @@ export function Ospfv3Content() {
       setBfdProfileNames(bfdNames);
       setListErrors(failed);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }
-  }, [t]);
+  }, [t, scoped]);
 
+  // A host's new config is a save or its own Refresh: the pick lists load again with it.
   useEffect(() => {
     loadData();
-  }, [loadData]);
+  }, [loadData, scopeConfig]);
+
+  const reload = () => (scope ? scope.reload() : loadData(true));
 
   // Stats
   const areaCount = config?.areas.length ?? 0;
@@ -211,22 +243,21 @@ export function Ospfv3Content() {
   // ==========================================================================
 
   const handleCreateArea = async (area: Ospfv3Area) => {
-    await ospfv3Service.createArea(area);
-    await loadData(true);
+    await service.createArea(area);
+    await reload();
   };
 
   const handleUpdateArea = async (area: Ospfv3Area) => {
     if (!editingArea) return;
-    await ospfv3Service.updateArea(editingArea, area);
-    setEditingArea(null);
-    await loadData(true);
+    await service.updateArea(editingArea, area);
+    await reload();
   };
 
   const handleDeleteArea = async () => {
     if (!deletingArea) return;
-    await ospfv3Service.deleteArea(deletingArea);
+    await service.deleteArea(deletingArea);
     setDeletingArea(null);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -234,22 +265,21 @@ export function Ospfv3Content() {
   // ==========================================================================
 
   const handleCreateInterface = async (iface: Ospfv3Interface) => {
-    await ospfv3Service.createInterface(iface);
-    await loadData(true);
+    await service.createInterface(iface);
+    await reload();
   };
 
   const handleUpdateInterface = async (iface: Ospfv3Interface) => {
     if (!editingIface) return;
-    await ospfv3Service.updateInterface(editingIface, iface);
-    setEditingIface(null);
-    await loadData(true);
+    await service.updateInterface(editingIface, iface);
+    await reload();
   };
 
   const handleDeleteInterface = async () => {
     if (!deletingIface) return;
-    await ospfv3Service.deleteInterface(deletingIface);
+    await service.deleteInterface(deletingIface);
     setDeletingIface(null);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -258,25 +288,24 @@ export function Ospfv3Content() {
 
   const handleSubmitRedistribute = async (entry: Ospfv3Redistribute) => {
     if (editingRedist) {
-      await ospfv3Service.updateRedistribute(editingRedist, entry);
+      await service.updateRedistribute(editingRedist, entry);
     } else {
-      await ospfv3Service.addRedistribute(entry);
+      await service.addRedistribute(entry);
     }
-    setEditingRedist(null);
-    await loadData(true);
+    await reload();
   };
 
   const handleDeleteRedistribute = async () => {
     if (!deletingRedist) return;
-    await ospfv3Service.removeRedistribute(deletingRedist.protocol);
+    await service.removeRedistribute(deletingRedist.protocol);
     setDeletingRedist(null);
-    await loadData(true);
+    await reload();
   };
 
   const handleDeleteOspfv3 = async () => {
-    await ospfv3Service.deleteOspfv3();
+    await service.deleteOspfv3();
     setDeletingOspfv3(false);
-    await loadData(true);
+    await reload();
   };
 
   // ==========================================================================
@@ -309,11 +338,11 @@ export function Ospfv3Content() {
     try {
       setOverviewSaving(true);
       setOverviewError(null);
-      await ospfv3Service.updateParameters(config, draft);
-      await loadData(true);
+      await service.updateParameters(config, draft);
+      await reload();
       setOverviewEditing(false);
     } catch (err) {
-      setOverviewError((err as ApiError).message || t("page.saveParametersFailed"));
+      setOverviewError(caughtMessage(err, t("page.saveParametersFailed")));
     } finally {
       setOverviewSaving(false);
     }
@@ -351,11 +380,11 @@ export function Ospfv3Content() {
     try {
       setDiSaving(true);
       setDiError(null);
-      await ospfv3Service.updateDefaultInformation(config.default_information, draft);
-      await loadData(true);
+      await service.updateDefaultInformation(config.default_information, draft);
+      await reload();
       setDiEditing(false);
     } catch (err) {
-      setDiError((err as ApiError).message || t("page.saveDefaultInfoFailed"));
+      setDiError(caughtMessage(err, t("page.saveDefaultInfoFailed")));
     } finally {
       setDiSaving(false);
     }
@@ -425,11 +454,11 @@ export function Ospfv3Content() {
     try {
       setAdvancedSaving(true);
       setAdvancedError(null);
-      await ospfv3Service.updateAdvanced(config, { distance, gracefulRestart });
-      await loadData(true);
+      await service.updateAdvanced(config, { distance, gracefulRestart });
+      await reload();
       setAdvancedEditing(false);
     } catch (err) {
-      setAdvancedError((err as ApiError).message || t("page.saveAdvancedFailed"));
+      setAdvancedError(caughtMessage(err, t("page.saveAdvancedFailed")));
     } finally {
       setAdvancedSaving(false);
     }
@@ -439,7 +468,7 @@ export function Ospfv3Content() {
   // Render
   // ==========================================================================
 
-  if (loading) {
+  if (loading && !config) {
     return (
       <div className="flex items-center justify-center h-full">
         <LoadingSpinner />
@@ -460,29 +489,35 @@ export function Ospfv3Content() {
 
   return (
     <>
-      <div className="flex flex-col h-full">
+      <div className={scoped ? "flex flex-col" : "flex flex-col h-full"}>
         {/* Header */}
-        <div className="p-6 pb-4 border-b border-border">
-          <div className="flex items-center justify-between mb-4">
-            <div>
-              <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
-              <p className="text-sm text-muted-foreground mt-1">
-                {t("page.subtitle")}
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
+        <div className={scoped ? "pb-4 border-b border-border" : "p-6 pb-4 border-b border-border"}>
+          <div className={scoped ? "flex items-center justify-end" : "flex items-center justify-between mb-4"}>
+            {/* A host has its own title and refresh. */}
+            {!scoped && (
+              <div>
+                <h1 className="text-2xl font-bold text-foreground">{t("page.title")}</h1>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {t("page.subtitle")}
+                </p>
+              </div>
+            )}
+            {/* In a host this row takes no room while it has nothing to show. */}
+            <div className={scoped ? "flex items-center gap-2 mb-4 empty:hidden" : "flex items-center gap-2"}>
               {!hasWritePermission && (
                 <Badge variant="secondary">{tc("readOnly")}</Badge>
               )}
-              <Button variant="outline" size="sm" onClick={() => loadData(true)}>
-                <RefreshCw className="h-4 w-4 mr-2" />
-                {tc("refresh")}
-              </Button>
+              {!scoped && (
+                <Button variant="outline" size="sm" onClick={() => loadData(true)} disabled={loading}>
+                  <RefreshCw className="h-4 w-4 mr-2" />
+                  {tc("refresh")}
+                </Button>
+              )}
             </div>
           </div>
 
           {error && (
-            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm">
+            <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm whitespace-pre-wrap">
               {error}
             </div>
           )}
@@ -490,7 +525,10 @@ export function Ospfv3Content() {
           {listErrors.length > 0 && (
             <div className="mb-4 p-3 rounded-md bg-destructive/10 text-destructive text-sm space-y-1">
               {listErrors.map((message) => (
-                <p key={message}>{message}</p>
+                <p key={message} className="flex items-start gap-2">
+                  <AlertCircle className="h-4 w-4 mt-0.5 flex-shrink-0" />
+                  {message}
+                </p>
               ))}
             </div>
           )}
@@ -555,7 +593,7 @@ export function Ospfv3Content() {
         </div>
 
         {/* Tabs Content */}
-        <div className="flex-1 p-6 pt-4 overflow-auto">
+        <div className={scoped ? "pt-4" : "flex-1 p-6 pt-4 overflow-auto"}>
           <Tabs value={activeTab} onValueChange={setActiveTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="overview">{t("tabs.overview")}</TabsTrigger>
@@ -586,7 +624,7 @@ export function Ospfv3Content() {
             <TabsContent value="overview">
               <div className="flex items-center justify-between mb-4">
                 <p className="text-sm text-muted-foreground">
-                  {t("overview.description")}
+                  {scope ? scope.text.overviewDescription : t("overview.description")}
                 </p>
                 {hasWritePermission && (
                   !overviewEditing ? (
@@ -596,20 +634,20 @@ export function Ospfv3Content() {
                           size="sm"
                           variant="outline"
                           className="text-destructive hover:text-destructive"
-                          onClick={() => setDeletingOspfv3(true)}
+                          onClick={() => setDeletingOspfv3(true)} disabled={loading}
                         >
                           <Trash2 className="h-4 w-4 mr-2" />
                           {t("overview.deleteOspfv3")}
                         </Button>
                       )}
-                      <Button size="sm" variant="outline" onClick={startEditOverview}>
+                      <Button size="sm" variant="outline" onClick={startEditOverview} disabled={loading}>
                         <Pencil className="h-4 w-4 mr-2" />
                         {t("overview.editParameters")}
                       </Button>
                     </div>
                   ) : (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setOverviewEditing(false); setOverviewError(null); }}>
+                      <Button size="sm" variant="outline" onClick={() => { setOverviewEditing(false); setOverviewError(null); }} disabled={overviewSaving}>
                         {tc("cancel")}
                       </Button>
                       <Button size="sm" onClick={saveOverview} disabled={overviewSaving}>
@@ -693,13 +731,13 @@ export function Ospfv3Content() {
                       <h3 className="font-semibold">{t("fields.defaultInformation")}</h3>
                       {hasWritePermission && (
                         !diEditing ? (
-                          <Button size="sm" variant="outline" onClick={startEditDI}>
+                          <Button size="sm" variant="outline" onClick={startEditDI} disabled={loading}>
                             <Pencil className="h-4 w-4 mr-2" />
                             {tc("edit")}
                           </Button>
                         ) : (
                           <div className="flex gap-2">
-                            <Button size="sm" variant="outline" onClick={() => { setDiEditing(false); setDiError(null); }}>
+                            <Button size="sm" variant="outline" onClick={() => { setDiEditing(false); setDiError(null); }} disabled={diSaving}>
                               {tc("cancel")}
                             </Button>
                             <Button size="sm" onClick={saveDI} disabled={diSaving}>
@@ -798,13 +836,14 @@ export function Ospfv3Content() {
                         value={areaSearch}
                         onChange={(e) => setAreaSearch(e.target.value)}
                         placeholder={t("areas.filterPlaceholder")}
+                        aria-label={t("areas.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }}>
+                  <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addArea")}
                   </Button>
@@ -820,7 +859,7 @@ export function Ospfv3Content() {
                       {t("areas.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }}>
+                      <Button size="sm" onClick={() => { setEditingArea(null); setAreaModalOpen(true); }} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addArea")}
                       </Button>
@@ -889,6 +928,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
+                                    aria-label={tc("edit")}
+                                    disabled={loading}
                                     onClick={() => {
                                       setEditingArea(area);
                                       setAreaModalOpen(true);
@@ -902,7 +943,8 @@ export function Ospfv3Content() {
                                       variant="ghost"
                                       size="icon"
                                       className="h-8 w-8 text-destructive hover:text-destructive"
-                                      onClick={() => setDeletingArea(area.area_id)}
+                                      aria-label={tc("delete")}
+                                      onClick={() => setDeletingArea(area.area_id)} disabled={loading}
                                     >
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
@@ -935,13 +977,14 @@ export function Ospfv3Content() {
                         value={ifaceSearch}
                         onChange={(e) => setIfaceSearch(e.target.value)}
                         placeholder={t("interfaces.filterPlaceholder")}
+                        aria-label={t("interfaces.filterPlaceholder")}
                         className="pl-8 h-9 w-48"
                       />
                     </div>
                   )}
                 </div>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}>
+                  <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {tc("addInterface")}
                   </Button>
@@ -957,7 +1000,7 @@ export function Ospfv3Content() {
                       {t("interfaces.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }}>
+                      <Button size="sm" onClick={() => { setEditingIface(null); setIfaceModalOpen(true); }} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {tc("addInterface")}
                       </Button>
@@ -976,7 +1019,7 @@ export function Ospfv3Content() {
                           <TableHead>{t("fields.priority")}</TableHead>
                           <TableHead>{t("fields.networkType")}</TableHead>
                           <TableHead>{t("fields.passive")}</TableHead>
-                          <TableHead>BFD</TableHead>
+                          <TableHead>{t("fields.bfd")}</TableHead>
                           <TableHead>{t("fields.instanceId")}</TableHead>
                           {hasWritePermission && <TableHead className="text-right">{tc("actions")}</TableHead>}
                         </TableRow>
@@ -1031,6 +1074,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
+                                    aria-label={tc("edit")}
+                                    disabled={loading}
                                     onClick={() => {
                                       setEditingIface(iface);
                                       setIfaceModalOpen(true);
@@ -1042,7 +1087,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingIface(iface.name)}
+                                    aria-label={tc("delete")}
+                                    onClick={() => setDeletingIface(iface.name)} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1067,7 +1113,7 @@ export function Ospfv3Content() {
                   {t("redistribute.description")}
                 </p>
                 {hasWritePermission && (
-                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }}>
+                  <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
                     <Plus className="h-4 w-4 mr-2" />
                     {t("fields.addRedistribute")}
                   </Button>
@@ -1083,7 +1129,7 @@ export function Ospfv3Content() {
                       {t("redistribute.emptyHint")}
                     </p>
                     {hasWritePermission && (
-                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }}>
+                      <Button size="sm" onClick={() => { setEditingRedist(null); setRedistModalOpen(true); }} disabled={loading}>
                         <Plus className="h-4 w-4 mr-2" />
                         {t("fields.addRedistribute")}
                       </Button>
@@ -1131,6 +1177,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8"
+                                    aria-label={tc("edit")}
+                                    disabled={loading}
                                     onClick={() => {
                                       setEditingRedist(entry);
                                       setRedistModalOpen(true);
@@ -1142,7 +1190,8 @@ export function Ospfv3Content() {
                                     variant="ghost"
                                     size="icon"
                                     className="h-8 w-8 text-destructive hover:text-destructive"
-                                    onClick={() => setDeletingRedist(entry)}
+                                    aria-label={tc("delete")}
+                                    onClick={() => setDeletingRedist(entry)} disabled={loading}
                                   >
                                     <Trash2 className="h-4 w-4" />
                                   </Button>
@@ -1168,13 +1217,13 @@ export function Ospfv3Content() {
                 </p>
                 {hasWritePermission && (
                   !advancedEditing ? (
-                    <Button size="sm" variant="outline" onClick={startEditAdvanced}>
+                    <Button size="sm" variant="outline" onClick={startEditAdvanced} disabled={loading}>
                       <Pencil className="h-4 w-4 mr-2" />
                       {t("advanced.editAdvanced")}
                     </Button>
                   ) : (
                     <div className="flex gap-2">
-                      <Button size="sm" variant="outline" onClick={() => { setAdvancedEditing(false); setAdvancedError(null); }}>
+                      <Button size="sm" variant="outline" onClick={() => { setAdvancedEditing(false); setAdvancedError(null); }} disabled={advancedSaving}>
                         {tc("cancel")}
                       </Button>
                       <Button size="sm" onClick={saveAdvanced} disabled={advancedSaving}>
@@ -1296,6 +1345,7 @@ export function Ospfv3Content() {
                                   type="button"
                                   variant="ghost"
                                   size="sm"
+                                  aria-label={tc("delete")}
                                   onClick={() => setGrHelperRouterIds((ids) => ids.filter((x) => x !== id))}
                                 >
                                   <Trash2 className="h-3 w-3" />
@@ -1315,6 +1365,7 @@ export function Ospfv3Content() {
                                 type="button"
                                 variant="outline"
                                 size="sm"
+                                aria-label={tc("add")}
                                 onClick={() => {
                                   const { ids, problem } = ospfv3RouterIdsWithDraft(grHelperRouterIds, grHelperRouterIdDraft);
                                   if (problem) {
@@ -1394,14 +1445,12 @@ export function Ospfv3Content() {
         bfdProfileNames={bfdProfileNames}
         areaIds={(config?.areas ?? []).map((a) => a.area_id)}
         configuredInterfaces={(config?.interfaces ?? []).map((i) => i.name)}
+        memberInterfaces={scope?.interfaces}
       />
 
       <Ospfv3RedistributeModal
         open={redistModalOpen}
-        onOpenChange={(open) => {
-          setRedistModalOpen(open);
-          if (!open) setEditingRedist(null);
-        }}
+        onOpenChange={setRedistModalOpen}
         onSubmit={handleSubmitRedistribute}
         capabilities={capabilities}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}
@@ -1416,6 +1465,7 @@ export function Ospfv3Content() {
           itemType=""
           itemName=""
           wholeProtocol
+          wholeProtocolDescription={scope?.text.deleteDescription}
           onConfirm={handleDeleteOspfv3}
         />
       )}
