@@ -307,15 +307,16 @@ export interface VyOSResponse {
 
 /**
  * What the shared VLAN modals need from the parent's service: `ethernetService`
- * for ethernet VLANs, `bondingService` for bond VLANs, `pseudoEthernetService`
- * for pseudo-ethernet VLANs, `virtualEthernetService` for virtual-ethernet VLANs.
+ * for ethernet VLANs, `bondingService` for bond VLANs, `bridgeService` for
+ * bridge vifs, `pseudoEthernetService` for pseudo-ethernet VLANs,
+ * `virtualEthernetService` for virtual-ethernet VLANs.
  * A rejected commit throws; an empty op list posts nothing.
  */
 export interface VlanBatchService {
   batchConfigure(parent: string, operations: EthernetOp[]): Promise<VyOSResponse>;
 }
 
-/** A parent interface as the VLAN modals read it (ethernet, bond, pseudo-ethernet or virtual-ethernet). */
+/** A parent interface as the VLAN modals read it (ethernet, bond, bridge, pseudo-ethernet or virtual-ethernet). */
 export interface VlanParent {
   name: string;
   description: string | null;

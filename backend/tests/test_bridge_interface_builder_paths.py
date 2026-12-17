@@ -17,6 +17,7 @@ import pytest
 from vyos_builders.interfaces.bonding import BondingInterfaceBuilderMixin
 from vyos_builders.interfaces.bridge import BridgeInterfaceBuilderMixin
 from vyos_builders.interfaces.ethernet import EthernetInterfaceBuilderMixin
+from vyos_builders.interfaces.virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 
 ROLLING = "2026.09.23-0027-rolling"
 BUILDER = Path(__file__).resolve().parents[1] / "vyos_builders/interfaces/bridge.py"
@@ -238,6 +239,7 @@ COMMON_CASES = [
     ('set_vif_dhcpv6_options_duid', ('br0', '100', '00:01'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'duid', '00:01']),
     ('set_vif_dhcpv6_options_no_release', ('br0', '100'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'no-release']),
     ('set_vif_dhcpv6_options_parameters_only', ('br0', '100'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'parameters-only']),
+    ('set_vif_dhcpv6_options_pd', ('br0', '100', '0'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'pd', '0']),
     ('set_vif_dhcpv6_options_pd_interface', ('br0', '100', '0', 'dum0'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'pd', '0', 'interface', 'dum0']),
     ('set_vif_dhcpv6_options_pd_interface_address', ('br0', '100', '0', 'dum0', '1'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'pd', '0', 'interface', 'dum0', 'address', '1']),
     ('set_vif_dhcpv6_options_pd_interface_sla_id', ('br0', '100', '0', 'dum0', '2'), 'set', ['interfaces', 'bridge', 'br0', 'vif', '100', 'dhcpv6-options', 'pd', '0', 'interface', 'dum0', 'sla-id', '2']),
@@ -365,6 +367,8 @@ OWN_OPS = {
     "set_member_interface_bpdu_guard", "delete_member_interface_bpdu_guard",
     "set_member_interface_root_guard", "delete_member_interface_root_guard",
     "set_member_interface_disable_learning", "delete_member_interface_disable_learning",
+    # A bridge vif runs no DHCPv6 verify: a PD without an interface commits there.
+    "set_vif_dhcpv6_options_pd",
 }
 # Ethernet leaves the bridge tree does not have on either lab: the hardware
 # leaves, eapol, evpn, and the whole vif-s / vif-c levels.
@@ -444,12 +448,15 @@ def test_adjust_mss_keyword_is_the_value_of_the_one_leaf(method, args, leaf):
     assert not [name for name in _ops(BridgeInterfaceBuilderMixin) if "clamp" in name]
 
 
-@pytest.mark.parametrize("prefix,ids", [("", ()), ("vif_", ("100",))])
-def test_prefix_delegation_needs_an_interface_at_every_level(prefix, ids):
-    """Both labs reject a PD with no interface: there is no bare-PD set op (as ethernet)."""
+def test_prefix_delegation_needs_an_interface_only_on_the_bridge_itself():
+    """Both labs reject a PD with no interface on the bridge, and commit one on a
+    bridge vif (no DHCPv6 verify there): only the vif has a bare-PD set op, with
+    the virtual-ethernet signature."""
     own = _ops(BridgeInterfaceBuilderMixin)
-    assert f"set_{prefix}dhcpv6_options_pd" not in own
-    assert own[f"set_{prefix}dhcpv6_options_pd_interface"][-2:] == ["pd_id", "pd_interface"]
+    assert "set_dhcpv6_options_pd" not in own
+    assert own["set_vif_dhcpv6_options_pd"] == _ops(VirtualEthernetInterfaceBuilderMixin)["set_vif_dhcpv6_options_pd"]
+    for prefix in ("", "vif_"):
+        assert own[f"set_{prefix}dhcpv6_options_pd_interface"][-2:] == ["pd_id", "pd_interface"]
 
 
 @pytest.mark.parametrize("op", [

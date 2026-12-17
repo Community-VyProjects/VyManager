@@ -1,9 +1,10 @@
 /**
  * Batch ops and save checks for the ethernet screen: the interface itself and
  * its vif, vif-s and vif-c sub-interfaces (ethernet, bond, pseudo-ethernet or
- * virtual-ethernet parent). The bond, pseudo-ethernet, virtual-ethernet, WWAN
- * and wireless interface levels reuse the shared sub-level form, normalizer,
- * emit and checks from here; the bond interface also the EAPoL ones.
+ * virtual-ethernet parent; a bridge parent has vif only). The bond, bridge,
+ * pseudo-ethernet, virtual-ethernet, WWAN and wireless interface levels reuse
+ * the shared sub-level form, normalizer, emit and checks from here; the bond
+ * interface also the EAPoL ones.
  *
  * Each dialog edits one form. A create diffs it against the empty form, an
  * edit against the loaded config. A changed leaf is set, a cleared leaf is
@@ -177,10 +178,11 @@ export interface SubInterfaceCapabilities extends SubLeafCapabilities {
 }
 
 /**
- * Verify rules one level may lack. All hold on an ethernet interface and on
- * the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The DHCPv6
- * ones do not hold on the pseudo-ethernet, WWAN or wireless interface itself;
- * none holds on a virtual-ethernet interface or its VLAN levels.
+ * Verify rules one level may lack. All hold on an ethernet or bridge interface
+ * and on the VLAN levels of an ethernet, bond or pseudo-ethernet parent. The
+ * DHCPv6 ones do not hold on the pseudo-ethernet, WWAN or wireless interface
+ * itself; none holds on a virtual-ethernet interface or its VLAN levels, nor
+ * on a bridge vif.
  */
 export interface SubRules {
   /** `temporary` cannot be set together with `parameters-only`. */
@@ -191,7 +193,7 @@ export interface SubRules {
   mirrorVerified: boolean;
   /**
    * The delegated interfaces of one prefix delegation need distinct SLA ids.
-   * Unset: they do. The WWAN and wireless interfaces commit two interfaces with one SLA id.
+   * Unset: they do. The WWAN and wireless interfaces and a bridge vif commit two interfaces with one SLA id.
    */
   pdSlaIdUnique?: boolean;
 }
@@ -218,6 +220,19 @@ export const MIRROR_ONLY_SUB_RULES: SubRules = {
  * interfaces of one prefix delegation commit with one SLA id.
  */
 export const SHARED_SLA_ID_SUB_RULES: SubRules = { ...MIRROR_ONLY_SUB_RULES, pdSlaIdUnique: false };
+
+/**
+ * The rules of a bridge vif, whose conf script runs none of the shared verify:
+ * a mirror commits beside a redirect and to the vif itself, DHCPv6 `temporary`
+ * commits beside `parameters-only`, a prefix delegation commits without an
+ * interface, and two delegated interfaces commit with one SLA id.
+ */
+export const NO_VERIFY_SUB_RULES: SubRules = {
+  temporaryExcludesParametersOnly: false,
+  pdNeedsInterface: false,
+  mirrorVerified: false,
+  pdSlaIdUnique: false,
+};
 
 type Caps = EthernetCapabilities | null | undefined;
 

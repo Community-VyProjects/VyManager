@@ -713,6 +713,12 @@ class BridgeInterfaceBuilderMixin(BatchBuilder):
     def delete_vif_dhcpv6_options_temporary(self, interface: str, vlan_id: str) -> "BridgeInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_vif_dhcpv6_options_temporary(interface, vlan_id))
 
+    def set_vif_dhcpv6_options_pd(self, interface: str, vlan_id: str, pd_id: str) -> "BridgeInterfaceBuilderMixin":
+        """Bare ``dhcpv6-options pd <pd_id>`` on a vif: a bridge vif runs no
+        DHCPv6 verify, so a delegation without an interface commits there
+        (the interface level refuses it, so it has no such op)."""
+        return self.add_set(self._mapper().get_vif_dhcpv6_options_pd(interface, vlan_id, pd_id))
+
     def delete_vif_dhcpv6_options_pd(self, interface: str, vlan_id: str, pd_id: str) -> "BridgeInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_vif_dhcpv6_options_pd(interface, vlan_id, pd_id))
 
