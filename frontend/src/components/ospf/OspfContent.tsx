@@ -1771,11 +1771,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
       {/* Modals */}
       <OspfAreaModal
         open={areaModalOpen}
-        onOpenChange={(open) => {
-          setAreaModalOpen(open);
-          // Cleared on close, not after the save: the open form keeps its row while the reload runs.
-          if (!open) setEditingArea(null);
-        }}
+        onOpenChange={setAreaModalOpen}
         onSubmit={editingArea ? handleUpdateArea : handleCreateArea}
         existingArea={editingArea}
         accessListNames={accessListNames}
@@ -1787,10 +1783,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
 
       <OspfInterfaceModal
         open={ifaceModalOpen}
-        onOpenChange={(open) => {
-          setIfaceModalOpen(open);
-          if (!open) setEditingIface(null);
-        }}
+        onOpenChange={setIfaceModalOpen}
         onSubmit={editingIface ? handleUpdateInterface : handleCreateInterface}
         existingInterface={editingIface}
         capabilities={capabilities}
@@ -1802,10 +1795,7 @@ export function OspfContent({ scope }: { scope?: OspfScope }) {
 
       <OspfRedistributeModal
         open={redistModalOpen}
-        onOpenChange={(open) => {
-          setRedistModalOpen(open);
-          if (!open) setEditingRedist(null);
-        }}
+        onOpenChange={setRedistModalOpen}
         onSubmit={handleSubmitRedistribute}
         capabilities={capabilities}
         existingProtocols={config?.redistribute.map((r) => r.protocol) ?? []}

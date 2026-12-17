@@ -92,7 +92,10 @@ export function IsisInterfaceModal({
   const setLevel = (key: "level1" | "level2", patch: Partial<IsisFrrLevelForm>) =>
     setForm((prev) => ({ ...prev, [key]: { ...prev[key], ...patch } }));
 
-  const otherInterfaces = interfaces.filter((i) => i.name !== form.name);
+  // LFA excludes name other circuits of this instance: in a VRF, its members only.
+  const otherInterfaces = interfaces.filter(
+    (i) => i.name !== form.name && (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+  );
 
   const handleSubmit = async () => {
     const problem = (askNet ? isisNetProblem(net, true) : null)
