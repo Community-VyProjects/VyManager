@@ -25,7 +25,10 @@ describe("save-ops files", () => {
     const dir = fileURLToPath(new URL("../api", import.meta.url));
     const copies = readdirSync(dir)
       .filter((name) => name.endsWith("-save-ops.ts"))
-      .filter((name) => /PORT_PROTOCOLS\s*(:[^=]*)?=/.test(readFileSync(join(dir, name), "utf8")));
+      .filter((name) => {
+        const source = readFileSync(join(dir, name), "utf8");
+        return /PORT_PROTOCOLS\s*(:[^=]*)?=/.test(source) || source.includes('"tcp_udp"');
+      });
     assert.deepEqual(copies, []);
   });
 });

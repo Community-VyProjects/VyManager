@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import { rejectedCommit } from "./ethernet";
+import { rejectedCommit } from "../api-error";
 import {
   buildRuleCreateOps,
   buildRuleUpdateOps,

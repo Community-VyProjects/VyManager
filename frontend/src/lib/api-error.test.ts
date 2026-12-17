@@ -5,6 +5,7 @@ import {
   backendIsReachable,
   caughtMessage,
   isDisconnectError,
+  rejectedCommit,
   stackRestartOrder,
   thrownMessage,
   uiIsReachable,
@@ -89,6 +90,14 @@ describe("caughtMessage", () => {
     assert.equal(caughtMessage({ message: "x", status: 422, details: { detail: list } }, "translated"), "translated");
     assert.equal(caughtMessage(new Error(""), "translated"), "translated");
     assert.equal(caughtMessage(null, "translated"), "translated");
+  });
+});
+
+describe("rejectedCommit", () => {
+  it("carries the device error where caughtMessage reads it, and an empty one gives the fallback", () => {
+    assert.equal(caughtMessage(rejectedCommit({ error: "Commit failed" }), "translated"), "Commit failed");
+    assert.equal(caughtMessage(rejectedCommit({ error: null }), "translated"), "translated");
+    assert.equal(caughtMessage(rejectedCommit({}), "translated"), "translated");
   });
 });
 

@@ -5,7 +5,7 @@
  */
 
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "../api-error";
 import { ethernetDeleteOps, ethernetSaveOps, wireOperations, type EthernetForm } from "./ethernet-save-ops";
 import type {
   EthernetCapabilities,
@@ -19,15 +19,8 @@ import type {
 
 const NO_CHANGES: VyOSResponse = { success: true };
 
-/**
- * The error a rejected commit (HTTP 200, `success: false`) throws: an ApiError
- * whose `details.detail` is the device's text, the field the network screens'
- * `caughtMessage` shows (an empty one falls back to their translated text).
- */
-export function rejectedCommit(result: VyOSResponse): ApiError {
-  const text = result.error || "";
-  return { message: text, status: 200, details: { detail: text } };
-}
+/** Re-exported for the clients that still import it from here (#2065). */
+export { rejectedCommit };
 
 class EthernetService implements VlanBatchService {
   async getCapabilities(): Promise<EthernetCapabilities> {

@@ -2,7 +2,8 @@
 
 The ``protocol`` leaves (firewall bridge, NAT66, QoS match, IPsec tunnel,
 conntrack ignore) complete from ``list_protocols.sh`` and validate with the
-``ip-protocol`` validator; both are the same on 1.4 and 1.5. The completion
+``ip-protocol`` validator; both are the same on 1.4 and 1.5. Policy route
+offers the same names (plus ``icmpv6``, which the validator also takes). The completion
 also prints ``ethernet`` and ``mptcp``, which the validator rejects ("is not a
 valid IP protocol" on both labs), so they are left out.
 """

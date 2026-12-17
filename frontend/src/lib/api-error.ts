@@ -1,3 +1,5 @@
+import type { ApiError } from "./types/api";
+
 /** Thrown API failures are plain objects, not Error. Pass a translated fallback when the caller shows it. */
 export function thrownMessage(err: unknown, fallback = "Command failed"): string {
   if (err instanceof Error && err.message) {
@@ -43,6 +45,16 @@ export function caughtMessage(err: unknown, fallback: string): string {
     return err.message;
   }
   return answeredMessage(err, fallback);
+}
+
+/**
+ * The error a rejected commit (HTTP 200, `success: false`) throws: an ApiError whose
+ * `details.detail` is the device's text, the field `caughtMessage` shows (an empty one falls
+ * back to the caller's translated text).
+ */
+export function rejectedCommit(result: { error?: string | null }): ApiError {
+  const text = result.error || "";
+  return { message: text, status: 200, details: { detail: text } };
 }
 
 export function isDisconnectError(err: unknown): boolean {

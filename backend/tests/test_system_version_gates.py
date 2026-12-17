@@ -14,6 +14,7 @@ import pytest
 from vyos_builders.system import system_batch_builder
 from vyos_builders.system.system_batch_builder import SystemBatchBuilder
 from vyos_mappers import CommandMapperRegistry
+from vyos_mappers.ip_protocols import IP_PROTOCOLS
 from vyos_mappers.system import config_parse, system_versions
 from vyos_mappers.system.system import (
     CONNTRACK_GLOBAL_TIMEOUT_NODES,
@@ -121,13 +122,9 @@ SHARED_VALUES = {
     "netflow_versions": ["5", "9", "10"],
 }  # fmt: skip
 LCD_MODELS_V1_4 = ["cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec"]
-# ``conntrack ignore`` rule protocol: list_protocols.sh on both labs minus ethernet and mptcp,
-# which the ip-protocol validator rejects (1.5 adds all, tcp_udp).
-IGNORE_PROTOCOLS_V1_4 = """
-ip hopopt icmp igmp ggp ipencap st tcp egp igp pup udp hmp xns-idp rdp iso-tp4 dccp xtp ddp idpr-cmtp ipv6
-ipv6-route ipv6-frag idrp rsvp gre esp ah skip ipv6-icmp ipv6-nonxt ipv6-opts rspf vmtp eigrp ospf ax.25 ipip
-etherip encap pim ipcomp vrrp l2tp isis sctp fc mobility-header udplite mpls-in-ip manet hip shim6 wesp rohc
-""".split()
+# ``conntrack ignore`` rule protocol: the shared IP protocol table (checked against the lab
+# completion and validator in test_ip_protocols.py); 1.5 adds all, tcp_udp.
+IGNORE_PROTOCOLS_V1_4 = list(IP_PROTOCOLS)
 
 
 # -----------------------------------------------------------------------------
