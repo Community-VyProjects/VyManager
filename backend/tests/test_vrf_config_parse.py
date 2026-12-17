@@ -1,5 +1,6 @@
 """VRF GET /config parse lives on the mapper (issue #966)."""
 
+from vyos_mappers.failover.failover_versions import get_failover_mapper
 from vyos_mappers.vrf.vrf_versions import get_vrf_mapper
 
 
@@ -425,3 +426,139 @@ def test_get_config_response_masks_secrets(monkeypatch):
     inst = response.json()["instances"][0]
     assert inst["dhcp"]["raw_config"]["dynamic-dns-update"]["tsig-key"]["K1"]["secret"] == "***"
     assert inst["dhcp"]["shared_networks"][0]["subnets"][0]["static_mappings"] == 1
+
+
+def _failover_tree():
+    """Every 1.5 failover leaf (VRF failover exists only on the 1.5 lab)."""
+    target = {"192.0.2.10": {"interface": "eth1", "vrf": "BLUE"}, "192.0.2.11": {}}
+    return {
+        "route": {
+            "198.51.100.0/24": {
+                "next-hop": {
+                    "192.0.2.1": {
+                        "check": {
+                            "policy": "any-available",
+                            "port": "443",
+                            "target": target,
+                            "timeout": "5",
+                            "type": "tcp",
+                        },
+                        "interface": "eth1",
+                        "metric": "10",
+                        "onlink": {},
+                    },
+                    "192.0.2.2": {"interface": "eth2"},
+                },
+                "dhcp-interface": {"eth3": {"check": {"target": target, "type": "icmp"}, "metric": "20"}},
+            }
+        }
+    }
+
+
+def _vrf_config(tree):
+    """The GET /vyos/vrf/config response the router builds from ``tree``."""
+    from routers.vrf.vrf import VrfConfig
+
+    return VrfConfig(**get_vrf_mapper("1.5").parse_config(tree)).model_dump()["instances"][0]
+
+
+def test_vrf_failover_uses_the_global_failover_parse():
+    """``vrf name <vrf> protocols failover`` is read by the global walk plus the raw tree (#1660)."""
+    failover = _failover_tree()
+    tree = {"vrf": {"name": {"BLUE": {"protocols": {"failover": failover}}}}}
+    inst = get_vrf_mapper("1.5").parse_config(tree)["instances"][0]
+    glob = get_failover_mapper("1.5").parse_config({"protocols": {"failover": failover}})
+    assert inst["failover"] == {**glob, "raw_config": failover}
+    hops = inst["failover"]["routes"][0]["next_hops"]
+    # A next-hop without a check has the empty check, as the global page reads it.
+    assert hops[1]["check"] == {"policy": None, "port": None, "targets": [], "timeout": None, "type": None}
+    assert (hops[0]["check"]["port"], hops[0]["metric"], hops[0]["onlink"]) == (443, 10, True)
+    assert hops[0]["check"]["targets"][0] == {"address": "192.0.2.10", "interface": "eth1", "vrf": "BLUE"}
+    dhcp = inst["failover"]["routes"][0]["dhcp_interfaces"]
+    assert [(d["name"], d["metric"], d["check"]["type"]) for d in dhcp] == [("eth3", 20, "icmp")]
+    assert _vrf_config(tree)["failover"] == inst["failover"]
+
+
+def test_vrf_rpki_uses_the_global_rpki_parse():
+    """``vrf name <vrf> protocols rpki`` is read by the global walk, keyed by cache name."""
+    rpki = {
+        "cache": {
+            "192.0.2.5": {
+                "port": "3323",
+                "preference": "1",
+                "source-address": "192.0.2.1",
+                "ssh": {"key": "RPKI-KEY", "username": "rpki"},
+            },
+            "rpki.example.net": {"port": "8282", "preference": "2"},
+        },
+        "expire-interval": "7200",
+        "polling-period": "300",
+        "retry-interval": "600",
+    }
+    tree = {"vrf": {"name": {"BLUE": {"protocols": {"rpki": rpki}}}}}
+    expected = {
+        "caches": [
+            {
+                "name": "192.0.2.5",
+                "port": 3323,
+                "preference": 1,
+                "source_address": "192.0.2.1",
+                "ssh": {"key": "RPKI-KEY", "username": "rpki"},
+            },
+            {"name": "rpki.example.net", "port": 8282, "preference": 2, "source_address": None, "ssh": None},
+        ],
+        "expire_interval": 7200,
+        "polling_period": 300,
+        "retry_interval": 600,
+        "raw_config": rpki,
+    }
+    assert get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["rpki"] == expected
+    assert _vrf_config(tree)["rpki"] == expected
+    bare = {"vrf": {"name": {"BLUE": {"protocols": {"rpki": None}}}}}
+    assert _vrf_config(bare)["rpki"] == {
+        "caches": [],
+        "expire_interval": None,
+        "polling_period": None,
+        "retry_interval": None,
+        "raw_config": {},
+    }
+
+
+def test_vrf_dhcpv6_uses_the_global_dhcpv6_parse():
+    """``vrf name <vrf> service dhcpv6-server`` is summarised from the global walk."""
+    dhcpv6 = {
+        "disable": {},
+        "shared-network-name": {
+            "LAN6": {
+                "description": "lan",
+                "disable": {},
+                "subnet": {
+                    "2001:db8::/64": {
+                        "subnet-id": "1",
+                        "range": {"1": {"start": "2001:db8::100", "stop": "2001:db8::1ff"}, "2": {"prefix": "2001:db8::/80"}},
+                        "static-mapping": {"H1": {"duid": "00:01:00:01", "ipv6-address": "2001:db8::5"}},
+                    },
+                    "2001:db8:1::/64": {"subnet-id": "2"},
+                },
+            }
+        },
+    }
+    tree = {"vrf": {"name": {"BLUE": {"service": {"dhcpv6-server": dhcpv6}}}}}
+    expected = {
+        "configured": True,
+        "disabled": True,
+        "shared_networks": [
+            {
+                "name": "LAN6",
+                "description": "lan",
+                "disabled": True,
+                "subnets": [
+                    {"prefix": "2001:db8::/64", "ranges": 2, "static_mappings": 1},
+                    {"prefix": "2001:db8:1::/64", "ranges": 0, "static_mappings": 0},
+                ],
+            }
+        ],
+        "raw_config": dhcpv6,
+    }
+    assert get_vrf_mapper("1.5").parse_config(tree)["instances"][0]["dhcpv6"] == expected
+    assert _vrf_config(tree)["dhcpv6"] == expected

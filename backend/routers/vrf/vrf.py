@@ -22,10 +22,10 @@ from vyos_mappers.vrf.vrf import VrfMapper
 from vyos_builders.vrf import VrfBatchBuilder
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
-import inspect
 import logging
-from batch_dispatch import resolve_batch_method
+from batch_dispatch import call_comma_batch_op
 from routers.bgp.bgp import BgpConfig
+from routers.failover.failover import FailoverRoute
 from routers.isis.isis import IsisConfig
 from routers.static_routes.static_routes import StaticRoute
 logger = logging.getLogger(__name__)
@@ -96,50 +96,9 @@ class VrfRpkiConfig(BaseModel):
 # ============================================================================
 
 
-class VrfFailoverCheckTarget(BaseModel):
-    """Failover check target."""
-    address: str
-    interface: Optional[str] = None
-    vrf: Optional[str] = None
-
-
-class VrfFailoverCheck(BaseModel):
-    """Failover check configuration."""
-    policy: Optional[str] = None
-    port: Optional[int] = None
-    targets: List[VrfFailoverCheckTarget] = []
-    timeout: Optional[int] = None
-    type: Optional[str] = None
-
-
-class VrfFailoverNextHop(BaseModel):
-    """Failover route next-hop."""
-    address: str
-    check: Optional[VrfFailoverCheck] = None
-    interface: Optional[str] = None
-    metric: Optional[int] = None
-    onlink: bool = False
-
-
-class VrfFailoverDhcpInterface(BaseModel):
-    """Failover route DHCP interface."""
-    name: str
-    check: Optional[VrfFailoverCheck] = None
-    interface: Optional[str] = None
-    metric: Optional[int] = None
-    onlink: bool = False
-
-
-class VrfFailoverRoute(BaseModel):
-    """A single failover route."""
-    destination: str
-    next_hops: List[VrfFailoverNextHop] = []
-    dhcp_interfaces: List[VrfFailoverDhcpInterface] = []
-
-
 class VrfFailoverConfig(BaseModel):
-    """Failover configuration within a VRF."""
-    routes: List[VrfFailoverRoute] = []
+    """``vrf name <vrf> protocols failover`` is the global failover tree."""
+    routes: List[FailoverRoute] = []
     raw_config: Optional[Dict[str, Any]] = None
 
 
@@ -354,32 +313,7 @@ async def vrf_batch_configure(http_request: Request, body: VrfBatchRequest):
 
         try:
             for operation in body.operations:
-                method = resolve_batch_method(builder, operation.op)
-                params = inspect.signature(method).parameters
-                count = len(params)
-                # Packed protocol ops take (vrf_name, value=None): the value is optional.
-                required = sum(1 for p in params.values() if p.default is inspect.Parameter.empty)
-
-                if count == 0:
-                    if operation.value:
-                        raise HTTPException(
-                            status_code=400,
-                            detail=f"Operation {operation.op} takes no value",
-                        )
-                    method()
-                    continue
-                if not operation.value:
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires a value",
-                    )
-                parts = operation.value.split(",", count - 1)
-                if len(parts) < required or not all(parts):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=f"Operation {operation.op} requires {required} values",
-                    )
-                method(*parts)
+                call_comma_batch_op(builder, operation.op, operation.value)
         except ValueError as e:
             # A leaf this version lacks, a set FRR refuses below a VRF, or a
             # packed value with the wrong arity.

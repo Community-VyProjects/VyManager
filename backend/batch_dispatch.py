@@ -64,10 +64,16 @@ def call_comma_batch_op(
 
     name_pattern, when given, must match the whole first argument the method
     receives (an object name), so a single-arg op cannot take "name,extra".
+
+    Trailing parameters with a default (a packed VRF protocol op takes
+    ``(vrf_name, value=None)``) may be left out of the value; every parameter
+    without one must be given.
     """
     method = resolve_batch_method(builder, op)
-    params = list(inspect.signature(method).parameters)
+    signature = inspect.signature(method).parameters
+    params = list(signature)
     count = len(params)
+    required = sum(1 for param in signature.values() if param.default is inspect.Parameter.empty)
     if count == 0:
         if value:
             raise HTTPException(status_code=400, detail=f"Operation {op} takes no value")
@@ -76,10 +82,10 @@ def call_comma_batch_op(
     if not value:
         raise HTTPException(status_code=400, detail=f"Operation {op} requires a value")
     parts = value.split(",", count - 1)
-    if len(parts) != count or not all(
+    if len(parts) < required or not all(
         part or name in may_be_empty for name, part in zip(params, parts)
     ):
-        raise HTTPException(status_code=400, detail=f"Operation {op} requires {count} values")
+        raise HTTPException(status_code=400, detail=f"Operation {op} requires {required} values")
     if name_pattern is not None and not name_pattern.fullmatch(parts[0]):
         raise HTTPException(status_code=400, detail=f"Invalid name in operation '{op}'.")
     method(*parts)

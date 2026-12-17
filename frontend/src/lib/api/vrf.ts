@@ -7,6 +7,7 @@
 
 import { apiClient } from "./client";
 import { BgpService, type BgpCapabilities, type BgpConfig, type BgpWriteService } from "./bgp";
+import type { FailoverRoute } from "./failover";
 import { IsisService, type IsisCapabilities, type IsisConfig, type IsisWriteService } from "./isis";
 import type { StaticRoute } from "./static-routes";
 import {
@@ -86,44 +87,9 @@ export interface VrfRpkiConfig {
 // Failover Types
 // ============================================================================
 
-export interface VrfFailoverCheckTarget {
-  address: string;
-  interface: string | null;
-  vrf: string | null;
-}
-
-export interface VrfFailoverCheck {
-  policy: string | null;
-  port: number | null;
-  targets: VrfFailoverCheckTarget[];
-  timeout: number | null;
-  type: string | null;
-}
-
-export interface VrfFailoverNextHop {
-  address: string;
-  check: VrfFailoverCheck | null;
-  interface: string | null;
-  metric: number | null;
-  onlink: boolean;
-}
-
-export interface VrfFailoverDhcpInterface {
-  name: string;
-  check: VrfFailoverCheck | null;
-  interface: string | null;
-  metric: number | null;
-  onlink: boolean;
-}
-
-export interface VrfFailoverRoute {
-  destination: string;
-  next_hops: VrfFailoverNextHop[];
-  dhcp_interfaces: VrfFailoverDhcpInterface[];
-}
-
+/** `vrf name <vrf> protocols failover` is the global failover tree. */
 export interface VrfFailoverConfig {
-  routes: VrfFailoverRoute[];
+  routes: FailoverRoute[];
   raw_config?: Record<string, unknown> | null;
 }
 
