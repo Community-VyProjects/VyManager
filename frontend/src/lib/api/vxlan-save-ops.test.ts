@@ -832,6 +832,16 @@ describe("save checks", () => {
     assert.deepEqual(vxlanValues(null, "source_validation"), []);
   });
 
+  it("checks the source address, remotes and group with the shared ip-address leaf rule", () => {
+    for (const bad of ["192.0.02.1", "fe80::1%eth0", "::ffff:192.0.2.1", "300.1.1.1"]) {
+      assert.equal(key(null, { ...validCreate(), source_address: bad }), "sourceAddressInvalid", bad);
+      assert.equal(key(null, { ...validCreate(), remotes: [bad] }), "remoteInvalid", bad);
+    }
+    const group = (value: string) => ({ ...validCreate(), remotes: [], group: value, source_interface: "eth0" });
+    for (const bad of ["239.01.1.1", "ff02::1%eth0", "240.0.0.1", "10.0.0.1"]) assert.equal(key(null, group(bad)), "groupInvalid", bad);
+    for (const good of ["239.1.1.1", "224.0.0.1"]) assert.equal(key(null, group(good)), null, good);
+  });
+
   it("rejects a reversed range", () => {
     const f = structuredClone(validCreate());
     f.vlan_to_vni = [{ vlan_id: "12-10", vni: "100-102", description: "" }];
@@ -1081,6 +1091,11 @@ describe("screen", () => {
     }
     assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
     assert.equal(modal.includes('tc("rangePlaceholder"'), true);
+  });
+
+  it("shows the device's default port from capabilities, else the range", () => {
+    assert.equal(modal.includes('const defaultPort = vxlanDefault(capabilities, "port");'), true);
+    assert.equal(modal.includes('defaultPort ? t("modal.defaultPlaceholder", { value: defaultPort }) : undefined'), true);
   });
 
   it("labels every enumerated value, as the GENEVE dialog does", () => {

@@ -29,7 +29,7 @@
       "bridgeMemberAddress": "A bridge member cannot have IP addresses",
       "eui64Invalid": "EUI-64 prefix {value} must be an IPv6 /64 prefix with no host bits",
       "interfaceIdentifierInvalid": "Interface identifier must look like ::h[:h[:h[:h]]]",
-      "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No Default Link-Local and remove IPv6 addresses, EUI-64 prefixes and SLAAC",
+      "mtuNeedsIpv6Off": "An MTU below {min} requires IPv6 off: set No Default Link-Local and remove IPv6 addresses, EUI-64 prefixes, SLAAC and the interface identifier",
       "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}, or {keyword}",
       "arpCacheTimeoutRange": "ARP cache timeout must be between {min} and {max}",
       "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}, or {keyword}",

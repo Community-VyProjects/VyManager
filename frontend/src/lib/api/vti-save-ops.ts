@@ -11,7 +11,7 @@
  */
 import type { VtiBatchOperation, VtiCapabilities, VtiInterface } from "./vti";
 import { canonicalPrefix } from "./bgp-ranges";
-import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { inRange, type NumberRange } from "../validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
@@ -365,8 +365,7 @@ function rangeProblem(value: string, range: NumberRange, key: VtiProblemKey): Vt
 
 /** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. */
 function ipv6NetworkRefused(value: string, caps: Caps): boolean {
-  const net = ipv6Network(value);
-  return net !== null && !vtiSupports(caps, "address_ipv6_network") && net.prefix < 127;
+  return !vtiSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
 }
 
 /** Equal for the save check: lists compare as sets of compare keys. */

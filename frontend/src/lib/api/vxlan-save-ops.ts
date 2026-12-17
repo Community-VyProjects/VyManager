@@ -10,7 +10,8 @@
  * parameters takes them `|`-joined in `value` (`vlan|vni`).
  */
 import type { VxlanBatchOperation, VxlanCapabilities, VxlanInterface } from "./vxlan";
-import { isValidIPv4, isValidIPv6 } from "../validators/firewall";
+import { isIPAddressLeaf } from "./ip-address-leaf";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
@@ -580,13 +581,10 @@ function idOrRange(value: string, range: NumberRange): [number, number] | null {
   return lo <= hi ? [lo, hi] : null;
 }
 
-function isIp(value: string): boolean {
-  return value.includes(":") ? isValidIPv6(value) : isValidIPv4(value);
-}
-
+/** A multicast `group`: an IPv6 `ff00::/8` or IPv4 224-239 address, as the lab `ip-address` leaf takes it. */
 function isMulticast(value: string): boolean {
-  if (value.includes(":")) return isValidIPv6(value) && /^ff/i.test(value);
-  if (!isValidIPv4(value)) return false;
+  if (value.includes(":")) return isIPAddressLeaf(value) && /^ff/i.test(value);
+  if (!isIPv4Address(value)) return false;
   const octet = Number(value.split(".")[0]);
   return octet >= 224 && octet <= 239;
 }
@@ -724,9 +722,9 @@ export function vxlanProblem(
   for (const value of n.addresses) {
     if (added(value, stored?.addresses) && !isInterfaceAddress(value)) return problem("addressInvalid", { value });
   }
-  if (n.source_address && !isIp(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
+  if (n.source_address && !isIPAddressLeaf(n.source_address)) return problem("sourceAddressInvalid", { value: n.source_address });
   if (n.group && !isMulticast(n.group)) return problem("groupInvalid", { value: n.group });
-  for (const value of n.remotes) if (!isIp(value)) return problem("remoteInvalid", { value });
+  for (const value of n.remotes) if (!isIPAddressLeaf(value)) return problem("remoteInvalid", { value });
   const numbers = first(
     rangeProblem(n.port, PORT_RANGE, "portRange"),
     rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),

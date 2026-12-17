@@ -956,6 +956,14 @@ describe("save checks", () => {
     });
   });
 
+  it("refuses a DHCP reject address with a leading-zero octet, and takes a plain address or prefix", () => {
+    const reject = (values: string[]) => ({ ...validCreate(), dhcp: true, dhcp_options: { ...validCreate().dhcp_options, reject: values } });
+    for (const bad of ["192.0.02.1", "010.0.0.1", "192.0.2.0/024"]) {
+      assert.equal(macsecSaveProblem(null, reject([bad]), CAPS15)?.key, "dhcpRejectInvalid", bad);
+    }
+    assert.equal(macsecSaveProblem(null, reject(["192.0.2.1", "198.51.100.0/24"]), CAPS15), null);
+  });
+
   it("checks the name only on create", () => {
     const loaded = iface();
     assert.equal(macsecSaveProblem(loaded, macsecDraft(loaded, CAPS15), CAPS15, ["macsec0"]), null);

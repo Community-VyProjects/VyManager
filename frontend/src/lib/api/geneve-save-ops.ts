@@ -11,7 +11,7 @@
  */
 import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "./geneve";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
+import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -446,9 +446,8 @@ function flowlabelValid(value: string): boolean {
  * /127; 1.5 takes those but fails at apply on a /127 network.
  */
 function ipv6NetworkRefused(value: string, caps: Caps): boolean {
-  const net = ipv6Network(value);
-  if (!net) return false;
-  return geneveSupports(caps, "address_ipv6_network") ? net.prefix === 127 : net.prefix < 127;
+  if (!geneveSupports(caps, "address_ipv6_network")) return ipv6NetworkBelowHostRoute(value);
+  return ipv6Network(value)?.prefix === 127;
 }
 
 /** The device state a save is checked against, beyond the interface itself. */
@@ -470,6 +469,7 @@ function mtuIpv6Problem(n: GeneveForm): GeneveProblem | null {
     eui64: n.ipv6_address_eui64,
     autoconf: n.ipv6_address_autoconf,
     noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
+    interfaceIdentifier: Boolean(n.ipv6_address_interface_identifier),
   });
   return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }

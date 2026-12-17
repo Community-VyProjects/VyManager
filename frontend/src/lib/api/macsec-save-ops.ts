@@ -16,7 +16,7 @@ import type {
   MacsecCapabilities,
   MacsecInterface,
 } from "./macsec";
-import { isValidIPv4 } from "../validators/firewall";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
 import { isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
@@ -1013,7 +1013,7 @@ function dhcpProblem(o: MacsecDhcpDraft): MacsecProblem | null {
   if (o.user_class && !dhcpTextValid(o.user_class)) return problem("dhcpUserClassInvalid");
   if (o.vendor_class_id && !dhcpTextValid(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
   for (const value of o.reject) {
-    if (!isValidIPv4(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
+    if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
   }
   return rangeProblem(o.default_route_distance, DEFAULT_ROUTE_DISTANCE_RANGE, "defaultRouteDistanceRange");
 }

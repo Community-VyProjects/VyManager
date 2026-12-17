@@ -11,7 +11,7 @@
  */
 import type { L2TPv3BatchOperation, L2TPv3Capabilities, L2TPv3Interface } from "./l2tpv3";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6Groups, ipv6Network, isInterfaceAddress } from "../validators/interface-address";
+import { ipv6Groups, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
 import { inRange, type NumberRange } from "../validators/number-range";
@@ -430,15 +430,6 @@ function first(...checks: (L2TPv3Problem | null)[]): L2TPv3Problem | null {
   return checks.find((c) => c !== null) ?? null;
 }
 
-/**
- * An IPv6 network address (all-zero host bits) below /127, which 1.4 refuses.
- * An all-zero-host /127 commits on both versions.
- */
-function isIpv6Network(value: string): boolean {
-  const net = ipv6Network(value);
-  return net !== null && net.prefix < 127;
-}
-
 /** One spelling per address, so `2001:DB8::1` and `2001:db8:0::1` compare equal. */
 function addressKey(address: string): string {
   if (!address.includes(":") || !isIPAddressLeaf(address)) return address.toLowerCase();
@@ -568,7 +559,7 @@ export function l2tpv3Problem(
   const refusesIpv6Network = !l2tpv3Supports(caps, "address_ipv6_network");
   for (const value of n.addresses) {
     if (!added(value, stored?.addresses)) continue;
-    if (!isInterfaceAddress(value) || (refusesIpv6Network && isIpv6Network(value))) {
+    if (!isInterfaceAddress(value) || (refusesIpv6Network && ipv6NetworkBelowHostRoute(value))) {
       return problem("addressInvalid", { value });
     }
   }

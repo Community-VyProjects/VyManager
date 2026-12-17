@@ -39,6 +39,7 @@ import {
   VNI_RANGE,
   vxlanForm,
   vxlanProblem,
+  vxlanDefault,
   vxlanSupports,
   vxlanValues,
   withDrafts,
@@ -202,6 +203,7 @@ export function VxlanModal({
   const acceptDadLabels = { "0": t("modal.ip.acceptDad0"), "1": t("modal.ip.acceptDad1"), "2": t("modal.ip.acceptDad2") };
   const dfLabels = { set: t("modal.advanced.dfSet"), unset: t("modal.advanced.dfUnset"), inherit: t("modal.advanced.dfInherit") };
   const rangeText = (range: NumberRange) => tc("rangePlaceholder", { min: range.min, max: range.max });
+  const defaultPort = vxlanDefault(capabilities, "port");
 
   const numberField = (
     id: string,
@@ -209,6 +211,7 @@ export function VxlanModal({
     value: string,
     onChange: (value: string) => void,
     range: NumberRange,
+    placeholder?: string,
   ) => (
     <div className="space-y-2">
       <Label htmlFor={id} className="text-xs">{label}</Label>
@@ -216,7 +219,7 @@ export function VxlanModal({
         id={id}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={rangeText(range)}
+        placeholder={placeholder ?? rangeText(range)}
         className="h-8 text-sm"
         inputMode="numeric"
       />
@@ -330,7 +333,14 @@ export function VxlanModal({
                   placeholder="239.1.1.1"
                 />
               </div>
-              {numberField("vxlan-port", t("modal.basic.udpPort"), form.port, (port) => update({ port }), PORT_RANGE)}
+              {numberField(
+                "vxlan-port",
+                t("modal.basic.udpPort"),
+                form.port,
+                (port) => update({ port }),
+                PORT_RANGE,
+                defaultPort ? t("modal.defaultPlaceholder", { value: defaultPort }) : undefined,
+              )}
             </div>
 
             <MultiValueInput

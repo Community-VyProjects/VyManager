@@ -540,6 +540,9 @@ describe("geneveProblem", () => {
     assert.equal(key(null, off((f) => (f.addresses = ["2001:db8::5/64"]))), "mtuNeedsIpv6Off");
     assert.equal(key(null, off((f) => (f.ipv6_address_eui64 = ["2001:db8::/64"]))), "mtuNeedsIpv6Off");
     assert.equal(key(null, off((f) => (f.ipv6_address_autoconf = true))), "mtuNeedsIpv6Off");
+    // The interface identifier (1.5 only) keeps IPv6 on too; 1.4 never sends it.
+    assert.equal(key(null, off((f) => (f.ipv6_address_interface_identifier = "::1")), {}, CAPS15), "mtuNeedsIpv6Off");
+    assert.equal(key(null, off((f) => (f.ipv6_address_interface_identifier = "::1")), {}, CAPS14), null);
     assert.equal(key(null, off((f) => (f.addresses = ["192.0.2.5/24"]))), null);
     assert.equal(key(null, newForm((f) => (f.mtu = String(IPV6_MIN_MTU)))), null);
   });
