@@ -68,6 +68,28 @@ class VxlanMapper(BaseFeatureMapper):
         if node not in self.versioned_interface_nodes():
             raise ValueError(f"vxlan {node} is not supported on this device")
 
+    # ========================================================================
+    # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    def ipv6_accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def parameters_ip_df_values(self) -> List[str]:
+        return ["set", "unset", "inherit"]
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {"port": "4789"}
+
     def supports_gpe(self) -> bool:
         """Whether a ``gpe`` set can commit on this device.
 

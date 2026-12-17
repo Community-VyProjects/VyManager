@@ -41,6 +41,8 @@ from vyos_mappers.interfaces.virtual_ethernet import VirtualEthernetInterfaceMap
 from vyos_mappers.interfaces.virtual_ethernet_versions import get_virtual_ethernet_mapper
 from vyos_mappers.interfaces.virtual_ethernet_versions.v1_5 import VirtualEthernetMapper_v1_5
 from vyos_mappers.interfaces.vti import VtiInterfaceMapper
+from vyos_mappers.interfaces.vti_versions import get_vti_mapper
+from vyos_mappers.interfaces.vti_versions.v1_5 import VtiMapper_v1_5
 from vyos_mappers.interfaces.wwan import WwanInterfaceMapper
 from vyos_mappers.interfaces.wwan_versions import get_wwan_mapper
 from vyos_mappers.interfaces.wwan_versions.v1_5 import WwanMapper_v1_5
@@ -152,14 +154,13 @@ def test_no_v14_version_file(package, key, factory, shared, v15, method, args, p
     assert not (versions / "v1_4.py").exists()
 
 
-# Both labs have the same input, loopback, sstpc and vti trees, so the registry
+# Both labs have the same input, loopback and sstpc trees, so the registry
 # returns the shared class for every version and there is no versions package.
 # (package, registry key, shared class)
 SHARED = [
     ("input", "interface_input", InputInterfaceMapper),
     ("loopback", "interface_loopback", LoopbackInterfaceMapper),
     ("sstpc", "interface_sstpc", SstpcInterfaceMapper),
-    ("vti", "interface_vti", VtiInterfaceMapper),
 ]
 SHARED_IDS = [row[0] for row in SHARED]
 
@@ -191,3 +192,27 @@ def test_rolling_l2tpv3_capabilities_advertise_interface_identifier():
     assert caps["features"]["ipv6_address_interface_identifier"]["supported"] is True
     caps = L2TPv3InterfaceBuilderMixin(version="1.4.3").get_capabilities()
     assert caps["features"]["ipv6_address_interface_identifier"]["supported"] is False
+
+
+@pytest.mark.parametrize("version", V14_STRINGS + V15_STRINGS)
+def test_vti_factory_sends_only_1_4_to_the_shared_class(version):
+    """VTI has the same leaves on both labs; only the `address` validator differs
+    (1.4 `ip-host`, 1.5 `interface-address`), so the subclass adds no path."""
+    mapper = get_vti_mapper(version)
+    registered = CommandMapperRegistry.get_mapper("interface_vti", version)
+    if "1.4" in version:
+        assert type(mapper) is VtiInterfaceMapper and type(registered) is VtiInterfaceMapper
+        assert mapper.address_allows_ipv6_network() is False
+    else:
+        assert type(mapper) is VtiMapper_v1_5 and type(registered) is VtiMapper_v1_5
+        assert mapper.address_allows_ipv6_network() is True
+    assert mapper.version == version
+
+
+def test_vti_versions_package_has_no_v14_file():
+    versions = MAPPERS_DIR / "vti_versions"
+    assert (versions / "__init__.py").is_file()
+    assert (versions / "v1_5.py").is_file()
+    assert not (versions / "v1_4.py").exists()
+    assert "__init__" not in vars(VtiMapper_v1_5)
+

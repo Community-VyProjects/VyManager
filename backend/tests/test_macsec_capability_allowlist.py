@@ -62,6 +62,7 @@ def test_capabilities_follow_the_allowlist(version, supported):
     assert caps["values"] == {
         "cipher": ["gcm-aes-128", "gcm-aes-256"],
         "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
     }
 
 
@@ -166,3 +167,21 @@ def test_batch_rejects_versioned_leaf_on_1_4_without_commit(version):
         "macsec dhcpv6_options_no_request_dns is not supported on this device"
     )
     assert service.executed is None
+
+
+@pytest.mark.parametrize("version", ["1.4.3", "2026.09.23-0027-rolling"])
+def test_capabilities_serve_value_lists_and_defaults(version):
+    """The accept-dad values and the node.def defaults (`mtu` 1460, MKA `priority`
+    255) the screen shows come from capabilities, not from copy."""
+    caps = MacsecInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["values"]["ipv6_accept_dad"] == ["0", "1", "2"]
+    assert caps["defaults"] == {"mtu": "1460", "mka_priority": "255"}
+
+
+@pytest.mark.parametrize("version, supported", [("1.4.3", False), ("2026.09.23-0027-rolling", True)])
+def test_capabilities_serve_the_address_validator_difference(version, supported):
+    """1.4 validates `address` as ip-host (`2001:db8:5::/64` is rejected); 1.5 as
+    interface-address (it commits; a `/127` network commits on both labs)."""
+    caps = MacsecInterfaceBuilderMixin(version=version).get_capabilities()
+    assert caps["features"]["address_ipv6_network"]["supported"] is supported
+

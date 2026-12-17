@@ -43,7 +43,7 @@
   },
   "validation": {
     "namePattern": "接口名称应形如 {example}。",
-    "descriptionTooLong": "描述最多 {max} 个字符。",
+    "descriptionTooLong": "描述最多 {max} 个字节。",
     "macInvalid": "MAC 地址无效。",
     "macMulticast": "链路聚合的 MAC 地址必须是单播地址。",
     "remoteRequired": "必须填写远端 IP。",
@@ -65,7 +65,7 @@
     "vifIdRequired": "每个 VIF 都需要 VLAN ID。",
     "vifIdRange": "VIF {vlan}：VLAN ID 必须是 {min} 到 {max} 之间的整数。",
     "vifIdDuplicate": "VLAN ID {vlan} 被多个 VIF 使用。",
-    "vifDescriptionTooLong": "VIF {vlan}：描述最多 {max} 个字符。",
+    "vifDescriptionTooLong": "VIF {vlan}：描述最多 {max} 个字节。",
     "vifMtuRange": "VIF {vlan}：MTU 必须是 {min} 到 {max} 之间的整数。",
     "vifAddressInvalid": "VIF {vlan}：{value} 既不是带前缀长度的 IP 地址，也不是允许的关键字。",
     "vifInFeature": "VIF {vlan}（{held}）正被 VPP 功能（NAT、ACL、IPFIX 或 sFlow）使用，不能删除。",

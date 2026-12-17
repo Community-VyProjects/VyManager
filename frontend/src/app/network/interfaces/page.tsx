@@ -460,9 +460,24 @@ function InterfacesPageInner() {
   const [vtiCapabilities, setVtiCapabilities] = useState<VtiCapabilities | null>(null);
 
   // VTI Modal states
-  const [isCreateVtiModalOpen, setIsCreateVtiModalOpen] = useState(false);
+  // The key changes on every open, so each dialog seeds its form from props once; the edited
+  // interface stays set after close so the dialog does not flip to create mode while it animates out.
+  const [vtiModalOpen, setVtiModalOpen] = useState(false);
+  const [vtiModalKey, setVtiModalKey] = useState(0);
   const [editingVti, setEditingVti] = useState<VtiInterface | null>(null);
+  const [deleteVtiOpen, setDeleteVtiOpen] = useState(false);
+  const [deleteVtiKey, setDeleteVtiKey] = useState(0);
   const [deletingVti, setDeletingVti] = useState<VtiInterface | null>(null);
+  const openVtiModal = (iface: VtiInterface | null) => {
+    setEditingVti(iface);
+    setVtiModalKey((key) => key + 1);
+    setVtiModalOpen(true);
+  };
+  const openDeleteVti = (iface: VtiInterface) => {
+    setDeletingVti(iface);
+    setDeleteVtiKey((key) => key + 1);
+    setDeleteVtiOpen(true);
+  };
 
   // Wireless state
   const [wirelessInterfaces, setWirelessInterfaces] = useState<WirelessInterface[]>([]);
@@ -659,6 +674,8 @@ function InterfacesPageInner() {
         return canWrite(FeatureGroup.MACSEC) || canWrite(FeatureGroup.INTERFACES);
       case "vpp":
         return canWrite(FeatureGroup.VPP) || canWrite(FeatureGroup.INTERFACES);
+      case "vti":
+        return canWrite(FeatureGroup.VTI) || canWrite(FeatureGroup.INTERFACES);
       case "wireless":
         return canWrite(FeatureGroup.WIRELESS) || canWrite(FeatureGroup.INTERFACES);
       case "wwan":
@@ -2363,7 +2380,7 @@ function InterfacesPageInner() {
                   } else if (selectedType === "vpp") {
                     openVppModal(null);
                   } else if (selectedType === "vti") {
-                    setIsCreateVtiModalOpen(true);
+                    openVtiModal(null);
                   } else if (selectedType === "wireless") {
                     openWirelessModal(null);
                   } else if (selectedType === "wwan") {
@@ -4182,12 +4199,12 @@ function InterfacesPageInner() {
                             </TableCell>
                             <TableCell>
                               <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                                {canWrite(FeatureGroup.INTERFACES) && (
+                                {(canWrite(FeatureGroup.VTI) || canWrite(FeatureGroup.INTERFACES)) && (
                                   <>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => setEditingVti(vti)} aria-label={tc("edit")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openVtiModal(vti)} aria-label={tc("edit")} disabled={refreshing}>
                                       <Pencil className="h-3.5 w-3.5" />
                                     </Button>
-                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => setDeletingVti(vti)} aria-label={tc("delete")}>
+                                    <Button variant="ghost" size="icon" className="h-7 w-7 text-destructive" onClick={() => openDeleteVti(vti)} aria-label={tc("delete")} disabled={refreshing}>
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </Button>
                                   </>
@@ -4780,28 +4797,19 @@ function InterfacesPageInner() {
       <PageConfirmDialog open={deleteVppOpen} onOpenChange={setDeleteVppOpen} action={deleteVppAction} />
       {/* VTI Modals */}
       <VtiModal
-        open={isCreateVtiModalOpen || !!editingVti}
-        onOpenChange={(open) => {
-          if (!open) {
-            setIsCreateVtiModalOpen(false);
-            setEditingVti(null);
-          }
-        }}
-        onSuccess={() => {
-          setEditingVti(null);
-          loadData();
-        }}
+        key={vtiModalKey}
+        open={vtiModalOpen}
+        onOpenChange={setVtiModalOpen}
+        onSuccess={loadData}
         capabilities={vtiCapabilities}
-        existingInterfaces={vtiInterfaces.map((i) => i.name)}
+        others={vtiInterfaces.filter((i) => i.name !== editingVti?.name)}
         existing={editingVti}
       />
       <DeleteVtiModal
-        open={!!deletingVti}
-        onOpenChange={(open) => !open && setDeletingVti(null)}
-        onSuccess={() => {
-          setDeletingVti(null);
-          loadData();
-        }}
+        key={deleteVtiKey}
+        open={deleteVtiOpen}
+        onOpenChange={setDeleteVtiOpen}
+        onSuccess={loadData}
         interfaceData={deletingVti}
       />
       {/* Wireless Modals */}

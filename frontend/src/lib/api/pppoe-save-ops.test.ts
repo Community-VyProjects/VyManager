@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  ADJUST_MSS_RANGE,
-  CLAMP_MSS_TO_PMTU,
   DEFAULT_ROUTE_DISTANCE_RANGE,
   DESCRIPTION_MAX,
   HOLDOFF_RANGE,
@@ -30,6 +28,7 @@ import {
   type PppoeProblemKey,
   type PppoeSaveContext,
 } from "./pppoe-save-ops";
+import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
   pppoeService,
   type PppoeBatchOperation,
@@ -38,6 +37,7 @@ import {
   type PppoeInterface,
 } from "./pppoe";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const ONLY_1_5 = [
   "address_dhcpv6",
@@ -829,6 +829,9 @@ describe("save checks", () => {
     const set = (change: (f: PppoeForm) => void) => key(null, newForm(change));
     assert.equal(set((f) => { f.description = "d".repeat(DESCRIPTION_MAX); }), null);
     assert.equal(set((f) => { f.description = "d".repeat(DESCRIPTION_MAX + 1); }), "descriptionTooLong");
+    // The limit is in UTF-8 bytes: 85 CJK characters are 255 bytes, 86 are 258 and the lab refuses them.
+    assert.equal(set((f) => { f.description = "中".repeat(85); }), null);
+    assert.equal(set((f) => { f.description = "中".repeat(86); }), "descriptionTooLong");
     assert.equal(set((f) => { f.access_concentrator = "ac_1-A"; }), null);
     assert.equal(set((f) => { f.access_concentrator = "ac 1"; }), "accessConcentratorInvalid");
     assert.equal(set((f) => { f.access_concentrator = "ac.1"; }), "accessConcentratorInvalid");
@@ -861,8 +864,6 @@ describe("save checks", () => {
       ["holdoff", "holdoffRange", HOLDOFF_RANGE],
       ["idle_timeout", "idleTimeoutRange", IDLE_TIMEOUT_RANGE],
       ["default_route_distance", "defaultRouteDistanceRange", DEFAULT_ROUTE_DISTANCE_RANGE],
-      ["ip_adjust_mss", "ipAdjustMssRange", ADJUST_MSS_RANGE],
-      ["ipv6_adjust_mss", "ipv6AdjustMssRange", ADJUST_MSS_RANGE],
     ];
     for (const [field, problemKey, range] of table) {
       // An MRU must also fit the MTU, so the MTU rides along at its top.
@@ -877,7 +878,19 @@ describe("save checks", () => {
       if (range.min > 0) assert.equal(key(null, with_(String(range.min - 1))), problemKey, `${field} below`);
       for (const bad of ["64e", "1e3", "12.5", "-1", "abc"]) assert.equal(key(null, with_(bad)), problemKey, `${field} ${bad}`);
     }
-    assert.equal(key(null, newForm((f) => { f.ip_adjust_mss = CLAMP_MSS_TO_PMTU; f.ipv6_adjust_mss = ` ${CLAMP_MSS_TO_PMTU} `; })), null);
+    // adjust-mss: up to 65534 (65535 fails at apply) or the clamp keyword; the problem names both.
+    for (const [field, problemKey] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
+      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+        assert.deepEqual(
+          pppoeProblem(null, newForm((f) => { f[field] = bad; }), CAPS15),
+          { key: problemKey, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          `${field} ${bad}`,
+        );
+      }
+      for (const good of ["536", "65534", CLAMP_MSS_TO_PMTU]) {
+        assert.equal(key(null, newForm((f) => { f[field] = ` ${good} `; })), null, `${field} ${good}`);
+      }
+    }
     // A number field holding bad text on an edit blocks the save; it never turns into the leaf delete.
     const loaded = bare({ holdoff: "30" });
     assert.equal(key(loaded, edit(loaded, (f) => { f.holdoff = "64e"; })), "holdoffRange");
@@ -1005,22 +1018,27 @@ describe("batchConfigure", () => {
 
   it("throws the device error of a rejected commit", async () => {
     await withPost({ success: false, error: "Physical source-interface required" }, async () => {
-      await assert.rejects(
-        pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]),
-        (err: { message: string }) => err.message === "Physical source-interface required",
-      );
+      await assert.rejects(pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]), (err: unknown) => {
+        const detail = "Physical source-interface required";
+        assert.deepEqual(err, { message: detail, status: 200, details: { detail } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), detail);
+        return true;
+      });
     });
     await withPost({ success: false }, async () => {
-      await assert.rejects(
-        pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]),
-        (err: { message: string }) => err.message === "",
-      );
+      // No device text: the dialog's translated fallback.
+      await assert.rejects(pppoeService.batchConfigure("pppoe0", [{ op: "set_interface_disable" }]), (err: unknown) => {
+        assert.equal(caughtMessage(err, "fallback"), "fallback");
+        return true;
+      });
     });
   });
 });
 
 describe("source locks", () => {
   const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+
   const client = read("./pppoe.ts");
   const saveOps = read("./pppoe-save-ops.ts");
   const modal = read("../../components/interfaces/PppoeModal.tsx");
@@ -1061,12 +1079,11 @@ describe("source locks", () => {
 
   it("reads lists, defaults and gates from the capabilities", () => {
     assert.equal(modal.includes('names={pppoeValues(capabilities, "source_validation")}'), true);
-    // The only literal Select is adjust-mss: none, the keyword, custom.
-    assert.equal(modal.split("<SelectItem ").length, 4);
-    for (const item of ['value="none"', 'value="keyword"', 'value="custom"']) {
-      assert.equal(modal.includes(`<SelectItem ${item}>`), true, item);
-    }
-    assert.equal(modal.includes("onChange(v === \"keyword\" ? CLAMP_MSS_TO_PMTU : \"\");"), true);
+    // No literal Select: both adjust-mss fields are the shared control.
+    assert.equal(modal.includes("<SelectItem "), false);
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.includes('from "@/components/interfaces/AdjustMssField"'), true);
+    assert.equal(/\bmssMode\b|MssCustom/.test(modal), false);
     assert.equal(modal.includes("Checkbox id={`${id}-clamp`}"), false);
     assert.equal(modal.includes('type="number"'), false);
     assert.equal(modal.includes("<form noValidate"), true);

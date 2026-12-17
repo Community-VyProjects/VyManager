@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import { vxlanCreateOps, vxlanDeleteOps, vxlanUpdateOps, type VxlanForm } from "./vxlan-save-ops";
 
 // ============================================================================
@@ -100,6 +100,16 @@ export interface VxlanConfigResponse {
 export interface VxlanCapabilities {
   version: string;
   features: Record<string, { supported: boolean; description: string }>;
+  /** Lab `allowed:` / `val_help` values of the enumerated leaves. */
+  values: {
+    source_validation: string[];
+    ipv6_accept_dad: string[];
+    parameters_ip_df: string[];
+  };
+  /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
+  defaults: {
+    port: string;
+  };
   instance_name?: string;
   instance_id?: string;
 }
@@ -137,7 +147,7 @@ class VxlanService {
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * Commit one batch; a rejected commit throws `rejectedCommit`, whose detail is the device's text. An
    * empty op list has nothing to send, so no POST is made.
    */
   async batchConfigure(
@@ -149,10 +159,7 @@ class VxlanService {
       interface_name: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    if (!result.success) throw rejectedCommit(result);
     // The commit landed; a failed cache refresh must not report it as failed.
     // The page reloads the config after every save anyway.
     try {

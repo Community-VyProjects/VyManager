@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
-  ADJUST_MSS_RANGE,
   ARP_CACHE_TIMEOUT_RANGE,
   BASE_REACHABLE_TIME_RANGE,
   DESCRIPTION_MAX,
   ID_RANGE,
-  IPV6_MIN_MTU,
   MTU_RANGE,
   NO_DRAFTS,
   PORT_RANGE,
@@ -24,6 +22,9 @@ import {
   type L2TPv3ProblemKey,
   type L2TPv3SaveContext,
 } from "./l2tpv3-save-ops";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
   l2tpv3Service,
   type L2TPv3BatchOperation,
@@ -31,6 +32,7 @@ import {
   type L2TPv3Interface,
 } from "./l2tpv3";
 import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 function caps(v15: boolean): L2TPv3Capabilities {
   const f = (supported: boolean) => ({ supported, description: "" });
@@ -408,7 +410,7 @@ describe("l2tpv3UpdateOps", () => {
 describe("withDrafts", () => {
   it("adds text typed but not added", () => {
     const f = withDrafts(newForm(), { addresses: " 192.0.2.9/24 ", ipv6_address_eui64: "" });
-    assert.deepEqual(f.addresses, [" 192.0.2.9/24 "]);
+    assert.deepEqual(f.addresses, ["192.0.2.9/24"]);
     assert.deepEqual(l2tpv3CreateOps(f, CAPS14).at(-1), { op: "set_interface_address", value: "192.0.2.9/24" });
     assert.deepEqual(withDrafts(newForm(), NO_DRAFTS).addresses, []);
   });
@@ -476,7 +478,7 @@ describe("l2tpv3Problem", () => {
   });
 
   it("checks every range with {min}/{max} and digits only", () => {
-    const cases: [keyof L2TPv3Form, L2TPv3ProblemKey, { min: number; max?: number }, string[], string[]][] = [
+    const cases: [keyof L2TPv3Form, L2TPv3ProblemKey, { min: number; max: number }, string[], string[]][] = [
       ["tunnel_id", "tunnelIdRange", ID_RANGE, ["0", "429496730", "1e3"], ["1", "429496729"]],
       ["peer_tunnel_id", "peerTunnelIdRange", ID_RANGE, ["0", "429496730", "-1"], ["1", "429496729"]],
       ["session_id", "sessionIdRange", ID_RANGE, ["0", "429496730", "1.5"], ["1", "429496729"]],
@@ -486,8 +488,7 @@ describe("l2tpv3Problem", () => {
       ["mtu", "mtuRange", MTU_RANGE, ["67", "16001", "abc"], ["1280", "16000"]],
       ["ip_arp_cache_timeout", "arpCacheTimeoutRange", ARP_CACHE_TIMEOUT_RANGE, ["0", "86401"], ["1", "86400"]],
       ["ipv6_base_reachable_time", "baseReachableTimeRange", BASE_REACHABLE_TIME_RANGE, ["0", "86401"], ["1", "86400"]],
-      ["ip_adjust_mss", "ipAdjustMssRange", ADJUST_MSS_RANGE, ["535", "65536", "clamp"], ["536", "65535", "clamp-mss-to-pmtu"]],
-      ["ipv6_adjust_mss", "ipv6AdjustMssRange", ADJUST_MSS_RANGE, ["535"], ["clamp-mss-to-pmtu", "1400"]],
+      ["ipv6_dup_addr_detect_transmits", "dadTransmitsRange", DAD_TRANSMITS_RANGE, ["-1", "2147483648"], ["0", "2147483647"]],
     ];
     for (const [field, k, range, bad, good] of cases) {
       for (const value of bad) {
@@ -501,11 +502,21 @@ describe("l2tpv3Problem", () => {
         assert.equal(key(null, newForm((f) => Object.assign(f, { [field]: ` ${value} ` }))), null, `${field}=${value}`);
       }
     }
-    assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.ipv6_dup_addr_detect_transmits = "-1")), CAPS15), {
-      key: "dadTransmitsRange",
-      values: { min: 0 },
-    });
-    assert.equal(key(null, newForm((f) => (f.ipv6_dup_addr_detect_transmits = "0"))), null);
+  });
+
+  it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
+    for (const [field, k] of [["ip_adjust_mss", "ipAdjustMssRange"], ["ipv6_adjust_mss", "ipv6AdjustMssRange"]] as const) {
+      for (const value of ["535", "65535", "clamp", "1e3"]) {
+        assert.deepEqual(
+          l2tpv3Problem(null, newForm((f) => (f[field] = value)), CAPS15),
+          { key: k, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          `${field}=${value}`,
+        );
+      }
+      for (const value of ["536", "65534", CLAMP_MSS_TO_PMTU]) {
+        assert.equal(key(null, newForm((f) => (f[field] = ` ${value} `))), null, `${field}=${value}`);
+      }
+    }
   });
 
   it("rejects bad numeric text instead of deleting the leaf", () => {
@@ -514,12 +525,15 @@ describe("l2tpv3Problem", () => {
     assert.equal(key(loaded, edit(loaded, (f) => (f.source_port = "5e3"))), "sourcePortRange");
   });
 
-  it("limits the description to DESCRIPTION_MAX characters after trim", () => {
+  it("limits the description to DESCRIPTION_MAX UTF-8 bytes after trim", () => {
     assert.deepEqual(l2tpv3Problem(null, newForm((f) => (f.description = "x".repeat(DESCRIPTION_MAX + 1))), CAPS15), {
       key: "descriptionTooLong",
       values: { max: DESCRIPTION_MAX },
     });
     assert.equal(key(null, newForm((f) => (f.description = ` ${"x".repeat(DESCRIPTION_MAX)} `))), null);
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    assert.equal(key(null, newForm((f) => (f.description = "中".repeat(85)))), null);
+    assert.equal(key(null, newForm((f) => (f.description = "中".repeat(86)))), "descriptionTooLong");
   });
 
   it("rejects a tunnel-id another interface uses, on create", () => {
@@ -894,9 +908,22 @@ describe("batchConfigure", () => {
 
   it("throws the device error on a rejected commit", async () => {
     await withPost({ success: false, error: "Commit failed" }, async () => {
-      await assert.rejects(l2tpv3Service.batchConfigure("l2tpeth0", [{ op: "delete_interface" }]), {
-        message: "Commit failed",
+      await assert.rejects(l2tpv3Service.batchConfigure("l2tpeth0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        // The dialogs show it through caughtMessage, never a transport string.
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
       });
     });
+  });
+});
+
+describe("screen", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/L2TPv3Modal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss fields with the shared control and no local mode helper", () => {
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(modal.includes('from "@/components/interfaces/AdjustMssField"'), true);
+    assert.equal(/\bmssMode\b|MssCustom|mssLabels|CLAMP_MSS_TO_PMTU|<SelectItem/.test(modal), false);
   });
 });

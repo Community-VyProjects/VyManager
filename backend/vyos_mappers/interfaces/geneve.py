@@ -52,6 +52,10 @@ class GeneveInterfaceMapper(BaseFeatureMapper):
     def ipv6_accept_dad_values(self) -> List[str]:
         return ["0", "1", "2"]
 
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults (same on 1.4 and 1.5)."""
+        return {"port": "6081"}
+
     def address_allows_ipv6_network(self) -> bool:
         """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
         bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""

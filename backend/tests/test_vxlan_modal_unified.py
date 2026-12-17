@@ -42,9 +42,9 @@ def test_modal_uses_shared_mode_helpers():
     # The update target name comes from the stored record, not form state.
     assert "modalWriteKind(existing)" in modal
     # Both saves check, then emit a diff through vxlan-save-ops.ts.
-    assert "vxlanProblem(original, form, capabilities, { others, bridgeMember })" in modal
-    assert "vxlanService.updateInterface(original, form, capabilities)" in modal
-    assert "vxlanService.createInterface(form, capabilities)" in modal
+    assert "vxlanProblem(original, saved, capabilities, { others, bridgeMember })" in modal
+    assert "vxlanService.updateInterface(original, saved, capabilities)" in modal
+    assert "vxlanService.createInterface(saved, capabilities)" in modal
 
 
 def test_client_create_and_update_go_through_save_ops():

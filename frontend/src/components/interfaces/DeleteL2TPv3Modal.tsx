@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { l2tpv3Service, type L2TPv3Interface } from "@/lib/api/l2tpv3";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteL2TPv3ModalProps {
   open: boolean;
@@ -50,7 +50,7 @@ export function DeleteL2TPv3Modal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t("delete.failed")));
+      setError(caughtMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }

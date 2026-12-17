@@ -75,3 +75,12 @@ export function ipv6Network(value: string): { prefix: number } | null {
   }
   return { prefix };
 }
+
+/**
+ * An IPv6 network address (all-zero host bits) below /127. VyOS 1.4 (`ip-host`) refuses it as an
+ * interface address; an all-zero-host /127 is a host pair and commits.
+ */
+export function ipv6NetworkBelowHostRoute(value: string): boolean {
+  const net = ipv6Network(value);
+  return net !== null && net.prefix < 127;
+}

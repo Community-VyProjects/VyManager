@@ -10,15 +10,22 @@ import {
   nextMacsecName,
   nextPdId,
   nextPeerName,
+  NO_DRAFTS,
+  macsecValues,
+  macsecDefault,
+  withDrafts,
   type MacsecDraft,
   type MacsecProblemKey,
 } from "./macsec-save-ops";
+import { ADJUST_MSS_RANGE, CLAMP_MSS_TO_PMTU } from "../validators/adjust-mss";
 import {
   macsecService,
   type MacsecBatchOperation,
   type MacsecCapabilities,
   type MacsecInterface,
 } from "./macsec";
+import { apiClient } from "./client";
+import { caughtMessage } from "../api-error";
 
 const K128 = "0123456789abcdef0123456789abcdef";
 const K128B = "fedcba9876543210fedcba9876543210";
@@ -33,8 +40,14 @@ function caps(v15: boolean): MacsecCapabilities {
       ipv6_address_interface_identifier: f(v15),
       dhcpv6_options_no_request_dns: f(v15),
       dhcpv6_options_no_request_domain_name: f(v15),
+      address_ipv6_network: f(v15),
     },
-    values: { cipher: ["gcm-aes-128", "gcm-aes-256"], source_validation: ["strict", "loose", "disable"] },
+    values: {
+      cipher: ["gcm-aes-128", "gcm-aes-256"],
+      source_validation: ["strict", "loose", "disable"],
+      ipv6_accept_dad: ["0", "1", "2"],
+    },
+    defaults: { mtu: "1460", mka_priority: "255" },
   };
 }
 const CAPS14 = caps(false);
@@ -299,7 +312,7 @@ const FULL_CREATE_OPS: MacsecBatchOperation[] = [
   { op: "set_ipv6_address_eui64", value: "2001:db8:1::/64" },
   { op: "set_ipv6_address_no_default_link_local" },
   { op: "set_ipv6_address_interface_identifier", value: "::1" },
-  { op: "set_ipv6_adjust_mss_clamp_to_pmtu" },
+  { op: "set_ipv6_adjust_mss", value: "clamp-mss-to-pmtu" },
   { op: "set_ipv6_base_reachable_time", value: "30" },
   { op: "set_ipv6_disable_forwarding" },
   { op: "set_ipv6_dup_addr_detect_transmits", value: "1" },
@@ -838,6 +851,7 @@ describe("save checks", () => {
     ["sourceRequired", { source_interface: " " }],
     ["descriptionTooLong", { description: "x".repeat(256) }],
     ["mtuRange", { mtu: "67" }],
+    ["mtuNeedsIpv6Off", { mtu: "1279" }],
     ["addressInvalid", { addresses: ["10.0.0.1"] }],
     ["cipherRequired", { cipher: "" }],
     ["replayWindowRange", { replay_window: "4294967296" }],
@@ -943,13 +957,244 @@ describe("save checks", () => {
     });
   });
 
+  it("refuses a DHCP reject address with a leading-zero octet, and takes a plain address or prefix", () => {
+    const reject = (values: string[]) => ({ ...validCreate(), dhcp: true, dhcp_options: { ...validCreate().dhcp_options, reject: values } });
+    for (const bad of ["192.0.02.1", "010.0.0.1", "192.0.2.0/024"]) {
+      assert.equal(macsecSaveProblem(null, reject([bad]), CAPS15)?.key, "dhcpRejectInvalid", bad);
+    }
+    assert.equal(macsecSaveProblem(null, reject(["192.0.2.1", "198.51.100.0/24"]), CAPS15), null);
+  });
+
+  it("refuses an added IPv6 network address below /127 unless the device takes it (1.5)", () => {
+    const withAddress = (value: string) => ({ ...validCreate(), addresses: [value] });
+    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS14)?.key, "addressInvalid");
+    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), null)?.key, "addressInvalid");
+    assert.equal(macsecSaveProblem(null, withAddress("2001:db8:5::/64"), CAPS15), null);
+    for (const value of ["2001:db8:5::/127", "2001:db8:5::1/64"]) {
+      assert.equal(macsecSaveProblem(null, withAddress(value), CAPS14), null, value);
+      assert.equal(macsecSaveProblem(null, withAddress(value), CAPS15), null, value);
+    }
+    // A stored value was committed on this device; only added ones are checked.
+    const stored = iface({ addresses: ["2001:db8:5::/64"] });
+    assert.equal(macsecSaveProblem(stored, edit(stored, (d) => { d.description = "x"; }, CAPS14), CAPS14), null);
+  });
+
   it("checks the name only on create", () => {
     const loaded = iface();
     assert.equal(macsecSaveProblem(loaded, macsecDraft(loaded, CAPS15), CAPS15, ["macsec0"]), null);
   });
+
+  it("takes adjust-mss as a number up to 65534 or the clamp keyword, and names both in the problem", () => {
+    const families = [
+      ["ipAdjustMssRange", (d: MacsecDraft, v: string) => { d.ip.adjust_mss = v; }],
+      ["ipv6AdjustMssRange", (d: MacsecDraft, v: string) => { d.ipv6.adjust_mss = v; }],
+    ] as const;
+    for (const [key, set] of families) {
+      for (const bad of ["535", "65535", "clamp", "1e3"]) {
+        const d = structuredClone(validCreate());
+        set(d, bad);
+        assert.deepEqual(
+          macsecSaveProblem(null, d, CAPS15),
+          { key, values: { min: ADJUST_MSS_RANGE.min, max: ADJUST_MSS_RANGE.max, keyword: CLAMP_MSS_TO_PMTU } },
+          `${key} ${bad}`,
+        );
+      }
+      for (const good of ["536", "65534", CLAMP_MSS_TO_PMTU]) {
+        const d = structuredClone(validCreate());
+        set(d, ` ${good} `);
+        assert.equal(macsecSaveProblem(null, d, CAPS15), null, `${key} ${good}`);
+      }
+    }
+  });
+
+  it("counts the description in UTF-8 bytes", () => {
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    assert.equal(macsecSaveProblem(null, { ...validCreate(), description: "中".repeat(85) }, CAPS15), null);
+    assert.deepEqual(macsecSaveProblem(null, { ...validCreate(), description: "中".repeat(86) }, CAPS15), {
+      key: "descriptionTooLong",
+      values: { max: 255 },
+    });
+  });
+
+  it("checks added addresses and EUI-64 prefixes with the shared interface rules", () => {
+    for (const bad of ["192.0.2.0/24", "192.0.2.255/24", "224.0.0.1/24", "10.0.0.1"]) {
+      assert.equal(macsecSaveProblem(null, { ...validCreate(), addresses: [bad] }, CAPS15)?.key, "addressInvalid", bad);
+    }
+    assert.equal(macsecSaveProblem(null, { ...validCreate(), addresses: ["192.0.2.0/31", "2001:db8::5/64"] }, CAPS15), null);
+    const d = structuredClone(validCreate());
+    d.ipv6.address_eui64 = ["2001:db8::1/64"];
+    assert.equal(macsecSaveProblem(null, d, CAPS15)?.key, "eui64Invalid");
+    d.ipv6.address_eui64 = ["2001:db8::/64"];
+    assert.equal(macsecSaveProblem(null, d, CAPS15), null);
+  });
+
+  it("bounds DAD transmits at the kernel's signed int and the prefix delegation id and address at u32", () => {
+    const d = structuredClone(validCreate());
+    d.ipv6.dup_addr_detect_transmits = "2147483648";
+    assert.deepEqual(macsecSaveProblem(null, d, CAPS15), { key: "dadTransmitsRange", values: { min: 0, max: 2147483647 } });
+    d.ipv6.dup_addr_detect_transmits = "2147483647";
+    Object.assign(d, withDhcpv6([pd({ id: "4294967295", interfaces: [{ name: "eth2", address: "4294967295", sla_id: "" }] })]));
+    assert.equal(macsecSaveProblem(null, d, CAPS15), null);
+    Object.assign(d, withDhcpv6([pd({ id: "4294967296" })]));
+    assert.deepEqual(macsecSaveProblem(null, d, CAPS15), { key: "pdIdRange", values: { id: "4294967296", min: 0, max: 4294967295 } });
+  });
+});
+
+describe("MTU below the IPv6 minimum", () => {
+  const base = (): MacsecDraft => ({ ...macsecDraft(null, CAPS15), source_interface: "eth1", mka_cak: K128, mka_ckn: "abcd" });
+  const off = (d: MacsecDraft) => { d.ipv6.address_no_default_link_local = true; };
+  const problemOf = (original: MacsecInterface | null, d: MacsecDraft) => macsecSaveProblem(original, d, CAPS15)?.key ?? null;
+
+  it("commits 1279 only with IPv6 off: no link-local, and no IPv6 address, dhcpv6, EUI-64, SLAAC or interface identifier", () => {
+    const d = base();
+    d.mtu = "1279";
+    assert.deepEqual(macsecSaveProblem(null, d, CAPS15), { key: "mtuNeedsIpv6Off", values: { min: 1280 } });
+    off(d);
+    assert.equal(problemOf(null, d), null);
+    d.mtu = "1280";
+    d.ipv6.address_no_default_link_local = false;
+    assert.equal(problemOf(null, d), null);
+    const keeps: ((x: MacsecDraft) => void)[] = [
+      (x) => { x.addresses = ["2001:db8::1/64"]; },
+      (x) => { x.dhcpv6 = true; },
+      (x) => { x.ipv6.address_eui64 = ["2001:db8::/64"]; },
+      (x) => { x.ipv6.address_autoconf = true; },
+      (x) => { x.ipv6.address_interface_identifier = "::1"; },
+    ];
+    for (const keep of keeps) {
+      const x = base();
+      x.mtu = "1279";
+      off(x);
+      keep(x);
+      assert.equal(problemOf(null, x), "mtuNeedsIpv6Off", String(keep));
+    }
+    // An IPv4 address or DHCPv4 does not keep IPv6 on.
+    const v4 = base();
+    v4.mtu = "1279";
+    off(v4);
+    v4.addresses = ["192.0.2.1/24"];
+    v4.dhcp = true;
+    assert.equal(problemOf(null, v4), null);
+  });
+
+  it("is checked only when the save changes a leaf the rule reads", () => {
+    const stored = iface({ mtu: "1279" });
+    assert.equal(problemOf(stored, edit(stored, (d) => { d.description = "x"; })), null);
+    assert.equal(problemOf(stored, edit(stored, (d) => { d.ipv6.address_autoconf = true; })), "mtuNeedsIpv6Off");
+    assert.equal(problemOf(stored, edit(stored, (d) => { d.mtu = "1270"; })), "mtuNeedsIpv6Off");
+  });
+
+  it("names every leaf the rule reads in both locales", () => {
+    const en = JSON.parse(readFileSync(new URL("../../../messages/en/macsec.json", import.meta.url), "utf8"));
+    const zh = JSON.parse(readFileSync(new URL("../../../messages/zh-CN/macsec.json", import.meta.url), "utf8"));
+    for (const word of ["No Default Link-Local", "IPv6 addresses", "DHCPv6", "EUI-64", "SLAAC", "interface identifier"]) {
+      assert.equal(en.modal.errors.mtuNeedsIpv6Off.includes(word), true, word);
+    }
+    for (const word of ["无默认链路本地地址", "IPv6 地址", "DHCPv6", "EUI-64", "SLAAC", "接口标识符"]) {
+      assert.equal(zh.modal.errors.mtuNeedsIpv6Off.includes(word), true, word);
+    }
+  });
+});
+
+describe("adjust-mss emit", () => {
+  it("sends the keyword as the leaf value and deletes a cleared leaf", () => {
+    const stored = iface();
+    const set = macsecSaveOps(stored, edit(stored, (d) => { d.ip.adjust_mss = "clamp-mss-to-pmtu"; d.ipv6.adjust_mss = "1400"; }), CAPS15);
+    assert.deepEqual(set.filter((o) => o.op.includes("adjust_mss")), [
+      { op: "set_ip_adjust_mss", value: "clamp-mss-to-pmtu" },
+      { op: "set_ipv6_adjust_mss", value: "1400" },
+    ]);
+    assert.equal(set.some((o) => o.op.includes("clamp_to_pmtu")), false);
+  });
+});
+
+describe("drafts and capability lists", () => {
+  it("merges each pending add-box text, trimmed and once", () => {
+    const d = macsecDraft(null, CAPS15);
+    d.addresses = ["192.0.2.1/24"];
+    const merged = withDrafts(d, { addresses: " 192.0.2.1/24 ", dhcp_reject: " 198.51.100.1 ", ipv6_address_eui64: "2001:db8::/64" });
+    assert.deepEqual(merged.addresses, ["192.0.2.1/24"]);
+    assert.deepEqual(merged.dhcp_options.reject, ["198.51.100.1"]);
+    assert.deepEqual(merged.ipv6.address_eui64, ["2001:db8::/64"]);
+    assert.deepEqual(withDrafts(d, NO_DRAFTS), d);
+  });
+
+  it("reads accept-dad values and the MTU and MKA-priority defaults from capabilities", () => {
+    assert.deepEqual(macsecValues(CAPS15, "ipv6_accept_dad"), ["0", "1", "2"]);
+    assert.deepEqual(macsecValues(CAPS15, "cipher"), ["gcm-aes-128", "gcm-aes-256"]);
+    assert.deepEqual(macsecValues(null, "source_validation"), []);
+    assert.equal(macsecDefault(CAPS15, "mtu"), "1460");
+    assert.equal(macsecDefault(CAPS15, "mka_priority"), "255");
+    assert.equal(macsecDefault(null, "mtu"), "");
+  });
+
+  it("refuses non-numeric text in a number field instead of deleting the leaf", () => {
+    const stored = iface({ mtu: "1460" });
+    for (const bad of ["14e2", "1460.0", "abc"]) {
+      assert.equal(macsecSaveProblem(stored, edit(stored, (d) => { d.mtu = bad; }), CAPS15)?.key, "mtuRange", bad);
+    }
+    assert.equal(macsecSaveProblem(stored, edit(stored, (d) => { d.ip.arp_cache_timeout = "3e1"; }), CAPS15)?.key, "arpCacheTimeoutRange");
+  });
+});
+
+describe("screen", () => {
+  const modal = readFileSync(new URL("../../components/interfaces/MacsecModal.tsx", import.meta.url), "utf8");
+
+  it("renders both adjust-mss fields with the shared control", () => {
+    assert.equal(modal.split("<AdjustMssField").length, 3);
+    assert.equal(/getMssMode|MssCustom|mssLabels|"clamp-mss-to-pmtu"/.test(modal), false);
+  });
+
+  it("merges the text typed in every chip list's add box through withDrafts before the check and the emit", () => {
+    for (const list of ["addresses", "dhcp_reject", "ipv6_address_eui64"]) {
+      assert.equal(modal.includes(`draft={drafts.${list}}`), true, list);
+    }
+    assert.equal(modal.includes("const saved = withDrafts(draft, drafts);"), true);
+    assert.equal(modal.includes("withPendingValue"), false);
+    assert.equal(modal.includes("macsecSaveProblem(original, saved, capabilities, existingInterfaces)"), true);
+  });
+
+  it("types numbers into text inputs and opens the tab of the problem's field", () => {
+    assert.equal(modal.includes('type="number"'), false);
+    assert.equal(modal.includes('inputMode="numeric"'), true);
+    assert.equal(modal.includes("setTab(PROBLEM_TAB[issue.key]);"), true);
+    assert.equal(modal.includes('defaultText("mtu", MTU_RANGE)'), true);
+    assert.equal(modal.includes('defaultText("mka_priority", MKA_PRIORITY_RANGE)'), true);
+    assert.equal(modal.includes('names={macsecValues(capabilities, "ipv6_accept_dad")}'), true);
+    assert.equal(modal.includes("labels={acceptDadLabels}"), true);
+  });
+
+  it("leaves the interface itself out of both mirror pickers", () => {
+    for (const id of ["mirrorIngress", "mirrorEgress"]) {
+      const start = modal.indexOf(`<InterfaceSelect id="${id}"`);
+      assert.notEqual(start, -1, id);
+      assert.equal(modal.slice(start, modal.indexOf("/>", start)).includes("filter={notSelf}"), true, id);
+    }
+    assert.equal(modal.includes("const ownName = original ? original.name : draft.name.trim();"), true);
+  });
 });
 
 describe("service", () => {
+  it("throws a rejected commit's device error, shown through caughtMessage", async () => {
+    const originalPost = apiClient.post;
+    const posts: unknown[] = [];
+    apiClient.post = (async (endpoint: string, body?: unknown) => {
+      posts.push([endpoint, body]);
+      return { success: false, error: "Commit failed" };
+    }) as typeof apiClient.post;
+    try {
+      await assert.rejects(macsecService.batchConfigure("macsec0", [{ op: "delete_interface" }]), (err: unknown) => {
+        assert.deepEqual(err, { message: "Commit failed", status: 200, details: { detail: "Commit failed" } });
+        assert.equal(caughtMessage(err, "fallback"), "Commit failed");
+        return true;
+      });
+      // Only the batch: a rejected commit does not refresh the cache.
+      assert.deepEqual(posts, [["/vyos/macsec/batch", { interface: "macsec0", operations: [{ op: "delete_interface" }] }]]);
+    } finally {
+      apiClient.post = originalPost;
+    }
+  });
+
   function stub() {
     const sent: [string, MacsecBatchOperation[]][] = [];
     const service = Object.create(macsecService) as typeof macsecService;

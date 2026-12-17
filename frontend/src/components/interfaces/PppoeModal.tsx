@@ -15,23 +15,15 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { AdjustMssField } from "@/components/interfaces/AdjustMssField";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Loader2, Plus, Trash2 } from "lucide-react";
 import { pppoeService, type PppoeCapabilities, type PppoeInterface } from "@/lib/api/pppoe";
 import {
-  ADJUST_MSS_RANGE,
-  CLAMP_MSS_TO_PMTU,
   DEFAULT_ROUTE_DISTANCE_RANGE,
   DESCRIPTION_MAX,
   HOLDOFF_RANGE,
@@ -54,7 +46,7 @@ import {
   type PppoeProblem,
   type PppoeProblemKey,
 } from "@/lib/api/pppoe-save-ops";
-import { thrownMessage } from "@/lib/api-error";
+import { caughtMessage } from "@/lib/api-error";
 import { lockedIdentity, modalWriteKind } from "@/lib/modal-mode";
 import type { NumberRange } from "@/lib/validators/number-range";
 
@@ -103,9 +95,6 @@ const PROBLEM_TAB: Record<PppoeProblemKey, PppoeTab> = {
   mirrorWithRedirect: "mirror",
 };
 
-/** adjust-mss mode: none, the clamp keyword, or a typed number. */
-const mssMode = (value: string) => (!value ? "none" : value === CLAMP_MSS_TO_PMTU ? "keyword" : "custom");
-
 interface PppoeModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -133,8 +122,6 @@ export function PppoeModal({
   // The form as loaded: its prefix-delegation ids stay reserved while the edit lasts.
   const [loaded] = useState<PppoeForm>(() => pppoeForm(original, existingInterfaces));
   const [form, setForm] = useState<PppoeForm>(loaded);
-  const [ipMssCustom, setIpMssCustom] = useState(() => mssMode(form.ip_adjust_mss) === "custom");
-  const [ipv6MssCustom, setIpv6MssCustom] = useState(() => mssMode(form.ipv6_adjust_mss) === "custom");
   const [tab, setTab] = useState<PppoeTab>("basic");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -185,7 +172,7 @@ export function PppoeModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError(thrownMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
+      setError(caughtMessage(err, t(isEdit ? "modal.errors.updateFailed" : "modal.errors.createFailed")));
     } finally {
       setLoading(false);
     }
@@ -234,46 +221,6 @@ export function PppoeModal({
       <Label htmlFor={id} className="font-normal">{label}</Label>
     </div>
   );
-
-  /** adjust-mss: none, clamp-mss-to-pmtu, or a number in ADJUST_MSS_RANGE. */
-  const adjustMssField = (
-    id: string,
-    value: string,
-    custom: boolean,
-    setCustom: (custom: boolean) => void,
-    onChange: (value: string) => void,
-  ) => {
-    const mode = custom ? "custom" : mssMode(value.trim());
-    return (
-      <div className="space-y-2">
-        <Label htmlFor={id}>{t("ip.adjustMss")}</Label>
-        <Select
-          value={mode}
-          onValueChange={(v) => {
-            setCustom(v === "custom");
-            onChange(v === "keyword" ? CLAMP_MSS_TO_PMTU : "");
-          }}
-        >
-          <SelectTrigger id={id}><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">{tc("none")}</SelectItem>
-            <SelectItem value="keyword">{t("ip.mssClamp")}</SelectItem>
-            <SelectItem value="custom">{t("ip.mssCustom")}</SelectItem>
-          </SelectContent>
-        </Select>
-        {mode === "custom" && (
-          <Input
-            id={`${id}Value`}
-            aria-label={t("ip.mssCustom")}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            placeholder={rangeText(ADJUST_MSS_RANGE)}
-            inputMode="numeric"
-          />
-        )}
-      </div>
-    );
-  };
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
@@ -479,8 +426,11 @@ export function PppoeModal({
 
             {/* IP */}
             <TabsContent value="ip" className="space-y-4 mt-4">
-              {adjustMssField("pppoe-ip-mss", form.ip_adjust_mss, ipMssCustom, setIpMssCustom,
-                (ip_adjust_mss) => update({ ip_adjust_mss }))}
+              <AdjustMssField
+                id="pppoe-ip-mss"
+                value={form.ip_adjust_mss}
+                onChange={(ip_adjust_mss) => update({ ip_adjust_mss })}
+              />
               {checkField("pppoe-ip-disable-forwarding", t("ip.disableIpv4Forwarding"), form.ip_disable_forwarding,
                 (ip_disable_forwarding) => update({ ip_disable_forwarding }))}
               <div className="space-y-2">
@@ -510,8 +460,11 @@ export function PppoeModal({
                     : form.addresses.filter((value) => value !== dhcpv6Address),
                 }),
               )}
-              {adjustMssField("pppoe-ipv6-mss", form.ipv6_adjust_mss, ipv6MssCustom, setIpv6MssCustom,
-                (ipv6_adjust_mss) => update({ ipv6_adjust_mss }))}
+              <AdjustMssField
+                id="pppoe-ipv6-mss"
+                value={form.ipv6_adjust_mss}
+                onChange={(ipv6_adjust_mss) => update({ ipv6_adjust_mss })}
+              />
               {checkField("pppoe-ipv6-disable-forwarding", t("ipv6.disableIpv6Forwarding"), form.ipv6_disable_forwarding,
                 (ipv6_disable_forwarding) => update({ ipv6_disable_forwarding }))}
               {identifierSupported && (

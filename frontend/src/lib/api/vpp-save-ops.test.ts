@@ -480,6 +480,11 @@ describe("edit", () => {
       o("set_loopback_vif_address", "5:dhcp"),
     ]);
     assert.deepEqual(withDrafts(vppForm("loopback", row), NO_DRAFTS), vppForm("loopback", row));
+    // Merged trimmed and once, like every other add box.
+    const merged = withDrafts(vppForm("loopback", row), { addresses: " 10.0.0.1/24 ", vifAddresses: [" dhcp "] });
+    assert.deepEqual(merged.addresses, ["10.0.0.1/24"]);
+    assert.deepEqual(merged.vifs[0].addresses, ["dhcp"]);
+    assert.deepEqual(withDrafts(merged, { addresses: "10.0.0.1/24", vifAddresses: ["dhcp"] }), merged);
   });
 });
 
@@ -552,11 +557,17 @@ describe("vppProblem", () => {
     assert.equal(problemKey("bonding", row, edit("bonding", row, { mtu: "abc" })), "mtuRange");
   });
 
-  it("description length is counted in characters", () => {
+  it("description length is counted in UTF-8 bytes", () => {
     assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX) })), null);
     assert.deepEqual(vppProblem("loopback", null, createForm("loopback", "vpplo1", { description: "x".repeat(DESCRIPTION_MAX + 1) }), ctx()), {
       key: "descriptionTooLong", values: { max: DESCRIPTION_MAX },
     });
+    // 85 CJK characters are 255 bytes; 86 are 258 and the lab refuses them.
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "中".repeat(85) })), null);
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { description: "中".repeat(86) })), "descriptionTooLong");
+    const vif = (description: string) => ({ ...emptyVifForm("1"), description });
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif("中".repeat(85))] })), null);
+    assert.equal(problemKey("loopback", null, createForm("loopback", "vpplo1", { vifs: [vif("中".repeat(86))] })), "vifDescriptionTooLong");
   });
 
   it("mac: format, and a bond mac must be unicast", () => {

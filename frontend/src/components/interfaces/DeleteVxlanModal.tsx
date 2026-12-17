@@ -11,9 +11,10 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { AlertTriangle, Loader2 } from "lucide-react";
 import { vxlanService, type VxlanInterface } from "@/lib/api/vxlan";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface DeleteVxlanModalProps {
   open: boolean;
@@ -45,7 +46,7 @@ export function DeleteVxlanModal({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("delete.failed"));
+      setError(caughtMessage(err, t("delete.failed")));
     } finally {
       setLoading(false);
     }
@@ -80,11 +81,7 @@ export function DeleteVxlanModal({
           </AlertDialogDescription>
         </AlertDialogHeader>
 
-        {error && (
-          <div className="rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-            <pre className="text-sm text-destructive whitespace-pre-wrap">{error}</pre>
-          </div>
-        )}
+        <FormErrorLine message={error} />
 
         <AlertDialogFooter>
           <Button

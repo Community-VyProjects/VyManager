@@ -3,19 +3,19 @@ VTI (Virtual Tunnel Interface) Batch Builder
 
 Provides all batch operations for VTI interfaces (`interfaces vti vtiN`).
 VTI interfaces are XFRM-based tunnel interfaces typically used with IPsec.
-Supported on both VyOS 1.4 and 1.5 with identical feature sets.
 """
 
-from typing import Dict, Any
+from typing import Any, Dict, List, cast
 from vyos_mappers import CommandMapperRegistry
 from vyos_builders.base import BatchBuilder
+from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 
 
 class VtiInterfaceBuilderMixin(BatchBuilder):
     """Complete batch builder for VTI interface operations."""
 
     _INTERNAL_BUILDER_METHODS = frozenset({
-        "add_set", "add_delete", "clear",
+        "add_set", "add_delete", "add_multiple_sets", "clear",
         "get_operations", "operation_count", "is_empty", "get_capabilities",
     })
 
@@ -28,99 +28,75 @@ class VtiInterfaceBuilderMixin(BatchBuilder):
     # Core batch helpers
     # =========================================================================
 
+    def add_multiple_sets(self, paths: List[List[str]]) -> "VtiInterfaceBuilderMixin":
+        for path in paths:
+            self.add_set(path)
+        return self
+
     def clear(self) -> None:
         self._operations = []
 
     def operation_count(self) -> int:
         return len(self._operations)
 
-    def _mapper(self):
-        return self.mappers[self.interface_mapper_key]
+    def _mapper(self) -> VtiInterfaceMapper:
+        return cast(VtiInterfaceMapper, self.mappers[self.interface_mapper_key])
 
     # =========================================================================
     # Capabilities
     # =========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        is_v15 = "1.5" in self.version or "latest" in self.version
-        is_v14 = not is_v15
+        mapper = self._mapper()
         return {
             "version": self.version,
-            "version_info": {
-                "is_1_4": is_v14,
-                "is_1_5": is_v15,
-            },
-            "supported": True,
-            "interface_naming": "vtiN (e.g., vti0, vti1)",
             "features": {
-                "address": {
-                    "supported": True,
-                    "description": "IPv4/IPv6 address assignment",
-                    "multi": True,
+                "address": {"supported": True, "description": "IPv4/IPv6 address assignment"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
                 },
-                "description": {
-                    "supported": True,
-                    "description": "Interface description (max 255 chars)",
-                },
-                "disable": {
-                    "supported": True,
-                    "description": "Administratively disable the interface",
-                },
-                "mtu": {
-                    "supported": True,
-                    "description": "MTU (68-16000 bytes, default 1500)",
-                },
-                "vrf": {
-                    "supported": True,
-                    "description": "VRF instance assignment",
-                },
-                "redirect": {
-                    "supported": True,
-                    "description": "Redirect incoming packets to another interface",
-                },
-                "mirror": {
-                    "supported": True,
-                    "description": "Mirror ingress/egress traffic to a destination interface",
-                    "directions": ["ingress", "egress"],
-                },
-                "ip": {
-                    "supported": True,
-                    "description": "IPv4 routing parameters",
-                    "options": [
-                        "adjust_mss",
-                        "arp_cache_timeout",
-                        "disable_arp_filter",
-                        "disable_forwarding",
-                        "enable_arp_accept",
-                        "enable_arp_announce",
-                        "enable_arp_ignore",
-                        "enable_directed_broadcast",
-                        "enable_proxy_arp",
-                        "proxy_arp_pvlan",
-                        "source_validation",
-                    ],
-                },
-                "ipv6": {
-                    "supported": True,
-                    "description": "IPv6 routing parameters",
-                    "options": [
-                        "accept_dad",
-                        "address_autoconf",
-                        "address_eui64",
-                        "address_no_default_link_local",
-                        "adjust_mss",
-                        "base_reachable_time",
-                        "disable_forwarding",
-                        "dup_addr_detect_transmits",
-                        "source_validation",
-                    ],
-                },
+                "description": {"supported": True, "description": "Interface description"},
+                "disable": {"supported": True, "description": "Administratively disable interface"},
+                "mtu": {"supported": True, "description": "MTU configuration (68-16000)"},
+                "vrf": {"supported": True, "description": "VRF instance assignment"},
+                "redirect": {"supported": True, "description": "Redirect incoming packets to destination interface"},
+                "mirror": {"supported": True, "description": "Mirror ingress/egress traffic"},
+                "ip_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value"},
+                "ip_arp_cache_timeout": {"supported": True, "description": "ARP cache entry timeout (1-86400)"},
+                "ip_disable_arp_filter": {"supported": True, "description": "Disable ARP filter"},
+                "ip_disable_forwarding": {"supported": True, "description": "Disable IPv4 forwarding"},
+                "ip_enable_arp_accept": {"supported": True, "description": "Enable ARP accept"},
+                "ip_enable_arp_announce": {"supported": True, "description": "Enable ARP announce"},
+                "ip_enable_arp_ignore": {"supported": True, "description": "Enable ARP ignore"},
+                "ip_enable_directed_broadcast": {"supported": True, "description": "Enable directed broadcast forwarding"},
+                "ip_enable_proxy_arp": {"supported": True, "description": "Enable proxy-arp"},
+                "ip_proxy_arp_pvlan": {"supported": True, "description": "Enable private VLAN proxy ARP"},
+                "ip_source_validation": {"supported": True, "description": "Source validation (strict/loose/disable)"},
+                "ipv6_accept_dad": {"supported": True, "description": "Accept Duplicate Address Detection (0/1/2)"},
+                "ipv6_address_autoconf": {"supported": True, "description": "SLAAC auto-configuration"},
+                "ipv6_address_eui64": {"supported": True, "description": "IPv6 EUI-64 address generation"},
+                "ipv6_address_no_default_link_local": {"supported": True, "description": "Remove default link-local address"},
+                "ipv6_adjust_mss": {"supported": True, "description": "Adjust TCP MSS value for IPv6"},
+                "ipv6_base_reachable_time": {"supported": True, "description": "Base reachable time (1-86400)"},
+                "ipv6_disable_forwarding": {"supported": True, "description": "Disable IPv6 forwarding"},
+                "ipv6_dup_addr_detect_transmits": {"supported": True, "description": "DAD NS message count"},
+                "ipv6_source_validation": {"supported": True, "description": "IPv6 source validation (strict/loose/disable)"},
             },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+            },
+            "defaults": mapper.default_values(),
         }
 
     # =========================================================================
     # Interface lifecycle
     # =========================================================================
+
+    def set_interface(self, interface: str) -> "VtiInterfaceBuilderMixin":
+        """Create the bare tag node (an interface with no other leaves commits)."""
+        return self.add_set(self._mapper().get_interface(interface))
 
     def delete_interface(self, interface: str) -> "VtiInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_interface(interface))
@@ -175,6 +151,10 @@ class VtiInterfaceBuilderMixin(BatchBuilder):
     # =========================================================================
     # Mirror
     # =========================================================================
+
+    def delete_mirror(self, interface: str) -> "VtiInterfaceBuilderMixin":
+        """Delete the whole ``mirror`` node; a bare ``mirror {}`` still blocks redirect."""
+        return self.add_delete(self._mapper().get_mirror_path(interface))
 
     def set_mirror_ingress(self, interface: str, destination: str) -> "VtiInterfaceBuilderMixin":
         return self.add_set(self._mapper().get_mirror_ingress(interface, destination))

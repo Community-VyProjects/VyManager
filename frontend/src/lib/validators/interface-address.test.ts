@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { ipv6Network, isInterfaceAddress } from "./interface-address";
+import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "./interface-address";
 
 // `/usr/libexec/vyos/validators/interface-address` on the 1.5 lab: true = exit 0 (accepted).
 const LAB: [string, boolean][] = [
@@ -72,6 +72,15 @@ describe("ipv6Network", () => {
   it("returns null for a host address, IPv4, and a value without a prefix", () => {
     for (const value of ["2001:db8::5/64", "2001:db8:5::1/127", "192.0.2.0/24", "2001:db8::"]) {
       assert.equal(ipv6Network(value), null, value);
+    }
+  });
+});
+
+describe("ipv6NetworkBelowHostRoute", () => {
+  it("is an IPv6 network address below /127, never a /127 pair, a host or IPv4", () => {
+    for (const value of ["2001:db8:5::/64", "2001:db8::/126", "::/0"]) assert.equal(ipv6NetworkBelowHostRoute(value), true, value);
+    for (const value of ["2001:db8:5::/127", "2001:db8::5/64", "2001:db8::1/128", "192.0.2.0/24"]) {
+      assert.equal(ipv6NetworkBelowHostRoute(value), false, value);
     }
   });
 });

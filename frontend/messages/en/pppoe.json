@@ -19,7 +19,7 @@
     "errors": {
       "namePattern": "Name must be pppoe0, pppoe1, etc.",
       "nameExists": "Interface {name} already exists",
-      "descriptionTooLong": "Description must be at most {max} characters",
+      "descriptionTooLong": "Description must be at most {max} bytes",
       "sourceInterfaceRequired": "Source interface is required",
       "accessConcentratorInvalid": "Access concentrator may only contain letters, digits, hyphens and underscores",
       "serviceNameInvalid": "Service name may only contain letters and digits",
@@ -41,8 +41,8 @@
       "hostUniqInvalid": "Host-Uniq must be 1 to {max} hex byte pairs",
       "onDemandWithVrf": "Connect on demand cannot be used together with a VRF",
       "defaultRouteDistanceRange": "Default route distance must be between {min} and {max}",
-      "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}",
-      "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}",
+      "ipAdjustMssRange": "IPv4 adjust MSS must be between {min} and {max}, or {keyword}",
+      "ipv6AdjustMssRange": "IPv6 adjust MSS must be between {min} and {max}, or {keyword}",
       "interfaceIdentifierInvalid": "Interface identifier must look like ::h[:h[:h[:h]]]",
       "duidInvalid": "DUID must be hex byte pairs separated by colons",
       "pdInstanceRequired": "A prefix delegation instance has no id. Enter the id or remove the instance",
@@ -87,9 +87,6 @@
     "noPeerDns": "Do not use peer-provided DNS servers"
   },
   "ip": {
-    "adjustMss": "Adjust MSS",
-    "mssClamp": "Clamp to path MTU",
-    "mssCustom": "Custom MSS value",
     "disableIpv4Forwarding": "Disable IPv4 forwarding on this interface",
     "sourceValidation": "Source Validation",
     "sourceValidationOptions": {

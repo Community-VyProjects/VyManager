@@ -156,9 +156,6 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
     def get_ip_adjust_mss(self, interface: str, mss: str) -> List[str]:
         return self._base(interface) + ["ip", "adjust-mss", mss]
 
-    def get_ip_adjust_mss_clamp_mss_to_pmtu(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ip", "adjust-mss", "clamp-mss-to-pmtu"]
-
     def get_ip_adjust_mss_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ip", "adjust-mss"]
 
@@ -219,9 +216,6 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
 
     def get_ipv6_adjust_mss(self, interface: str, mss: str) -> List[str]:
         return self._base(interface) + ["ipv6", "adjust-mss", mss]
-
-    def get_ipv6_adjust_mss_clamp_mss_to_pmtu(self, interface: str) -> List[str]:
-        return self._base(interface) + ["ipv6", "adjust-mss", "clamp-mss-to-pmtu"]
 
     def get_ipv6_adjust_mss_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "adjust-mss"]
@@ -371,6 +365,18 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
 
     def source_validation_values(self) -> List[str]:
         return ["strict", "loose", "disable"]
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    def ipv6_accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults both versions share (``help: ... (default: N)``)."""
+        return {"mtu": "1460", "mka_priority": "255"}
 
     # ========================================================================
     # Config Parsing Methods (for READ operations)

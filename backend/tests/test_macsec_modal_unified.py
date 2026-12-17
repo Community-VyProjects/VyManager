@@ -28,9 +28,9 @@ def test_unified_modal_has_existing_and_both_ops():
     text = (COMP / "MacsecModal.tsx").read_text()
     assert "existing?: MacsecInterface | null" in text
     assert "const isEdit = !!existing" in text
-    assert "macsecService.updateInterface(original, draft, capabilities)" in text
-    assert "macsecService.createInterface(draft, capabilities)" in text
-    assert "macsecSaveProblem(original, draft, capabilities, existingInterfaces)" in text
+    assert "macsecService.updateInterface(original, saved, capabilities)" in text
+    assert "macsecService.createInterface(saved, capabilities)" in text
+    assert "macsecSaveProblem(original, saved, capabilities, existingInterfaces)" in text
     assert "disabled={isEdit}" in text
     assert en_message(REPO, "macsec.json", "modal.errors.updateFailed") == "Failed to update MACsec interface"
     assert en_message(REPO, "macsec.json", "modal.errors.createFailed") == "Failed to create MACsec interface"

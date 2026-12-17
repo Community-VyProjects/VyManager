@@ -16,6 +16,10 @@ class VxlanMapperV1_5(VxlanMapper):
     def supports_gpe(self) -> bool:
         return True
 
+    def address_allows_ipv6_network(self) -> bool:
+        """1.5 validates ``address`` as ``interface-address`` (2001:db8::/64 commits)."""
+        return True
+
     def get_ipv6_address_interface_identifier(self, name: str, value: str) -> List[str]:
         return self._base(name) + ["ipv6", "address", "interface-identifier", value]
 

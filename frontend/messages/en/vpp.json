@@ -43,7 +43,7 @@
   },
   "validation": {
     "namePattern": "The interface name must look like {example}.",
-    "descriptionTooLong": "Description must be at most {max} characters.",
+    "descriptionTooLong": "Description must be at most {max} bytes.",
     "macInvalid": "MAC address is not valid.",
     "macMulticast": "A bond MAC address must be unicast.",
     "remoteRequired": "Remote IP is required.",
@@ -65,7 +65,7 @@
     "vifIdRequired": "Every VIF needs a VLAN ID.",
     "vifIdRange": "VIF {vlan}: the VLAN ID must be a whole number from {min} to {max}.",
     "vifIdDuplicate": "VLAN ID {vlan} is used by more than one VIF.",
-    "vifDescriptionTooLong": "VIF {vlan}: description must be at most {max} characters.",
+    "vifDescriptionTooLong": "VIF {vlan}: description must be at most {max} bytes.",
     "vifMtuRange": "VIF {vlan}: MTU must be a whole number from {min} to {max}.",
     "vifAddressInvalid": "VIF {vlan}: {value} is not an IP address with a prefix length or an allowed keyword.",
     "vifInFeature": "VIF {vlan} ({held}) is used by a VPP feature (NAT, ACL, IPFIX or sFlow) and cannot be removed.",

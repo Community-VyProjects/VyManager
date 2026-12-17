@@ -386,13 +386,18 @@ class VxlanBatchBuilder(BatchBuilder):
     # ========================================================================
 
     def get_capabilities(self) -> Dict[str, Any]:
-        nodes = self._mapper().versioned_interface_nodes()
+        mapper = self._mapper()
+        nodes = mapper.versioned_interface_nodes()
 
         return {
             "version": self.version,
             "features": {
                 "vxlan": {"supported": True, "description": "VXLAN interface configuration"},
                 "address": {"supported": True, "description": "IP address assignment (multi-value)"},
+                "address_ipv6_network": {
+                    "supported": mapper.address_allows_ipv6_network(),
+                    "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+                },
                 "description": {"supported": True, "description": "Interface description"},
                 "disable": {"supported": True, "description": "Administratively disable interface"},
                 "gpe": {"supported": self._mapper().supports_gpe(), "description": "Generic Protocol Extension (VXLAN-GPE)"},
@@ -420,4 +425,10 @@ class VxlanBatchBuilder(BatchBuilder):
                 "vni": {"supported": True, "description": "Virtual Network Identifier (0-16777214)"},
                 "vrf": {"supported": True, "description": "VRF instance binding"},
             },
+            "values": {
+                "source_validation": mapper.source_validation_values(),
+                "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
+                "parameters_ip_df": mapper.parameters_ip_df_values(),
+            },
+            "defaults": mapper.default_values(),
         }

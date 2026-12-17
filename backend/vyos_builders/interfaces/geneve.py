@@ -104,6 +104,7 @@ class GeneveInterfaceBuilderMixin(BatchBuilder):
                 "parameters_ip_df": mapper.parameters_ip_df_values(),
                 "ipv6_accept_dad": mapper.ipv6_accept_dad_values(),
             },
+            "defaults": mapper.default_values(),
         }
 
     # ========================================================================

@@ -21,9 +21,11 @@ import type {
 import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
 import { isIPAddressLeaf } from "./ip-address-leaf";
 import { isInterfaceAddress } from "../validators/interface-address";
-import { IPV6_MIN_MTU } from "./vxlan-save-ops";
+import { IPV6_MIN_MTU } from "../validators/ipv6-min-mtu";
 import { isValidMACAddress } from "../validators/firewall";
 import { inRange, type NumberRange } from "../validators/number-range";
+import { utf8Length } from "../validators/utf8-length";
+import { withPendingValue } from "../multi-value-pending";
 
 // ============================================================================
 // Lab bounds (node.def on 1.5; 1.4 has no `interfaces vpp`)
@@ -45,6 +47,7 @@ export function vppMtuRange(subType: VppSubType): NumberRange {
 export const VLAN_ID_RANGE: NumberRange = { min: 0, max: 4094 };
 export const GRE_KEY_RANGE: NumberRange = { min: 0, max: 4294967295 };
 export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
+/** `description` (interface and vif) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 /** An xconnect joins exactly two interfaces (conf_mode verify). */
 export const XCONNECT_MEMBER_COUNT = 2;
@@ -207,13 +210,12 @@ export interface VppDrafts {
 
 export const NO_DRAFTS: VppDrafts = { addresses: "", vifAddresses: [] };
 
-/** The form with each pending add-box text appended to its list. */
+/** The form with each pending add-box text merged into its list. */
 export function withDrafts(form: VppForm, drafts: VppDrafts): VppForm {
-  const add = (values: string[], draft: string | undefined) => (draft && draft.trim() ? [...values, draft] : values);
   return {
     ...form,
-    addresses: add(form.addresses, drafts.addresses),
-    vifs: form.vifs.map((v, i) => ({ ...v, addresses: add(v.addresses, drafts.vifAddresses[i]) })),
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    vifs: form.vifs.map((v, i) => ({ ...v, addresses: withPendingValue(v.addresses, drafts.vifAddresses[i] ?? "") })),
   };
 }
 
@@ -613,9 +615,6 @@ function problem(key: VppProblemKey, values?: Record<string, string | number>): 
 
 const bounds = (range: NumberRange) => ({ min: range.min, max: range.max });
 
-/** Length in code points, as the lab's `.{0,255}` counts. */
-const length = (value: string) => [...value].length;
-
 /** A unicast MAC: the group bit of the first octet is clear. */
 function isUnicastMac(value: string): boolean {
   return (parseInt(value.slice(0, 2), 16) & 1) === 0;
@@ -668,7 +667,7 @@ function vifProblem(vifs: VppVifForm[], ctx: VppSaveContext): VppProblem | null 
     if (!inRange(v.vlan_id, VLAN_ID_RANGE)) return problem("vifIdRange", { vlan: v.vlan_id, ...bounds(VLAN_ID_RANGE) });
     if (seen.has(v.vlan_id)) return problem("vifIdDuplicate", { vlan: v.vlan_id });
     seen.add(v.vlan_id);
-    if (length(v.description) > DESCRIPTION_MAX) {
+    if (utf8Length(v.description) > DESCRIPTION_MAX) {
       return problem("vifDescriptionTooLong", { vlan: v.vlan_id, max: DESCRIPTION_MAX });
     }
     if (!inRange(v.mtu, MTU_RANGE)) return problem("vifMtuRange", { vlan: v.vlan_id, ...bounds(MTU_RANGE) });
@@ -699,7 +698,7 @@ export function vppProblem(
     // Names are unique across every VPP sub-type.
     if (configuredNames(ctx.rows, ALL_VPP_SUB_TYPES).includes(n.name)) return problem("nameExists", { name: n.name });
   }
-  if (length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   const mtuRange = vppMtuRange(subType);
   if (!inRange(n.mtu, mtuRange)) return problem("mtuRange", bounds(mtuRange));
   if (has("mac") && n.mac) {

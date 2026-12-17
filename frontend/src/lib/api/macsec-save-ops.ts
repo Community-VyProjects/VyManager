@@ -16,8 +16,18 @@ import type {
   MacsecCapabilities,
   MacsecInterface,
 } from "./macsec";
-import { isValidIPv4, isValidIPv4CIDR, isValidIPv6CIDR } from "../validators/firewall";
+import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
+import { isEui64Prefix } from "../validators/eui64-prefix";
+import { isInterfaceIdentifier } from "../validators/interface-identifier";
+import { inRange, type NumberRange } from "../validators/number-range";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { IPV6_MIN_MTU, mtuBelowIpv6Minimum, type Ipv6MtuState } from "../validators/ipv6-min-mtu";
+import { withPendingValue } from "../multi-value-pending";
+import { utf8Length } from "../validators/utf8-length";
+import { isMacAddress } from "./ethernet-save-ops";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 
 /** Keys load from GET /config as this mask; the save never sends it. */
 export const MASKED_SECRET = "***";
@@ -26,45 +36,31 @@ export const MASKED_SECRET = "***";
 // Lab bounds (node.def syntax and val_help on 1.4 and 1.5)
 // ============================================================================
 
-export interface NumericRange {
-  min: number;
-  /** Absent when the leaf has no upper bound. */
-  max?: number;
-}
-
-export const MTU_RANGE = { min: 68, max: 16000 } satisfies NumericRange;
-export const REPLAY_WINDOW_RANGE = { min: 0, max: 4294967295 } satisfies NumericRange;
-export const MKA_PRIORITY_RANGE = { min: 0, max: 255 } satisfies NumericRange;
-export const ADJUST_MSS_RANGE = { min: 536, max: 65535 } satisfies NumericRange;
-export const ARP_CACHE_TIMEOUT_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const BASE_REACHABLE_TIME_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const DAD_TRANSMITS_RANGE: NumericRange = { min: 0 };
-export const DEFAULT_ROUTE_DISTANCE_RANGE = { min: 1, max: 255 } satisfies NumericRange;
-export const PD_ID_RANGE: NumericRange = { min: 0 };
-export const PD_LENGTH_RANGE = { min: 32, max: 64 } satisfies NumericRange;
-export const PD_ADDRESS_RANGE: NumericRange = { min: 0 };
-export const PD_SLA_ID_RANGE = { min: 0, max: 65535 } satisfies NumericRange;
+export const MTU_RANGE: NumberRange = { min: 68, max: 16000 };
+export const REPLAY_WINDOW_RANGE: NumberRange = { min: 0, max: 4294967295 };
+export const MKA_PRIORITY_RANGE: NumberRange = { min: 0, max: 255 };
+export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
+export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
+export const DEFAULT_ROUTE_DISTANCE_RANGE: NumberRange = { min: 1, max: 255 };
+export const PD_ID_RANGE: NumberRange = { min: 0, max: 4294967295 };
+export const PD_LENGTH_RANGE: NumberRange = { min: 32, max: 64 };
+export const PD_ADDRESS_RANGE: NumberRange = { min: 0, max: 4294967295 };
+export const PD_SLA_ID_RANGE: NumberRange = { min: 0, max: 65535 };
+/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 export const PEER_NAME_MAX = 100;
 
-/** `ipv6 accept-dad` values (val_help 0, 1, 2). */
-export const ACCEPT_DAD_VALUES = ["0", "1", "2"];
-/** The `adjust-mss` keyword beside a number. */
-export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
 /** `source-interface` is `list_interfaces --type ethernet`. */
 export const SOURCE_INTERFACE_TYPE = "ethernet";
 
 export const INTERFACE_NAME_RE = /^macsec[0-9]+$/;
 const SECRET_RE = /^([A-Fa-f0-9]{32}|[A-Fa-f0-9]{64})$/;
 const CKN_RE = /^[A-Fa-f0-9]{2,64}$/;
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
 const PEER_NAME_RE = new RegExp(`^[^ :]{1,${PEER_NAME_MAX}}$`);
-const INTERFACE_IDENTIFIER_RE = /^::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}$/;
 const DHCP_TEXT_RE = /^[-_a-zA-Z0-9.\s]+$/;
 const HEX_COLON_RE = /^([0-9A-Fa-f]{2}:){2,}[0-9A-Fa-f]{2}$/;
 const HOST_NAME_RE = /^[A-Za-z0-9][-.A-Za-z0-9]*[A-Za-z0-9]$/;
 const DUID_RE = /^([0-9A-Fa-f]{2}:){0,127}[0-9A-Fa-f]{2}$/;
-const CIDR_LENGTH_RE = /\/(0|[1-9]\d{0,2})$/;
 
 /** Hex digits a key needs with `encrypt` on, by cipher. */
 const KEY_HEX_LENGTH: Record<string, number> = { "gcm-aes-128": 32, "gcm-aes-256": 64 };
@@ -182,6 +178,8 @@ type Caps = MacsecCapabilities | null | undefined;
 /** 1.5-only leaves the screen offers only when the device has them. */
 export type MacsecVersionedFeature =
   | "ipv6_address_interface_identifier"
+  /** Whether `address` takes an IPv6 network address (all-zero host bits): 1.4's `ip-host` refuses it. */
+  | "address_ipv6_network"
   | "dhcpv6_options_no_request_dns"
   | "dhcpv6_options_no_request_domain_name";
 
@@ -189,12 +187,14 @@ export function macsecSupports(caps: Caps, flag: MacsecVersionedFeature): boolea
   return caps?.features?.[flag]?.supported === true;
 }
 
-export function macsecCipherValues(caps: Caps): string[] {
-  return caps?.values?.cipher || [];
+/** An enumerated leaf's values on this device (empty until capabilities load). */
+export function macsecValues(caps: Caps, leaf: keyof MacsecCapabilities["values"]): string[] {
+  return caps?.values?.[leaf] || [];
 }
 
-export function macsecSourceValidationValues(caps: Caps): string[] {
-  return caps?.values?.source_validation || [];
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function macsecDefault(caps: Caps, leaf: keyof MacsecCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
 }
 
 /** First `macsecN` that no configured interface uses. */
@@ -307,7 +307,7 @@ export function macsecDraft(
     addresses: addresses.filter((a) => a !== "dhcp" && a !== "dhcpv6"),
     dhcp: addresses.includes("dhcp"),
     dhcpv6: addresses.includes("dhcpv6"),
-    cipher: existing ? s(sec?.cipher) : macsecCipherValues(caps)[0] || "",
+    cipher: existing ? s(sec?.cipher) : macsecValues(caps, "cipher")[0] || "",
     encrypt: existing ? sec?.encrypt ?? false : true,
     replay_window: s(sec?.replay_window),
     mode: sec?.static ? "static" : "mka",
@@ -385,6 +385,25 @@ export function macsecDraft(
     mirror_ingress: s(existing?.mirror_ingress),
     mirror_egress: s(existing?.mirror_egress),
     redirect: s(existing?.redirect),
+  };
+}
+
+/** Text typed into a list's add box but never added; merged into the list on save. */
+export interface MacsecDrafts {
+  addresses: string;
+  dhcp_reject: string;
+  ipv6_address_eui64: string;
+}
+
+export const NO_DRAFTS: MacsecDrafts = { addresses: "", dhcp_reject: "", ipv6_address_eui64: "" };
+
+/** The draft with each pending add-box text merged into its list. */
+export function withDrafts(draft: MacsecDraft, drafts: MacsecDrafts): MacsecDraft {
+  return {
+    ...draft,
+    addresses: withPendingValue(draft.addresses, drafts.addresses),
+    dhcp_options: { ...draft.dhcp_options, reject: withPendingValue(draft.dhcp_options.reject, drafts.dhcp_reject) },
+    ipv6: { ...draft.ipv6, address_eui64: withPendingValue(draft.ipv6.address_eui64, drafts.ipv6_address_eui64) },
   };
 }
 
@@ -607,14 +626,6 @@ function multi(ops: MacsecBatchOperation[], setOp: string, deleteOp: string, bef
   for (const v of after) if (!before.includes(v)) ops.push(op(setOp, v));
 }
 
-/** `adjust-mss`: a number or the clamp keyword, which has its own op. */
-function adjustMss(ops: MacsecBatchOperation[], family: "ip" | "ipv6", before: string, after: string): void {
-  if (before === after) return;
-  if (!after) ops.push(op(`delete_${family}_adjust_mss`));
-  else if (after === CLAMP_MSS_TO_PMTU) ops.push(op(`set_${family}_adjust_mss_clamp_to_pmtu`));
-  else ops.push(op(`set_${family}_adjust_mss`, after));
-}
-
 /** A section's leaf ops, or its one delete when the edit leaves it without a leaf. */
 function section(ops: MacsecBatchOperation[], leafOps: MacsecBatchOperation[], deleteOp: string, beforeEmpty: boolean, afterEmpty: boolean): void {
   if (afterEmpty && !beforeEmpty) ops.push(op(deleteOp));
@@ -653,7 +664,7 @@ function dhcpv6Empty(o: Norm["dhcpv6Options"], pd: Norm["pd"]): boolean {
 
 function ipOps(before: MacsecIpDraft, after: MacsecIpDraft): MacsecBatchOperation[] {
   const ops: MacsecBatchOperation[] = [];
-  adjustMss(ops, "ip", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ip_adjust_mss", "delete_ip_adjust_mss", [], before.adjust_mss, after.adjust_mss);
   leaf(ops, "set_ip_arp_cache_timeout", "delete_ip_arp_cache_timeout", [], before.arp_cache_timeout, after.arp_cache_timeout);
   flag(ops, "set_ip_disable_arp_filter", "delete_ip_disable_arp_filter", [], before.disable_arp_filter, after.disable_arp_filter);
   flag(ops, "set_ip_disable_forwarding", "delete_ip_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
@@ -676,7 +687,7 @@ function ipv6Ops(before: MacsecIpv6Draft, after: MacsecIpv6Draft): MacsecBatchOp
     before.address_no_default_link_local, after.address_no_default_link_local);
   leaf(ops, "set_ipv6_address_interface_identifier", "delete_ipv6_address_interface_identifier", [],
     before.address_interface_identifier, after.address_interface_identifier);
-  adjustMss(ops, "ipv6", before.adjust_mss, after.adjust_mss);
+  leaf(ops, "set_ipv6_adjust_mss", "delete_ipv6_adjust_mss", [], before.adjust_mss, after.adjust_mss);
   leaf(ops, "set_ipv6_base_reachable_time", "delete_ipv6_base_reachable_time", [], before.base_reachable_time, after.base_reachable_time);
   flag(ops, "set_ipv6_disable_forwarding", "delete_ipv6_disable_forwarding", [], before.disable_forwarding, after.disable_forwarding);
   leaf(ops, "set_ipv6_dup_addr_detect_transmits", "delete_ipv6_dup_addr_detect_transmits", [],
@@ -839,6 +850,7 @@ export type MacsecProblemKey =
   | "sourceRequired"
   | "descriptionTooLong"
   | "mtuRange"
+  | "mtuNeedsIpv6Off"
   | "addressInvalid"
   | "cipherRequired"
   | "replayWindowRange"
@@ -896,30 +908,13 @@ function problem(key: MacsecProblemKey, values?: Record<string, string | number>
   return values ? { key, values } : { key };
 }
 
-/** Digits only (no `1.5`, `1e1`), inside the range. */
-export function inRange(value: string, range: NumericRange): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  const n = Number(value);
-  return n >= range.min && (range.max === undefined || n <= range.max);
-}
-
-function bounds(range: NumericRange): Record<string, number> {
-  return range.max === undefined ? { min: range.min } : { min: range.min, max: range.max };
+function bounds(range: NumberRange): Record<string, number> {
+  return { min: range.min, max: range.max };
 }
 
 /** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumericRange, key: MacsecProblemKey, extra: Record<string, string> = {}): MacsecProblem | null {
-  return value && !inRange(value, range) ? problem(key, { ...extra, ...bounds(range) }) : null;
-}
-
-function adjustMssProblem(value: string, key: MacsecProblemKey): MacsecProblem | null {
-  if (value === CLAMP_MSS_TO_PMTU) return null;
-  return rangeProblem(value, ADJUST_MSS_RANGE, key);
-}
-
-function isAddress(value: string): boolean {
-  if (!CIDR_LENGTH_RE.test(value)) return false;
-  return value.includes(":") ? isValidIPv6CIDR(value) : isValidIPv4CIDR(value);
+function rangeProblem(value: string, range: NumberRange, key: MacsecProblemKey, extra: Record<string, string> = {}): MacsecProblem | null {
+  return inRange(value, range) ? null : problem(key, { ...extra, ...bounds(range) });
 }
 
 function dhcpTextValid(value: string): boolean {
@@ -991,16 +986,20 @@ function staticProblem(before: Norm, draft: MacsecDraft, after: Norm): MacsecPro
       if (issue) return issue;
     }
     if (!row.mac && !row.disable) return problem("peerMacRequired", { name: row.name });
-    if (row.mac && !MAC_RE.test(row.mac)) return problem("peerMacInvalid", { name: row.name });
+    if (row.mac && !isMacAddress(row.mac)) return problem("peerMacInvalid", { name: row.name });
   }
   return null;
 }
 
-function ipv6Problem(v6: MacsecIpv6Draft): MacsecProblem | null {
+/**
+ * `stored` are the EUI-64 prefixes the device already holds: they were committed there, so
+ * only added ones get the check one version's validator is stricter about.
+ */
+function ipv6Problem(v6: MacsecIpv6Draft, stored: string[]): MacsecProblem | null {
   for (const prefix of v6.address_eui64) {
-    if (!isValidIPv6CIDR(prefix) || !prefix.endsWith("/64")) return problem("eui64Invalid", { value: prefix });
+    if (!stored.includes(prefix) && !isEui64Prefix(prefix)) return problem("eui64Invalid", { value: prefix });
   }
-  if (v6.address_interface_identifier && !INTERFACE_IDENTIFIER_RE.test(v6.address_interface_identifier)) {
+  if (v6.address_interface_identifier && !isInterfaceIdentifier(v6.address_interface_identifier)) {
     return problem("interfaceIdentifierInvalid");
   }
   return first(
@@ -1016,7 +1015,7 @@ function dhcpProblem(o: MacsecDhcpDraft): MacsecProblem | null {
   if (o.user_class && !dhcpTextValid(o.user_class)) return problem("dhcpUserClassInvalid");
   if (o.vendor_class_id && !dhcpTextValid(o.vendor_class_id)) return problem("dhcpVendorClassIdInvalid");
   for (const value of o.reject) {
-    if (!isValidIPv4(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
+    if (!isIPv4Address(value) && !isIPv4Prefix(value)) return problem("dhcpRejectInvalid", { value });
   }
   return rangeProblem(o.default_route_distance, DEFAULT_ROUTE_DISTANCE_RANGE, "defaultRouteDistanceRange");
 }
@@ -1046,6 +1045,39 @@ function dhcpv6Problem(draft: MacsecDraft, after: Norm): MacsecProblem | null {
   return null;
 }
 
+/** 1.4 (`ip-host`) refuses an IPv6 network address below /127; 1.5 takes it. Unknown capabilities get the 1.4 rule. */
+function ipv6NetworkRefused(value: string, caps: Caps): boolean {
+  return !macsecSupports(caps, "address_ipv6_network") && ipv6NetworkBelowHostRoute(value);
+}
+
+/** The `address` keyword that, like a static IPv6 address, keeps IPv6 on. */
+const DHCPV6_ADDRESS = "dhcpv6";
+
+/** The leaves the MTU rule reads. */
+function ipv6MtuState(n: Norm): Ipv6MtuState {
+  return {
+    mtu: n.mtu,
+    addresses: n.addresses,
+    eui64: n.ipv6.address_eui64,
+    autoconf: n.ipv6.address_autoconf,
+    noDefaultLinkLocal: n.ipv6.address_no_default_link_local,
+    interfaceIdentifier: Boolean(n.ipv6.address_interface_identifier),
+  };
+}
+
+/**
+ * An MTU below the IPv6 minimum commits only with IPv6 off: no default
+ * link-local, and no IPv6 address, `dhcpv6`, EUI-64 prefix, SLAAC or interface
+ * identifier. Checked only when this save changes a leaf the rule reads
+ * (`stored`: the loaded interface, null on create), so a stored state does not
+ * hold an unrelated edit up.
+ */
+function mtuIpv6Problem(stored: Norm | null, n: Norm): MacsecProblem | null {
+  const state = ipv6MtuState(n);
+  if (stored && JSON.stringify(ipv6MtuState(stored)) === JSON.stringify(state)) return null;
+  return mtuBelowIpv6Minimum(state, [DHCPV6_ADDRESS]) ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
+}
+
 /**
  * The first reason the lab would reject this save, or null. `existingNames`
  * are the configured interfaces a create may not reuse.
@@ -1066,12 +1098,16 @@ export function macsecSaveProblem(
     if (existingNames.includes(name)) return problem("nameExists", { name });
   }
   if (!after.source) return problem("sourceRequired");
-  if (after.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (utf8Length(after.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   const basic = rangeProblem(after.mtu, MTU_RANGE, "mtuRange");
   if (basic) return basic;
+  // A value already stored was committed on this device; only added addresses are checked.
   for (const address of after.addresses) {
-    if (address !== "dhcp" && address !== "dhcpv6" && !isAddress(address)) return problem("addressInvalid", { value: address });
+    if (address === "dhcp" || address === "dhcpv6" || before.addresses.includes(address)) continue;
+    if (!isInterfaceAddress(address) || ipv6NetworkRefused(address, caps)) return problem("addressInvalid", { value: address });
   }
+  const mtuIpv6 = mtuIpv6Problem(original ? before : null, after);
+  if (mtuIpv6) return mtuIpv6;
 
   if (!after.cipher) return problem("cipherRequired");
   const replay = rangeProblem(after.replay, REPLAY_WINDOW_RANGE, "replayWindowRange");
@@ -1082,7 +1118,7 @@ export function macsecSaveProblem(
   const ip = first(
     adjustMssProblem(after.ip.adjust_mss, "ipAdjustMssRange"),
     rangeProblem(after.ip.arp_cache_timeout, ARP_CACHE_TIMEOUT_RANGE, "arpCacheTimeoutRange"),
-    ipv6Problem(after.ipv6),
+    ipv6Problem(after.ipv6, before.ipv6.address_eui64),
   );
   if (ip) return ip;
   if (after.dhcp) {

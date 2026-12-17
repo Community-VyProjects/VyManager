@@ -3,11 +3,14 @@ VTI (Virtual Tunnel Interface) Command Mapper
 
 Handles VTI interface commands for VyOS `interfaces vti vtiN`.
 VTI interfaces are XFRM-based tunnel interfaces used with IPsec.
-Provides both command path generation (for writes) and config parsing (for reads).
+Command paths live here; the config walk is ``vti_config_parse``.
 """
 
-from typing import List, Dict, Any
+from typing import Any, Dict, List
 from ..base import BaseFeatureMapper
+
+# The lab tag regex for `interfaces vti <name>` (same on 1.4 and 1.5).
+VTI_NAME_PATTERN = r"vti[0-9]+"
 
 
 class VtiInterfaceMapper(BaseFeatureMapper):
@@ -23,6 +26,34 @@ class VtiInterfaceMapper(BaseFeatureMapper):
 
     def _base(self, interface: str) -> List[str]:
         return ["interfaces", self.interface_type, interface]
+
+    # ========================================================================
+    # Value lists (lab ``allowed:`` / ``val_help`` values, same on 1.4 and 1.5)
+    # ========================================================================
+
+    def source_validation_values(self) -> List[str]:
+        return ["strict", "loose", "disable"]
+
+    def ipv6_accept_dad_values(self) -> List[str]:
+        return ["0", "1", "2"]
+
+    def default_values(self) -> Dict[str, str]:
+        """Lab ``node.def`` defaults both versions share."""
+        return {"mtu": "1500"}
+
+    def address_allows_ipv6_network(self) -> bool:
+        """1.4 validates ``address`` as ``ip-host``: an IPv6 address whose host
+        bits are all zero below /127 is rejected. The 1.5 subclass accepts it."""
+        return False
+
+    # ========================================================================
+    # Config Parsing (for READ operations)
+    # ========================================================================
+
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .vti_config_parse import parse_config as parse_vti_config
+
+        return parse_vti_config(self, full_config)
 
     # ========================================================================
     # Command Path Methods (for WRITE operations)
@@ -66,6 +97,9 @@ class VtiInterfaceMapper(BaseFeatureMapper):
         return self._base(interface) + ["redirect"]
 
     # --- Mirror ---
+    def get_mirror_path(self, interface: str) -> List[str]:
+        return self._base(interface) + ["mirror"]
+
     def get_mirror_ingress(self, interface: str, destination: str) -> List[str]:
         return self._base(interface) + ["mirror", "ingress", destination]
 
@@ -166,87 +200,3 @@ class VtiInterfaceMapper(BaseFeatureMapper):
 
     def get_ipv6_source_validation_path(self, interface: str) -> List[str]:
         return self._base(interface) + ["ipv6", "source-validation"]
-
-    # ========================================================================
-    # Config Parsing Methods (for READ operations)
-    # ========================================================================
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single VTI interface configuration from VyOS."""
-        addresses = []
-        if "address" in config:
-            addr = config["address"]
-            if isinstance(addr, list):
-                addresses = addr
-            elif isinstance(addr, str):
-                addresses = [addr]
-
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_addr_config = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-
-        eui64 = ipv6_addr_config.get("eui64")
-        if isinstance(eui64, str):
-            eui64 = [eui64]
-        elif not isinstance(eui64, list):
-            eui64 = []
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": addresses,
-            "description": config.get("description"),
-            "mtu": config.get("mtu"),
-            "disable": "disable" in config or None,
-            "vrf": config.get("vrf"),
-            "redirect": config.get("redirect"),
-            # Mirror
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-            # IP settings
-            "ip_adjust_mss": ip_config.get("adjust-mss"),
-            "ip_arp_cache_timeout": ip_config.get("arp-cache-timeout"),
-            "ip_disable_arp_filter": "disable-arp-filter" in ip_config or None,
-            "ip_disable_forwarding": "disable-forwarding" in ip_config or None,
-            "ip_enable_arp_accept": "enable-arp-accept" in ip_config or None,
-            "ip_enable_arp_announce": "enable-arp-announce" in ip_config or None,
-            "ip_enable_arp_ignore": "enable-arp-ignore" in ip_config or None,
-            "ip_enable_directed_broadcast": "enable-directed-broadcast" in ip_config or None,
-            "ip_enable_proxy_arp": "enable-proxy-arp" in ip_config or None,
-            "ip_proxy_arp_pvlan": "proxy-arp-pvlan" in ip_config or None,
-            "ip_source_validation": ip_config.get("source-validation"),
-            # IPv6 settings
-            "ipv6_accept_dad": ipv6_config.get("accept-dad"),
-            "ipv6_address_autoconf": "autoconf" in ipv6_addr_config or None,
-            "ipv6_address_eui64": eui64,
-            "ipv6_address_no_default_link_local": "no-default-link-local" in ipv6_addr_config or None,
-            "ipv6_adjust_mss": ipv6_config.get("adjust-mss"),
-            "ipv6_base_reachable_time": ipv6_config.get("base-reachable-time"),
-            "ipv6_disable_forwarding": "disable-forwarding" in ipv6_config or None,
-            "ipv6_dup_addr_detect_transmits": ipv6_config.get("dup-addr-detect-transmits"),
-            "ipv6_source_validation": ipv6_config.get("source-validation"),
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all VTI interfaces."""
-        interfaces = []
-        by_vrf: Dict[str, int] = {}
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-            if interface.get("vrf"):
-                vrf = interface["vrf"]
-                by_vrf[vrf] = by_vrf.get(vrf, 0) + 1
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-            "by_type": {self.interface_type: len(interfaces)},
-            "by_vrf": by_vrf,
-        }

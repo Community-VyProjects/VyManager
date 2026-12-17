@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import { geneveCreateOps, geneveDeleteOps, geneveUpdateOps, type GeneveForm } from "./geneve-save-ops";
 
 // ============================================================================
@@ -74,6 +74,10 @@ export interface GeneveCapabilities {
     parameters_ip_df: string[];
     ipv6_accept_dad: string[];
   };
+  /** Lab `node.def` defaults: the value the device uses while the leaf is unset. */
+  defaults: {
+    port: string;
+  };
 }
 
 export interface VyOSResponse {
@@ -105,7 +109,7 @@ class GeneveService {
   }
 
   /**
-   * Commit one batch; a rejected commit throws its error as an ApiError. An
+   * Commit one batch; a rejected commit throws `rejectedCommit`, whose detail is the device's text. An
    * empty op list has nothing to send, so no POST is made. The page reloads
    * the config after every save.
    */
@@ -118,10 +122,7 @@ class GeneveService {
       interface: interfaceName,
       operations,
     });
-    if (!result.success) {
-      const error: ApiError = { message: result.error || "" };
-      throw error;
-    }
+    if (!result.success) throw rejectedCommit(result);
     return result;
   }
 

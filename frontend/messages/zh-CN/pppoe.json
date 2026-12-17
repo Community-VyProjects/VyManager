@@ -19,7 +19,7 @@
     "errors": {
       "namePattern": "名称必须为 pppoe0、pppoe1 等",
       "nameExists": "接口 {name} 已存在",
-      "descriptionTooLong": "描述最多 {max} 个字符",
+      "descriptionTooLong": "描述最多 {max} 个字节",
       "sourceInterfaceRequired": "源接口为必填项",
       "accessConcentratorInvalid": "接入集中器只能包含字母、数字、连字符和下划线",
       "serviceNameInvalid": "服务名称只能包含字母和数字",
@@ -41,8 +41,8 @@
       "hostUniqInvalid": "Host-Uniq 必须为 1 到 {max} 个十六进制字节对",
       "onDemandWithVrf": "按需拨号不能与 VRF 同时使用",
       "defaultRouteDistanceRange": "默认路由距离必须介于 {min} 到 {max} 之间",
-      "ipAdjustMssRange": "IPv4 调整 MSS 必须介于 {min} 到 {max} 之间",
-      "ipv6AdjustMssRange": "IPv6 调整 MSS 必须介于 {min} 到 {max} 之间",
+      "ipAdjustMssRange": "IPv4 调整 MSS 必须介于 {min} 到 {max} 之间，或为 {keyword}",
+      "ipv6AdjustMssRange": "IPv6 调整 MSS 必须介于 {min} 到 {max} 之间，或为 {keyword}",
       "interfaceIdentifierInvalid": "接口标识符格式必须为 ::h[:h[:h[:h]]]",
       "duidInvalid": "DUID 必须是以冒号分隔的十六进制字节对",
       "pdInstanceRequired": "有一个前缀委派实例没有 ID。请输入 ID 或移除该实例",
@@ -87,9 +87,6 @@
     "noPeerDns": "不使用对端提供的 DNS 服务器"
   },
   "ip": {
-    "adjustMss": "调整 MSS",
-    "mssClamp": "按路径 MTU 钳制",
-    "mssCustom": "自定义 MSS 值",
     "disableIpv4Forwarding": "在此接口上禁用 IPv4 转发",
     "sourceValidation": "源地址验证",
     "sourceValidationOptions": {

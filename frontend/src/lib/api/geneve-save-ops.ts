@@ -11,44 +11,34 @@
  */
 import type { GeneveBatchOperation, GeneveCapabilities, GeneveInterface } from "./geneve";
 import { isIPAddressLeaf } from "./ip-address-leaf";
-import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
+import { ipv6Network, ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isInterfaceIdentifier } from "../validators/interface-identifier";
-import { inRange as inBoundedRange } from "../validators/number-range";
+import { inRange, type NumberRange } from "../validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
+import { adjustMssProblem } from "../validators/adjust-mss";
+import { utf8Length } from "../validators/utf8-length";
+import { withPendingValue } from "../multi-value-pending";
+import { isMacAddress } from "./ethernet-save-ops";
+import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 
 // ============================================================================
 // Lab bounds (node.def val_help on 1.4 and 1.5)
 // ============================================================================
 
-export interface NumericRange {
-  min: number;
-  /** Absent when the leaf has no upper bound. */
-  max?: number;
-}
-
-export const MTU_RANGE = { min: 1200, max: 16000 } satisfies NumericRange;
-/** Below this MTU the device rejects the interface unless IPv6 is off on it. */
-export { IPV6_MIN_MTU };
-export const VNI_RANGE = { min: 0, max: 16777214 } satisfies NumericRange;
-export const PORT_RANGE = { min: 1, max: 65535 } satisfies NumericRange;
-/** The UDP port the device uses when `port` is unset. */
-export const DEFAULT_PORT = "6081";
-export const TOS_RANGE = { min: 0, max: 99 } satisfies NumericRange;
-export const TTL_RANGE = { min: 0, max: 255 } satisfies NumericRange;
-export const ARP_CACHE_TIMEOUT_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const ADJUST_MSS_RANGE = { min: 536, max: 65535 } satisfies NumericRange;
-export const BASE_REACHABLE_TIME_RANGE = { min: 1, max: 86400 } satisfies NumericRange;
-export const DAD_TRANSMITS_RANGE: NumericRange = { min: 0 };
+export const MTU_RANGE: NumberRange = { min: 1200, max: 16000 };
+export const VNI_RANGE: NumberRange = { min: 0, max: 16777214 };
+export const PORT_RANGE: NumberRange = { min: 1, max: 65535 };
+export const TOS_RANGE: NumberRange = { min: 0, max: 99 };
+export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
+export const ARP_CACHE_TIMEOUT_RANGE: NumberRange = { min: 1, max: 86400 };
+export const BASE_REACHABLE_TIME_RANGE: NumberRange = { min: 1, max: 86400 };
+/** `description` is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 /** Largest `parameters ipv6 flowlabel` (20 bits). */
 export const FLOWLABEL_MAX = 0xfffff;
 
-/** The `adjust-mss` keyword beside a number. */
-export const CLAMP_MSS_TO_PMTU = "clamp-mss-to-pmtu";
-
 const INTERFACE_NAME_RE = /^gnv[0-9]+$/;
-const MAC_RE = /^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$/;
 /** The lab `flowlabel` regex (`inherit` aside: the device rejects it at apply). */
 const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 
@@ -66,6 +56,11 @@ export type GeneveVersionedFeature = "ipv6_address_interface_identifier" | "addr
 
 export function geneveSupports(caps: Caps, flag: GeneveVersionedFeature): boolean {
   return caps?.features?.[flag]?.supported === true;
+}
+
+/** The value the device uses while the leaf is unset (empty until capabilities load). */
+export function geneveDefault(caps: Caps, leaf: keyof GeneveCapabilities["defaults"]): string {
+  return caps?.defaults?.[leaf] || "";
 }
 
 /** An enumerated leaf's values on this device (empty until capabilities load). */
@@ -185,13 +180,12 @@ export interface GeneveDrafts {
 
 export const NO_DRAFTS: GeneveDrafts = { addresses: "", ipv6_address_eui64: "" };
 
-/** The form with each pending add-box text appended to its list. */
+/** The form with each pending add-box text merged into its list. */
 export function withDrafts(form: GeneveForm, drafts: GeneveDrafts): GeneveForm {
-  const add = (values: string[], draft: string) => (draft.trim() ? [...values, draft] : values);
   return {
     ...form,
-    addresses: add(form.addresses, drafts.addresses),
-    ipv6_address_eui64: add(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
+    addresses: withPendingValue(form.addresses, drafts.addresses),
+    ipv6_address_eui64: withPendingValue(form.ipv6_address_eui64, drafts.ipv6_address_eui64),
   };
 }
 
@@ -422,24 +416,9 @@ function problem(key: GeneveProblemKey, values?: Record<string, string | number>
   return values ? { key, values } : { key };
 }
 
-/** Digits only (no `1.5`, `1e1`), inside the range. */
-function inRange(value: string, range: NumericRange): boolean {
-  if (range.max !== undefined) return inBoundedRange(value, { min: range.min, max: range.max });
-  return /^\d{1,10}$/.test(value) && Number(value) >= range.min;
-}
-
-function bounds(range: NumericRange): Record<string, number> {
-  return range.max === undefined ? { min: range.min } : { min: range.min, max: range.max };
-}
-
 /** An optional numeric leaf: blank passes, anything else must be in range. */
-function rangeProblem(value: string, range: NumericRange, key: GeneveProblemKey): GeneveProblem | null {
-  return value && !inRange(value, range) ? problem(key, bounds(range)) : null;
-}
-
-function adjustMssProblem(value: string, key: GeneveProblemKey): GeneveProblem | null {
-  if (value === CLAMP_MSS_TO_PMTU) return null;
-  return rangeProblem(value, ADJUST_MSS_RANGE, key);
+function rangeProblem(value: string, range: NumberRange, key: GeneveProblemKey): GeneveProblem | null {
+  return inRange(value, range) ? null : problem(key, { min: range.min, max: range.max });
 }
 
 function first(...checks: (GeneveProblem | null)[]): GeneveProblem | null {
@@ -467,9 +446,8 @@ function flowlabelValid(value: string): boolean {
  * /127; 1.5 takes those but fails at apply on a /127 network.
  */
 function ipv6NetworkRefused(value: string, caps: Caps): boolean {
-  const net = ipv6Network(value);
-  if (!net) return false;
-  return geneveSupports(caps, "address_ipv6_network") ? net.prefix === 127 : net.prefix < 127;
+  if (!geneveSupports(caps, "address_ipv6_network")) return ipv6NetworkBelowHostRoute(value);
+  return ipv6Network(value)?.prefix === 127;
 }
 
 /** The device state a save is checked against, beyond the interface itself. */
@@ -482,7 +460,7 @@ export interface GeneveSaveContext {
 
 /**
  * An MTU below the IPv6 minimum commits only with IPv6 off: no default
- * link-local, and no IPv6 address, EUI-64 prefix or SLAAC.
+ * link-local, and no IPv6 address, EUI-64 prefix, SLAAC or interface identifier.
  */
 function mtuIpv6Problem(n: GeneveForm): GeneveProblem | null {
   const below = mtuBelowIpv6Minimum({
@@ -491,6 +469,7 @@ function mtuIpv6Problem(n: GeneveForm): GeneveProblem | null {
     eui64: n.ipv6_address_eui64,
     autoconf: n.ipv6_address_autoconf,
     noDefaultLinkLocal: n.ipv6_address_no_default_link_local,
+    interfaceIdentifier: Boolean(n.ipv6_address_interface_identifier),
   });
   return below ? problem("mtuNeedsIpv6Off", { min: IPV6_MIN_MTU }) : null;
 }
@@ -515,7 +494,7 @@ export function geneveProblem(
     if (!INTERFACE_NAME_RE.test(n.name)) return problem("namePattern");
     if ((ctx.others ?? []).some((o) => o.name === n.name)) return problem("nameExists", { name: n.name });
   }
-  if (n.description.length > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
+  if (utf8Length(n.description) > DESCRIPTION_MAX) return problem("descriptionTooLong", { max: DESCRIPTION_MAX });
   if (!n.remote) return problem("remoteRequired");
   if (!isIPAddressLeaf(n.remote)) return problem("remoteInvalid", { value: n.remote });
   if (!n.vni) return problem("vniRequired");
@@ -525,7 +504,7 @@ export function geneveProblem(
     rangeProblem(n.mtu, MTU_RANGE, "mtuRange"),
   );
   if (general) return general;
-  if (n.mac && !MAC_RE.test(n.mac)) return problem("macInvalid");
+  if (n.mac && !isMacAddress(n.mac)) return problem("macInvalid");
   if (ctx.bridgeMember && n.vrf) return problem("bridgeMemberVrf");
 
   // Addresses

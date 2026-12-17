@@ -40,7 +40,7 @@ import type {
   WireBatchOperation,
 } from "./types/ethernet";
 import { inRange, type NumberRange } from "../validators/number-range";
-import { ipv6Network, isInterfaceAddress } from "../validators/interface-address";
+import { ipv6NetworkBelowHostRoute, isInterfaceAddress } from "../validators/interface-address";
 import { isEui64Prefix } from "../validators/eui64-prefix";
 import { isIPv4Address } from "../validators/ipv4-address";
 import { isIPv4Prefix } from "../validators/ipv4-prefix";
@@ -982,12 +982,6 @@ const utf8Bytes = (v: string) => new TextEncoder().encode(v).length;
 
 function adjustMssOk(value: string, caps: SubLeafCapabilities): boolean {
   return !value || caps.values.adjust_mss_keywords.includes(value) || (/^\d+$/.test(value) && inRange(value, caps.ranges.adjust_mss));
-}
-
-/** An IPv6 network address (all-zero host bits) below /127; an all-zero-host /127 is a host pair. */
-function ipv6NetworkBelowHostRoute(value: string): boolean {
-  const net = ipv6Network(value);
-  return net !== null && net.prefix < 127;
 }
 
 /** Effective MTU of an interface (ethernet or bond parent) whose `mtu` may be unset. */

@@ -36,6 +36,6 @@ def test_modal_uses_shared_mode_helpers():
     modal = (COMP / "VtiModal.tsx").read_text()
     assert 'from "@/lib/modal-mode"' in modal
     # Identity field is locked through the shared helper, not an ad hoc flag.
-    assert "lockedIdentity(existing, (i) => i.name, name)" in modal
+    assert "lockedIdentity(existing, (i) => i.name, form.name)" in modal
     # The update target name comes from the stored record, not form state.
     assert "modalWriteKind(existing)" in modal
