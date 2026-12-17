@@ -78,7 +78,6 @@ COMMON_CASES = [
     ('set_disable_link_detect', ('tun0',), 'set', ['interfaces', 'tunnel', 'tun0', 'disable-link-detect']),
     ('set_enable_multicast', ('tun0',), 'set', ['interfaces', 'tunnel', 'tun0', 'enable-multicast']),
     ('set_encapsulation', ('tun0', 'gre'), 'set', ['interfaces', 'tunnel', 'tun0', 'encapsulation', 'gre']),
-    ('set_interface', ('tun0',), 'set', ['interfaces', 'tunnel', 'tun0']),
     ('set_interface_address', ('tun0', '192.0.2.1/32'), 'set', ['interfaces', 'tunnel', 'tun0', 'address', '192.0.2.1/32']),
     ('set_interface_description', ('tun0', 'lab'), 'set', ['interfaces', 'tunnel', 'tun0', 'description', 'lab']),
     ('set_interface_disable', ('tun0',), 'set', ['interfaces', 'tunnel', 'tun0', 'disable']),

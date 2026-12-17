@@ -69,10 +69,6 @@ class TunnelInterfaceBuilderMixin(BatchBuilder):
     # Interface lifecycle
     # =========================================================================
 
-    def set_interface(self, interface: str) -> "TunnelInterfaceBuilderMixin":
-        """Create the bare tag node."""
-        return self.add_set(self._mapper().get_interface(interface))
-
     def delete_interface(self, interface: str) -> "TunnelInterfaceBuilderMixin":
         return self.add_delete(self._mapper().get_interface(interface))
 
