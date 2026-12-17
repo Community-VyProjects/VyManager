@@ -8,10 +8,12 @@ import {
   ENCAPLIMIT_RANGE,
   ERSPAN_HW_ID_RANGE,
   ERSPAN_INDEX_RANGE,
+  FLOWLABEL_BOUNDS,
   HOPLIMIT_RANGE,
   KEY_RANGE,
   MTU_RANGE,
   NO_DRAFTS,
+  TCLASS_BOUNDS,
   TOS_RANGE,
   TTL_RANGE,
   nextTunnelName,
@@ -29,6 +31,7 @@ import {
   type TunnelSaveContext,
 } from "./tunnel-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
+import { FLOWLABEL_INHERIT } from "../validators/flowlabel";
 import { tunnelService, type TunnelBatchOperation, type TunnelCapabilities, type TunnelInterface } from "./tunnel";
 import { apiClient } from "./client";
 import { caughtMessage } from "../api-error";
@@ -625,7 +628,7 @@ describe("tunnelProblem", () => {
     assert.equal(key(null, newForm((f) => (f.encapsulation = ""))), "encapsulationRequired");
     assert.equal(key(null, newForm((f) => (f.source_address = ""))), "sourceRequired");
     // sit, gretap and ip6gretap take no source interface: only the address is asked for.
-    for (const e of ["sit", "gretap"]) {
+    for (const e of ["sit", "gretap", "ip6gretap"]) {
       assert.equal(key(null, newForm((f) => { f.encapsulation = e; f.source_address = ""; })), "sourceAddressRequired", e);
     }
     assert.equal(key(null, newForm((f) => (f.remote = ""))), null);
@@ -749,11 +752,19 @@ describe("tunnelProblem", () => {
       assert.equal(key(null, v6((f) => (f.parameters_ipv6_flowlabel = good))), null, good);
     }
     for (const bad of ["0x100000", "100000", "INHERIT", "g"]) {
-      assert.equal(key(null, v6((f) => (f.parameters_ipv6_flowlabel = bad))), "flowlabelInvalid", bad);
+      assert.deepEqual(
+        tunnelProblem(null, v6((f) => (f.parameters_ipv6_flowlabel = bad)), CAPS15),
+        { key: "flowlabelInvalid", values: { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT } },
+        bad,
+      );
     }
     for (const good of ["0", "ff", "0xff", "0ff"]) assert.equal(key(null, v6((f) => (f.parameters_ipv6_tclass = good))), null, good);
     for (const bad of ["inherit", "0x100", "100", "g"]) {
-      assert.equal(key(null, v6((f) => (f.parameters_ipv6_tclass = bad))), "tclassInvalid", bad);
+      assert.deepEqual(
+        tunnelProblem(null, v6((f) => (f.parameters_ipv6_tclass = bad)), CAPS15),
+        { key: "tclassInvalid", values: TCLASS_BOUNDS },
+        bad,
+      );
     }
     for (const good of ["none", "0", "255"]) assert.equal(key(null, v6((f) => (f.parameters_ipv6_encaplimit = good))), null, good);
     for (const bad of ["256", "None", "-1"]) {
@@ -1007,6 +1018,12 @@ describe("tunnelProblem", () => {
       }
       for (const k of ["ipAdjustMssRange", "ipv6AdjustMssRange", "encaplimitInvalid"]) {
         for (const p of ["{min}", "{max}", "{keyword}"]) assert.ok(catalog.modal.errors[k].includes(p), `${locale} ${k} ${p}`);
+      }
+      for (const [k, placeholders] of [
+        ["flowlabelInvalid", ["{min}", "{max}", "{keyword}"]],
+        ["tclassInvalid", ["{min}", "{max}"]],
+      ] as const) {
+        for (const p of placeholders) assert.ok(catalog.modal.errors[k].includes(p), `${locale} ${k} ${p}`);
       }
       assert.ok(catalog.modal.errors.endpointsInUse.includes("{name}"), locale);
     }
