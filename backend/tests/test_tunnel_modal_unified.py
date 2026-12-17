@@ -35,8 +35,9 @@ def test_interfaces_page_uses_unified_modal():
 def test_modal_uses_shared_mode_helpers():
     modal = (COMP / "TunnelModal.tsx").read_text()
     assert 'from "@/lib/modal-mode"' in modal
-    # Identity fields are locked through the shared helper, not an ad hoc flag.
-    assert "lockedIdentity(existing, (i) => i.name, name)" in modal
-    assert "lockedIdentity(existing, (i) => i.encapsulation, encapsulationDraft)" in modal
+    # The name is locked through the shared helper, not an ad hoc flag.
+    assert "lockedIdentity(existing, (i) => i.name, form.name)" in modal
+    # The encapsulation changes on a live tunnel (lab: gre -> gretap, ipip -> ip6ip6 commit).
+    assert "i.encapsulation" not in modal
     # The update target name comes from the stored record, not form state.
     assert "modalWriteKind(existing)" in modal

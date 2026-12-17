@@ -5,7 +5,7 @@ import { describe, it } from "node:test";
 // The API client throws plain objects and its own English transport texts ("HTTP error! status:
 // 502"). These dialogs show a failed save or delete through caughtMessage with a translated
 // fallback, which shows the backend's own answer and the device error of a rejected commit only.
-const sources = ["Vti", "Macsec", "Vxlan", "Geneve", "L2TPv3", "Pppoe"].flatMap((type) => [
+const sources = ["Vti", "Tunnel", "Macsec", "Vxlan", "Geneve", "L2TPv3", "Pppoe"].flatMap((type) => [
   `src/components/interfaces/${type}Modal.tsx`,
   `src/components/interfaces/Delete${type}Modal.tsx`,
 ]);

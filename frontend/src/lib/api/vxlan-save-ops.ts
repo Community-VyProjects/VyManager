@@ -18,6 +18,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
+import { isFlowlabel } from "../validators/flowlabel";
 import { isMacAddress } from "./ethernet-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 import { withPendingValue } from "../multi-value-pending";
@@ -39,11 +40,7 @@ export const TTL_RANGE: NumberRange = { min: 0, max: 255 };
 /** `description` (and a mapping's `description`) is `.{0,255}`, counted in UTF-8 bytes. */
 export const DESCRIPTION_MAX = 255;
 
-/** The `parameters ipv6 flowlabel` keyword beside a hex value. */
-export const FLOWLABEL_INHERIT = "inherit";
-
 const INTERFACE_NAME_RE = /^vxlan[0-9]+$/;
-const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 const ID_RANGE_RE = /^(\d+)-(\d+)$/;
 
 // ============================================================================
@@ -597,10 +594,6 @@ function isMulticast(value: string): boolean {
   return value.includes(":") ? isIpv6Multicast(value) : isIpv4Multicast(value);
 }
 
-function flowlabelValid(value: string): boolean {
-  return value === FLOWLABEL_INHERIT || FLOWLABEL_RE.test(value);
-}
-
 /** First number two inclusive ranges share, or null when they are apart. */
 function sharedId(a: [number, number], b: [number, number]): number | null {
   const lo = Math.max(a[0], b[0]);
@@ -751,7 +744,7 @@ export function vxlanProblem(
     rangeProblem(p.ip_ttl, TTL_RANGE, "ttlRange"),
   );
   if (params) return params;
-  if (p.ipv6_flowlabel && !flowlabelValid(p.ipv6_flowlabel)) return problem("flowlabelInvalid");
+  if (p.ipv6_flowlabel && !isFlowlabel(p.ipv6_flowlabel)) return problem("flowlabelInvalid");
 
   const ip = first(
     adjustMssProblem(n.ip.adjust_mss, "ipAdjustMssRange"),

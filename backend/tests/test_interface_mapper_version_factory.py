@@ -40,6 +40,9 @@ from vyos_mappers.interfaces.sstpc import SstpcInterfaceMapper
 from vyos_mappers.interfaces.virtual_ethernet import VirtualEthernetInterfaceMapper
 from vyos_mappers.interfaces.virtual_ethernet_versions import get_virtual_ethernet_mapper
 from vyos_mappers.interfaces.virtual_ethernet_versions.v1_5 import VirtualEthernetMapper_v1_5
+from vyos_mappers.interfaces.tunnel import TunnelInterfaceMapper
+from vyos_mappers.interfaces.tunnel_versions import get_tunnel_mapper
+from vyos_mappers.interfaces.tunnel_versions.v1_5 import TunnelMapper_v1_5
 from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 from vyos_mappers.interfaces.vti_versions import get_vti_mapper
 from vyos_mappers.interfaces.vti_versions.v1_5 import VtiMapper_v1_5
@@ -216,3 +219,34 @@ def test_vti_versions_package_has_no_v14_file():
     assert not (versions / "v1_4.py").exists()
     assert "__init__" not in vars(VtiMapper_v1_5)
 
+
+@pytest.mark.parametrize("version", V14_STRINGS + V15_STRINGS)
+def test_tunnel_factory_sends_only_1_4_to_the_shared_class(version):
+    """Tunnel has the same leaves on both labs; only the `address` validator
+    differs (1.4 `ip-host`, 1.5 `interface-address`), so the subclass adds no path."""
+    mapper = get_tunnel_mapper(version)
+    registered = CommandMapperRegistry.get_mapper("interface_tunnel", version)
+    if "1.4" in version:
+        assert type(mapper) is TunnelInterfaceMapper and type(registered) is TunnelInterfaceMapper
+        assert mapper.address_allows_ipv6_network() is False
+    else:
+        assert type(mapper) is TunnelMapper_v1_5 and type(registered) is TunnelMapper_v1_5
+        assert mapper.address_allows_ipv6_network() is True
+    assert mapper.version == version
+
+
+def test_tunnel_versions_package_has_no_v14_file():
+    versions = MAPPERS_DIR / "tunnel_versions"
+    assert (versions / "__init__.py").is_file()
+    assert (versions / "v1_5.py").is_file()
+    assert not (versions / "v1_4.py").exists()
+    assert "__init__" not in vars(TunnelMapper_v1_5)
+
+
+def test_tunnel_backend_lives_in_the_interface_packages():
+    """`interfaces tunnel` is an interface type: no loose tunnel packages remain."""
+    backend = MAPPERS_DIR.parents[1]
+    for package in ("vyos_mappers", "vyos_builders", "routers"):
+        assert not (backend / package / "tunnel" / "__init__.py").exists(), package
+    assert (backend / "routers" / "interfaces" / "tunnel.py").is_file()
+    assert (backend / "vyos_builders" / "interfaces" / "tunnel.py").is_file()

@@ -18,6 +18,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
+import { FLOWLABEL_RE } from "../validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { isMacAddress } from "./ethernet-save-ops";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
@@ -39,8 +40,6 @@ export const DESCRIPTION_MAX = 255;
 export const FLOWLABEL_MAX = 0xfffff;
 
 const INTERFACE_NAME_RE = /^gnv[0-9]+$/;
-/** The lab `flowlabel` regex (`inherit` aside: the device rejects it at apply). */
-const FLOWLABEL_RE = /^(0x)?0?[0-9A-Fa-f]{1,5}$/;
 
 // ============================================================================
 // Capabilities

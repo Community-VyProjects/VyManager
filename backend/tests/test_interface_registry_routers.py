@@ -1,4 +1,4 @@
-"""Bonding, bridge, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
+"""Bonding, bridge, GENEVE, input, L2TPv3, loopback, MACsec, OpenVPN, PPPoE, pseudo-ethernet, SSTPC, tunnel, virtual-ethernet, VTI, wireless and WWAN routers: registry mapper, 400 passthrough, batch off the loop.
 
 GET /config loads the mapper from ``CommandMapperRegistry`` for 1.4 and for
 the rolling 1.5 string. A stub service records what the handlers send; the app
@@ -27,6 +27,7 @@ from vyos_builders.interfaces.openvpn import OpenvpnInterfaceBuilderMixin
 from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
 from vyos_builders.interfaces.pseudo_ethernet import PseudoEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.sstpc import SstpcInterfaceBuilderMixin
+from vyos_builders.interfaces.tunnel import TunnelInterfaceBuilderMixin
 from vyos_builders.interfaces.virtual_ethernet import VirtualEthernetInterfaceBuilderMixin
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
 from vyos_builders.interfaces.wireless import WirelessInterfaceBatchBuilder
@@ -35,6 +36,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
+from vyos_mappers.interfaces.tunnel import TunnelInterfaceMapper
 from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -65,6 +67,8 @@ ROUTERS = [
      PseudoEthernetInterfaceBuilderMixin, "PSEUDO_ETHERNET"),
     ("sstpc", "/vyos/sstpc", "sstpc", "sstpc0", None,
      SstpcInterfaceBuilderMixin, "SSTPC"),
+    ("tunnel", "/vyos/tunnel", "tunnel", "tun0", "create_tunnel_batch",
+     TunnelInterfaceBuilderMixin, "TUNNEL"),
     ("virtual_ethernet", "/vyos/virtual-ethernet", "virtual-ethernet", "veth0", "create_virtual_ethernet_batch",
      VirtualEthernetInterfaceBuilderMixin, "VIRTUAL_ETHERNET"),
     ("vti", "/vyos/vti", "vti", "vti0", "create_vti_batch",
@@ -1147,3 +1151,302 @@ def test_vti_batch_creates_a_bare_interface(monkeypatch, commit):
     assert resp.json()["success"] is True
     assert state.executed == [[{"op": "set", "path": ["interfaces", "vti", "vti7"]}]]
 
+
+TUNNEL_TREE = {
+    "encapsulation": "gre",
+    "remote": "203.0.113.1",
+    "source-address": "192.0.2.10",
+    "source-interface": "eth0",
+    "address": ["10.99.0.1/30", "2001:db8::1/64"],
+    "description": "gre to branch",
+    "vrf": "blue",
+    "mtu": "1476",
+    "disable": {},
+    "disable-link-detect": {},
+    "enable-multicast": {},
+    "6rd-prefix": "2001:db8::/32",
+    "6rd-relay-prefix": "192.0.2.0/24",
+    "redirect": "ifb0",
+    "ip": {
+        "adjust-mss": "clamp-mss-to-pmtu",
+        "arp-cache-timeout": "60",
+        "disable-arp-filter": {},
+        "disable-forwarding": {},
+        "enable-arp-accept": {},
+        "enable-arp-announce": {},
+        "enable-arp-ignore": {},
+        "enable-directed-broadcast": {},
+        "enable-proxy-arp": {},
+        "proxy-arp-pvlan": {},
+        "source-validation": "strict",
+    },
+    "ipv6": {
+        "accept-dad": "1",
+        "adjust-mss": "1400",
+        "base-reachable-time": "30",
+        "disable-forwarding": {},
+        "dup-addr-detect-transmits": "2",
+        "source-validation": "loose",
+        "address": {
+            "autoconf": {},
+            "eui64": ["2001:db8:1::/64", "2001:db8:2::/64"],
+            "no-default-link-local": {},
+        },
+    },
+    "parameters": {
+        "erspan": {"direction": "egress", "hw-id": "5", "index": "3", "version": "2"},
+        "ip": {"ignore-df": {}, "key": "10", "no-pmtu-discovery": {}, "tos": "16", "ttl": "0"},
+        "ipv6": {"encaplimit": "none", "flowlabel": "0x1", "hoplimit": "64", "tclass": "0x10"},
+    },
+}
+
+
+def test_tunnel_config_parses_every_leaf_through_the_response_model(monkeypatch, commit):
+    commit["version"] = ROLLING
+    row = ROUTERS[IDS.index("tunnel")]
+    app, _state = _client(monkeypatch, commit, row, iface=TUNNEL_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/tunnel/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "tun0",
+            "type": "tunnel",
+            "encapsulation": "gre",
+            "remote": "203.0.113.1",
+            "source_address": "192.0.2.10",
+            "source_interface": "eth0",
+            "addresses": ["10.99.0.1/30", "2001:db8::1/64"],
+            "description": "gre to branch",
+            "mtu": "1476",
+            "disable": True,
+            "disable_link_detect": True,
+            "enable_multicast": True,
+            "vrf": "blue",
+            "sixrd_prefix": "2001:db8::/32",
+            "sixrd_relay_prefix": "192.0.2.0/24",
+            "redirect": "ifb0",
+            "mirror_configured": False,
+            "mirror_ingress": None,
+            "mirror_egress": None,
+            "ip_adjust_mss": "clamp-mss-to-pmtu",
+            "ip_arp_cache_timeout": "60",
+            "ip_disable_arp_filter": True,
+            "ip_disable_forwarding": True,
+            "ip_enable_arp_accept": True,
+            "ip_enable_arp_announce": True,
+            "ip_enable_arp_ignore": True,
+            "ip_enable_directed_broadcast": True,
+            "ip_enable_proxy_arp": True,
+            "ip_proxy_arp_pvlan": True,
+            "ip_source_validation": "strict",
+            "ipv6_accept_dad": "1",
+            "ipv6_address_autoconf": True,
+            "ipv6_address_eui64": ["2001:db8:1::/64", "2001:db8:2::/64"],
+            "ipv6_address_no_default_link_local": True,
+            "ipv6_adjust_mss": "1400",
+            "ipv6_base_reachable_time": "30",
+            "ipv6_disable_forwarding": True,
+            "ipv6_dup_addr_detect_transmits": "2",
+            "ipv6_source_validation": "loose",
+            "parameters_erspan_direction": "egress",
+            "parameters_erspan_hw_id": "5",
+            "parameters_erspan_index": "3",
+            "parameters_erspan_version": "2",
+            "parameters_ip_ignore_df": True,
+            "parameters_ip_key": "10",
+            "parameters_ip_no_pmtu_discovery": True,
+            "parameters_ip_tos": "16",
+            "parameters_ip_ttl": "0",
+            "parameters_ipv6_encaplimit": "none",
+            "parameters_ipv6_flowlabel": "0x1",
+            "parameters_ipv6_hoplimit": "64",
+            "parameters_ipv6_tclass": "0x10",
+        }],
+        "total": 1,
+    }
+
+
+def test_tunnel_config_leaves_unset_flags_false(monkeypatch, commit):
+    row = ROUTERS[IDS.index("tunnel")]
+    app, _state = _client(monkeypatch, commit, row, iface={"mirror": {"ingress": "eth1", "egress": "eth2"}})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/tunnel/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert (iface["mirror_ingress"], iface["mirror_egress"]) == ("eth1", "eth2")
+    assert iface["mirror_configured"] is True
+    assert iface["addresses"] == [] and iface["ipv6_address_eui64"] == []
+    for key in (
+        "disable", "disable_link_detect", "enable_multicast", "ip_disable_arp_filter",
+        "ip_disable_forwarding", "ip_enable_arp_accept", "ip_enable_arp_announce",
+        "ip_enable_arp_ignore", "ip_enable_directed_broadcast", "ip_enable_proxy_arp",
+        "ip_proxy_arp_pvlan", "ipv6_disable_forwarding", "ipv6_address_autoconf",
+        "ipv6_address_no_default_link_local", "parameters_ip_ignore_df",
+        "parameters_ip_no_pmtu_discovery",
+    ):
+        assert iface[key] is False, key
+    for key in (
+        "encapsulation", "remote", "source_address", "source_interface", "description",
+        "mtu", "vrf", "redirect", "sixrd_prefix", "sixrd_relay_prefix", "ip_adjust_mss",
+        "ipv6_adjust_mss", "parameters_erspan_version", "parameters_ip_key",
+        "parameters_ip_ttl", "parameters_ipv6_flowlabel",
+    ):
+        assert iface[key] is None, key
+
+
+def test_tunnel_config_reports_a_bare_mirror_node(monkeypatch, commit):
+    """Deleting both mirror leaves leaves `mirror {}`; it still blocks redirect."""
+    row = ROUTERS[IDS.index("tunnel")]
+    app, _state = _client(monkeypatch, commit, row, iface={"mirror": {}})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/tunnel/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert iface["mirror_configured"] is True
+    assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
+
+
+def test_tunnel_parse_config_reads_one_value_multi_leaves_and_an_empty_tag():
+    """One `address` / `eui64` value comes back as a string; a bare tag as None."""
+    mapper = cast(TunnelInterfaceMapper, CommandMapperRegistry.get_mapper("interface_tunnel", ROLLING))
+    parsed = mapper.parse_config({"interfaces": {"tunnel": {
+        "tun0": {"address": "10.99.0.1/30", "ipv6": {"address": {"eui64": "2001:db8:1::/64"}}},
+        "tun1": None,
+    }}})
+    assert parsed["total"] == 2
+    tun0, tun1 = parsed["interfaces"]
+    assert tun0["addresses"] == ["10.99.0.1/30"]
+    assert tun0["ipv6_address_eui64"] == ["2001:db8:1::/64"]
+    assert tun1["name"] == "tun1" and tun1["addresses"] == [] and tun1["encapsulation"] is None
+
+
+@pytest.mark.parametrize("full_config", [
+    {}, {"interfaces": {}}, {"interfaces": {"tunnel": {}}}, {"interfaces": {"tunnel": None}},
+])
+def test_tunnel_parse_config_without_interfaces(full_config):
+    mapper = cast(TunnelInterfaceMapper, CommandMapperRegistry.get_mapper("interface_tunnel", "1.4.3"))
+    assert mapper.parse_config(full_config) == {"interfaces": [], "total": 0}
+
+
+def test_tunnel_router_does_not_walk_the_config_tree():
+    source = (BACKEND / "routers" / "interfaces" / "tunnel.py").read_text()
+    assert "full_config.get(" not in source and "full_config[" not in source
+    assert "TunnelInterfacesConfigResponse(**mapper.parse_config(full_config))" in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_tunnel_capabilities_serve_the_lab_value_lists(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("tunnel")]
+    app, _state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/tunnel/capabilities")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["values"] == {
+        "encapsulation": [
+            "erspan", "gre", "gretap", "ip6erspan", "ip6gre", "ip6gretap", "ip6ip6", "ipip", "ipip6", "sit",
+        ],
+        "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+        "erspan_direction": ["ingress", "egress"],
+        "erspan_version": ["1", "2"],
+    }
+    assert body["defaults"] == {
+        "mtu": "1476",
+        "parameters_erspan_version": "1",
+        "parameters_ip_ttl": "64",
+        "parameters_ipv6_encaplimit": "4",
+        "parameters_ipv6_hoplimit": "64",
+    }
+    # The screen never read version_info; the mapper answers the version question.
+    assert "version_info" not in body
+    # 1.4 validates `address` as ip-host (2001:db8::/64 rejected); 1.5 accepts it.
+    assert body["features"] == {
+        "address_ipv6_network": {
+            "supported": version == ROLLING,
+            "description": "An IPv6 network address (all-zero host bits) is a valid interface address",
+        },
+    }
+
+
+def test_tunnel_builder_capabilities_ignore_the_version_string(monkeypatch):
+    """Flags come from the mapper the registry returns, not from the version text."""
+    builder = TunnelInterfaceBuilderMixin(version="1.5")
+    monkeypatch.setattr(builder._mapper(), "address_allows_ipv6_network", lambda: False)
+    assert builder.get_capabilities()["features"]["address_ipv6_network"]["supported"] is False
+
+
+@pytest.mark.parametrize("name", ["eth0", "tun", "tun0 ", "tun0\n", "tun0;x", "TUN0", "tun-1", "tunnel0"])
+def test_tunnel_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, name):
+    row = ROUTERS[IDS.index("tunnel")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/tunnel/batch", json={
+            "interface": name,
+            "operations": [{"op": "set_interface_description", "value": "uplink"}],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Invalid interface name"}
+    assert state.executed == []
+
+
+@pytest.mark.parametrize("operation", [
+    {"op": "set_remote"},
+    {"op": "set_remote", "value": ""},
+    {"op": "set_parameters_ip_key", "value": ""},
+])
+def test_tunnel_batch_rejects_a_missing_value(monkeypatch, commit, operation):
+    """A value op with no value is a 400, never a skipped op reported as success."""
+    row = ROUTERS[IDS.index("tunnel")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/tunnel/batch", json={
+            "interface": "tun0",
+            "operations": [{"op": "set_encapsulation", "value": "gre"}, operation],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": f"Operation '{operation['op']}' requires a value"}
+    assert state.executed == []
+
+
+@pytest.mark.parametrize("op", ["no_such_op", "_mapper", "add_set", "get_capabilities"])
+def test_tunnel_batch_rejects_an_unknown_op(monkeypatch, commit, op):
+    row = ROUTERS[IDS.index("tunnel")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/tunnel/batch", json={
+            "interface": "tun0",
+            "operations": [{"op": op}],
+        })
+    assert resp.status_code == 400
+    assert state.executed == []
+
+
+def test_tunnel_batch_creates_a_gre_tunnel_in_one_commit(monkeypatch, commit):
+    row = ROUTERS[IDS.index("tunnel")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/tunnel/batch", json={
+            "interface": "tun7",
+            "operations": [
+                {"op": "set_encapsulation", "value": "gre"},
+                {"op": "set_source_address", "value": "192.0.2.10"},
+                {"op": "set_remote", "value": "203.0.113.1"},
+                {"op": "set_interface_address", "value": "2001:db8:5::1/64"},
+                {"op": "set_parameters_ip_ttl", "value": "0"},
+                {"op": "set_parameters_ip_no_pmtu_discovery"},
+            ],
+        })
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {"success": True, "data": None, "error": None}
+    base = ["interfaces", "tunnel", "tun7"]
+    assert state.executed == [[
+        {"op": "set", "path": base + ["encapsulation", "gre"]},
+        {"op": "set", "path": base + ["source-address", "192.0.2.10"]},
+        {"op": "set", "path": base + ["remote", "203.0.113.1"]},
+        {"op": "set", "path": base + ["address", "2001:db8:5::1/64"]},
+        {"op": "set", "path": base + ["parameters", "ip", "ttl", "0"]},
+        {"op": "set", "path": base + ["parameters", "ip", "no-pmtu-discovery"]},
+    ]]
