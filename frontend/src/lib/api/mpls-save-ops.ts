@@ -8,9 +8,8 @@ import type {
   MplsLdpTargetedNeighbor,
   MplsParameters,
   MplsRanges,
-  NumericRange,
 } from "./mpls";
-import { outOfRange } from "./ndp-proxy-save-ops";
+import { inRange, type NumberRange } from "../validators/number-range";
 import { isIpv4 } from "./ospfv3-save-ops";
 import { flag, leaf } from "./pim-save-ops";
 import { ipv6Key, isIpv6Address } from "./pim6-save-ops";
@@ -43,11 +42,11 @@ function whole(value: string | number | null | undefined): string | null {
 }
 
 /** Normalized number field outside its range (unset is never out of range). */
-function badCount(value: string | null, range: NumericRange): boolean {
-  return value !== null && outOfRange(value, range);
+function badCount(value: string | null, range: NumberRange): boolean {
+  return value !== null && !inRange(value, range);
 }
 
-function range(values: NumericRange): NumericRange {
+function range(values: NumberRange): NumberRange {
   return { min: values.min, max: values.max };
 }
 
@@ -323,7 +322,7 @@ export function normalizeLdpSetupDraft(draft: MplsLdpSetupDraft): MplsLdpSetupSe
 // An untouched form is never blocked (its Save stays disabled).
 // ---------------------------------------------------------------------------
 
-export type MplsParametersProblem = { key: "maximumTtlRange"; values: NumericRange };
+export type MplsParametersProblem = { key: "maximumTtlRange"; values: NumberRange };
 
 export function mplsParametersProblem(
   original: MplsParameters,
@@ -359,7 +358,7 @@ const TIMER_PROBLEM_KEYS: Record<DiscoveryTimer, DiscoveryTimerProblemKey> = {
 export type MplsLdpGeneralProblem =
   | RouterIdProblem
   | TransportProblem
-  | { key: DiscoveryTimerProblemKey; values: NumericRange };
+  | { key: DiscoveryTimerProblemKey; values: NumberRange };
 
 function routerIdProblem(routerId: string | null): RouterIdProblem | null {
   if (routerId === null) return { key: "routerIdRequired", values: {} };
@@ -405,7 +404,7 @@ export type FilterField =
   | "importIpv6Filter"
   | "importIpv6Neighbor";
 
-export type MplsLdpFiltersProblem = { key: `${FilterField}Range`; values: NumericRange };
+export type MplsLdpFiltersProblem = { key: `${FilterField}Range`; values: NumberRange };
 
 export function mplsLdpFiltersProblem(
   original: MplsLdpConfig,

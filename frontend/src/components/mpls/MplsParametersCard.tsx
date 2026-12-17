@@ -17,7 +17,8 @@ import {
   type MplsParametersDraft,
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsEditFooter, MplsNumberField } from "./MplsFields";
+import { NumberField } from "@/components/ui/number-field";
+import { MplsEditFooter } from "./MplsFields";
 
 interface Props {
   parameters: MplsParameters;
@@ -87,7 +88,7 @@ export function MplsParametersCard({ parameters, ranges, hasWrite, busy, onSavin
         {draft ? (
           <div className="space-y-4">
             <div className="max-w-xs">
-              <MplsNumberField
+              <NumberField
                 id="params-max-ttl"
                 label={t("overview.maximumTtl")}
                 value={draft.maximum_ttl}

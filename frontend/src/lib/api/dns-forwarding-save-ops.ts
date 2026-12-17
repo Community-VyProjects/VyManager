@@ -3,13 +3,13 @@ import type {
   BatchOperation,
   DNSForwardingCapabilities,
   DNSForwardingConfig,
-  DNSForwardingRange,
   DNSForwardingRangeKey,
   DomainForwarder,
   NameServerEntry,
   ZoneCache,
 } from "./dns-forwarding";
 import { canonicalAddress, canonicalPrefix } from "./bgp-ranges";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Core helpers
@@ -124,13 +124,6 @@ function hostKey(value: string): string {
 /** The `{min}`/`{max}` bounds of a numeric field, from capabilities. */
 type DNSForwardingRanges = DNSForwardingCapabilities["ranges"];
 
-function inRange(value: string, range: DNSForwardingRange | undefined): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  if (!range) return true;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
-}
-
 // ============================================================================
 // Save checks
 // ============================================================================
@@ -213,17 +206,19 @@ function problem(
   return { key, label, values, tab };
 }
 
-/** A numeric field: empty is fine (the caller checks required ones), anything else must be in range. */
+/**
+ * A numeric field: empty is fine (the caller checks required ones), anything else must be in range. A leaf
+ * with no served range is absent on this version, so its field is not on the screen and is not checked.
+ */
 function numberProblem(
   value: string,
-  range: DNSForwardingRange | undefined,
+  range: NumberRange | undefined,
   label: DNSForwardingLabel,
   name: string | null,
   tab?: string,
 ): DNSForwardingProblem | null {
-  const trimmed = text(value);
-  if (!trimmed || inRange(trimmed, range)) return null;
-  const bounds = { min: range?.min ?? 0, max: range?.max ?? 0 };
+  if (!range || inRange(value, range)) return null;
+  const bounds = { min: range.min, max: range.max };
   return name === null
     ? problem("range", label, bounds, tab)
     : problem("rowRange", label, { ...bounds, name }, tab);

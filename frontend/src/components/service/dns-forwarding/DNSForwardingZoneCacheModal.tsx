@@ -30,7 +30,8 @@ import {
   type ZoneCacheSource,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NumberField, useProblemText } from "./DNSForwardingFields";
+import { NumberField } from "@/components/ui/number-field";
+import { useProblemText } from "./DNSForwardingFields";
 
 interface Props {
   open: boolean;
@@ -168,6 +169,7 @@ export function DNSForwardingZoneCacheModal({
               />
             </div>
             <NumberField
+              mono
               id="dnsf-zc-max-size"
               label={t("labels.maxZoneSize")}
               value={draft.maxZoneSize}
@@ -175,6 +177,7 @@ export function DNSForwardingZoneCacheModal({
               range={ranges.zone_cache_max_zone_size}
             />
             <NumberField
+              mono
               id="dnsf-zc-refresh"
               label={t("labels.refreshInterval")}
               value={draft.refreshInterval}
@@ -182,6 +185,7 @@ export function DNSForwardingZoneCacheModal({
               range={ranges.zone_cache_refresh_interval}
             />
             <NumberField
+              mono
               id="dnsf-zc-retry"
               label={t("labels.retryInterval")}
               value={draft.retryInterval}
@@ -189,6 +193,7 @@ export function DNSForwardingZoneCacheModal({
               range={ranges.zone_cache_retry_interval}
             />
             <NumberField
+              mono
               id="dnsf-zc-timeout"
               label={t("labels.zoneTimeout")}
               value={draft.timeout}

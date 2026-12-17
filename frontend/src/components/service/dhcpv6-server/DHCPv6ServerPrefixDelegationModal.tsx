@@ -25,7 +25,8 @@ import {
   type PrefixDelegationDraft,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NumberField, SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
+import { NumberField } from "@/components/ui/number-field";
+import { SubnetPicker, TextField, useProblemText } from "./DHCPv6ServerFields";
 
 interface Props {
   open: boolean;
@@ -122,6 +123,7 @@ export function DHCPv6ServerPrefixDelegationModal({
                 />
               </div>
               <NumberField
+                mono
                 id="dhcpv6-pd-delegated-length"
                 label={t("labels.delegatedLength")}
                 value={draft.delegatedLength}
@@ -129,6 +131,7 @@ export function DHCPv6ServerPrefixDelegationModal({
                 range={ranges.pd_delegated_length}
               />
               <NumberField
+                mono
                 id="dhcpv6-pd-prefix-length"
                 label={t("labels.prefixLength")}
                 value={draft.prefixLength}
@@ -142,6 +145,7 @@ export function DHCPv6ServerPrefixDelegationModal({
                 onChange={(excludedPrefix) => update({ excludedPrefix })}
               />
               <NumberField
+                mono
                 id="dhcpv6-pd-excluded-prefix-length"
                 label={t("labels.excludedPrefixLength")}
                 value={draft.excludedPrefixLength}
@@ -165,6 +169,7 @@ export function DHCPv6ServerPrefixDelegationModal({
                 onChange={(stop) => update({ stop })}
               />
               <NumberField
+                mono
                 id="dhcpv6-pd-start-prefix-length"
                 label={t("labels.prefixLength")}
                 value={draft.prefixLength}

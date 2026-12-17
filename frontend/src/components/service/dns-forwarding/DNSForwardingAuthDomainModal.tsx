@@ -22,8 +22,8 @@ import {
   dnsForwardingService,
   type AuthoritativeDomain,
   type DNSForwardingCapabilities,
-  type DNSForwardingRange,
 } from "@/lib/api/dns-forwarding";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   authDomainDraftFromConfig,
   authDomainProblem,
@@ -39,7 +39,8 @@ import {
   type SingleRecordType,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NumberField, useProblemText } from "./DNSForwardingFields";
+import { NumberField } from "@/components/ui/number-field";
+import { useProblemText } from "./DNSForwardingFields";
 
 interface Props {
   open: boolean;
@@ -102,7 +103,7 @@ function RecordShell({
   hostname: string;
   ttl: string;
   disabled: boolean;
-  ttlRange: DNSForwardingRange | undefined;
+  ttlRange: NumberRange | undefined;
   onChange: (patch: { hostname?: string; ttl?: string; disabled?: boolean }) => void;
   onRemove: () => void;
   children: ReactNode;
@@ -121,6 +122,7 @@ function RecordShell({
           />
         </div>
         <NumberField
+          mono
           id={`${id}-ttl`}
           className="w-36 space-y-1"
           label={t("labels.ttl")}
@@ -286,6 +288,7 @@ export function DNSForwardingAuthDomainModal({
               />
             </div>
             <NumberField
+              mono
               id={`dnsf-mx-${s.id}-priority`}
               className="w-36 space-y-1"
               label={t("labels.priority")}
@@ -326,11 +329,11 @@ export function DNSForwardingAuthDomainModal({
           return (
             <div key={rule.id} className="rounded border p-2 space-y-2">
               <div className="flex items-end gap-2">
-                <NumberField id={`${id}-rule`} className="w-28 space-y-1" label={t("labels.rule")}
+                <NumberField mono id={`${id}-rule`} className="w-28 space-y-1" label={t("labels.rule")}
                   value={rule.rule} onChange={(v) => patchRule(j, { rule: v })} range={ranges.naptr_rule} />
-                <NumberField id={`${id}-order`} className="w-28 space-y-1" label={t("labels.order")}
+                <NumberField mono id={`${id}-order`} className="w-28 space-y-1" label={t("labels.order")}
                   value={rule.order} onChange={(v) => patchRule(j, { order: v })} range={ranges.naptr_order} />
-                <NumberField id={`${id}-preference`} className="w-28 space-y-1" label={t("labels.preference")}
+                <NumberField mono id={`${id}-preference`} className="w-28 space-y-1" label={t("labels.preference")}
                   value={rule.preference} onChange={(v) => patchRule(j, { preference: v })}
                   range={ranges.naptr_preference} />
                 <div className="flex-1" />
@@ -382,17 +385,17 @@ export function DNSForwardingAuthDomainModal({
           const id = `dnsf-srv-${e.id}`;
           return (
             <div key={e.id} className="flex items-end gap-2">
-              <NumberField id={`${id}-entry`} className="w-24 space-y-1" label={t("labels.entry")}
+              <NumberField mono id={`${id}-entry`} className="w-24 space-y-1" label={t("labels.entry")}
                 value={e.entry} onChange={(v) => patchEntry(j, { entry: v })} range={ranges.srv_entry} />
               <div className="flex-1">
                 <TextField id={`${id}-hostname`} label={t("labels.hostname")} value={e.hostname}
                   onChange={(v) => patchEntry(j, { hostname: v })} />
               </div>
-              <NumberField id={`${id}-port`} className="w-24 space-y-1" label={t("labels.port")}
+              <NumberField mono id={`${id}-port`} className="w-24 space-y-1" label={t("labels.port")}
                 value={e.port} onChange={(v) => patchEntry(j, { port: v })} range={ranges.srv_port} />
-              <NumberField id={`${id}-priority`} className="w-24 space-y-1" label={t("labels.priority")}
+              <NumberField mono id={`${id}-priority`} className="w-24 space-y-1" label={t("labels.priority")}
                 value={e.priority} onChange={(v) => patchEntry(j, { priority: v })} range={ranges.srv_priority} />
-              <NumberField id={`${id}-weight`} className="w-24 space-y-1" label={t("labels.weight")}
+              <NumberField mono id={`${id}-weight`} className="w-24 space-y-1" label={t("labels.weight")}
                 value={e.weight} onChange={(v) => patchEntry(j, { weight: v })} range={ranges.srv_weight} />
               <RemoveRowButton
                 label={tc("removeValue", { value: e.entry || t("labels.entry") })}

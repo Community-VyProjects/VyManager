@@ -5,7 +5,6 @@ import type {
   DHCPv6Options,
   DHCPv6OptionScope,
   DHCPv6PrefixDelegation,
-  DHCPv6Range,
   DHCPv6ServerCapabilities,
   DHCPv6ServerConfig,
   DHCPv6SharedNetwork,
@@ -13,6 +12,7 @@ import type {
   DHCPv6Subnet,
 } from "./dhcpv6-server";
 import { canonicalPrefix } from "./bgp-ranges";
+import { inRange, type NumberRange } from "../validators/number-range";
 
 // ============================================================================
 // Core helpers
@@ -97,13 +97,6 @@ function valueKey(value: string): string {
 /** Tag names compare exactly: VyOS tag names are case-sensitive. */
 function exact(value: string): string {
   return value;
-}
-
-function inRange(value: string, range: DHCPv6Range | undefined): boolean {
-  if (!/^\d+$/.test(value)) return false;
-  if (!range) return true;
-  const n = Number(value);
-  return n >= range.min && n <= range.max;
 }
 
 function supported(capabilities: DHCPv6ServerCapabilities, key: DHCPv6FeatureKey): boolean {
@@ -207,15 +200,18 @@ function first(...problems: (DHCPv6Problem | null)[]): DHCPv6Problem | null {
   return problems.find((p) => p !== null) ?? null;
 }
 
-/** A numeric field: empty is fine (the caller checks required ones), anything else must be in range. */
+/**
+ * A numeric field: empty is fine (the caller checks required ones), anything else must be in range. A leaf
+ * with no served range is absent on this version, so its field is not on the screen and is not checked.
+ */
 function numberProblem(
   value: string,
-  range: DHCPv6Range | undefined,
+  range: NumberRange | undefined,
   label: DHCPv6Label,
   tab?: DHCPv6Problem["tab"],
 ): DHCPv6Problem | null {
-  if (!value || inRange(value, range)) return null;
-  return problem("range", label, { min: range?.min ?? 0, max: range?.max ?? 0 }, tab);
+  if (!range || inRange(value, range)) return null;
+  return problem("range", label, { min: range.min, max: range.max }, tab);
 }
 
 function duplicateProblem(values: string[], label: DHCPv6Label, tab?: DHCPv6Problem["tab"]): DHCPv6Problem | null {

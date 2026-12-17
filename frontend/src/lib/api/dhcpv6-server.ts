@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ApiError } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   addressRangeOps,
   deleteAddressRangeOps,
@@ -142,11 +143,6 @@ export type DHCPv6RangeKey =
   | "pd_excluded_prefix_length"
   | "pd_start_prefix_length";
 
-export interface DHCPv6Range {
-  min: number;
-  max: number;
-}
-
 export interface DHCPv6ServerCapabilities {
   version: string;
   features: Record<DHCPv6FeatureKey, { supported: boolean; description: string }>;
@@ -157,7 +153,7 @@ export interface DHCPv6ServerCapabilities {
   /** Lab `allowed:` values; empty for a leaf this version lacks. */
   values: { log_level: string[] };
   /** Lab numeric ranges; a version-only leaf is absent on the other version. */
-  ranges: Partial<Record<DHCPv6RangeKey, DHCPv6Range>>;
+  ranges: Partial<Record<DHCPv6RangeKey, NumberRange>>;
   /** Lab regexes (full match) for tag names this version checks. */
   patterns: { static_mapping_name: string };
   instance_name?: string | null;

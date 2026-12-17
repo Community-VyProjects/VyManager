@@ -1,5 +1,4 @@
 {
-  "range": "{min}–{max}",
   "labels": {
     "listenAddresses": "监听地址",
     "allowFrom": "允许来源",

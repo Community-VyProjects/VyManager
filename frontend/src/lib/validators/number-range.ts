@@ -1,8 +1,8 @@
-/** Inclusive bounds of a numeric leaf (the lab `val_help` range). */
-export interface NumberRange {
+/** Inclusive bounds of a numeric leaf (the lab `val_help` range). A type alias, so it passes as ICU message values. */
+export type NumberRange = {
   min: number;
   max: number;
-}
+};
 
 /**
  * True for an empty value or a plain decimal integer inside the range. At most 10 digits (the lab

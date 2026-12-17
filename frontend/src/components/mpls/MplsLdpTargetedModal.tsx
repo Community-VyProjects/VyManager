@@ -28,7 +28,7 @@ import {
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MplsNumberField } from "./MplsFields";
+import { NumberField } from "@/components/ui/number-field";
 
 interface Props {
   open: boolean;
@@ -106,7 +106,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
                 />
 
                 <div className="grid grid-cols-2 gap-4">
-                  <MplsNumberField
+                  <NumberField
                     id={`targeted-holdtime-${family}`}
                     label={t("targeted.helloHoldtime")}
                     value={value.hello_holdtime}
@@ -114,7 +114,7 @@ export function MplsLdpTargetedModal({ open, onOpenChange, ldp, ranges, onSucces
                     range={ranges.hello_timer}
                     placeholder={tc("default")}
                   />
-                  <MplsNumberField
+                  <NumberField
                     id={`targeted-interval-${family}`}
                     label={t("targeted.helloInterval")}
                     value={value.hello_interval}

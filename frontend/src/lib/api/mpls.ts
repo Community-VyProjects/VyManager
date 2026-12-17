@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ApiError } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   mplsDeleteInterfaceOps,
   mplsDeleteLdpInterfaceOps,
@@ -114,25 +115,19 @@ export interface MplsConfig {
   ldp: MplsLdpConfig | null;
 }
 
-/** A type alias (not an interface) so it passes as ICU message values. */
-export type NumericRange = {
-  min: number;
-  max: number;
-};
-
 interface Feature {
   supported: boolean;
   description: string;
 }
 
 export interface MplsRanges {
-  maximum_ttl: NumericRange;
+  maximum_ttl: NumberRange;
   /** Discovery hello holdtime/interval (both families) and targeted hello holdtime/interval. */
-  hello_timer: NumericRange;
+  hello_timer: NumberRange;
   /** Discovery session-ipv4/ipv6-holdtime and neighbor session-holdtime. */
-  session_holdtime: NumericRange;
-  ttl_security_hops: NumericRange;
-  access_list: NumericRange;
+  session_holdtime: NumberRange;
+  ttl_security_hops: NumberRange;
+  access_list: NumberRange;
 }
 
 export interface MplsCapabilities {
