@@ -16,7 +16,7 @@ const VRF = "blue";
 
 function cache(partial: Partial<VrfRpkiCacheFields> = {}): VrfRpkiCacheFields {
   return {
-    name: "192.0.2.10",
+    address: "192.0.2.10",
     port: "3323",
     preference: "1",
     sourceAddress: "",
@@ -86,7 +86,7 @@ describe("buildVrfRpkiSaveOps", () => {
     const edited = fields({
       expire: "7200",
       retry: "600",
-      caches: [cache({ name: " rpki.example.net ", port: "8282", preference: "3" })],
+      caches: [cache({ address: " rpki.example.net ", port: "8282", preference: "3" })],
     });
     assert.deepEqual(buildVrfRpkiSaveOps(VRF, loaded, edited), [
       { op: "delete_vrf_rpki_cache", value: "blue,192.0.2.10" },
@@ -97,7 +97,7 @@ describe("buildVrfRpkiSaveOps", () => {
   });
 
   it("drops a blank row the user never filled", () => {
-    const edited = fields({ caches: [cache({ name: "", port: "", preference: "" })] });
+    const edited = fields({ caches: [cache({ address: "", port: "", preference: "" })] });
     assert.deepEqual(buildVrfRpkiSaveOps(VRF, fields(), edited), []);
   });
 
@@ -135,19 +135,19 @@ describe("buildVrfRpkiSaveOps", () => {
 describe("vrfRpkiProblem", () => {
   it("accepts a valid edit", () => {
     assert.equal(vrfRpkiProblem(vrfRpkiFields(LOADED)), null);
-    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ name: "", port: "", preference: "" })] })), null);
+    assert.equal(vrfRpkiProblem(fields({ caches: [cache({ address: "", port: "", preference: "" })] })), null);
   });
 
   it("requires a name on a row that holds data", () => {
-    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ name: " " })] })), { key: "cacheNameRequired" });
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ address: " " })] })), { key: "cacheNameRequired" });
   });
 
   it("rejects duplicate names after trim and a comma in a name", () => {
     assert.deepEqual(
-      vrfRpkiProblem(fields({ caches: [cache(), cache({ name: " 192.0.2.10 " })] })),
+      vrfRpkiProblem(fields({ caches: [cache(), cache({ address: " 192.0.2.10 " })] })),
       { key: "cacheNameDuplicate", name: "192.0.2.10" },
     );
-    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ name: "a,b" })] })), {
+    assert.deepEqual(vrfRpkiProblem(fields({ caches: [cache({ address: "a,b" })] })), {
       key: "cacheNameComma",
       name: "a,b",
     });

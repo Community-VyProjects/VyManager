@@ -4,6 +4,7 @@ Every VRF static route save goes through this handler (the VRF builder runs
 the global static route ops under ``vrf name <vrf>``).
 """
 
+import logging
 import threading
 from types import SimpleNamespace
 
@@ -348,13 +349,17 @@ def test_session_400_passes_through(client, monkeypatch, method, path, body):
     assert resp.json()["detail"] == "No active session"
 
 
-def test_builder_fault_is_a_logged_500(client, monkeypatch):
+def test_builder_fault_is_a_logged_500(client, monkeypatch, caplog):
     """An AttributeError inside a VRF op is a server fault, not a client 400 that leaks its text."""
     def broken(*_args, **_kwargs):
         raise AttributeError("'NoneType' object has no attribute 'get'")
 
     monkeypatch.setattr("vyos_builders.vrf.vrf_batch_builder.run_vrf_protocol_op", broken)
-    resp = _post(client, [{"op": "delete_vrf_static", "value": "T-V"}])
+    with caplog.at_level(logging.ERROR, logger=ROUTER):
+        resp = _post(client, [{"op": "delete_vrf_static", "value": "T-V"}])
     assert resp.status_code == 500
     assert resp.json()["detail"] == "Internal server error"
     assert client.executed == []
+    faults = [r for r in caplog.records if r.name == ROUTER and r.exc_info]
+    assert len(faults) == 1
+    assert isinstance(faults[0].exc_info[1], AttributeError)
