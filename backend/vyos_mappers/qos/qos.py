@@ -9,7 +9,7 @@ Shared ``qos`` commands for VyOS 1.4 and 1.5:
   qos policy <type> <name> class <id> match <rule> ...
 
 The dashboard's live stats read the typed GraphQL ops ``ShowShaperQos`` and
-``ShowCakeQos`` named here, for the interfaces ``cake_targets`` returns.
+``ShowCakeQos`` named here, for the interfaces ``stats_targets`` returns.
 
 QoS is a large, regular tree, so the policy, class, default and match leaves
 are passed as "/"-joined leaf names and checked against the per-type leaf
@@ -290,19 +290,19 @@ class QoSMapper(BaseFeatureMapper):
 
         return parse_config(self, full_config)
 
-    def cake_targets(self, full_config: Dict[str, Any]) -> List[Tuple[str, str]]:
-        """``[(interface, policy)]`` for each interface bound to a cake policy."""
-        from .config_parse import find_cake_targets
+    def stats_targets(self, full_config: Dict[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
+        """``{"shaper": [(interface, policy)], "cake": [...]}`` for the live stats reads."""
+        from .config_parse import find_stats_targets
 
-        return find_cake_targets(self, full_config)
+        return find_stats_targets(self, full_config)
 
     # ========================================================================
     # Op mode (dashboard stats; the typed GraphQL ops match on both labs)
     # ========================================================================
 
-    def get_shaper_stats_op(self) -> Tuple[str, Dict[str, Any]]:
-        """``show qos shaper detail``: every shaper interface in one op."""
-        return "ShowShaperQos", {"detail": True}
+    def get_shaper_stats_op(self, ifname: str) -> Tuple[str, Dict[str, Any]]:
+        """``show qos shaper interface <if> detail``: one shaper interface."""
+        return "ShowShaperQos", {"ifname": ifname, "detail": True}
 
     def get_cake_stats_op(self, ifname: str) -> Tuple[str, Dict[str, Any]]:
         """``show qos cake interface <if>``: one cake qdisc."""

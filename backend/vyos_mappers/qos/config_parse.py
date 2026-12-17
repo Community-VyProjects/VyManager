@@ -239,19 +239,21 @@ def parse_traffic_match_groups(qos_raw: dict) -> List[Dict[str, Any]]:
     return result
 
 
-def find_cake_targets(_mapper, full_config: Dict[str, Any]) -> List[Tuple[str, str]]:
-    """``[(interface, policy)]`` for interfaces whose egress is a cake policy.
+def find_stats_targets(_mapper, full_config: Dict[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
+    """``{"shaper": [(interface, policy)], "cake": [...]}`` for the live stats reads.
 
-    The dashboard reads one ``ShowCakeQos`` per pair. Ingress takes only a
-    limiter policy, so cake is never bound there.
+    ``show qos shaper`` reports an interface whose egress is a ``shaper``
+    policy and ``show qos cake`` one whose egress is a ``cake`` policy. Ingress
+    takes only a limiter policy (verify rejects any other on both labs).
     """
     qos_raw = _as_dict(full_config.get("qos"))
-    cake_policies = set(_as_dict(_as_dict(qos_raw.get("policy")).get("cake")))
-    return [
-        (iface["name"], iface["egress"])
-        for iface in parse_interfaces(qos_raw)
-        if iface["egress"] in cake_policies
-    ]
+    policies = _as_dict(qos_raw.get("policy"))
+    interfaces = parse_interfaces(qos_raw)
+    targets: Dict[str, List[Tuple[str, str]]] = {}
+    for ptype in ("shaper", "cake"):
+        names = set(_as_dict(policies.get(ptype)))
+        targets[ptype] = [(i["name"], i["egress"]) for i in interfaces if i["egress"] in names]
+    return targets
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:

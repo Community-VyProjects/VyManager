@@ -1,32 +1,33 @@
 """QoS live statistics for the dashboard stream.
 
-The broadcaster folds the QoS reads into its shared GraphQL query: a single
-``ShowShaperQos`` field that covers every shaper interface, plus one
-``ShowCakeQos`` field per cake interface (``QoSMapper.cake_targets``). The op
-names and their inputs come from ``QoSMapper``.
+The broadcaster folds the QoS reads into its shared GraphQL query: one
+``ShowShaperQos`` field per shaper interface and one ``ShowCakeQos`` field per
+cake interface (``QoSMapper.stats_targets``). The op names and their inputs
+come from ``QoSMapper``. One field per interface keeps a shaper bound to a
+dialup link that is down from failing the other interfaces' reads (the
+all-interface ``show qos shaper`` aborts on the missing device on both labs).
 
-``ShowShaperQos`` answers ``success: false`` ("QoS is not applied to any
-interface!") when nothing is bound, so that answer is no shaper applied. A
-missing or null alias (a GraphQL field error) or a cake read that did not
-succeed is a failed read: no payload is built and the card keeps its last
-snapshot.
+An interface the op reports as missing or unbound has no stats. A missing or
+null alias (a GraphQL field error) or any other read that did not succeed is a
+failed read: no payload is built and the card keeps its last snapshot.
 """
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from pydantic import BaseModel
 
-from gql_show import gql_result, op_field
+from gql_show import gql_errors, gql_result, op_field
 from vyos_mappers.qos.qos import QoSMapper
 
-SHAPER_ALIAS = "Shaper"
+# ``QoSMapper.stats_targets``: policy type -> [(interface, policy)].
+StatsTargets = Mapping[str, Sequence[Tuple[str, str]]]
 
 
-def _cake_alias(index: int) -> str:
-    return f"Cake_{index}"
+def _alias(ptype: str, index: int) -> str:
+    return f"{ptype.capitalize()}_{index}"
 
 
-# ----- Shaper statistics (``show qos shaper detail``) -----
+# ----- Shaper statistics (``show qos shaper interface <if> detail``) -----
 
 
 class QoSClassStats(BaseModel):
@@ -160,8 +161,7 @@ def parse_shaper_qos_json(result: Optional[dict]) -> List[QoSInterfaceStats]:
                 borrowed=_to_int(c.get("borrowed")),
                 giants=_to_int(c.get("giants")),
             ))
-        # ShowShaperQos lists every QoS-enabled interface, including cake ones
-        # (which carry no shaper classes) — skip those empty entries.
+        # An entry with no shaper classes has nothing to show.
         if iface.classes:
             interfaces.append(iface)
     return interfaces
@@ -227,43 +227,72 @@ def parse_cake_qos_json(result: Optional[dict], interface: str, policy_name: Opt
     )
 
 
-def qos_gql_fields(key_literal: str, mapper: QoSMapper, cake_targets: Sequence[Tuple[str, str]]) -> List[str]:
+def qos_gql_fields(key_literal: str, mapper: QoSMapper, targets: StatsTargets) -> List[str]:
     """GraphQL alias fields that fetch QoS stats, for the dashboard's shared query.
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``). One
-    ``Shaper`` field reads every shaper interface; one ``Cake_<i>`` field per
-    ``cake_targets`` pair reads that interface's cake qdisc.
+    ``Shaper_<i>`` field per shaper target and one ``Cake_<i>`` field per cake
+    target, each reading that one interface.
     """
-    op, args = mapper.get_shaper_stats_op()
-    fields = [op_field(SHAPER_ALIAS, op, key_literal, args)]
-    for idx, (ifname, _policy) in enumerate(cake_targets):
+    fields: List[str] = []
+    for idx, (ifname, _policy) in enumerate(targets.get("shaper", ())):
+        op, args = mapper.get_shaper_stats_op(ifname)
+        fields.append(op_field(_alias("shaper", idx), op, key_literal, args))
+    for idx, (ifname, _policy) in enumerate(targets.get("cake", ())):
         op, args = mapper.get_cake_stats_op(ifname)
-        fields.append(op_field(_cake_alias(idx), op, key_literal, args))
+        fields.append(op_field(_alias("cake", idx), op, key_literal, args))
     return fields
 
 
-def _dict_result(gql: dict, alias: str) -> Optional[dict]:
-    """The op's structured result; an interface with no cake qdisc has none."""
-    result = gql_result(gql, alias)
-    return result if isinstance(result, dict) else None
+def _op_reported(gql: dict, alias: str) -> bool:
+    """True when the op raised its own op-mode error, not a failed read.
 
-
-def build_qos_stats(gql: Optional[dict], cake_targets: Sequence[Tuple[str, str]]) -> Optional[Dict[str, Any]]:
-    """The ``qos-stats`` event payload, or None when a read failed.
-
-    ``cake_targets`` must be the list the query was built with, so the
-    ``Cake_<i>`` aliases line up by index.
+    The VyOS GraphQL session (both labs) answers a ``vyos.opmode.Error`` with
+    ``errors: ["op_mode_error"]`` and the text under ``op_mode_error``; any
+    other exception carries its repr in ``errors``. For one interface,
+    ``show_shaper`` raises it only for "<if> does not exist!" and "QoS is not
+    applied to <if>!", and ``show_cake`` only for "<if> does not exist!" (a
+    policy on a dialup interface that is down commits with a warning).
     """
-    gql = gql or {}
-    if not isinstance(gql.get(SHAPER_ALIAS), dict):
-        return None
-    interfaces = parse_shaper_qos_json(_dict_result(gql, SHAPER_ALIAS))
-    cake: List[QoSCakeStats] = []
-    for i, (ifname, policy) in enumerate(cake_targets):
-        node = gql.get(_cake_alias(i))
+    node = gql.get(alias)
+    return isinstance(node, dict) and node.get("success") is False and gql_errors(gql, alias) == "op_mode_error"
+
+
+def _target_results(gql: dict, targets: StatsTargets, ptype: str) -> Optional[List[Tuple[str, str, Optional[dict]]]]:
+    """``[(interface, policy, result)]`` for the targets with stats, or None on a failed read.
+
+    An interface with no qdisc of that kind answers no structured result.
+    """
+    rows: List[Tuple[str, str, Optional[dict]]] = []
+    for idx, (ifname, policy) in enumerate(targets.get(ptype, ())):
+        alias = _alias(ptype, idx)
+        if _op_reported(gql, alias):
+            continue
+        node = gql.get(alias)
         if not isinstance(node, dict) or node.get("success") is not True:
             return None
-        parsed = parse_cake_qos_json(_dict_result(gql, _cake_alias(i)), ifname, policy)
+        result = gql_result(gql, alias)
+        rows.append((ifname, policy, result if isinstance(result, dict) else None))
+    return rows
+
+
+def build_qos_stats(gql: Optional[dict], targets: StatsTargets) -> Optional[Dict[str, Any]]:
+    """The ``qos-stats`` event payload, or None when a read failed.
+
+    ``targets`` must be the ones the query was built with, so the aliases line
+    up by index.
+    """
+    gql = gql or {}
+    shaper_rows = _target_results(gql, targets, "shaper")
+    cake_rows = _target_results(gql, targets, "cake")
+    if shaper_rows is None or cake_rows is None:
+        return None
+    interfaces: List[QoSInterfaceStats] = []
+    for _ifname, _policy, result in shaper_rows:
+        interfaces += parse_shaper_qos_json(result)
+    cake: List[QoSCakeStats] = []
+    for ifname, policy, result in cake_rows:
+        parsed = parse_cake_qos_json(result, ifname, policy)
         if parsed:
             cake.append(parsed)
     return QoSStatsResponse(
