@@ -92,16 +92,20 @@ def test_ops_read_the_mapper(monkeypatch):
     assert builder.get_operations() == []
 
 
+def _tree(interfaces):
+    return {"interfaces": {"macsec": interfaces}}
+
+
 def test_parse_reads_versioned_leaves_and_defaults_them_off():
     raw = {IFACE: {
         "ipv6": {"address": {"interface-identifier": "::1"}},
         "dhcpv6-options": {"no-request-dns": {}, "no-request-domain-name": {}},
     }}
-    iface = get_macsec_mapper("1.5").parse_interfaces_of_type(raw)["interfaces"][0]
+    iface = get_macsec_mapper("1.5").parse_config(_tree(raw))["interfaces"][0]
     assert iface["ipv6"]["address_interface_identifier"] == "::1"
     assert iface["dhcpv6_options"]["no_request_dns"] is True
     assert iface["dhcpv6_options"]["no_request_domain_name"] is True
-    iface = get_macsec_mapper("1.4").parse_interfaces_of_type({IFACE: {}})["interfaces"][0]
+    iface = get_macsec_mapper("1.4").parse_config(_tree({IFACE: {}}))["interfaces"][0]
     assert iface["ipv6"]["address_interface_identifier"] is None
     assert iface["dhcpv6_options"] is None
 
@@ -114,14 +118,14 @@ def test_parse_reads_bare_sections_by_key_membership():
         "dhcpv6-options": {},
         "mirror": {},
     }}
-    iface = get_macsec_mapper("1.5").parse_interfaces_of_type(raw)["interfaces"][0]
+    iface = get_macsec_mapper("1.5").parse_config(_tree(raw))["interfaces"][0]
     assert iface["security"]["mka"] == {"cak": None, "ckn": None, "priority": None}
     assert iface["security"]["static"] == {"key": None, "peers": []}
     assert iface["dhcp_options"]["reject"] == []
     assert iface["dhcpv6_options"]["pd"] == {}
     assert iface["mirror_configured"] is True
     assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
-    iface = get_macsec_mapper("1.5").parse_interfaces_of_type({IFACE: {}})["interfaces"][0]
+    iface = get_macsec_mapper("1.5").parse_config(_tree({IFACE: {}}))["interfaces"][0]
     assert iface["mirror_configured"] is False
 
 

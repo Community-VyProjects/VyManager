@@ -4,12 +4,14 @@ MACsec Interface Command Mapper
 Handles MACsec interface commands for VyOS.
 MACsec (Media Access Control Security) provides layer-2 encryption
 over Ethernet links using IEEE 802.1AE.
+Command paths live here; the config walk is ``macsec_config_parse``.
 """
 
 from typing import Any, Dict, FrozenSet, List
 from ..base import BaseFeatureMapper
 
-MASKED_SECRET = "***"
+# The lab tag regex for `interfaces macsec <name>` (same on 1.4 and 1.5).
+MACSEC_NAME_PATTERN = r"macsec[0-9]+"
 
 # 1.5-only MACsec leaves, keyed by capability flag, with the set path method
 # the 1.5 subclass defines for each.
@@ -379,145 +381,10 @@ class MacsecInterfaceMapper(BaseFeatureMapper):
         return {"mtu": "1460", "mka_priority": "255"}
 
     # ========================================================================
-    # Config Parsing Methods (for READ operations)
+    # Config Parsing (for READ operations)
     # ========================================================================
 
-    @staticmethod
-    def _values(raw: Any) -> List[str]:
-        """A ``multi:`` leaf as a list (VyOS returns one value as a string)."""
-        if isinstance(raw, list):
-            return [str(v) for v in raw]
-        if isinstance(raw, str):
-            return [raw]
-        return []
+    def parse_config(self, full_config: Dict[str, Any]) -> Dict[str, Any]:
+        from .macsec_config_parse import parse_config as parse_macsec_config
 
-    @staticmethod
-    def _secret(raw: Any) -> Any:
-        """Mask a stored key: the config response never returns key material."""
-        return MASKED_SECRET if raw else None
-
-    def parse_single_interface(self, name: str, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse a single MACsec interface configuration from VyOS."""
-        ip_config = config.get("ip", {}) or {}
-        ipv6_config = config.get("ipv6", {}) or {}
-        ipv6_address = ipv6_config.get("address", {}) or {}
-        mirror_config = config.get("mirror", {}) or {}
-        security_config = config.get("security", {}) or {}
-        mka_config = security_config.get("mka", {}) or {}
-        static_config = security_config.get("static", {}) or {}
-        dhcp_options = config.get("dhcp-options", {}) or {}
-        dhcpv6_options = config.get("dhcpv6-options", {}) or {}
-
-        static_peers = []
-        raw_peers = static_config.get("peer", {}) or {}
-        for peer_name, peer_cfg in raw_peers.items():
-            peer_cfg = peer_cfg if isinstance(peer_cfg, dict) else {}
-            static_peers.append({
-                "name": peer_name,
-                "key": self._secret(peer_cfg.get("key")),
-                "mac": peer_cfg.get("mac"),
-                "disable": "disable" in peer_cfg,
-            })
-
-        dhcpv6_pd = {}
-        raw_pd = dhcpv6_options.get("pd", {}) or {}
-        for pd_id, pd_cfg in raw_pd.items():
-            pd_cfg = pd_cfg if isinstance(pd_cfg, dict) else {}
-            pd_entry: Dict[str, Any] = {"length": pd_cfg.get("length"), "interfaces": {}}
-            raw_pd_ifaces = pd_cfg.get("interface", {}) or {}
-            for pd_iface, pd_iface_cfg in raw_pd_ifaces.items():
-                pd_iface_cfg = pd_iface_cfg if isinstance(pd_iface_cfg, dict) else {}
-                pd_entry["interfaces"][pd_iface] = {
-                    "address": pd_iface_cfg.get("address"),
-                    "sla_id": pd_iface_cfg.get("sla-id"),
-                }
-            dhcpv6_pd[pd_id] = pd_entry
-
-        return {
-            "name": name,
-            "type": self.interface_type,
-            "addresses": self._values(config.get("address")),
-            "description": config.get("description"),
-            "disabled": "disable" in config,
-            "mtu": config.get("mtu"),
-            "source_interface": config.get("source-interface"),
-            "vrf": config.get("vrf"),
-            "security": {
-                "cipher": security_config.get("cipher"),
-                "encrypt": "encrypt" in security_config,
-                "replay_window": security_config.get("replay-window"),
-                "mka": {
-                    "cak": self._secret(mka_config.get("cak")),
-                    "ckn": mka_config.get("ckn"),
-                    "priority": mka_config.get("priority"),
-                } if "mka" in security_config else None,
-                "static": {
-                    "key": self._secret(static_config.get("key")),
-                    "peers": static_peers,
-                } if "static" in security_config else None,
-            },
-            "ip": {
-                "adjust_mss": ip_config.get("adjust-mss"),
-                "arp_cache_timeout": ip_config.get("arp-cache-timeout"),
-                "disable_arp_filter": "disable-arp-filter" in ip_config,
-                "disable_forwarding": "disable-forwarding" in ip_config,
-                "enable_arp_accept": "enable-arp-accept" in ip_config,
-                "enable_arp_announce": "enable-arp-announce" in ip_config,
-                "enable_arp_ignore": "enable-arp-ignore" in ip_config,
-                "enable_directed_broadcast": "enable-directed-broadcast" in ip_config,
-                "enable_proxy_arp": "enable-proxy-arp" in ip_config,
-                "proxy_arp_pvlan": "proxy-arp-pvlan" in ip_config,
-                "source_validation": ip_config.get("source-validation"),
-            },
-            "ipv6": {
-                "accept_dad": ipv6_config.get("accept-dad"),
-                "address_autoconf": "autoconf" in ipv6_address,
-                "address_eui64": self._values(ipv6_address.get("eui64")),
-                "address_no_default_link_local": "no-default-link-local" in ipv6_address,
-                "address_interface_identifier": ipv6_address.get("interface-identifier"),
-                "adjust_mss": ipv6_config.get("adjust-mss"),
-                "base_reachable_time": ipv6_config.get("base-reachable-time"),
-                "disable_forwarding": "disable-forwarding" in ipv6_config,
-                "dup_addr_detect_transmits": ipv6_config.get("dup-addr-detect-transmits"),
-                "source_validation": ipv6_config.get("source-validation"),
-            },
-            "dhcp_options": {
-                "client_id": dhcp_options.get("client-id"),
-                "default_route_distance": dhcp_options.get("default-route-distance"),
-                "host_name": dhcp_options.get("host-name"),
-                "mtu": "mtu" in dhcp_options,
-                "no_default_route": "no-default-route" in dhcp_options,
-                "reject": self._values(dhcp_options.get("reject")),
-                "user_class": dhcp_options.get("user-class"),
-                "vendor_class_id": dhcp_options.get("vendor-class-id"),
-            } if "dhcp-options" in config else None,
-            "dhcpv6_options": {
-                "duid": dhcpv6_options.get("duid"),
-                "no_release": "no-release" in dhcpv6_options,
-                "no_request_dns": "no-request-dns" in dhcpv6_options,
-                "no_request_domain_name": "no-request-domain-name" in dhcpv6_options,
-                "parameters_only": "parameters-only" in dhcpv6_options,
-                "rapid_commit": "rapid-commit" in dhcpv6_options,
-                "temporary": "temporary" in dhcpv6_options,
-                "pd": dhcpv6_pd,
-            } if "dhcpv6-options" in config else None,
-            "mirror_configured": "mirror" in config,
-            "mirror_ingress": mirror_config.get("ingress"),
-            "mirror_egress": mirror_config.get("egress"),
-            "redirect": config.get("redirect"),
-        }
-
-    def parse_interfaces_of_type(self, config: Dict[str, Any]) -> Dict[str, Any]:
-        """Parse all MACsec interfaces."""
-        interfaces = []
-
-        for iface_name, iface_config in config.items():
-            if not isinstance(iface_config, dict):
-                continue
-            interface = self.parse_single_interface(iface_name, iface_config)
-            interfaces.append(interface)
-
-        return {
-            "interfaces": interfaces,
-            "total": len(interfaces),
-        }
+        return parse_macsec_config(self, full_config)
