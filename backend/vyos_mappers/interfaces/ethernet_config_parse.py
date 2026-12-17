@@ -135,6 +135,18 @@ def parse_mirror(config: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def parse_eapol(config: Dict[str, Any]) -> Dict[str, Any]:
+    eapol = config_section(config, "eapol")
+    return {
+        # A bare `eapol {}` fails verify (it needs a certificate); the
+        # screen removes the whole node by this flag.
+        "configured": "eapol" in config,
+        "ca_certificate": config_list(eapol.get("ca-certificate")),
+        "certificate": config_value(eapol, "certificate"),
+        "passphrase": MASKED_SECRET if eapol.get("passphrase") else None,
+    }
+
+
 def parse_common(config: Dict[str, Any]) -> Dict[str, Any]:
     """Leaves the interface and every vif, vif-s and vif-c share."""
     return {
@@ -183,7 +195,6 @@ def _interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
     offload = config_section(config, "offload")
     ring = config_section(config, "ring-buffer")
     coalesce = config_section(config, "interrupt-coalescing")
-    eapol = config_section(config, "eapol")
     evpn = config_section(config, "evpn")
     return {
         "name": name,
@@ -200,14 +211,7 @@ def _interface(name: str, config: Dict[str, Any]) -> Dict[str, Any]:
             **{_key(flag): flag in coalesce for flag in COALESCE_FLAGS},
             **{_key(leaf): config_value(coalesce, leaf) for leaf in COALESCE_VALUES},
         },
-        "eapol": {
-            # A bare `eapol {}` fails verify (it needs a certificate); the
-            # screen removes the whole node by this flag.
-            "configured": "eapol" in config,
-            "ca_certificate": config_list(eapol.get("ca-certificate")),
-            "certificate": config_value(eapol, "certificate"),
-            "passphrase": MASKED_SECRET if eapol.get("passphrase") else None,
-        },
+        "eapol": parse_eapol(config),
         "evpn": {"uplink": "uplink" in evpn},
         "vif": [
             parse_vif(vlan_id, vif if isinstance(vif, dict) else {})

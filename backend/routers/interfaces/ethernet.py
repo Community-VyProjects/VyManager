@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from fastapi_permissions import require_read_permission, require_write_permission
 from rbac_permissions import FeatureGroup
 from routers.interfaces.interface_batch import BatchRequest, VyOSResponse, run_interface_batch
-from routers.interfaces.sub_interface_models import SubInterfaceConfig, VIFConfig, VIFSConfig
+from routers.interfaces.sub_interface_models import EAPoLConfig, SubInterfaceConfig, VIFConfig, VIFSConfig
 from session_vyos_service import get_session_vyos_service
 from transceiver_status import TransceiverStatus, parse_transceiver_output
 from vyos_builders.interfaces.ethernet import EthernetInterfaceBuilderMixin
@@ -82,14 +82,6 @@ class InterruptCoalescingConfig(BaseModel):
     tx_usecs_high: Optional[str] = None
     tx_usecs_irq: Optional[str] = None
     tx_usecs_low: Optional[str] = None
-
-
-class EAPoLConfig(BaseModel):
-    configured: bool = False
-    ca_certificate: List[str] = Field(default_factory=list)
-    certificate: Optional[str] = None
-    # "***" when the device holds a passphrase; the value is never returned.
-    passphrase: Optional[str] = None
 
 
 class EVPNConfig(BaseModel):

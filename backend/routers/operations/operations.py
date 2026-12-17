@@ -216,7 +216,7 @@ _BUILDER_REGISTRY: dict[str, type] = {
 # positional arg of every op (so an op's value supplies args AFTER the subject).
 # A generic client must send this field and provide arg_count-1 value args.
 _SUBJECT_FIELDS: dict[str, str] = {
-    "bonding": "interface_name",
+    "bonding": "interface",
     "dummy": "interface",
     "geneve": "interface",
     "input": "interface",
