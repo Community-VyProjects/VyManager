@@ -139,6 +139,10 @@ jobs:
         working-directory: frontend
         run: npm run test:vrf-ospf
 
+      - name: Run VRF OSPFv3 service tests
+        working-directory: frontend
+        run: npm run test:vrf-ospfv3
+
       - name: Run VRF IS-IS service tests
         working-directory: frontend
         run: npm run test:vrf-isis

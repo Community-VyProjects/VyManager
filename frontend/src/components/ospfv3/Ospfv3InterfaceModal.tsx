@@ -21,12 +21,12 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2 } from "lucide-react";
 import type { Ospfv3Interface, Ospfv3Capabilities, Ospfv3RangeKey } from "@/lib/api/ospfv3";
 import { ospfv3Int, ospfv3InterfaceProblem, ospfv3ProblemArgs, ospfv3Range } from "@/lib/api/ospfv3-save-ops";
 import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { showService, InterfaceName } from "@/lib/api/show";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { useTranslations } from "next-intl";
@@ -42,6 +42,8 @@ interface Ospfv3InterfaceModalProps {
   areaIds: string[];
   /** Interfaces already under protocols ospfv3; Add does not offer them. */
   configuredInterfaces: string[];
+  /** When set (a VRF), Add offers only these interfaces: the VRF's members. */
+  memberInterfaces?: string[];
 }
 
 const toText = (value: number | string | null | undefined) => (value == null ? "" : String(value));
@@ -55,6 +57,7 @@ export function Ospfv3InterfaceModal({
   bfdProfileNames,
   areaIds,
   configuredInterfaces,
+  memberInterfaces,
 }: Ospfv3InterfaceModalProps) {
   const t = useTranslations("ospfv3");
   const tc = useTranslations("common");
@@ -85,9 +88,10 @@ export function Ospfv3InterfaceModal({
     if (!open) return;
     showService.getAllInterfaces()
       .then((response) => setAvailableInterfaces(response.interfaces))
-      .catch(() => {
+      .catch((err: unknown) => {
         setAvailableInterfaces([]);
-        setError(t("interfaceModal.loadInterfacesFailed"));
+        // A 403 leaves the picker empty: the user may not read the interface list.
+        if ((err as ApiError).status !== 403) setError(t("interfaceModal.loadInterfacesFailed"));
       });
     const src = existingInterface;
     setName(src?.name ?? "");
@@ -146,7 +150,7 @@ export function Ospfv3InterfaceModal({
       await onSubmit(config);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -191,7 +195,7 @@ export function Ospfv3InterfaceModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-6 pb-2">
             <div className="space-y-4">
               <div className="space-y-2">
@@ -205,7 +209,11 @@ export function Ospfv3InterfaceModal({
                   interfaces={
                     isEditMode
                       ? availableInterfaces
-                      : availableInterfaces.filter((i) => !configuredInterfaces.includes(i.name))
+                      : availableInterfaces.filter(
+                          (i) =>
+                            !configuredInterfaces.includes(i.name) &&
+                            (memberInterfaces === undefined || memberInterfaces.includes(i.name)),
+                        )
                   }
                 />
               </div>
@@ -307,7 +315,7 @@ export function Ospfv3InterfaceModal({
               )}
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">

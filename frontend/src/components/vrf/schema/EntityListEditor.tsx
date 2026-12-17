@@ -5,20 +5,12 @@ import { useTranslations } from "next-intl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { InterfaceSelect } from "@/components/ui/interface-select";
 import {
   Dialog,
   DialogContent,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Plus, Pencil, Trash2, Layers, Loader2 } from "lucide-react";
 import { vrfService } from "@/lib/api/vrf";
@@ -39,7 +31,7 @@ interface EntityListEditorProps {
   rawParent: Raw;
   canWrite: boolean;
   onRefresh: () => void;
-  /** Told while this list (or a list nested in it) deletes or creates, so a host dialog stays open. */
+  /** Told while this list (or a list nested in it) deletes, so a host dialog stays open. */
   onBusyChange?: (busy: boolean) => void;
 }
 
@@ -91,7 +83,7 @@ export function EntityListEditor({
     onBusyChange?.(busyRef.current || next);
   };
 
-  // The nested list's dialog stays open while it deletes or creates, so its error is not lost.
+  // The nested list's dialog stays open while it deletes, so its error is not lost.
   const closeChild = (open: boolean) => {
     if (open || childBusy) return;
     setChildCtx(null);
@@ -116,27 +108,6 @@ export function EntityListEditor({
     }
   };
 
-  const handleAddFixed = async (id: string) => {
-    if (!id) return;
-    markBusy(true);
-    setError(null);
-    try {
-      const result = await vrfService.batchConfigure([
-        { op: `set_${group.createOp}`, value: [...prefix, id].join(",") },
-      ]);
-      if (!result.success) {
-        setError(result.error || t("entityList.createFailed"));
-      } else {
-        onRefresh();
-        setEditId(id);
-      }
-    } catch (e) {
-      setError(caughtMessage(e, t("entityList.createFailed")));
-    } finally {
-      markBusy(false);
-    }
-  };
-
   const addFreeForm = () => {
     const id = newId.trim();
     if (!id) return;
@@ -144,40 +115,13 @@ export function EntityListEditor({
     setEditId(id); // saving the editor's fields creates the entity
   };
 
-  const unusedFixed = (group.fixedIds || []).filter((o) => !ids.includes(o.value));
-
   return (
     <Card>
       <CardHeader className="pb-3 flex flex-row items-center justify-between">
         <CardTitle className="text-base">
           {st.group(group, "plural", pluralLabel)} {ids.length > 0 && <Badge variant="secondary" className="ml-1">{ids.length}</Badge>}
         </CardTitle>
-        {canWrite && group.fixedIds && unusedFixed.length > 0 && (
-          <div className="flex items-center gap-2">
-            <Select onValueChange={handleAddFixed} disabled={busy}>
-              <SelectTrigger className="h-8 w-[200px]">
-                <SelectValue placeholder={st.group(group, "add", `Add ${group.label}…`)} />
-              </SelectTrigger>
-              <SelectContent>
-                {unusedFixed.map((o) => (
-                  <SelectItem key={o.value} value={o.value}>{st.option(o)}</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-        )}
-        {/* Picking an interface opens the editor; saving its fields creates the entity. */}
-        {canWrite && group.interfaceIds && (
-          <InterfaceSelect
-            className="h-8 w-[200px]"
-            value=""
-            disabled={busy}
-            filter={(iface) => !ids.includes(iface.name)}
-            placeholder={st.group(group, "add", `Add ${group.label}…`)}
-            onValueChange={(id) => id && setEditId(id)}
-          />
-        )}
-        {canWrite && !group.fixedIds && !group.interfaceIds && (
+        {canWrite && (
           <div className="flex items-center gap-2">
             <Input
               className="h-8 w-[180px]"

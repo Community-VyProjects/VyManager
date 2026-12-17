@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as dhcpEntities from "@/components/vrf/schema/dhcpEntities";
 import * as dhcpv6Entities from "@/components/vrf/schema/dhcpv6Entities";
-import * as ospfv3Entities from "@/components/vrf/schema/ospfv3Entities";
 import * as schemas from "@/components/vrf/schema/schemas";
 import type { EntityGroupSpec, FieldSpec, SectionSpec } from "@/components/vrf/schema/types";
 import {
@@ -22,37 +21,37 @@ function save(fields: FieldSpec[], raw: SchemaRaw, edits: Record<string, SchemaV
   return buildSchemaOps(fields, prefix, before, { ...before, ...edits });
 }
 
-const AREA: FieldSpec = { op: "vrf_ospfv3_interface_area", label: "Area", type: "text", path: ["area"] };
-const PASSIVE: FieldSpec = { op: "vrf_ospfv3_interface_passive", label: "Passive", type: "toggle", path: ["passive"] };
-const INTERFACE = [AREA, PASSIVE];
-const IFACE = ["BLUE", "eth1"];
+const CLIENT_CLASS: FieldSpec = { op: "vrf_dhcp_subnet_client_class", label: "Client class", type: "text", path: ["client-class"] };
+const PING_CHECK: FieldSpec = { op: "vrf_dhcp_subnet_ping_check", label: "Ping check", type: "toggle", path: ["ping-check"] };
+const SUBNET = [CLIENT_CLASS, PING_CHECK];
+const SUBNET_ID = ["BLUE", "LAN", "10.0.0.0/24"];
 
 describe("VRF schema value fields", () => {
   it("sets a changed value, trimmed, and deletes a cleared one", () => {
-    const stored = { area: "0" };
-    assert.deepEqual(save(INTERFACE, stored, { [AREA.op]: " 1 " }, IFACE), [
-      { op: "set_vrf_ospfv3_interface_area", value: "BLUE,eth1,1" },
+    const stored = { "client-class": "A" };
+    assert.deepEqual(save(SUBNET, stored, { [CLIENT_CLASS.op]: " B " }, SUBNET_ID), [
+      { op: "set_vrf_dhcp_subnet_client_class", value: "BLUE,LAN,10.0.0.0/24,B" },
     ]);
-    assert.deepEqual(save(INTERFACE, stored, { [AREA.op]: "  " }, IFACE), [
-      { op: "delete_vrf_ospfv3_interface_area", value: "BLUE,eth1" },
+    assert.deepEqual(save(SUBNET, stored, { [CLIENT_CLASS.op]: "  " }, SUBNET_ID), [
+      { op: "delete_vrf_dhcp_subnet_client_class", value: "BLUE,LAN,10.0.0.0/24" },
     ]);
   });
 
   it("treats padding on a stored value as unchanged", () => {
-    assert.deepEqual(save(INTERFACE, { area: "0" }, { [AREA.op]: " 0 " }, IFACE), []);
+    assert.deepEqual(save(SUBNET, { "client-class": "A" }, { [CLIENT_CLASS.op]: " A " }, SUBNET_ID), []);
   });
 
   it("sets and deletes a toggle by its own op", () => {
-    assert.deepEqual(save(INTERFACE, {}, { [PASSIVE.op]: true }, IFACE), [
-      { op: "set_vrf_ospfv3_interface_passive", value: "BLUE,eth1" },
+    assert.deepEqual(save(SUBNET, {}, { [PING_CHECK.op]: true }, SUBNET_ID), [
+      { op: "set_vrf_dhcp_subnet_ping_check", value: "BLUE,LAN,10.0.0.0/24" },
     ]);
-    assert.deepEqual(save(INTERFACE, { passive: {} }, { [PASSIVE.op]: false }, IFACE), [
-      { op: "delete_vrf_ospfv3_interface_passive", value: "BLUE,eth1" },
+    assert.deepEqual(save(SUBNET, { "ping-check": {} }, { [PING_CHECK.op]: false }, SUBNET_ID), [
+      { op: "delete_vrf_dhcp_subnet_ping_check", value: "BLUE,LAN,10.0.0.0/24" },
     ]);
   });
 
   it("emits nothing for blank input on unset leaves", () => {
-    assert.deepEqual(save(INTERFACE, {}, { [AREA.op]: " " }, IFACE), []);
+    assert.deepEqual(save(SUBNET, {}, { [CLIENT_CLASS.op]: " " }, SUBNET_ID), []);
   });
 });
 
@@ -94,7 +93,7 @@ function groupFields(group: EntityGroupSpec): FieldSpec[] {
 
 function allFields(): FieldSpec[] {
   const out: FieldSpec[] = [];
-  for (const mod of [dhcpEntities, dhcpv6Entities, ospfv3Entities, schemas]) {
+  for (const mod of [dhcpEntities, dhcpv6Entities, schemas]) {
     for (const value of Object.values(mod) as unknown[]) {
       if (Array.isArray(value)) out.push(...sectionFields(value as SectionSpec[]));
       else if (value && typeof value === "object" && "schema" in value) out.push(...groupFields(value as EntityGroupSpec));
@@ -116,5 +115,9 @@ describe("VRF schema fields", () => {
 
   it("no longer carry VRF OSPF ops: the OSPF tab is the global OSPF screen", () => {
     assert.deepEqual(allFields().filter((f) => f.op.startsWith("vrf_ospf_")).map((f) => f.op), []);
+  });
+
+  it("no longer carry VRF OSPFv3 ops: the OSPFv3 tab is the global OSPFv3 screen", () => {
+    assert.deepEqual(allFields().filter((f) => f.op.startsWith("vrf_ospfv3_")).map((f) => f.op), []);
   });
 });

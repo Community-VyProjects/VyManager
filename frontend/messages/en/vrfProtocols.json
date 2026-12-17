@@ -3,11 +3,6 @@
     "notConfigured": "Not configured",
     "editSettings": "Edit Settings",
     "viewRawConfig": "View Raw Config",
-    "routerId": "Router ID",
-    "auto": "auto",
-    "areas": "Areas",
-    "interfaces": "Interfaces",
-    "redistribute": "Redistribute",
     "active": "Active",
     "sharedNetworks": "Shared Networks",
     "subnets": "Subnets",
@@ -25,9 +20,9 @@
     "deleteDescription": "Delete the whole OSPF configuration of VRF {vrf}?"
   },
   "ospfv3": {
-    "settingsTitle": "OSPFv3 Settings — {vrf}",
     "rawTitle": "OSPFv3 Raw Configuration — {vrf}",
-    "configure": "Configure OSPFv3"
+    "overviewDescription": "OSPFv3 protocol settings of VRF {vrf}",
+    "deleteDescription": "Delete the whole OSPFv3 configuration of VRF {vrf}?"
   },
   "isis": {
     "rawTitle": "IS-IS Raw Configuration — {vrf}",
@@ -88,53 +83,16 @@
   },
   "entityList": {
     "deleteFailed": "Delete failed",
-    "createFailed": "Create failed",
     "editTitle": "{label} {id} — {vrf}",
     "childTitle": "{plural} — {label} {id}"
   },
   "schema": {
     "fields": {
-      "advertise": {
-        "label": "Advertise"
-      },
-      "area": {
-        "label": "Area"
-      },
-      "areaTypeNssa": {
-        "label": "NSSA"
-      },
-      "areaTypeNssaDefaultInformationOriginate": {
-        "label": "NSSA default-info originate"
-      },
-      "areaTypeNssaNoSummary": {
-        "label": "NSSA no-summary"
-      },
-      "areaTypeStub": {
-        "label": "Stub"
-      },
-      "areaTypeStubNoSummary": {
-        "label": "Stub no-summary"
-      },
       "authoritative": {
         "label": "Authoritative"
       },
-      "autoCostReferenceBandwidth": {
-        "label": "Auto-cost ref bandwidth"
-      },
-      "bfd": {
-        "label": "BFD"
-      },
-      "bfdProfile": {
-        "label": "BFD profile"
-      },
       "clientClass": {
         "label": "Client class"
-      },
-      "cost": {
-        "label": "Cost"
-      },
-      "deadInterval": {
-        "label": "Dead interval"
       },
       "delegatedLength": {
         "label": "Delegated length"
@@ -190,30 +148,6 @@
       "excludedPrefixLength": {
         "label": "Excluded prefix length"
       },
-      "exportList": {
-        "label": "Export list"
-      },
-      "gracefulRestart": {
-        "label": "Graceful restart"
-      },
-      "gracefulRestartGracePeriod": {
-        "label": "Grace period"
-      },
-      "gracefulRestartHelperEnable": {
-        "label": "Helper enable"
-      },
-      "gracefulRestartHelperLsaCheckDisable": {
-        "label": "Helper lsa-check-disable"
-      },
-      "gracefulRestartHelperPlannedOnly": {
-        "label": "Helper planned-only"
-      },
-      "gracefulRestartHelperSupportedGraceTime": {
-        "label": "Helper supported grace time"
-      },
-      "helloInterval": {
-        "label": "Hello interval"
-      },
       "highAvailabilityCaCertificate": {
         "label": "CA certificate"
       },
@@ -238,17 +172,8 @@
       "hostfileUpdate": {
         "label": "Hostfile update"
       },
-      "ifmtu": {
-        "label": "Interface MTU"
-      },
       "ignoreClientId": {
         "label": "Ignore client ID"
-      },
-      "importList": {
-        "label": "Import list"
-      },
-      "instanceId": {
-        "label": "Instance ID"
       },
       "interface": {
         "label": "Interface"
@@ -274,26 +199,8 @@
       "leaseTimeMinimum": {
         "label": "Minimum"
       },
-      "logAdjacencyChanges": {
-        "label": "Log adjacency changes"
-      },
       "mac": {
         "label": "MAC address"
-      },
-      "metric": {
-        "label": "Metric"
-      },
-      "metricType": {
-        "label": "Metric type"
-      },
-      "mtuIgnore": {
-        "label": "MTU ignore"
-      },
-      "network": {
-        "label": "Network"
-      },
-      "notAdvertise": {
-        "label": "Not advertise"
       },
       "optionBootfileName": {
         "label": "bootfile-name"
@@ -388,12 +295,6 @@
       "optionWpadUrl": {
         "label": "wpad-url"
       },
-      "parametersRouterId": {
-        "label": "Router ID"
-      },
-      "passive": {
-        "label": "Passive"
-      },
       "pingCheck": {
         "label": "Ping check"
       },
@@ -406,20 +307,11 @@
       "prefixLength": {
         "label": "Prefix length"
       },
-      "priority": {
-        "label": "Priority"
-      },
       "relayAgentInformationCircuitId": {
         "label": "Relay circuit-id"
       },
       "relayAgentInformationRemoteId": {
         "label": "Relay remote-id"
-      },
-      "retransmitInterval": {
-        "label": "Retransmit interval"
-      },
-      "routeMap": {
-        "label": "Route map"
       },
       "start": {
         "label": "Start"
@@ -429,49 +321,27 @@
       },
       "subnetId": {
         "label": "Subnet ID"
-      },
-      "transmitDelay": {
-        "label": "Transmit delay"
       }
     },
     "sections": {
-      "area": "Area",
       "clientClass": "Client Class",
       "dynamicDnsUpdate": "Dynamic DNS update",
-      "flagsBfd": "Flags & BFD",
-      "gracefulRestart": "Graceful restart",
       "highAvailability": "High availability",
       "lease": "Lease",
       "leaseTime": "Lease time",
       "mapping": "Mapping",
       "network": "Network",
-      "nssa": "NSSA",
       "options": "Options",
-      "parameters": "Parameters",
       "prefixDelegation": "Prefix Delegation",
       "range": "Range",
-      "redistribute": "Redistribute",
       "server": "Server",
-      "settings": "Settings",
-      "stub": "Stub",
       "subnet": "Subnet"
     },
     "options": {
       "activeActive": "Active-active",
       "activePassive": "Active-passive",
-      "babel": "Babel",
-      "bgp": "BGP",
-      "broadcast": "Broadcast",
-      "connected": "Connected",
-      "isis": "IS-IS",
-      "kernel": "Kernel",
-      "n1": "Type 1",
-      "n2": "Type 2",
-      "pointToPoint": "Point-to-point",
       "primary": "Primary",
-      "ripng": "RIPng",
-      "secondary": "Secondary",
-      "static": "Static"
+      "secondary": "Secondary"
     },
     "dhcpClientClass": {
       "group": {
@@ -543,36 +413,6 @@
         "label": "Static Mapping",
         "plural": "Static Mappings",
         "empty": "No static mappings configured."
-      }
-    },
-    "ospfv3Area": {
-      "group": {
-        "label": "Area",
-        "plural": "Areas",
-        "empty": "No areas configured."
-      }
-    },
-    "ospfv3AreaRange": {
-      "group": {
-        "label": "Range",
-        "plural": "Ranges",
-        "empty": "No ranges configured."
-      }
-    },
-    "ospfv3Interface": {
-      "group": {
-        "label": "Interface",
-        "plural": "Interfaces",
-        "add": "Add Interface…",
-        "empty": "No interfaces configured."
-      }
-    },
-    "ospfv3Redistribute": {
-      "group": {
-        "label": "Redistribute",
-        "plural": "Redistributes",
-        "empty": "No redistributes configured.",
-        "add": "Add Redistribute…"
       }
     }
   }

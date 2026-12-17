@@ -17,6 +17,7 @@
     "protocol": "Protocol",
     "options": "Options",
     "passive": "Passive",
+    "bfd": "BFD",
     "defaultInformation": "Default Information Originate",
     "addArea": "Add Area",
     "addRedistribute": "Add Redistribute",

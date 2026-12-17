@@ -17,6 +17,7 @@
     "protocol": "协议",
     "options": "选项",
     "passive": "被动",
+    "bfd": "BFD",
     "defaultInformation": "默认信息发布",
     "addArea": "添加区域",
     "addRedistribute": "添加重分发",

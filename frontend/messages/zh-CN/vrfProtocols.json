@@ -3,11 +3,6 @@
     "notConfigured": "未配置",
     "editSettings": "编辑设置",
     "viewRawConfig": "查看原始配置",
-    "routerId": "路由器 ID",
-    "auto": "自动",
-    "areas": "区域",
-    "interfaces": "接口",
-    "redistribute": "重分发",
     "active": "活动",
     "sharedNetworks": "共享网络",
     "subnets": "子网",
@@ -25,9 +20,9 @@
     "deleteDescription": "要删除 VRF {vrf} 的全部 OSPF 配置吗？"
   },
   "ospfv3": {
-    "settingsTitle": "OSPFv3 设置 — {vrf}",
     "rawTitle": "OSPFv3 原始配置 — {vrf}",
-    "configure": "配置 OSPFv3"
+    "overviewDescription": "VRF {vrf} 的 OSPFv3 协议设置",
+    "deleteDescription": "要删除 VRF {vrf} 的全部 OSPFv3 配置吗？"
   },
   "isis": {
     "rawTitle": "IS-IS 原始配置 — {vrf}",
@@ -88,53 +83,16 @@
   },
   "entityList": {
     "deleteFailed": "删除失败",
-    "createFailed": "创建失败",
     "editTitle": "{label} {id} — {vrf}",
     "childTitle": "{plural} — {label} {id}"
   },
   "schema": {
     "fields": {
-      "advertise": {
-        "label": "通告"
-      },
-      "area": {
-        "label": "区域"
-      },
-      "areaTypeNssa": {
-        "label": "NSSA"
-      },
-      "areaTypeNssaDefaultInformationOriginate": {
-        "label": "NSSA 默认信息发布"
-      },
-      "areaTypeNssaNoSummary": {
-        "label": "NSSA no-summary"
-      },
-      "areaTypeStub": {
-        "label": "Stub"
-      },
-      "areaTypeStubNoSummary": {
-        "label": "Stub no-summary"
-      },
       "authoritative": {
         "label": "权威"
       },
-      "autoCostReferenceBandwidth": {
-        "label": "自动开销参考带宽"
-      },
-      "bfd": {
-        "label": "BFD"
-      },
-      "bfdProfile": {
-        "label": "BFD 配置文件"
-      },
       "clientClass": {
         "label": "客户端类"
-      },
-      "cost": {
-        "label": "开销"
-      },
-      "deadInterval": {
-        "label": "失效间隔"
       },
       "delegatedLength": {
         "label": "委派长度"
@@ -190,30 +148,6 @@
       "excludedPrefixLength": {
         "label": "排除的前缀长度"
       },
-      "exportList": {
-        "label": "导出列表"
-      },
-      "gracefulRestart": {
-        "label": "平滑重启"
-      },
-      "gracefulRestartGracePeriod": {
-        "label": "宽限期"
-      },
-      "gracefulRestartHelperEnable": {
-        "label": "启用 Helper"
-      },
-      "gracefulRestartHelperLsaCheckDisable": {
-        "label": "Helper lsa-check-disable"
-      },
-      "gracefulRestartHelperPlannedOnly": {
-        "label": "Helper planned-only"
-      },
-      "gracefulRestartHelperSupportedGraceTime": {
-        "label": "Helper 支持的宽限时间"
-      },
-      "helloInterval": {
-        "label": "Hello 间隔"
-      },
       "highAvailabilityCaCertificate": {
         "label": "CA 证书"
       },
@@ -238,17 +172,8 @@
       "hostfileUpdate": {
         "label": "更新 hosts 文件"
       },
-      "ifmtu": {
-        "label": "接口 MTU"
-      },
       "ignoreClientId": {
         "label": "忽略客户端 ID"
-      },
-      "importList": {
-        "label": "导入列表"
-      },
-      "instanceId": {
-        "label": "实例 ID"
       },
       "interface": {
         "label": "接口"
@@ -274,26 +199,8 @@
       "leaseTimeMinimum": {
         "label": "最小值"
       },
-      "logAdjacencyChanges": {
-        "label": "记录邻接关系变化"
-      },
       "mac": {
         "label": "MAC 地址"
-      },
-      "metric": {
-        "label": "度量值"
-      },
-      "metricType": {
-        "label": "度量值类型"
-      },
-      "mtuIgnore": {
-        "label": "忽略 MTU"
-      },
-      "network": {
-        "label": "网络"
-      },
-      "notAdvertise": {
-        "label": "不通告"
       },
       "optionBootfileName": {
         "label": "bootfile-name"
@@ -388,12 +295,6 @@
       "optionWpadUrl": {
         "label": "wpad-url"
       },
-      "parametersRouterId": {
-        "label": "路由器 ID"
-      },
-      "passive": {
-        "label": "被动"
-      },
       "pingCheck": {
         "label": "Ping 检查"
       },
@@ -406,20 +307,11 @@
       "prefixLength": {
         "label": "前缀长度"
       },
-      "priority": {
-        "label": "优先级"
-      },
       "relayAgentInformationCircuitId": {
         "label": "中继 circuit-id"
       },
       "relayAgentInformationRemoteId": {
         "label": "中继 remote-id"
-      },
-      "retransmitInterval": {
-        "label": "重传间隔"
-      },
-      "routeMap": {
-        "label": "路由映射"
       },
       "start": {
         "label": "起始"
@@ -429,49 +321,27 @@
       },
       "subnetId": {
         "label": "子网 ID"
-      },
-      "transmitDelay": {
-        "label": "发送延迟"
       }
     },
     "sections": {
-      "area": "区域",
       "clientClass": "客户端类",
       "dynamicDnsUpdate": "动态 DNS 更新",
-      "flagsBfd": "标志与 BFD",
-      "gracefulRestart": "平滑重启",
       "highAvailability": "高可用",
       "lease": "租期",
       "leaseTime": "租期",
       "mapping": "映射",
       "network": "网络",
-      "nssa": "NSSA",
       "options": "选项",
-      "parameters": "参数",
       "prefixDelegation": "前缀委派",
       "range": "范围",
-      "redistribute": "重分发",
       "server": "服务器",
-      "settings": "设置",
-      "stub": "Stub",
       "subnet": "子网"
     },
     "options": {
       "activeActive": "主-主",
       "activePassive": "主-备",
-      "babel": "Babel",
-      "bgp": "BGP",
-      "broadcast": "广播",
-      "connected": "直连",
-      "isis": "IS-IS",
-      "kernel": "内核",
-      "n1": "类型 1",
-      "n2": "类型 2",
-      "pointToPoint": "点到点",
       "primary": "主",
-      "ripng": "RIPng",
-      "secondary": "备",
-      "static": "静态"
+      "secondary": "备"
     },
     "dhcpClientClass": {
       "group": {
@@ -543,36 +413,6 @@
         "label": "静态映射",
         "plural": "静态映射",
         "empty": "未配置静态映射。"
-      }
-    },
-    "ospfv3Area": {
-      "group": {
-        "label": "区域",
-        "plural": "区域",
-        "empty": "未配置区域。"
-      }
-    },
-    "ospfv3AreaRange": {
-      "group": {
-        "label": "范围",
-        "plural": "范围",
-        "empty": "未配置范围。"
-      }
-    },
-    "ospfv3Interface": {
-      "group": {
-        "label": "接口",
-        "plural": "接口",
-        "add": "添加接口…",
-        "empty": "未配置接口。"
-      }
-    },
-    "ospfv3Redistribute": {
-      "group": {
-        "label": "重分发",
-        "plural": "重分发",
-        "empty": "未配置重分发。",
-        "add": "添加重分发…"
       }
     }
   }

@@ -3,28 +3,6 @@
 
 import { SectionSpec } from "./types";
 
-export const OSPFV3_SCHEMA: SectionSpec[] = [
-  {
-    title: "Parameters",
-    fields: [
-      { op: "vrf_ospfv3_router_id", label: "Router ID", type: "text", path: ["parameters", "router-id"] },
-      { op: "vrf_ospfv3_auto_cost_reference_bandwidth", label: "Auto-cost ref bandwidth", type: "number", path: ["auto-cost", "reference-bandwidth"] },
-      { op: "vrf_ospfv3_log_adjacency_changes", label: "Log adjacency changes", type: "toggle", path: ["log-adjacency-changes"] },
-    ],
-  },
-  {
-    title: "Graceful restart",
-    fields: [
-      { op: "vrf_ospfv3_graceful_restart", label: "Graceful restart", type: "toggle", path: ["graceful-restart"] },
-      { op: "vrf_ospfv3_graceful_restart_grace_period", label: "Grace period", type: "number", path: ["graceful-restart", "grace-period"] },
-      { op: "vrf_ospfv3_graceful_restart_helper_enable", label: "Helper enable", type: "toggle", path: ["graceful-restart", "helper", "enable"] },
-      { op: "vrf_ospfv3_graceful_restart_helper_planned_only", label: "Helper planned-only", type: "toggle", path: ["graceful-restart", "helper", "planned-only"] },
-      { op: "vrf_ospfv3_graceful_restart_helper_lsa_check_disable", label: "Helper lsa-check-disable", type: "toggle", path: ["graceful-restart", "helper", "lsa-check-disable"] },
-      { op: "vrf_ospfv3_graceful_restart_helper_supported_grace_time", label: "Helper supported grace time", type: "number", path: ["graceful-restart", "helper", "supported-grace-time"] },
-    ],
-  },
-];
-
 export const DHCP_SCHEMA: SectionSpec[] = [
   {
     title: "Server",

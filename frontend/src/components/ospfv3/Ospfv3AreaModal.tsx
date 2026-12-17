@@ -21,7 +21,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { AlertCircle, Loader2, Plus, Trash2 } from "lucide-react";
 import type { Ospfv3Area, Ospfv3AreaRange, Ospfv3Capabilities } from "@/lib/api/ospfv3";
@@ -33,7 +32,7 @@ import {
   type Ospfv3Problem,
   type Ospfv3RangeMode,
 } from "@/lib/api/ospfv3-save-ops";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 import { useTranslations } from "next-intl";
 
 interface Ospfv3AreaModalProps {
@@ -150,7 +149,7 @@ export function Ospfv3AreaModal({
       await onSubmit(area);
       handleClose();
     } catch (err: unknown) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setLoading(false);
     }
@@ -183,7 +182,7 @@ export function Ospfv3AreaModal({
           </DialogDescription>
         </DialogHeader>
 
-        <ScrollArea className="flex-1 min-h-0 pr-4">
+        <div className="flex-1 min-h-0 overflow-y-auto pr-4">
           <div className="space-y-4 pb-2">
             <div className="space-y-2">
               <Label htmlFor="ospfv3-area-id">{t("fields.areaId")}</Label>
@@ -251,7 +250,7 @@ export function Ospfv3AreaModal({
                   className="flex-1"
                 />
                 {modeSelect("ospfv3-area-range-mode", newRangeMode, setNewRangeMode)}
-                <Button type="button" variant="outline" size="icon" onClick={addRange}>
+                <Button type="button" variant="outline" size="icon" onClick={addRange} aria-label={tc("add")}>
                   <Plus className="h-4 w-4" />
                 </Button>
               </div>
@@ -266,6 +265,7 @@ export function Ospfv3AreaModal({
                         variant="ghost"
                         size="icon"
                         className="h-6 w-6"
+                        aria-label={tc("delete")}
                         onClick={() => setRanges(ranges.filter((_, i) => i !== index))}
                       >
                         <Trash2 className="h-3 w-3" />
@@ -297,7 +297,7 @@ export function Ospfv3AreaModal({
               </div>
             </div>
           </div>
-        </ScrollArea>
+        </div>
 
         {error && (
           <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
