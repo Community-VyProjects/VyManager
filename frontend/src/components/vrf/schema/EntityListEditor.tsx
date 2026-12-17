@@ -12,7 +12,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Plus, Pencil, Trash2, Layers, Loader2 } from "lucide-react";
+import { Plus, Pencil, Trash2, Layers } from "lucide-react";
+import { PageConfirmDialog, type PageConfirmAction } from "@/components/ui/page-confirm-dialog";
 import { vrfService } from "@/lib/api/vrf";
 import { EntityGroupSpec } from "./types";
 import { SchemaEditor } from "./SchemaEditor";
@@ -66,7 +67,9 @@ export function EntityListEditor({
   const [newId, setNewId] = useState("");
   const [busy, setBusy] = useState(false);
   const [childBusy, setChildBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Kept after close so the dialog text does not change while it animates out.
+  const [deleteAction, setDeleteAction] = useState<PageConfirmAction | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   // The host hears this list's busy state combined with its nested list's,
   // told where either changes (refs: the other half is current in async handlers).
@@ -92,20 +95,35 @@ export function EntityListEditor({
   const prefix = [vrfName, ...contextArgs];
   const pluralLabel = `${group.label}s`;
 
-  const handleDelete = async (id: string) => {
+  // Throws the device or translated error, which the confirm dialog shows.
+  const deleteEntity = async (id: string) => {
     markBusy(true);
-    setError(null);
     try {
-      const result = await vrfService.batchConfigure([
-        { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
-      ]);
-      if (!result.success) setError(result.error || t("entityList.deleteFailed"));
-      else onRefresh();
-    } catch (e) {
-      setError(caughtMessage(e, t("entityList.deleteFailed")));
+      let result;
+      try {
+        result = await vrfService.batchConfigure([
+          { op: `delete_${group.createOp}`, value: [...prefix, id].join(",") },
+        ]);
+      } catch (e) {
+        throw new Error(caughtMessage(e, t("entityList.deleteFailed")));
+      }
+      if (!result.success) throw new Error(result.error || t("entityList.deleteFailed"));
     } finally {
       markBusy(false);
     }
+  };
+
+  const confirmDelete = (id: string) => {
+    setDeleteAction({
+      title: t("entityList.deleteTitle", { label: groupLabel, id }),
+      description: t("entityList.deleteDescription", { label: groupLabel, id, vrf: vrfName }),
+      confirmLabel: tc("delete"),
+      failedMessage: t("entityList.deleteFailed"),
+      destructive: true,
+      run: () => deleteEntity(id),
+      onSuccess: onRefresh,
+    });
+    setDeleteOpen(true);
   };
 
   const addFreeForm = () => {
@@ -125,11 +143,7 @@ export function EntityListEditor({
           <div className="flex items-center gap-2">
             <Input
               className="h-8 w-[180px]"
-              placeholder={
-                group.idPlaceholder
-                  ? st.group(group, "idPlaceholder", group.idPlaceholder)
-                  : st.group(group, "newItem", `New ${group.label.toLowerCase()}`)
-              }
+              placeholder={st.group(group, "idPlaceholder", group.idPlaceholder)}
               value={newId}
               disabled={busy}
               onChange={(e) => setNewId(e.target.value)}
@@ -143,11 +157,6 @@ export function EntityListEditor({
         )}
       </CardHeader>
       <CardContent>
-        {error && (
-          <pre className="mb-3 whitespace-pre-wrap break-words rounded-md border border-destructive/50 bg-destructive/10 p-2 text-xs text-destructive">
-            {error}
-          </pre>
-        )}
         {ids.length === 0 ? (
           <p className="text-sm text-muted-foreground py-2">{st.group(group, "empty", `No ${pluralLabel.toLowerCase()} configured.`)}</p>
         ) : (
@@ -167,8 +176,15 @@ export function EntityListEditor({
                     </Button>
                   ))}
                   {canWrite && (
-                    <Button size="sm" variant="ghost" className="text-destructive" onClick={() => handleDelete(id)} disabled={busy}>
-                      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="text-destructive"
+                      aria-label={tc("delete")}
+                      onClick={() => confirmDelete(id)}
+                      disabled={busy}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
                     </Button>
                   )}
                 </div>
@@ -177,6 +193,8 @@ export function EntityListEditor({
           </div>
         )}
       </CardContent>
+
+      <PageConfirmDialog open={deleteOpen} onOpenChange={setDeleteOpen} action={deleteAction} />
 
       {/* Per-entity flat-field editor */}
       {editId && (

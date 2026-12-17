@@ -83,6 +83,8 @@
   },
   "entityList": {
     "deleteFailed": "删除失败",
+    "deleteTitle": "删除{label} {id}？",
+    "deleteDescription": "从 VRF {vrf} 删除{label} {id}？",
     "editTitle": "{label} {id} — {vrf}",
     "childTitle": "{plural} — {label} {id}"
   },

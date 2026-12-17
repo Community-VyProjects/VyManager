@@ -48,7 +48,7 @@ export interface EntityGroupSpec {
   /** Per-entity flat fields. */
   schema: SectionSpec[];
   /** Placeholder for the new-entity id input. */
-  idPlaceholder?: string;
+  idPlaceholder: string;
   /** Optional nested entity groups (e.g. subnet → range + static-mapping). */
   children?: EntityGroupSpec[];
 }

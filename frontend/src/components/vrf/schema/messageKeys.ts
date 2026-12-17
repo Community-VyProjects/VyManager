@@ -7,7 +7,7 @@
 //   schema.fields.<field>.label    shared label for a config path
 //   schema.sections.<section>      section titles
 //   schema.options.<value>         select option labels
-//   schema.<scope>.group.*         entity-list texts (label, plural, newItem, ...)
+//   schema.<scope>.group.*         entity-list texts (label, plural, empty, idPlaceholder)
 // where <scope> is the protocol ("dhcp", "dhcpv6") for global settings, or
 // derived from an entity group's createOp (e.g. "dhcpSubnet").
 
