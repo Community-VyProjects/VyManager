@@ -18,7 +18,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.vti import VtiInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.vti import VtiInterfaceMapper
+from vyos_mappers.interfaces.vti import VTI_NAME_PATTERN, VtiInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -41,32 +41,33 @@ class VtiInterfaceConfig(BaseModel):
     addresses: List[str] = Field(default_factory=list)
     description: Optional[str] = None
     mtu: Optional[str] = None
-    disable: Optional[bool] = None
+    disable: bool = False
     vrf: Optional[str] = None
     redirect: Optional[str] = None
     # Mirror
+    mirror_configured: bool = False
     mirror_ingress: Optional[str] = None
     mirror_egress: Optional[str] = None
     # IP settings
     ip_adjust_mss: Optional[str] = None
     ip_arp_cache_timeout: Optional[str] = None
-    ip_disable_arp_filter: Optional[bool] = None
-    ip_disable_forwarding: Optional[bool] = None
-    ip_enable_arp_accept: Optional[bool] = None
-    ip_enable_arp_announce: Optional[bool] = None
-    ip_enable_arp_ignore: Optional[bool] = None
-    ip_enable_directed_broadcast: Optional[bool] = None
-    ip_enable_proxy_arp: Optional[bool] = None
-    ip_proxy_arp_pvlan: Optional[bool] = None
+    ip_disable_arp_filter: bool = False
+    ip_disable_forwarding: bool = False
+    ip_enable_arp_accept: bool = False
+    ip_enable_arp_announce: bool = False
+    ip_enable_arp_ignore: bool = False
+    ip_enable_directed_broadcast: bool = False
+    ip_enable_proxy_arp: bool = False
+    ip_proxy_arp_pvlan: bool = False
     ip_source_validation: Optional[str] = None
     # IPv6 settings
     ipv6_accept_dad: Optional[str] = None
-    ipv6_address_autoconf: Optional[bool] = None
+    ipv6_address_autoconf: bool = False
     ipv6_address_eui64: List[str] = Field(default_factory=list)
-    ipv6_address_no_default_link_local: Optional[bool] = None
+    ipv6_address_no_default_link_local: bool = False
     ipv6_adjust_mss: Optional[str] = None
     ipv6_base_reachable_time: Optional[str] = None
-    ipv6_disable_forwarding: Optional[bool] = None
+    ipv6_disable_forwarding: bool = False
     ipv6_dup_addr_detect_transmits: Optional[str] = None
     ipv6_source_validation: Optional[str] = None
 
@@ -101,14 +102,11 @@ async def get_config(http_request: Request, refresh: bool = False) -> VtiInterfa
     try:
         service = get_session_vyos_service(http_request)
         full_config = await run_in_threadpool(service.get_full_config, refresh)
-        raw_config = full_config.get("interfaces", {}).get("vti", {})
-
         mapper = cast(
             VtiInterfaceMapper,
             CommandMapperRegistry.get_mapper("interface_vti", service.get_version()),
         )
-        parsed = mapper.parse_interfaces_of_type(raw_config)
-        return VtiInterfacesConfigResponse(**parsed)
+        return VtiInterfacesConfigResponse(**mapper.parse_config(full_config))
     except HTTPException:
         raise
     except Exception:
@@ -124,6 +122,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     **Supported operations (all versions):**
     | Operation | Value | Description |
     |-----------|-------|-------------|
+    | `set_interface` | No | Create the interface with no other leaves |
     | `delete_interface` | No | Delete entire interface |
     | `set_interface_description` | Yes | Set description |
     | `delete_interface_description` | No | Remove description |
@@ -138,6 +137,7 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
     | `delete_interface_vrf` | No | Remove VRF assignment |
     | `set_redirect` | Yes | Redirect incoming packets |
     | `delete_redirect` | No | Remove redirect |
+    | `delete_mirror` | No | Remove the whole mirror node |
     | `set_mirror_ingress` | Yes | Mirror ingress traffic |
     | `delete_mirror_ingress` | No | Remove ingress mirror |
     | `set_mirror_egress` | Yes | Mirror egress traffic |
@@ -188,4 +188,6 @@ async def batch_configure(http_request: Request, request: BatchRequest) -> VyOSR
 
     service = get_session_vyos_service(http_request)
     batch = service.create_vti_batch()
-    return await run_in_threadpool(run_interface_batch, service, batch, request)
+    return await run_in_threadpool(
+        run_interface_batch, service, batch, request, name_pattern=VTI_NAME_PATTERN
+    )

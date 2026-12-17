@@ -12,6 +12,7 @@ from .interfaces.dummy_versions import get_dummy_mapper
 from .interfaces.bonding_versions import get_bonding_mapper
 from .interfaces.bridge_versions import get_bridge_mapper
 from .interfaces.geneve_versions import get_geneve_mapper
+from .interfaces.vti_versions import get_vti_mapper
 from .interfaces.l2tpv3_versions import get_l2tpv3_mapper
 from .interfaces.macsec_versions import get_macsec_mapper
 from .interfaces.openvpn_versions import get_openvpn_mapper
@@ -174,8 +175,8 @@ CommandMapperRegistry.register_feature("interface_sstpc", SstpcInterfaceMapper)
 # Virtual-ethernet uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_virtual_ethernet", get_virtual_ethernet_mapper)
 CommandMapperRegistry.register_feature("interface_vpp", get_vpp_mapper)
-# VTI uses the shared class (no version differences)
-CommandMapperRegistry.register_feature("interface_vti", VtiInterfaceMapper)
+# VTI uses factory for version-specific mappers
+CommandMapperRegistry.register_feature("interface_vti", get_vti_mapper)
 # Wireless uses factory for version-specific mappers
 CommandMapperRegistry.register_feature("interface_wireless", get_wireless_mapper)
 # WWAN uses factory for version-specific mappers

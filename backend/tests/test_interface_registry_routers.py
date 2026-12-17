@@ -35,6 +35,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
 from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
 from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
+from vyos_mappers.interfaces.vti import VtiInterfaceMapper
 
 BACKEND = Path(__file__).resolve().parents[1]
 ROLLING = "2026.09.23-0027-rolling"
@@ -940,4 +941,207 @@ def test_pppoe_batch_refuses_a_1_5_leaf_on_1_4_before_any_commit(monkeypatch, co
         resp = http.post("/vyos/pppoe/batch", json={"interface": "pppoe0", "operations": [operation]})
     assert resp.status_code == 200, resp.text
     assert len(state.executed) == 1
+
+
+VTI_TREE = {
+    "address": ["192.0.2.1/32", "2001:db8::1/64"],
+    "description": "ipsec tunnel",
+    "vrf": "blue",
+    "mtu": "1436",
+    "disable": {},
+    "redirect": "ifb0",
+    "ip": {
+        "adjust-mss": "clamp-mss-to-pmtu",
+        "arp-cache-timeout": "60",
+        "disable-arp-filter": {},
+        "disable-forwarding": {},
+        "enable-arp-accept": {},
+        "enable-arp-announce": {},
+        "enable-arp-ignore": {},
+        "enable-directed-broadcast": {},
+        "enable-proxy-arp": {},
+        "proxy-arp-pvlan": {},
+        "source-validation": "strict",
+    },
+    "ipv6": {
+        "accept-dad": "1",
+        "adjust-mss": "1400",
+        "base-reachable-time": "30",
+        "disable-forwarding": {},
+        "dup-addr-detect-transmits": "2",
+        "source-validation": "loose",
+        "address": {
+            "autoconf": {},
+            "eui64": ["2001:db8:1::/64", "2001:db8:2::/64"],
+            "no-default-link-local": {},
+        },
+    },
+}
+
+
+def test_vti_config_parses_every_leaf_through_the_response_model(monkeypatch, commit):
+    commit["version"] = ROLLING
+    row = ROUTERS[IDS.index("vti")]
+    app, _state = _client(monkeypatch, commit, row, iface=VTI_TREE)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/vti/config")
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        "interfaces": [{
+            "name": "vti0",
+            "type": "vti",
+            "addresses": ["192.0.2.1/32", "2001:db8::1/64"],
+            "description": "ipsec tunnel",
+            "mtu": "1436",
+            "disable": True,
+            "vrf": "blue",
+            "redirect": "ifb0",
+            "mirror_configured": False,
+            "mirror_ingress": None,
+            "mirror_egress": None,
+            "ip_adjust_mss": "clamp-mss-to-pmtu",
+            "ip_arp_cache_timeout": "60",
+            "ip_disable_arp_filter": True,
+            "ip_disable_forwarding": True,
+            "ip_enable_arp_accept": True,
+            "ip_enable_arp_announce": True,
+            "ip_enable_arp_ignore": True,
+            "ip_enable_directed_broadcast": True,
+            "ip_enable_proxy_arp": True,
+            "ip_proxy_arp_pvlan": True,
+            "ip_source_validation": "strict",
+            "ipv6_accept_dad": "1",
+            "ipv6_address_autoconf": True,
+            "ipv6_address_eui64": ["2001:db8:1::/64", "2001:db8:2::/64"],
+            "ipv6_address_no_default_link_local": True,
+            "ipv6_adjust_mss": "1400",
+            "ipv6_base_reachable_time": "30",
+            "ipv6_disable_forwarding": True,
+            "ipv6_dup_addr_detect_transmits": "2",
+            "ipv6_source_validation": "loose",
+        }],
+        "total": 1,
+        "by_type": {"vti": 1},
+        "by_vrf": {"blue": 1},
+    }
+
+
+def test_vti_config_leaves_unset_flags_false(monkeypatch, commit):
+    row = ROUTERS[IDS.index("vti")]
+    app, _state = _client(monkeypatch, commit, row, iface={"mirror": {"ingress": "eth1", "egress": "eth2"}})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/vti/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert (iface["mirror_ingress"], iface["mirror_egress"]) == ("eth1", "eth2")
+    assert iface["mirror_configured"] is True
+    assert iface["addresses"] == [] and iface["ipv6_address_eui64"] == []
+    for key in (
+        "disable", "ip_disable_arp_filter",
+        "ip_disable_forwarding", "ip_enable_arp_accept", "ip_enable_arp_announce",
+        "ip_enable_arp_ignore", "ip_enable_directed_broadcast", "ip_enable_proxy_arp",
+        "ip_proxy_arp_pvlan", "ipv6_disable_forwarding", "ipv6_address_autoconf",
+        "ipv6_address_no_default_link_local",
+    ):
+        assert iface[key] is False, key
+    for key in ("description", "mtu", "vrf", "redirect", "ip_adjust_mss", "ipv6_adjust_mss"):
+        assert iface[key] is None, key
+
+
+def test_vti_config_reports_a_bare_mirror_node(monkeypatch, commit):
+    """Deleting both mirror leaves leaves `mirror {}`; it still blocks redirect."""
+    row = ROUTERS[IDS.index("vti")]
+    app, _state = _client(monkeypatch, commit, row, iface={"mirror": {}})
+    with TestClient(app) as http:
+        resp = http.get("/vyos/vti/config")
+    assert resp.status_code == 200, resp.text
+    iface = resp.json()["interfaces"][0]
+    assert iface["mirror_configured"] is True
+    assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
+
+
+def test_vti_config_reports_a_bare_interface(monkeypatch, commit):
+    """`set interfaces vti vti0` alone commits and reads back as an empty dict."""
+    row = ROUTERS[IDS.index("vti")]
+
+    class Bare:
+        def get_version(self):
+            return commit["version"]
+
+        def get_full_config(self, refresh=False):
+            return {"interfaces": {"vti": {"vti0": {}}}}
+
+    app, _state = _client(monkeypatch, commit, row, session=lambda _req: Bare())
+    with TestClient(app) as http:
+        resp = http.get("/vyos/vti/config")
+    assert resp.status_code == 200, resp.text
+    assert [i["name"] for i in resp.json()["interfaces"]] == ["vti0"]
+
+
+@pytest.mark.parametrize("full_config", [{}, {"interfaces": {}}, {"interfaces": {"vti": {}}}])
+def test_vti_parse_config_without_interfaces(full_config):
+    mapper = cast(VtiInterfaceMapper, CommandMapperRegistry.get_mapper("interface_vti", "1.4.3"))
+    assert mapper.parse_config(full_config) == {
+        "interfaces": [], "total": 0, "by_type": {"vti": 0}, "by_vrf": {},
+    }
+
+
+def test_vti_router_does_not_walk_the_config_tree():
+    source = (BACKEND / "routers" / "interfaces" / "vti.py").read_text()
+    assert "full_config.get(" not in source and "full_config[" not in source
+    assert "VtiInterfacesConfigResponse(**mapper.parse_config(full_config))" in source
+
+
+@pytest.mark.parametrize("version", ["1.4.3", ROLLING])
+def test_vti_capabilities_serve_the_lab_value_lists(monkeypatch, commit, version):
+    commit["version"] = version
+    row = ROUTERS[IDS.index("vti")]
+    app, _state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.get("/vyos/vti/capabilities")
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["values"] == {
+        "source_validation": ["strict", "loose", "disable"],
+        "ipv6_accept_dad": ["0", "1", "2"],
+    }
+    assert body["defaults"] == {"mtu": "1500"}
+    # The screen never read version_info; the mapper answers the version question.
+    assert "version_info" not in body
+    # 1.4 validates `address` as ip-host (2001:db8::/64 rejected); 1.5 accepts it.
+    assert body["features"]["address_ipv6_network"]["supported"] is (version == ROLLING)
+
+
+def test_vti_builder_capabilities_ignore_the_version_string(monkeypatch):
+    """Flags come from the mapper the registry returns, not from the version text."""
+    builder = VtiInterfaceBuilderMixin(version="1.5")
+    monkeypatch.setattr(builder._mapper(), "address_allows_ipv6_network", lambda: False)
+    assert builder.get_capabilities()["features"]["address_ipv6_network"]["supported"] is False
+
+
+@pytest.mark.parametrize("name", ["eth0", "vti", "vti0 ", "vti0\n", "vti0;x", "VTI0", "vti-1"])
+def test_vti_batch_rejects_a_name_outside_the_lab_regex(monkeypatch, commit, name):
+    row = ROUTERS[IDS.index("vti")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/vti/batch", json={
+            "interface": name,
+            "operations": [{"op": "set_interface_description", "value": "uplink"}],
+        })
+    assert resp.status_code == 400
+    assert resp.json() == {"detail": "Invalid interface name"}
+    assert state.executed == []
+
+
+def test_vti_batch_creates_a_bare_interface(monkeypatch, commit):
+    row = ROUTERS[IDS.index("vti")]
+    app, state = _client(monkeypatch, commit, row)
+    with TestClient(app) as http:
+        resp = http.post("/vyos/vti/batch", json={
+            "interface": "vti7",
+            "operations": [{"op": "set_interface"}],
+        })
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["success"] is True
+    assert state.executed == [[{"op": "set", "path": ["interfaces", "vti", "vti7"]}]]
 
