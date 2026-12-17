@@ -20,14 +20,11 @@ from routers.interfaces.sub_interface_models import SubInterfaceConfig, VIFConfi
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.pseudo_ethernet import PseudoEthernetInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.pseudo_ethernet import PseudoEthernetInterfaceMapper
+from vyos_mappers.interfaces.pseudo_ethernet import PSEUDO_ETHERNET_NAME_PATTERN, PseudoEthernetInterfaceMapper
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/pseudo-ethernet", tags=["pseudo-ethernet-interface"])
-
-# ``interfaces pseudo-ethernet`` tag syntax on both labs (node.def validate-value regex).
-PSEUDO_ETHERNET_NAME_PATTERN = r"peth[0-9]+"
 
 
 # ============================================================================

@@ -38,7 +38,7 @@ class InputInterfaceConfig(BaseModel):
     name: str
     type: str
     description: Optional[str] = None
-    disable: Optional[bool] = None
+    disable: bool = False
     redirect: Optional[str] = None
 
     model_config = ConfigDict(populate_by_name=True)

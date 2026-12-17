@@ -8,6 +8,9 @@ Command paths live here; the config walk is ``l2tpv3_config_parse``.
 from typing import FrozenSet, List, Dict, Any
 from ..base import BaseFeatureMapper
 
+# The lab tag regex for `interfaces l2tpv3 <name>` (same on 1.4 and 1.5).
+L2TPV3_NAME_PATTERN = r"l2tpeth[0-9]+"
+
 
 class L2TPv3InterfaceMapper(BaseFeatureMapper):
     """L2TPv3 interface mapper with all L2TPv3 interface operations."""

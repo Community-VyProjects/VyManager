@@ -178,8 +178,8 @@ def test_builder_error_becomes_500():
     "virtual-ethernet peer-name must be a vethN interface name",
 ])
 def test_builder_value_error_is_400_with_its_own_message(message):
-    # A mapper version gate and a builder's refused value both name the
-    # problem; neither is prefixed with a version claim.
+    # A leaf the device lacks and a refused value both name the problem;
+    # neither is prefixed with a version claim.
     class Refusing(FakeBuilder):
         def set_interface_disable(self, interface):
             raise ValueError(message)
@@ -218,6 +218,9 @@ def test_execute_batch_value_error_stays_500():
         ("set_vif_address", "100:"),
         ("set_vif_address", ":10.0.0.1/24"),
         ("set_vif_c_address", "100::10.0.0.1/24"),
+        ("set_interface_description", " "),
+        ("set_vif_address", " :10.0.0.1/24"),
+        ("set_vif_address", "100: "),
     ],
 )
 def test_empty_value_or_segment_is_400_without_commit(op, value):

@@ -427,7 +427,7 @@ def test_batch_accepts_every_lab_name_form(monkeypatch, commit, name):
 @pytest.mark.parametrize("name", ["lan0", "eno1", "ens3", "enp0s3", "enx001122334455"])
 def test_transceiver_route_accepts_every_lab_name_form(name):
     import re as _re
-    from routers.interfaces.ethernet import ETHERNET_NAME_PATTERN
+    from vyos_mappers.interfaces.ethernet import ETHERNET_NAME_PATTERN
 
     assert _re.fullmatch(ETHERNET_NAME_PATTERN, name)
 

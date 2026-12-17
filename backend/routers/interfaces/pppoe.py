@@ -18,7 +18,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.pppoe import PppoeInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.pppoe import PppoeInterfaceMapper
+from vyos_mappers.interfaces.pppoe import PPPOE_NAME_PATTERN, PppoeInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -28,9 +28,6 @@ from routers.interfaces.interface_batch import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/pppoe", tags=["pppoe-interface"])
-
-# The lab tag regex for `interfaces pppoe <name>` (same on 1.4 and 1.5).
-PPPOE_NAME_PATTERN = r"pppoe[0-9]+"
 
 
 # ============================================================================

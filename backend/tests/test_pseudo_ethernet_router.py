@@ -18,10 +18,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from routers.interfaces.ethernet import EthernetInterfacesConfigResponse
-from routers.interfaces.pseudo_ethernet import PSEUDO_ETHERNET_NAME_PATTERN, PseudoEthernetConfigResponse
+from routers.interfaces.pseudo_ethernet import PseudoEthernetConfigResponse
 from vyos_builders.interfaces.pseudo_ethernet import PseudoEthernetInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.interfaces.ethernet import EthernetInterfaceMapper
+from vyos_mappers.interfaces.pseudo_ethernet import PSEUDO_ETHERNET_NAME_PATTERN
 from vyos_mappers.interfaces.pseudo_ethernet import PseudoEthernetInterfaceMapper
 
 MODULE = "routers.interfaces.pseudo_ethernet"

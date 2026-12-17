@@ -16,7 +16,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.l2tpv3 import L2TPv3InterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.l2tpv3 import L2TPv3InterfaceMapper
+from vyos_mappers.interfaces.l2tpv3 import L2TPV3_NAME_PATTERN, L2TPv3InterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -26,9 +26,6 @@ from routers.interfaces.interface_batch import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/l2tpv3", tags=["l2tpv3-interface"])
-
-# The lab tag regex for `interfaces l2tpv3 <name>` (same on 1.4 and 1.5).
-L2TPV3_NAME_PATTERN = r"l2tpeth[0-9]+"
 
 
 # ============================================================================

@@ -14,6 +14,9 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 
 from ..base import BaseFeatureMapper
 
+# ``interfaces pseudo-ethernet`` tag syntax on both labs (node.def validate-value regex).
+PSEUDO_ETHERNET_NAME_PATTERN = r"peth[0-9]+"
+
 
 class PseudoEthernetInterfaceMapper(BaseFeatureMapper):
     """Pseudo-ethernet interface paths shared by VyOS 1.4 and 1.5."""

@@ -9,8 +9,9 @@ each router where they actually differ.
 A router constructs its type's builder from the device version, then hands it
 here. Builder methods take ``interface`` plus zero or more extra parameters;
 extra parameters are supplied by the client as a colon-separated ``value``, one
-segment per parameter after ``interface``. An empty ``value`` or an empty
-segment is a 400: it would end the device path in an empty tag or leaf value.
+segment per parameter after ``interface``. An empty or whitespace-only
+``value`` or segment is a 400: it would end the device path in a blank tag or
+leaf value.
 A ``value`` sent to an op that takes only the interface is a 400 too: calling
 it anyway drops the value and runs the wider op (``delete_mirror`` instead of
 one mirror direction).
@@ -62,7 +63,7 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
         method(interface)
         return
 
-    if not value:
+    if not value or not value.strip():
         raise HTTPException(status_code=400, detail=f"Operation '{op}' requires a value")
 
     # interface + one value.
@@ -73,7 +74,7 @@ def _invoke(method: Callable[..., Any], interface: str, op: str, value: Optional
     # interface + N extra parameters packed colon-separated into value.
     extra = len(params) - 1
     parts = value.split(":", extra - 1)
-    if len(parts) != extra or not all(parts):
+    if len(parts) != extra or not all(part.strip() for part in parts):
         fmt = ":".join(f"param{i + 1}" for i in range(extra))
         raise HTTPException(
             status_code=400,
@@ -102,9 +103,9 @@ def run_interface_batch(
     except HTTPException:
         raise
     except ValueError as e:
-        # Mappers raise ValueError for a leaf this device does not have and
-        # builders for a value they refuse; each message names the problem,
-        # so it is the 400 detail as is. Raised before execute_batch runs.
+        # A mapper or builder raises ValueError for a leaf this device does
+        # not have or a value it refuses; each message names the problem, so
+        # it is the 400 detail as is. Raised before execute_batch runs.
         logger.info("Rejected interface batch operation: %s", e)
         raise HTTPException(status_code=400, detail=str(e))
     except Exception:

@@ -8,6 +8,9 @@ Command paths live here; the config walk is ``geneve_config_parse``.
 from typing import FrozenSet, List, Dict, Any
 from ..base import BaseFeatureMapper
 
+# The lab tag regex for `interfaces geneve <name>` (same on 1.4 and 1.5).
+GENEVE_NAME_PATTERN = r"gnv[0-9]+"
+
 
 class GeneveInterfaceMapper(BaseFeatureMapper):
     """GENEVE interface mapper with all geneve interface operations."""

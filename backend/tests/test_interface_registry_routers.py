@@ -1579,3 +1579,13 @@ def test_input_and_loopback_batch_reject_a_name_outside_the_lab_tag_regex(monkey
     assert resp.json() == {"detail": "Invalid interface name"}
     assert state.executed == []
 
+
+def test_interface_name_patterns_live_on_the_mappers():
+    """Each lab tag regex is a mapper-module constant; no router defines its own."""
+    for router in sorted((BACKEND / "routers" / "interfaces").glob("*.py")):
+        tree = ast.parse(router.read_text())
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                names = [t.id for t in node.targets if isinstance(t, ast.Name)]
+                assert not [n for n in names if n.endswith("_NAME_PATTERN")], router.name
+

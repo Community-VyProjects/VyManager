@@ -17,7 +17,7 @@ from rbac_permissions import FeatureGroup
 from session_vyos_service import get_session_vyos_service
 from vyos_builders.interfaces.geneve import GeneveInterfaceBuilderMixin
 from vyos_mappers import CommandMapperRegistry
-from vyos_mappers.interfaces.geneve import GeneveInterfaceMapper
+from vyos_mappers.interfaces.geneve import GENEVE_NAME_PATTERN, GeneveInterfaceMapper
 from routers.interfaces.interface_batch import (
     BatchRequest,
     VyOSResponse,
@@ -27,9 +27,6 @@ from routers.interfaces.interface_batch import (
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/vyos/geneve", tags=["geneve-interface"])
-
-# The lab tag regex for `interfaces geneve <name>` (same on 1.4 and 1.5).
-GENEVE_NAME_PATTERN = r"gnv[0-9]+"
 
 
 # ============================================================================
