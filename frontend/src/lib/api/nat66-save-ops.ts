@@ -5,12 +5,10 @@ import type {
   NAT66RuleMatch,
   NAT66SourceRule,
 } from "./nat66";
+import { isPortProtocol } from "../validators/port-protocol";
 
 export type NAT66RuleType = "source" | "destination";
 export type NAT66Side = "source" | "destination";
-
-/** Protocols whose rules can match or translate a port (nft needs a transport match). */
-export const PORT_PROTOCOLS: readonly string[] = ["tcp", "udp", "tcp_udp"];
 
 /** Group matches of which 1.5 verify allows one per side. */
 const EXCLUSIVE_GROUPS: readonly (keyof NAT66RuleGroup)[] = ["address_group", "domain_group", "network_group"];
@@ -51,17 +49,13 @@ export function groupKey(groupType: string): keyof NAT66RuleGroup {
   return groupType.replace(/-/g, "_") as keyof NAT66RuleGroup;
 }
 
-function portsApply(protocol: string): boolean {
-  return PORT_PROTOCOLS.includes(text(protocol));
-}
-
 /** Port values the emit sends: blank when the protocol has no ports. */
 function effectivePort(fields: NAT66RuleFields, value: string): string {
-  return portsApply(fields.protocol) ? text(value) : "";
+  return isPortProtocol(fields.protocol) ? text(value) : "";
 }
 
 function effectiveGroup(fields: NAT66RuleFields, key: keyof NAT66RuleGroup, value: string | null | undefined): string {
-  if (key === "port_group" && !portsApply(fields.protocol)) return "";
+  if (key === "port_group" && !isPortProtocol(fields.protocol)) return "";
   return text(value);
 }
 

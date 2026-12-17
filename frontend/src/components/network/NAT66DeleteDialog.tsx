@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useTranslations } from "next-intl";
 import {
   Dialog,
@@ -17,7 +17,7 @@ import {
   type NAT66SourceRule,
   type NAT66DestinationRule,
 } from "@/lib/api/nat66";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface NAT66DeleteDialogProps {
   open: boolean;
@@ -39,9 +39,12 @@ export function NAT66DeleteDialog({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (open) setError(null);
-  }, [open]);
+  /** Esc or an overlay click does not close the dialog while the delete runs; closing clears its error. */
+  const handleOpenChange = (next: boolean) => {
+    if (saving) return;
+    if (!next) setError(null);
+    onOpenChange(next);
+  };
 
   const handleDelete = async () => {
     if (!rule) return;
@@ -52,7 +55,7 @@ export function NAT66DeleteDialog({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || t("deleteDialog.deleteFailed"));
+      setError(caughtMessage(err, t("deleteDialog.deleteFailed")));
     } finally {
       setSaving(false);
     }
@@ -61,7 +64,7 @@ export function NAT66DeleteDialog({
   if (!rule) return null;
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-sm">
         <DialogHeader>
           <DialogTitle>
@@ -87,7 +90,7 @@ export function NAT66DeleteDialog({
         <DialogFooter>
           <Button
             variant="outline"
-            onClick={() => onOpenChange(false)}
+            onClick={() => handleOpenChange(false)}
             disabled={saving}
           >
             {tc("cancel")}

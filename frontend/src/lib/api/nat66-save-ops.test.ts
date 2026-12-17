@@ -14,6 +14,7 @@ import {
   type NAT66DestinationRule,
   type NAT66SourceRule,
 } from "./nat66";
+import { caughtMessage } from "../api-error";
 
 const GROUP_TYPES = ["address-group", "domain-group", "mac-group", "network-group", "port-group"];
 
@@ -241,19 +242,19 @@ describe("service", () => {
     });
   });
 
-  it("throws the device error of a rejected batch or reorder as an ApiError", async () => {
+  it("throws a rejected batch or reorder's device error where the dialogs' caughtMessage reads it", async () => {
     const { apiClient } = await import("./client");
     const original = apiClient.post;
     apiClient.post = (async () => ({ success: false, error: "Commit failed" })) as typeof apiClient.post;
     try {
       await assert.rejects(
         nat66Service.batchConfigure(100, "source", [{ op: "delete_source_rule" }]),
-        (err: unknown) => !(err instanceof Error) && (err as { message: string }).message === "Commit failed",
+        (err: unknown) => caughtMessage(err, "fallback") === "Commit failed",
       );
       apiClient.post = (async () => ({ success: false })) as typeof apiClient.post;
       await assert.rejects(
         nat66Service.reorderRules("source", [{ old_number: 100, new_number: null, rule_data: null }]),
-        (err: unknown) => (err as { message: string }).message === "",
+        (err: unknown) => caughtMessage(err, "fallback") === "fallback",
       );
     } finally {
       apiClient.post = original;

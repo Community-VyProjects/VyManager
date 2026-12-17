@@ -121,12 +121,12 @@ SHARED_VALUES = {
     "netflow_versions": ["5", "9", "10"],
 }  # fmt: skip
 LCD_MODELS_V1_4 = ["cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec"]
-# ``conntrack ignore`` rule protocol: list_protocols.sh on both labs (1.5 adds all, tcp_udp).
+# ``conntrack ignore`` rule protocol: list_protocols.sh on both labs minus ethernet and mptcp,
+# which the ip-protocol validator rejects (1.5 adds all, tcp_udp).
 IGNORE_PROTOCOLS_V1_4 = """
 ip hopopt icmp igmp ggp ipencap st tcp egp igp pup udp hmp xns-idp rdp iso-tp4 dccp xtp ddp idpr-cmtp ipv6
 ipv6-route ipv6-frag idrp rsvp gre esp ah skip ipv6-icmp ipv6-nonxt ipv6-opts rspf vmtp eigrp ospf ax.25 ipip
 etherip encap pim ipcomp vrrp l2tp isis sctp fc mobility-header udplite mpls-in-ip manet hip shim6 wesp rohc
-ethernet mptcp
 """.split()
 
 

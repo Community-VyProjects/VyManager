@@ -9,6 +9,7 @@ applies the per-chain table from ``excluded_rule_nodes``.
 
 from typing import Dict, FrozenSet, List
 
+from ...ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ..bridge import BASE_CHAINS, RULE_ACTIONS, BridgeFirewallMapper
 
 # Base chains on 1.5 (find of node.def): all four.
@@ -24,17 +25,8 @@ PACKET_TYPE_VALUES = ("broadcast", "host", "multicast", "other")
 ETHERNET_TYPE_VALUES = ("802.1q", "802.1ad", "arp", "ipv4", "ipv6")
 STATE_VALUES = ("established", "invalid", "new", "related")
 CONNECTION_STATUS_NAT_VALUES = ("destination", "source")
-# ``protocol`` completion on the 1.5 lab: ``all tcp_udp`` plus list_protocols.sh.
-PROTOCOL_VALUES = (
-    "all", "tcp_udp",
-    "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-    "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
-    "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
-    "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
-    "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
-    "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
-    "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
-)
+# ``protocol`` values on the 1.5 lab: ``all tcp_udp`` plus the shared IP protocol names.
+PROTOCOL_VALUES = (*PROTOCOL_KEYWORDS, *IP_PROTOCOLS)
 GROUP_TYPES = (
     "ipv4-address-group",
     "ipv4-network-group",

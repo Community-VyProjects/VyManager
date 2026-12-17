@@ -1,5 +1,5 @@
 import { apiClient } from "./client";
-import type { ApiError } from "../types/api";
+import { rejectedCommit } from "./ethernet";
 import {
   buildRuleCreateOps,
   buildRuleUpdateOps,
@@ -99,14 +99,11 @@ interface ReorderRuleItem {
 const NO_CHANGES: VyOSResponse = { success: true, data: null };
 
 /**
- * A rejected commit comes back as HTTP 200 with ``success: false``; throw an
- * ApiError carrying the device error so the dialog stays open and shows it.
+ * A rejected commit comes back as HTTP 200 with ``success: false``; throw it so
+ * the dialog stays open and its ``caughtMessage`` shows the device error.
  */
 function throwIfFailed(result: VyOSResponse): VyOSResponse {
-  if (!result.success) {
-    const error: ApiError = { message: result.error || "" };
-    throw error;
-  }
+  if (!result.success) throw rejectedCommit(result);
   return result;
 }
 

@@ -7,6 +7,7 @@ import type {
   RouteRange,
   RouteRangeKey,
 } from "./route";
+import { isPortProtocol } from "../validators/port-protocol";
 
 /** Lab `description` bound, used when capabilities have not loaded. */
 export const DESCRIPTION_MAX_LENGTH = 255;
@@ -338,8 +339,6 @@ function sideTree(side: "source" | "destination", caps: RouteCapabilitiesRespons
 }
 
 const COMPARE = ["eq", "gt", "lt"] as const;
-/** Lab: "Protocol must be tcp, udp, or tcp_udp when specifying a port or port-group". */
-export const PORT_PROTOCOLS = ["tcp", "udp", "tcp_udp"];
 
 /** Every rule leaf of this family, grouped by its CLI parent node; leaves this version lacks are gated. */
 function ruleTree(policyType: RoutePolicyType, caps: RouteCapabilitiesResponse | null): Node[] {
@@ -631,7 +630,7 @@ export function routeRuleProblem(
   }
 
   const hasPort = f.source_port || f.destination_port || f.source_group_port || f.destination_group_port;
-  if (hasPort && !PORT_PROTOCOLS.includes(f.protocol)) return { key: "portNeedsProtocol" };
+  if (hasPort && !isPortProtocol(f.protocol)) return { key: "portNeedsProtocol" };
 
   const tcpMssOn = caps?.features?.tcp_mss_matching?.supported === true && f.tcp_mss !== "";
   if ((f.tcp_flags.length > 0 || f.tcp_flags_not.length > 0 || tcpMssOn) && f.protocol !== "tcp") {
