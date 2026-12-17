@@ -198,7 +198,7 @@ export interface BatchOperation {
 export interface QoSClassStats {
   class_name: string;          // "root", "default", or a class id like "10"
   queue_type: string | null;   // htb, fq_codel, sfq, ...
-  direction: string | null;    // egress / ingress
+  direction: string | null;    // egress
   bandwidth: number | null;    // configured rate, bits/s
   ceiling: number | null;      // max bandwidth (ceil), bits/s
   bytes: number;
@@ -248,7 +248,7 @@ export interface QoSCakeStats {
 
 export interface QoSStatsResponse {
   applied: boolean;                  // false when no QoS is applied to any interface
-  interfaces: QoSInterfaceStats[];   // shaper / shaper-hfsc policies
+  interfaces: QoSInterfaceStats[];   // shaper policies
   cake: QoSCakeStats[];              // cake policies
 }
 

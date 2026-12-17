@@ -34,7 +34,7 @@ class QoSClassStats(BaseModel):
     """Per-class shaper counters for one traffic class on one interface."""
     class_name: str                     # "root", "default", or a class id like "10"
     queue_type: Optional[str] = None    # htb, fq_codel, sfq, ...
-    direction: Optional[str] = None     # egress / ingress
+    direction: Optional[str] = None     # egress
     bandwidth: Optional[int] = None     # configured rate, bits/s
     ceiling: Optional[int] = None       # max bandwidth (ceil), bits/s
     bytes: int = 0
@@ -94,7 +94,7 @@ class QoSCakeStats(BaseModel):
 class QoSStatsResponse(BaseModel):
     # False when no QoS (shaper or cake) is applied to any interface.
     applied: bool = True
-    interfaces: List[QoSInterfaceStats] = []   # shaper / shaper-hfsc policies
+    interfaces: List[QoSInterfaceStats] = []   # shaper policies
     cake: List[QoSCakeStats] = []              # cake policies
 
 
