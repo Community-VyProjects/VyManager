@@ -47,7 +47,7 @@ import { NAT66RuleDialog } from "@/components/network/NAT66RuleDialog";
 import { NAT66DeleteDialog } from "@/components/network/NAT66DeleteDialog";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 type RuleType = "source" | "destination";
 
@@ -82,7 +82,7 @@ export default function NAT66Page() {
       setConfig(data);
       setCapabilities(caps);
     } catch (err) {
-      setError((err as ApiError).message || t("page.loadFailed"));
+      setError(caughtMessage(err, t("page.loadFailed")));
     } finally {
       setLoading(false);
     }

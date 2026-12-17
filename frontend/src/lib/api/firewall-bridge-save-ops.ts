@@ -5,7 +5,7 @@ import type {
   BridgeRule,
 } from "./firewall-bridge";
 import type { FirewallGroup, GroupsConfigResponse } from "./types/firewall-groups";
-import { PORT_PROTOCOLS } from "./nat66-save-ops";
+import { PORT_PROTOCOLS, isPortProtocol } from "../validators/port-protocol";
 
 // ============================================================================
 // Rule fields
@@ -780,7 +780,7 @@ export function bridgeRuleProblem(
     const port = rule[`${side}_port`];
     const portGroup = rule[groupField(side, "port-group")];
     if (port && portGroup) return { key: "portAndPortGroup", field: `${side}_port` };
-    if ((port || portGroup) && !PORT_PROTOCOLS.includes(rule.protocol)) {
+    if ((port || portGroup) && !isPortProtocol(rule.protocol)) {
       return {
         key: "portNeedsProtocol",
         field: port ? `${side}_port` : groupField(side, "port-group"),

@@ -7,6 +7,7 @@ Version-specific logic is in version-specific files.
 
 from typing import List, Dict, Any, FrozenSet
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS
 
 class IPSecMapper(BaseFeatureMapper):
     """Base mapper with common IPSec operations."""
@@ -35,15 +36,7 @@ class IPSecMapper(BaseFeatureMapper):
         return ["yes", "no", "inherit"]
 
     def tunnel_protocols(self) -> List[str]:
-        return [
-            "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-            "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
-            "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
-            "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
-            "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
-            "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
-            "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
-        ]
+        return list(IP_PROTOCOLS)
 
     def ike_key_exchange_values(self) -> List[str]:
         return ["ikev1", "ikev2"]

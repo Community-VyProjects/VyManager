@@ -34,7 +34,6 @@ import {
   type NAT66Capabilities,
 } from "@/lib/api/nat66";
 import {
-  PORT_PROTOCOLS,
   emptySide,
   groupKey,
   nat66RuleProblem,
@@ -43,6 +42,7 @@ import {
   type NAT66Side,
   type NAT66SideFields,
 } from "@/lib/api/nat66-save-ops";
+import { isPortProtocol } from "@/lib/validators/port-protocol";
 import { firewallGroupsService } from "@/lib/api/firewall-groups";
 import type { FirewallGroup, GroupsConfigResponse } from "@/lib/api/types/firewall-groups";
 import {
@@ -51,7 +51,7 @@ import {
   listedNames,
   toNamedListValue,
 } from "@/lib/named-list-select-options";
-import type { ApiError } from "@/lib/types/api";
+import { caughtMessage } from "@/lib/api-error";
 
 interface NAT66RuleDialogProps {
   open: boolean;
@@ -167,7 +167,7 @@ export function NAT66RuleDialog({
     }
   }, [open, editingRule, isSource, matchKey]);
 
-  const showPortFields = PORT_PROTOCOLS.includes(protocol);
+  const showPortFields = isPortProtocol(protocol);
 
   const handleSave = async () => {
     const fields: NAT66RuleFields = {
@@ -198,10 +198,15 @@ export function NAT66RuleDialog({
       onOpenChange(false);
       onSuccess();
     } catch (err) {
-      setError((err as ApiError).message || tc("operationFailed"));
+      setError(caughtMessage(err, tc("operationFailed")));
     } finally {
       setSaving(false);
     }
+  };
+
+  /** Esc or an overlay click does not close the dialog while a save is still running. */
+  const handleOpenChange = (next: boolean) => {
+    if (!saving) onOpenChange(next);
   };
 
   const groupLabel = (type: string) =>
@@ -268,7 +273,7 @@ export function NAT66RuleDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>

@@ -13,6 +13,7 @@ exist only on 1.5; those paths live on
 from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 
 FAMILIES = ("route", "route6")
 
@@ -26,18 +27,11 @@ COMPARE_OPS = ("eq", "gt", "lt")
 # `time weekdays` is one comma-separated value; both labs commit full day
 # names (1.4 rejects "Mon").
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
-# `protocol` completes from /etc/protocols (the same list on both labs) minus
-# "ethernet" and "mptcp", which the ip-protocol validator rejects; the
-# validator also takes "all", "tcp_udp" and "icmpv6" (an icmpv6 match in
+# `protocol` takes the shared IP protocol names, ``all`` and ``tcp_udp``, and
+# also "icmpv6", which the ip-protocol validator accepts (an icmpv6 match in
 # route6 commits only with protocol icmpv6, not ipv6-icmp or 58).
-PROTOCOLS = (
-    "all", "tcp_udp", "icmpv6", "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-    "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp", "idpr-cmtp", "ipv6",
-    "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp", "ah", "skip", "ipv6-icmp",
-    "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp", "ospf", "ax.25", "ipip", "etherip",
-    "encap", "pim", "ipcomp", "vrrp", "l2tp", "isis", "sctp", "fc", "mobility-header", "udplite",
-    "mpls-in-ip", "manet", "hip", "shim6", "wesp", "rohc",
-)
+PROTOCOLS = (*PROTOCOL_KEYWORDS, "icmpv6", *IP_PROTOCOLS)
+
 ICMP_TYPE_NAMES = (
     "echo-reply", "destination-unreachable", "source-quench", "redirect", "echo-request",
     "router-advertisement", "router-solicitation", "time-exceeded", "parameter-problem",

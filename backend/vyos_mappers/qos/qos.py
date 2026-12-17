@@ -25,6 +25,7 @@ from typing import Any, Dict, FrozenSet, List, Optional, Tuple
 import re
 
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS
 
 BASE = ["qos"]
 
@@ -78,17 +79,6 @@ ETHER_PROTOCOLS = [
     "all", "802.1Q", "802_2", "802_3", "aarp", "aoe", "arp", "atalk", "dec",
     "ip", "ipv6", "ipx", "lat", "localtalk", "rarp", "snap", "x25",
 ]
-# Output of the lab completion script list_protocols.sh (same on both labs).
-IP_PROTOCOLS = [
-    "ip", "hopopt", "icmp", "igmp", "ggp", "ipencap", "st", "tcp", "egp", "igp",
-    "pup", "udp", "hmp", "xns-idp", "rdp", "iso-tp4", "dccp", "xtp", "ddp",
-    "idpr-cmtp", "ipv6", "ipv6-route", "ipv6-frag", "idrp", "rsvp", "gre", "esp",
-    "ah", "skip", "ipv6-icmp", "ipv6-nonxt", "ipv6-opts", "rspf", "vmtp", "eigrp",
-    "ospf", "ax.25", "ipip", "etherip", "encap", "pim", "ipcomp", "vrrp", "l2tp",
-    "isis", "sctp", "fc", "mobility-header", "udplite", "mpls-in-ip", "manet",
-    "hip", "shim6", "wesp", "rohc", "ethernet", "mptcp",
-]
-
 _CODEL: LeafTable = {
     "codel-quantum": (0, 1048576),
     "flows": (1, 65536),

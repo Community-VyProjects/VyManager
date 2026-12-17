@@ -27,6 +27,7 @@ from typing import Any, Dict, FrozenSet, List, Tuple
 from .archive_location import archive_locations as _archive_locations
 
 from ..base import BaseFeatureMapper
+from ..ip_protocols import IP_PROTOCOLS
 
 SYSTEM = ["system"]
 SYSLOG = SYSTEM + ["syslog"]
@@ -154,16 +155,6 @@ AMD_PSTATE_DRIVERS: Tuple[str, ...] = ("active", "passive", "guided")
 LCD_MODELS: Tuple[str, ...] = ("cfa-533", "cfa-631", "cfa-633", "cfa-635", "hd44780", "sdec")
 # ``option performance`` on 1.4 (one value); 1.5 has other names and is ``multi:``.
 PERFORMANCE_PROFILES: Tuple[str, ...] = ("throughput", "latency")
-# ``conntrack ignore <af> rule <n> protocol`` on 1.4 (``allowed:`` list_protocols.sh on the lab);
-# 1.5 adds ``all`` and ``tcp_udp``.
-CONNTRACK_IGNORE_PROTOCOLS: Tuple[str, ...] = tuple(
-    """
-    ip hopopt icmp igmp ggp ipencap st tcp egp igp pup udp hmp xns-idp rdp iso-tp4 dccp xtp ddp idpr-cmtp ipv6
-    ipv6-route ipv6-frag idrp rsvp gre esp ah skip ipv6-icmp ipv6-nonxt ipv6-opts rspf vmtp eigrp ospf ax.25 ipip
-    etherip encap pim ipcomp vrrp l2tp isis sctp fc mobility-header udplite mpls-in-ip manet hip shim6 wesp rohc
-    ethernet mptcp
-    """.split()
-)
 # The rule tables a conntrack reorder walks (``conntrack ignore`` and ``conntrack timeout custom``).
 CONNTRACK_RULE_TABLES: Tuple[str, ...] = ("ignore", "timeout")
 
@@ -374,7 +365,7 @@ class SystemMapper(BaseFeatureMapper):
 
     def conntrack_ignore_protocols(self) -> Tuple[str, ...]:
         """``conntrack ignore`` rule ``protocol`` values. 1.5 adds ``all`` and ``tcp_udp``."""
-        return CONNTRACK_IGNORE_PROTOCOLS
+        return IP_PROTOCOLS
 
     def hugepage_sizes(self) -> Tuple[str, ...]:
         """``option kernel memory (default-)hugepage-size`` values. The leaves do not exist on 1.4."""

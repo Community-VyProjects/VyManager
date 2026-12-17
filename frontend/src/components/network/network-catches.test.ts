@@ -10,6 +10,7 @@ const sources = [
     .filter((name) => name.endsWith(".tsx"))
     .map((name) => `src/components/network/${name}`),
   "src/app/network/nat/page.tsx",
+  "src/app/network/nat66/page.tsx",
 ];
 
 describe("the network screens' catches", () => {

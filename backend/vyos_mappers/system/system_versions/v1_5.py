@@ -31,8 +31,8 @@ Path methods do not re-check the node: the builder already called
 
 from typing import Dict, List, Tuple
 
+from ...ip_protocols import IP_PROTOCOLS, PROTOCOL_KEYWORDS
 from ..system import (
-    CONNTRACK_IGNORE_PROTOCOLS,
     CONNTRACK_MODULES,
     FLOW_ACCOUNTING,
     LCD_MODELS,
@@ -89,7 +89,7 @@ class SystemMapperV1_5(SystemMapper):
         return (*LCD_MODELS, "mtc-s16209x")
 
     def conntrack_ignore_protocols(self) -> Tuple[str, ...]:
-        return ("all", "tcp_udp", *CONNTRACK_IGNORE_PROTOCOLS)
+        return (*PROTOCOL_KEYWORDS, *IP_PROTOCOLS)
 
     def hugepage_sizes(self) -> Tuple[str, ...]:
         return HUGEPAGE_SIZES
