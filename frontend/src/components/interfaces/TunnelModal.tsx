@@ -67,6 +67,7 @@ const PROBLEM_TAB: Record<TunnelProblemKey, TunnelTab> = {
   nameExists: "general",
   encapsulationRequired: "general",
   sourceRequired: "general",
+  sourceAddressRequired: "general",
   sourceAddressInvalid: "general",
   remoteRequired: "general",
   remoteInvalid: "general",

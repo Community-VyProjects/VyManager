@@ -543,6 +543,7 @@ async def read_root() -> dict:
             "pppoe-interface",
             "pseudo-ethernet-interface",
             "sstpc-interface",
+            "tunnel-interface",
             "virtual-ethernet-interface",
             "vpp-interface",
             "vti-interface",

@@ -23,7 +23,7 @@ import { inRange, type NumberRange } from "../validators/number-range";
 import { IPV6_MIN_MTU, mtuBelowIpv6Minimum } from "../validators/ipv6-min-mtu";
 import { adjustMssProblem } from "../validators/adjust-mss";
 import { utf8Length } from "../validators/utf8-length";
-import { isFlowlabel } from "../validators/flowlabel";
+import { FLOWLABEL_INHERIT, isFlowlabel } from "../validators/flowlabel";
 import { withPendingValue } from "../multi-value-pending";
 import { DAD_TRANSMITS_RANGE } from "@/lib/validators/ipv6-dad";
 
@@ -53,6 +53,9 @@ export const NO_PMTU_DISCOVERY_TTL = "0";
 const INTERFACE_NAME_RE = /^tun[0-9]+$/;
 /** The lab `parameters ipv6 tclass` regex (`inherit` and `0x100` are refused). */
 const TCLASS_RE = /^(0x)?0?[0-9A-Fa-f]{1,2}$/;
+/** The hex bounds the flow label and traffic class messages name. */
+export const FLOWLABEL_BOUNDS = { min: "0x0", max: "0xfffff" };
+export const TCLASS_BOUNDS = { min: "0x0", max: "0xff" };
 
 // ============================================================================
 // Encapsulation rules (lab-proven on 1.4 and 1.5)
@@ -601,6 +604,7 @@ export type TunnelProblemKey =
   | "nameExists"
   | "encapsulationRequired"
   | "sourceRequired"
+  | "sourceAddressRequired"
   | "sourceAddressInvalid"
   | "remoteRequired"
   | "remoteInvalid"
@@ -709,7 +713,8 @@ export function tunnelProblem(
   }
   if (!n.encapsulation) return problem("encapsulationRequired");
   if (touched("encapsulation", "source_address", "source_interface") && !n.source_address && !n.source_interface) {
-    return problem("sourceRequired");
+    // sit, gretap and ip6gretap take no source interface, so only the address is offered.
+    return problem(shown.sourceInterface ? "sourceRequired" : "sourceAddressRequired");
   }
   if (touched("encapsulation", "source_address") && n.source_address && !endpointValid(n.source_address, ipv6)) {
     return problem("sourceAddressInvalid", { encapsulation: n.encapsulation, family });
@@ -766,10 +771,10 @@ export function tunnelProblem(
       : null,
     touched("parameters_ipv6_hoplimit") ? rangeProblem(n.parameters_ipv6_hoplimit, HOPLIMIT_RANGE, "hoplimitRange") : null,
     touched("parameters_ipv6_flowlabel") && n.parameters_ipv6_flowlabel && !isFlowlabel(n.parameters_ipv6_flowlabel)
-      ? problem("flowlabelInvalid")
+      ? problem("flowlabelInvalid", { ...FLOWLABEL_BOUNDS, keyword: FLOWLABEL_INHERIT })
       : null,
     touched("parameters_ipv6_tclass") && n.parameters_ipv6_tclass && !TCLASS_RE.test(n.parameters_ipv6_tclass)
-      ? problem("tclassInvalid")
+      ? problem("tclassInvalid", TCLASS_BOUNDS)
       : null,
     touched("parameters_erspan_index")
       ? rangeProblem(n.parameters_erspan_index, ERSPAN_INDEX_RANGE, "erspanIndexRange")

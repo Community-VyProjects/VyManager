@@ -624,6 +624,10 @@ describe("tunnelProblem", () => {
   it("requires an encapsulation, a source, and a remote except for gre", () => {
     assert.equal(key(null, newForm((f) => (f.encapsulation = ""))), "encapsulationRequired");
     assert.equal(key(null, newForm((f) => (f.source_address = ""))), "sourceRequired");
+    // sit, gretap and ip6gretap take no source interface: only the address is asked for.
+    for (const e of ["sit", "gretap"]) {
+      assert.equal(key(null, newForm((f) => { f.encapsulation = e; f.source_address = ""; })), "sourceAddressRequired", e);
+    }
     assert.equal(key(null, newForm((f) => (f.remote = ""))), null);
     for (const e of ["gretap", "ipip", "sit", "erspan"]) {
       assert.deepEqual(
@@ -978,7 +982,7 @@ describe("tunnelProblem", () => {
 
   it("returns every keyed problem, each with a message in both locales", () => {
     const keyed = new Set<TunnelProblemKey>([
-      "nameRequired", "namePattern", "nameExists", "encapsulationRequired", "sourceRequired",
+      "nameRequired", "namePattern", "nameExists", "encapsulationRequired", "sourceRequired", "sourceAddressRequired",
       "sourceAddressInvalid", "remoteRequired", "remoteInvalid", "endpointsInUse", "descriptionTooLong", "mtuRange",
       "addressInvalid", "eui64Invalid", "mtuNeedsIpv6Off", "tosRange", "ttlRange", "keyRange", "keyRequired",
       "anySourceNeedsKey", "noPmtuDiscoveryNeedsTtl", "ignoreDfNeedsNoPmtuDiscovery", "encaplimitInvalid",

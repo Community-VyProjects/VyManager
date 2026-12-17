@@ -26,7 +26,7 @@ from routers.interfaces.interface_batch import (
 
 logger = logging.getLogger(__name__)
 
-router = APIRouter(prefix="/vyos/tunnel", tags=["tunnel"])
+router = APIRouter(prefix="/vyos/tunnel", tags=["tunnel-interface"])
 
 
 # ============================================================================

@@ -1307,6 +1307,20 @@ def test_tunnel_config_reports_a_bare_mirror_node(monkeypatch, commit):
     assert (iface["mirror_ingress"], iface["mirror_egress"]) == (None, None)
 
 
+def test_tunnel_parse_config_reads_one_value_multi_leaves_and_an_empty_tag():
+    """One `address` / `eui64` value comes back as a string; a bare tag as None."""
+    mapper = cast(TunnelInterfaceMapper, CommandMapperRegistry.get_mapper("interface_tunnel", ROLLING))
+    parsed = mapper.parse_config({"interfaces": {"tunnel": {
+        "tun0": {"address": "10.99.0.1/30", "ipv6": {"address": {"eui64": "2001:db8:1::/64"}}},
+        "tun1": None,
+    }}})
+    assert parsed["total"] == 2
+    tun0, tun1 = parsed["interfaces"]
+    assert tun0["addresses"] == ["10.99.0.1/30"]
+    assert tun0["ipv6_address_eui64"] == ["2001:db8:1::/64"]
+    assert tun1["name"] == "tun1" and tun1["addresses"] == [] and tun1["encapsulation"] is None
+
+
 @pytest.mark.parametrize("full_config", [
     {}, {"interfaces": {}}, {"interfaces": {"tunnel": {}}}, {"interfaces": {"tunnel": None}},
 ])
@@ -1419,8 +1433,9 @@ def test_tunnel_batch_creates_a_gre_tunnel_in_one_commit(monkeypatch, commit):
             "operations": [
                 {"op": "set_encapsulation", "value": "gre"},
                 {"op": "set_source_address", "value": "192.0.2.10"},
-                {"op": "set_remote", "value": "2001:db8::1"},
+                {"op": "set_remote", "value": "203.0.113.1"},
                 {"op": "set_interface_address", "value": "2001:db8:5::1/64"},
+                {"op": "set_parameters_ip_ttl", "value": "0"},
                 {"op": "set_parameters_ip_no_pmtu_discovery"},
             ],
         })
@@ -1430,7 +1445,8 @@ def test_tunnel_batch_creates_a_gre_tunnel_in_one_commit(monkeypatch, commit):
     assert state.executed == [[
         {"op": "set", "path": base + ["encapsulation", "gre"]},
         {"op": "set", "path": base + ["source-address", "192.0.2.10"]},
-        {"op": "set", "path": base + ["remote", "2001:db8::1"]},
+        {"op": "set", "path": base + ["remote", "203.0.113.1"]},
         {"op": "set", "path": base + ["address", "2001:db8:5::1/64"]},
+        {"op": "set", "path": base + ["parameters", "ip", "ttl", "0"]},
         {"op": "set", "path": base + ["parameters", "ip", "no-pmtu-discovery"]},
     ]]
