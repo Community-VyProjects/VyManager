@@ -18,6 +18,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
+import { listedNames } from "@/lib/named-list-select-options";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
@@ -265,7 +266,7 @@ export function TunnelModal({ open, onOpenChange, onSuccess, capabilities, other
                       <SelectValue placeholder={t("general.selectEncapsulation")} />
                     </SelectTrigger>
                     <SelectContent>
-                      {tunnelValues(capabilities, "encapsulation").map((value) => (
+                      {listedNames(tunnelValues(capabilities, "encapsulation"), form.encapsulation).map((value) => (
                         <SelectItem key={value} value={value} className="font-mono">{value}</SelectItem>
                       ))}
                     </SelectContent>
