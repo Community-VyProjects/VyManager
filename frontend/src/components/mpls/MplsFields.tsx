@@ -1,8 +1,9 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { AlertCircle, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import type { NumericRange } from "@/lib/api/mpls";
@@ -43,17 +44,6 @@ export function MplsNumberField({
   );
 }
 
-/** A save check or device error, kept with its line breaks. */
-export function MplsErrorLine({ message }: { message: string | null }) {
-  if (!message) return null;
-  return (
-    <div className="flex items-start gap-2 rounded-lg bg-destructive/10 border border-destructive/20 p-3">
-      <AlertCircle className="h-5 w-5 text-destructive shrink-0 mt-0.5" />
-      <p className="text-sm text-destructive whitespace-pre-wrap">{message}</p>
-    </div>
-  );
-}
-
 /** Save/Cancel under an inline Edit section, with its error line. */
 export function MplsEditFooter({
   message,
@@ -71,7 +61,7 @@ export function MplsEditFooter({
   const tc = useTranslations("common");
   return (
     <div className="space-y-3">
-      <MplsErrorLine message={message} />
+      <FormErrorLine message={message} />
       <div className="flex gap-2">
         <Button size="sm" onClick={onSave} disabled={saving || !canSave}>
           {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}

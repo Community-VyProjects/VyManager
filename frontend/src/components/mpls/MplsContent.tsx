@@ -25,7 +25,6 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import {
-  AlertTriangle,
   Box,
   Loader2,
   Network,
@@ -55,7 +54,7 @@ import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
 import { showService, type InterfaceName } from "@/lib/api/show";
-import { MplsErrorLine } from "./MplsFields";
+import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MplsInterfaceModal } from "./MplsInterfaceModal";
 import { MplsLdpFiltersSection, type MplsAccessListNames } from "./MplsLdpFiltersSection";
 import { MplsLdpGeneralSection } from "./MplsLdpGeneralSection";
@@ -597,12 +596,8 @@ export function MplsContent() {
           {[error, interfacesError, accessListsError].map(
             (message, index) =>
               message && (
-                <div
-                  key={index}
-                  className="mb-4 flex items-start gap-2 rounded-md border border-destructive/20 bg-destructive/10 p-3 text-sm text-destructive"
-                >
-                  <AlertTriangle className="h-4 w-4 mt-0.5 shrink-0" />
-                  <span className="whitespace-pre-wrap">{message}</span>
+                <div key={index} className="mb-4">
+                  <FormErrorLine message={message} />
                 </div>
               ),
           )}
@@ -821,7 +816,7 @@ export function MplsContent() {
             </AlertDialogDescription>
           </AlertDialogHeader>
 
-          <MplsErrorLine message={deleteProblem ? t(`problems.${deleteProblem.key}`, deleteProblem.values) : deleteError} />
+          <FormErrorLine message={deleteProblem ? t(`problems.${deleteProblem.key}`, deleteProblem.values) : deleteError} />
 
           <AlertDialogFooter>
             <AlertDialogCancel disabled={deleteSaving}>{tc("cancel")}</AlertDialogCancel>

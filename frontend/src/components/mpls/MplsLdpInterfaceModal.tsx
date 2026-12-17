@@ -18,7 +18,8 @@ import { mplsService, type MplsLdpInterface } from "@/lib/api/mpls";
 import { mplsLdpInterfaceSaveOps } from "@/lib/api/mpls-save-ops";
 import type { InterfaceName } from "@/lib/api/show";
 import { thrownMessage } from "@/lib/api-error";
-import { interfaceListEmptyText, MplsErrorLine, MplsReadOnlyValue } from "./MplsFields";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { interfaceListEmptyText, MplsReadOnlyValue } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -127,7 +128,7 @@ export function MplsLdpInterfaceModal({
           </div>
         </div>
 
-        <MplsErrorLine message={error} />
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

@@ -16,7 +16,8 @@ import { InterfaceSelect } from "@/components/ui/interface-select";
 import { mplsService } from "@/lib/api/mpls";
 import type { InterfaceName } from "@/lib/api/show";
 import { thrownMessage } from "@/lib/api-error";
-import { interfaceListEmptyText, MplsErrorLine } from "./MplsFields";
+import { FormErrorLine } from "@/components/ui/form-error-line";
+import { interfaceListEmptyText } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -97,7 +98,7 @@ export function MplsInterfaceModal({
           />
         </div>
 
-        <MplsErrorLine message={error} />
+        <FormErrorLine message={error} />
 
         <DialogFooter>
           <Button variant="outline" onClick={() => handleOpenChange(false)} disabled={saving}>

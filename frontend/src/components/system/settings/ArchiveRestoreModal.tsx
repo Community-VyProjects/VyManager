@@ -32,7 +32,7 @@ import { thrownMessage } from "@/lib/api-error";
 import { useToast } from "@/hooks/useToast";
 import { usePermissions } from "@/hooks/usePermissions";
 import { FeatureGroup } from "@/lib/api/user-management";
-import { failedSaveMessage } from "./save-results";
+import { failedSaveMessage } from "@/lib/failed-save-message";
 
 /** Sentinel for the diff-load fallback error, translated at render time. */
 const DIFF_LOAD_FAILED = "__diff_load_failed__";
