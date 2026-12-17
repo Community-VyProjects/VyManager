@@ -176,8 +176,10 @@ def test_shared_feature_keys_are_the_bonding_and_ethernet_keys():
     assert set(own["values"]) - set(ethernet["values"]) == {"protocol"}
     for key in set(own["values"]) & set(ethernet["values"]):
         assert own["values"][key] == ethernet["values"][key], key
+    # A bridge vif needs enable-vlan, which refuses vif 1; vif 0 fails at apply.
+    assert own["ranges"]["vlan_id"] == {"min": 2, "max": 4094}
     for key, bounds in own["ranges"].items():
-        if key in bonding["ranges"]:
+        if key in bonding["ranges"] and key != "vlan_id":
             assert bonding["ranges"][key] == bounds, key
     assert own["defaults"]["mtu"] == bonding["defaults"]["mtu"]
 
