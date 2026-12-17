@@ -16,6 +16,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import {
   openfabricService,
   type OpenfabricCapabilities,
@@ -31,7 +32,6 @@ import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import {
   OpenfabricInterfacePick,
-  OpenfabricNumberField,
   OpenfabricPasswordFields,
   useFreeInterfaces,
 } from "./OpenfabricFormFields";
@@ -130,7 +130,7 @@ export function OpenfabricInterfaceModal({
                 onChange={update}
               />
 
-              <OpenfabricNumberField
+              <NumberField
                 id="of-iface-metric"
                 label={t("shared.metric")}
                 value={draft.metric}
@@ -150,28 +150,28 @@ export function OpenfabricInterfaceModal({
 
             <TabsContent value="timers" className="space-y-4 mt-4">
               <div className="grid grid-cols-2 gap-4">
-                <OpenfabricNumberField
+                <NumberField
                   id="of-iface-csnp"
                   label={t("interfaceModal.csnpInterval")}
                   value={draft.csnpInterval}
                   range={ranges.csnp_interval}
                   onChange={(csnpInterval) => update({ csnpInterval })}
                 />
-                <OpenfabricNumberField
+                <NumberField
                   id="of-iface-hello"
                   label={t("interfaceModal.helloInterval")}
                   value={draft.helloInterval}
                   range={ranges.hello_interval}
                   onChange={(helloInterval) => update({ helloInterval })}
                 />
-                <OpenfabricNumberField
+                <NumberField
                   id="of-iface-multiplier"
                   label={t("interfaceModal.helloMultiplier")}
                   value={draft.helloMultiplier}
                   range={ranges.hello_multiplier}
                   onChange={(helloMultiplier) => update({ helloMultiplier })}
                 />
-                <OpenfabricNumberField
+                <NumberField
                   id="of-iface-psnp"
                   label={t("interfaceModal.psnpInterval")}
                   value={draft.psnpInterval}

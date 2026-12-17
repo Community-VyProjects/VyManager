@@ -13,7 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFields";
+import { NumberField } from "@/components/ui/number-field";
 import { nhrpService, type NhrpCapabilities, type NhrpShortcutTarget, type NhrpTunnel } from "@/lib/api/nhrp";
 import {
   nhrpShortcutTargetDraft,
@@ -101,7 +101,7 @@ export function NhrpShortcutTargetModal({
             onChange={(target) => update({ target })}
           />
 
-          <OpenfabricNumberField
+          <NumberField
             id="sctarget-holding-time"
             label={t("shared.holdingTime")}
             value={draft.holdingTime}

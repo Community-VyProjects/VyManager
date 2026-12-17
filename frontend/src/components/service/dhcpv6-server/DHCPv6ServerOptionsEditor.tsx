@@ -9,7 +9,8 @@ import {
   scopeOptionLeaves,
   type OptionsDraft,
 } from "@/lib/api/dhcpv6-server-save-ops";
-import { NumberField, TextField } from "./DHCPv6ServerFields";
+import { NumberField } from "@/components/ui/number-field";
+import { TextField } from "./DHCPv6ServerFields";
 
 interface Props {
   scope: DHCPv6OptionScope;
@@ -63,6 +64,7 @@ export function DHCPv6ServerOptionsEditor({ scope, capabilities, value, onChange
         if (field === "info_refresh_time") {
           return (
             <NumberField
+              mono
               key={name}
               id={id}
               label={label}

@@ -23,7 +23,8 @@ import {
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
 import { FormErrorLine } from "@/components/ui/form-error-line";
-import { MplsNumberField, MplsReadOnlyValue } from "./MplsFields";
+import { NumberField } from "@/components/ui/number-field";
+import { MplsReadOnlyValue } from "./MplsFields";
 
 interface Props {
   open: boolean;
@@ -108,7 +109,8 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
             />
           </div>
 
-          <MplsNumberField
+          <NumberField
+            className="space-y-1.5"
             id="ldp-neighbor-holdtime"
             label={t("neighborModal.sessionHoldtimeSeconds")}
             value={draft.session_holdtime}
@@ -118,7 +120,8 @@ export function MplsLdpNeighborModal({ open, onOpenChange, entry, existingAddres
             disabled={saving}
           />
 
-          <MplsNumberField
+          <NumberField
+            className="space-y-1.5"
             id="ldp-neighbor-ttl"
             label={t("neighborModal.ttlSecurityHops")}
             value={draft.ttl_security}

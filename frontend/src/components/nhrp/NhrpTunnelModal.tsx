@@ -18,7 +18,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
 import { MultiValueInput } from "@/components/ui/multi-value-input";
-import { OpenfabricNumberField } from "@/components/openfabric/OpenfabricFormFields";
+import { NumberField } from "@/components/ui/number-field";
 import { nhrpService, type NhrpCapabilities, type NhrpConfig, type NhrpTunnel } from "@/lib/api/nhrp";
 import { showService, type InterfaceName } from "@/lib/api/show";
 import {
@@ -58,10 +58,6 @@ export function NhrpTunnelModal({
   const [draft, setDraft] = useState<NhrpTunnelDraft>(() => nhrpTunnelDraft(existing));
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // The served bounds as the hint of a number field; none where the lab does not check.
-  const rangeHint = (range: { min: number; max: number } | undefined) =>
-    range ? t("rangePlaceholder", { min: range.min, max: range.max }) : undefined;
 
   // An Add offers only tunnel interfaces NHRP does not use yet.
   const configuredTunnels = config.tunnels.map((tunnel) => tunnel.name);
@@ -182,33 +178,30 @@ export function NhrpTunnelModal({
             />
           </div>
 
-          <OpenfabricNumberField
+          <NumberField
             id="tunnel-holding-time"
             label={t("shared.holdingTime")}
             value={draft.holdingTime}
             range={ranges.holding_time}
-            placeholder={rangeHint(ranges.holding_time)}
             onChange={(value) => update("holdingTime", value)}
           />
 
           {features.mtu.supported && (
-            <OpenfabricNumberField
+            <NumberField
               id="tunnel-mtu"
               label={t("shared.mtu")}
               value={draft.mtu}
               range={ranges.mtu}
-              placeholder={rangeHint(ranges.mtu)}
               onChange={(value) => update("mtu", value)}
             />
           )}
 
           {features.network_id.supported && (
-            <OpenfabricNumberField
+            <NumberField
               id="tunnel-network-id"
               label={t("shared.networkId")}
               value={draft.networkId}
               range={ranges.network_id}
-              placeholder={rangeHint(ranges.network_id)}
               onChange={(value) => update("networkId", value)}
             />
           )}

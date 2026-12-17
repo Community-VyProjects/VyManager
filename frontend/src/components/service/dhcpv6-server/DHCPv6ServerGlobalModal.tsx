@@ -28,7 +28,8 @@ import {
   type GlobalDraft,
 } from "@/lib/api/dhcpv6-server-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NumberField, useProblemText } from "./DHCPv6ServerFields";
+import { NumberField } from "@/components/ui/number-field";
+import { useProblemText } from "./DHCPv6ServerFields";
 
 interface Props {
   open: boolean;
@@ -90,6 +91,7 @@ export function DHCPv6ServerGlobalModal({ open, onOpenChange, config, capabiliti
           <FormErrorLine message={error} />
 
           <NumberField
+            mono
             id="dhcpv6-global-preference"
             label={t("labels.preference")}
             value={draft.preference}

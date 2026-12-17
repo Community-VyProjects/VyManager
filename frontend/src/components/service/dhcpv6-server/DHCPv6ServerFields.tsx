@@ -5,7 +5,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { InterfaceSelect } from "@/components/ui/interface-select";
-import type { DHCPv6Range, DHCPv6ServerCapabilities, DHCPv6Subnet } from "@/lib/api/dhcpv6-server";
+import { NumberField } from "@/components/ui/number-field";
+import type { DHCPv6ServerCapabilities, DHCPv6Subnet } from "@/lib/api/dhcpv6-server";
 import type { DHCPv6Problem, SubnetDraft } from "@/lib/api/dhcpv6-server-save-ops";
 
 /** The translated text of a save-check problem. */
@@ -22,39 +23,6 @@ export function useProblemText(): (problem: DHCPv6Problem) => string {
     });
     return problem.where ? t("problems.located", { where: problem.where, message }) : message;
   };
-}
-
-/** A numeric leaf as text (`inputMode="numeric"`), its placeholder the served range. */
-export function NumberField({
-  id,
-  label,
-  value,
-  onChange,
-  range,
-  disabled = false,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  range: DHCPv6Range | undefined;
-  disabled?: boolean;
-}) {
-  const t = useTranslations("dhcpv6Server");
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={range ? t("range", { min: range.min, max: range.max }) : undefined}
-        disabled={disabled}
-        className="font-mono"
-      />
-    </div>
-  );
 }
 
 /** A text leaf with a tied label. */
@@ -143,6 +111,7 @@ export function SubnetBasicFields({
       />
       {features.subnet_id?.supported === true && (
         <NumberField
+          mono
           id={`${idPrefix}-id`}
           label={t("labels.subnetId")}
           value={draft.subnetId}
@@ -162,6 +131,7 @@ export function SubnetBasicFields({
         </div>
       )}
       <NumberField
+        mono
         id={`${idPrefix}-lease-default`}
         label={t("labels.leaseDefault")}
         value={draft.leaseDefault}
@@ -169,6 +139,7 @@ export function SubnetBasicFields({
         range={ranges.lease_time}
       />
       <NumberField
+        mono
         id={`${idPrefix}-lease-minimum`}
         label={t("labels.leaseMinimum")}
         value={draft.leaseMinimum}
@@ -176,6 +147,7 @@ export function SubnetBasicFields({
         range={ranges.lease_time}
       />
       <NumberField
+        mono
         id={`${idPrefix}-lease-maximum`}
         label={t("labels.leaseMaximum")}
         value={draft.leaseMaximum}

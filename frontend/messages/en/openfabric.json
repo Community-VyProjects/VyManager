@@ -1,6 +1,5 @@
 {
   "eg": "e.g. {value}",
-  "rangePlaceholder": "{min}-{max}",
   "shared": {
     "domains": "Domains",
     "interfaces": "Interfaces",

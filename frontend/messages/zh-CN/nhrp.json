@@ -1,7 +1,6 @@
 {
   "eg": "例如 {value}",
   "listSeparator": "、",
-  "rangePlaceholder": "{min}-{max}",
   "shared": {
     "addTunnel": "添加隧道",
     "removeNhrp": "移除 NHRP",

@@ -21,7 +21,8 @@ import {
   type MplsLdpGeneralDraft,
 } from "@/lib/api/mpls-save-ops";
 import { thrownMessage } from "@/lib/api-error";
-import { MplsEditFooter, MplsNumberField } from "./MplsFields";
+import { NumberField } from "@/components/ui/number-field";
+import { MplsEditFooter } from "./MplsFields";
 
 interface Props {
   ldp: MplsLdpConfig;
@@ -124,7 +125,8 @@ export function MplsLdpGeneralSection({ ldp, ranges, hasWrite, busy, onSavingCha
           {draft ? (
             <div className="grid grid-cols-2 gap-4">
               {DISCOVERY_TIMERS.map((key) => (
-                <MplsNumberField
+                <NumberField
+                  className="space-y-1.5"
                   key={key}
                   id={`ldp-discovery-${key}`}
                   label={t(`general.timers.${key}`)}

@@ -1,5 +1,6 @@
 import { apiClient } from "./client";
 import type { ApiError } from "@/lib/types/api";
+import type { NumberRange } from "@/lib/validators/number-range";
 import {
   authDomainOps,
   deleteAuthDomainOps,
@@ -234,11 +235,6 @@ export type DNSForwardingRangeKey =
   | "zone_cache_retry_interval"
   | "zone_cache_timeout";
 
-export interface DNSForwardingRange {
-  min: number;
-  max: number;
-}
-
 export interface DNSForwardingCapabilities {
   version: string;
   features: Record<DNSForwardingFeatureKey, { supported: boolean; description: string }>;
@@ -250,7 +246,7 @@ export interface DNSForwardingCapabilities {
     zone_cache_zonemd: string[];
   };
   /** Lab numeric ranges; the 1.5-only leaves are absent on 1.4. */
-  ranges: Partial<Record<DNSForwardingRangeKey, DNSForwardingRange>>;
+  ranges: Partial<Record<DNSForwardingRangeKey, NumberRange>>;
   instance_name?: string | null;
   instance_id?: string | null;
 }

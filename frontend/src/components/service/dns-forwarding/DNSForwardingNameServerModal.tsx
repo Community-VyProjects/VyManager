@@ -26,7 +26,8 @@ import {
   type NameServerDraft,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NumberField, useProblemText } from "./DNSForwardingFields";
+import { NumberField } from "@/components/ui/number-field";
+import { useProblemText } from "./DNSForwardingFields";
 
 interface Props {
   open: boolean;
@@ -103,6 +104,7 @@ export function DNSForwardingNameServerModal({
             />
           </div>
           <NumberField
+            mono
             id="dnsf-ns-port"
             label={t("labels.port")}
             value={draft.port}

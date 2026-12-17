@@ -1,6 +1,5 @@
 {
   "eg": "例如 {value}",
-  "rangePlaceholder": "{min}-{max}",
   "shared": {
     "domains": "域",
     "interfaces": "接口",

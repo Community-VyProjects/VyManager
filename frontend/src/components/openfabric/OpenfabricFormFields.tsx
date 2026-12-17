@@ -8,7 +8,6 @@ import { Input } from "@/components/ui/input";
 import { InterfaceSelect } from "@/components/ui/interface-select";
 import { NamedListSelect } from "@/components/ui/named-list-select";
 import { showService, type InterfaceName } from "@/lib/api/show";
-import type { OpenfabricRange } from "@/lib/api/openfabric";
 import { PASSWORD_TYPES, type OpenfabricInterfaceDraft } from "@/lib/api/openfabric-save-ops";
 import type { ApiError } from "@/lib/types/api";
 
@@ -99,32 +98,6 @@ export function OpenfabricInterfacePick({
         </div>
       </div>
     </>
-  );
-}
-
-interface NumberFieldProps {
-  id: string;
-  label: string;
-  value: string;
-  range: OpenfabricRange | undefined;
-  placeholder?: string;
-  onChange: (value: string) => void;
-}
-
-/** A numeric leaf as text: the save check, not the browser, rejects bad text with the served range. */
-export function OpenfabricNumberField({ id, label, value, range, placeholder, onChange }: NumberFieldProps) {
-  const t = useTranslations("openfabric");
-  return (
-    <div className="space-y-2">
-      <Label htmlFor={id}>{label}</Label>
-      <Input
-        id={id}
-        inputMode="numeric"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder ?? (range ? t("rangePlaceholder", { min: range.min, max: range.max }) : undefined)}
-      />
-    </div>
   );
 }
 

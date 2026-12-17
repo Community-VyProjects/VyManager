@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Separator } from "@/components/ui/separator";
 import { Loader2 } from "lucide-react";
 import { FormErrorLine } from "@/components/ui/form-error-line";
+import { NumberField } from "@/components/ui/number-field";
 import {
   openfabricService,
   type OpenfabricCapabilities,
@@ -34,7 +35,6 @@ import { pimProblemArgs } from "@/lib/api/pim-save-ops";
 import type { ApiError } from "@/lib/types/api";
 import {
   OpenfabricInterfacePick,
-  OpenfabricNumberField,
   OpenfabricPasswordFields,
   useFreeInterfaces,
 } from "./OpenfabricFormFields";
@@ -150,7 +150,7 @@ export function OpenfabricDomainModal({
                 </div>
               )}
 
-              <OpenfabricNumberField
+              <NumberField
                 id="of-domain-tier"
                 label={t("shared.fabricTier")}
                 value={draft.fabricTier}
@@ -210,28 +210,28 @@ export function OpenfabricDomainModal({
               <div className="space-y-3">
                 <h4 className="text-sm font-medium">{t("modal.timers")}</h4>
                 <div className="grid grid-cols-2 gap-4">
-                  <OpenfabricNumberField
+                  <NumberField
                     id="of-lsp-gen"
                     label={t("domainModal.lspGenInterval")}
                     value={draft.lspGenInterval}
                     range={ranges.lsp_gen_interval}
                     onChange={(lspGenInterval) => update({ lspGenInterval })}
                   />
-                  <OpenfabricNumberField
+                  <NumberField
                     id="of-lsp-refresh"
                     label={t("domainModal.lspRefreshInterval")}
                     value={draft.lspRefreshInterval}
                     range={ranges.lsp_refresh_interval}
                     onChange={(lspRefreshInterval) => update({ lspRefreshInterval })}
                   />
-                  <OpenfabricNumberField
+                  <NumberField
                     id="of-max-lsp"
                     label={t("domainModal.maxLspLifetime")}
                     value={draft.maxLspLifetime}
                     range={ranges.max_lsp_lifetime}
                     onChange={(maxLspLifetime) => update({ maxLspLifetime })}
                   />
-                  <OpenfabricNumberField
+                  <NumberField
                     id="of-spf"
                     label={t("domainModal.spfInterval")}
                     value={draft.spfInterval}

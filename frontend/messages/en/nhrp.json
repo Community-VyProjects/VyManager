@@ -1,7 +1,6 @@
 {
   "eg": "e.g. {value}",
   "listSeparator": ", ",
-  "rangePlaceholder": "{min}-{max}",
   "shared": {
     "addTunnel": "Add Tunnel",
     "removeNhrp": "Remove NHRP",

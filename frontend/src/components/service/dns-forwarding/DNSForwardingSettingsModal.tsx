@@ -31,7 +31,8 @@ import {
   type SettingsListKey,
 } from "@/lib/api/dns-forwarding-save-ops";
 import type { ApiError } from "@/lib/types/api";
-import { NumberField, useProblemText } from "./DNSForwardingFields";
+import { NumberField } from "@/components/ui/number-field";
+import { useProblemText } from "./DNSForwardingFields";
 
 interface Props {
   open: boolean;
@@ -129,6 +130,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
               {listField("listenAddresses", "dnsf-listen")}
               {listField("allowFrom", "dnsf-allow-from")}
               <NumberField
+                mono
                 id="dnsf-port"
                 label={t("labels.port")}
                 value={draft.port}
@@ -140,6 +142,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
             <TabsContent value="resolver" className="space-y-5 pt-2">
               <div className="grid grid-cols-2 gap-4">
                 <NumberField
+                  mono
                   id="dnsf-cache-size"
                   label={t("labels.cacheSize")}
                   value={draft.cacheSize}
@@ -157,6 +160,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
                   />
                 </div>
                 <NumberField
+                  mono
                   id="dnsf-negative-ttl"
                   label={t("labels.negativeTtl")}
                   value={draft.negativeTtl}
@@ -164,6 +168,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
                   range={ranges.negative_ttl}
                 />
                 <NumberField
+                  mono
                   id="dnsf-timeout"
                   label={t("labels.timeout")}
                   value={draft.timeout}
@@ -171,6 +176,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
                   range={ranges.timeout}
                 />
                 <NumberField
+                  mono
                   id="dnsf-serve-stale"
                   label={t("labels.serveStaleExtension")}
                   value={draft.serveStaleExtension}
@@ -179,6 +185,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
                 />
                 {features.minimum_ttl_override.supported && (
                   <NumberField
+                    mono
                     id="dnsf-minimum-ttl"
                     label={t("labels.minimumTtlOverride")}
                     value={draft.minimumTtlOverride}
@@ -188,6 +195,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
                 )}
                 {features.ttl_percent.supported && (
                   <NumberField
+                    mono
                     id="dnsf-ttl-percent"
                     label={t("labels.ttlPercent")}
                     value={draft.ttlPercent}
@@ -242,6 +250,7 @@ export function DNSForwardingSettingsModal({ open, onOpenChange, config, capabil
             <TabsContent value="ecs" className="space-y-5 pt-2">
               {listField("ecsAddFor", "dnsf-ecs-add-for")}
               <NumberField
+                mono
                 id="dnsf-ecs-bits"
                 label={t("labels.ecsIpv4Bits")}
                 value={draft.ecsIpv4Bits}

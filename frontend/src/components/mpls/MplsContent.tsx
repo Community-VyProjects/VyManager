@@ -48,7 +48,7 @@ import {
 } from "@/lib/api/mpls";
 import { FAMILY_LABELS, MPLS_FAMILIES, mplsLdpInterfaceDeleteProblem } from "@/lib/api/mpls-save-ops";
 import { accessListService } from "@/lib/api/access-list";
-import { outOfRange } from "@/lib/api/ndp-proxy-save-ops";
+import { inRange } from "@/lib/validators/number-range";
 import { thrownMessage } from "@/lib/api-error";
 import { isRefused } from "@/lib/refused-reads";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -274,7 +274,7 @@ export function MplsContent() {
   // The LDP access-list6 leaves take a number in the served range, so only such lists are offered.
   const accessLists: MplsAccessListNames = {
     ipv4: accessListNames.ipv4,
-    ipv6: accessListNames.ipv6.filter((name) => /^\d+$/.test(name) && !outOfRange(name, ranges.access_list)),
+    ipv6: accessListNames.ipv6.filter((name) => name !== "" && inRange(name, ranges.access_list)),
   };
   const ldp = config.ldp;
   const onSaved = () => void reload();

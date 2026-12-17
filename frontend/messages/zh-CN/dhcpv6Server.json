@@ -1,5 +1,4 @@
 {
-  "range": "{min}–{max}",
   "selectSubnet": "选择子网",
   "labels": {
     "preference": "服务器优先级",
