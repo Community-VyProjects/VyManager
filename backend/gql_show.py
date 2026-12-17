@@ -10,7 +10,7 @@ built here select ``success errors`` and are read through ``gql_result``.
 
 import json
 import logging
-from typing import Any, List, Optional
+from typing import Any, Dict, List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -18,13 +18,15 @@ logger = logging.getLogger(__name__)
 RESULT_SELECTION = "{ success errors data { result } }"
 
 
-def op_field(alias: str, op: str, key_literal: str) -> str:
+def op_field(alias: str, op: str, key_literal: str, args: Optional[Dict[str, Any]] = None) -> str:
     """One aliased typed op field with no path (``ShowSummaryCpu``).
 
     ``key_literal`` must be a JSON-encoded API key (``json.dumps(key)``): the
-    VyOS schema takes the key inside ``data``.
+    VyOS schema takes the key inside ``data``. ``args`` are the op's other
+    inputs (``{"detail": True}``), each JSON-encoded after the key.
     """
-    return f"{alias}: {op}(data: {{key: {key_literal}}}) {RESULT_SELECTION}"
+    inputs = "".join(f", {name}: {json.dumps(value)}" for name, value in (args or {}).items())
+    return f"{alias}: {op}(data: {{key: {key_literal}{inputs}}}) {RESULT_SELECTION}"
 
 
 def show_field(alias: str, key_literal: str, path: List[str]) -> str:

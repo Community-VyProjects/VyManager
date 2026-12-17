@@ -29,13 +29,7 @@ from interface_show import parse_gql_interface_counters
 from ipsec_status import build_ipsec_status, ipsec_configured, ipsec_gql_fields
 from openvpn_status import build_openvpn_status, openvpn_configured, openvpn_gql_fields
 from pppoe_status import PPPoESessionsUnavailable, load_pppoe_sessions
-from routers.qos.qos import (
-    find_cake_targets,
-    parse_cake_qos_json,
-    parse_shaper_qos_json,
-    qos_gql_fields,
-    qos_op_result,
-)
+from qos_status import StatsTargets, build_qos_stats, qos_gql_fields
 from transceiver_status import (
     build_transceiver_status,
     physical_ethernet_interfaces,
@@ -47,6 +41,7 @@ from vyos_mappers import CommandMapperRegistry
 from vyos_mappers.high_availability import HighAvailabilityMapper
 from vyos_mappers.interfaces.catalog import InterfaceCatalogMapper
 from vyos_mappers.pppoe_server import PPPoEServerMapper
+from vyos_mappers.qos.qos import QoSMapper
 from vyos_mappers.system.environment import SystemEnvironmentMapper
 from vyos_mappers.wireguard import WireGuardMapper
 from wireguard_status import _collect_wg_from_gql, _wg_alias
@@ -70,7 +65,11 @@ def _interface_counters_field(k: str) -> str:
     return op_field("InterfaceCounters", "ShowCountersInterfaces", k)
 
 
-def _build_gql_payload(api_key: str, version: str, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> dict:
+def _qos_mapper(version: str) -> QoSMapper:
+    return cast(QoSMapper, CommandMapperRegistry.get_mapper("qos", version))
+
+
+def _build_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTargets] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> dict:
     """
     Build the JSON body for the slow dashboard GraphQL query.
 
@@ -87,7 +86,7 @@ def _build_gql_payload(api_key: str, version: str, cake_targets: Optional[list] 
         op_field("SystemStatus", "SystemStatus", k),
         _interface_counters_field(k),
     ]
-    fields += qos_gql_fields(k, cake_targets or [])
+    fields += qos_gql_fields(k, _qos_mapper(version), qos_targets or {})
     fields += hardware_gql_fields(
         k, cast(SystemEnvironmentMapper, CommandMapperRegistry.get_mapper("system_environment", version))
     )
@@ -137,7 +136,7 @@ def _log_live_gql_failure(label: str, exc: BaseException) -> None:
     logger.exception("%s failed", label)
 
 
-async def _fetch_graphql_dashboard(service, cake_targets: Optional[list] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> Optional[dict]:
+async def _fetch_graphql_dashboard(service, qos_targets: Optional[StatsTargets] = None, include_vrrp: bool = False, include_bgp: bool = False, include_ipsec: bool = False) -> Optional[dict]:
     """
     Fire a single GraphQL POST for the full dashboard data.
 
@@ -149,7 +148,7 @@ async def _fetch_graphql_dashboard(service, cake_targets: Optional[list] = None,
 
     try:
         payload = _build_gql_payload(
-            api_key, service.get_version() or "", cake_targets, include_vrrp, include_bgp, include_ipsec
+            api_key, service.get_version() or "", qos_targets, include_vrrp, include_bgp, include_ipsec
         )
         async with httpx.AsyncClient(verify=verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
@@ -167,13 +166,12 @@ async def _fetch_graphql_dashboard(service, cake_targets: Optional[list] = None,
         return None
 
 
-def _build_fast_gql_payload(api_key: str, cake_targets: Optional[list] = None) -> dict:
+def _build_fast_gql_payload(api_key: str, version: str, qos_targets: Optional[StatsTargets] = None) -> dict:
     """Build the fast GraphQL payload: interface counters + (gated) QoS.
 
-    QoS rides this 3 s call so its live bandwidth stays smooth. ``ShowShaperQos``
-    is always included (it returns ``success:false`` when nothing is applied, which
-    can't break the other fields); per-cake ``ShowCakeQos`` aliases are added only
-    for the cake interfaces discovered from config.
+    QoS rides this 3 s call so its live bandwidth stays smooth. One
+    ``ShowShaperQos`` / ``ShowCakeQos`` alias is added per shaper / cake
+    interface discovered from config.
 
     OpenVPN status is intentionally excluded — ``ShowOpenvpn`` is slow and erratic
     on some hosts (2–16 s), so it is fetched in its own concurrent task
@@ -181,11 +179,11 @@ def _build_fast_gql_payload(api_key: str, cake_targets: Optional[list] = None) -
     """
     k = json.dumps(api_key)
     fields = [_interface_counters_field(k)]
-    fields += qos_gql_fields(k, cake_targets or [])
+    fields += qos_gql_fields(k, _qos_mapper(version), qos_targets or {})
     return {"query": "{ " + " ".join(fields) + " }"}
 
 
-async def _fetch_graphql_fast(service, cake_targets: Optional[list] = None) -> Optional[dict]:
+async def _fetch_graphql_fast(service, qos_targets: Optional[StatsTargets] = None) -> Optional[dict]:
     """Fire a minimal GraphQL POST for interface counters + QoS.
 
     A timeout returns None. The broadcaster keeps the last snapshot instead of
@@ -193,8 +191,8 @@ async def _fetch_graphql_fast(service, cake_targets: Optional[list] = None) -> O
     """
     api_key = str(service.config.apikey)
     url = f"{service.config.protocol}://{service.config.hostname}:{service.config.port}/graphql"
-    payload = _build_fast_gql_payload(api_key, cake_targets)
     try:
+        payload = _build_fast_gql_payload(api_key, service.get_version() or "", qos_targets)
         async with httpx.AsyncClient(verify=service.config.verify, timeout=15.0) as client:
             resp = await client.post(url, json=payload, auth=("vyos", api_key))
         if resp.status_code != 200:
@@ -424,9 +422,10 @@ class DeviceDataBroadcaster:
         self._last_openvpn_status: dict = {}
         self._last_openvpn_query_time: float = 0.0
         self._openvpn_fetched: bool = False
-        # Cake interfaces (interface, policy) discovered from config; refreshed on
-        # the slow cycle and used to build per-cake GraphQL aliases each cycle.
-        self._cached_cake_targets: list = []
+        # Shaper and cake interfaces (interface, policy) discovered from config;
+        # refreshed on the slow cycle and used to build per-interface QoS aliases.
+        # None until the first config read: no QoS read and no qos-stats push.
+        self._cached_qos_targets: Optional[StatsTargets] = None
         # Config gates: None until the first config read.
         # Whether OpenVPN is configured (gates the ShowOpenvpn fetch).
         self._openvpn_configured: Optional[bool] = None
@@ -622,27 +621,17 @@ class DeviceDataBroadcaster:
             logger.exception("Broadcaster: wireguard-peers error")
             self._push_to_all({"type": "error", "data": {"channel": "wireguard-peers", "message": "Failed to fetch"}})
 
-    def _broadcast_qos(self, gql: dict, cake_targets: list) -> None:
+    def _broadcast_qos(self, gql: dict, qos_targets: StatsTargets) -> None:
         """Parse QoS stats from the shared GraphQL result and push a qos-stats event.
 
-        ``cake_targets`` must be the same list the query was built with, so the
-        ``Cake_<i>`` aliases line up by index.
+        ``qos_targets`` must be the ones the query was built with, so the
+        per-interface aliases line up by index. A failed read keeps the last
+        snapshot.
         """
         try:
-            shaper = parse_shaper_qos_json(qos_op_result(gql, "Shaper"))
-            cake = []
-            for i, (ifname, policy) in enumerate(cake_targets):
-                parsed = parse_cake_qos_json(qos_op_result(gql, f"Cake_{i}"), ifname, policy)
-                if parsed:
-                    cake.append(parsed)
-            self._push_to_all({
-                "type": "qos-stats",
-                "data": {
-                    "applied": bool(shaper.interfaces) or bool(cake),
-                    "interfaces": [i.model_dump() for i in shaper.interfaces],
-                    "cake": [c.model_dump() for c in cake],
-                },
-            })
+            payload = build_qos_stats(gql, qos_targets)
+            if payload is not None:
+                self._push_to_all({"type": "qos-stats", "data": payload})
         except Exception:
             logger.exception("Broadcaster: qos-stats parse error")
             self._push_to_all({"type": "error", "data": {"channel": "qos-stats", "message": "Parse failed"}})
@@ -650,7 +639,8 @@ class DeviceDataBroadcaster:
     async def _refresh_config_state(self) -> None:
         """Refresh every config-derived gate from the cached config.
 
-        Cake targets, the OpenVPN / VRRP / BGP / IPsec gates, the PPPoE gate
+        QoS stats targets (through ``QoSMapper.stats_targets``), the OpenVPN / VRRP /
+        BGP / IPsec gates, the PPPoE gate
         (through ``PPPoEServerMapper.parse_config``), the
         WireGuard interfaces (through ``WireGuardMapper.parse_config``), the
         physical Ethernet ports and the zone chain names. A failed read keeps
@@ -658,11 +648,9 @@ class DeviceDataBroadcaster:
         """
         try:
             cfg = await run_in_threadpool(self._service.get_full_config, refresh=False)
-            wireguard = cast(
-                WireGuardMapper,
-                CommandMapperRegistry.get_mapper("wireguard", self._service.get_version() or ""),
-            )
-            self._cached_cake_targets = find_cake_targets(cfg)
+            version = self._service.get_version() or ""
+            wireguard = cast(WireGuardMapper, CommandMapperRegistry.get_mapper("wireguard", version))
+            self._cached_qos_targets = _qos_mapper(version).stats_targets(cfg)
             self._openvpn_configured = openvpn_configured(cfg)
             self._wireguard_config = wireguard.parse_config(cfg)
             self._vrrp_configured = vrrp_configured(cfg)
@@ -1001,16 +989,17 @@ class DeviceDataBroadcaster:
                 if cycle % _SLOW_EVERY == 0:
                     # Refresh config-derived gates before building the query.
                     await self._refresh_config_state()
-                    targets = self._cached_cake_targets
+                    targets = self._cached_qos_targets
                     vrrp = self._vrrp_configured is True
                     bgp = self._bgp_configured is True
                     ipsec = self._ipsec_configured is True
                     # Full query: counters + system info + QoS + sensors + VRRP + BGP + IPSec
-                    gql = await _fetch_graphql_dashboard(self._service, cake_targets=targets, include_vrrp=vrrp, include_bgp=bgp, include_ipsec=ipsec)
+                    gql = await _fetch_graphql_dashboard(self._service, qos_targets=targets, include_vrrp=vrrp, include_bgp=bgp, include_ipsec=ipsec)
                     if gql is not None:
                         self._broadcast_interface_counters(gql)
                         self._broadcast_system_info(gql)
-                        self._broadcast_qos(gql, targets)
+                        if targets is not None:
+                            self._broadcast_qos(gql, targets)
                         self._broadcast_hardware(gql)
                         if vrrp:
                             self._broadcast_vrrp(gql)
@@ -1025,11 +1014,12 @@ class DeviceDataBroadcaster:
                     self._handle_wg_cycle()
                 else:
                     # Fast query: interface counters + QoS
-                    targets = self._cached_cake_targets
-                    gql = await _fetch_graphql_fast(self._service, cake_targets=targets)
+                    targets = self._cached_qos_targets
+                    gql = await _fetch_graphql_fast(self._service, qos_targets=targets)
                     if gql is not None:
                         self._broadcast_interface_counters(gql)
-                        self._broadcast_qos(gql, targets)
+                        if targets is not None:
+                            self._broadcast_qos(gql, targets)
                     # Missed fast sample keeps the last counters. Do not error the card.
 
                 # OpenVPN runs on its own concurrent task (slow/erratic op) so it

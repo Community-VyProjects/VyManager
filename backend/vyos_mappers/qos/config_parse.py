@@ -6,7 +6,7 @@ versions; cake ``flow-isolation`` is read in either shape (1.4 valueless
 children including ``nat``, 1.5 one value plus ``flow-isolation-nat``).
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .qos import FLOW_ISOLATION_MODES
 
@@ -237,6 +237,23 @@ def parse_traffic_match_groups(qos_raw: dict) -> List[Dict[str, Any]]:
         )
     result.sort(key=lambda g: g["name"])
     return result
+
+
+def find_stats_targets(_mapper, full_config: Dict[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
+    """``{"shaper": [(interface, policy)], "cake": [...]}`` for the live stats reads.
+
+    ``show qos shaper`` reports an interface whose egress is a ``shaper``
+    policy and ``show qos cake`` one whose egress is a ``cake`` policy. Ingress
+    takes only a limiter policy (verify rejects any other on both labs).
+    """
+    qos_raw = _as_dict(full_config.get("qos"))
+    policies = _as_dict(qos_raw.get("policy"))
+    interfaces = parse_interfaces(qos_raw)
+    targets: Dict[str, List[Tuple[str, str]]] = {}
+    for ptype in ("shaper", "cake"):
+        names = set(_as_dict(policies.get(ptype)))
+        targets[ptype] = [(i["name"], i["egress"]) for i in interfaces if i["egress"] in names]
+    return targets
 
 
 def parse_config(_mapper, full_config: Dict[str, Any]) -> Dict[str, Any]:
